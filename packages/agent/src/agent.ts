@@ -76,6 +76,13 @@ class PendingMessageQueue {
         }
         return []
     }
+
+    /** Removes and returns every queued message that matches, in order; the rest stay queued */
+    take(match: (msg: AgentMessage) => boolean): AgentMessage[] {
+        const taken = this.queue.filter(match)
+        this.queue = this.queue.filter((msg) => !match(msg))
+        return taken
+    }
 }
 
 export function sanitizeSessionId(rawName: string): string {
@@ -271,6 +278,14 @@ export class Agent {
 
     public steer(message: AgentMessage) {
         this.steeringQueue.push(message)
+    }
+
+    /**
+     * Removes the prompts the user steered that are not in the conversation yet (#621).
+     * Task notifications stay queued for the next turn.
+     */
+    public takeUserSteers(): AgentMessage[] {
+        return this.steeringQueue.take((msg) => msg.source === 'user')
     }
 
     public followUp(message: AgentMessage) {

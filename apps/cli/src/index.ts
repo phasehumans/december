@@ -786,6 +786,57 @@ async function main() {
     /** O7-A: tokens and cost of each session while this terminal has it open (/agents) */
     const sessionUsage = new SessionUsage()
 
+    /**
+     * Expands @file mentions and runs the UserPromptSubmit hook. Returns null when a hook
+     * blocks the prompt; the error is then shown in the transcript.
+     */
+    const prepareUserPrompt = async (promptText: string): Promise<string | null> => {
+        let executionPrompt = promptText
+
+        if (executionPrompt.includes('@') && !executionPrompt.includes('<context_file')) {
+            try {
+                const { resolveContextMentions } = await import('@december/shared')
+                const resolved = await resolveContextMentions(executionPrompt, process.cwd())
+                executionPrompt = resolved.expandedPrompt
+            } catch (mentionErr: any) {
+                // Intentionally swallowed: keep executionPrompt on resolution error, but toast warning
+                differentialApp.showToast(
+                    `Context mention warning: ${mentionErr?.message || 'could not resolve file'}`,
+                    'info'
+                )
+            }
+        }
+
+        if (userHooks) {
+            const { appendHookContext } = await import('./utils/user-hooks-setup')
+            const hookOutcome = await userHooks.runPromptSubmit(executionPrompt)
+            if (hookOutcome.block) {
+                differentialApp.clearStatusMessage()
+                differentialApp.state.messages.push({
+                    role: 'error',
+                    content: `Prompt blocked by a UserPromptSubmit hook: ${hookOutcome.block}`,
+                })
+                differentialApp.render()
+                return null
+            }
+            executionPrompt = appendHookContext(executionPrompt, hookOutcome.context)
+        }
+
+        return executionPrompt
+    }
+
+    /** True while runAgentLoop streams, so a steered prompt can still join the turn (#621) */
+    let agentRunActive = false
+    /** Goes up on each Esc, so a prompt still being prepared knows its turn was aborted */
+    let abortCount = 0
+
+    /** #621: steered prompts the agent did not add go back to the input box */
+    const restoreUserSteers = () => {
+        const left = agent.takeUserSteers()
+        if (left.length === 0) return
+        differentialApp.restoreSteeredPrompts(left.map((m) => m.displayText ?? m.content))
+    }
+
     const runAgentExecution = async (promptText: string): Promise<string> => {
         let streamedResponse = ''
         // a turn that the end of a background task started: its input is the task note, not
@@ -813,43 +864,14 @@ async function main() {
             setCallFacts(providerCfg)
             if (activeMod) applyModel(activeProv, activeMod)
 
-            let executionPrompt = promptText
-
-            if (
-                !isTaskTurn &&
-                executionPrompt.includes('@') &&
-                !executionPrompt.includes('<context_file')
-            ) {
-                try {
-                    const { resolveContextMentions } = await import('@december/shared')
-                    const resolved = await resolveContextMentions(executionPrompt, process.cwd())
-                    executionPrompt = resolved.expandedPrompt
-                } catch (mentionErr: any) {
-                    // Intentionally swallowed: keep executionPrompt on resolution error, but toast warning
-                    differentialApp.showToast(
-                        `Context mention warning: ${mentionErr?.message || 'could not resolve file'}`,
-                        'info'
-                    )
-                }
-            }
-
-            if (userHooks && !isTaskTurn) {
-                const { appendHookContext } = await import('./utils/user-hooks-setup')
-                const hookOutcome = await userHooks.runPromptSubmit(executionPrompt)
-                if (hookOutcome.block) {
-                    differentialApp.clearStatusMessage()
-                    differentialApp.state.messages.push({
-                        role: 'error',
-                        content: `Prompt blocked by a UserPromptSubmit hook: ${hookOutcome.block}`,
-                    })
-                    differentialApp.render()
-                    return ''
-                }
-                executionPrompt = appendHookContext(executionPrompt, hookOutcome.context)
-            }
+            // a task turn's input is the task note, not a prompt: no @ mention lookup and
+            // no UserPromptSubmit hook
+            const executionPrompt = isTaskTurn ? promptText : await prepareUserPrompt(promptText)
+            if (executionPrompt === null) return ''
 
             const { getToolSummary } = await import('./utils/formatters')
             const stream = runAgentLoop(agent, executionPrompt)
+            agentRunActive = true
             for await (const event of stream) {
                 if (event.type === 'StreamChunk') {
                     differentialApp.clearStatusMessage()
@@ -939,6 +961,8 @@ async function main() {
                     differentialApp.state.scrollOffset = undefined
                     differentialApp.state.isReadingMode = false
                     differentialApp.render()
+                } else if (event.type === 'SteerInjected') {
+                    differentialApp.appendSteeredPrompt(event.content)
                 } else if (event.type === 'AgentInterrupt') {
                     suggestAfterTurn = false
                     differentialApp.clearStatusMessage()
@@ -1005,6 +1029,9 @@ async function main() {
             differentialApp.state.scrollOffset = undefined
             differentialApp.render()
         } finally {
+            agentRunActive = false
+            // A steered prompt the turn did not add (error, stop hook) must not join the next prompt
+            restoreUserSteers()
             differentialApp.finishStream()
             differentialApp.refreshWorkspaceFiles().catch(() => {
                 // Intentionally swallowed: refresh workspace files after agent turn
@@ -1236,6 +1263,36 @@ async function main() {
             if (agent?.activeAbortController) {
                 agent.activeAbortController.abort()
             }
+            abortCount++
+            restoreUserSteers()
+        },
+        onSteer: (promptText: string) => {
+            const abortsAtSubmit = abortCount
+            void (async () => {
+                const content = await prepareUserPrompt(promptText)
+                if (content === null) {
+                    // blocked by a hook: the error is in the transcript, so drop the prompt
+                    differentialApp.dropSteeredPrompt(promptText)
+                    return
+                }
+                if (abortCount !== abortsAtSubmit) {
+                    // Esc while the prompt was prepared: it goes back to the input box
+                    differentialApp.restoreSteeredPrompts([promptText])
+                    return
+                }
+                if (!agentRunActive) {
+                    // The turn ended while the prompt was prepared: send it as the next prompt
+                    differentialApp.queueSteeredPrompt(promptText)
+                    return
+                }
+                agent.steer({ role: 'user', content, displayText: promptText, source: 'user' })
+            })().catch((err: any) => {
+                differentialApp.restoreSteeredPrompts([promptText])
+                differentialApp.showToast(
+                    `Could not send the prompt: ${err?.message || err}`,
+                    'error'
+                )
+            })
         },
         sessions: allSessions.map((s) => ({
             id: s.id,

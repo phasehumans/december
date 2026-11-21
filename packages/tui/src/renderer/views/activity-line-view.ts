@@ -58,6 +58,8 @@ export interface ActivityInput {
     isColdStart: boolean
     tip?: string | null
     queued?: string[]
+    /** Prompts steered into this turn, waiting for the next agent step (#621) */
+    steered?: string[]
     /** Context size, named in the compacting sentence (L13) */
     contextTokens?: number
     /** Retry from the agent's typed AgentRetry event (F1); the status text is the fallback */
@@ -539,18 +541,29 @@ export class ActivityTracker {
         }
         lines.push(...planLines(items, width, { doneAt: this.planDoneAt, now }))
         const queuedLines: FormattedLine[] = []
+        const max = Math.max(10, width - 8)
+        const promptLine = (text: string): FormattedLine => {
+            const flat = text.replace(/\s+/g, ' ').trim()
+            return [
+                {
+                    text: `    ${THEME.glyphs.prompt} ${flat.length > max ? `${flat.slice(0, max - 1)}…` : flat}`,
+                    style: { fg: THEME.colors.dim },
+                },
+            ]
+        }
+        const steered = (input.steered ?? []).filter(Boolean)
+        if (steered.length > 0) {
+            for (const text of steered.slice(0, 2)) queuedLines.push(promptLine(text))
+            queuedLines.push([
+                {
+                    text: '      adds to this turn at the next step',
+                    style: { fg: THEME.colors.dim },
+                },
+            ])
+        }
         const queued = (input.queued ?? []).filter(Boolean)
         if (queued.length > 0) {
-            const max = Math.max(10, width - 8)
-            for (const text of queued.slice(0, 2)) {
-                const flat = text.replace(/\s+/g, ' ').trim()
-                queuedLines.push([
-                    {
-                        text: `    ${THEME.glyphs.prompt} ${flat.length > max ? `${flat.slice(0, max - 1)}…` : flat}`,
-                        style: { fg: THEME.colors.dim },
-                    },
-                ])
-            }
+            for (const text of queued.slice(0, 2)) queuedLines.push(promptLine(text))
             queuedLines.push([
                 {
                     text: '      queued · sends when this turn ends · ↑ to edit',

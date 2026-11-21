@@ -248,7 +248,7 @@ export async function runHeadlessTask(
                     if (parsed.type === 'prompt') {
                         const content = parsed.content || parsed.text || ''
                         if (content) {
-                            agent.steer({ role: 'user', content, isUI: true })
+                            agent.steer({ role: 'user', content, source: 'user' })
                         }
                         return
                     }
@@ -261,12 +261,12 @@ export async function runHeadlessTask(
                     return
                 }
 
-                agent.steer({ role: 'user', content: trimmed, isUI: true })
+                agent.steer({ role: 'user', content: trimmed, source: 'user' })
                 return
             }
 
             if (isPromptActive) return
-            agent.steer({ role: 'user', content: trimmed, isUI: true })
+            agent.steer({ role: 'user', content: trimmed, source: 'user' })
             writeOut(`\n[Steering input sent to agent]\n`)
         })
 

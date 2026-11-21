@@ -44,6 +44,11 @@ export interface AgentMessage extends Message {
     id?: string
     parentId?: string
     isUI?: boolean
+    /**
+     * 'user': the user typed this prompt while a turn was running (steering). It is sent
+     * to the model like any user message; unlike isUI, which keeps a message out of the model.
+     */
+    source?: 'user'
     errorMessage?: string
     timestamp?: number
     displayText?: string
@@ -245,6 +250,13 @@ export interface TurnLimitReachedEvent {
     limit: number
 }
 
+/** A prompt the user steered into the running turn was added to the conversation */
+export interface SteerInjectedEvent {
+    type: 'SteerInjected'
+    /** The prompt as the user typed it (displayText), not the expanded content */
+    content: string
+}
+
 export type AgentEvent =
     | AgentStartEvent
     | TurnStartEvent
@@ -258,6 +270,7 @@ export type AgentEvent =
     | AgentErrorEvent
     | AgentInterruptEvent
     | TurnLimitReachedEvent
+    | SteerInjectedEvent
     | AgentStatusEvent
     | AgentRetryEvent
     | AgentUsageEvent

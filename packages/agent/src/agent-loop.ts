@@ -458,6 +458,12 @@ async function runOuterLoop(
         // a run at its turn limit ends here: queued messages wait for the next run
         if (signal.aborted || innerEnd === 'turn_limit') break
 
+        // A prompt steered while the model gave its last answer runs in this turn (#621).
+        // The inner loop drains it, so the steering mode and SteerInjected apply.
+        if (innerEnd === 'finished' && agent.steeringQueue.length > 0) {
+            continue
+        }
+
         // follow up queue
         if (agent.followUpQueue.length > 0) {
             const msgs = agent.followUpQueue.drain()
@@ -476,9 +482,11 @@ async function runInnerLoop(
     eventQueue: AsyncQueue<AgentEvent>,
     signal: AbortSignal,
     options?: { readOnly?: boolean; maxTurns?: number }
-): Promise<'turn_limit' | undefined> {
+): Promise<'turn_limit' | 'finished' | undefined> {
     const maxTurns = Math.min(options?.maxTurns ?? MAX_TURNS_PER_RUN, MAX_TURNS_PER_RUN)
     let isDone = false
+    // true when the model ended the turn with an answer, not an error, a stop hook or the step limit
+    let modelFinished = false
     let turnCount = 0
     // a failed model call ends the turn as an error, not at the turn limit
     let failed = false
@@ -515,6 +523,12 @@ async function runInnerLoop(
             const msgs = agent.steeringQueue.drain()
             for (const msg of msgs) {
                 agent.addMessage(msg)
+                if (msg.source === 'user') {
+                    eventQueue.push({
+                        type: 'SteerInjected',
+                        content: msg.displayText ?? msg.content,
+                    })
+                }
             }
         }
 
@@ -549,6 +563,7 @@ async function runInnerLoop(
                 })
             }
             isDone = true
+            modelFinished = true
             const silentEndMessage = agent.hooks?.silentEndMessage
             // a first answer that only thought is a silent end too
             const workedBefore = turnCount > 1 || Boolean(thinking)
@@ -557,6 +572,7 @@ async function runInnerLoop(
                 askedForReply = true
                 agent.addMessage({ role: 'user', content: silentEndMessage })
                 isDone = false
+                modelFinished = false
             } else if (agent.hooks?.beforeStop && !signal.aborted) {
                 const stopRes = (await agent.hooks.beforeStop()) as
                     | { continue?: boolean; message?: string }
@@ -564,6 +580,7 @@ async function runInnerLoop(
                 if (stopRes?.continue && stopRes.message) {
                     agent.addMessage({ role: 'user', content: stopRes.message })
                     isDone = false
+                    modelFinished = false
                 }
             }
         } else {
@@ -601,7 +618,10 @@ async function runInnerLoop(
 
         if (agent.hooks?.shouldStopAfterTurn) {
             const shouldStop = await agent.hooks.shouldStopAfterTurn()
-            if (shouldStop) isDone = true
+            if (shouldStop) {
+                isDone = true
+                modelFinished = false
+            }
         }
     }
 
@@ -611,7 +631,7 @@ async function runInnerLoop(
         eventQueue.push({ type: 'TurnLimitReached', limit: maxTurns })
         return 'turn_limit'
     }
-    return undefined
+    return modelFinished && !signal.aborted ? 'finished' : undefined
 }
 
 /**

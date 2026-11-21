@@ -246,7 +246,7 @@ describe('runHeadlessTask', () => {
         expect(mockAgent.steer).toHaveBeenCalledWith({
             role: 'user',
             content: 'change approach',
-            isUI: true,
+            source: 'user',
         })
     })
 
@@ -489,7 +489,7 @@ describe('runHeadlessTask', () => {
             expect(mockAgent.steer).toHaveBeenCalledWith({
                 role: 'user',
                 content: 'new instruction',
-                isUI: true,
+                source: 'user',
             })
         })
     })

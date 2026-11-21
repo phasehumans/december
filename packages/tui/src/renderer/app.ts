@@ -269,6 +269,8 @@ export interface DifferentialAppState {
     planMode: boolean
     report: ReportState | null
     promptQueue: string[]
+    /** Prompts steered into the running turn that the agent has not added yet (#621) */
+    steerQueue: string[]
     spinnerFrame: number
     statusMessage?: string
     /** Background update in progress, shown as a lasting status line with elapsed time */
@@ -592,6 +594,11 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
      * agent was idle. The notices in the transcript stand for it: no user message is added
      */
     onTaskTurn?: (input: string) => void
+    /**
+     * A plain prompt sent while a turn runs goes to the agent's steering queue (#621).
+     * Without it, the prompt is queued and runs after the turn.
+     */
+    onSteer?: (prompt: string) => void
     onAbort?: () => void
     onExit?: () => void
     onModelSelect?: (model: ModelItem) => void
@@ -899,6 +906,8 @@ export class DifferentialApp {
     private btwLoaderTimer: ReturnType<typeof setInterval> | null = null
     /** Queued prompt (as sent) to the input as typed, so ↑ restores paste placeholders (L14) */
     private queuedRawInputs = new Map<string, string>()
+    /** Steered prompt (as sent) to the input as typed, to put it back after Esc (#621) */
+    private steerRawInputs = new Map<string, string>()
     /** The latest retry from the agent's AgentRetry event (F1); cleared when output resumes */
     private retryInfo:
         | { attempt: number; max?: number; reason: string; nextAt?: number }
@@ -1165,6 +1174,7 @@ export class DifferentialApp {
             planMode: false,
             report: null,
             promptQueue: [],
+            steerQueue: [],
             spinnerFrame: 0,
             statusMessage: undefined,
             updateStatus: undefined,
@@ -8950,6 +8960,17 @@ export class DifferentialApp {
         this.state.isReadingMode = false
         this.state.isFileAutocompleteVisible = false
 
+        // #621: a plain prompt joins the running turn at the next agent step. Plan mode
+        // prompts (/plan <text>) wait for the turn to end, like commands.
+        if (this.state.isStreaming && !this.state.planMode && this.options?.onSteer) {
+            this.state.steerQueue.push(outgoing)
+            this.steerRawInputs.set(outgoing, raw)
+            this.showToast('Prompt will be added to the current turn.', 'info')
+            this.render()
+            this.options.onSteer(outgoing)
+            return
+        }
+
         if (this.state.isStreaming) {
             this.state.promptQueue.push(outgoing)
             this.queuedRawInputs.set(outgoing, raw)
@@ -9769,6 +9790,54 @@ export class DifferentialApp {
         this.render()
     }
 
+    /** #621: removes one pending steered prompt; returns it as typed */
+    private takePendingSteer(text: string): string {
+        const idx = this.state.steerQueue.indexOf(text)
+        if (idx !== -1) this.state.steerQueue.splice(idx, 1)
+        const raw = this.steerRawInputs.get(text) ?? text
+        if (!this.state.steerQueue.includes(text)) this.steerRawInputs.delete(text)
+        return raw
+    }
+
+    /** #621: a steered prompt will not be sent (a hook blocked it) */
+    dropSteeredPrompt(text: string): void {
+        this.takePendingSteer(text)
+        this.render()
+    }
+
+    /** #621: the agent added a steered prompt to the turn; show it at this point */
+    appendSteeredPrompt(text: string): void {
+        this.takePendingSteer(text)
+        this.flushStream()
+        this.state.messages.push({ role: 'user', content: text })
+        if (!this.state.isReadingMode) this.state.scrollOffset = undefined
+        this.render()
+    }
+
+    /**
+     * #621: steered prompts the agent did not add (the turn was aborted or failed) go back
+     * to the input box as typed, one per line, before any text already there.
+     */
+    restoreSteeredPrompts(texts: string[]): void {
+        if (texts.length === 0) return
+        const restored = texts.map((t) => this.takePendingSteer(t))
+        const input = [...restored, this.state.input].filter(Boolean).join('\n')
+        this.setInput(input)
+        this.showToast('Your prompt was not sent. It is back in the input box.', 'info')
+    }
+
+    /**
+     * #621: the turn ended before a steered prompt reached the agent; send it as the next
+     * prompt instead.
+     */
+    queueSteeredPrompt(text: string): void {
+        const raw = this.takePendingSteer(text)
+        this.state.promptQueue.push(text)
+        this.queuedRawInputs.set(text, raw)
+        this.drainPromptQueue()
+        this.render()
+    }
+
     drainPromptQueue(): boolean {
         // a `!` command ends without finishStream(): show the notices it held back
         if (!this.state.isStreaming && this.pendingTaskNotices.length > 0) {
@@ -9839,6 +9908,7 @@ export class DifferentialApp {
                 isColdStart: !this.hasReceivedToken,
                 tip: this.state.activeTip,
                 queued: this.state.promptQueue,
+                steered: this.state.steerQueue,
                 contextTokens: this.getEffectiveContextTokens(),
                 retry: this.retryInfo,
                 seededPlan: this.seededPlan?.items,
