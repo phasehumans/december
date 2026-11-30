@@ -451,7 +451,7 @@
                 {
                     "id": "meta-llama/llama-4-scout",
                     "label": "Meta: Llama 4 Scout",
-                    "contextWindow": 327680
+                    "contextWindow": 1310720
                 },
                 {
                     "id": "meta-llama/llama-3.3-70b-instruct",
@@ -886,16 +886,6 @@
                     "contextWindow": 100000
                 },
                 {
-                    "id": "google/gemma-4-31b-it",
-                    "label": "Gemma 4 31B It",
-                    "contextWindow": 262144
-                },
-                {
-                    "id": "meta/muse-glimmer-30b",
-                    "label": "Muse Glimmer 30B",
-                    "contextWindow": 1048576
-                },
-                {
                     "id": "minimaxai/minimax-m3.1-flash",
                     "label": "Minimax M3.1 Flash",
                     "contextWindow": 1000000
@@ -954,7 +944,7 @@
                 {
                     "id": "GLM-5.3",
                     "label": "GLM 5.3",
-                    "contextWindow": 131072
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "MiniMax-M3.1-Flash",
@@ -964,7 +954,7 @@
                 {
                     "id": "gemma-4-31B-it",
                     "label": "Gemma 4 31B It",
-                    "contextWindow": 262144
+                    "contextWindow": 131072
                 },
                 {
                     "id": "gpt-oss-120b",
@@ -2020,12 +2010,6 @@
                     "id": "qwen/qwen3.8-27b",
                     "label": "Qwen3.8 27B",
                     "contextWindow": 1000000
-                },
-                {
-                    "id": "deepseek/deepseek-r1-0528",
-                    "label": "R1 0528",
-                    "contextWindow": 163840,
-                    "thinking": true
                 },
                 {
                     "id": "qwen/qwen3-vl-30b-a3b-instruct",
