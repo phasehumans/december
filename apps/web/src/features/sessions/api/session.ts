@@ -1,3 +1,5 @@
+import type { PickableReasoningLevel } from '@december/shared/reasoning'
+
 import { ApiError, apiFetch, apiRequest } from '@/shared/api/client'
 
 export type BackendSession = {
@@ -39,9 +41,12 @@ export type BackendSession = {
     /** GET /session/:id only: the session's run config and its + menu switches */
     config?: {
         planFirst?: boolean
-        effort?: 'fast' | 'deep'
+        effort?: PickableReasoningLevel
         disabledPlugins?: string[]
         disabledMcps?: string[]
+        /** the model of the session's turns, and its provider */
+        model?: string
+        provider?: string
     }
 }
 
@@ -410,9 +415,8 @@ export const sessionAPI = {
         billingSource?: 'CREDITS' | 'OWN_KEY'
         provider?: string
         model?: string
-        tier?: 'fast' | 'deep'
         planFirst?: boolean
-        effort?: 'fast' | 'deep'
+        effort?: PickableReasoningLevel
         /** plugins and MCP servers switched off for this session only */
         disabledPlugins?: string[]
         disabledMcps?: string[]

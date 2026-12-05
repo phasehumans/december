@@ -1,7 +1,9 @@
 import {
     checkSpendLimits,
+    costOfTokens,
     crossedLowCreditsAmount,
     dayAllowanceFor,
+    pricedModelName,
     spendDay,
     spendLimitKind,
     startOfSpendDay,
@@ -31,35 +33,8 @@ import type {
 } from './usage.types'
 
 const calculateGenerationCost = (data: CalculateGenerationCost): number => {
-    const { modelName, inputTokens, outputTokens } = data
-    if (inputTokens === 0 && outputTokens === 0) {
-        return 0
-    }
-
-    let targetModel = modelName
-    if (targetModel === 'auto') {
-        targetModel = (
-            process.env.DEFAULT_MODEL ||
-            process.env.AUTO_MODEL ||
-            'openai/gpt-oss-20b:free'
-        ).trim()
-    }
-
-    const rate = resolveModelRate(targetModel)
-
-    // convert usd per 1m tokens to cents per token:
-    // cents/token = (usd/1m * 100) / 1,000,000 = usd/1m / 10,000
-    const inputCentsPerToken = rate.inputRate / 10000
-    const outputCentsPerToken = rate.outputRate / 10000
-
-    const rawCost = inputTokens * inputCentsPerToken + outputTokens * outputCentsPerToken
-
-    if (rawCost <= 0) {
-        return 0
-    }
-
-    // Exact sub-cent precision rounded to 6 decimal places (micro-cent resolution)
-    return Math.round(rawCost * 1_000_000) / 1_000_000
+    const { modelName, ...tokens } = data
+    return costOfTokens(resolveModelRate(pricedModelName(modelName)), tokens)
 }
 
 const startOfUtcMonth = (date: Date) => {
@@ -273,6 +248,8 @@ const recordUsageEvent = async (data: RecordUsageEvent) => {
         chatId,
         externalRequestId,
         metadata,
+        cacheWriteTokens,
+        cacheReadTokens,
     } = data
     const user = await getUsageUser(userId)
 
@@ -296,7 +273,11 @@ const recordUsageEvent = async (data: RecordUsageEvent) => {
         modelName: model,
         inputTokens,
         outputTokens,
+        cacheWriteTokens,
+        cacheReadTokens,
     })
+    // the saved event counts every input token: plain, cache writes and cache reads
+    const savedInputTokens = inputTokens + (cacheWriteTokens ?? 0) + (cacheReadTokens ?? 0)
 
     try {
         const result = await usageRepository.runTransaction(async (tx) => {
@@ -325,7 +306,7 @@ const recordUsageEvent = async (data: RecordUsageEvent) => {
                 {
                     userId: user.id,
                     model,
-                    inputTokens,
+                    inputTokens: savedInputTokens,
                     outputTokens,
                     totalTokens,
                     costInCents: costLogged,
@@ -389,13 +370,29 @@ const recordUsageEvent = async (data: RecordUsageEvent) => {
  * event per user per UTC day, so the Usage page shows a daily total, not every call.
  */
 const recordDailyUsage = async (data: RecordDailyUsage) => {
-    const { userId, model, inputTokens, outputTokens, kind } = data
+    const {
+        userId,
+        model,
+        kind,
+        inputTokens: plainInputTokens,
+        outputTokens,
+        cacheWriteTokens = 0,
+        cacheReadTokens = 0,
+    } = data
     const user = await getUsageUser(userId)
     const { periodStart, periodEnd } = resolveCurrentPeriod(user)
     const day = new Date().toISOString().slice(0, 10)
     const externalRequestId = `${kind}:${user.id}:${day}`
+    const costInCents = calculateGenerationCost({
+        modelName: model,
+        inputTokens: plainInputTokens,
+        outputTokens,
+        cacheWriteTokens,
+        cacheReadTokens,
+    })
+    // the saved event counts every input token: plain, cache writes and cache reads
+    const inputTokens = plainInputTokens + cacheWriteTokens + cacheReadTokens
     const totalTokens = inputTokens + outputTokens
-    const costInCents = calculateGenerationCost({ modelName: model, inputTokens, outputTokens })
 
     const result = await usageRepository.runTransaction(async (tx) => {
         // locks the user row, so two calls on the same day cannot both create the daily event

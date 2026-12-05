@@ -47,11 +47,14 @@ export interface RunAgentSessionInput {
     apiHostUrl?: string
     secrets?: Array<{ key: string; value: string }>
     envs?: Record<string, string>
-    model?: string
-    provider?: string
-    /** a ready client for the user's own key; when set, no december env key is used */
+    /** the model of the run: a wallet model on December credits, the key's model on own key */
+    model: string
+    /**
+     * the model client: the user's own key, or December's Anthropic key on credits. A real
+     * run without one fails; only tests and mock sandboxes run without it
+     */
     llm?: LLMProvider
-    /** reasoning depth of the model for this turn (#632); runs without one keep 'fast' */
+    /** the reasoning level the user picked (low to max); a run without one runs at medium */
     effort?: SessionEffort
     /** write a plan and wait for approval before changing files (#632) */
     planFirst?: boolean

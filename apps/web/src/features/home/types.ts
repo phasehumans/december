@@ -1,3 +1,4 @@
+import type { PickableReasoningLevel } from '@december/shared/reasoning'
 import type { ReactNode } from 'react'
 
 export interface PromptSuggestion {
@@ -29,13 +30,11 @@ export interface UploadedAttachment {
     name: string
 }
 
-/**
- * Plan first and effort hold for this message and the next ones. On December credits the
- * effort is also the tier.
- */
+/** Plan first and the reasoning level hold for this message and the next ones */
 export interface PromptRunConfig {
     planFirst?: boolean
-    effort?: 'fast' | 'deep'
+    /** the reasoning level of the model, Low to Max */
+    effort?: PickableReasoningLevel
     /** skills picked with /name, for this message only */
     skills?: string[]
     /** plugins and MCP servers switched off in the + menu, for this session only */

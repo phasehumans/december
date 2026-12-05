@@ -33,6 +33,44 @@ describe('Usage Service - Unit Tests', () => {
             })
             expect(cost).toBeGreaterThan(1)
         })
+
+        it('charges a Claude 5.5 call at its price, cache tokens at their rates', () => {
+            // Claude Sonnet 5.5: $2 input and $10 output per million. cache reads cost $0.10
+            // per million, cache writes 125% of the input price
+            expect(
+                usageService.calculateGenerationCost({
+                    modelName: 'claude-sonnet-5-5',
+                    inputTokens: 1_000_000,
+                    outputTokens: 1_000_000,
+                })
+            ).toBeCloseTo(1200, 5)
+            expect(
+                usageService.calculateGenerationCost({
+                    modelName: 'claude-sonnet-5-5',
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    cacheWriteTokens: 1_000_000,
+                    cacheReadTokens: 1_000_000,
+                })
+            ).toBeCloseTo(260, 5)
+        })
+
+        it('charges auto and december-auto at the price of the default wallet model', () => {
+            const sonnet = usageService.calculateGenerationCost({
+                modelName: 'claude-sonnet-5-5',
+                inputTokens: 1000,
+                outputTokens: 1000,
+            })
+            for (const modelName of ['auto', 'december-auto']) {
+                expect(
+                    usageService.calculateGenerationCost({
+                        modelName,
+                        inputTokens: 1000,
+                        outputTokens: 1000,
+                    })
+                ).toBe(sonnet)
+            }
+        })
     })
 
     describe('getCurrentUsage', () => {

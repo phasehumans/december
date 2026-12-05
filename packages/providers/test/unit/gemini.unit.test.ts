@@ -3,15 +3,19 @@ import { describe, expect, it } from 'bun:test'
 import { geminiProvider, GeminiProvider, resolveGeminiModel } from '../../src/providers/gemini'
 
 describe('Gemini Provider Adapter (Unit)', () => {
-    it('resolves model aliases and strips google/ prefix correctly', () => {
-        expect(resolveGeminiModel('gemini-3.7-flash')).toBe('gemini-2.5-flash')
-        expect(resolveGeminiModel('google/gemini-3.7-flash')).toBe('gemini-2.5-flash')
-        expect(resolveGeminiModel('gemini-3.6-flash')).toBe('gemini-2.5-flash')
-        expect(resolveGeminiModel('google/gemini-3.6-flash')).toBe('gemini-2.5-flash')
+    it('keeps the picked model id: a new model is never swapped for an older one', () => {
+        // Google no longer serves the 2.5 models to new keys: a 3.x id must reach Google as it is
+        expect(resolveGeminiModel('gemini-3.8-flash')).toBe('gemini-3.8-flash')
+        expect(resolveGeminiModel('google/gemini-3.7-flash')).toBe('gemini-3.7-flash')
+        expect(resolveGeminiModel('gemini-3.1-pro')).toBe('gemini-3.1-pro')
         expect(resolveGeminiModel('google/gemini-2.5-flash')).toBe('gemini-2.5-flash')
         expect(resolveGeminiModel('gemini-2.0-flash')).toBe('gemini-2.0-flash')
-        expect(resolveGeminiModel('gemini-3.1-pro')).toBe('gemini-2.5-pro')
-        expect(resolveGeminiModel('google/gemini-3.1-pro')).toBe('gemini-2.5-pro')
+    })
+
+    it('reads the bare family names as the latest model of the family', () => {
+        expect(resolveGeminiModel('gemini-flash')).toBe('gemini-flash-latest')
+        expect(resolveGeminiModel('gemini-pro')).toBe('gemini-pro-latest')
+        expect(resolveGeminiModel(undefined)).toBe('gemini-flash-latest')
     })
 
     it('instantiates GeminiProvider class wrapper correctly', () => {

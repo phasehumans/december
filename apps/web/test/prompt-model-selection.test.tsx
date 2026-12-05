@@ -9,13 +9,13 @@ if (!globalThis.document) {
 }
 
 const { renderHook, act } = await import('@testing-library/react')
-const { render, fireEvent, screen, waitFor } = await import('@testing-library/react')
+const { render, fireEvent, screen, waitFor, within } = await import('@testing-library/react')
 const { usePromptInputController } =
     await import('../src/features/home/hooks/usePromptInputController')
 const { PromptFooter } = await import('../src/shared/components/ui/PromptFooter')
 const { useModelSelection } = await import('../src/features/home/model-selection')
 
-describe('Speed, model and provider routing', () => {
+describe('model, reasoning level and provider routing', () => {
     let queryClient: QueryClient
 
     beforeEach(() => {
@@ -32,7 +32,7 @@ describe('Speed, model and provider routing', () => {
         </MemoryRouter>
     )
 
-    it('on December credits the prompt goes out with the speed and no model', () => {
+    it('on December credits the prompt goes out with the Claude model and the level', () => {
         const onSubmit = mock((prompt: string, options?: any) => {})
 
         const { result } = renderHook(
@@ -45,14 +45,20 @@ describe('Speed, model and provider routing', () => {
             { wrapper }
         )
 
-        // credits are the default, and Fast is the default speed
+        // credits on Claude Sonnet 5.5 at Medium are the start
         expect(result.current.selectedSource).toBe('CREDITS')
-        expect(result.current.selectedSpeed).toBe('fast')
+        expect(result.current.selectedModel).toBe('claude-sonnet-5-5')
+        expect(result.current.selectedLevel).toBe('medium')
 
         act(() => {
-            result.current.handleSelectSpeed('deep')
+            result.current.handleSelectModel('claude-opus-5-5', 'anthropic', 'CREDITS')
         })
-        expect(result.current.selectedSpeed).toBe('deep')
+        act(() => {
+            result.current.handleSelectLevel('xhigh')
+        })
+        expect(result.current.selectedSource).toBe('CREDITS')
+        expect(result.current.selectedModel).toBe('claude-opus-5-5')
+        expect(result.current.selectedLevel).toBe('xhigh')
 
         act(() => {
             result.current.handleInputChange('Analyze code architecture')
@@ -64,19 +70,18 @@ describe('Speed, model and provider routing', () => {
         expect(onSubmit).toHaveBeenCalledTimes(1)
         const [submittedPrompt, submittedOptions] = onSubmit.mock.calls[0]
         expect(submittedPrompt).toBe('Analyze code architecture')
-        // the server picks the model of the speed, so the browser names none (#632)
         expect(submittedOptions).toEqual({
             repoUrl: undefined,
             branch: undefined,
             issueNumber: undefined,
-            model: undefined,
-            provider: undefined,
+            model: 'claude-opus-5-5',
+            provider: 'anthropic',
             billingSource: 'CREDITS',
-            runConfig: { planFirst: false, effort: 'deep' },
+            runConfig: { planFirst: false, effort: 'xhigh' },
         })
     })
 
-    it('on your own key the prompt goes out with the model, the provider and the speed', () => {
+    it('on your own key the prompt goes out with the model, the provider and the level', () => {
         const onSubmit = mock((prompt: string, options?: any) => {})
 
         const { result } = renderHook(
@@ -90,13 +95,13 @@ describe('Speed, model and provider routing', () => {
         )
 
         act(() => {
-            result.current.handleSelectModel('claude-sonnet-5', 'anthropic', 'OWN_KEY')
+            result.current.handleSelectModel('gpt-5.1', 'openai', 'OWN_KEY')
         })
-        expect(result.current.selectedModel).toBe('claude-sonnet-5')
-        expect(result.current.selectedProvider).toBe('anthropic')
+        expect(result.current.selectedModel).toBe('gpt-5.1')
+        expect(result.current.selectedProvider).toBe('openai')
 
         act(() => {
-            result.current.handleSelectSpeed('fast')
+            result.current.handleSelectLevel('low')
         })
         act(() => {
             result.current.handleInputChange('Analyze code architecture')
@@ -109,16 +114,36 @@ describe('Speed, model and provider routing', () => {
             repoUrl: undefined,
             branch: undefined,
             issueNumber: undefined,
-            model: 'claude-sonnet-5',
-            provider: 'anthropic',
+            model: 'gpt-5.1',
+            provider: 'openai',
             billingSource: 'OWN_KEY',
-            runConfig: { planFirst: false, effort: 'fast' },
+            runConfig: { planFirst: false, effort: 'low' },
         })
     })
 
-    it('shows Fast and Deep on December credits, and a pick tells the speed and no model', () => {
-        const onSelectModel = mock((model: string, provider?: string) => {})
-        const onSelectSpeed = mock((speed: string) => {})
+    it('a model with fewer levels moves the level to the nearest one it has', () => {
+        // Claude Sonnet 4.6 has no Extra high: it runs at High
+        useModelSelection.getState().setLevel('xhigh')
+        useModelSelection
+            .getState()
+            .select({ model: 'claude-sonnet-4-6', provider: 'anthropic', source: 'OWN_KEY' })
+        expect(useModelSelection.getState().level).toBe('high')
+    })
+
+    it('the switch back to credits keeps the Claude model last used on credits', () => {
+        const store = useModelSelection.getState()
+        store.select({ model: 'claude-haiku-5-5', provider: 'anthropic', source: 'CREDITS' })
+        store.select({ model: 'gpt-5.1', provider: 'openai', source: 'OWN_KEY' })
+        store.select({ model: '', provider: '', source: 'CREDITS' })
+        expect(useModelSelection.getState().model).toBe('claude-haiku-5-5')
+        // a model of another provider is never a credits model
+        store.select({ model: 'gpt-5.1', provider: 'openai', source: 'CREDITS' })
+        expect(useModelSelection.getState().model).toBe('claude-haiku-5-5')
+    })
+
+    it('the model button on credits lists the Claude models and the levels of the model', async () => {
+        const onSelectModel = mock((model: string, provider?: string, source?: string) => {})
+        const onSelectLevel = mock((level: string) => {})
 
         render(
             <MemoryRouter>
@@ -129,28 +154,65 @@ describe('Speed, model and provider routing', () => {
                         hasInput={true}
                         isLoading={false}
                         isAuthenticated={true}
-                        selectedSpeed="deep"
+                        selectedModel="claude-sonnet-5-5"
+                        selectedProvider="anthropic"
+                        selectedLevel="medium"
                         onSelectModel={onSelectModel}
-                        onSelectSpeed={onSelectSpeed}
+                        onSelectLevel={onSelectLevel}
                     />
                 </QueryClientProvider>
             </MemoryRouter>
         )
 
-        // no model names on credits
-        const deep = screen.getByRole('radio', { name: 'Deep' })
-        const fast = screen.getByRole('radio', { name: 'Fast' })
-        expect(deep.getAttribute('aria-checked')).toBe('true')
-        expect(screen.queryByRole('button', { name: /Select Model/i })).toBeNull()
+        // no Fast | Deep switch any more
+        expect(screen.queryByRole('radio', { name: 'Fast' })).toBeNull()
+        const button = screen.getByRole('button', { name: /Select Model/i })
+        expect(button.textContent).toContain('Sonnet 5.5 · Medium')
 
-        fireEvent.click(fast)
+        fireEvent.click(button)
+        for (const name of ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']) {
+            expect(screen.getByRole('menuitemradio', { name })).toBeTruthy()
+        }
+        for (const name of ['Low', 'Medium', 'High', 'Extra high', 'Max']) {
+            expect(screen.getByRole('menuitemradio', { name })).toBeTruthy()
+        }
+        expect(
+            screen.getByRole('menuitemradio', { name: 'Medium' }).getAttribute('aria-checked')
+        ).toBe('true')
 
-        expect(onSelectSpeed).toHaveBeenCalledTimes(1)
-        expect(onSelectSpeed).toHaveBeenCalledWith('fast')
-        expect(onSelectModel).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Claude Opus 5.5' }))
+        expect(onSelectModel).toHaveBeenCalledWith('claude-opus-5-5', 'anthropic', 'CREDITS')
+
+        fireEvent.click(screen.getByRole('button', { name: /Select Model/i }))
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Extra high' }))
+        expect(onSelectLevel).toHaveBeenCalledWith('xhigh')
     })
 
-    it('on credits send_prompt has the tier and no model or provider', async () => {
+    it('a model with no reasoning control shows no levels', () => {
+        const { container } = render(
+            <MemoryRouter>
+                <QueryClientProvider client={queryClient}>
+                    <PromptFooter
+                        onUpload={() => {}}
+                        onSubmit={() => {}}
+                        hasInput={true}
+                        isLoading={false}
+                        isAuthenticated={true}
+                        selectedModel="claude-3-5-haiku-latest"
+                        selectedProvider="anthropic"
+                        selectedLevel="medium"
+                    />
+                </QueryClientProvider>
+            </MemoryRouter>
+        )
+        const box = within(container)
+        const button = box.getByRole('button', { name: /Select Model/i })
+        expect(button.textContent).not.toContain('Medium')
+        fireEvent.click(button)
+        expect(box.queryByRole('group', { name: 'Reasoning' })).toBeNull()
+    })
+
+    it('on credits send_prompt has the Claude model and the level', async () => {
         const { generationAPI, getSharedSocket } =
             await import('../src/features/generation/api/generation')
         const socket = getSharedSocket()
@@ -165,7 +227,7 @@ describe('Speed, model and provider routing', () => {
             }
         }) as any
 
-        useModelSelection.getState().setSpeed('fast')
+        useModelSelection.getState().setLevel('high')
         void generationAPI.generateProjectStream({
             prompt: 'Test prompt',
             sessionId: 'test-session-123',
@@ -178,12 +240,12 @@ describe('Speed, model and provider routing', () => {
             projectId: 'test-session-123',
             prompt: 'Test prompt',
             billingSource: 'CREDITS',
-            // the server maps the tier to a model (#632)
-            tier: 'fast',
+            model: 'claude-sonnet-5-5',
+            effort: 'high',
         })
     })
 
-    it('on credits a new session is created with the tier and no model or provider', async () => {
+    it('on credits a new session is created with the Claude model and the level', async () => {
         const { generationAPI, getSharedSocket } =
             await import('../src/features/generation/api/generation')
         const { sessionAPI } = await import('../src/features/sessions/api/session')
@@ -201,8 +263,9 @@ describe('Speed, model and provider routing', () => {
 
         void generationAPI.generateProjectStream({
             prompt: 'Test prompt',
+            model: 'claude-opus-5-5',
             billingSource: 'CREDITS',
-            runConfig: { planFirst: false, effort: 'deep' },
+            runConfig: { planFirst: false, effort: 'max' },
             onEvent: () => {},
         })
 
@@ -214,9 +277,9 @@ describe('Speed, model and provider routing', () => {
             branch: undefined,
             gitRef: undefined,
             issueNumber: undefined,
-            tier: 'deep',
+            model: 'claude-opus-5-5',
             planFirst: false,
-            effort: 'deep',
+            effort: 'max',
         })
         create.mockRestore()
     })

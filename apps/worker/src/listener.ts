@@ -2,10 +2,12 @@ import { DurableStepKernel, PrismaDurableStepStorage, StaleEpochError } from '@d
 import { prisma } from '@december/database'
 import {
     calculateGenerationCost,
+    DEFAULT_WALLET_MODEL,
     crossedLowCreditsAmount,
     isValidBranchName,
     readPushedBranch,
     readSessionRunConfig,
+    readUsageTokens,
     startOfUtcMonth,
     startOfNextUtcMonth,
 } from '@december/shared'
@@ -1174,22 +1176,31 @@ export async function chargeRunUsage(
         })
         if (!session) return
 
-        const promptTokens = Number(event.promptTokens) || 0
-        const completionTokens = Number(event.completionTokens) || 0
-        const totalTokens = promptTokens + completionTokens
-        const model = event.model || 'gemini-3.6-flash'
+        // cache writes and reads are charged at their own rates (Anthropic counts them apart)
+        const {
+            inputTokens: plainInputTokens,
+            outputTokens: completionTokens,
+            cacheWriteTokens,
+            cacheReadTokens,
+        } = readUsageTokens(event)
+        // the saved event counts every input token: plain, cache writes and cache reads
+        const inputTokens = plainInputTokens + cacheWriteTokens + cacheReadTokens
+        const totalTokens = inputTokens + completionTokens
+        const model = event.model || DEFAULT_WALLET_MODEL
         const now = new Date()
         const periodStart = startOfUtcMonth(now)
         const periodEnd = startOfNextUtcMonth(now)
 
         const calculatedCost = calculateGenerationCost({
             modelName: model,
-            inputTokens: promptTokens,
+            inputTokens: plainInputTokens,
             outputTokens: completionTokens,
+            cacheWriteTokens,
+            cacheReadTokens,
         })
 
         console.log(
-            `[WORKER LISTENER] Recording UsageEvent for session '${sessionId}': model=${model}, promptTokens=${promptTokens}, completionTokens=${completionTokens}, costInCents=${calculatedCost}`
+            `[WORKER LISTENER] Recording UsageEvent for session '${sessionId}': model=${model}, plainInputTokens=${plainInputTokens}, cacheWriteTokens=${cacheWriteTokens}, cacheReadTokens=${cacheReadTokens}, completionTokens=${completionTokens}, costInCents=${calculatedCost}`
         )
 
         let balanceAfter: number | null = null
@@ -1228,10 +1239,13 @@ export async function chargeRunUsage(
                     userId: session.userId,
                     sessionId,
                     model,
-                    inputTokens: promptTokens,
+                    inputTokens,
                     outputTokens: completionTokens,
                     totalTokens,
                     costInCents: calculatedCost,
+                    ...(cacheWriteTokens || cacheReadTokens
+                        ? { metadata: { cacheWriteTokens, cacheReadTokens } }
+                        : {}),
                     billingSource,
                     periodStart,
                     periodEnd,

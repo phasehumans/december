@@ -1,13 +1,24 @@
 import { prisma } from '@december/database'
-import { BYOK_PROVIDERS, ByokError, createByokProvider } from '@december/providers'
+import {
+    anthropicProvider,
+    BYOK_PROVIDERS,
+    ByokError,
+    createByokProvider,
+} from '@december/providers'
+import {
+    DEFAULT_REASONING_LEVEL,
+    resolveWalletModel,
+    WALLET_PROVIDER,
+    walletModelRefusal,
+} from '@december/shared'
 import { decryptText } from '@december/shared/crypto'
 
 import type { LLMProvider } from '@december/providers'
 import type { SessionEffort } from '@december/shared'
 
 /**
- * How a cloud run pays for model tokens. CREDITS uses december's env keys and the
- * user's wallet. OWN_KEY uses the user's saved key: it is loaded and decrypted here,
+ * How a cloud run pays for model tokens. CREDITS uses december's Anthropic key and the
+ * user's wallet: December credits run on Anthropic only. OWN_KEY uses the user's saved key: it is loaded and decrypted here,
  * kept in memory only, and never put in job data, logs or the sandbox.
  */
 export type BillingSource = 'CREDITS' | 'OWN_KEY'
@@ -96,6 +107,40 @@ export const loadOwnKeyProvider = async (data: {
     return { llm: client, defaultModel: credential.defaultModel }
 }
 
+export class WalletUnavailableError extends Error {
+    constructor(message: string) {
+        super(message)
+        this.name = 'WalletUnavailableError'
+    }
+}
+
+export type WalletClient = { llm: LLMProvider; model: string; provider: string }
+
+/**
+ * The model client of a December credits run: Anthropic with December's key, never
+ * another provider and never a fallback. The model is the Claude model the user picked,
+ * else the default (Claude Sonnet 5.5). Throws when the key is missing or the model is
+ * not a Claude model, so the run fails with a clear error instead of a fake answer.
+ */
+export const loadWalletProvider = (data: { model?: string; apiKey?: string }): WalletClient => {
+    const { model, apiKey } = data
+    const key = apiKey?.trim()
+    if (!key) {
+        throw new WalletUnavailableError(
+            'December credits are not set up on this server (no Anthropic key). Use your own key, or try again later.'
+        )
+    }
+    // a job with no model runs the default. a model of another provider is refused, never
+    // swapped for a Claude model
+    const walletModel = resolveWalletModel(model)
+    if (!walletModel) throw new WalletUnavailableError(walletModelRefusal(String(model)))
+    return {
+        llm: anthropicProvider(undefined, key),
+        model: walletModel,
+        provider: WALLET_PROVIDER,
+    }
+}
+
 // agent-loop error codes that mean the user's key itself failed
 const KEY_FAILURE_CODES: Record<string, 'bad_key' | 'forbidden' | 'no_credits'> = {
     BAD_KEY: 'bad_key',
@@ -139,20 +184,20 @@ export async function* tagOwnKeyErrors(
 
 export interface RunModelConfig {
     model: string
-    /** the effort of the session (fast | deep). runs started without one have none */
+    /** the reasoning level the user picked (low to max). a run started without one has none */
     effort?: SessionEffort
 }
 
 /**
- * The model and the reasoning level of a run, for the agent. The effort of the session is
- * the agent's own `thinkingLevel`: the agent loop sets the level of each model call from
- * it, so a level that is only in `modelOptions` never reaches the model. A model with no
- * reasoning control runs in standard mode (the loop turns the level off), as in the cli.
+ * The model and the reasoning level of a run, for the agent. The level is the agent's own
+ * `thinkingLevel`: the agent loop sets the level of each model call from it, so a level
+ * that is only in `modelOptions` never reaches the model. A model with no reasoning
+ * control runs in standard mode (the loop turns the level off), as in the cli. A run
+ * with no level (the github app) runs at medium.
  */
 export const runModelConfig = (data: RunModelConfig) => {
     const { model, effort } = data
-    // the agent has the same level names: fast and deep
-    const thinkingLevel = effort ?? 'fast'
+    const thinkingLevel = effort ?? DEFAULT_REASONING_LEVEL
     return {
         modelOptions: { model, thinkingLevel },
         thinkingLevel,

@@ -310,20 +310,22 @@ describe('slash menu on Home', () => {
         expect(screen.getByTestId('location').textContent).toBe('/')
     })
 
-    test('/effort and /model show Fast and Deep on credits, and Enter picks one', () => {
+    test('/effort shows the levels of the model and /model the Claude models on credits', () => {
         const onModelChange = mock((_model: string, _provider?: string) => {})
         wrap(<HomeBox onModelChange={onModelChange} />)
 
         type('/effort')
         press('Enter')
-        expect(list().getByText('Fast')).not.toBeNull()
-        expect(list().getByText('Deep')).not.toBeNull()
-        // Fast is the default, so it is the selected row. Down moves to Deep
+        for (const level of ['Low', 'Medium', 'High', 'Extra high', 'Max']) {
+            expect(list().getByText(level)).not.toBeNull()
+        }
+        // Medium is the start, so it is the selected row. Down moves to High
         press('ArrowDown')
         press('Enter')
-        // the switch in the footer follows. a speed is not a model: the server picks that
-        expect(screen.getByRole('radio', { name: 'Deep' }).getAttribute('aria-checked')).toBe(
-            'true'
+        // the model button in the footer follows
+        expect(useModelSelection.getState().level).toBe('high')
+        expect(screen.getByRole('button', { name: 'Select Model' }).textContent).toContain(
+            'Sonnet 5.5 · High'
         )
         expect(onModelChange).not.toHaveBeenCalled()
         expect(box().value).toBe('')
@@ -331,15 +333,20 @@ describe('slash menu on Home', () => {
 
         type('/model')
         press('Enter')
-        expect(list().getByText('Deep')).not.toBeNull()
+        expect(list().getByText('Claude Opus 5.5')).not.toBeNull()
         expect(list().queryByText('GPT-4o')).toBeNull()
+        fireEvent.click(list().getByText('Claude Opus 5.5'))
+        expect(useModelSelection.getState()).toMatchObject({
+            source: 'CREDITS',
+            model: 'claude-opus-5-5',
+        })
     })
 
     test('Esc goes back from the choices, then closes the menu', () => {
         wrap(<HomeBox />)
         type('/model')
         press('Enter')
-        expect(list().getByText('Deep')).not.toBeNull()
+        expect(list().getByText('Claude Sonnet 5.5')).not.toBeNull()
 
         press('Escape')
         expect(list().getByText('/model')).not.toBeNull()
@@ -369,11 +376,8 @@ describe('slash menu on Home', () => {
         // /effort works on a key too: it sets how much the model reasons
         type('/effort')
         press('Enter')
-        fireEvent.click(list().getByText('Fast'))
-        expect(screen.getByRole('radio', { name: 'Fast' }).getAttribute('aria-checked')).toBe(
-            'true'
-        )
-        expect(useModelSelection.getState().source).toBe('OWN_KEY')
+        fireEvent.click(list().getByText('Low'))
+        expect(useModelSelection.getState()).toMatchObject({ source: 'OWN_KEY', level: 'low' })
         // /model now lists the key models
         type('/model')
         press('Enter')
@@ -533,13 +537,13 @@ describe('slash menu on Home', () => {
 
         // the command is typed after the prompt and its choices are open
         expect(box().value).toBe('fix the tests /effort')
-        expect(list().getByText('Deep')).not.toBeNull()
-        const fast = list().getByText('Fast').closest('[role="option"]')
+        expect(list().getByText('High')).not.toBeNull()
+        const medium = list().getByText('Medium').closest('[role="option"]')
         // the current value is the selected row
-        expect(fast?.getAttribute('aria-selected')).toBe('true')
+        expect(medium?.getAttribute('aria-selected')).toBe('true')
 
         // a pick takes the command out of the prompt again
-        fireEvent.click(list().getByText('Deep'))
+        fireEvent.click(list().getByText('High'))
         expect(box().value).toBe('fix the tests ')
         expect(screen.queryByRole('listbox')).toBeNull()
     })
@@ -708,19 +712,19 @@ describe('skills and MCP servers from the server', () => {
             branch: undefined,
             gitRef: undefined,
             issueNumber: undefined,
-            tier: 'fast',
+            model: 'claude-sonnet-5-5',
             planFirst: false,
-            effort: 'fast',
+            effort: 'medium',
             disabledMcps: ['linear'],
         })
         expect(sent[0]).toEqual({
             sessionId: 'session-new',
             projectId: 'session-new',
             prompt: 'write the notes for 2.4',
+            model: 'claude-sonnet-5-5',
             billingSource: 'CREDITS',
-            tier: 'fast',
             planFirst: false,
-            effort: 'fast',
+            effort: 'medium',
             skills: ['ship-notes'],
             disabledMcps: ['linear'],
         })
@@ -747,23 +751,23 @@ describe('skills and MCP servers from the server', () => {
             sessionId: 'session-1',
             projectId: 'session-1',
             prompt: 'now the notes',
+            model: 'claude-sonnet-5-5',
             billingSource: 'CREDITS',
-            tier: 'fast',
             planFirst: false,
-            effort: 'fast',
+            effort: 'medium',
             skills: ['ship-notes'],
         })
     })
 
-    test('on your own key the speed switch shows, and the effort goes out with the prompt', async () => {
+    test('on your own key the levels of the model show, and the level goes out with the prompt', async () => {
         const sent = capturePrompts()
         wrap(<SessionSender sessionId="session-1" />, { keys: true })
 
-        // to the saved key, then Fast
+        // to the saved key, then Low in the model menu
         fireEvent.click(screen.getByRole('radio', { name: 'Your keys' }))
-        const speed = within(screen.getByRole('radiogroup', { name: 'Speed' }))
-        fireEvent.click(speed.getByRole('radio', { name: 'Fast' }))
-        expect(speed.getByRole('radio', { name: 'Fast' }).getAttribute('aria-checked')).toBe('true')
+        fireEvent.click(screen.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Low' }))
+        expect(useModelSelection.getState().level).toBe('low')
 
         type('make the tests pass')
         press('Enter')
@@ -777,7 +781,7 @@ describe('skills and MCP servers from the server', () => {
             provider: 'anthropic',
             billingSource: 'OWN_KEY',
             planFirst: false,
-            effort: 'fast',
+            effort: 'low',
         })
     })
 })
@@ -935,7 +939,7 @@ describe('model control', () => {
     test('with no saved key the source switch still shows, and there is no GitHub icon', () => {
         const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})
         footer({ onSelectModel })
-        expect(screen.getByRole('radiogroup', { name: 'Speed' })).not.toBeNull()
+        expect(screen.getByRole('button', { name: 'Select Model' })).not.toBeNull()
         expect(screen.getByRole('radiogroup', { name: 'Model source' })).not.toBeNull()
         expect(screen.queryByText('Attach repo')).toBeNull()
 
@@ -944,21 +948,26 @@ describe('model control', () => {
         expect(onSelectModel).not.toHaveBeenCalled()
     })
 
-    test('on a phone the speed is text beside the mic, and the switches are in Configuration', () =>
+    test('on a phone the model is text beside the mic, and the switches are in Configuration', () =>
         onPhone(() => {
             const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})
             footer({ onSelectModel }, { keys: true })
             // the footer has no switch: only the text
-            expect(screen.queryByRole('radiogroup', { name: 'Speed' })).toBeNull()
             expect(screen.queryByRole('radiogroup', { name: 'Model source' })).toBeNull()
-            const text = screen.getByRole('button', { name: 'Speed: Fast' })
-            expect(text.textContent).toBe('Fast')
+            const text = screen.getByRole('button', { name: 'Select Model' })
+            expect(text.textContent).toBe('Sonnet 5.5')
 
+            // on credits the text opens the Claude models, with the levels under them
             fireEvent.click(text)
+            const models = within(screen.getByRole('dialog', { name: 'Models' }))
+            expect(models.getByText('Claude Opus 5.5')).not.toBeNull()
+            expect(models.getByText('Extra high')).not.toBeNull()
+            fireEvent.click(models.getByRole('button', { name: 'Back' }))
+
             const sheet = within(screen.getByRole('dialog', { name: 'Configuration' }))
             expect(sheet.getByText('Run on')).not.toBeNull()
-            expect(sheet.getByRole('radiogroup', { name: 'Speed' })).not.toBeNull()
-            expect(sheet.queryByText('Model')).toBeNull()
+            expect(sheet.getByText('Model')).not.toBeNull()
+            expect(sheet.getByText('Sonnet 5.5 · Medium')).not.toBeNull()
             // plan first is /plan, and there is no saved default
             expect(sheet.queryByText('Plan first')).toBeNull()
             expect(sheet.queryByText('Set as default')).toBeNull()
@@ -991,10 +1000,9 @@ describe('model control', () => {
             expect(onSelectModel).toHaveBeenCalledWith('gpt-5.6-sol', 'openai', 'OWN_KEY')
             expect(screen.queryByRole('dialog', { name: 'Models' })).toBeNull()
 
-            // Configuration keeps Speed on a key and adds a Model row. It opens the same list
+            // the Model row of Configuration opens the same list
             fireEvent.click(screen.getByRole('button', { name: 'Configuration' }))
             const sheet = within(screen.getByRole('dialog', { name: 'Configuration' }))
-            expect(sheet.getByRole('radiogroup', { name: 'Speed' })).not.toBeNull()
             fireEvent.click(sheet.getByText('Model'))
             expect(await screen.findByRole('dialog', { name: 'Models' })).not.toBeNull()
             expect(screen.queryByRole('dialog', { name: 'Configuration' })).toBeNull()
@@ -1028,7 +1036,7 @@ describe('model control', () => {
             expect(config.getByText('Run on')).not.toBeNull()
             expect(config.queryByRole('button', { name: 'Back' })).toBeNull()
             fireEvent.click(config.getByRole('radio', { name: 'December credits' }))
-            // credits have no model: the server picks it
+            // credits go back to the last Claude model used on credits
             expect(onSelectCredits).toHaveBeenCalledTimes(1)
             expect(onSelectModel).not.toHaveBeenCalled()
         }))
@@ -1053,24 +1061,27 @@ describe('model control', () => {
         expect(onSelectModel).toHaveBeenCalledWith('claude-sonnet-5', 'anthropic', 'OWN_KEY')
     })
 
-    test('on a key Fast and Deep stay: the speed is how much the model reasons', () => {
-        const onSelectSpeed = mock((_speed: string) => {})
+    test('on a key the levels of the model are in the model menu, after the keys', () => {
+        const onSelectLevel = mock((_level: string) => {})
         footer(
             {
-                onSelectSpeed,
+                onSelectLevel,
                 selectedSource: 'OWN_KEY',
                 selectedModel: 'claude-sonnet-5',
                 selectedProvider: 'anthropic',
-                selectedSpeed: 'deep',
+                selectedLevel: 'high',
             },
             { keys: true }
         )
-        const speed = within(screen.getByRole('radiogroup', { name: 'Speed' }))
-        expect(speed.getByRole('radio', { name: 'Deep' }).getAttribute('aria-checked')).toBe('true')
-        fireEvent.click(speed.getByRole('radio', { name: 'Fast' }))
-        expect(onSelectSpeed).toHaveBeenCalledWith('fast')
-        // the model button is still there
-        expect(screen.getByRole('button', { name: 'Select Model' })).not.toBeNull()
+        const button = screen.getByRole('button', { name: 'Select Model' })
+        expect(button.textContent).toBe('claude-sonnet-5 · High')
+        fireEvent.click(button)
+        const levels = within(screen.getByRole('group', { name: 'Reasoning' }))
+        expect(
+            levels.getByRole('menuitemradio', { name: 'High' }).getAttribute('aria-checked')
+        ).toBe('true')
+        fireEvent.click(levels.getByRole('menuitemradio', { name: 'Max' }))
+        expect(onSelectLevel).toHaveBeenCalledWith('max')
     })
 
     test('on a key the model button lists the keys, and the models of a key open beside it', () => {
@@ -1088,7 +1099,7 @@ describe('model control', () => {
         )
         // no star or key icon text on the button
         const button = screen.getByRole('button', { name: 'Select Model' })
-        expect(button.textContent).toBe('claude-sonnet-5')
+        expect(button.textContent).toBe('claude-sonnet-5 · Medium')
 
         fireEvent.click(button)
         expect(screen.getByText('2 models')).not.toBeNull()
@@ -1096,7 +1107,7 @@ describe('model control', () => {
         fireEvent.click(screen.getByText('gpt-5.6-sol'))
         expect(onSelectModel).toHaveBeenCalledWith('gpt-5.6-sol', 'openai', 'OWN_KEY')
 
-        // credits have no model: the server picks it
+        // credits go back to the last Claude model used on credits
         fireEvent.click(screen.getByRole('radio', { name: 'December credits' }))
         expect(onSelectCredits).toHaveBeenCalledTimes(1)
         expect(onSelectModel).toHaveBeenCalledTimes(1)

@@ -143,6 +143,37 @@ describe('Usage Rates & Cost Calculation - Unit Tests', () => {
             expect(strippedRate.inputRate).toBeCloseTo(0.12)
         })
 
+        it('keeps the first-party price of a Claude model, which December credits pay', async () => {
+            globalThis.fetch = mock(async () => {
+                return new Response(
+                    JSON.stringify({
+                        data: [
+                            {
+                                id: 'anthropic/claude-sonnet-5-5',
+                                pricing: { prompt: '0.000003', completion: '0.000015' },
+                            },
+                        ],
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                )
+            }) as any
+
+            await fetchLiveModelRates(true)
+
+            // Claude Sonnet 5.5: $2 / $10 per 1M, cache reads $0.10 (1M read = 10 cents)
+            const rate = resolveModelRate('claude-sonnet-5-5')
+            expect(rate.inputRate).toBe(2)
+            expect(rate.outputRate).toBe(10)
+            expect(
+                usageService.calculateGenerationCost({
+                    modelName: 'claude-sonnet-5-5',
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    cacheReadTokens: 1_000_000,
+                })
+            ).toBeCloseTo(10, 6)
+        })
+
         it('gracefully handles fetch failures without throwing', async () => {
             globalThis.fetch = mock(async () => {
                 throw new Error('Network error')
@@ -182,72 +213,6 @@ describe('Usage Rates & Cost Calculation - Unit Tests', () => {
                 outputTokens: 0,
             })
             expect(cost).toBe(0.001)
-        })
-
-        it('resolves auto model via DEFAULT_MODEL env variable', () => {
-            const originalDefault = process.env.DEFAULT_MODEL
-            process.env.DEFAULT_MODEL = 'claude-3-5-haiku'
-
-            try {
-                // claude-3-5-haiku: 0.8 input, 4.0 output per 1M tokens
-                const cost = usageService.calculateGenerationCost({
-                    modelName: 'auto',
-                    inputTokens: 10000,
-                    outputTokens: 10000,
-                })
-                // 10000 * 0.8/10000 + 10000 * 4.0/10000 = 0.8 + 4.0 = 4.8 cents
-                expect(cost).toBe(4.8)
-            } finally {
-                if (originalDefault !== undefined) {
-                    process.env.DEFAULT_MODEL = originalDefault
-                } else {
-                    delete process.env.DEFAULT_MODEL
-                }
-            }
-        })
-
-        it('resolves auto model via AUTO_MODEL env variable if DEFAULT_MODEL is unset', () => {
-            const originalDefault = process.env.DEFAULT_MODEL
-            const originalAuto = process.env.AUTO_MODEL
-            delete process.env.DEFAULT_MODEL
-            process.env.AUTO_MODEL = 'gemini-3.6-flash'
-
-            try {
-                const cost = usageService.calculateGenerationCost({
-                    modelName: 'auto',
-                    inputTokens: 10000,
-                    outputTokens: 10000,
-                })
-                // 10000 * 0.1/10000 + 10000 * 0.4/10000 = 0.1 + 0.4 = 0.5 cents
-                expect(cost).toBe(0.5)
-            } finally {
-                if (originalDefault !== undefined) process.env.DEFAULT_MODEL = originalDefault
-                if (originalAuto !== undefined) {
-                    process.env.AUTO_MODEL = originalAuto
-                } else {
-                    delete process.env.AUTO_MODEL
-                }
-            }
-        })
-
-        it('defaults auto model to free model when neither env var is configured', () => {
-            const originalDefault = process.env.DEFAULT_MODEL
-            const originalAuto = process.env.AUTO_MODEL
-            delete process.env.DEFAULT_MODEL
-            delete process.env.AUTO_MODEL
-
-            try {
-                const cost = usageService.calculateGenerationCost({
-                    modelName: 'auto',
-                    inputTokens: 10000,
-                    outputTokens: 10000,
-                })
-                // defaults to openai/gpt-oss-20b:free which has 0 cost
-                expect(cost).toBe(0)
-            } finally {
-                if (originalDefault !== undefined) process.env.DEFAULT_MODEL = originalDefault
-                if (originalAuto !== undefined) process.env.AUTO_MODEL = originalAuto
-            }
         })
 
         it('returns 0 cost for free models regardless of token volume', () => {

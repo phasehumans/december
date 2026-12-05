@@ -1,26 +1,24 @@
+import {
+    DEFAULT_REASONING_LEVEL,
+    DEFAULT_WALLET_MODEL,
+    fitReasoningLevel,
+    reasoningLevelsFor,
+    resolveWalletModel,
+    WALLET_PROVIDER,
+    type PickableReasoningLevel,
+} from '@december/shared/reasoning'
 import { create } from 'zustand'
 
 /** how a cloud run pays for model tokens: december credits, or the user's own key */
 export type BillingSource = 'CREDITS' | 'OWN_KEY'
 
-/**
- * Fast or Deep. On December credits the server picks the model for the speed, so the
- * browser holds no model for credits. On the user's own key the speed is how much the
- * picked model reasons.
- */
-export type Speed = 'fast' | 'deep'
+/** how much the picked model reasons: Low to Max, as far as the model goes */
+export type ReasoningLevel = PickableReasoningLevel
 
-export const SPEEDS: readonly Speed[] = ['fast', 'deep']
-
-export const SPEED_LABELS: Record<Speed, string> = { fast: 'Fast', deep: 'Deep' }
-
-// a new prompt starts on fast; the user switches to deep in the prompt box
-export const DEFAULT_SPEED: Speed = 'fast'
-
-/** december credits. the model and the provider are set only on the user's own key */
+/** December credits on the default Claude model */
 export const DEFAULT_SELECTION = {
-    model: '',
-    provider: '',
+    model: DEFAULT_WALLET_MODEL,
+    provider: WALLET_PROVIDER as string,
     source: 'CREDITS' as BillingSource,
 }
 
@@ -31,51 +29,76 @@ interface ModelChoice {
 }
 
 interface ModelSelectionState extends ModelChoice {
-    speed: Speed
+    level: ReasoningLevel
     /** true once the user picked a model; a saved default never overrides that */
     userChosen: boolean
     /** the last model used on a key, so the switch back from credits restores it */
     lastOwnKey: { model: string; provider: string } | null
+    /** the last Claude model used on credits, so the switch back from a key restores it */
+    lastWalletModel: string
     select: (selection: ModelChoice) => void
-    setSpeed: (speed: Speed) => void
+    setLevel: (level: ReasoningLevel) => void
     applyDefault: (selection: ModelChoice) => void
     reset: () => void
 }
 
-/** credits have no model. a key remembers its model for the switch back */
-const toChoice = (selection: ModelChoice) =>
-    selection.source === 'OWN_KEY'
-        ? {
-              ...selection,
-              lastOwnKey: { model: selection.model, provider: selection.provider },
-          }
-        : { ...DEFAULT_SELECTION }
+/** the levels of a model; none for a model with no reasoning control */
+export const levelsForModel = (provider: string, model: string) =>
+    model ? reasoningLevelsFor({ provider, model }) : []
 
 /**
- * The payment source, the model of the user's own key and the speed picked in any
- * prompt box. The home prompt and the in-session prompt both read and write it, and
- * every prompt sent over the socket uses it, so the choice carries from the home page
- * into the session.
+ * A pick, as the state it leaves. Credits keep a Claude model (another model, or none,
+ * takes the last one used on credits). A key remembers its model for the switch back.
+ * The level moves to the nearest one the new model has.
  */
-export const useModelSelection = create<ModelSelectionState>()((set) => ({
+const toChoice = (selection: ModelChoice, state: ModelSelectionState) => {
+    const choice =
+        selection.source === 'OWN_KEY'
+            ? {
+                  ...selection,
+                  lastOwnKey: { model: selection.model, provider: selection.provider },
+              }
+            : (() => {
+                  const model =
+                      (selection.model && resolveWalletModel(selection.model)) ||
+                      state.lastWalletModel
+                  return {
+                      model,
+                      provider: WALLET_PROVIDER as string,
+                      source: 'CREDITS' as BillingSource,
+                      lastWalletModel: model,
+                  }
+              })()
+    const levels = levelsForModel(choice.provider, choice.model)
+    return {
+        ...choice,
+        level: levels.length > 0 ? fitReasoningLevel(levels, state.level) : state.level,
+    }
+}
+
+const START = {
     ...DEFAULT_SELECTION,
-    speed: DEFAULT_SPEED,
+    level: DEFAULT_REASONING_LEVEL,
     userChosen: false,
     lastOwnKey: null,
-    select: (selection) => set({ ...toChoice(selection), userChosen: true }),
-    setSpeed: (speed) => set({ speed }),
+    lastWalletModel: DEFAULT_WALLET_MODEL,
+}
+
+/**
+ * The payment source, the model and the reasoning level picked in any prompt box. The
+ * home prompt and the in-session prompt both read and write it, and every prompt sent
+ * over the socket uses it, so the choice carries from the home page into the session.
+ */
+export const useModelSelection = create<ModelSelectionState>()((set) => ({
+    ...START,
+    select: (selection) => set((state) => ({ ...toChoice(selection, state), userChosen: true })),
+    setLevel: (level) => set({ level }),
     applyDefault: (selection) =>
-        set((state) => (state.userChosen ? state : { ...state, ...toChoice(selection) })),
-    reset: () =>
-        set({
-            ...DEFAULT_SELECTION,
-            speed: DEFAULT_SPEED,
-            userChosen: false,
-            lastOwnKey: null,
-        }),
+        set((state) => (state.userChosen ? state : { ...state, ...toChoice(selection, state) })),
+    reset: () => set({ ...START }),
 }))
 
 export const getModelSelection = () => {
-    const { model, provider, source, speed } = useModelSelection.getState()
-    return { model, provider, source, speed }
+    const { model, provider, source, level } = useModelSelection.getState()
+    return { model, provider, source, level }
 }

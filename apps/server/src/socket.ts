@@ -1,4 +1,4 @@
-import { isSessionEffort } from '@december/shared'
+import { readSessionEffort } from '@december/shared'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { Queue } from 'bullmq'
 import Redis from 'ioredis'
@@ -360,11 +360,10 @@ export function initSocket(httpServer: any) {
                 model?: string
                 provider?: string
                 billingSource?: 'CREDITS' | 'OWN_KEY'
-                // december credits: fast or deep picks the model on the server
-                tier?: 'fast' | 'deep'
-                // session configuration for this turn and the next ones (#632)
+                // session configuration for this turn and the next ones (#632). effort is
+                // the reasoning level; a page from before levels sends fast or deep
                 planFirst?: boolean
-                effort?: 'fast' | 'deep'
+                effort?: string
                 // skills picked with /name for this message, and the + menu switches
                 skills?: string[]
                 disabledPlugins?: string[]
@@ -509,16 +508,16 @@ export function initSocket(httpServer: any) {
                         return
                     }
 
-                    // plan first and effort for this turn; on credits also the model of the tier
+                    // plan first, the reasoning level and the model of this turn. on credits
+                    // the model is a Claude model: another provider's is refused
                     const turn = await sessionService.resolveTurnConfig({
                         userId,
                         sessionId: targetSessionId,
                         billingSource,
                         model,
                         provider,
-                        tier: isSessionEffort(data.tier) ? data.tier : undefined,
                         planFirst: typeof data.planFirst === 'boolean' ? data.planFirst : undefined,
-                        effort: isSessionEffort(data.effort) ? data.effort : undefined,
+                        effort: readSessionEffort(data.effort),
                         disabledPlugins: toNameList(data.disabledPlugins),
                         disabledMcps: toNameList(data.disabledMcps),
                     })

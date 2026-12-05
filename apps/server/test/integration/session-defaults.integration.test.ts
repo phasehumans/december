@@ -174,7 +174,7 @@ describe('session defaults api', () => {
             expect(res.status).toBe(201)
             expect(res.body.data.session.config).toEqual({
                 planFirst: true,
-                effort: 'fast',
+                effort: 'medium',
                 openPullRequest: false,
             })
         })

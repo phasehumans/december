@@ -1,5 +1,10 @@
 import { getModelDetails } from '@december/providers'
-import { buildRestoreCommand, buildReviewPrompt, parsePullRequestUrl } from '@december/shared'
+import {
+    buildRestoreCommand,
+    buildReviewPrompt,
+    parsePullRequestUrl,
+    readUsageTokens,
+} from '@december/shared'
 
 import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
@@ -90,17 +95,19 @@ const runCommandPrompt = async (data: RunCommandPrompt): Promise<string> => {
     let text = ''
     let inputTokens = 0
     let outputTokens = 0
+    let cacheWriteTokens = 0
+    let cacheReadTokens = 0
     const stream = provider.stream([{ role: 'user', content: prompt }], undefined, system, {
         model,
-        temperature: 0.2,
+        thinkingLevel: 'low',
     })
     for await (const chunk of stream) {
         if (chunk.type === 'text') {
             text += chunk.text
             if (text.length > maxOutputChars) break
         } else if (chunk.type === 'usage') {
-            inputTokens = chunk.promptTokens
-            outputTokens = chunk.completionTokens
+            ;({ inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens } =
+                readUsageTokens(chunk))
         }
     }
     if (!inputTokens && !outputTokens) {
@@ -109,7 +116,15 @@ const runCommandPrompt = async (data: RunCommandPrompt): Promise<string> => {
     }
 
     await usageService
-        .recordDailyUsage({ userId, model: COMMAND_MODEL, inputTokens, outputTokens, kind })
+        .recordDailyUsage({
+            userId,
+            model: COMMAND_MODEL,
+            inputTokens,
+            outputTokens,
+            cacheWriteTokens,
+            cacheReadTokens,
+            kind,
+        })
         .catch((error: unknown) => console.error('[SessionCommand] usage record failed', error))
 
     return text.trim()

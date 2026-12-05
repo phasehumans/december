@@ -1,27 +1,7 @@
 import { runAgentLoop, AgentHarness } from '@december/agent'
 import { prisma } from '@december/database'
-import {
-    geminiProvider,
-    openaiProvider,
-    openrouterProvider,
-    anthropicProvider,
-} from '@december/providers'
 import { isGithubRun } from '@december/shared'
-import {
-    AskQuestionTool,
-    BashTool,
-    BrowserActionTool,
-    BrowserTool,
-    CodeIntelligenceTool,
-    EditFileTool,
-    FindFilesTool,
-    GrepSearchTool,
-    LsTool,
-    ManageTaskTool,
-    ReadFileTool,
-    WebSearchTool,
-    WriteFileTool,
-} from '@december/tools'
+import { AskQuestionTool, CORE_TOOLS, DEFERRED_TOOLS } from '@december/tools'
 import { Sandbox } from 'e2b'
 import Redis from 'ioredis'
 
@@ -59,6 +39,11 @@ import { RemotePlatformAdapter } from './remote-operations'
 import { failedRunEvents, runKillableCommand, stoppableRun } from './run-stop'
 import { E2B_SANDBOX_TIMEOUT_MS, reserveSandboxSlot, touchSandboxActivity } from './sandbox-limits'
 import { applySecretsToSandbox, secretEnvsOf, toSecretEnvs } from './sandbox-secrets'
+import {
+    loadSavedConversation,
+    prismaSavedConversationStore,
+    savedConversationRepository,
+} from './saved-conversation'
 import { buildDenyRulesHook, buildTurnPrompt, createTurnCheckpoint } from './session-commands'
 import { shellQuote } from './shell-quote'
 import { TerminalBridgeService } from './terminal-bridge.service'
@@ -869,40 +854,6 @@ const executeCommand = async (
     return { exitCode: 0, output }
 }
 
-export const getLlmProvider = (providerName?: string, apiKey?: string) => {
-    const key =
-        apiKey ||
-        process.env.GEMINI_API_KEY ||
-        process.env.OPENAI_API_KEY ||
-        process.env.OPENROUTER_API_KEY ||
-        process.env.ANTHROPIC_API_KEY
-    const name = (
-        providerName ||
-        process.env.DEFAULT_LLM_PROVIDER ||
-        (process.env.GEMINI_API_KEY
-            ? 'gemini'
-            : process.env.OPENAI_API_KEY
-              ? 'openai'
-              : process.env.OPENROUTER_API_KEY
-                ? 'openrouter'
-                : 'gemini')
-    ).toLowerCase()
-
-    if (name === 'openai' || (key && key.startsWith('sk-proj-'))) {
-        return openaiProvider(undefined, key)
-    }
-    if (name === 'openrouter' || (key && key.startsWith('sk-or-'))) {
-        return openrouterProvider(key)
-    }
-    if (name === 'anthropic' || (key && key.startsWith('sk-ant-'))) {
-        return anthropicProvider(undefined, key)
-    }
-    if (name === 'agentrouter') {
-        return openaiProvider('https://agentrouter.org/v1', key)
-    }
-    return geminiProvider(key)
-}
-
 const runAgentSession = async (data: RunAgentSessionInput) => {
     const {
         sessionId,
@@ -913,8 +864,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         workspaceDir,
         secrets,
         model,
-        provider,
-        llm: ownKeyLlm,
+        llm: runLlm,
         effort,
         planFirst,
         userMessageSequence,
@@ -927,20 +877,25 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
 
     const effectiveUserRules = userRules
 
-    const hasLlmKey = !!(
-        ownKeyLlm ||
-        process.env.GEMINI_API_KEY ||
-        process.env.OPENAI_API_KEY ||
-        process.env.OPENROUTER_API_KEY ||
-        process.env.ANTHROPIC_API_KEY
-    )
-
+    // the canned answer is only for tests and mock sandboxes. a real run with no model
+    // client fails below: it never shows a fake answer
     const isMock =
         !!mockClientOverride ||
         sandboxId?.startsWith('mock-') ||
         sessionId?.startsWith('mock-') ||
-        !hasLlmKey ||
         process.env.NODE_ENV === 'test'
+
+    if (!isMock && !runLlm) {
+        return (async function* () {
+            yield {
+                data: JSON.stringify({
+                    type: 'AgentError',
+                    error: 'This run has no model to run on. Pick a model and send the message again.',
+                }),
+            }
+            yield { data: JSON.stringify({ type: 'AgentEnd' }) }
+        })()
+    }
 
     if (isMock) {
         const streamGenerator = (async function* () {
@@ -975,24 +930,14 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         signal: data.stop?.signal,
     })
     activeAdapters.add(adapter)
-    // an own-key client never falls back to december keys
-    const llm = ownKeyLlm ?? getLlmProvider(provider)
+    // the client the job chose: the user's own key, or December's Anthropic key on
+    // credits. neither falls back to the other
+    const llm = runLlm!
 
-    const tools = [
-        BashTool,
-        ReadFileTool,
-        WriteFileTool,
-        LsTool,
-        EditFileTool,
-        FindFilesTool,
-        GrepSearchTool,
-        AskQuestionTool,
-        ManageTaskTool,
-        BrowserTool,
-        BrowserActionTool,
-        CodeIntelligenceTool,
-        WebSearchTool,
-    ]
+    // the same tools as the terminal agent (read, write, edit, bash, plan, tool search;
+    // browser, web search, tasks and diff edits load when needed), plus the questions the
+    // web answers. find, grep and ls run through bash, as in the cli
+    const tools = [...CORE_TOOLS, AskQuestionTool]
 
     const secretKeys = Array.isArray(secrets) ? secrets.map((s) => s.key).filter(Boolean) : []
 
@@ -1040,6 +985,21 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     // a pull request only when the user asks for one: this tool saves the ask on the session
     const pullRequestTool = await loadOpenPullRequestTool(sessionId)
 
+    // the real conversation of the session (AgentContext): every save of the agent writes
+    // it, and the next run goes on from it. a run with no prompt sequence keeps none
+    const contextRow = await prisma.session
+        .findUnique({ where: { id: sessionId }, select: { contextStartSequence: true } })
+        .catch(() => null)
+    const contextStart = contextRow?.contextStartSequence ?? 0
+    const savedConversation = Number.isInteger(userMessageSequence)
+        ? savedConversationRepository({
+              store: prismaSavedConversationStore,
+              sessionId,
+              contextStartSequence: contextStart,
+              throughSequence: userMessageSequence as number,
+          })
+        : null
+
     const harness = new AgentHarness({
         llm,
         tools: [
@@ -1047,6 +1007,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             ...(memoryTool ? [memoryTool] : []),
             ...(pullRequestTool ? [pullRequestTool] : []),
         ],
+        deferredTools: DEFERRED_TOOLS,
+        ...(savedConversation ? { sessionRepository: savedConversation } : {}),
         operations: adapter,
         workspaceDir: runWorkspaceDir,
         projectRules: repoRules,
@@ -1058,10 +1020,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         availableSecrets: secretKeys,
         // the session's effort is the agent's reasoning level; runs started without one
         // (github app) stay on fast
-        ...runModelConfig({
-            model: model || process.env.DEFAULT_MODEL || 'gemini-3.6-flash',
-            effort,
-        }),
+        ...runModelConfig({ model, effort }),
     })
 
     const agent = harness.getAgent()
@@ -1119,85 +1078,103 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 const messages: AgentMessage[] = []
                 for (const item of await steering.take()) {
                     messages.push({ role: 'user', content: await toSteeringPrompt(item) })
+                    // the saved conversation now holds this message too
+                    if (item.userMessageSequence !== undefined) {
+                        savedConversation?.markThrough(item.userMessageSequence)
+                    }
                 }
                 return messages
             },
         }
     }
 
-    // Rehydrate past conversational history from PostgreSQL
-    try {
-        const contextRow = await prisma.session.findUnique({
-            where: { id: sessionId },
-            select: { contextStartSequence: true },
-        })
-        const contextStart = contextRow?.contextStartSequence ?? 0
-        const historicalDbMessages = await prisma.message.findMany({
-            where: {
-                sessionId,
-                // /clear and /compact move the start; the saved prompt of this turn is
-                // sent by the loop itself, so the history stops before it
-                sequence: {
-                    gte: contextStart,
-                    ...(userMessageSequence ? { lt: userMessageSequence } : {}),
-                },
-            },
-            orderBy: { sequence: 'asc' },
-        })
+    // the conversation so far: the saved one, exactly as the agent had it, when it is
+    // still good; else rebuilt from the chat rows (older sessions, /clear, /rewind)
+    const saved = Number.isInteger(userMessageSequence)
+        ? await loadSavedConversation({
+              store: prismaSavedConversationStore,
+              sessionId,
+              contextStartSequence: contextStart,
+              userMessageSequence: userMessageSequence as number,
+          }).catch((error: unknown) => {
+              console.warn(`[AGENT EXECUTION] saved conversation unread for '${sessionId}':`, error)
+              return null
+          })
+        : null
+    if (saved) {
+        agent.messages = [{ role: 'system', content: agent.systemPrompt }, ...saved]
+    }
 
-        if (historicalDbMessages && historicalDbMessages.length > 0) {
-            const rehydratedMessages: AgentMessage[] = []
-            for (const msg of historicalDbMessages) {
-                if (msg.role === 'SYSTEM') {
-                    rehydratedMessages.push({ role: 'system', content: msg.content })
-                } else if (msg.role === 'USER') {
-                    rehydratedMessages.push({ role: 'user', content: msg.content })
-                } else if (msg.role === 'ASSISTANT') {
-                    const blocks = Array.isArray(msg.blocks) ? (msg.blocks as any[]) : []
-                    const commandBlocks = blocks.filter((b: any) => b && b.type === 'command')
-                    if (commandBlocks.length > 0) {
-                        const toolCalls = commandBlocks.map((b: any) => ({
-                            id: b.toolCallId,
-                            name: b.toolName,
-                            input:
-                                typeof b.toolInput === 'string'
-                                    ? b.toolInput
-                                    : JSON.stringify(b.toolInput || {}),
-                        }))
-                        rehydratedMessages.push({
-                            role: 'assistant',
-                            content: msg.content || '',
-                            toolCalls,
-                        })
-                        for (const cmd of commandBlocks) {
+    // no usable saved conversation: rebuild it from the chat rows in PostgreSQL
+    if (!saved) {
+        try {
+            const historicalDbMessages = await prisma.message.findMany({
+                where: {
+                    sessionId,
+                    // /clear and /compact move the start; the saved prompt of this turn is
+                    // sent by the loop itself, so the history stops before it
+                    sequence: {
+                        gte: contextStart,
+                        ...(userMessageSequence ? { lt: userMessageSequence } : {}),
+                    },
+                },
+                orderBy: { sequence: 'asc' },
+            })
+
+            if (historicalDbMessages && historicalDbMessages.length > 0) {
+                const rehydratedMessages: AgentMessage[] = []
+                for (const msg of historicalDbMessages) {
+                    if (msg.role === 'SYSTEM') {
+                        rehydratedMessages.push({ role: 'system', content: msg.content })
+                    } else if (msg.role === 'USER') {
+                        rehydratedMessages.push({ role: 'user', content: msg.content })
+                    } else if (msg.role === 'ASSISTANT') {
+                        const blocks = Array.isArray(msg.blocks) ? (msg.blocks as any[]) : []
+                        const commandBlocks = blocks.filter((b: any) => b && b.type === 'command')
+                        if (commandBlocks.length > 0) {
+                            const toolCalls = commandBlocks.map((b: any) => ({
+                                id: b.toolCallId,
+                                name: b.toolName,
+                                input:
+                                    typeof b.toolInput === 'string'
+                                        ? b.toolInput
+                                        : JSON.stringify(b.toolInput || {}),
+                            }))
                             rehydratedMessages.push({
-                                role: 'tool',
-                                toolCallId: (cmd as any).toolCallId,
-                                content: (cmd as any).output || '',
+                                role: 'assistant',
+                                content: msg.content || '',
+                                toolCalls,
+                            })
+                            for (const cmd of commandBlocks) {
+                                rehydratedMessages.push({
+                                    role: 'tool',
+                                    toolCallId: (cmd as any).toolCallId,
+                                    content: (cmd as any).output || '',
+                                })
+                            }
+                        } else {
+                            rehydratedMessages.push({
+                                role: 'assistant',
+                                content: msg.content || '',
                             })
                         }
-                    } else {
-                        rehydratedMessages.push({
-                            role: 'assistant',
-                            content: msg.content || '',
-                        })
                     }
                 }
-            }
 
-            const nonSystemMessages = rehydratedMessages.filter((m) => m.role !== 'system')
-            if (nonSystemMessages.length > 0) {
-                agent.messages = [
-                    { role: 'system', content: agent.systemPrompt },
-                    ...nonSystemMessages,
-                ]
+                const nonSystemMessages = rehydratedMessages.filter((m) => m.role !== 'system')
+                if (nonSystemMessages.length > 0) {
+                    agent.messages = [
+                        { role: 'system', content: agent.systemPrompt },
+                        ...nonSystemMessages,
+                    ]
+                }
             }
+        } catch (rehydrateErr) {
+            console.error(
+                `[AGENT EXECUTION] Error rehydrating context for session '${sessionId}':`,
+                rehydrateErr
+            )
         }
-    } catch (rehydrateErr) {
-        console.error(
-            `[AGENT EXECUTION] Error rehydrating context for session '${sessionId}':`,
-            rehydrateErr
-        )
     }
 
     const streamGenerator = (async function* () {

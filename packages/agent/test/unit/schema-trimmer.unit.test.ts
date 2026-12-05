@@ -23,24 +23,24 @@ describe('Performance & Schema Trimming (Unit)', () => {
         expect(trimmed.properties.filePath.$comment).toBeUndefined()
     })
 
-    test('getAdaptiveThinkingLevel respects user configuration and defaults to fast', () => {
+    test('getAdaptiveThinkingLevel respects user configuration and defaults to low (the old fast)', () => {
         // Slash commands are off
         expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/login' }])).toBe('off')
 
-        // Default is fast for standard and complex prompts
+        // Default is low (the old fast) for standard and complex prompts
         expect(getAdaptiveThinkingLevel([{ role: 'user', content: 'read package.json' }])).toBe(
-            'fast'
+            'low'
         )
         expect(
             getAdaptiveThinkingLevel([
                 { role: 'user', content: 'Add a new utility function to file' },
             ])
-        ).toBe('fast')
+        ).toBe('low')
         expect(
             getAdaptiveThinkingLevel([
                 { role: 'user', content: 'refactor the module architecture and fix broken tests' },
             ])
-        ).toBe('fast')
+        ).toBe('low')
 
         // Explicit user settings are honored
         expect(
@@ -48,7 +48,7 @@ describe('Performance & Schema Trimming (Unit)', () => {
                 [{ role: 'user', content: 'refactor the module architecture' }],
                 'deep'
             )
-        ).toBe('deep')
+        ).toBe('high')
         expect(getAdaptiveThinkingLevel([{ role: 'user', content: 'test prompt' }], 'off')).toBe(
             'off'
         )

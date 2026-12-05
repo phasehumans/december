@@ -1,13 +1,16 @@
+import { DEFAULT_WALLET_MODEL } from './reasoning'
+
 export interface ModelRate {
     name: string
     inputRate: number // USD per 1M tokens
     outputRate: number // USD per 1M tokens
+    /** USD per 1M tokens read from the prompt cache, when it is not 0.1x the input rate */
+    cacheReadRate?: number
+    /** the rates of a call whose prompt (input and cache tokens) is over aboveTokens */
+    longPrompt?: { aboveTokens: number; inputRate: number; outputRate: number }
 }
 
 export const OFFICIAL_MODEL_RATES: Record<string, ModelRate> = {
-    // December Auto Managed
-    'december-auto': { name: 'december-auto', inputRate: 0.1, outputRate: 0.4 },
-
     // Google Gemini
     'gemini-3.8-flash': { name: 'gemini-3.8-flash', inputRate: 0.1, outputRate: 0.4 },
     'gemini-3.7-flash': { name: 'gemini-3.7-flash', inputRate: 0.1, outputRate: 0.4 },
@@ -40,6 +43,45 @@ export const OFFICIAL_MODEL_RATES: Record<string, ModelRate> = {
     },
     'claude-3-opus': { name: 'claude-3-opus', inputRate: 15.0, outputRate: 75.0 },
     'claude-3-opus-latest': { name: 'claude-3-opus-latest', inputRate: 15.0, outputRate: 75.0 },
+    // current Claude models (first-party API prices, USD per 1M tokens)
+    'claude-fable-5-2': {
+        name: 'claude-fable-5-2',
+        inputRate: 8.0,
+        outputRate: 40.0,
+        cacheReadRate: 0.2,
+    },
+    'claude-fable-5-1': {
+        name: 'claude-fable-5-1',
+        inputRate: 10.0,
+        outputRate: 50.0,
+        cacheReadRate: 0.25,
+    },
+    'claude-fable-5': { name: 'claude-fable-5', inputRate: 10.0, outputRate: 50.0 },
+    'claude-opus-5-5': {
+        name: 'claude-opus-5-5',
+        inputRate: 4.0,
+        outputRate: 20.0,
+        cacheReadRate: 0.2,
+    },
+    'claude-opus-5': { name: 'claude-opus-5', inputRate: 5.0, outputRate: 25.0 },
+    'claude-opus-4-8': { name: 'claude-opus-4-8', inputRate: 5.0, outputRate: 25.0 },
+    'claude-opus-4-7': { name: 'claude-opus-4-7', inputRate: 5.0, outputRate: 25.0 },
+    'claude-opus-4-6': { name: 'claude-opus-4-6', inputRate: 5.0, outputRate: 25.0 },
+    'claude-sonnet-5-5': {
+        name: 'claude-sonnet-5-5',
+        inputRate: 2.0,
+        outputRate: 10.0,
+        cacheReadRate: 0.1,
+    },
+    'claude-sonnet-5': { name: 'claude-sonnet-5', inputRate: 2.0, outputRate: 10.0 },
+    'claude-sonnet-4-6': { name: 'claude-sonnet-4-6', inputRate: 3.0, outputRate: 15.0 },
+    'claude-haiku-5-5': {
+        name: 'claude-haiku-5-5',
+        inputRate: 0.1,
+        outputRate: 0.5,
+        longPrompt: { aboveTokens: 100_000, inputRate: 0.5, outputRate: 2.5 },
+    },
+    'claude-haiku-4-5': { name: 'claude-haiku-4-5', inputRate: 1.0, outputRate: 5.0 },
 
     // OpenAI
     'gpt-4o': { name: 'gpt-4o', inputRate: 2.5, outputRate: 10.0 },
@@ -513,39 +555,84 @@ export function resolveModelRate(
 
 export function calculateGenerationCost(data: {
     modelName: string
+    /** input tokens that were neither written to nor read from the prompt cache */
     inputTokens: number
     outputTokens: number
+    /** tokens written to the prompt cache (anthropic): 1.25x the input price */
+    cacheWriteTokens?: number
+    /** tokens read from the prompt cache (anthropic): the model cache price, else 0.1x input */
+    cacheReadTokens?: number
     customCache?: Map<string, ModelRate>
 }): number {
-    const { modelName, inputTokens, outputTokens, customCache } = data
-    if (inputTokens === 0 && outputTokens === 0) {
-        return 0
+    const { modelName, customCache, ...tokens } = data
+    return costOfTokens(resolveModelRate(pricedModelName(modelName), customCache), tokens)
+}
+
+/** the model a usage row is priced at: auto is the default model of December credits */
+export const pricedModelName = (modelName: string) =>
+    modelName === 'auto' || modelName === 'december-auto' ? DEFAULT_WALLET_MODEL : modelName
+
+/**
+ * The cost of one model call in cents, at the price of its model. Cache writes cost 1.25x
+ * the input price and cache reads the model's cache price (0.1x input when it has none).
+ * A prompt over the model's long prompt size is priced at the long prompt rates.
+ */
+export function costOfTokens(
+    rate: ModelRate,
+    tokens: {
+        /** input tokens that were neither written to nor read from the prompt cache */
+        inputTokens: number
+        outputTokens: number
+        cacheWriteTokens?: number
+        cacheReadTokens?: number
     }
+): number {
+    const { inputTokens, outputTokens, cacheWriteTokens = 0, cacheReadTokens = 0 } = tokens
+    const promptTokens = inputTokens + cacheWriteTokens + cacheReadTokens
+    if (promptTokens === 0 && outputTokens === 0) return 0
 
-    let targetModel = modelName
-    if (targetModel === 'auto') {
-        targetModel = (
-            process.env.DEFAULT_MODEL ||
-            process.env.AUTO_MODEL ||
-            'openai/gpt-oss-20b:free'
-        ).trim()
-    }
+    const long = rate.longPrompt && promptTokens > rate.longPrompt.aboveTokens
+    const inputRate = long ? rate.longPrompt!.inputRate : rate.inputRate
+    const outputRate = long ? rate.longPrompt!.outputRate : rate.outputRate
+    const cacheReadRate = (!long && rate.cacheReadRate) || inputRate * 0.1
 
-    const rate = resolveModelRate(targetModel, customCache)
+    // usd per 1m tokens to cents per token: usd/1m * 100 / 1,000,000 = usd/1m / 10,000
+    const rawCost =
+        (inputTokens * inputRate +
+            outputTokens * outputRate +
+            cacheWriteTokens * inputRate * 1.25 +
+            cacheReadTokens * cacheReadRate) /
+        10_000
 
-    // convert usd per 1m tokens to cents per token:
-    // cents/token = (usd/1m * 100) / 1,000,000 = usd/1m / 10,000
-    const inputCentsPerToken = rate.inputRate / 10000
-    const outputCentsPerToken = rate.outputRate / 10000
-
-    const rawCost = inputTokens * inputCentsPerToken + outputTokens * outputCentsPerToken
-
-    if (rawCost <= 0) {
-        return 0
-    }
-
-    // Exact sub-cent precision rounded to 6 decimal places (micro-cent resolution)
+    if (rawCost <= 0) return 0
+    // exact sub-cent precision rounded to 6 decimal places (micro-cent resolution)
     return Math.round(rawCost * 1_000_000) / 1_000_000
+}
+
+/**
+ * The token counts of one model call, from a usage chunk or event. Anthropic counts cache
+ * writes and reads apart from the prompt tokens (`promptTokensExcludeCache`); other
+ * providers count them inside, so they are not charged a second time.
+ */
+export function readUsageTokens(usage: {
+    promptTokens?: number
+    completionTokens?: number
+    cacheCreationInputTokens?: number
+    cacheReadInputTokens?: number
+    promptTokensExcludeCache?: boolean
+}): {
+    inputTokens: number
+    outputTokens: number
+    cacheWriteTokens: number
+    cacheReadTokens: number
+} {
+    const cacheApart = usage.promptTokensExcludeCache === true
+    return {
+        inputTokens: Number(usage.promptTokens) || 0,
+        outputTokens: Number(usage.completionTokens) || 0,
+        cacheWriteTokens: cacheApart ? Number(usage.cacheCreationInputTokens) || 0 : 0,
+        cacheReadTokens: cacheApart ? Number(usage.cacheReadInputTokens) || 0 : 0,
+    }
 }
 
 export function startOfUtcMonth(date: Date = new Date()): Date {

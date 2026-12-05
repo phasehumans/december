@@ -86,7 +86,9 @@ describe('Anthropic Provider (Integration)', () => {
             chunks.push(chunk)
         }
 
-        expect(chunks.length).toBe(6)
+        // the 7th chunk is the answer as blocks, for an exact replay on the next call
+        expect(chunks.length).toBe(7)
+        expect(chunks[6].type).toBe('provider_blocks')
         expect(chunks[0]).toEqual({ type: 'text', text: 'Anthropic ' })
         expect(chunks[1]).toEqual({ type: 'text', text: 'says hi' })
         expect(chunks[2]).toEqual({
@@ -171,7 +173,9 @@ describe('Anthropic Provider (Integration)', () => {
 
     test('should map thinkingLevel to thinking budget_tokens and max_tokens', async () => {
         const provider = anthropicProvider('test-key')
+        // the older models think with a token budget; 4.6 and newer use effort
         const gen = provider.stream([{ role: 'user', content: 'hello' }], undefined, undefined, {
+            model: 'claude-3-7-sonnet-latest',
             thinkingLevel: 'high',
         })
 

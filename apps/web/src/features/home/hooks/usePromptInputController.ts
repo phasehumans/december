@@ -1,9 +1,10 @@
 import { ATTACHMENT_MAX_FILES, checkAttachment } from '@december/shared/attachments'
+import { REASONING_LABELS, WALLET_MODELS, WALLET_PROVIDER } from '@december/shared/reasoning'
 import { useQuery } from '@tanstack/react-query'
 import { KeyRound, Folder } from 'lucide-react'
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react'
 
-import type { BillingSource, Speed } from '@/features/home/model-selection'
+import type { BillingSource, ReasoningLevel } from '@/features/home/model-selection'
 import type { SlashPickOption } from '@/features/home/slash/useSlashMenu'
 import type { PromptInputSubmitOptions, UploadedAttachment } from '@/features/home/types'
 
@@ -11,8 +12,7 @@ import { attachmentAPI } from '@/features/generation/api/attachments'
 import { generationAPI } from '@/features/generation/api/generation'
 import {
     DEFAULT_SELECTION,
-    SPEEDS,
-    SPEED_LABELS,
+    levelsForModel,
     useModelSelection,
 } from '@/features/home/model-selection'
 import { onHomePrefill, takeHomePrefill } from '@/features/home/prefill'
@@ -258,27 +258,30 @@ export const usePromptInputController = ({
         }
     }
 
-    // Fast or Deep: on credits the server picks the model for it, on a key it is how
-    // much the model reasons. every prompt box shows the same speed
-    const selectedSpeed = useModelSelection((state) => state.speed)
-    const handleSelectSpeed = useCallback(
-        (speed: Speed) => useModelSelection.getState().setSpeed(speed),
+    // how much the model reasons, Low to Max. every prompt box shows the same level
+    const selectedLevel = useModelSelection((state) => state.level)
+    const handleSelectLevel = useCallback(
+        (level: ReasoningLevel) => useModelSelection.getState().setLevel(level),
         []
     )
 
-    /** December credits: there is no model to pick */
-    const handleSelectCredits = useCallback(() => {
-        setSelectedModel(DEFAULT_SELECTION.model)
-        setSelectedProvider(DEFAULT_SELECTION.provider)
+    /**
+     * December credits on a Claude model: the one named, or the last one used on credits.
+     * The level moves to the nearest one the model has
+     */
+    const handleSelectCredits = useCallback((model = '') => {
+        useModelSelection.getState().select({ model, provider: WALLET_PROVIDER, source: 'CREDITS' })
+        const picked = useModelSelection.getState()
+        setSelectedModel(picked.model)
+        setSelectedProvider(picked.provider)
         setSelectedSource('CREDITS')
-        useModelSelection.getState().select({ ...DEFAULT_SELECTION })
     }, [])
 
-    /** a model of one of the user's own keys */
+    /** a Claude model on credits, or a model of one of the user's own keys */
     const handleSelectModel = useCallback(
         (model: string, provider?: string, source: BillingSource = 'OWN_KEY') => {
             if (source !== 'OWN_KEY') {
-                handleSelectCredits()
+                handleSelectCredits(model)
                 return
             }
             setSelectedModel(model)
@@ -444,15 +447,28 @@ export const usePromptInputController = ({
     )
     const isOnCredits = selectedSource !== 'OWN_KEY'
 
+    // the levels the picked model has; none for a model with no reasoning control
     const slashEffortOptions = useMemo<SlashPickOption[]>(
         () =>
-            SPEEDS.map((speed) => ({
-                id: speed,
-                label: SPEED_LABELS[speed],
-                selected: selectedSpeed === speed,
-                pick: () => handleSelectSpeed(speed),
+            levelsForModel(selectedProvider, selectedModel).map((level) => ({
+                id: level,
+                label: REASONING_LABELS[level],
+                selected: selectedLevel === level,
+                pick: () => handleSelectLevel(level),
             })),
-        [selectedSpeed, handleSelectSpeed]
+        [selectedProvider, selectedModel, selectedLevel, handleSelectLevel]
+    )
+
+    // December credits run Claude: the Claude models of the wallet
+    const walletModelOptions = useMemo<SlashPickOption[]>(
+        () =>
+            WALLET_MODELS.map((model) => ({
+                id: model.id,
+                label: model.label,
+                selected: isOnCredits && selectedModel === model.id,
+                pick: () => handleSelectCredits(model.id),
+            })),
+        [isOnCredits, selectedModel, handleSelectCredits]
     )
 
     const keyModelOptions = useMemo<SlashPickOption[]>(
@@ -474,8 +490,7 @@ export const usePromptInputController = ({
             }),
         [byokData, isOnCredits, selectedModel, selectedProvider, pickModel]
     )
-    // on credits December picks the model, so /model offers the two speeds
-    const slashModelOptions = isOnCredits ? slashEffortOptions : keyModelOptions
+    const slashModelOptions = isOnCredits ? walletModelOptions : keyModelOptions
 
     const lastOwnKey = useModelSelection((state) => state.lastOwnKey)
     const slashSourceOptions = useMemo<SlashPickOption[]>(() => {
@@ -483,7 +498,7 @@ export const usePromptInputController = ({
             id: 'credits',
             label: 'December credits',
             selected: isOnCredits,
-            pick: handleSelectCredits,
+            pick: () => handleSelectCredits(),
         }
         const credentials = byokData?.credentials || []
         if (credentials.length === 0) {
@@ -753,11 +768,8 @@ export const usePromptInputController = ({
     const handleSubmit = (event?: React.FormEvent) => {
         event?.preventDefault()
         handleAuthCheck(() => {
-            // on December credits the server picks the model, so the prompt names none
-            const ownKeyModel =
-                selectedSource === 'OWN_KEY'
-                    ? { model: selectedModel, provider: selectedProvider }
-                    : { model: undefined, provider: undefined }
+            // the picked model: a Claude model on December credits, a key's model on a key
+            const ownKeyModel = { model: selectedModel, provider: selectedProvider }
 
             // a command typed in full (/rename new title) runs here and is not sent
             const command = slash.trySubmitCommand(input || '')
@@ -844,8 +856,8 @@ export const usePromptInputController = ({
                 billingSource: selectedSource,
                 runConfig: {
                     planFirst: configValues.planFirst,
-                    // fast or deep: on credits the tier, on a key how much the model reasons
-                    effort: selectedSpeed,
+                    // how much the model reasons
+                    effort: selectedLevel,
                     ...(skills.length > 0 ? { skills } : {}),
                     ...switches,
                     ...(sessionMentions.length > 0 ? { sessionMentions } : {}),
@@ -1025,10 +1037,10 @@ export const usePromptInputController = ({
         selectedProvider,
         setSelectedProvider,
         selectedSource,
-        selectedSpeed,
+        selectedLevel,
         handleSelectModel,
         handleSelectCredits,
-        handleSelectSpeed,
+        handleSelectLevel,
         slash,
         attachments,
         attachmentNote,

@@ -1,3 +1,5 @@
+import { reasoningLevelsFor } from '@december/shared'
+
 import catalogData from './model-catalog.json' with { type: 'json' }
 
 import type {
@@ -1537,6 +1539,11 @@ export function supportsModelThinking(model?: string): boolean {
         lower = lower.slice('deepseek/'.length)
     }
 
+    // Claude: the levels of the model, the same list the prompt box shows
+    if (lower.startsWith('claude')) {
+        return reasoningLevelsFor({ provider: 'anthropic', model: lower }).length > 0
+    }
+
     // Explicit non-thinking models first
     if (
         lower.includes('claude-3-5') ||
@@ -1589,7 +1596,11 @@ export function supportsModelThinking(model?: string): boolean {
         }
     }
 
-    // Known thinking / reasoning models
+    // Known thinking / reasoning models. GPT-5 and gpt-oss take a reasoning effort
+    if (lower.startsWith('gpt-5') || lower.startsWith('gpt-oss')) {
+        return true
+    }
+
     if (
         lower.startsWith('o1') ||
         lower.startsWith('o3') ||
@@ -1619,6 +1630,7 @@ export function supportsModelThinking(model?: string): boolean {
     if (
         lower.includes('gemini-2.5') ||
         lower.includes('gemini-3') ||
+        /^gemini-(flash|pro)(-lite)?-latest$/.test(lower) ||
         lower.includes('december-auto') ||
         lower.includes('humans-r1')
     ) {

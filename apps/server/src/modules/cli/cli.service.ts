@@ -1,3 +1,5 @@
+import { readUsageTokens } from '@december/shared'
+
 import { AppError } from '../../shared/appError'
 import { usageService } from '../usage/usage.service'
 
@@ -29,6 +31,9 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
     let hasToolCalls = false
     let usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null =
         null
+    // Anthropic counts the prompt cache apart from the prompt tokens, at its own rates
+    let cacheWriteTokens = 0
+    let cacheReadTokens = 0
 
     const getToolCallIndex = (id: string): number => {
         if (!toolCallIndexMap.has(id)) {
@@ -131,10 +136,14 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
                 }
                 res.write(`data: ${JSON.stringify(sse)}\n\n`)
             } else if (chunk.type === 'usage') {
+                const tokens = readUsageTokens(chunk)
+                cacheWriteTokens = tokens.cacheWriteTokens
+                cacheReadTokens = tokens.cacheReadTokens
+                const promptTokens = tokens.inputTokens + cacheWriteTokens + cacheReadTokens
                 usage = {
-                    prompt_tokens: chunk.promptTokens,
+                    prompt_tokens: promptTokens,
                     completion_tokens: chunk.completionTokens,
-                    total_tokens: chunk.promptTokens + chunk.completionTokens,
+                    total_tokens: promptTokens + chunk.completionTokens,
                 }
             }
         }
@@ -179,9 +188,11 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
                 .recordUsageEvent({
                     userId,
                     model: model || requestedModel,
-                    inputTokens: usage.prompt_tokens || 0,
+                    inputTokens: (usage.prompt_tokens || 0) - cacheWriteTokens - cacheReadTokens,
                     outputTokens: usage.completion_tokens || 0,
                     totalTokens: usage.total_tokens || 0,
+                    cacheWriteTokens,
+                    cacheReadTokens,
                     externalRequestId: `proxy-${Date.now()}-${Math.random().toString(36).substring(7)}`,
                     metadata: {
                         requestedModel,

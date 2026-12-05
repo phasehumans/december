@@ -281,6 +281,7 @@ model Session {
   user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   project         Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
   messages        Message[]
+  agentContext    AgentContext?
   attachments     MessageAttachment[]
   settings        SessionSettings?
   memories        SessionMemory[]
@@ -413,6 +414,22 @@ model SessionMemory {
 
   @@unique([sessionId, key])
   @@index([sessionId])
+}
+
+/// The real conversation of a cloud session, as the agent keeps it: tool calls, tool
+/// results, the model's thinking blocks with their signatures, and compaction. The next
+/// run goes on from it, as the cli does. Message rows are only for display.
+model AgentContext {
+  sessionId            String   @id
+  session              Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  messages             Json
+  /// the session's contextStartSequence when it was saved. /clear and /compact move it,
+  /// and then this conversation is not used
+  contextStartSequence Int
+  /// the sequence of the last prompt it holds. a /rewind that removes that prompt
+  /// makes it unused
+  throughSequence      Int
+  updatedAt            DateTime @updatedAt
 }
 
 model Message {

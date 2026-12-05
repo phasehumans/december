@@ -16,6 +16,17 @@ export interface Message {
     thinking?: string
     thoughtSignature?: string
     thoughtProvider?: string
+    /**
+     * The exact content blocks of an assistant answer, as the provider sent them. The
+     * same provider gets them back unchanged on the next call (Claude checks that its
+     * thinking blocks and their signatures come back as they were).
+     */
+    providerBlocks?: ProviderBlocks
+}
+
+export interface ProviderBlocks {
+    provider: string
+    blocks: unknown[]
 }
 
 export interface ProviderTool {
@@ -28,6 +39,8 @@ export type ProviderStreamChunk =
     | { type: 'text'; text: string }
     | { type: 'thinking_delta'; text: string }
     | { type: 'thought_signature'; signature: string }
+    /** the whole answer as content blocks, once at the end, for an exact replay */
+    | { type: 'provider_blocks'; provider: string; blocks: unknown[] }
     | { type: 'tool_call'; toolCall: ToolCall }
     | {
           type: 'tool_call_delta'

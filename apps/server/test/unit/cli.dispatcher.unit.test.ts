@@ -3,52 +3,50 @@ import { describe, it, expect } from 'bun:test'
 import { env } from '../../src/env'
 import { resolveServerProvider } from '../../src/modules/cli/cli.dispatcher'
 
-describe('CLI Multi-Provider Dispatcher - Unit Tests', () => {
-    describe('resolveServerProvider', () => {
-        it('resolves native geminiProvider for gemini models when GEMINI_API_KEY is configured', () => {
-            const resolution = resolveServerProvider('gemini-3.6-flash')
-            expect(resolution.providerName).toBe('gemini')
-            expect(resolution.provider.id).toBe('gemini')
-            expect(resolution.model).toBe('gemini-3.6-flash')
-        })
+const withAnthropicKey = <T>(key: string | undefined, run: () => T): T => {
+    const original = env.ANTHROPIC_API_KEY
+    ;(env as any).ANTHROPIC_API_KEY = key
+    try {
+        return run()
+    } finally {
+        ;(env as any).ANTHROPIC_API_KEY = original
+    }
+}
 
-        it('normalizes model names with google/ prefix to native gemini provider', () => {
-            const resolution = resolveServerProvider('google/gemini-2.5-flash')
-            expect(resolution.providerName).toBe('gemini')
-            expect(resolution.provider.id).toBe('gemini')
-            expect(resolution.model).toBe('gemini-2.5-flash')
-        })
+describe('the model of a call December pays for', () => {
+    it('is Claude Sonnet 5.5 on Anthropic for no model, auto and december-auto', () => {
+        for (const input of [undefined, '', 'auto', 'december-auto']) {
+            const resolution = resolveServerProvider(input)
+            expect(resolution.providerName).toBe('anthropic')
+            expect(resolution.provider.id).toBe('anthropic')
+            expect(resolution.model).toBe('claude-sonnet-5-5')
+        }
+    })
 
-        it('resolves openrouterProvider fallback for claude models when OPENROUTER_API_KEY is configured', () => {
-            const originalAnthropicKey = env.ANTHROPIC_API_KEY
-            const originalOpenRouterKey = env.OPENROUTER_API_KEY
-            ;(env as any).ANTHROPIC_API_KEY = undefined
-            ;(env as any).OPENROUTER_API_KEY = 'test-openrouter-key'
+    it('keeps a picked Claude model with a price, prefix or not', () => {
+        expect(resolveServerProvider('claude-opus-5-5').model).toBe('claude-opus-5-5')
+        expect(resolveServerProvider('claude-haiku-5-5').model).toBe('claude-haiku-5-5')
+        expect(resolveServerProvider('anthropic/claude-opus-5-5').model).toBe('claude-opus-5-5')
+    })
 
-            try {
-                const resolution = resolveServerProvider('claude-3-7-sonnet-latest')
-                expect(resolution.providerName).toBe('openrouter')
-                expect(resolution.provider.id).toBe('openrouter')
-                expect(resolution.model).toBe('anthropic/claude-3.7-sonnet')
-            } finally {
-                ;(env as any).ANTHROPIC_API_KEY = originalAnthropicKey
-                ;(env as any).OPENROUTER_API_KEY = originalOpenRouterKey
-            }
-        })
+    it('refuses a model of another provider: December credits run Claude only', () => {
+        for (const input of [
+            'gemini-3.6-flash',
+            'gpt-4o',
+            'deepseek-chat',
+            'google/gemini-2.5-flash',
+        ]) {
+            expect(() => resolveServerProvider(input)).toThrow(/Claude/)
+        }
+        try {
+            resolveServerProvider('gpt-4o')
+        } catch (err: any) {
+            expect(err.statusCode).toBe(400)
+        }
+    })
 
-        it('routes december-auto to gemini-3.8-flash under the hood', () => {
-            const resolution = resolveServerProvider('december-auto')
-            expect(resolution.providerName).toBe('gemini')
-            expect(resolution.provider.id).toBe('gemini')
-            expect(resolution.model).toBe('gemini-3.8-flash')
-        })
-
-        it('routes undefined or auto to gemini-3.8-flash under the hood', () => {
-            const resolution = resolveServerProvider('auto')
-            expect(resolution.model).toBe('gemini-3.8-flash')
-
-            const resolutionEmpty = resolveServerProvider('')
-            expect(resolutionEmpty.model).toBe('gemini-3.8-flash')
-        })
+    it('uses the Anthropic key of the server and no other key', () => {
+        const resolution = withAnthropicKey('sk-ant-test', () => resolveServerProvider('auto'))
+        expect(resolution.providerName).toBe('anthropic')
     })
 })

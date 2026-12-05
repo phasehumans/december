@@ -45,24 +45,21 @@ export function sanitizeSchemaForGemini(schema: any): any {
     return result
 }
 
+/**
+ * The Gemini model id to send: the picked id as it is, with no `google/` prefix. A newer
+ * id is never swapped for an older model (Google no longer serves the 2.5 models to new
+ * keys). The bare family names read as the latest model of the family.
+ */
 export function resolveGeminiModel(model?: string): string {
-    let name = model || 'gemini-2.5-flash'
+    let name = model || 'gemini-flash-latest'
     if (name.startsWith('google/')) {
         name = name.slice('google/'.length)
     }
-    const geminiFallbacks: Record<string, string> = {
-        'gemini-3.8-flash': 'gemini-2.5-flash',
-        'gemini-3.7-flash': 'gemini-2.5-flash',
-        'gemini-3.6-flash': 'gemini-2.5-flash',
-        'gemini-3.5-flash': 'gemini-2.5-flash',
-        'gemini-3.5-flash-lite': 'gemini-2.5-flash-lite',
-        'gemini-3.1-pro': 'gemini-2.5-pro',
-        'gemini-3.1-pro-preview': 'gemini-2.5-pro',
-        'gemini-3-pro': 'gemini-2.5-pro',
-        'gemini-flash': 'gemini-2.5-flash',
-        'gemini-pro': 'gemini-2.5-pro',
+    const familyNames: Record<string, string> = {
+        'gemini-flash': 'gemini-flash-latest',
+        'gemini-pro': 'gemini-pro-latest',
     }
-    return geminiFallbacks[name] || name
+    return familyNames[name] || name
 }
 
 export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLMProvider {
@@ -115,12 +112,12 @@ export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLM
             if (supportsThinking) {
                 if (thinkingLevel === 'off') {
                     thinkingConfig = { thinkingBudget: 0 }
-                } else if (
-                    thinkingLevel === 'deep' ||
-                    thinkingLevel === 'high' ||
-                    thinkingLevel === 'medium'
-                ) {
+                } else if (thinkingLevel === 'xhigh' || thinkingLevel === 'max') {
+                    thinkingConfig = { thinkingBudget: 16384, includeThoughts: true }
+                } else if (thinkingLevel === 'deep' || thinkingLevel === 'high') {
                     thinkingConfig = { thinkingBudget: 8192, includeThoughts: true }
+                } else if (thinkingLevel === 'medium') {
+                    thinkingConfig = { thinkingBudget: 4096, includeThoughts: true }
                 } else if (
                     thinkingLevel === 'fast' ||
                     thinkingLevel === 'low' ||

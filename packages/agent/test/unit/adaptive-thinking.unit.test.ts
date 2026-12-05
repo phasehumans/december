@@ -26,7 +26,7 @@ describe('Adaptive Thinking Level Classifier (Unit)', () => {
             { role: 'user', content: 'please refactor the entire authentication service' },
             { role: 'user', content: 'UI message', isUI: true },
         ]
-        expect(getAdaptiveThinkingLevel(messages)).toBe('fast')
+        expect(getAdaptiveThinkingLevel(messages)).toBe('low')
     })
 
     it('returns off for slash commands', () => {
@@ -36,7 +36,7 @@ describe('Adaptive Thinking Level Classifier (Unit)', () => {
         expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/model gpt-4' }])).toBe('off')
     })
 
-    it('defaults to fast for prompts without auto-escalating on refactor, debug, or length keywords', () => {
+    it('defaults to low (the old fast) for prompts without auto-escalating on refactor, debug, or length keywords', () => {
         const heavyQueries = [
             'please refactor the auth middleware to support oauth2 and jwt',
             'debug the memory leak in the websocket connection handler',
@@ -48,21 +48,23 @@ describe('Adaptive Thinking Level Classifier (Unit)', () => {
         ]
 
         for (const query of heavyQueries) {
-            expect(getAdaptiveThinkingLevel([{ role: 'user', content: query }])).toBe('fast')
+            expect(getAdaptiveThinkingLevel([{ role: 'user', content: query }])).toBe('low')
         }
 
         const longPrompt = 'a'.repeat(500)
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: longPrompt }])).toBe('fast')
+        expect(getAdaptiveThinkingLevel([{ role: 'user', content: longPrompt }])).toBe('low')
     })
 
     it('honors explicitly configured reasoning levels', () => {
         const prompt = 'fix tests in packages/agent'
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'deep')).toBe('deep')
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'high')).toBe('deep')
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'fast')).toBe('fast')
+        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'deep')).toBe('high')
+        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'high')).toBe('high')
+        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'fast')).toBe('low')
         expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'off')).toBe('off')
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'auto')).toBe('fast')
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'medium')).toBe('deep')
+        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'auto')).toBe('low')
+        expect(getAdaptiveThinkingLevel([{ role: 'user', content: prompt }], 'medium')).toBe(
+            'medium'
+        )
     })
 
     it('identifies simple conversational greetings for dynamic tool masking', () => {
@@ -143,6 +145,6 @@ describe('Thinking level within one user turn (Unit)', () => {
             // drain events
         }
 
-        expect(levels).toEqual(['deep', 'deep'])
+        expect(levels).toEqual(['high', 'high'])
     })
 })

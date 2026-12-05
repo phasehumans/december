@@ -70,17 +70,13 @@ _Avoid_: body truncation, inline blob storage
 
 ## Prompt box
 
-**Speed**:
-The choice between Fast and Deep for a run. On December credits the server maps the speed to a model. On the user's own key the model stays the same, and the speed sets its reasoning level.
-_Avoid_: effort level, tier, model size
+**Reasoning level**:
+How much the model thinks before it answers: Low, Medium, High, Extra high or Max. The prompt box shows only the levels the picked model has, and a new session starts on Medium. The session config keeps it in the `effort` field; an old Fast reads as Low and an old Deep as High.
+_Avoid_: speed, tier, Fast, Deep, thinking budget
 
-**Fast**:
-The speed that gives quick answers at a lower cost. It asks the model for less reasoning.
-_Avoid_: lite, cheap mode
-
-**Deep**:
-The speed that reasons more for hard work, and the default for a new session.
-_Avoid_: thinking mode, pro mode
+**Credits model**:
+A Claude model that December credits pay for: Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5, on December's Anthropic key. December credits run Claude only; a model of another provider runs on the user's own key. A new session starts on Claude Sonnet 5.5, and Search and the small server calls use Claude Haiku 5.5.
+_Avoid_: tier, auto model
 
 **Attachment**:
 A file the user sends with a prompt in December Cloud. A prompt takes 5 files of 5 MB each, images and text files. The worker writes them into the sandbox.

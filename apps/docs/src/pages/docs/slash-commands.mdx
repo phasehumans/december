@@ -183,8 +183,8 @@ December Cloud has slash commands too. Type `/` in the prompt box to see them. S
 | Command                            | What it does in December Cloud                                                      |
 | :--------------------------------- | :---------------------------------------------------------------------------------- |
 | `/plan [goal]`                     | Make a plan before December changes code.                                           |
-| `/effort`                          | Pick Fast or Deep.                                                                  |
-| `/model`                           | Pick a model.                                                                       |
+| `/effort`                          | Pick the reasoning level of the model.                                              |
+| `/model`                           | Pick a model. On December credits, pick a Claude model.                             |
 | `/switch`                          | Change between December credits and your own keys.                                  |
 | `/voice`                           | Speak a prompt. Shows only if your browser supports speech input.                   |
 | `/review <link>`                   | Review a pull request in a new session. Paste the pull request link. Home only.     |
@@ -218,18 +218,15 @@ December Cloud has slash commands too. Type `/` in the prompt box to see them. S
 | `/docs`, `/changelog`, `/feedback` | Open the page in a new tab.                                                         |
 | `/update`                          | Reload the page. December Cloud is always the newest version after a reload.        |
 
-### Fast and Deep
+### Model and reasoning level
 
-You pick a speed for each run:
+You pick a model and a reasoning level for each run.
 
-- Fast: Quick answers at a lower cost.
-- Deep: More reasoning for hard work. This is the default.
+On December credits, December runs Claude models only: Claude Opus 5.5, Claude Sonnet 5.5, or Claude Haiku 5.5. A new session starts on Claude Sonnet 5.5. To use a model of another provider, add your own key.
 
-On December credits, December picks the model for the speed. Fast uses `gemini-2.5-flash`. Deep uses `gemini-2.5-pro`.
+The reasoning level sets how much the model thinks before it answers: Low, Medium, High, Extra high, or Max. A higher level takes more time and uses more tokens. The list shows only the levels that the model supports.
 
-On your own keys, the model stays the same. The speed sets how much the model reasons.
-
-To change the speed, use the **Fast | Deep** switch at the left of the prompt box, or type `/effort`. On a phone, open **Configuration** and use the **Speed** row.
+To change the model or the level, click the model name at the left of the prompt box, or type `/model` or `/effort`. On a phone, tap the model name next to the microphone.
 
 ### Use your own keys
 
@@ -239,7 +236,7 @@ If you want to use your own keys, add a key in **Settings > API keys** first.
 2. Click the model name at the left of the prompt box.
 3. Point at a key, then select a model from the list beside it.
 
-Fast and Deep also work on your own keys. If a model does not support reasoning control, it runs in standard mode.
+The reasoning levels show under the models of the key. If a model does not support reasoning control, the list shows no levels, and the model runs in standard mode.
 
 To go back to December credits, select **Credits** in the same switch.
 
@@ -278,11 +275,11 @@ If you stop a run, the queued messages stay. Select **Send** on a message to sen
 
 ### Start values of a new session
 
-A new session starts on **Fast**, on December credits, and with no repository. You can change each value in the prompt box before you send the prompt.
+A new session starts on **Claude Sonnet 5.5** at **Medium**, on December credits, and with no repository. You can change each value in the prompt box before you send the prompt.
 
 | Value        | How to change it                                                                                                                           |
 | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
-| Speed        | Select **Fast** or **Deep** in the prompt box.                                                                                             |
+| Model, level | Click the model name in the prompt box. Then select a model and a reasoning level.                                                         |
 | Model source | Select December credits or your keys in the prompt box. If you have no credits left and you saved a key, a new session starts on your key. |
 | Plan first   | Type `/plan`. December writes a plan and waits for your approval before it changes files. Each new session starts with Plan first off.     |
 | Repository   | Type `@repo` in the prompt box and select a repository. December starts from the default branch of the repository.                         |

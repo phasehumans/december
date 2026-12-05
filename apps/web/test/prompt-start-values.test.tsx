@@ -32,7 +32,7 @@ const repo = (name: string, defaultBranch = 'main') => ({
     provider: 'GITHUB' as const,
 })
 
-// a new prompt box starts on fast and december credits, with plan first off: /plan turns
+// a new prompt box starts on Claude Sonnet 5.5 at Medium on december credits, with plan first off: /plan turns
 // it on. there is no saved default for it any more
 describe('the prompt box start values', () => {
     let queryClient: QueryClient
@@ -101,28 +101,30 @@ describe('the prompt box start values', () => {
             { wrapper }
         )
 
-    it('starts on Fast and December credits, and sends fast', async () => {
+    it('starts on Claude Sonnet 5.5 at Medium on December credits, and sends them', async () => {
         const onSubmit = mock((_prompt: string, _options?: any) => {})
         const { result } = openBox(onSubmit)
 
         await waitFor(() => expect(profileAPI.getProfile).toHaveBeenCalled())
-        expect(result.current.selectedSpeed).toBe('fast')
+        expect(result.current.selectedLevel).toBe('medium')
         expect(result.current.selectedSource).toBe('CREDITS')
+        expect(result.current.selectedModel).toBe('claude-sonnet-5-5')
 
         act(() => result.current.handleInputChange('add a login page'))
         act(() => result.current.handleSubmit())
-        expect(onSubmit.mock.calls[0][1].runConfig.effort).toBe('fast')
+        expect(onSubmit.mock.calls[0][1].runConfig.effort).toBe('medium')
+        expect(onSubmit.mock.calls[0][1].model).toBe('claude-sonnet-5-5')
     })
 
-    it('the user can switch to Deep in the box', async () => {
+    it('the user can pick another level in the box', async () => {
         const onSubmit = mock((_prompt: string, _options?: any) => {})
         const { result } = openBox(onSubmit)
-        act(() => result.current.handleSelectSpeed('deep'))
-        expect(result.current.selectedSpeed).toBe('deep')
+        act(() => result.current.handleSelectLevel('max'))
+        expect(result.current.selectedLevel).toBe('max')
 
         act(() => result.current.handleInputChange('a hard refactor'))
         act(() => result.current.handleSubmit())
-        expect(onSubmit.mock.calls[0][1].runConfig.effort).toBe('deep')
+        expect(onSubmit.mock.calls[0][1].runConfig.effort).toBe('max')
     })
 
     it('an old saved plan first default is not used, and no pull request switch is sent', async () => {
@@ -135,7 +137,7 @@ describe('the prompt box start values', () => {
         act(() => result.current.handleSubmit())
         expect(onSubmit.mock.calls[0][1].runConfig).toEqual({
             planFirst: false,
-            effort: 'fast',
+            effort: 'medium',
         })
     })
 
@@ -146,7 +148,7 @@ describe('the prompt box start values', () => {
         await waitFor(() => expect(profileAPI.getProfile).toHaveBeenCalled())
         await waitFor(() => expect(byokAPI.list).toHaveBeenCalled())
         expect(result.current.selectedSource).toBe('CREDITS')
-        expect(result.current.selectedModel).toBe('')
+        expect(result.current.selectedModel).toBe('claude-sonnet-5-5')
     })
 
     it('starts on the first key and its default model when the credits are gone', async () => {

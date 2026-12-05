@@ -1,6 +1,6 @@
 import './env'
 import { prisma } from '@december/database'
-import { isSessionEffort, pausesAfterStop, readStopRequest, runMarkKey } from '@december/shared'
+import { pausesAfterStop, readSessionEffort, readStopRequest, runMarkKey } from '@december/shared'
 import { Queue, Worker, Job } from 'bullmq'
 import Redis from 'ioredis'
 import jwt from 'jsonwebtoken'
@@ -12,10 +12,12 @@ import { startWorkerHeartbeat } from './heartbeat'
 import { processGrpcStream, subscribeToInterrupts } from './listener'
 import {
     loadOwnKeyProvider,
+    loadWalletProvider,
     normalizeBillingSource,
     OwnKeyUnavailableError,
     resolveSecretsEncKey,
     tagOwnKeyErrors,
+    WalletUnavailableError,
 } from './llm-source'
 import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steering'
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
@@ -304,13 +306,45 @@ export const worker = new Worker(
                 if (stoppedBy) return await endStoppedBeforeStart(stoppedBy)
             }
 
-            // own key: load and decrypt it before a sandbox is provisioned. it stays in memory.
-            let ownKeyLlm: LLMProvider | undefined
-            let runModel = model
+            // the model client, before a sandbox is provisioned. own key: the user's key,
+            // decrypted, in memory only. December credits: December's Anthropic key, on the
+            // wallet model the user picked. neither falls back to the other
+            let runLlm: LLMProvider | undefined
+            let runModel: string = model || ''
+            // a level, or an old speed of a job queued before the change (fast is low)
+            const jobEffort = readSessionEffort(job.data.effort)
+            if (billingSource === 'CREDITS') {
+                try {
+                    const wallet = loadWalletProvider({
+                        model,
+                        apiKey: process.env.ANTHROPIC_API_KEY,
+                    })
+                    runLlm = wallet.llm
+                    runModel = wallet.model
+                } catch (walletErr: any) {
+                    if (!(walletErr instanceof WalletUnavailableError)) throw walletErr
+                    console.error(`[WORKER ENGINE] ${walletErr.message}`)
+                    await prisma.session
+                        .update({ where: { id: sessionId }, data: { vmStatus: 'FAILED' } })
+                        .catch(() => {
+                            // Intentionally swallowed: the error event below still ends the run
+                        })
+                    await E2BSandboxService.emitRunFailure({
+                        sessionId,
+                        error: {
+                            type: 'AgentError',
+                            code: 'WALLET_UNAVAILABLE',
+                            error: walletErr.message,
+                            message: walletErr.message,
+                        },
+                    })
+                    return { status: 'FAILED', error: walletErr.message }
+                }
+            }
             if (billingSource === 'OWN_KEY') {
                 try {
                     const ownKey = await loadOwnKeyProvider({ userId, provider })
-                    ownKeyLlm = ownKey.llm
+                    runLlm = ownKey.llm
                     // never fall back to december's default model on the user's provider
                     runModel = model || ownKey.defaultModel
                 } catch (keyErr: any) {
@@ -449,15 +483,14 @@ export const worker = new Worker(
                 sessionId,
                 userId,
                 sandboxId: provisionResult.sandboxId,
-                prompt: job.data.prompt || 'You are Antigravity, an AI agent.',
+                prompt: String(job.data.prompt ?? ''),
                 workspaceDir: '/workspace',
                 token,
                 apiHostUrl,
                 secrets,
                 model: runModel,
-                provider,
-                ...(ownKeyLlm ? { llm: ownKeyLlm } : {}),
-                ...(isSessionEffort(job.data.effort) ? { effort: job.data.effort } : {}),
+                ...(runLlm ? { llm: runLlm } : {}),
+                ...(jobEffort ? { effort: jobEffort } : {}),
                 planFirst: job.data.planFirst === true,
                 ...(Number.isInteger(job.data.userMessageSequence)
                     ? { userMessageSequence: job.data.userMessageSequence }

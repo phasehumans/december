@@ -1,37 +1,110 @@
 import Anthropic from '@anthropic-ai/sdk'
+import {
+    fitReasoningLevel,
+    normalizeReasoningLevel,
+    reasoningLevelsFor,
+    safeParseJson,
+} from '@december/shared'
 
-import { createProvider, supportsModelThinking } from '../models.ts'
+import { createProvider } from '../models.ts'
 import { normalizeForAnthropic } from '../normalizer/index.ts'
 
 import type { LLMProvider, Message, ProviderStreamChunk, ProviderTool } from '../types.ts'
 
+/** the model a request with no model uses */
+export const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5'
+
+// old ids that still resolve. every other id goes to the API as it is
+const LEGACY_MODEL_ALIASES: Record<string, string> = {
+    'claude-3-7-sonnet': 'claude-3-7-sonnet-20250219',
+    'claude-3-5-sonnet': 'claude-3-5-sonnet-20241022',
+    'claude-3-5-haiku': 'claude-3-5-haiku-20241022',
+    'claude-3-opus': 'claude-3-opus-20240229',
+    'claude-3-7-sonnet-latest': 'claude-3-7-sonnet-20250219',
+    'claude-3-5-sonnet-latest': 'claude-3-5-sonnet-20241022',
+    'claude-3-5-haiku-latest': 'claude-3-5-haiku-20241022',
+    'claude-3-opus-latest': 'claude-3-opus-20240229',
+}
+
+/**
+ * The model id sent to the API. The `anthropic/` prefix is removed and a dotted version
+ * (claude-opus-4.8) becomes the API id (claude-opus-4-8). A current model is never
+ * swapped for another one.
+ */
 export function resolveAnthropicModel(model?: string): string {
-    let name = model || 'claude-3-7-sonnet-latest'
+    let name = (model || DEFAULT_ANTHROPIC_MODEL).trim()
     if (name.startsWith('anthropic/')) {
         name = name.slice('anthropic/'.length)
     }
-    const aliasMap: Record<string, string> = {
-        'claude-opus-5': 'claude-3-7-sonnet-latest',
-        'claude-sonnet-5': 'claude-3-7-sonnet-latest',
-        'claude-fable-5-1': 'claude-3-7-sonnet-latest',
-        'claude-fable-5.1': 'claude-3-7-sonnet-latest',
-        'claude-opus-4.8': 'claude-3-7-sonnet-latest',
-        'claude-opus-4.7': 'claude-3-7-sonnet-latest',
-        'claude-sonnet-4.6': 'claude-3-7-sonnet-latest',
-        'claude-opus-4.6': 'claude-3-7-sonnet-latest',
-        'claude-opus-4.5': 'claude-3-7-sonnet-latest',
-        'claude-sonnet-4.5': 'claude-3-7-sonnet-latest',
-        'claude-haiku-4.5': 'claude-3-5-haiku-latest',
-        'claude-3-7-sonnet': 'claude-3-7-sonnet-20250219',
-        'claude-3-5-sonnet': 'claude-3-5-sonnet-20241022',
-        'claude-3-5-haiku': 'claude-3-5-haiku-20241022',
-        'claude-3-opus': 'claude-3-opus-20240229',
-        'claude-3-7-sonnet-latest': 'claude-3-7-sonnet-20250219',
-        'claude-3-5-sonnet-latest': 'claude-3-5-sonnet-20241022',
-        'claude-3-5-haiku-latest': 'claude-3-5-haiku-20241022',
-        'claude-3-opus-latest': 'claude-3-opus-20240229',
+    name = name.replace(/^(claude-(?:opus|sonnet|haiku|fable|mythos)-\d+)\.(\d)/, '$1-$2')
+    return LEGACY_MODEL_ALIASES[name] || name
+}
+
+// thinking budgets of the older models that take one (Claude 3.7 to 4.5)
+const LEGACY_BUDGETS: Record<string, number> = {
+    low: 2048,
+    medium: 8192,
+    high: 8192,
+    xhigh: 16384,
+    max: 16384,
+}
+
+/**
+ * The model, thinking, effort, output cap and temperature of one request.
+ * - Claude 4.6 and newer: adaptive thinking, with the reasoning level as `effort`. These
+ *   models cannot turn thinking off, so `off` runs at low effort. No temperature.
+ * - Claude 3.7 to 4.5: thinking with a token budget, as before.
+ * - Older models: no thinking.
+ */
+export function buildAnthropicRequestOptions(modelOptions?: Record<string, any>) {
+    const model = resolveAnthropicModel(modelOptions?.model)
+    const levels = reasoningLevelsFor({ provider: 'anthropic', model })
+    const level = normalizeReasoningLevel(modelOptions?.thinkingLevel)
+    const requestedMax = Number(modelOptions?.max_tokens) || undefined
+
+    // 4.6 and newer offer max: they take adaptive thinking and effort
+    if (levels.includes('max')) {
+        const effort = fitReasoningLevel(levels, level === 'off' ? 'low' : level)
+        return {
+            model,
+            max_tokens: requestedMax ?? 64000,
+            thinking: { type: 'adaptive' as const, display: 'summarized' as const },
+            output_config: { effort },
+            temperature: undefined,
+            thinkingEnabled: true,
+        }
     }
-    return aliasMap[name] || name
+
+    if (levels.length > 0 && level !== 'off') {
+        const budget = LEGACY_BUDGETS[fitReasoningLevel(levels, level) ?? 'low'] ?? 2048
+        return {
+            model,
+            max_tokens: Math.max(requestedMax ?? 8192, budget + 1024),
+            thinking: { type: 'enabled' as const, budget_tokens: budget },
+            output_config: undefined,
+            temperature: undefined,
+            thinkingEnabled: true,
+        }
+    }
+
+    return {
+        model,
+        max_tokens: requestedMax ?? 8192,
+        thinking: undefined,
+        output_config: undefined,
+        temperature: modelOptions?.temperature,
+        thinkingEnabled: false,
+    }
+}
+
+/** a refusal ends the answer: it is an error for the run, never retried as a blank */
+export class AnthropicRefusalError extends Error {
+    constructor() {
+        super(
+            'Claude declined this request (safety refusal). Rephrase the request or pick another model.'
+        )
+        this.name = 'AnthropicRefusalError'
+    }
 }
 
 export function anthropicProvider(
@@ -113,29 +186,14 @@ export function anthropicProvider(
         ): AsyncGenerator<ProviderStreamChunk, void, unknown> {
             const resolvedSystemPrompt =
                 systemPrompt || (messages[0]?.role === 'system' ? messages[0].content : undefined)
-            const resolvedModel = resolveAnthropicModel(modelOptions?.model)
-            const thinkingLevel = modelOptions?.thinkingLevel
-            let thinking: { type: 'enabled'; budget_tokens: number } | undefined
-            let maxTokens = modelOptions?.max_tokens || 4096
-
-            const supportsThinking = supportsModelThinking(resolvedModel)
-
-            if (supportsThinking && thinkingLevel !== 'off') {
-                const budget =
-                    thinkingLevel === 'deep' ||
-                    thinkingLevel === 'high' ||
-                    thinkingLevel === 'medium'
-                        ? 8192
-                        : 2048
-                thinking = { type: 'enabled', budget_tokens: budget }
-                maxTokens = Math.max(maxTokens, budget + 1024)
-            }
+            const request = buildAnthropicRequestOptions(modelOptions)
+            const resolvedModel = request.model
 
             // Cross-provider message normalization
             const antMessages = normalizeForAnthropic(messages, {
                 model: resolvedModel,
                 systemPrompt: resolvedSystemPrompt,
-                thinkingEnabled: supportsThinking && thinking !== undefined,
+                thinkingEnabled: request.thinkingEnabled,
             })
 
             // Tier 3 Prompt Caching: Mark history prefix (2 turns back) and last message
@@ -213,10 +271,13 @@ export function anthropicProvider(
                     system: formattedSystem as any,
                     tools: antTools && antTools.length > 0 ? antTools : undefined,
                     stream: true,
-                    max_tokens: maxTokens,
-                    temperature: thinking ? undefined : modelOptions?.temperature,
-                    thinking: thinking as any,
-                },
+                    max_tokens: request.max_tokens,
+                    ...(request.temperature !== undefined
+                        ? { temperature: request.temperature }
+                        : {}),
+                    ...(request.thinking ? { thinking: request.thinking as any } : {}),
+                    ...(request.output_config ? { output_config: request.output_config } : {}),
+                } as any,
                 { signal }
             )
 
@@ -226,8 +287,16 @@ export function anthropicProvider(
             let completionTokens = 0
             let cacheCreationInputTokens = 0
             let cacheReadInputTokens = 0
+            let stopReason: string | undefined
+            // the answer as content blocks, by index, for an exact replay on the next call
+            const blocks: Record<string, any>[] = []
+            const toolJson = new Map<number, string>()
 
-            for await (const event of stream) {
+            for await (const event of stream as any) {
+                trackAnswerBlock({ event, blocks, toolJson })
+                if (event.type === 'message_delta' && event.delta?.stop_reason) {
+                    stopReason = event.delta.stop_reason
+                }
                 if (event.type === 'message_start' && event.message.usage) {
                     promptTokens += event.message.usage.input_tokens
                     const rawUsage = event.message.usage as any
@@ -284,8 +353,50 @@ export function anthropicProvider(
                     promptTokensExcludeCache: true,
                 }
             }
+
+            if (stopReason === 'refusal') {
+                throw new AnthropicRefusalError()
+            }
+
+            const answer = blocks.filter(Boolean)
+            if (answer.length > 0) {
+                yield { type: 'provider_blocks', provider: 'anthropic', blocks: answer }
+            }
         }
     )
+}
+
+/** builds the content blocks of an answer from its stream events */
+function trackAnswerBlock(data: {
+    event: any
+    blocks: Record<string, any>[]
+    toolJson: Map<number, string>
+}) {
+    const { event, blocks, toolJson } = data
+    if (event.type === 'content_block_start' && event.content_block) {
+        const block = structuredClone(event.content_block)
+        if (block.type === 'tool_use') {
+            block.input = {}
+            toolJson.set(event.index, '')
+        }
+        blocks[event.index] = block
+        return
+    }
+    const block = blocks[event.index]
+    if (!block) return
+    if (event.type === 'content_block_delta') {
+        const delta = event.delta || {}
+        if (delta.type === 'text_delta') block.text = `${block.text || ''}${delta.text}`
+        else if (delta.type === 'thinking_delta')
+            block.thinking = `${block.thinking || ''}${delta.thinking}`
+        else if (delta.type === 'signature_delta')
+            block.signature = `${block.signature || ''}${delta.signature}`
+        else if (delta.type === 'input_json_delta')
+            toolJson.set(event.index, `${toolJson.get(event.index) || ''}${delta.partial_json}`)
+    } else if (event.type === 'content_block_stop' && block.type === 'tool_use') {
+        const raw = toolJson.get(event.index) || ''
+        block.input = raw ? (safeParseJson(raw) ?? {}) : {}
+    }
 }
 
 export class AnthropicProvider implements LLMProvider {

@@ -241,6 +241,47 @@ describe('spend limits: the charge of a run', () => {
         expect(low.sent).toHaveLength(1)
     })
 
+    it('charges the cache tokens of a Claude call at their rates', async () => {
+        // Claude Sonnet 5.5: $2 input per million. 1M cache reads cost $0.10, 1M cache
+        // writes cost 125% ($2.50), and 1M plain input costs $2.00
+        const run = await runOf({ creditBalance: 5000 })
+        await chargeRunUsage(
+            run.sessionId,
+            {
+                type: 'AgentUsage',
+                model: 'claude-sonnet-5-5',
+                promptTokens: 1_000_000,
+                completionTokens: 0,
+                cacheCreationInputTokens: 1_000_000,
+                cacheReadInputTokens: 1_000_000,
+                promptTokensExcludeCache: true,
+            },
+            'CREDITS',
+            run.publish
+        )
+        expect(await costOf(run.sessionId)).toBeCloseTo(460, 5)
+        const [event] = await prisma.usageEvent.findMany({ where: { sessionId: run.sessionId } })
+        expect(event!.inputTokens).toBe(3_000_000)
+    })
+
+    it('does not charge cache reads twice when the input count already holds them', async () => {
+        // OpenAI counts cached tokens inside the prompt tokens
+        const run = await runOf({ creditBalance: 5000 })
+        await chargeRunUsage(
+            run.sessionId,
+            {
+                type: 'AgentUsage',
+                model: 'claude-sonnet-5-5',
+                promptTokens: 1_000_000,
+                completionTokens: 0,
+                cacheReadInputTokens: 500_000,
+            },
+            'CREDITS',
+            run.publish
+        )
+        expect(await costOf(run.sessionId)).toBeCloseTo(200, 5)
+    })
+
     it('sends no CreditsLow when the user turned the alert off', async () => {
         const off = await runOf({ creditBalance: 100, lowBalanceAlertCents: null })
         await chargeRunUsage(off.sessionId, usage, 'CREDITS', off.publish)

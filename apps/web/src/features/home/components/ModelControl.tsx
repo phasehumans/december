@@ -1,3 +1,11 @@
+import {
+    DEFAULT_REASONING_LEVEL,
+    DEFAULT_WALLET_MODEL,
+    REASONING_LABELS,
+    WALLET_MODELS,
+    WALLET_PROVIDER,
+    walletModelLabel,
+} from '@december/shared/reasoning'
 import { Check, ChevronRight, KeyRound } from 'lucide-react'
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -6,12 +14,10 @@ import { CascadeMenu, type CascadeItem } from './CascadeMenu'
 import { ListSearch } from './PromptMenus'
 
 import {
-    DEFAULT_SPEED,
-    SPEEDS,
-    SPEED_LABELS,
+    levelsForModel,
     useModelSelection,
     type BillingSource,
-    type Speed,
+    type ReasoningLevel,
 } from '@/features/home/model-selection'
 import { useByokList } from '@/features/profile/hooks/useByokData'
 import { useBottomSheet } from '@/shared/components/ui/BottomSheet'
@@ -20,16 +26,16 @@ import { cn } from '@/shared/lib/utils'
 
 interface ModelControlProps {
     isAuthenticated?: boolean
-    /** the model of the user's own key. December credits have no model in the browser */
+    /** a Claude model on December credits, or the model of the user's own key */
     selectedModel?: string
     selectedProvider?: string
     selectedSource: BillingSource
-    selectedSpeed?: Speed
-    /** a model of one of the user's own keys */
+    selectedLevel?: ReasoningLevel
+    /** a Claude model on credits (source CREDITS), or a model of one of the user's keys */
     onSelectModel?: (model: string, provider?: string, source?: BillingSource) => void
     /** the switch to December credits */
     onSelectCredits?: () => void
-    onSelectSpeed?: (speed: Speed) => void
+    onSelectLevel?: (level: ReasoningLevel) => void
 }
 
 interface KeyGroup {
@@ -38,10 +44,6 @@ interface KeyGroup {
     models: string[]
 }
 
-const SPEED_TIPS: Record<Speed, string> = {
-    fast: 'Fast: quick answers, lower cost',
-    deep: 'Deep: more reasoning for hard work',
-}
 // lists longer than this get a search box
 const SEARCH_FROM = 9
 
@@ -53,6 +55,93 @@ const rowClass =
     'flex items-center justify-between gap-3 px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#EDEDEF] hover:bg-[#252525] transition-colors outline-none w-full min-w-0 cursor-pointer'
 
 const shortName = (model: string) => model.split('/').pop() || model
+
+/** the picked model and its provider. credits with no model run the default Claude model */
+const pickedModel = (props: ModelControlProps) =>
+    props.selectedSource === 'OWN_KEY'
+        ? { model: props.selectedModel || '', provider: props.selectedProvider || '' }
+        : { model: props.selectedModel || DEFAULT_WALLET_MODEL, provider: WALLET_PROVIDER }
+
+/** the name of the picked model: "Sonnet 5.5" on credits (no "Claude"), the model id on a key */
+const modelName = (props: ModelControlProps) =>
+    props.selectedSource === 'OWN_KEY'
+        ? shortName(pickedModel(props).model)
+        : walletModelLabel(pickedModel(props).model).replace(/^Claude /, '')
+
+/** the levels of the picked model; none for a model with no reasoning control */
+const useLevels = (props: ModelControlProps) => {
+    const { model, provider } = pickedModel(props)
+    return React.useMemo(() => levelsForModel(provider, model), [provider, model])
+}
+
+/** the model and its level, as the model button reads: "Sonnet 5.5 · Medium" */
+const useModelText = (props: ModelControlProps) => {
+    const levels = useLevels(props)
+    const level = props.selectedLevel ?? DEFAULT_REASONING_LEVEL
+    const name = modelName(props)
+    return levels.includes(level) ? `${name} · ${REASONING_LABELS[level]}` : name
+}
+
+/** the levels of the picked model, under its models in the model menu */
+const LevelList: React.FC<ModelControlProps & { onPicked?: () => void }> = (props) => {
+    const { selectedLevel = DEFAULT_REASONING_LEVEL, onSelectLevel, onPicked } = props
+    const levels = useLevels(props)
+    if (levels.length === 0) return null
+    return (
+        <div role="group" aria-label="Reasoning" className="flex flex-col">
+            <div className="mx-2 my-1 border-t border-[#2A2928]" />
+            <div className="px-3 pt-1 pb-0.5 text-[11.5px] font-medium text-[#8F8E8D]">
+                Reasoning
+            </div>
+            {levels.map((level) => (
+                <button
+                    key={level}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selectedLevel === level}
+                    onClick={() => {
+                        onSelectLevel?.(level)
+                        onPicked?.()
+                    }}
+                    className={rowClass}
+                >
+                    <span className="truncate">{REASONING_LABELS[level]}</span>
+                    {selectedLevel === level && (
+                        <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                    )}
+                </button>
+            ))}
+        </div>
+    )
+}
+
+/** the Claude models of December credits */
+const WalletModelList: React.FC<ModelControlProps & { onPicked?: () => void }> = (props) => {
+    const { onSelectModel, onPicked } = props
+    const selectedModel = pickedModel(props).model
+    return (
+        <>
+            {WALLET_MODELS.map((model) => (
+                <button
+                    key={model.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selectedModel === model.id}
+                    onClick={() => {
+                        onPicked?.()
+                        onSelectModel?.(model.id, WALLET_PROVIDER, 'CREDITS')
+                    }}
+                    className={rowClass}
+                >
+                    <span className="truncate">{model.label}</span>
+                    {selectedModel === model.id && (
+                        <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                    )}
+                </button>
+            ))}
+        </>
+    )
+}
 
 /** the models of one saved key. a pick switches the run to that key */
 const KeyModelList: React.FC<{
@@ -140,7 +229,7 @@ const segmentClass = (isActive: boolean) =>
         'flex items-center justify-center w-8 h-7 rounded-full transition-colors outline-none cursor-pointer touch-manipulation',
         isActive ? 'bg-white/10 text-[#EDEDEF]' : 'text-[#8E8E8E] hover:text-[#EDEDEF]'
     )
-/** a segment with a word in it: Fast | Deep, Credits | Your keys */
+/** a segment with a word in it: Credits | Your keys */
 const wordSegmentClass = (isActive: boolean) =>
     cn(
         'px-2.5 h-7 rounded-full text-[12px] font-medium transition-colors outline-none cursor-pointer touch-manipulation',
@@ -245,33 +334,6 @@ export const SourceSwitch: React.FC<
     )
 }
 
-/**
- * The Fast | Deep switch. On December credits the server picks the model for the
- * speed. On your own key the speed is how much the picked model reasons.
- */
-export const SpeedSwitch: React.FC<ModelControlProps & { className?: string }> = ({
-    selectedSpeed = DEFAULT_SPEED,
-    onSelectSpeed,
-    className,
-}) => (
-    <div role="radiogroup" aria-label="Speed" className={cn(groupClass, 'shrink-0', className)}>
-        {SPEEDS.map((value) => (
-            <div key={value} className="relative group/seg">
-                <button
-                    type="button"
-                    role="radio"
-                    aria-checked={selectedSpeed === value}
-                    onClick={() => onSelectSpeed?.(value)}
-                    className={wordSegmentClass(selectedSpeed === value)}
-                >
-                    {SPEED_LABELS[value]}
-                </button>
-                <span className={tooltipClass}>{SPEED_TIPS[value]}</span>
-            </div>
-        ))}
-    </div>
-)
-
 /** credits or your keys as the first Configuration row, for phones */
 export const SourceConfigRow: React.FC<ModelControlProps & { onOpenAuth?: () => void }> = (
     props
@@ -282,22 +344,14 @@ export const SourceConfigRow: React.FC<ModelControlProps & { onOpenAuth?: () => 
     </div>
 )
 
-/** Fast | Deep as a Configuration row, for phones */
-export const SpeedConfigRow: React.FC<ModelControlProps> = (props) => (
-    <div className={configRowClass}>
-        <span>Speed</span>
-        <SpeedSwitch {...props} className="ml-0" />
-    </div>
-)
-
 /**
- * The Model row of Configuration, for phones on your own key. It opens the model list,
- * the level under Configuration in the same sheet.
+ * The Model row of Configuration, for phones. It reads the model and its level, and opens
+ * the model list (the levels under the models), the level under Configuration in the same
+ * sheet.
  */
 export const ModelConfigRow: React.FC<ModelControlProps & { onOpen: () => void }> = (props) => {
-    const { selectedModel, onOpen } = props
-    const { isOnKey } = useModelSource(props)
-    if (!isOnKey) return null
+    const { onOpen } = props
+    const text = useModelText(props)
 
     return (
         <button
@@ -310,7 +364,7 @@ export const ModelConfigRow: React.FC<ModelControlProps & { onOpen: () => void }
         >
             <span>Model</span>
             <span className="flex items-center gap-1.5 min-w-0 text-[12.5px] font-normal text-[#8F8E8D]">
-                <span className="truncate max-w-[160px]">{shortName(selectedModel || '')}</span>
+                <span className="truncate max-w-[180px]">{text}</span>
                 <ChevronRight className="w-3.5 h-3.5 shrink-0" />
             </span>
         </button>
@@ -318,33 +372,29 @@ export const ModelConfigRow: React.FC<ModelControlProps & { onOpen: () => void }
 }
 
 /**
- * Phones: the text left of the mic. On December credits it reads Fast or Deep and opens
- * Configuration. On your own key it reads the model name and opens the model list, the
- * level under Configuration: Back goes up to the credits / keys switch.
+ * Phones: the text left of the mic. It reads the model name and opens the model list
+ * with the levels under it, the level under Configuration: Back goes up to the credits /
+ * keys switch.
  */
 export const PhoneModelText: React.FC<
     ModelControlProps & {
         onOpenAuth?: () => void
-        onOpenConfig: () => void
         onOpenModels: () => void
     }
 > = (props) => {
-    const { isAuthenticated, selectedModel, selectedSpeed = DEFAULT_SPEED } = props
-    const { onOpenAuth, onOpenConfig, onOpenModels } = props
-    const { isOnKey } = useModelSource(props)
-    const text = isOnKey ? shortName(selectedModel || '') : SPEED_LABELS[selectedSpeed]
+    const { isAuthenticated, onOpenAuth, onOpenModels } = props
+    const text = modelName(props)
 
     return (
         <button
             type="button"
-            aria-label={isOnKey ? 'Select Model' : `Speed: ${text}`}
+            aria-label="Select Model"
             onClick={() => {
                 if (!isAuthenticated && onOpenAuth) {
                     onOpenAuth()
                     return
                 }
-                if (isOnKey) onOpenModels()
-                else onOpenConfig()
+                onOpenModels()
             }}
             className="flex items-center gap-1 h-8 px-2 rounded-full text-[12px] font-medium text-[#8E8E8E] active:bg-white/5 transition-colors outline-none cursor-pointer touch-manipulation min-w-0"
         >
@@ -364,8 +414,11 @@ const ManageKeysRow: React.FC<{ onPick: () => void }> = ({ onPick }) => (
     </button>
 )
 
-/** the rows of the phone model list: with more than one key, the keys come first */
-const KeyModelsList: React.FC<
+/**
+ * The rows of the phone model list: the Claude models on credits; on a key its models
+ * (with more than one key, the keys come first). The levels of the model come after.
+ */
+const PhoneModelsList: React.FC<
     ModelControlProps & {
         groups: KeyGroup[]
         /** the key whose models show. null for the list of keys */
@@ -379,11 +432,22 @@ const KeyModelsList: React.FC<
     const navigate = useNavigate()
     // the keys page opens after the sheet has closed
     const { closeThen } = useBottomSheet()
+    const { isOnKey } = useModelSource(props)
     const openGroup =
         groups.length === 1 ? groups[0] : groups.find((group) => group.provider === provider)
+    const rows = 'flex flex-col pb-1 [&_button]:py-2.5 [&_button]:text-[14px]'
+
+    if (!isOnKey) {
+        return (
+            <div className={rows}>
+                <WalletModelList {...props} />
+                <LevelList {...props} />
+            </div>
+        )
+    }
 
     return (
-        <div className="flex flex-col pb-1 [&>button]:py-2.5 [&>button]:text-[14px]">
+        <div className={rows}>
             {openGroup ? (
                 <KeyModelList
                     group={openGroup}
@@ -409,22 +473,25 @@ const KeyModelsList: React.FC<
                     </button>
                 ))
             )}
+            {openGroup && <LevelList {...props} />}
             <ManageKeysRow onPick={() => closeThen(() => navigate('/settings/models'))} />
         </div>
     )
 }
 
 /**
- * Phones: the model list of your keys as a level of the Configuration sheet. With more
- * than one key the keys come first, and a key opens its models. `onPicked` runs when a
- * model is picked.
+ * Phones: the model list as a level of the Configuration sheet, with the levels of the
+ * model under it. On credits it lists the Claude models. On a key with more than one key
+ * the keys come first, and a key opens its models. `onPicked` runs when a model is picked.
  */
-export const useKeyModelsLevel = (props: ModelControlProps, onPicked: () => void) => {
-    const { groups } = useModelSource(props)
+export const useModelsLevel = (props: ModelControlProps, onPicked: () => void) => {
+    const { groups, isOnKey } = useModelSource(props)
     const [provider, setProvider] = React.useState<string | null>(null)
     // the key that is open, when the list has a step for the keys
     const openGroup =
-        groups.length > 1 ? groups.find((group) => group.provider === provider) : undefined
+        isOnKey && groups.length > 1
+            ? groups.find((group) => group.provider === provider)
+            : undefined
 
     return {
         title: openGroup ? openGroup.name : 'Model',
@@ -437,7 +504,7 @@ export const useKeyModelsLevel = (props: ModelControlProps, onPicked: () => void
         /** the first step again, for the next time the list opens */
         reset: () => setProvider(null),
         content: (
-            <KeyModelsList
+            <PhoneModelsList
                 {...props}
                 groups={groups}
                 provider={openGroup ? provider : null}
@@ -449,9 +516,9 @@ export const useKeyModelsLevel = (props: ModelControlProps, onPicked: () => void
 }
 
 /**
- * The model button of the prompt box on desktop, after the Fast | Deep switch. It
- * shows only on your own key: December credits have no model to pick. Its menu lists
- * your keys, and the models of a key open beside it.
+ * The model button of the prompt box on desktop. It reads the model and its level. On
+ * December credits its menu lists the Claude models; on your keys it lists your keys,
+ * and the models of a key open beside it. The levels of the model come after the models.
  * The credits / keys switch is `SourceSwitch`, next to the mic. Phones use
  * `PhoneModelText` and the Configuration sheet in its place.
  */
@@ -459,6 +526,7 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
     const { selectedModel, selectedProvider, onSelectModel } = props
     const navigate = useNavigate()
     const { groups, isOnKey } = useModelSource(props)
+    const text = useModelText(props)
     const [isMenuOpen, setIsMenuOpen] = React.useState(false)
     const [menuPlacement, setMenuPlacement] = React.useState<'top' | 'bottom'>('bottom')
     const menuRef = React.useRef<HTMLDivElement>(null)
@@ -473,8 +541,6 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
         document.addEventListener('mousedown', onMouseDown)
         return () => document.removeEventListener('mousedown', onMouseDown)
     }, [isMenuOpen, closeMenu])
-
-    if (!isOnKey) return null
 
     const modelList = (group: KeyGroup) => (
         <KeyModelList
@@ -495,6 +561,7 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
             }}
         />
     )
+    const levels = <LevelList {...props} onPicked={closeMenu} />
     const providerItems: CascadeItem[] = groups.map((group) => ({
         id: group.provider,
         label: group.name,
@@ -520,13 +587,13 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                 }}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8E8E8E] hover:text-[#EDEDEF] hover:bg-white/5 transition-all outline-none cursor-pointer touch-manipulation border border-white/5 min-w-0 max-w-full"
             >
-                <span className="truncate max-w-[120px]">{shortName(selectedModel || '')}</span>
+                <span className="truncate max-w-[180px]">{text}</span>
                 <Icons.ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
             </button>
 
             {isMenuOpen &&
-                (groups.length === 1 ? (
-                    // one key: its models open at once, with no provider step
+                (!isOnKey || groups.length === 1 ? (
+                    // credits, or one key: the models open at once, with no provider step
                     <div
                         role="menu"
                         aria-label="Models"
@@ -537,8 +604,13 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                                 : 'top-[calc(100%+8px)]'
                         )}
                     >
-                        {modelList(groups[0])}
-                        {manageKeys}
+                        {isOnKey ? (
+                            modelList(groups[0])
+                        ) : (
+                            <WalletModelList {...props} onPicked={closeMenu} />
+                        )}
+                        {levels}
+                        {isOnKey && manageKeys}
                     </div>
                 ) : (
                     <CascadeMenu
@@ -546,7 +618,12 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                         ariaLabel="Your keys"
                         placement={menuPlacement}
                         onClose={closeMenu}
-                        footer={manageKeys}
+                        footer={
+                            <>
+                                {levels}
+                                {manageKeys}
+                            </>
+                        }
                     />
                 ))}
         </div>

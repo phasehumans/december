@@ -22,36 +22,36 @@ const levelsInModelCalls = async (config: ReturnType<typeof runModelConfig>) => 
     return levels
 }
 
-// fast and deep (#632): the effort of the session is the reasoning level of the model call
-describe('the effort of a session reaches the model', () => {
-    it('deep runs the model call with deep reasoning', async () => {
-        const config = runModelConfig({ model: 'claude-sonnet-4-5', effort: 'deep' })
+// the reasoning level the user picked is the level of every model call of the run
+describe('the reasoning level of a session reaches the model', () => {
+    it('a picked level runs the model call at that level', async () => {
+        const config = runModelConfig({ model: 'claude-sonnet-5-5', effort: 'xhigh' })
 
-        expect(await levelsInModelCalls(config)).toEqual(['deep'])
+        expect(await levelsInModelCalls(config)).toEqual(['xhigh'])
     })
 
-    it('fast runs the model call with fast reasoning', async () => {
-        const config = runModelConfig({ model: 'claude-sonnet-4-5', effort: 'fast' })
+    it('high runs the model call at high', async () => {
+        const config = runModelConfig({ model: 'claude-opus-5-5', effort: 'high' })
 
-        expect(await levelsInModelCalls(config)).toEqual(['fast'])
+        expect(await levelsInModelCalls(config)).toEqual(['high'])
     })
 
-    it('a run with no effort (the github app) stays on fast', async () => {
-        const config = runModelConfig({ model: 'claude-sonnet-4-5' })
+    it('a run with no level (the github app) runs at medium', async () => {
+        const config = runModelConfig({ model: 'claude-sonnet-5-5' })
 
-        expect(await levelsInModelCalls(config)).toEqual(['fast'])
+        expect(await levelsInModelCalls(config)).toEqual(['medium'])
     })
 
     it('a model with no reasoning control runs in standard mode, as in the cli', async () => {
-        const config = runModelConfig({ model: 'claude-3-5-sonnet', effort: 'deep' })
+        const config = runModelConfig({ model: 'claude-3-5-sonnet', effort: 'high' })
 
         expect(await levelsInModelCalls(config)).toEqual(['off'])
     })
 
     it('names the model, and gives the level to the agent itself, not only to the model options', () => {
-        expect(runModelConfig({ model: 'm-1', effort: 'deep' })).toEqual({
-            modelOptions: { model: 'm-1', thinkingLevel: 'deep' },
-            thinkingLevel: 'deep',
+        expect(runModelConfig({ model: 'm-1', effort: 'max' })).toEqual({
+            modelOptions: { model: 'm-1', thinkingLevel: 'max' },
+            thinkingLevel: 'max',
         })
     })
 })

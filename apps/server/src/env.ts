@@ -95,13 +95,8 @@ const envSchema = z
         COINBASE_API_KEY: emptyAsUndefined,
         COINBASE_WEBHOOK_SECRET: emptyAsUndefined,
 
-        GEMINI_API_KEY: emptyAsUndefined,
-        OPENAI_API_KEY: emptyAsUndefined,
+        // December credits run Claude only, on this key. own keys never fall back to it
         ANTHROPIC_API_KEY: emptyAsUndefined,
-        DEEPSEEK_API_KEY: emptyAsUndefined,
-        OPENROUTER_API_KEY: emptyAsUndefined,
-        AUTO_MODEL: emptyAsUndefined,
-        DEFAULT_MODEL: emptyAsUndefined,
         BCRYPT_SALT_ROUNDS: z.coerce.number().default(10),
         SECRETS_ENC_KEY: z
             .string()

@@ -1,6 +1,7 @@
+import { resolveWalletModel } from '@december/shared/reasoning'
 import { io } from 'socket.io-client'
 
-import type { BillingSource, Speed } from '@/features/home/model-selection'
+import type { BillingSource, ReasoningLevel } from '@/features/home/model-selection'
 import type { PromptRunConfig, UploadedAttachment } from '@/features/home/types'
 import type {
     BackendProject,
@@ -594,15 +595,19 @@ export class OwnKeyError extends ApiError {
 
 export const isOwnKeyError = (error: unknown): error is OwnKeyError => error instanceof OwnKeyError
 
-type PromptSelection =
-    // december credits: the server picks the model from the tier (#632)
-    | { billingSource: 'CREDITS'; tier: Speed }
+type PromptSelection = (
+    | // december credits: a Claude model, or none for the one saved on the session
+    { billingSource: 'CREDITS'; model?: string }
     | { billingSource: 'OWN_KEY'; model?: string; provider?: string }
+) & {
+    /** how much the model reasons: the level sent, else the one the prompt box shows */
+    effort: ReasoningLevel
+}
 
 /**
- * Who pays for a prompt, and what the server needs to pick the model: the tier on
- * December credits, the model and its provider on the user's own key. A caller that
- * names no source (the automatic fix of a preview error) gets what the prompt box shows.
+ * Who pays for a prompt and its model: a Claude model on December credits, the model and
+ * its provider on the user's own key. A caller that names no source (the automatic fix of
+ * a preview error) gets what the prompt box shows.
  */
 const resolvePromptSelection = (options?: {
     model?: string
@@ -620,12 +625,15 @@ const resolvePromptSelection = (options?: {
                 : 'CREDITS'
             : picked.source)
 
+    const effort = options?.runConfig?.effort ?? picked.level
     if (billingSource !== 'OWN_KEY') {
-        return { billingSource: 'CREDITS', tier: options?.runConfig?.effort ?? picked.speed }
+        // credits run Claude only: a model of a key is not sent, the server keeps its own
+        const model = resolveWalletModel(options?.model ?? picked.model)
+        return { billingSource: 'CREDITS', ...(model ? { model } : {}), effort }
     }
     return options?.model
-        ? { billingSource, model: options.model, provider: options.provider }
-        : { billingSource, model: picked.model, provider: picked.provider }
+        ? { billingSource, model: options.model, provider: options.provider, effort }
+        : { billingSource, model: picked.model, provider: picked.provider, effort }
 }
 
 /** the session configuration that `POST /session` reads. skills go with each message */
@@ -755,12 +763,11 @@ const toPromptPayload = (data: {
         sessionId: sessionId,
         projectId: sessionId,
         prompt: prompt,
-        ...(selection.billingSource === 'OWN_KEY'
-            ? { model: selection.model, provider: selection.provider }
-            : { tier: selection.tier }),
+        ...(selection.model ? { model: selection.model } : {}),
+        ...(selection.billingSource === 'OWN_KEY' ? { provider: selection.provider } : {}),
         billingSource: selection.billingSource,
         ...(runConfig?.planFirst !== undefined ? { planFirst: runConfig.planFirst } : {}),
-        ...(runConfig?.effort ? { effort: runConfig.effort } : {}),
+        effort: selection.effort,
         // the skills picked for this message, and the + menu switches
         ...(runConfig?.skills?.length ? { skills: runConfig.skills } : {}),
         ...(runConfig?.disabledPlugins ? { disabledPlugins: runConfig.disabledPlugins } : {}),
@@ -1015,8 +1022,11 @@ const createPromptSession = async (data: CreatePromptSessionInput) => {
                   provider: selection.provider,
                   model: selection.model,
               }
-            : { tier: selection.tier }),
+            : selection.model
+              ? { model: selection.model }
+              : {}),
         ...toSessionConfig(runConfig),
+        effort: selection.effort,
     })
 }
 

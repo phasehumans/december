@@ -80,7 +80,7 @@ describe('new session start values', () => {
             expect(res.status).toBe(201)
             expect(res.body.data.session.config).toEqual({
                 planFirst: false,
-                effort: 'fast',
+                effort: 'medium',
                 openPullRequest: false,
             })
         })
@@ -108,10 +108,10 @@ describe('new session start values', () => {
     })
 
     describe('POST /session on december credits', () => {
-        it('starts on fast with no repository', async () => {
+        it('starts on medium with no repository', async () => {
             const res = await call('post', '/session').send({ prompt: 'x' })
             expect(res.status).toBe(201)
-            expect(res.body.data.session.config.effort).toBe('fast')
+            expect(res.body.data.session.config.effort).toBe('medium')
             const row = await prisma.session.findUnique({
                 where: { id: res.body.data.session.id },
             })
@@ -120,10 +120,18 @@ describe('new session start values', () => {
             expect(row?.branch).toBeNull()
         })
 
-        it('deep when the prompt box sends it', async () => {
-            const res = await call('post', '/session').send({ prompt: 'x', tier: 'deep' })
+        it('the model and the level the prompt box sends', async () => {
+            const res = await call('post', '/session').send({
+                prompt: 'x',
+                model: 'claude-haiku-5-5',
+                effort: 'max',
+            })
             expect(res.status).toBe(201)
-            expect(res.body.data.session.config.effort).toBe('deep')
+            expect(res.body.data.session.config).toMatchObject({
+                model: 'claude-haiku-5-5',
+                provider: 'anthropic',
+                effort: 'max',
+            })
         })
     })
 })

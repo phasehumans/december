@@ -17,6 +17,6 @@ export type ReconciledCliMessage = {
 
 export type ServerProviderResolution = {
     provider: any
-    providerName: 'gemini' | 'anthropic' | 'openai' | 'deepseek' | 'openrouter'
+    providerName: 'anthropic'
     model: string
 }

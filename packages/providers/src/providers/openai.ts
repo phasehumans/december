@@ -196,7 +196,9 @@ export function openaiProvider(
                     : undefined
 
             const thinkingLevel = modelOptions?.thinkingLevel
-            let reasoningEffort: 'low' | 'high' | undefined
+            // the reasoning level the user picked: fast and low are low, medium is medium,
+            // the levels above are high (openai has no extra high or max)
+            let reasoningEffort: 'low' | 'medium' | 'high' | undefined
             if (thinkingLevel && thinkingLevel !== 'off') {
                 if (
                     thinkingLevel === 'fast' ||
@@ -204,10 +206,13 @@ export function openaiProvider(
                     thinkingLevel === 'low'
                 ) {
                     reasoningEffort = 'low'
+                } else if (thinkingLevel === 'medium') {
+                    reasoningEffort = 'medium'
                 } else if (
                     thinkingLevel === 'deep' ||
                     thinkingLevel === 'high' ||
-                    thinkingLevel === 'medium'
+                    thinkingLevel === 'xhigh' ||
+                    thinkingLevel === 'max'
                 ) {
                     reasoningEffort = 'high'
                 }

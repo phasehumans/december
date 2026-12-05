@@ -1,15 +1,22 @@
+import {
+    DEFAULT_REASONING_LEVEL,
+    isPickableReasoningLevel,
+    normalizeReasoningLevel,
+    type PickableReasoningLevel,
+} from './reasoning'
+
 /**
  * How a cloud session runs (#632). `planFirst` and `effort` can change with every message.
  * `openPullRequest` is off until the user asks for a pull request: the agent's
  * open_pull_request tool or "Create pull request" turns it on. The values are saved in
  * `SessionSettings.config` and the worker reads them for each turn.
  */
-export type SessionEffort = 'fast' | 'deep'
+export type SessionEffort = PickableReasoningLevel
 
 export interface SessionRunConfig {
     /** the agent writes a plan and waits for approval before it changes files */
     planFirst: boolean
-    /** the reasoning depth of the model; on december credits it also picks the model */
+    /** the reasoning level the user picked for the model (low to max) */
     effort: SessionEffort
     /** false: branch and commits only, no pull request. true: the user asked for one */
     openPullRequest: boolean
@@ -17,14 +24,20 @@ export interface SessionRunConfig {
 
 export const DEFAULT_SESSION_RUN_CONFIG: SessionRunConfig = {
     planFirst: false,
-    // a new session starts on fast; the prompt box switches to deep
-    effort: 'fast',
+    // a new session starts on medium; the user picks the level beside the model
+    effort: DEFAULT_REASONING_LEVEL,
     // a pull request is opened only when the user asks for one
     openPullRequest: false,
 }
 
 export const isSessionEffort = (value: unknown): value is SessionEffort =>
-    value === 'fast' || value === 'deep'
+    isPickableReasoningLevel(value)
+
+/** a saved effort: a level, or an old speed (fast is low, deep is high) */
+export const readSessionEffort = (value: unknown): SessionEffort | undefined => {
+    const level = normalizeReasoningLevel(value)
+    return isPickableReasoningLevel(level) ? level : undefined
+}
 
 /** the run config saved on a session; a missing or bad field takes the fallback value */
 export const readSessionRunConfig = (
@@ -37,7 +50,7 @@ export const readSessionRunConfig = (
             : {}
     return {
         planFirst: typeof saved.planFirst === 'boolean' ? saved.planFirst : fallback.planFirst,
-        effort: isSessionEffort(saved.effort) ? saved.effort : fallback.effort,
+        effort: readSessionEffort(saved.effort) ?? fallback.effort,
         openPullRequest:
             typeof saved.openPullRequest === 'boolean'
                 ? saved.openPullRequest

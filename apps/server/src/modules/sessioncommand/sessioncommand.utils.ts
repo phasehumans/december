@@ -1,7 +1,12 @@
+import { WALLET_HELPER_MODEL } from '@december/shared'
+
 import type { CodeSearchMatch, SandboxTask } from './sessioncommand.types'
 
-/** the model behind the commands that need one on the server (/btw, /compact, titles) */
-export const COMMAND_MODEL = 'gemini-3.5-flash-lite'
+/**
+ * The model behind the commands that need one on the server (/btw, /compact, titles):
+ * a small call on December credits, Claude Haiku 5.5
+ */
+export const COMMAND_MODEL = WALLET_HELPER_MODEL
 
 /** a rough count: about 4 characters per token */
 export const estimateTokens = (text: string): number => Math.ceil(text.length / 4)

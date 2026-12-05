@@ -81,10 +81,10 @@ export const PromptInput: React.FC<
         selectedModel,
         selectedProvider,
         selectedSource,
-        selectedSpeed,
+        selectedLevel,
         handleSelectModel,
         handleSelectCredits,
-        handleSelectSpeed,
+        handleSelectLevel,
         slash,
         attachments,
         attachmentNote,
@@ -471,13 +471,13 @@ export const PromptInput: React.FC<
                     selectedModel={selectedModel}
                     selectedProvider={selectedProvider}
                     selectedSource={selectedSource}
-                    selectedSpeed={selectedSpeed}
+                    selectedLevel={selectedLevel}
                     onSelectModel={(model, provider, source) => {
                         handleSelectModel(model, provider, source)
                         onModelChange?.(model, provider)
                     }}
                     onSelectCredits={handleSelectCredits}
-                    onSelectSpeed={handleSelectSpeed}
+                    onSelectLevel={handleSelectLevel}
                     onSlash={() => slash.open()}
                     slashCommands={slash.commands}
                     onPickCommand={slash.runCommand}

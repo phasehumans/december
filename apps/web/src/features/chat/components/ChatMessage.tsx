@@ -11,7 +11,7 @@ import { useChatMessageController } from '@/features/chat/hooks/useChatMessageCo
 import { renderRichContent } from '@/features/chat/utils/chatFormatting'
 import { parseInlineThoughtBlocks } from '@/features/chat/utils/thoughtParser'
 import { getToolActionLabel } from '@/features/chat/utils/toolFormatter'
-import { DEFAULT_SELECTION, useModelSelection } from '@/features/home/model-selection'
+import { useModelSelection } from '@/features/home/model-selection'
 import { cn } from '@/shared/lib/utils'
 
 const CollapsibleThoughtView: React.FC<{
@@ -416,7 +416,10 @@ const SwitchToCreditsButton: React.FC = () => {
                 type="button"
                 disabled={switched}
                 onClick={() => {
-                    useModelSelection.getState().select({ ...DEFAULT_SELECTION })
+                    // credits on the last Claude model used on credits
+                    useModelSelection
+                        .getState()
+                        .select({ model: '', provider: '', source: 'CREDITS' })
                     setSwitched(true)
                 }}
                 className="px-2.5 py-1 rounded-lg border border-[#2A2928] bg-[#1E1E1E] text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] disabled:opacity-60 disabled:cursor-default cursor-pointer transition-colors"

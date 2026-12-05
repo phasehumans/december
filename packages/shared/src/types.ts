@@ -20,6 +20,8 @@ export interface Message {
     thinking?: string
     thoughtSignature?: string
     thoughtProvider?: string
+    /** the exact content blocks of an assistant answer, replayed to the same provider */
+    providerBlocks?: { provider: string; blocks: unknown[] }
 }
 
 export interface AgentMessage extends Message {

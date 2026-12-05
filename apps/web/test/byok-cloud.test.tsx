@@ -78,14 +78,16 @@ describe('model picker with own keys', () => {
                 hasInput
                 isLoading={false}
                 isAuthenticated
-                selectedModel="gemini-2.5-pro"
-                selectedProvider="gemini"
+                selectedModel="claude-sonnet-5-5"
+                selectedProvider="anthropic"
                 onSelectModel={onSelectModel}
             />
         )
 
-        // on december credits the footer has Fast and Deep, and no model names
-        expect(screen.getByRole('radio', { name: 'Deep' })).toBeDefined()
+        // on december credits the model button reads the Claude model
+        expect(screen.getByRole('button', { name: /Select Model/i }).textContent).toContain(
+            'Sonnet 5.5'
+        )
         const yourKeys = await screen.findByRole('radio', { name: 'Your keys' })
 
         fireEvent.click(yourKeys)
@@ -108,10 +110,10 @@ describe('model picker with own keys', () => {
                 isAuthenticated
             />
         )
-        expect(await screen.findByRole('radiogroup', { name: 'Speed' })).toBeDefined()
-        const keys = screen.getByRole('radio', { name: 'Your keys' })
+        const keys = await screen.findByRole('radio', { name: 'Your keys' })
         expect(keys.getAttribute('aria-checked')).toBe('false')
-        expect(screen.queryByRole('button', { name: /Select Model/i })).toBeNull()
+        // credits always have a model to pick: the Claude models
+        expect(screen.getByRole('button', { name: /Select Model/i })).toBeDefined()
     })
 })
 

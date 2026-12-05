@@ -2,6 +2,7 @@ import util from 'util'
 
 import { classifyProviderError, pickCatalogModel, supportsModelThinking } from '@december/providers'
 import {
+    normalizeReasoningLevel,
     safeParseJson,
     formatInsufficientCreditsNotice,
     formatRateLimitNotice,
@@ -13,9 +14,15 @@ import { Agent } from './agent'
 import { NoopTracer } from './telemetry/noop-tracer'
 import { trimToolSchema } from './utils/schema-trimmer'
 
-import type { AgentEvent, AgentMessage, ToolCall, ToolResult } from '@december/shared'
+import type {
+    AgentEvent,
+    AgentMessage,
+    ReasoningLevel,
+    ToolCall,
+    ToolResult,
+} from '@december/shared'
 
-type ThinkingLevel = 'off' | 'fast' | 'deep'
+type ThinkingLevel = ReasoningLevel
 
 /** The tracer records generations; skip building its payload when it is the no-op tracer */
 function isTracing(agent: Agent): boolean {
@@ -44,16 +51,13 @@ export function getAdaptiveThinkingLevel(
     // Slash commands do not require reasoning
     if (text.startsWith('/')) return 'off'
 
-    if (configuredLevel === 'off') {
-        return 'off'
-    }
-    if (configuredLevel === 'deep' || configuredLevel === 'high' || configuredLevel === 'medium') {
-        return 'deep'
-    }
-
-    // Default to fast
-    return 'fast'
+    // the level the user picked; the old cli speeds read as levels (fast is low, deep
+    // is high). no level runs at low
+    return normalizeReasoningLevel(configuredLevel) ?? 'low'
 }
+
+/** a level that reasons more than the lightest one: the status reads "Thinking..." */
+const isThinkingLevel = (level: ThinkingLevel) => level !== 'off' && level !== 'low'
 
 export function isSimpleConversationalTurn(messages: AgentMessage[]): boolean {
     const userMsgs = messages.filter((m) => m.role === 'user' && !m.isUI)
@@ -105,7 +109,10 @@ export function getModelStreamTimeouts(
         lower.includes('pro') ||
         lower.includes('opus') ||
         lower.includes('thinking') ||
-        (thinkingLevel !== undefined && thinkingLevel !== 'off' && thinkingLevel !== 'fast') ||
+        (thinkingLevel !== undefined &&
+            thinkingLevel !== 'off' &&
+            thinkingLevel !== 'fast' &&
+            thinkingLevel !== 'low') ||
         supportsModelThinking(modelName)
 
     return isReasoningModel
@@ -431,15 +438,12 @@ async function runInnerLoop(
         }
 
         const effectiveThinkingLevel = resolveThinkingLevel(agent, turnThinkingLevel)
-        const initialStatus =
-            effectiveThinkingLevel !== 'off' && effectiveThinkingLevel !== 'fast'
-                ? 'Thinking...'
-                : 'Working...'
+        const initialStatus = isThinkingLevel(effectiveThinkingLevel) ? 'Thinking...' : 'Working...'
 
         eventQueue.push({ type: 'TurnStart', initialStatus })
 
         // stream assistant response
-        const { assistantMessage, toolCalls, thinking, thoughtSignature, error } =
+        const { assistantMessage, toolCalls, thinking, thoughtSignature, providerBlocks, error } =
             await streamAssistantResponse(agent, eventQueue, signal, turnCount, {
                 ...options,
                 turnThinkingLevel,
@@ -455,6 +459,7 @@ async function runInnerLoop(
                 content: assistantMessage,
                 thinking,
                 thoughtSignature,
+                ...(providerBlocks ? { providerBlocks } : {}),
             })
             isDone = true
             if (agent.hooks?.beforeStop && !signal.aborted) {
@@ -473,6 +478,7 @@ async function runInnerLoop(
                 thinking,
                 thoughtSignature,
                 toolCalls: toolCalls,
+                ...(providerBlocks ? { providerBlocks } : {}),
             })
 
             // execute tools
@@ -578,8 +584,11 @@ async function streamAssistantResponse(
     toolCalls: ToolCall[]
     thinking?: string
     thoughtSignature?: string
+    /** the answer as the provider's own blocks, for an exact replay */
+    providerBlocks?: { provider: string; blocks: unknown[] }
     error?: string
 }> {
+    let providerBlocks: { provider: string; blocks: unknown[] } | undefined
     let assistantMessage = ''
     let toolCalls: ToolCall[] = []
     let thinkingText = ''
@@ -600,6 +609,7 @@ async function streamAssistantResponse(
                 toolCalls = []
                 thinkingText = ''
                 thoughtSignature = ''
+                providerBlocks = undefined
                 lastUsage = undefined
                 if (signal.aborted) throw new AbortError(new Error('Aborted'))
 
@@ -686,8 +696,9 @@ async function streamAssistantResponse(
                 )
 
                 if (attemptCount === 1) {
-                    const initialStatus =
-                        effectiveThinkingLevel === 'deep' ? 'Thinking...' : 'Working...'
+                    const initialStatus = isThinkingLevel(effectiveThinkingLevel)
+                        ? 'Thinking...'
+                        : 'Working...'
                     eventQueue.push({ type: 'AgentStatus', message: initialStatus })
                 } else {
                     eventQueue.push({
@@ -770,6 +781,8 @@ async function streamAssistantResponse(
                                 message: getToolStatusMessage(call.name),
                             })
                         }
+                    } else if (chunk.type === 'provider_blocks') {
+                        providerBlocks = { provider: chunk.provider, blocks: chunk.blocks }
                     } else if (chunk.type === 'usage') {
                         lastUsage = {
                             promptTokens: chunk.promptTokens,
@@ -806,6 +819,7 @@ async function streamAssistantResponse(
                     toolCalls,
                     thinking: thinkingText || undefined,
                     thoughtSignature: thoughtSignature || undefined,
+                    providerBlocks,
                 }
             },
             {
@@ -911,6 +925,7 @@ async function streamAssistantResponse(
             toolCalls: ToolCall[]
             thinking?: string
             thoughtSignature?: string
+            providerBlocks?: { provider: string; blocks: unknown[] }
         }>((_, reject) => {
             if (signal.aborted) {
                 reject(new AbortError(new Error('Aborted')))
@@ -930,6 +945,7 @@ async function streamAssistantResponse(
         if (result.thoughtSignature) {
             thoughtSignature = result.thoughtSignature
         }
+        providerBlocks = result.providerBlocks
 
         const durationMs = Date.now() - startTime
         try {
@@ -954,7 +970,13 @@ async function streamAssistantResponse(
         if (toolCalls.length === 0) {
             eventQueue.push({ type: 'AgentStatus', message: '' }) // clear status on success
         }
-        return { assistantMessage, toolCalls, thinking: thinkingText || undefined }
+        return {
+            assistantMessage,
+            toolCalls,
+            thinking: thinkingText || undefined,
+            thoughtSignature: thoughtSignature || undefined,
+            providerBlocks,
+        }
     } catch (error: any) {
         let errorMsg = formatError(error)
 

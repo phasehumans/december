@@ -113,18 +113,18 @@ describe('Session configuration and the pull requests list (#632)', () => {
             const res = await as(ownerToken).post('/session', {
                 prompt: 'add a login page',
                 planFirst: true,
-                effort: 'fast',
+                effort: 'high',
                 openPullRequest: true,
             })
             expect(res.status).toBe(201)
             expect(res.body.data.session.config).toEqual({
                 planFirst: true,
-                effort: 'fast',
+                effort: 'high',
                 openPullRequest: true,
             })
             expect(await savedConfig(res.body.data.session.id)).toEqual({
                 planFirst: true,
-                effort: 'fast',
+                effort: 'high',
                 openPullRequest: true,
             })
 
@@ -145,23 +145,49 @@ describe('Session configuration and the pull requests list (#632)', () => {
             expect(profile.body.data.defaultPlanFirst).toBe(true)
             expect(profile.body.data).not.toHaveProperty('defaultOpenPullRequest')
 
-            const res = await as(ownerToken).post('/session', { prompt: 'x', effort: 'fast' })
+            const res = await as(ownerToken).post('/session', { prompt: 'x', effort: 'low' })
             expect(res.status).toBe(201)
             expect(res.body.data.session.config).toEqual({
                 planFirst: true,
-                effort: 'fast',
+                effort: 'low',
                 openPullRequest: false,
             })
         })
 
-        it('starts on fast and with no pull request when nothing is sent', async () => {
+        it('starts on medium and with no pull request when nothing is sent', async () => {
             const res = await as(ownerToken).post('/session', { prompt: 'x' })
             expect(res.status).toBe(201)
             expect(res.body.data.session.config).toEqual({
                 planFirst: false,
-                effort: 'fast',
+                effort: 'medium',
                 openPullRequest: false,
             })
+        })
+
+        it('reads the speed of a page from before levels as a level: fast is low, deep is high', async () => {
+            const fast = await as(ownerToken).post('/session', { prompt: 'x', effort: 'fast' })
+            expect(fast.status).toBe(201)
+            expect(fast.body.data.session.config.effort).toBe('low')
+            const deep = await as(ownerToken).post('/session', { prompt: 'x', effort: 'deep' })
+            expect(deep.body.data.session.config.effort).toBe('high')
+        })
+
+        it('a new session on December credits keeps a picked Claude model and refuses others', async () => {
+            const claude = await as(ownerToken).post('/session', {
+                prompt: 'x',
+                model: 'claude-opus-5-5',
+                effort: 'xhigh',
+            })
+            expect(claude.status).toBe(201)
+            expect(claude.body.data.session.config).toMatchObject({
+                model: 'claude-opus-5-5',
+                provider: 'anthropic',
+                effort: 'xhigh',
+            })
+
+            const other = await as(ownerToken).post('/session', { prompt: 'x', model: 'gpt-4o' })
+            expect(other.status).toBe(400)
+            expect(other.body.message).toMatch(/Claude/)
         })
 
         it('a message keeps the pull request the user asked for', async () => {
@@ -177,20 +203,15 @@ describe('Session configuration and the pull requests list (#632)', () => {
                 userId: ownerId,
                 sessionId,
                 billingSource: 'CREDITS',
-                tier: 'deep',
+                effort: 'high',
                 planFirst: true,
             })
             expect(turn.openPullRequest).toBe(true)
             expect((await savedConfig(sessionId)).openPullRequest).toBe(true)
         })
 
-        it('takes the credit tier as the effort when no effort is sent', async () => {
-            const res = await as(ownerToken).post('/session', { prompt: 'x', tier: 'fast' })
-            expect(res.body.data.session.config.effort).toBe('fast')
-        })
-
         it('rejects bad values', async () => {
-            const badEffort = await as(ownerToken).post('/session', { prompt: 'x', effort: 'max' })
+            const badEffort = await as(ownerToken).post('/session', { prompt: 'x', effort: 'huge' })
             expect(badEffort.status).toBe(400)
             const emptyDefaults = await as(ownerToken).patch('/setting/defaults', {})
             expect(emptyDefaults.status).toBe(400)
@@ -209,15 +230,16 @@ describe('Session configuration and the pull requests list (#632)', () => {
                 userId: ownerId,
                 sessionId,
                 billingSource: 'CREDITS',
-                tier: 'fast',
+                model: 'claude-opus-5-5',
+                effort: 'xhigh',
                 planFirst: true,
             })
             expect(first).toEqual({
                 planFirst: true,
-                effort: 'fast',
+                effort: 'xhigh',
                 openPullRequest: false,
-                model: 'gemini-2.5-flash',
-                provider: 'gemini',
+                model: 'claude-opus-5-5',
+                provider: 'anthropic',
                 // the + menu switches of the session: nothing turned off
                 disabledPlugins: [],
                 disabledMcps: [],
@@ -230,36 +252,46 @@ describe('Session configuration and the pull requests list (#632)', () => {
                 billingSource: 'CREDITS',
             })
             expect(next.planFirst).toBe(true)
-            expect(next.effort).toBe('fast')
-            expect(next.model).toBe('gemini-2.5-flash')
+            expect(next.effort).toBe('xhigh')
+            expect(next.model).toBe('claude-opus-5-5')
         })
 
-        it('maps any credit model to a tier and keeps own-key models', async () => {
+        it('runs December credits on Claude only and keeps own-key models', async () => {
             const created = await as(ownerToken).post('/session', { prompt: 'x' })
             const sessionId = created.body.data.session.id
 
-            const oldClient = await sessionService.resolveTurnConfig({
+            // no model picked: Claude Sonnet 5.5
+            const auto = await sessionService.resolveTurnConfig({
                 userId: ownerId,
                 sessionId,
                 billingSource: 'CREDITS',
-                model: 'gpt-4o',
-                provider: 'openai',
             })
-            expect(oldClient.model).toBe('gemini-2.5-pro')
-            expect(oldClient.effort).toBe('deep')
+            expect(auto).toMatchObject({ model: 'claude-sonnet-5-5', provider: 'anthropic' })
+
+            // a model of another provider on credits is refused, and nothing is saved
+            await expect(
+                sessionService.resolveTurnConfig({
+                    userId: ownerId,
+                    sessionId,
+                    billingSource: 'CREDITS',
+                    model: 'gpt-4o',
+                    provider: 'openai',
+                })
+            ).rejects.toThrow(/Claude/)
+            expect((await savedConfig(sessionId)).model).toBe('claude-sonnet-5-5')
 
             const ownKey = await sessionService.resolveTurnConfig({
                 userId: ownerId,
                 sessionId,
                 billingSource: 'OWN_KEY',
-                model: 'claude-sonnet-4-5',
-                provider: 'anthropic',
-                effort: 'fast',
+                model: 'gpt-5.1',
+                provider: 'openai',
+                effort: 'low',
             })
             expect(ownKey).toMatchObject({
-                model: 'claude-sonnet-4-5',
-                provider: 'anthropic',
-                effort: 'fast',
+                model: 'gpt-5.1',
+                provider: 'openai',
+                effort: 'low',
             })
         })
 

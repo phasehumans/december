@@ -64,8 +64,8 @@ describe('Anthropic Provider Adapter (Unit)', () => {
 
     it('calculates thinking budget tokens correctly for thinking levels', async () => {
         const testCases = [
-            { thinkingLevel: 'fast', expectedBudget: 2048, expectedMaxTokens: 4096 },
-            { thinkingLevel: 'low', expectedBudget: 2048, expectedMaxTokens: 4096 },
+            { thinkingLevel: 'fast', expectedBudget: 2048, expectedMaxTokens: 8192 },
+            { thinkingLevel: 'low', expectedBudget: 2048, expectedMaxTokens: 8192 },
             { thinkingLevel: 'medium', expectedBudget: 8192, expectedMaxTokens: 9216 },
             { thinkingLevel: 'high', expectedBudget: 8192, expectedMaxTokens: 9216 },
             { thinkingLevel: 'deep', expectedBudget: 8192, expectedMaxTokens: 9216 },
@@ -88,6 +88,8 @@ describe('Anthropic Provider Adapter (Unit)', () => {
                 undefined,
                 undefined,
                 {
+                    // the older models think with a token budget; 4.6 and newer use effort
+                    model: 'claude-3-7-sonnet-latest',
                     thinkingLevel,
                 }
             )
@@ -124,6 +126,7 @@ describe('Anthropic Provider Adapter (Unit)', () => {
             undefined,
             undefined,
             {
+                model: 'claude-3-7-sonnet-latest',
                 thinkingLevel: 'off',
             }
         )
@@ -216,6 +219,12 @@ describe('Anthropic Provider Adapter (Unit)', () => {
                 promptTokens: 40,
                 completionTokens: 15,
                 promptTokensExcludeCache: true,
+            },
+            // the answer as blocks, for an exact replay (only the started block is known)
+            {
+                type: 'provider_blocks',
+                provider: 'anthropic',
+                blocks: [{ id: 'call_1', name: 'read_file', type: 'tool_use', input: {} }],
             },
         ])
     })

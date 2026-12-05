@@ -1,10 +1,16 @@
 import {
+    DEFAULT_WALLET_MODEL,
     joinRepoFullName,
+    resolveWalletModel,
     SPEND_LIMIT_CONTINUE,
     SPEND_LIMIT_STOP,
     spendLimitQuestion,
+    walletModelRefusal,
+    WALLET_PROVIDER,
 } from '@december/shared'
 import { detectGitProvider, getGitProvider } from '@december/shared/git'
+
+import { AppError } from '../../shared/appError'
 
 import { smartSearchFiltersSchema } from './session.schema'
 
@@ -29,8 +35,9 @@ import type {
     StoredSessionFile,
     ToLimitQuestionPrompt,
     ToPromptWithMentions,
+    ToWalletTurnModel,
+    WalletTurnModel,
 } from './session.types'
-import type { SessionEffort } from '@december/shared'
 
 /**
  * What a new prompt does (#637). With no active run it starts one. During a run it reaches
@@ -377,17 +384,22 @@ export const toSessionFacets = (rows: SessionFacetRows): SessionFacets => {
 }
 
 /**
- * The models behind fast and deep on december credits. Change them here: the web sends
- * only the tier, so no web release is needed.
+ * The model of a December credits turn: the picked Claude model, else the one saved on the
+ * session, else the default wallet model. A model of another provider is refused: credits
+ * run Claude only. A saved model that is not a Claude model (an own-key turn before, or a
+ * model of the old fast and deep) gives way to the default.
  */
-export const CREDIT_TIER_MODELS: Record<SessionEffort, { model: string; provider: string }> = {
-    fast: { model: 'gemini-2.5-flash', provider: 'gemini' },
-    deep: { model: 'gemini-2.5-pro', provider: 'gemini' },
+export const toWalletTurnModel = (data: ToWalletTurnModel): WalletTurnModel => {
+    const { model, savedModel } = data
+    if (model) {
+        const picked = resolveWalletModel(model)
+        if (!picked) throw new AppError(walletModelRefusal(model), 400)
+        return { model: picked, provider: WALLET_PROVIDER }
+    }
+    const saved =
+        typeof savedModel === 'string' && savedModel ? resolveWalletModel(savedModel) : null
+    return { model: saved ?? DEFAULT_WALLET_MODEL, provider: WALLET_PROVIDER }
 }
-
-/** the credit tier of a model the web picked before it sent tiers: the fast model, or deep */
-export const toCreditTier = (model: string | undefined): SessionEffort =>
-    model === CREDIT_TIER_MODELS.fast.model ? 'fast' : 'deep'
 
 /** the spend limit question (#638), in the shape of the agent's question */
 export const toLimitQuestionPrompt = (data: ToLimitQuestionPrompt): LimitQuestionPrompt => {

@@ -61,6 +61,14 @@ export function toCanonicalMessages(
             canonical.content = msg.content
         }
 
+        if (
+            msg.providerBlocks &&
+            typeof msg.providerBlocks.provider === 'string' &&
+            Array.isArray(msg.providerBlocks.blocks)
+        ) {
+            canonical.providerBlocks = msg.providerBlocks
+        }
+
         // Thinking normalization
         if (msg.thinking) {
             if (typeof msg.thinking === 'string') {

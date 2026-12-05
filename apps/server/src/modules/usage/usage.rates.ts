@@ -1,9 +1,8 @@
+import { OFFICIAL_MODEL_RATES as SHARED_MODEL_RATES } from '@december/shared'
+
 import type { ModelRate } from './usage.types'
 
-export const OFFICIAL_MODEL_RATES: Record<string, ModelRate> = {
-    // December Auto Managed
-    'december-auto': { name: 'december-auto', inputRate: 0.1, outputRate: 0.4 },
-
+const SERVER_MODEL_RATES: Record<string, ModelRate> = {
     // Google Gemini
     'gemini-3.8-flash': { name: 'gemini-3.8-flash', inputRate: 0.1, outputRate: 0.4 },
     'gemini-3.7-flash': { name: 'gemini-3.7-flash', inputRate: 0.1, outputRate: 0.4 },
@@ -88,6 +87,12 @@ export const OFFICIAL_MODEL_RATES: Record<string, ModelRate> = {
     },
 }
 
+/** the rates of the server, and the shared rates (current Claude models among them) */
+export const OFFICIAL_MODEL_RATES: Record<string, ModelRate> = {
+    ...SERVER_MODEL_RATES,
+    ...SHARED_MODEL_RATES,
+}
+
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000 // 12 hours
 const ratesCache = new Map<string, ModelRate>()
 let lastFetchTimestamp = 0
@@ -155,6 +160,12 @@ export async function fetchLiveModelRates(force = false): Promise<void> {
 export function resolveModelRate(modelName: string): ModelRate {
     const normalized = modelName.trim().toLowerCase()
     const stripped = normalized.includes('/') ? normalized.split('/').pop()! : normalized
+
+    // a Claude model runs on December's Anthropic key at the first-party price, with its own
+    // cache price: the catalog wins over the live OpenRouter list
+    if (stripped.startsWith('claude-') && OFFICIAL_MODEL_RATES[stripped]) {
+        return OFFICIAL_MODEL_RATES[stripped]
+    }
 
     // 1. Check live cached rates
     if (ratesCache.has(normalized)) {

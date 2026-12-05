@@ -802,8 +802,8 @@ describe('Connections: skills and mcp servers (#632)', () => {
             expect(res.status).toBe(201)
             expect(await savedConfig(res.body.data.session.id)).toEqual({
                 planFirst: false,
-                // no speed sent: a new session starts on fast
-                effort: 'fast',
+                // no level sent: a new session starts on medium
+                effort: 'medium',
                 // a pull request only when the user asks for one
                 openPullRequest: false,
                 disabledMcps: ['sentry'],

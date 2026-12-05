@@ -6,6 +6,31 @@ import type { Message } from '../types.ts'
 import type { AnthropicNormalizeOptions, CanonicalMessage } from './types.ts'
 import type Anthropic from '@anthropic-ai/sdk'
 
+const THINKING_BLOCK_TYPES = new Set(['thinking', 'redacted_thinking'])
+
+/** the saved blocks of an answer from Anthropic, ready to send again, or null */
+function replayAnthropicBlocks(
+    msg: CanonicalMessage,
+    options?: AnthropicNormalizeOptions
+): Anthropic.ContentBlockParam[] | null {
+    const saved = msg.providerBlocks
+    if (!saved || saved.provider !== 'anthropic' || saved.blocks.length === 0) return null
+    const blocks = saved.blocks
+        .filter((block): block is Record<string, unknown> =>
+            Boolean(block && typeof block === 'object')
+        )
+        .filter(
+            (block) =>
+                options?.thinkingEnabled !== false || !THINKING_BLOCK_TYPES.has(String(block.type))
+        )
+        .map((block) => {
+            // a copy: the caller marks the last block of a message for the cache
+            const { cache_control: _cache, ...rest } = structuredClone(block)
+            return rest as unknown as Anthropic.ContentBlockParam
+        })
+    return blocks.length > 0 ? blocks : null
+}
+
 export function normalizeForAnthropic(
     messages: (Message | CanonicalMessage | any)[],
     options?: AnthropicNormalizeOptions
@@ -39,6 +64,16 @@ export function normalizeForAnthropic(
         }
 
         if (msg.role === 'assistant') {
+            // an answer Claude wrote: its blocks go back exactly as they came (thinking
+            // blocks with their signatures, in their order). a model with no thinking
+            // gets them without the thinking blocks
+            const replay = replayAnthropicBlocks(msg, options)
+            if (replay) {
+                antMessages.push({ role: 'assistant', content: replay })
+                i++
+                continue
+            }
+
             const contentBlocks: Anthropic.ContentBlockParam[] = []
 
             // Thinking block handling:

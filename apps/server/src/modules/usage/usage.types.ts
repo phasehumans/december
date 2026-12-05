@@ -15,8 +15,13 @@ export type HasMinimumBalance = {
 export type RecordUsageEvent = {
     userId: string
     model: string
+    /** input tokens that were neither written to nor read from the prompt cache */
     inputTokens: number
     outputTokens: number
+    /** tokens written to the prompt cache (Anthropic): 1.25x the input price */
+    cacheWriteTokens?: number
+    /** tokens read from the prompt cache (Anthropic): 0.1x the input price */
+    cacheReadTokens?: number
     totalTokens: number
     costInCents?: number
     sessionId?: string
@@ -30,6 +35,8 @@ export type RecordDailyUsage = {
     model: string
     inputTokens: number
     outputTokens: number
+    cacheWriteTokens?: number
+    cacheReadTokens?: number
     /** groups calls into one usage event per user per UTC day, e.g. 'search-filters' */
     kind: string
 }
@@ -38,6 +45,8 @@ export type CalculateGenerationCost = {
     modelName: string
     inputTokens: number
     outputTokens: number
+    cacheWriteTokens?: number
+    cacheReadTokens?: number
 }
 
 export type UsageUser = {

@@ -6,10 +6,12 @@ import {
     joinRepoFullName,
     readPushedBranch,
     readSessionRunConfig,
+    readUsageTokens,
     readSessionSwitches,
     interruptChannel,
     SPEND_LIMIT_CONTINUE,
     SPEND_LIMIT_STOP,
+    WALLET_HELPER_MODEL,
     toPullRequestSettings,
 } from '@december/shared'
 import {
@@ -57,7 +59,6 @@ import { usageService } from '../usage/usage.service'
 import { sessionRepository } from './session.repository'
 import {
     buildSmartSearchPrompt,
-    CREDIT_TIER_MODELS,
     isEmptySmartSearchFilters,
     parseSmartSearchFilters,
     decidePromptRoute,
@@ -66,7 +67,7 @@ import {
     MAX_SESSION_MENTIONS,
     readMessageWhileWorking,
     toHeldRunParts,
-    toCreditTier,
+    toWalletTurnModel,
     toPullRequestState,
     toSessionFacets,
     webLinkOrNull,
@@ -322,7 +323,6 @@ const createSession = async (data: CreateSession) => {
         billingSource,
         provider,
         model,
-        tier,
         planFirst,
         effort,
         openPullRequest,
@@ -331,11 +331,14 @@ const createSession = async (data: CreateSession) => {
     } = data
 
     // a cloud session on the user's own key needs that key, not credits. search
-    // always runs on december keys, so it always needs credits.
+    // always runs on december keys, so it always needs credits. on credits a picked model
+    // must be a Claude model; a request with no model saves none, and the first turn
+    // takes the default wallet model
     let ownKeyModel: OwnKeyModel = {}
     if (billingSource === 'OWN_KEY' && type !== 'SEARCH') {
         ownKeyModel = await resolveOwnKeyModel({ userId, provider, model })
     } else {
+        if (model && type !== 'SEARCH') ownKeyModel = toWalletTurnModel({ model })
         const minBalance =
             type === 'SEARCH'
                 ? 1
@@ -409,11 +412,11 @@ const createSession = async (data: CreateSession) => {
     }
 
     // the configuration of the session: a field the request leaves out takes the user's
-    // default. on december credits the picked tier is also the effort.
+    // default
     const defaults = await getUserRunDefaults({ userId })
     const config: SessionRunConfig = {
         planFirst: planFirst ?? defaults.planFirst,
-        effort: effort ?? (billingSource !== 'OWN_KEY' ? tier : undefined) ?? defaults.effort,
+        effort: effort ?? defaults.effort,
         openPullRequest: openPullRequest ?? defaults.openPullRequest,
     }
     await sessionRepository.saveSessionRunConfig(
@@ -480,9 +483,9 @@ const getUserRunDefaults = async (data: GetUserRunDefaults): Promise<SessionRunC
     const { userId } = data
     const user = await sessionRepository.findUserRunDefaults(userId)
     if (!user) return DEFAULT_SESSION_RUN_CONFIG
-    // plan first is saved from the prompt box ("Set as default"). the speed has no saved
-    // default, a new session starts on fast, and a pull request is opened only when the
-    // user asks for one
+    // plan first is saved from the prompt box ("Set as default"). the reasoning level has
+    // no saved default, a new session starts on Medium, and a pull request is opened only
+    // when the user asks for one
     return {
         planFirst: user.defaultPlanFirst,
         effort: DEFAULT_SESSION_RUN_CONFIG.effort,
@@ -493,8 +496,9 @@ const getUserRunDefaults = async (data: GetUserRunDefaults): Promise<SessionRunC
 /**
  * The configuration and model of one message in a session. `planFirst` and `effort` sent
  * with the message are saved, so they hold for the next turns too; a message never changes
- * `openPullRequest` (the agent's open_pull_request tool and "Create pull request" do). On december credits the model comes from the tier (fast
- * or deep), never from the client, and the tier is also the effort unless one is sent.
+ * `openPullRequest` (the agent's open_pull_request tool and "Create pull request" do). On
+ * December credits the model is a Claude model (the picked one, the saved one, or the
+ * default); a model of another provider is refused before anything is saved.
  */
 const resolveTurnConfig = async (data: ResolveTurnConfig): Promise<TurnConfig> => {
     const {
@@ -503,7 +507,6 @@ const resolveTurnConfig = async (data: ResolveTurnConfig): Promise<TurnConfig> =
         billingSource,
         model,
         provider,
-        tier,
         planFirst,
         effort,
         disabledPlugins,
@@ -514,20 +517,17 @@ const resolveTurnConfig = async (data: ResolveTurnConfig): Promise<TurnConfig> =
     const defaults = userId ? await getUserRunDefaults({ userId }) : DEFAULT_SESSION_RUN_CONFIG
     const current = readSessionRunConfig(saved?.config, defaults)
 
-    const isCredits = billingSource === 'CREDITS'
-    // a client from before tiers sends a model: the fast model is fast, any other is deep
-    const creditTier = isCredits
-        ? (tier ?? effort ?? (model ? toCreditTier(model) : current.effort))
-        : undefined
-
     const next: SessionRunConfig = {
         planFirst: planFirst ?? current.planFirst,
-        effort: effort ?? creditTier ?? current.effort,
+        effort: effort ?? current.effort,
         openPullRequest: current.openPullRequest,
     }
 
-    const turnModel = creditTier ? CREDIT_TIER_MODELS[creditTier] : { model, provider }
     const savedModel = (saved?.config ?? {}) as Record<string, unknown>
+    const turnModel =
+        billingSource === 'CREDITS'
+            ? toWalletTurnModel({ model, savedModel: savedModel.model })
+            : { model, provider }
     const savedSwitches = readSessionSwitches(saved?.config)
     const switches = {
         disabledPlugins: disabledPlugins ?? savedSwitches.disabledPlugins,
@@ -1454,12 +1454,19 @@ const streamSearchResponse = async (data: StreamSearchResponse) => {
         ;(res as any).flushHeaders()
     }
 
-    const requestedModel = process.env.SEARCH_MODEL || 'gemini-3.6-flash'
+    // December Search runs on December credits: Claude Haiku 5.5
+    const requestedModel = WALLET_HELPER_MODEL
     const systemPrompt =
         'You are December Search, a helpful, precise, and fast AI assistant. First, briefly reason inside <thought>...</thought> tags about what the user is asking and how best to answer. Then, provide concise, clear, and direct answers formatted in GitHub-flavored Markdown without horizontal divider lines (do not use ---). When providing code, use markdown code blocks with the appropriate language identifier.'
 
     let fullAssistantContent = ''
-    let usageInfo: { inputTokens: number; outputTokens: number; totalTokens: number } | null = null
+    let usageInfo: {
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+        cacheWriteTokens?: number
+        cacheReadTokens?: number
+    } | null = null
 
     try {
         const { provider, model } = cliDispatcher.resolveServerProvider(requestedModel)
@@ -1467,7 +1474,7 @@ const streamSearchResponse = async (data: StreamSearchResponse) => {
             llmMessages,
             undefined,
             systemPrompt,
-            { model, temperature: 0.7 },
+            { model, thinkingLevel: 'low' },
             signal
         )
 
@@ -1482,10 +1489,14 @@ const streamSearchResponse = async (data: StreamSearchResponse) => {
                     `event: thought\ndata: ${JSON.stringify({ thought: chunk.text, text: chunk.text })}\n\n`
                 )
             } else if (chunk.type === 'usage') {
+                const tokens = readUsageTokens(chunk)
                 usageInfo = {
-                    inputTokens: chunk.promptTokens,
-                    outputTokens: chunk.completionTokens,
-                    totalTokens: chunk.promptTokens + chunk.completionTokens,
+                    ...tokens,
+                    totalTokens:
+                        tokens.inputTokens +
+                        tokens.cacheWriteTokens +
+                        tokens.cacheReadTokens +
+                        tokens.outputTokens,
                 }
             }
         }
@@ -1515,6 +1526,8 @@ const streamSearchResponse = async (data: StreamSearchResponse) => {
             modelName: requestedModel,
             inputTokens: usageInfo.inputTokens,
             outputTokens: usageInfo.outputTokens,
+            cacheWriteTokens: usageInfo.cacheWriteTokens,
+            cacheReadTokens: usageInfo.cacheReadTokens,
         })
 
         await usageService
@@ -1525,6 +1538,8 @@ const streamSearchResponse = async (data: StreamSearchResponse) => {
                 inputTokens: usageInfo.inputTokens,
                 outputTokens: usageInfo.outputTokens,
                 totalTokens: usageInfo.totalTokens,
+                cacheWriteTokens: usageInfo.cacheWriteTokens,
+                cacheReadTokens: usageInfo.cacheReadTokens,
                 externalRequestId: `search-${sessionId}-${assistantMessageSequence}-${Date.now()}`,
                 metadata: {
                     type: 'search',
@@ -2428,7 +2443,8 @@ const getSessionDesktopViewport = async (
     return { viewport }
 }
 
-const SMART_SEARCH_MODEL = 'gemini-3.5-flash-lite'
+// a small call on December credits: Claude Haiku 5.5
+const SMART_SEARCH_MODEL = WALLET_HELPER_MODEL
 const SMART_SEARCH_CACHE_SECONDS = 10 * 60
 const SMART_SEARCH_RESULT_LIMIT = 6
 
@@ -2442,18 +2458,20 @@ const parseSmartSearchQuery = async (data: SmartSearchSessions) => {
     let text = ''
     let inputTokens = 0
     let outputTokens = 0
+    let cacheWriteTokens = 0
+    let cacheReadTokens = 0
     const stream = provider.stream(
         [{ role: 'user', content: query }],
         undefined,
         systemPrompt,
-        { model, temperature: 0 },
+        { model, thinkingLevel: 'low' },
         signal
     )
     for await (const chunk of stream) {
         if (chunk.type === 'text') text += chunk.text
         else if (chunk.type === 'usage') {
-            inputTokens = chunk.promptTokens
-            outputTokens = chunk.completionTokens
+            ;({ inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens } =
+                readUsageTokens(chunk))
         }
     }
     if (!inputTokens && !outputTokens) {
@@ -2467,6 +2485,8 @@ const parseSmartSearchQuery = async (data: SmartSearchSessions) => {
             model: SMART_SEARCH_MODEL,
             inputTokens,
             outputTokens,
+            cacheWriteTokens,
+            cacheReadTokens,
             kind: 'search-filters',
         })
         .catch((err) => console.error('[Smart Search Usage Record Error]:', err))

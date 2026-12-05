@@ -11,9 +11,7 @@ export const env = createEnv({
         TEST_DATABASE_URL: z.string().optional(),
         REDIS_URL: z.string().optional(),
 
-        OPENAI_API_KEY: z.string().optional(),
         ANTHROPIC_API_KEY: z.string().optional(),
-        GEMINI_API_KEY: z.string().optional(),
 
         FIRECRACKER_BINARY: z.string().default('./firecracker'),
         FIRECRACKER_KERNEL_PATH: z.string().default('./vmlinux.bin'),

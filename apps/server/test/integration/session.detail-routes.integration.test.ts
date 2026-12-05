@@ -178,7 +178,7 @@ describe('session detail routes', () => {
             ['an issue number that is not whole', { issueNumber: 1.5 }],
             ['an issue number as text', { issueNumber: '12' }],
             ['an unknown billing source', { billingSource: 'FREE' }],
-            ['an unknown tier', { tier: 'medium' }],
+            ['an unknown level', { effort: 'minimal' }],
             ['an unknown effort', { effort: 'slow' }],
             ['plan first as text', { planFirst: 'yes' }],
             ['open pull request as text', { openPullRequest: 'true' }],
@@ -310,14 +310,18 @@ describe('session detail routes', () => {
         it('saves the configuration and the switched off plugins and mcp servers', async () => {
             const res = await as(ownerToken).post('/session', {
                 planFirst: true,
-                effort: 'deep',
+                effort: 'xhigh',
                 openPullRequest: false,
                 disabledPlugins: ['lint'],
                 disabledMcps: ['figma'],
             })
             expect(res.status).toBe(201)
             expect(res.body.data.session.config).toEqual(
-                expect.objectContaining({ planFirst: true, effort: 'deep', openPullRequest: false })
+                expect.objectContaining({
+                    planFirst: true,
+                    effort: 'xhigh',
+                    openPullRequest: false,
+                })
             )
             const settings = await prisma.sessionSettings.findUnique({
                 where: { sessionId: res.body.data.session.id },

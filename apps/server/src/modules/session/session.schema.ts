@@ -1,3 +1,4 @@
+import { DEFAULT_REASONING_LEVEL, readSessionEffort, REASONING_LEVELS } from '@december/shared'
 import { z } from 'zod'
 
 export const getSessionsSchema = z.object({
@@ -117,6 +118,14 @@ const gitRefSchema = z
     .max(100)
     .regex(/^(?!-)[^\s~^:?*[\\;$`|&<>(){}'"!]+$/, 'not a valid branch name')
 
+/**
+ * The reasoning level of a session. A page from before levels sends a speed: fast reads as
+ * low and deep as high.
+ */
+export const sessionEffortSchema = z
+    .enum([...REASONING_LEVELS, 'fast', 'deep'])
+    .transform((value) => readSessionEffort(value) ?? DEFAULT_REASONING_LEVEL)
+
 export const createSessionSchema = z.object({
     title: z.string().max(100).optional(),
     type: z.enum(['WEB', 'SEARCH']).optional(),
@@ -133,11 +142,9 @@ export const createSessionSchema = z.object({
     billingSource: z.enum(['CREDITS', 'OWN_KEY']).optional(),
     provider: z.string().trim().max(64).optional(),
     model: z.string().trim().max(200).optional(),
-    // december credits: the server picks the model for fast and deep
-    tier: z.enum(['fast', 'deep']).optional(),
     // session configuration; a field left out takes the user's default
     planFirst: z.boolean().optional(),
-    effort: z.enum(['fast', 'deep']).optional(),
+    effort: sessionEffortSchema.optional(),
     openPullRequest: z.boolean().optional(),
     // plugins and mcp servers switched off for this session only (the + menu)
     disabledPlugins: z.array(z.string().trim().min(1).max(64)).max(50).optional(),

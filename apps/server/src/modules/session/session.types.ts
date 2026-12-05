@@ -126,7 +126,6 @@ export type CreateSession = {
     billingSource?: 'CREDITS' | 'OWN_KEY'
     provider?: string
     model?: string
-    tier?: SessionEffort
     planFirst?: boolean
     effort?: SessionEffort
     openPullRequest?: boolean
@@ -139,9 +138,9 @@ export type ResolveTurnConfig = {
     userId?: string
     sessionId: string
     billingSource: 'CREDITS' | 'OWN_KEY'
+    /** on December credits a Claude model (another provider is refused), else the key's model */
     model?: string
     provider?: string
-    tier?: SessionEffort
     /** sent with a message: changes the session for this turn and the next ones */
     planFirst?: boolean
     effort?: SessionEffort
@@ -251,6 +250,18 @@ export type ResolveOwnKeyTurnModel = {
 export type OwnKeyModel = {
     provider?: string
     model?: string
+}
+
+export type ToWalletTurnModel = {
+    /** the model sent with the request */
+    model?: string
+    /** the model saved on the session */
+    savedModel?: unknown
+}
+
+export type WalletTurnModel = {
+    model: string
+    provider: string
 }
 
 export type TurnConfig = SessionRunConfig &

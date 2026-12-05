@@ -30,6 +30,8 @@ export interface CanonicalMessage {
     toolCallId?: string
     toolName?: string
     meta?: Record<string, any>
+    /** the exact content blocks of an assistant answer (see Message.providerBlocks) */
+    providerBlocks?: { provider: string; blocks: unknown[] }
 }
 
 export interface AnthropicNormalizeOptions {

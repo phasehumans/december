@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { processGrpcStream } from '../../src/listener'
 import {
     loadOwnKeyProvider,
+    loadWalletProvider,
     normalizeBillingSource,
     OwnKeyUnavailableError,
     resolveSecretsEncKey,
     tagOwnKeyErrors,
+    WalletUnavailableError,
 } from '../../src/llm-source'
 
 const KEY_HEX = 'c3'.repeat(32)
@@ -205,5 +207,31 @@ describe('usage billing by source', () => {
         expect(data.billingSource).toBe('OWN_KEY')
         expect(data.costInCents).toBeGreaterThan(0)
         expect(data.totalTokens).toBe(1500)
+    })
+})
+
+describe('loadWalletProvider: December credits run on Anthropic only', () => {
+    it('fails with a clear error when the server has no Anthropic key', () => {
+        expect(() => loadWalletProvider({ model: 'claude-sonnet-5-5', apiKey: '' })).toThrow(
+            WalletUnavailableError
+        )
+        expect(() => loadWalletProvider({ model: 'claude-sonnet-5-5' })).toThrow(/not set up/)
+    })
+
+    it('runs the picked wallet model on the Anthropic client', () => {
+        const wallet = loadWalletProvider({ model: 'claude-opus-5-5', apiKey: 'sk-ant-test' })
+        expect(wallet.model).toBe('claude-opus-5-5')
+        expect(wallet.provider).toBe('anthropic')
+        expect(wallet.llm.id).toBe('anthropic')
+    })
+
+    it('refuses a model of another provider, and runs the default when none is picked', () => {
+        expect(() =>
+            loadWalletProvider({ model: 'gemini-2.5-pro', apiKey: 'sk-ant-test' })
+        ).toThrow(WalletUnavailableError)
+        expect(loadWalletProvider({ apiKey: 'sk-ant-test' }).model).toBe('claude-sonnet-5-5')
+        expect(loadWalletProvider({ model: 'december-auto', apiKey: 'sk-ant-test' }).model).toBe(
+            'claude-sonnet-5-5'
+        )
     })
 })

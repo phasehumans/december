@@ -14,7 +14,7 @@ import { useNavigate } from 'react-router-dom'
 import { BottomSheet, SheetHeader } from './BottomSheet'
 import { Icons } from './Icons'
 
-import type { BillingSource, Speed } from '@/features/home/model-selection'
+import type { BillingSource, ReasoningLevel } from '@/features/home/model-selection'
 import type { SlashCommand } from '@/features/home/slash/commands'
 import type { GithubRepo } from '@/features/profile/api/profile'
 import type { BackendSession } from '@/features/sessions/api/session'
@@ -26,9 +26,7 @@ import {
     PhoneModelText,
     SourceConfigRow,
     SourceSwitch,
-    SpeedConfigRow,
-    SpeedSwitch,
-    useKeyModelsLevel,
+    useModelsLevel,
 } from '@/features/home/components/ModelControl'
 import {
     CommandSideList,
@@ -68,11 +66,11 @@ interface PromptFooterProps {
     selectedModel?: string
     selectedProvider?: string
     selectedSource?: BillingSource
-    /** Fast or Deep, on December credits and on your own key */
-    selectedSpeed?: Speed
+    /** how much the model reasons, Low to Max */
+    selectedLevel?: ReasoningLevel
     onSelectModel?: (model: string, provider?: string, source?: BillingSource) => void
     onSelectCredits?: () => void
-    onSelectSpeed?: (speed: Speed) => void
+    onSelectLevel?: (level: ReasoningLevel) => void
     /** the Commands row of the + menu for a signed-out visitor: types a slash in the box */
     onSlash?: () => void
     /** the Commands row of the + menu: the list beside it, and what a pick runs */
@@ -127,10 +125,10 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     selectedModel,
     selectedProvider,
     selectedSource = 'CREDITS',
-    selectedSpeed,
+    selectedLevel,
     onSelectModel,
     onSelectCredits,
-    onSelectSpeed,
+    onSelectLevel,
     onSlash,
     slashCommands,
     onPickCommand,
@@ -146,7 +144,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     const [plusMenuPosition, setPlusMenuPosition] = useState<'top' | 'bottom'>('bottom')
     /** the row whose list is open in the phone sheet */
     const [sheetItemId, setSheetItemId] = useState<string | null>(null)
-    /** phones only: the Configuration sheet (Run on, Speed, Model). /plan sets Plan first */
+    /** phones only: the Configuration sheet (Run on, Model). /plan sets Plan first */
     const [isConfigOpen, setIsConfigOpen] = useState(false)
     /** phones: the level of the Configuration sheet. the model list is the level under it */
     const [configLevel, setConfigLevel] = useState<'root' | 'models'>('root')
@@ -210,14 +208,14 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
         selectedProvider,
         // the 'CREDITS' default above reads as a plain string, so the type is named again
         selectedSource: selectedSource as BillingSource,
-        selectedSpeed,
+        selectedLevel,
         onSelectModel,
         onSelectCredits,
-        onSelectSpeed,
+        onSelectLevel,
     }
 
     // phones: the model list inside the Configuration sheet. a pick closes the sheet
-    const modelsLevel = useKeyModelsLevel(modelProps, () => setIsConfigOpen(false))
+    const modelsLevel = useModelsLevel(modelProps, () => setIsConfigOpen(false))
     const openConfig = (level: 'root' | 'models') => {
         setConfigLevel(level)
         modelsLevel.reset()
@@ -458,8 +456,8 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                         </div>
                     )}
 
-                    {/* phones: Run on, Speed and Model live in this sheet. desktop shows
-                        them in the footer, and /plan sets Plan first */}
+                    {/* phones: Run on and Model (with its level) live in this sheet.
+                        desktop shows them in the footer, and /plan sets Plan first */}
                     {isPhone && (
                         <button
                             type="button"
@@ -483,13 +481,8 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                         </button>
                     )}
 
-                    {/* phones show the speed or the model as text beside the mic */}
-                    {!isPhone && (
-                        <>
-                            <SpeedSwitch {...modelProps} />
-                            <ModelControl {...modelProps} />
-                        </>
-                    )}
+                    {/* phones show the model as text beside the mic */}
+                    {!isPhone && <ModelControl {...modelProps} />}
                 </div>
             </div>
 
@@ -498,7 +491,6 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     <PhoneModelText
                         {...modelProps}
                         onOpenAuth={onOpenAuth}
-                        onOpenConfig={() => openConfig('root')}
                         onOpenModels={() => openConfig('models')}
                     />
                 ) : (
@@ -644,7 +636,6 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                         ) : (
                             <div className="flex flex-col pb-1 [&>*]:py-2.5 [&>*]:text-[14px]">
                                 <SourceConfigRow {...modelProps} onOpenAuth={onOpenAuth} />
-                                <SpeedConfigRow {...modelProps} />
                                 <ModelConfigRow
                                     {...modelProps}
                                     onOpen={() => setConfigLevel('models')}

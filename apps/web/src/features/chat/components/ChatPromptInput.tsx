@@ -55,10 +55,10 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         selectedModel,
         selectedProvider,
         selectedSource,
-        selectedSpeed,
+        selectedLevel,
         handleSelectModel,
         handleSelectCredits,
-        handleSelectSpeed,
+        handleSelectLevel,
         slash,
         attachments,
         attachmentNote,
@@ -336,13 +336,13 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     selectedModel={selectedModel}
                     selectedProvider={selectedProvider}
                     selectedSource={selectedSource}
-                    selectedSpeed={selectedSpeed}
+                    selectedLevel={selectedLevel}
                     onSelectModel={(model, provider, source) => {
                         handleSelectModel(model, provider, source)
                         props.onModelChange?.(model, provider)
                     }}
                     onSelectCredits={handleSelectCredits}
-                    onSelectSpeed={handleSelectSpeed}
+                    onSelectLevel={handleSelectLevel}
                     onOptionSelect={(trigger) => {
                         const separator = input && !input.endsWith(' ') ? ' ' : ''
                         handleInputChange((input || '') + separator + '@' + trigger)
