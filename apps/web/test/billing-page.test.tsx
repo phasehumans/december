@@ -235,7 +235,7 @@ describe('billing page: balance and states', () => {
         expect(
             view.getByRole('heading', { name: 'Billing' }) ?? view.getByText('Billing')
         ).toBeTruthy()
-        expect(view.getByText('Manage your credits and payments.')).toBeTruthy()
+        expect(view.getByText('Credits, limits and payments.')).toBeTruthy()
         expect(view.getByRole('button', { name: 'Add credits' })).toBeTruthy()
     })
 

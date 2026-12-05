@@ -96,12 +96,6 @@ const SLASH_COMMAND_SPECS: readonly SlashCommandSpec[] = [
         to: '/settings/connections/plugins',
     },
     { name: 'skills', scopes: BOTH, kind: 'skills' },
-    {
-        name: 'hooks',
-        scopes: BOTH,
-        kind: 'navigate',
-        to: '/settings/connections/hooks',
-    },
     { name: 'learn', args: '[lesson]', scopes: SESSION, kind: 'action' },
     { name: 'permissions', args: '[rule]', scopes: SESSION, kind: 'action' },
     {
@@ -114,7 +108,7 @@ const SLASH_COMMAND_SPECS: readonly SlashCommandSpec[] = [
         name: 'github',
         scopes: BOTH,
         kind: 'navigate',
-        to: '/settings/connections/apps/github',
+        to: '/settings/repositories',
     },
     {
         name: 'settings',

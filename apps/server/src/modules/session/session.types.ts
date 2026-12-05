@@ -156,6 +156,29 @@ export type RecordUserPrompt = {
     prompt: string
 }
 
+/** the sessions a prompt mentions with @session: (picked in the + menu or the @ menu) */
+export type DescribeMentionedSessions = {
+    userId?: string
+    /** the session the prompt is sent to: it is never described to itself */
+    sessionId: string
+    mentionIds: string[]
+}
+
+/** what the agent is told about one mentioned session */
+export type MentionedSession = {
+    title: string | null
+    repo: string | null
+    branch: string | null
+    prUrl: string | null
+    firstPrompt: string | null
+    lastReply: string | null
+}
+
+export type ToPromptWithMentions = {
+    prompt: string
+    sessions: MentionedSession[]
+}
+
 /** what a new prompt does (#637): start a run, reach the running agent, or wait in the web */
 export type PromptRoute = 'run' | 'steer' | 'queued'
 
@@ -445,6 +468,27 @@ export type GetSessionFileContent = {
 export type GetSessionPullRequests = {
     userId: string
     sessionId: string
+}
+
+export type ReadSessionPullRequest = {
+    session: SavedPullRequestRow & { id: string }
+}
+
+export type ResolvePullRequestUserToken = {
+    userId: string
+    gitProvider: 'GITHUB' | 'GITLAB'
+}
+
+/** "Create pull request": opens the pull request of the branch a run already pushed */
+export type CreateSessionPullRequest = {
+    userId: string
+    sessionId: string
+}
+
+export type CreatedSessionPullRequest = {
+    pullRequest: SessionPullRequest
+    /** false: the session already had this pull request, nothing was opened */
+    created: boolean
 }
 
 export type GetSessionPlan = {

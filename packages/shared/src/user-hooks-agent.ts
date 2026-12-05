@@ -2,7 +2,6 @@ import {
     describeHookFailure,
     findBlockingResult,
     runUserHooks,
-    type HookCommandRunner,
     type HookRunResult,
     type UserHook,
     type UserHookEvent,
@@ -11,8 +10,7 @@ import {
 /**
  * Connects user hooks to an agent: PreToolUse, PostToolUse and Stop through the agent
  * hooks, and UserPromptSubmit, SessionStart and Notification through the controller. The
- * cli runs the commands on the computer of the user; a cloud session gives a runner that
- * runs them in its sandbox. Both get the same rules from here.
+ * cli runs the commands on the computer of the user.
  */
 
 /** a Stop hook can keep a turn going at most this many times in a row */
@@ -43,8 +41,6 @@ export interface AttachUserHooksOptions {
     /** the hooks to run now; read again on every event */
     listHooks: () => UserHook[]
     cwd: string
-    /** runs one command; the default spawns it on this computer */
-    runCommand?: HookCommandRunner
     /** shown to the user when a hook fails or blocks something */
     onNotice?: (message: string, tone: 'info' | 'error') => void
 }
@@ -53,7 +49,7 @@ export function attachUserHooks(
     agent: HookableAgent,
     options: AttachUserHooksOptions
 ): UserHooksAgentController {
-    const { listHooks, cwd, runCommand, onNotice } = options
+    const { listHooks, cwd, onNotice } = options
     let pendingContext: string[] = []
     let stopContinues = 0
 
@@ -64,11 +60,7 @@ export function attachUserHooks(
     ): Promise<HookRunResult[]> => {
         const hooks = listHooks()
         if (!hooks.some((h) => h.event === event)) return []
-        const results = await runUserHooks(hooks, event, payload, {
-            cwd,
-            toolName,
-            ...(runCommand ? { runCommand } : {}),
-        })
+        const results = await runUserHooks(hooks, event, payload, { cwd, toolName })
         for (const r of results) {
             const failed = r.timedOut || r.error || (r.exitCode !== 0 && r.exitCode !== 2)
             if (failed) {

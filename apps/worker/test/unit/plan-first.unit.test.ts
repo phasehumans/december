@@ -12,15 +12,17 @@ describe('plan first and the session run config (#632)', () => {
     })
 
     it('reads the saved config and falls back for missing or bad fields', () => {
-        // a missing or bad speed falls back to fast, the start value of a new session
+        // a missing or bad speed falls back to fast, the start value of a new session, and
+        // a pull request is opened only when the user asked for one
         expect(readSessionRunConfig(null)).toEqual({
             planFirst: false,
             effort: 'fast',
-            openPullRequest: true,
+            openPullRequest: false,
         })
         expect(
             readSessionRunConfig({ planFirst: true, effort: 'max', openPullRequest: 'no' })
-        ).toEqual({ planFirst: true, effort: 'fast', openPullRequest: true })
+        ).toEqual({ planFirst: true, effort: 'fast', openPullRequest: false })
+        expect(readSessionRunConfig({ openPullRequest: true }).openPullRequest).toBe(true)
         expect(readSessionRunConfig({ effort: 'deep', openPullRequest: false })).toEqual({
             planFirst: false,
             effort: 'deep',

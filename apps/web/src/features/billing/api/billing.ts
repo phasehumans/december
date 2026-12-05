@@ -65,7 +65,6 @@ export interface FreeCreditRequest {
 export interface FreeCreditRequestInput {
     buildPlan: string
     heardFrom: string
-    agreeToFeedback: true
 }
 
 export interface CreateRazorpayOrderInput {

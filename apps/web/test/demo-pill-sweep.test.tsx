@@ -82,7 +82,6 @@ const answers: Record<string, unknown> = {
     '/connections/prompt-box': { skills: [], plugins: [], mcps: [] },
     '/connections/plugins': { plugins: [] },
     '/connections/plugins/marketplace': { marketplaces: [] },
-    '/connections/hooks': { hooks: [] },
     '/waitlist/super-crew': {
         feature: 'super-crew',
         joined: false,
@@ -147,13 +146,12 @@ const typeInBox = (value: string) => {
 }
 
 /** every connections tab has a server behind it: never a pill, never "coming soon" */
-const LIVE_TABS = ['Apps', 'Plugins', 'Skills', 'MCPs', 'Hooks', 'Rules', 'Memory'] as const
+const LIVE_TABS = ['Plugins', 'Skills', 'MCPs', 'Memory'] as const
 
 /** the tabs that read their own list from the server when they open */
 const SERVER_TABS = [
     ['plugins', '/connections/plugins'],
-    ['hooks', '/connections/hooks'],
-    ['rules', '/connections/rules'],
+    ['memory', '/connections/rules'],
     ['memory', '/connections/memory'],
 ] as const
 
@@ -175,7 +173,7 @@ describe('with the preview flag on, each part on sample values shows the Demo pi
     beforeEach(() => setConnectionsDemo(true))
 
     test('connections: no tab has a pill, and every tab opens on the server', async () => {
-        page(<ConnectionsPage />, '/settings/connections/apps')
+        page(<ConnectionsPage />, '/settings/connections/plugins')
         for (const name of LIVE_TABS) {
             expect(within(tab(name)).queryByText('Demo') === null).toBe(true)
         }
@@ -188,9 +186,9 @@ describe('with the preview flag on, each part on sample values shows the Demo pi
         }
     })
 
-    test('connections: the import setup dialog reads the real repositories', () => {
-        page(<ConnectionsPage />, '/settings/connections/apps')
-        fireEvent.click(screen.getByRole('button', { name: 'Import setup' }))
+    test('connections: the import setup dialog reads the real repositories', async () => {
+        page(<ConnectionsPage />, '/settings/connections/skills')
+        fireEvent.click(await screen.findByRole('button', { name: 'Import' }))
 
         const dialog = within(screen.getByRole('group', { name: 'Import setup' }))
         expect(dialog.queryByText('6 found') === null).toBe(true)
@@ -276,7 +274,7 @@ describe('with the preview flag on, each part on sample values shows the Demo pi
 describe('with the preview flag off, the same parts show nothing or "Soon"', () => {
     beforeEach(() => setConnectionsDemo(false))
 
-    test('connections: plugins and hooks open on the server, with no pill', async () => {
+    test('connections: plugins and memory open on the server, with no pill', async () => {
         for (const [slug, path] of SERVER_TABS.slice(0, 2)) {
             page(<ConnectionsPage />, `/settings/connections/${slug}`)
             expect(shows('coming soon')).toBe(false)
@@ -287,8 +285,8 @@ describe('with the preview flag off, the same parts show nothing or "Soon"', () 
     })
 
     test('connections: the import setup dialog reads the real repositories', async () => {
-        page(<ConnectionsPage />, '/settings/connections/apps')
-        fireEvent.click(screen.getByRole('button', { name: 'Import setup' }))
+        page(<ConnectionsPage />, '/settings/connections/skills')
+        fireEvent.click(await screen.findByRole('button', { name: 'Import' }))
 
         const dialog = within(screen.getByRole('group', { name: 'Import setup' }))
         expect(dialog.queryByText('6 found') === null).toBe(true)
@@ -305,9 +303,9 @@ describe('with the preview flag off, the same parts show nothing or "Soon"', () 
     })
 
     test('connections: the Skills and MCPs tabs have no pill', () => {
-        page(<ConnectionsPage />, '/settings/connections/apps')
+        page(<ConnectionsPage />, '/settings/connections/plugins')
 
-        for (const name of ['Apps', 'Skills', 'MCPs']) {
+        for (const name of ['Plugins', 'Skills', 'MCPs']) {
             expect(within(tab(name)).queryByText('Demo') === null).toBe(true)
         }
     })
@@ -386,7 +384,8 @@ describe('parts that are connected to the server have no preview gate', () => {
         test(`api keys page, flag ${flag ? 'on' : 'off'}: keys, no model source, no pill`, async () => {
             setConnectionsDemo(flag)
             page(<ProfileModelKeysSettings />)
-            await screen.findByText('Saved keys')
+            await screen.findByText('No keys yet')
+            expect(screen.getByLabelText('Search keys')).toBeTruthy()
 
             expect(shows('Model source')).toBe(false)
             expect(shows('Demo')).toBe(false)

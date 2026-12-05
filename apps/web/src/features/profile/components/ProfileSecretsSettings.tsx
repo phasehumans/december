@@ -20,7 +20,6 @@ import { SettingsPage } from './SettingsUi'
 import { SearchInput, matchesQuery } from '@/features/connections/components/ConnectionsUi'
 import { profileAPI } from '@/features/profile/api/profile'
 import { useConnectedRepos } from '@/features/profile/hooks/useConnectedRepos'
-import { useSettingsTopBarAction } from '@/features/profile/lib/settingsTopBar'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
@@ -79,9 +78,6 @@ export const ProfileSecretsSettings: React.FC = () => {
         },
         []
     )
-
-    // phones: the + in the top bar opens the Add secret dialog
-    useSettingsTopBarAction('Add secret', () => setIsAddOpen(true))
 
     // a save or a delete changes this list and the @secrets: list of the prompt box
     const refreshSecrets = () => queryClient.invalidateQueries({ queryKey: SECRETS_KEY })
@@ -182,7 +178,7 @@ export const ProfileSecretsSettings: React.FC = () => {
             title="Secrets"
             subtitle={
                 <>
-                    Use a secret in a session as <span className="text-[#87B2F4]">$NAME</span>.
+                    Values your sessions read as <span className="text-[#87B2F4]">$NAME</span>.
                 </>
             }
         >
@@ -198,12 +194,12 @@ export const ProfileSecretsSettings: React.FC = () => {
                         }}
                         placeholder="Search secrets"
                     />
-                    {/* phones use the + in the top bar */}
-                    <div className="hidden md:flex items-center gap-2">
+                    {/* phones: only Add secret, beside the search (bulk add is in its dialog) */}
+                    <div className="flex items-center gap-2 shrink-0">
                         <button
                             type="button"
                             onClick={() => setIsBulkOpen(true)}
-                            className={outlineButtonClass}
+                            className={`${outlineButtonClass} hidden md:block`}
                         >
                             Bulk add
                         </button>

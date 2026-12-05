@@ -30,18 +30,19 @@ export interface UploadedAttachment {
 }
 
 /**
- * Plan first and effort hold for this message and the next ones; open pull request is
- * read only when a session starts. On December credits the effort is also the tier.
+ * Plan first and effort hold for this message and the next ones. On December credits the
+ * effort is also the tier.
  */
 export interface PromptRunConfig {
     planFirst?: boolean
     effort?: 'fast' | 'deep'
-    openPullRequest?: boolean
     /** skills picked with /name, for this message only */
     skills?: string[]
     /** plugins and MCP servers switched off in the + menu, for this session only */
     disabledPlugins?: string[]
     disabledMcps?: string[]
+    /** the ids of the sessions mentioned with @session:, for this message only */
+    sessionMentions?: string[]
 }
 
 export interface HomeHeroProps {

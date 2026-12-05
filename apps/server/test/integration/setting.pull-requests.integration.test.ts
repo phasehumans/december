@@ -100,7 +100,6 @@ describe('Pull request opening settings (#637)', () => {
     beforeEach(async () => {
         await prisma.session.deleteMany({ where: { userId } })
         await prisma.pullRequestSettings.deleteMany({ where: { userId } })
-        await api.patch('/setting/defaults', { defaultOpenPullRequest: true })
     })
 
     afterAll(async () => {
@@ -190,7 +189,6 @@ describe('Pull request opening settings (#637)', () => {
             expect({ body, status: res.status }).toEqual({ body, status: 400 })
         }
         expect(await prisma.pullRequestSettings.count({ where: { userId } })).toBe(0)
-        expect((await api.get('/setting')).body.data.defaultOpenPullRequest).toBe(true)
     })
 
     it('saves every setting and reads it back', async () => {
@@ -210,11 +208,10 @@ describe('Pull request opening settings (#637)', () => {
         expect((await api.get('/setting/pull-requests')).body.data).toEqual(all)
     })
 
-    it('"open a pull request" stays with the prompt box default, not on this page', async () => {
-        await api.patch('/setting/defaults', { defaultOpenPullRequest: false })
+    it('"open a pull request" is no setting: a session opens one when the user asks', async () => {
         const saved = await api.patch('/setting/pull-requests', { prDraft: true })
         expect(saved.body.data).not.toHaveProperty('prCreate')
-        expect((await api.get('/setting')).body.data.defaultOpenPullRequest).toBe(false)
+        expect((await api.get('/setting')).body.data).not.toHaveProperty('defaultOpenPullRequest')
     })
 
     // V1 through the real webhook: the author role of the pull request reaches the check

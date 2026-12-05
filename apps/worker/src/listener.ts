@@ -3,12 +3,21 @@ import { prisma } from '@december/database'
 import {
     calculateGenerationCost,
     crossedLowCreditsAmount,
-    DEFAULT_SESSION_RUN_CONFIG,
+    isValidBranchName,
+    readPushedBranch,
     readSessionRunConfig,
     startOfUtcMonth,
     startOfNextUtcMonth,
 } from '@december/shared'
-import { getGitProvider } from '@december/shared/git'
+import {
+    getGitProvider,
+    hasPullRequestLineCounts,
+    openPullRequestWithTokens,
+    pickPullRequestTokens,
+    toPullRequestText,
+    toSavedPullRequestFields,
+    wantsAppToken,
+} from '@december/shared/git'
 import Redis from 'ioredis'
 
 import { detectSandboxListeningPorts, pickWebPreviewPort } from './dynamic-port-detector'
@@ -35,10 +44,9 @@ import {
     hasWorkToPublish,
     needsUserIdentity,
     pickCommitAuthor,
-    pickPullRequestTokens,
     pickTaskBranch,
-    wantsAppToken,
 } from './pr-opening'
+import { mergeSessionConfig } from './pull-request-tool'
 import { publishWhenReady, subscribeWhenReady } from './redis-subscriber'
 import { moveMessagesToEnd } from './run-steering'
 import { closeStoppedTurn, createInterruptHub } from './run-stop'
@@ -52,6 +60,8 @@ import {
 import type { BillingSource } from './llm-source'
 import type { RunSteering } from './run-steering'
 import type { RunStop } from './run-stop'
+import type { PullRequestSettingsValues } from '@december/shared'
+import type { GitProviderName } from '@december/shared/git'
 
 export const MUTATING_TOOL_NAMES = new Set([
     'write_file',
@@ -134,6 +144,233 @@ export interface AutonomousPrResult {
     updatedAt?: string
 }
 
+/** caches the pull request (or the pushed branch) of a session and tells the open tabs */
+const publishPullRequestUpdate = async (sessionId: string, pullRequest: AutonomousPrResult) => {
+    const payload = JSON.stringify({
+        type: 'PullRequestUpdate',
+        sessionId,
+        pullRequest,
+        updatedAt: Date.now(),
+    })
+    if (redisPub && redisPub.status === 'ready') {
+        await redisPub.set(`session_pull_requests:${sessionId}`, payload).catch(() => {
+            // Intentionally swallowed: Redis set fallback in test environment
+        })
+        await redisPub.publish(`session_events:${sessionId}`, payload).catch(() => {
+            // Intentionally swallowed: Redis publish fallback in test environment
+        })
+    }
+}
+
+const countChangedFiles = (statusOutput: string) => statusOutput.split('\n').filter(Boolean).length
+
+/** what the end of a run reads from the session */
+const findPublishSession = (sessionId: string) =>
+    prisma.session.findUnique({
+        where: { id: sessionId },
+        select: {
+            id: true,
+            userId: true,
+            title: true,
+            description: true,
+            gitProvider: true,
+            githubRepoOwner: true,
+            githubRepoName: true,
+            githubRepoUrl: true,
+            repoUrl: true,
+            branch: true,
+            prBranch: true,
+            prNumber: true,
+            settings: { select: { config: true } },
+        },
+    })
+
+type PublishSession = NonNullable<Awaited<ReturnType<typeof findPublishSession>>>
+
+/**
+ * Opens (or finds) the pull request of a pushed branch, saves it on the session and tells
+ * the open tabs. null when the host refused every token: the user gets an error event, and
+ * the branch is still shown as pushed, so "Create pull request" can try again.
+ */
+const openBranchPullRequest = async (data: {
+    sessionId: string
+    session: PublishSession | null
+    gitProvider: GitProviderName
+    repoPath: string
+    taskBranch: string
+    baseBranch: string
+    userToken: string
+    prSettings: PullRequestSettingsValues
+    /** files counted in the sandbox, for a host that does not count them */
+    localChangedFiles: number
+    getAppToken: (repoPath: string) => Promise<string | null>
+    publish: PublishRunEvent
+}): Promise<AutonomousPrResult | null> => {
+    const {
+        sessionId,
+        session,
+        gitProvider,
+        repoPath,
+        taskBranch,
+        baseBranch,
+        userToken,
+        prSettings,
+        localChangedFiles,
+        getAppToken,
+        publish,
+    } = data
+    const provider = getGitProvider(gitProvider)
+    const { title: prTitle, body: prBody } = toPullRequestText({
+        sessionTitle: session?.title,
+        branch: taskBranch,
+    })
+
+    // "december": the December GitHub App opens it when the app is on the repository.
+    // the user's token is the fallback, and the only choice on GitLab
+    const appToken = wantsAppToken({ prAuthor: prSettings.prAuthor, provider: gitProvider })
+        ? await getAppToken(repoPath).catch(() => null)
+        : null
+    const opened = await openPullRequestWithTokens({
+        provider,
+        tokens: pickPullRequestTokens({
+            prAuthor: prSettings.prAuthor,
+            provider: gitProvider,
+            userToken,
+            appToken,
+        }),
+        repoPath,
+        title: prTitle,
+        head: taskBranch,
+        base: baseBranch,
+        body: prBody,
+        draft: prSettings.prDraft,
+        onRefused: (error) => {
+            console.error('[WORKER LISTENER] could not open the pull request', error)
+        },
+    })
+    if (!opened) {
+        // not silent: the branch is pushed and saved, but no pull request was opened
+        await publish(
+            sessionId,
+            gitStepFailure({ step: 'pull_request', branch: taskBranch, provider: gitProvider })
+        )
+        await publishPullRequestUpdate(sessionId, {
+            title: session?.title || 'Automated task changes',
+            state: 'branch',
+            headRef: taskBranch,
+            baseRef: baseBranch,
+            diffSummary: { additions: 0, deletions: 0, changedFiles: localChangedFiles },
+        })
+        return null
+    }
+    const { pullRequest: prData, token: prToken } = opened
+
+    // the checks of the pull request, read only when one was opened: with no pull request
+    // there are no checks to report as passing
+    const ciStatus = prData.headSha
+        ? await provider.getCiStatus({ token: prToken, repoPath, sha: prData.headSha })
+        : undefined
+
+    const saved = toSavedPullRequestFields({
+        pullRequest: prData,
+        provider: gitProvider,
+        branch: taskBranch,
+        fallbackTitle: prTitle,
+    })
+    const prResult: AutonomousPrResult = {
+        prNumber: prData.number,
+        url: prData.url,
+        title: saved.prTitle,
+        state: saved.prState,
+        headRef: taskBranch,
+        baseRef: baseBranch,
+        diffSummary: {
+            // left out on GitLab, which does not count lines
+            ...(hasPullRequestLineCounts(gitProvider)
+                ? { additions: prData.additions ?? 0, deletions: prData.deletions ?? 0 }
+                : {}),
+            changedFiles: prData.changedFiles ?? localChangedFiles,
+        },
+        ...(ciStatus ? { ciStatus } : {}),
+        createdAt: prData.createdAt,
+        updatedAt: prData.updatedAt,
+    }
+
+    // keep the pull request on the session, so the sessions list and the Pull requests
+    // page can show it after the Redis entry is gone
+    if (prResult.prNumber) {
+        await prisma.session
+            .update({ where: { id: sessionId }, data: saved })
+            .catch((error: unknown) => {
+                console.error(
+                    '[WORKER LISTENER] could not save the pull request on the session',
+                    error
+                )
+            })
+    }
+
+    await publishPullRequestUpdate(sessionId, prResult)
+
+    // Advance plan to completed PR milestone
+    let prPlan = createDefaultSessionPlan(sessionId)
+    prPlan = advancePlanPhase({
+        plan: prPlan,
+        targetPhaseId: 'pr',
+        rationale: `Task completed and PR #${prResult.prNumber || 'new'} generated`,
+        log: `Pushed branch ${taskBranch} to origin`,
+    })
+    prPlan.milestones = prPlan.milestones.map((m) => ({
+        ...m,
+        status: 'completed',
+        completedAt: m.completedAt || new Date().toISOString(),
+    }))
+    void updateSessionPlan({ sessionId, plan: prPlan })
+
+    return prResult
+}
+
+/**
+ * A run with nothing new to push: when the user asked for a pull request (the
+ * open_pull_request tool) and an earlier run pushed the branch, the pull request opens for
+ * that branch now. null when there is nothing to open.
+ */
+const openAskedPullRequest = async (data: {
+    sessionId: string
+    getAppToken: (repoPath: string) => Promise<string | null>
+    publish: PublishRunEvent
+}): Promise<AutonomousPrResult | null> => {
+    const { sessionId, getAppToken, publish } = data
+    // a database error means nothing is opened, as with no work
+    const session = await findPublishSession(sessionId).catch(() => null)
+    if (!session || session.prNumber) return null
+    const config = session.settings?.config
+    if (!readSessionRunConfig(config).openPullRequest) return null
+    // only the session branch, and only when a run pushed it
+    const taskBranch = session.prBranch
+    if (!taskBranch || !isValidBranchName(taskBranch)) return null
+    if (readPushedBranch(config) !== taskBranch) return null
+    const repoOwner = session.githubRepoOwner
+    const repoName = session.githubRepoName
+    if (!repoOwner || !repoName) return null
+
+    const gitProvider = session.gitProvider ?? 'GITHUB'
+    const userToken = await resolveGitToken({ userId: session.userId, provider: gitProvider })
+    if (!userToken) return null
+    return openBranchPullRequest({
+        sessionId,
+        session,
+        gitProvider,
+        repoPath: `${repoOwner}/${repoName}`,
+        taskBranch,
+        baseBranch: session.branch || 'main',
+        userToken,
+        prSettings: await loadPullRequestSettings(session.userId),
+        localChangedFiles: 0,
+        getAppToken,
+        publish,
+    })
+}
+
 export async function handleAutonomousTaskBranchAndPr(options: {
     sessionId: string
     sandbox: any
@@ -163,35 +400,14 @@ export async function handleAutonomousTaskBranchAndPr(options: {
                   .run(AHEAD_COUNT_COMMAND, { cwd: '/workspace' })
                   .catch(() => null)
         if (!hasWorkToPublish({ statusOutput, aheadCount: aheadRes?.stdout })) {
-            return null
+            return await openAskedPullRequest({ sessionId, getAppToken, publish })
         }
 
         // 2. Fetch session and user details
-        const session = await prisma.session.findUnique({
-            where: { id: sessionId },
-            select: {
-                id: true,
-                userId: true,
-                title: true,
-                description: true,
-                gitProvider: true,
-                githubRepoOwner: true,
-                githubRepoName: true,
-                githubRepoUrl: true,
-                repoUrl: true,
-                branch: true,
-                prBranch: true,
-                settings: { select: { config: true } },
-                user: { select: { defaultOpenPullRequest: true } },
-            },
-        })
-        // "open pull request" off (#632): commit and push the branch, open no pull request.
-        // a session with no saved value follows the user's default ("Set as default" in the
-        // prompt box)
-        const { openPullRequest } = readSessionRunConfig(session?.settings?.config, {
-            ...DEFAULT_SESSION_RUN_CONFIG,
-            openPullRequest: session?.user?.defaultOpenPullRequest ?? true,
-        })
+        const session = await findPublishSession(sessionId)
+        // a pull request only when the user asked for one (the open_pull_request tool or
+        // "Create pull request"); otherwise the branch is committed and pushed, nothing more
+        const { openPullRequest } = readSessionRunConfig(session?.settings?.config)
 
         // how this user wants branches, commits and pull requests (#637)
         const prSettings = await loadPullRequestSettings(session?.userId)
@@ -278,25 +494,11 @@ export async function handleAutonomousTaskBranchAndPr(options: {
                 diffSummary: {
                     additions: 0,
                     deletions: 0,
-                    changedFiles: statusOutput.split('\n').filter(Boolean).length,
+                    changedFiles: countChangedFiles(statusOutput),
                 },
             }
 
-            const localPayload = JSON.stringify({
-                type: 'PullRequestUpdate',
-                sessionId,
-                pullRequest: localResult,
-                updatedAt: Date.now(),
-            })
-
-            if (redisPub && redisPub.status === 'ready') {
-                await redisPub.set(`session_pull_requests:${sessionId}`, localPayload).catch(() => {
-                    // Intentionally swallowed: Redis set fallback
-                })
-                await redisPub.publish(`session_events:${sessionId}`, localPayload).catch(() => {
-                    // Intentionally swallowed: Redis publish fallback
-                })
-            }
+            await publishPullRequestUpdate(sessionId, localResult)
 
             return localResult
         }
@@ -338,6 +540,14 @@ export async function handleAutonomousTaskBranchAndPr(options: {
                     )
                 })
         }
+        // the branch is on the host now: "Create pull request" can open it later
+        if (session) {
+            await mergeSessionConfig(sessionId, { pushedBranch: taskBranch }).catch(
+                (error: unknown) => {
+                    console.error('[WORKER LISTENER] could not save the pushed branch', error)
+                }
+            )
+        }
 
         if (!openPullRequest) {
             const branchResult: AutonomousPrResult = {
@@ -348,170 +558,27 @@ export async function handleAutonomousTaskBranchAndPr(options: {
                 diffSummary: {
                     additions: 0,
                     deletions: 0,
-                    changedFiles: statusOutput.split('\n').filter(Boolean).length,
+                    changedFiles: countChangedFiles(statusOutput),
                 },
             }
-            const branchPayload = JSON.stringify({
-                type: 'PullRequestUpdate',
-                sessionId,
-                pullRequest: branchResult,
-                updatedAt: Date.now(),
-            })
-            if (redisPub && redisPub.status === 'ready') {
-                await redisPub
-                    .set(`session_pull_requests:${sessionId}`, branchPayload)
-                    .catch(() => {
-                        // Intentionally swallowed: Redis set fallback
-                    })
-                await redisPub.publish(`session_events:${sessionId}`, branchPayload).catch(() => {
-                    // Intentionally swallowed: Redis publish fallback
-                })
-            }
+            await publishPullRequestUpdate(sessionId, branchResult)
             return branchResult
         }
 
         // 7. Create or fetch the pull request (merge request on GitLab)
-        const prTitle = session?.title
-            ? `feat: ${session.title}`
-            : `Automated Task Branch ${taskBranch}`
-        const prBody = [
-            '## Summary of Changes',
-            session?.title || 'Automated task completed by December Agent.',
-            '',
-            `Opened from the branch \`${taskBranch}\`.`,
-        ].join('\n')
-
-        // "december": the December GitHub App opens it when the app is on the repository.
-        // the user's token is the fallback, and the only choice on GitLab
-        const appToken = wantsAppToken({ prAuthor: prSettings.prAuthor, provider: gitProvider })
-            ? await getAppToken(repoPath).catch(() => null)
-            : null
-        let prData: Awaited<ReturnType<typeof provider.createPullRequest>> = null
-        let prToken = effectiveToken
-        for (const token of pickPullRequestTokens({
-            prAuthor: prSettings.prAuthor,
-            provider: gitProvider,
-            userToken: effectiveToken,
-            appToken,
-        })) {
-            prToken = token
-            prData = await provider
-                .createPullRequest({
-                    token,
-                    repoPath,
-                    title: prTitle,
-                    head: taskBranch,
-                    base: baseBranch,
-                    body: prBody,
-                    draft: prSettings.prDraft,
-                })
-                .catch((error: unknown) => {
-                    // the next token is tried; when none works the user is told below
-                    console.error('[WORKER LISTENER] could not open the pull request', error)
-                    return null
-                })
-            if (prData) break
-        }
-        if (!prData) {
-            // not silent: the branch is pushed and saved, but no pull request was opened
-            await publish(
-                sessionId,
-                gitStepFailure({ step: 'pull_request', branch: taskBranch, provider: gitProvider })
-            )
-            return null
-        }
-
-        // 8. the checks of the pull request, read only when one was opened: with no pull
-        // request there are no checks to report as passing
-        const ciStatus = prData?.headSha
-            ? await provider.getCiStatus({ token: prToken, repoPath, sha: prData.headSha })
-            : undefined
-
-        const hasLineCounts = gitProvider === 'GITHUB' && prData !== null
-        const prResult: AutonomousPrResult = {
-            prNumber: prData?.number,
-            url: prData?.url,
-            title: prData?.title || prTitle,
-            // the status says draft, merged or closed: the raw state only says open or closed
-            state: prData?.status || 'open',
-            headRef: taskBranch,
-            baseRef: baseBranch,
-            diffSummary: {
-                // left out on GitLab, which does not count lines
-                ...(hasLineCounts
-                    ? { additions: prData?.additions ?? 0, deletions: prData?.deletions ?? 0 }
-                    : {}),
-                changedFiles:
-                    prData?.changedFiles ?? statusOutput.split('\n').filter(Boolean).length,
-            },
-            ...(ciStatus ? { ciStatus } : {}),
-            createdAt: prData?.createdAt,
-            updatedAt: prData?.updatedAt,
-        }
-
-        // keep the pull request on the session, so the sessions list and the Pull requests
-        // page can show it after the Redis entry is gone
-        if (prResult.prNumber) {
-            const prState = prData?.status ?? 'open'
-            await prisma.session
-                .update({
-                    where: { id: sessionId },
-                    data: {
-                        prNumber: prResult.prNumber,
-                        // the webhook finds this pull request by the repository id
-                        ...(prData?.repoId ? { githubRepoId: prData.repoId } : {}),
-                        prUrl: prResult.url ?? null,
-                        prState,
-                        prTitle: prResult.title,
-                        prBranch: taskBranch,
-                        prOpenedAt: prData?.createdAt ? new Date(prData.createdAt) : new Date(),
-                        prUpdatedAt: prData?.updatedAt ? new Date(prData.updatedAt) : new Date(),
-                        prCheckedAt: new Date(),
-                        // GitLab does not count lines: its 0 is not a real count
-                        prAdditions: hasLineCounts ? (prData?.additions ?? null) : null,
-                        prDeletions: hasLineCounts ? (prData?.deletions ?? null) : null,
-                    },
-                })
-                .catch((error: unknown) => {
-                    console.error(
-                        '[WORKER LISTENER] could not save the pull request on the session',
-                        error
-                    )
-                })
-        }
-
-        const payload = JSON.stringify({
-            type: 'PullRequestUpdate',
+        return await openBranchPullRequest({
             sessionId,
-            pullRequest: prResult,
-            updatedAt: Date.now(),
+            session,
+            gitProvider,
+            repoPath,
+            taskBranch,
+            baseBranch,
+            userToken: effectiveToken,
+            prSettings,
+            localChangedFiles: countChangedFiles(statusOutput),
+            getAppToken,
+            publish,
         })
-
-        if (redisPub && redisPub.status === 'ready') {
-            await redisPub.set(`session_pull_requests:${sessionId}`, payload).catch(() => {
-                // Intentionally swallowed: Redis set fallback in test environment
-            })
-            await redisPub.publish(`session_events:${sessionId}`, payload).catch(() => {
-                // Intentionally swallowed: Redis publish fallback in test environment
-            })
-        }
-
-        // Advance plan to completed PR milestone
-        let prPlan = createDefaultSessionPlan(sessionId)
-        prPlan = advancePlanPhase({
-            plan: prPlan,
-            targetPhaseId: 'pr',
-            rationale: `Task completed and PR #${prResult.prNumber || 'new'} generated`,
-            log: `Pushed branch ${taskBranch} to origin`,
-        })
-        prPlan.milestones = prPlan.milestones.map((m) => ({
-            ...m,
-            status: 'completed',
-            completedAt: m.completedAt || new Date().toISOString(),
-        }))
-        void updateSessionPlan({ sessionId, plan: prPlan })
-
-        return prResult
     } catch (err) {
         console.error(
             `[WORKER LISTENER] Autonomous PR creation error for session ${sessionId}:`,

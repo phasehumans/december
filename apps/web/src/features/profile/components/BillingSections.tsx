@@ -127,7 +127,7 @@ export const BillingLimitsSection: React.FC = () => {
 }
 
 /**
- * "Invite a friend", a row of the Credits box under the balance (N15-A). The link and the
+ * "Invite a friend", a row of the Free credits box, under the $5 request. The link and the
  * amount come from the server. With no answer from the server there is no row. On phones
  * the link and the button go under the label, and a long link is cut short.
  */

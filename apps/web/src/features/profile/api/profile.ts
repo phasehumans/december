@@ -24,7 +24,6 @@ export type Profile = {
     onboardingCompletedAt?: string | null
     // "save as default" in the prompt box (#632)
     defaultPlanFirst?: boolean
-    defaultOpenPullRequest?: boolean
     // preferences saved on the account (#636), null when none are saved
     preferences?: Partial<AccountPreferences> | null
 }
@@ -90,7 +89,6 @@ const updateName = (data: UpdateNameInput) => {
 
 export type SessionDefaults = {
     defaultPlanFirst: boolean
-    defaultOpenPullRequest: boolean
 }
 
 // /permissions (#632): tool calls the agent may never make in cloud sessions

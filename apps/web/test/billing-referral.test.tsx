@@ -158,6 +158,22 @@ describe('the invite a friend row on billing', () => {
         expect(calls.some((call) => call.path.endsWith('/billing/referral'))).toBe(true)
     })
 
+    test('the row sits in the Free credits section, not in Credits', async () => {
+        const view = renderBilling()
+
+        const invite = await waitFor(() =>
+            view.getByText('Invite a friend. You both get $5 when they first add $10 or more.')
+        )
+        // the nearest section that holds the row is Free credits, without the balance
+        let section: HTMLElement | null = invite.parentElement
+        while (section && !section.textContent?.includes('Free credits')) {
+            section = section.parentElement
+        }
+        expect(section).not.toBeNull()
+        expect(section!.textContent).toContain('Credits to try December, and to share.')
+        expect(section!.textContent).not.toContain('Balance')
+    })
+
     test('an amount with cents shows the cents', async () => {
         referralReply = () =>
             json({

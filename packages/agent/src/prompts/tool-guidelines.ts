@@ -64,6 +64,12 @@ export const DEFAULT_TOOL_PROMPTS: Record<string, { snippet: string; guidelines:
             "Use 'ask_question' when you need user clarification between distinct architectural alternatives.",
         ],
     },
+    open_pull_request: {
+        snippet: 'Ask December to open a pull request when this run ends',
+        guidelines: [
+            "Use 'open_pull_request' only when the user asks for a pull request, PR or merge request, at any point in the session. December pushes your work to the session branch after each run; without the user's ask, do not open a pull request.",
+        ],
+    },
     ls: {
         snippet: 'List directory contents',
         guidelines: ["Use 'ls' to inspect directory contents and structure."],

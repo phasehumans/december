@@ -3,7 +3,8 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { ProfileRepositoriesSkeleton } from './ProfileSettingsSkeleton'
-import { SettingsPageHeader } from './SettingsPageHeader'
+import { RepositoryAccounts } from './RepositoryAccounts'
+import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
 import {
     boxSurfaceClass,
     listEmptyClass,
@@ -29,6 +30,8 @@ import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
 interface ProfileRepositoriesSettingsProps {
     isGithubConnected: boolean
+    /** the connected GitHub account, shown on its Accounts row */
+    githubUsername?: string | null
     onConnectGithub: () => void
 }
 
@@ -135,6 +138,7 @@ const RepoNoteLine: React.FC<{
 
 export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsProps> = ({
     isGithubConnected,
+    githubUsername,
     onConnectGithub,
 }) => {
     const [searchQuery, setSearchQuery] = useState('')
@@ -218,6 +222,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
 
         if (!anyConnected) {
             return (
+                // the Accounts rows above hold the connect buttons (U7-A)
                 <RepoEmptyBox
                     art="connect"
                     title={
@@ -225,20 +230,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                             ? 'Connect GitHub or GitLab to see your repositories'
                             : 'Connect GitHub to see your repositories'
                     }
-                >
-                    <button type="button" onClick={onConnectGithub} className={outlineButtonClass}>
-                        Connect GitHub
-                    </button>
-                    {canConnectGitlab && (
-                        <button
-                            type="button"
-                            onClick={connectGitlab}
-                            className={outlineButtonClass}
-                        >
-                            Connect GitLab
-                        </button>
-                    )}
-                </RepoEmptyBox>
+                />
             )
         }
 
@@ -314,83 +306,87 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                 title="Repositories"
                 subtitle={
                     <>
-                        Use a repository in a prompt as{' '}
+                        Repositories December can work in. Use one as{' '}
                         <span className="text-[#87B2F4]">@repos:name</span>.
                     </>
                 }
             />
 
-            <div className="flex flex-col gap-4">
-                {/* nothing connected: the empty box holds the buttons, so no toolbar (L2-A) */}
-                {anyConnected && (
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                        <div className="relative w-full max-w-full sm:max-w-[280px]">
-                            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7B7A79]" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search repositories"
-                                aria-label="Search repositories"
-                                maxLength={200}
-                                className="w-full pl-9 pr-3 py-1.5 bg-[#1F1F1F] border border-[#2A2A2A] rounded-lg text-[13px] text-[#D6D5C9] placeholder-[#7B7A79] focus:outline-none focus:border-[#5A5A5A] transition-colors"
-                            />
+            <RepositoryAccounts
+                isGithubConnected={isGithubConnected}
+                githubUsername={githubUsername}
+                onConnectGithub={onConnectGithub}
+                gitlab={gitlab}
+            />
+
+            <section className="flex flex-col mt-6" aria-label="Repositories">
+                <SettingsSectionHeading title="Repositories" />
+                <div className="flex flex-col gap-4">
+                    {/* nothing connected: no toolbar (L2-A) */}
+                    {anyConnected && (
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                            <div className="relative w-full max-w-full sm:max-w-[280px]">
+                                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7B7A79]" />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Search repositories"
+                                    aria-label="Search repositories"
+                                    maxLength={200}
+                                    className="w-full pl-9 pr-3 py-1.5 bg-[#1F1F1F] border border-[#2A2A2A] rounded-lg text-[13px] text-[#D6D5C9] placeholder-[#7B7A79] focus:outline-none focus:border-[#5A5A5A] transition-colors"
+                                />
+                            </div>
+
+                            {/* phones keep the buttons on their own line under search (L4-B) */}
+                            <div className="flex items-center gap-2">
+                                <Tooltip position="top" content="Refresh repositories">
+                                    <button
+                                        type="button"
+                                        onClick={() => reposQuery.refetch()}
+                                        aria-label="Refresh repositories"
+                                        className="p-2 rounded-lg border border-[#383736] hover:bg-[#242323] text-[#949494] hover:text-[#D6D5C9] transition-colors cursor-pointer"
+                                    >
+                                        <RotateCw
+                                            className={`w-3.5 h-3.5 ${reposQuery.isRefetching ? 'animate-spin' : ''}`}
+                                        />
+                                    </button>
+                                </Tooltip>
+                                {/* connecting an account is on its Accounts row */}
+                                {isGithubConnected && (
+                                    <button
+                                        type="button"
+                                        onClick={onConnectGithub}
+                                        className={`${outlineButtonClass} flex-1 sm:flex-initial`}
+                                    >
+                                        Add from GitHub
+                                    </button>
+                                )}
+                            </div>
                         </div>
+                    )}
 
-                        {/* phones keep the buttons on their own line under search (L4-B) */}
-                        <div className="flex items-center gap-2">
-                            <Tooltip position="top" content="Refresh repositories">
-                                <button
-                                    type="button"
-                                    onClick={() => reposQuery.refetch()}
-                                    aria-label="Refresh repositories"
-                                    className="p-2 rounded-lg border border-[#383736] hover:bg-[#242323] text-[#949494] hover:text-[#D6D5C9] transition-colors cursor-pointer"
-                                >
-                                    <RotateCw
-                                        className={`w-3.5 h-3.5 ${reposQuery.isRefetching ? 'animate-spin' : ''}`}
-                                    />
-                                </button>
-                            </Tooltip>
-                            <button
-                                type="button"
-                                onClick={onConnectGithub}
-                                className={`${outlineButtonClass} flex-1 sm:flex-initial`}
-                            >
-                                {isGithubConnected ? 'Add from GitHub' : 'Connect GitHub'}
-                            </button>
-                            {canConnectGitlab && (
-                                <button
-                                    type="button"
-                                    onClick={connectGitlab}
-                                    className={`${outlineButtonClass} flex-1 sm:flex-initial`}
-                                >
-                                    Connect GitLab
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                )}
+                    {githubConnectError && !githubRequested && (
+                        <p role="alert" className="text-[12.5px] text-red-400">
+                            {githubConnectError}
+                        </p>
+                    )}
+                    {githubRequested && githubConnectError && (
+                        <p className="text-[12.5px] text-[#9A9998]">{githubConnectError}</p>
+                    )}
+                    {gitlab.connectError && (
+                        <p role="alert" className="text-[12.5px] text-red-400">
+                            {gitlab.connectError}
+                        </p>
+                    )}
 
-                {githubConnectError && !githubRequested && (
-                    <p role="alert" className="text-[12.5px] text-red-400">
-                        {githubConnectError}
-                    </p>
-                )}
-                {githubRequested && githubConnectError && (
-                    <p className="text-[12.5px] text-[#9A9998]">{githubConnectError}</p>
-                )}
-                {gitlab.connectError && (
-                    <p role="alert" className="text-[12.5px] text-red-400">
-                        {gitlab.connectError}
-                    </p>
-                )}
+                    {renderBody()}
 
-                {renderBody()}
-
-                {!isLoading && anyConnected && noteLines.length > 0 && (
-                    <div className="flex flex-col gap-1.5">{noteLines}</div>
-                )}
-            </div>
+                    {!isLoading && anyConnected && noteLines.length > 0 && (
+                        <div className="flex flex-col gap-1.5">{noteLines}</div>
+                    )}
+                </div>
+            </section>
         </div>
     )
 }

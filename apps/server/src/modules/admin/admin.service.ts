@@ -324,7 +324,6 @@ const getUser = async (data: GetUser) => {
         },
         defaults: {
             planFirst: user.defaultPlanFirst,
-            openPullRequest: user.defaultOpenPullRequest,
             idleStopMinutes: user.idleStopMinutes,
             archiveAfterDays: user.archiveAfterDays,
             lowBalanceAlertCents: user.lowBalanceAlertCents,

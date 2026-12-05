@@ -1,118 +1,96 @@
 import { create } from 'zustand'
 
-import { profileAPI } from '@/features/profile/api/profile'
-
 /**
- * Configuration for one session, set from the sliders icon in the prompt box
- * (or with /plan). Fast and Deep are not here: they are the model control in the footer.
+ * Configuration for one session. Plan first is turned on with /plan (a chip in the box
+ * shows it) and is sent with the prompt (#632). Fast and Deep are the model control in the
+ * footer. There is no pull request switch: December opens a pull request when asked.
  *
- * The values are sent with the prompt (#632). "Set as default" saves them on the
- * account; this browser keeps a copy so the menu is right before the profile loads.
+ * Every new session starts from these base values: there is no saved default.
  */
 interface PromptConfigValues {
     planFirst: boolean
-    openPullRequest: boolean
 }
 
 export const BASE_PROMPT_CONFIG: PromptConfigValues = {
     planFirst: false,
-    openPullRequest: true,
 }
 
-const STORAGE_KEY = 'december:prompt-config-defaults'
-
-const readDefaults = (): PromptConfigValues => {
-    if (typeof window === 'undefined') return BASE_PROMPT_CONFIG
-    try {
-        const raw = window.localStorage.getItem(STORAGE_KEY)
-        if (!raw) return BASE_PROMPT_CONFIG
-        const saved = JSON.parse(raw) as Partial<PromptConfigValues>
-        return {
-            planFirst: Boolean(saved.planFirst),
-            openPullRequest: saved.openPullRequest !== false,
-        }
-    } catch {
-        // Intentionally swallowed: storage can be blocked or hold bad data, base values are used
-        return BASE_PROMPT_CONFIG
-    }
+/** the plugins and MCP servers turned off in the + menu */
+export interface SessionSwitches {
+    pluginsOff: string[]
+    mcpsOff: string[]
 }
 
 interface PromptConfigState {
     values: PromptConfigValues
-    defaults: PromptConfigValues
-    /** plugins and MCP servers turned off for this session only */
+    /** a new session: the switches it starts with */
     pluginsOff: string[]
     mcpsOff: string[]
+    /** an open session: its own switches, by session id, sent with each message */
+    sessionSwitches: Record<string, SessionSwitches>
     setValue: <K extends keyof PromptConfigValues>(key: K, value: PromptConfigValues[K]) => void
-    saveAsDefault: () => void
-    /** the defaults saved on the account; the current values follow unless changed */
-    applyServerDefaults: (defaults: Partial<PromptConfigValues>) => void
-    /** the three settings back to the saved defaults ("Reset" in the menu) */
-    resetValues: () => void
-    /** everything back to the saved defaults, after a prompt is sent */
+    /** everything back to the base values, after the first prompt of a new session */
     reset: () => void
-    setPluginOff: (name: string, off: boolean) => void
-    setMcpOff: (name: string, off: boolean) => void
+    /** with a session id, the switch of that session; without, the one of a new session */
+    setPluginOff: (name: string, off: boolean, sessionId?: string) => void
+    setMcpOff: (name: string, off: boolean, sessionId?: string) => void
+    /** the switches saved on a session. a change made in this tab is kept */
+    loadSessionSwitches: (sessionId: string, switches: SessionSwitches) => void
 }
+
+const NO_NAMES: string[] = []
 
 const toggleName = (list: string[], name: string, off: boolean) =>
     off ? [...new Set([...list, name])] : list.filter((item) => item !== name)
 
-export const usePromptConfig = create<PromptConfigState>((set, get) => {
-    const defaults = readDefaults()
-    return {
-        values: defaults,
-        defaults,
-        pluginsOff: [],
-        mcpsOff: [],
-        setValue: (key, value) => set((s) => ({ values: { ...s.values, [key]: value } })),
-        saveAsDefault: () => {
-            const { values } = get()
-            try {
-                window.localStorage.setItem(STORAGE_KEY, JSON.stringify(values))
-            } catch {
-                // Intentionally swallowed: storage can be blocked, the default then lasts for this tab
+export const usePromptConfig = create<PromptConfigState>((set) => ({
+    values: BASE_PROMPT_CONFIG,
+    pluginsOff: [],
+    mcpsOff: [],
+    sessionSwitches: {},
+    setValue: (key, value) => set((s) => ({ values: { ...s.values, [key]: value } })),
+    reset: () => set({ values: BASE_PROMPT_CONFIG, pluginsOff: [], mcpsOff: [] }),
+    setPluginOff: (name, off, sessionId) =>
+        set((s) => {
+            if (!sessionId) return { pluginsOff: toggleName(s.pluginsOff, name, off) }
+            const current = s.sessionSwitches[sessionId] ?? { pluginsOff: [], mcpsOff: [] }
+            return {
+                sessionSwitches: {
+                    ...s.sessionSwitches,
+                    [sessionId]: {
+                        ...current,
+                        pluginsOff: toggleName(current.pluginsOff, name, off),
+                    },
+                },
             }
-            set({ defaults: values })
-            profileAPI
-                .updateSessionDefaults({
-                    defaultPlanFirst: values.planFirst,
-                    defaultOpenPullRequest: values.openPullRequest,
-                })
-                .catch((error: unknown) => {
-                    console.error('[promptConfig] could not save the session defaults', error)
-                })
-        },
-        applyServerDefaults: (saved) => {
-            const state = get()
-            const defaults: PromptConfigValues = {
-                planFirst: saved.planFirst ?? state.defaults.planFirst,
-                openPullRequest: saved.openPullRequest ?? state.defaults.openPullRequest,
+        }),
+    setMcpOff: (name, off, sessionId) =>
+        set((s) => {
+            if (!sessionId) return { mcpsOff: toggleName(s.mcpsOff, name, off) }
+            const current = s.sessionSwitches[sessionId] ?? { pluginsOff: [], mcpsOff: [] }
+            return {
+                sessionSwitches: {
+                    ...s.sessionSwitches,
+                    [sessionId]: { ...current, mcpsOff: toggleName(current.mcpsOff, name, off) },
+                },
             }
-            if (
-                defaults.planFirst === state.defaults.planFirst &&
-                defaults.openPullRequest === state.defaults.openPullRequest
-            ) {
-                return
-            }
-            try {
-                window.localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults))
-            } catch {
-                // Intentionally swallowed: storage can be blocked, the account keeps the defaults
-            }
-            set({
-                defaults,
-                values: isPromptConfigChanged(state) ? state.values : defaults,
-            })
-        },
-        resetValues: () => set((s) => ({ values: s.defaults })),
-        reset: () => set((s) => ({ values: s.defaults, pluginsOff: [], mcpsOff: [] })),
-        setPluginOff: (name, off) =>
-            set((s) => ({ pluginsOff: toggleName(s.pluginsOff, name, off) })),
-        setMcpOff: (name, off) => set((s) => ({ mcpsOff: toggleName(s.mcpsOff, name, off) })),
-    }
-})
+        }),
+    loadSessionSwitches: (sessionId, switches) =>
+        set((s) =>
+            s.sessionSwitches[sessionId]
+                ? s
+                : { sessionSwitches: { ...s.sessionSwitches, [sessionId]: switches } }
+        ),
+}))
 
-export const isPromptConfigChanged = (state: Pick<PromptConfigState, 'values' | 'defaults'>) =>
-    state.values.planFirst !== state.defaults.planFirst ||
-    state.values.openPullRequest !== state.defaults.openPullRequest
+/** the plugins turned off for an open session, or for a new one */
+export const selectPluginsOff =
+    (sessionId?: string) =>
+    (s: PromptConfigState): string[] =>
+        sessionId ? (s.sessionSwitches[sessionId]?.pluginsOff ?? NO_NAMES) : s.pluginsOff
+
+/** the MCP servers turned off for an open session, or for a new one */
+export const selectMcpsOff =
+    (sessionId?: string) =>
+    (s: PromptConfigState): string[] =>
+        sessionId ? (s.sessionSwitches[sessionId]?.mcpsOff ?? NO_NAMES) : s.mcpsOff

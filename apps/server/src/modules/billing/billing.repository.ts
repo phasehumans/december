@@ -289,7 +289,6 @@ export const billingRepository = {
         normalizedEmail: string
         buildPlan: string
         heardFrom: string
-        agreedToFeedback: boolean
         ipAddress?: string
         userAgent?: string
     }) {

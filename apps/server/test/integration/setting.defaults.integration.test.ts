@@ -49,7 +49,7 @@ describe('new session start values', () => {
         await prisma.providerCredential.deleteMany({ where: { userId } })
         await prisma.user.update({
             where: { id: userId },
-            data: { defaultPlanFirst: false, defaultOpenPullRequest: true },
+            data: { defaultPlanFirst: false },
         })
     })
 
@@ -81,7 +81,7 @@ describe('new session start values', () => {
             expect(res.body.data.session.config).toEqual({
                 planFirst: false,
                 effort: 'fast',
-                openPullRequest: true,
+                openPullRequest: false,
             })
         })
 

@@ -205,7 +205,6 @@ const Card: React.FC<{ user: AdminUserDetails }> = ({ user }) => {
 
                 <Block title="Defaults">
                     <Field label="Plan first">{yesNo(defaults.planFirst)}</Field>
-                    <Field label="Open a PR">{yesNo(defaults.openPullRequest)}</Field>
                     <Field label="Blocked tools">{defaults.blockedTools}</Field>
                 </Block>
 
@@ -350,9 +349,6 @@ const Card: React.FC<{ user: AdminUserDetails }> = ({ user }) => {
                             <Field label="Sent">{shortDate(request.createdAt)}</Field>
                             <Field label="Building">{request.buildPlan}</Field>
                             <Field label="Heard from">{request.heardFrom}</Field>
-                            <Field label="Will give feedback">
-                                {yesNo(request.agreedToFeedback)}
-                            </Field>
                             {request.rejectReason && (
                                 <Field label="Rejected for">{request.rejectReason}</Field>
                             )}

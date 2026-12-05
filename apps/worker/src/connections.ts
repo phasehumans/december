@@ -11,7 +11,6 @@ import { createGuardedMcpFetch, MCP_REFUSAL_REASONS } from '@december/tools'
 import { resolveSecretsEncKey } from './llm-source'
 
 import type { PluginRow } from './plugins'
-import type { HookRow } from './user-hooks'
 
 export type SkillRow = {
     name: string
@@ -368,7 +367,6 @@ const NO_CONNECTIONS = {
     skills: [] as SkillRow[],
     mcpServers: [] as McpServerRow[],
     plugins: [] as PluginRow[],
-    hooks: [] as HookRow[],
 }
 
 /**
@@ -399,34 +397,21 @@ export const loadUserConnections = async (userId: string | undefined) => {
                 },
             }),
         ])
-        // plugins without their files (a run reads those only to write them), and hooks
-        const [plugins, hooks] = await Promise.all([
-            prisma.userPlugin.findMany({
-                where: { userId, enabled: true },
-                orderBy: { name: 'asc' },
-                select: {
-                    id: true,
-                    name: true,
-                    enabled: true,
-                    skills: true,
-                    mcpServers: true,
-                    commitSha: true,
-                    updatedAt: true,
-                },
-            }),
-            prisma.userHook.findMany({
-                where: { userId, enabled: true },
-                orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-                select: {
-                    event: true,
-                    matcher: true,
-                    command: true,
-                    timeoutSeconds: true,
-                    enabled: true,
-                },
-            }),
-        ])
-        return { skills, mcpServers, plugins, hooks }
+        // plugins without their files (a run reads those only to write them)
+        const plugins = await prisma.userPlugin.findMany({
+            where: { userId, enabled: true },
+            orderBy: { name: 'asc' },
+            select: {
+                id: true,
+                name: true,
+                enabled: true,
+                skills: true,
+                mcpServers: true,
+                commitSha: true,
+                updatedAt: true,
+            },
+        })
+        return { skills, mcpServers, plugins }
     } catch (error) {
         console.warn('[WORKER] could not load the saved skills and mcp servers:', error)
         return NO_CONNECTIONS

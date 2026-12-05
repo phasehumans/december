@@ -1136,7 +1136,7 @@ describe('Pull requests page server', () => {
         it('null for a session that opened none', async () => {
             const session = await prisma.session.create({ data: { userId: ownerId, title: 'x' } })
             const res = await as(ownerToken).get(`/session/${session.id}/pull-requests`)
-            expect(res.body.data).toEqual({ pullRequest: null })
+            expect(res.body.data).toEqual({ pullRequest: null, pushedBranch: null })
         })
     })
 })

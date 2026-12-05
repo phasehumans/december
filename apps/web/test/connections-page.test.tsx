@@ -8,7 +8,7 @@ if (!globalThis.document) {
 }
 
 // load react-dom and the app only after the dom exists, or react skips its input events
-const { render, screen, fireEvent, cleanup, act, waitFor } = await import('@testing-library/react')
+const { render, screen, fireEvent, cleanup, within } = await import('@testing-library/react')
 const { MemoryRouter, useLocation } = await import('react-router-dom')
 const { getViewForPath } = await import('../src/app/types')
 const { ConnectionsPage } = await import('../src/features/connections/components/ConnectionsPage')
@@ -60,13 +60,26 @@ const typeInto = (el: HTMLElement, value: string) => {
     fireEvent.focusOut(el)
 }
 
+// the tabs read the api: every read answers with empty lists
+const originalFetch = globalThis.fetch
+const emptyServer = (async () =>
+    new Response(
+        JSON.stringify({
+            success: true,
+            data: { skills: [], plugins: [], mcps: [], rules: [], memories: [], marketplaces: [] },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )) as unknown as typeof fetch
+
 beforeEach(() => {
     cleanup()
+    globalThis.fetch = emptyServer
 })
 
 afterEach(() => {
     cleanup()
     setConnectionsDemo(null)
+    globalThis.fetch = originalFetch
 })
 
 describe('connections routes', () => {
@@ -79,55 +92,99 @@ describe('connections routes', () => {
         expect(getViewForPath('/settings/secrets')).toBe('profile')
     })
 
-    test('old urls redirect into /settings/connections', () => {
-        // /settings/repositories is its own settings page again, the Connections page does not
-        // own or redirect it
-        renderAt('/integrations')
-        expect(location()).toBe('/settings/connections/apps')
-        cleanup()
+    test('old urls redirect, and plugins is the first tab', () => {
         renderAt('/connections')
-        expect(location()).toBe('/settings/connections/apps')
+        expect(location()).toBe('/settings/connections/plugins')
         cleanup()
         renderAt('/connections/mcps/sentry')
         expect(location()).toBe('/settings/connections/mcps/sentry')
         cleanup()
         renderAt('/settings/connections')
-        expect(location()).toBe('/settings/connections/apps')
+        expect(location()).toBe('/settings/connections/plugins')
         cleanup()
         renderAt('/settings/connections/nope')
-        expect(location()).toBe('/settings/connections/apps')
+        expect(location()).toBe('/settings/connections/plugins')
     })
 
-    test('search points at the pages under settings', () => {
+    test('apps moved to the Repositories page (U7-A)', () => {
+        for (const path of [
+            '/settings/connections/apps',
+            '/settings/connections/apps/github',
+            '/integrations',
+            '/connectors/github',
+            '/settings/integrations',
+        ]) {
+            renderAt(path)
+            expect(location()).toBe('/settings/repositories')
+            cleanup()
+        }
+    })
+
+    test('rules open the Memory tab, a rule keeps its page, hooks open Plugins', async () => {
+        renderAt('/settings/connections/rules')
+        expect(location()).toBe('/settings/connections/memory')
+        cleanup()
+        renderAt('/settings/connections/rules/new')
+        expect(location()).toBe('/settings/connections/rules/new')
+        expect(await screen.findByRole('heading', { name: 'New rule' })).toBeDefined()
+        // the back links (phone top bar and page) go to the Memory tab
+        fireEvent.click(screen.getAllByRole('button', { name: 'Memory' })[1] as HTMLElement)
+        expect(location()).toBe('/settings/connections/memory')
+        cleanup()
+        renderAt('/settings/connections/hooks')
+        expect(location()).toBe('/settings/connections/plugins')
+        cleanup()
+        renderAt('/settings/connections/hooks/h1')
+        expect(location()).toBe('/settings/connections/plugins')
+    })
+
+    test('search points at the pages under settings, with no apps, hooks or rules', () => {
         const paths = SETTINGS_PAGES.map((page) => page.path)
-        expect(paths).toContain('/settings/connections/apps')
         expect(paths).toContain('/settings/connections/mcps')
-        expect(paths).not.toContain('/connections/apps')
+        expect(paths).toContain('/settings/connections/memory')
         expect(paths).toContain('/settings/repositories')
+        expect(paths.some((path) => /connections\/(apps|hooks|rules)/.test(path))).toBe(false)
+        expect(paths.some((path) => path.startsWith('/connections/'))).toBe(false)
     })
 })
 
-describe('without demo mode', () => {
+describe('the page', () => {
     beforeEach(() => setConnectionsDemo(false))
 
-    test('apps tab lists github with connect, and no sample apps', () => {
-        renderAt('/settings/connections/apps')
+    test('four tabs in order, the new grey line, and no button beside the title', () => {
+        renderAt('/settings/connections/plugins')
         expect(screen.getByRole('heading', { name: 'Connections' })).toBeDefined()
-        expect(screen.getByText('GitHub')).toBeDefined()
-        expect(screen.getByRole('button', { name: 'Connect' })).toBeDefined()
-        expect(screen.queryByText('Soon')).toBeNull()
-        expect(screen.queryByText('Slack')).toBeNull()
-        expect(screen.queryByText('Linear')).toBeNull()
+        expect(
+            screen.getByText('Plugins, skills, MCPs and memory for your sessions.')
+        ).toBeDefined()
+        const tabs = within(screen.getByRole('radiogroup', { name: 'Connections sections' }))
+            .getAllByRole('radio')
+            .map((tab) => tab.textContent)
+        expect(tabs).toEqual(['Plugins', 'Skills', 'MCPs', 'Memory'])
+        expect(screen.queryByRole('button', { name: 'Import setup' })).toBeNull()
+        expect(screen.queryByText('Apps')).toBeNull()
+        expect(screen.queryByText('Hooks')).toBeNull()
     })
 
-    test('connected github shows the connected pill and account', () => {
-        renderAt('/settings/connections/apps', { githubConnected: true, githubUsername: 'octo' })
-        expect(screen.getByText('Connected')).toBeDefined()
-        expect(screen.getByText('octo')).toBeDefined()
+    test('on phones the tabs fill the width in equal parts (U3-A)', () => {
+        renderAt('/settings/connections/plugins')
+        const group = screen.getByRole('radiogroup', { name: 'Connections sections' })
+        expect(group.className).toContain('w-full')
+        for (const tab of within(group).getAllByRole('radio')) {
+            expect(tab.className).toContain('flex-1')
+        }
+    })
+
+    test('no + in the phone top bar on any tab (U2-A)', () => {
+        for (const tab of ['plugins', 'skills', 'mcps', 'memory']) {
+            renderAt(`/settings/connections/${tab}`)
+            expect(screen.queryByLabelText(/^Add to /)).toBeNull()
+            cleanup()
+        }
     })
 
     test('the tab buttons switch the url', () => {
-        renderAt('/settings/connections/apps')
+        renderAt('/settings/connections/plugins')
         fireEvent.click(screen.getByRole('radio', { name: 'MCPs' }))
         expect(location()).toBe('/settings/connections/mcps')
     })

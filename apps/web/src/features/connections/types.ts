@@ -1,23 +1,25 @@
-export const CONNECTIONS_TABS = [
-    'apps',
-    'plugins',
-    'skills',
-    'mcps',
-    'hooks',
-    'rules',
-    'memory',
-] as const
+/** the tabs of the page, in order (review N-A without Hooks). the first one opens by default */
+export const CONNECTIONS_TABS = ['plugins', 'skills', 'mcps', 'memory'] as const
 
 export type ConnectionsTab = (typeof CONNECTIONS_TABS)[number]
 
+/** a part of the page with its own url. rules live in the Memory tab, their editor has a url */
+export type ConnectionsSection = ConnectionsTab | 'rules'
+
 export const CONNECTIONS_TAB_LABELS: Record<ConnectionsTab, string> = {
-    apps: 'Apps',
     plugins: 'Plugins',
     skills: 'Skills',
     mcps: 'MCPs',
-    hooks: 'Hooks',
-    rules: 'Rules',
     memory: 'Memory',
+}
+
+/** the tab each section shows under */
+export const SECTION_TAB: Record<ConnectionsSection, ConnectionsTab> = {
+    plugins: 'plugins',
+    skills: 'skills',
+    mcps: 'mcps',
+    memory: 'memory',
+    rules: 'memory',
 }
 
 export type BrandKey =
@@ -59,27 +61,4 @@ export interface ConnectionsMcp {
     enabled: boolean
     tools: { name: string; enabled: boolean }[]
     lastError?: string
-    brand?: BrandKey
 }
-
-export const HOOK_EVENTS = [
-    'PreToolUse',
-    'PostToolUse',
-    'UserPromptSubmit',
-    'Stop',
-    'SessionStart',
-    'Notification',
-] as const
-
-export type HookEvent = (typeof HOOK_EVENTS)[number]
-
-export const HOOK_EVENT_LABELS: Record<HookEvent, string> = {
-    PreToolUse: 'Before a tool runs',
-    PostToolUse: 'After a tool runs',
-    UserPromptSubmit: 'Prompt sent',
-    Stop: 'Agent stops',
-    SessionStart: 'Session start',
-    Notification: 'Notification',
-}
-
-export const TOOL_HOOK_EVENTS: HookEvent[] = ['PreToolUse', 'PostToolUse']

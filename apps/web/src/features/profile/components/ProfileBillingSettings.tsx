@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import React, { useState } from 'react'
 
 import { AddCreditsModal } from './AddCreditsModal'
-import { BillingLimitsSection, ReferralRow } from './BillingSections'
+import { BillingLimitsSection } from './BillingSections'
 import { FreeCreditsSection } from './FreeCreditsSection'
 import { ListPager } from './ListPager'
 import { ProfileBillingHistorySkeleton, ProfileBillingSkeleton } from './ProfileSettingsSkeleton'
@@ -305,7 +305,6 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
                             Add credits
                         </button>
                     </div>
-                    <ReferralRow />
                 </SettingsSection>
 
                 <FreeCreditsSection />

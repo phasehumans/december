@@ -7,6 +7,7 @@ export * from './types'
 export { githubProvider } from './github'
 export { gitlabOAuth, gitlabProvider } from './gitlab'
 export * from './connection'
+export * from './pull-request-opening'
 
 const providers: Partial<Record<GitProviderName, GitProvider>> = {
     GITHUB: githubProvider,

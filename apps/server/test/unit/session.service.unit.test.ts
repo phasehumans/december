@@ -21,6 +21,7 @@ describe('Session Service - Unit Tests', () => {
     const originalUpdateSession = sessionRepository.updateSession
     const originalFindManySessions = sessionRepository.findManySessions
     const originalFindSessionOwner = sessionRepository.findSessionOwner
+    const originalFindSessionForPullRequest = sessionRepository.findSessionForPullRequest
     const originalCountPrismaSession = prisma.session.count
     const originalCreatePrismaMessage = prisma.message.create
     const originalBalance = usageService.hasMinimumBalance
@@ -31,6 +32,7 @@ describe('Session Service - Unit Tests', () => {
         sessionRepository.updateSession = originalUpdateSession
         sessionRepository.findManySessions = originalFindManySessions
         sessionRepository.findSessionOwner = originalFindSessionOwner
+        sessionRepository.findSessionForPullRequest = originalFindSessionForPullRequest
         prisma.session.count = originalCountPrismaSession
         prisma.message.create = originalCreatePrismaMessage
         usageService.hasMinimumBalance = originalBalance
@@ -772,7 +774,7 @@ describe('Session Service - Unit Tests', () => {
 
     describe('getSessionPullRequests', () => {
         it('should throw AppError 404 if session is not found', async () => {
-            sessionRepository.findSessionById = mock(async () => null) as any
+            sessionRepository.findSessionForPullRequest = mock(async () => null) as any
             await expect(
                 (sessionService as any).getSessionPullRequests({
                     userId: testUserId,
@@ -782,7 +784,7 @@ describe('Session Service - Unit Tests', () => {
         })
 
         it('should return null pullRequest when no PR is cached in Redis', async () => {
-            sessionRepository.findSessionById = mock(async () => ({
+            sessionRepository.findSessionForPullRequest = mock(async () => ({
                 id: testSessionId,
                 userId: testUserId,
             })) as any
@@ -791,7 +793,21 @@ describe('Session Service - Unit Tests', () => {
                 userId: testUserId,
                 sessionId: testSessionId,
             })
-            expect(res).toEqual({ pullRequest: null })
+            expect(res).toEqual({ pullRequest: null, pushedBranch: null })
+        })
+
+        it('names the branch a run pushed when there is no pull request', async () => {
+            sessionRepository.findSessionForPullRequest = mock(async () => ({
+                id: testSessionId,
+                userId: testUserId,
+                settings: { config: { openPullRequest: false, pushedBranch: 'feat/cart' } },
+            })) as any
+
+            const res = await (sessionService as any).getSessionPullRequests({
+                userId: testUserId,
+                sessionId: testSessionId,
+            })
+            expect(res).toEqual({ pullRequest: null, pushedBranch: 'feat/cart' })
         })
     })
 

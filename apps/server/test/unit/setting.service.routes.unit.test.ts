@@ -117,14 +117,14 @@ describe('setting service: session defaults', () => {
         mock('findUserByIdForExistCheck', async () => ({ id: 'u1', email: 'a@example.com' }))
         mock('updateSessionDefaults', async (_id: string, data: unknown) => {
             sent = data
-            return { defaultPlanFirst: true, defaultOpenPullRequest: true }
+            return { defaultPlanFirst: true }
         })
         const res = await settingService.updateSessionDefaults({
             userId: 'u1',
             defaultPlanFirst: true,
         })
-        expect(sent).toEqual({ defaultPlanFirst: true, defaultOpenPullRequest: undefined })
-        expect(res).toEqual({ defaultPlanFirst: true, defaultOpenPullRequest: true })
+        expect(sent).toEqual({ defaultPlanFirst: true })
+        expect(res).toEqual({ defaultPlanFirst: true })
     })
 })
 

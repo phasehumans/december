@@ -34,14 +34,12 @@ import {
     CommandSideList,
     McpSessionList,
     PluginSessionList,
-    PromptConfigRows,
     RepoSideList,
     SecretSideList,
     SessionSideList,
     SkillSideList,
     SoonTag,
 } from '@/features/home/components/PromptMenus'
-import { isPromptConfigChanged, usePromptConfig } from '@/features/home/promptConfig'
 import { TOGGLE_VOICE_EVENT } from '@/shared/lib/appEvents'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { useVoiceToText } from '@/shared/lib/useVoiceToText'
@@ -65,6 +63,8 @@ interface PromptFooterProps {
     /** types "@repos:" and so on into the box. used when a row has no pick handler */
     onOptionSelect?: (trigger: string) => void
     mode?: 'agent' | 'chat'
+    /** the open session (chat mode): its own plugin and MCP switches, left out of Sessions */
+    sessionId?: string
     selectedModel?: string
     selectedProvider?: string
     selectedSource?: BillingSource
@@ -90,6 +90,24 @@ const iconButtonClass =
 const tooltipClass =
     'absolute bottom-[calc(100%+6px)] z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none'
 const plusIconClass = 'w-4 h-4 text-[#8F8E8D]'
+/** the filled circle of + and /: smaller than the 32px tap area */
+const circleClass =
+    'flex items-center justify-center w-[26px] h-[26px] rounded-full bg-white/5 transition-colors'
+
+/** a "/" drawn on the grid of the + icon (5 to 19), so the two read as a pair */
+const SlashGlyph: React.FC<{ className?: string }> = ({ className }) => (
+    <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        className={className}
+        aria-hidden="true"
+    >
+        <line x1="15" y1="5" x2="9" y2="19" />
+    </svg>
+)
 
 export const PromptFooter: React.FC<PromptFooterProps> = ({
     onUpload,
@@ -105,6 +123,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     onOpenAuth,
     onOptionSelect,
     mode = 'agent',
+    sessionId,
     selectedModel,
     selectedProvider,
     selectedSource = 'CREDITS',
@@ -127,11 +146,10 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     const [plusMenuPosition, setPlusMenuPosition] = useState<'top' | 'bottom'>('bottom')
     /** the row whose list is open in the phone sheet */
     const [sheetItemId, setSheetItemId] = useState<string | null>(null)
+    /** phones only: the Configuration sheet (Run on, Speed, Model). /plan sets Plan first */
     const [isConfigOpen, setIsConfigOpen] = useState(false)
-    const [configMenuPosition, setConfigMenuPosition] = useState<'top' | 'bottom'>('bottom')
     /** phones: the level of the Configuration sheet. the model list is the level under it */
     const [configLevel, setConfigLevel] = useState<'root' | 'models'>('root')
-    const isConfigChanged = usePromptConfig(isPromptConfigChanged)
     const isPhone = useIsPhone()
     const isPhoneRef = useRef(isPhone)
     useEffect(() => {
@@ -139,7 +157,6 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     }, [isPhone])
 
     const plusRef = useRef<HTMLDivElement>(null)
-    const configRef = useRef<HTMLDivElement>(null)
 
     const { isListening, isSupported, toggleListening } = useVoiceToText({
         onTranscript: (text) => {
@@ -243,7 +260,9 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
             icon: <Folder className={plusIconClass} />,
             side:
                 onPickSession &&
-                sideWhenSignedIn(<SessionSideList onPick={picked(onPickSession)} />),
+                sideWhenSignedIn(
+                    <SessionSideList onPick={picked(onPickSession)} excludeId={sessionId} />
+                ),
             onPick: run(() => onOptionSelect?.('sessions:')),
         },
         {
@@ -299,6 +318,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
             icon: <Puzzle className={plusIconClass} />,
             side: sideWhenSignedIn(
                 <PluginSessionList
+                    sessionId={sessionId}
                     onBrowse={() => openConnections('/settings/connections/plugins')}
                 />
             ),
@@ -309,19 +329,19 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
             label: 'MCPs',
             icon: <Icons.Mcp className={plusIconClass} />,
             side: sideWhenSignedIn(
-                <McpSessionList onManage={() => openConnections('/settings/connections/mcps')} />
+                <McpSessionList
+                    sessionId={sessionId}
+                    onManage={() => openConnections('/settings/connections/mcps')}
+                />
             ),
             onPick: run(() => undefined),
         },
     ]
 
-    // a running session cannot change its repo, plugins or MCP servers
+    // a running session cannot change its repo. plugins and MCP servers change from the
+    // next message
     const plusItems =
-        mode === 'chat'
-            ? allPlusItems.filter(
-                  (item) => !['repos', 'sessions', 'plugins', 'mcps'].includes(item.id)
-              )
-            : allPlusItems
+        mode === 'chat' ? allPlusItems.filter((item) => item.id !== 'repos') : allPlusItems
 
     const sheetItem = plusItems.find((item) => item.id === sheetItemId && item.side)
 
@@ -332,23 +352,10 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
             if (plusRef.current && !plusRef.current.contains(e.target as Node)) {
                 setIsPlusMenuOpen(false)
             }
-            if (configRef.current && !configRef.current.contains(e.target as Node)) {
-                setIsConfigOpen(false)
-            }
         }
         document.addEventListener('mousedown', handleClickOutside)
         return () => document.removeEventListener('mousedown', handleClickOutside)
     }, [])
-
-    // Esc closes the configuration menu (the phone sheet handles its own keys)
-    useEffect(() => {
-        if (!isConfigOpen || isPhone) return
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setIsConfigOpen(false)
-        }
-        document.addEventListener('keydown', handleKeyDown)
-        return () => document.removeEventListener('keydown', handleKeyDown)
-    }, [isConfigOpen, isPhone])
 
     return (
         <div className="flex items-center justify-between gap-2 px-2.5 md:px-3 pb-3 mt-0 relative">
@@ -396,7 +403,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                         >
                             {/* the only filled button on the left. the circle is smaller than
                                 the 32px tap area, so it does not weigh more than the icons */}
-                            <span className="flex items-center justify-center w-[26px] h-[26px] rounded-full bg-white/5 transition-colors group-hover/plus:bg-white/10">
+                            <span className={cn(circleClass, 'group-hover/plus:bg-white/10')}>
                                 <Icons.Plus className="w-4 h-4 stroke-[2.5px]" />
                             </span>
                         </button>
@@ -416,63 +423,65 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                         )}
                     </div>
 
-                    <div className="relative group/btn ml-0.5" ref={configRef}>
+                    {/* the commands: types a slash and opens the slash menu, on every width */}
+                    {onSlash && (
+                        <div className="relative group/btn">
+                            <button
+                                type="button"
+                                aria-label="Commands"
+                                onClick={() => {
+                                    closePlusMenu()
+                                    onSlash()
+                                }}
+                                className={cn(
+                                    iconButtonClass,
+                                    !isPhone && 'group/slash hover:bg-transparent'
+                                )}
+                            >
+                                {isPhone ? (
+                                    // phones: the plain "/" in a box, like the other icons
+                                    <SquareSlash className="w-4 h-4" />
+                                ) : (
+                                    // desktop: the same circle, size and line weight as +
+                                    <span
+                                        className={cn(circleClass, 'group-hover/slash:bg-white/10')}
+                                    >
+                                        <SlashGlyph className="w-4 h-4 stroke-[2.5px]" />
+                                    </span>
+                                )}
+                            </button>
+                            <div className={cn(tooltipClass, 'left-1/2 -translate-x-1/2')}>
+                                <span className="text-[12px] font-medium text-[#EDEDEF]">
+                                    Commands
+                                </span>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* phones: Run on, Speed and Model live in this sheet. desktop shows
+                        them in the footer, and /plan sets Plan first */}
+                    {isPhone && (
                         <button
                             type="button"
                             aria-label="Configuration"
                             aria-expanded={isConfigOpen}
-                            onClick={(e) => {
+                            onClick={() => {
                                 if (!isAuthenticated && onOpenAuth) {
                                     onOpenAuth()
                                     return
                                 }
-                                if (isConfigOpen) {
-                                    setIsConfigOpen(false)
-                                    return
-                                }
-                                const rect = e.currentTarget.getBoundingClientRect()
-                                const spaceBelow = window.innerHeight - rect.bottom
-                                setConfigMenuPosition(
-                                    spaceBelow < 250 && rect.top > spaceBelow ? 'top' : 'bottom'
-                                )
-                                openConfig('root')
+                                if (isConfigOpen) setIsConfigOpen(false)
+                                else openConfig('root')
                             }}
                             className={cn(
                                 iconButtonClass,
-                                'relative',
+                                'ml-0.5',
                                 isConfigOpen && 'bg-white/10 text-white'
                             )}
                         >
                             <SlidersHorizontal className="w-4 h-4" />
-                            {isConfigChanged && (
-                                <span
-                                    data-testid="config-changed-dot"
-                                    className="absolute top-[6px] right-[6px] w-1.5 h-1.5 rounded-full bg-[#87B2F4]"
-                                />
-                            )}
                         </button>
-                        {!isConfigOpen && (
-                            <div className={cn(tooltipClass, 'left-1/2 -translate-x-1/2')}>
-                                <span className="text-[12px] font-medium text-[#EDEDEF]">
-                                    Configuration
-                                </span>
-                            </div>
-                        )}
-                        {isConfigOpen && !isPhone && (
-                            <div
-                                role="group"
-                                aria-label="Configuration"
-                                className={cn(
-                                    'absolute left-0 w-[230px] max-w-[calc(100vw-32px)] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 z-50 flex flex-col animate-in fade-in zoom-in-95 duration-150',
-                                    configMenuPosition === 'top'
-                                        ? 'bottom-[calc(100%+8px)]'
-                                        : 'top-[calc(100%+8px)]'
-                                )}
-                            >
-                                <PromptConfigRows mode={mode} />
-                            </div>
-                        )}
-                    </div>
+                    )}
 
                     {/* phones show the speed or the model as text beside the mic */}
                     {!isPhone && (
@@ -640,7 +649,6 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                                     {...modelProps}
                                     onOpen={() => setConfigLevel('models')}
                                 />
-                                <PromptConfigRows mode={mode} />
                             </div>
                         )}
                     </BottomSheet>

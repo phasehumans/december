@@ -14,6 +14,10 @@ interface MobileSessionActionsSheetProps {
     /** null when the session has no pull request: hides the chip and the row */
     prLabel: string | null
     onOpenPullRequest: () => void
+    /** set when a run pushed the branch and the session has no pull request */
+    onCreatePullRequest?: () => void
+    isCreatingPullRequest?: boolean
+    createPullRequestError?: string | null
     onRename: (title: string) => void
     onSaveTags: (tags: string[]) => void
     isSavingTags: boolean
@@ -54,6 +58,9 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
     tag,
     prLabel,
     onOpenPullRequest,
+    onCreatePullRequest,
+    isCreatingPullRequest = false,
+    createPullRequestError = null,
     onRename,
     onSaveTags,
     isSavingTags,
@@ -226,6 +233,26 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                             onClose()
                         }}
                     />
+                )}
+                {!prLabel && onCreatePullRequest && (
+                    <>
+                        <SheetRow
+                            icon={<PrIcon />}
+                            label={
+                                isCreatingPullRequest
+                                    ? 'Creating pull request...'
+                                    : 'Create pull request'
+                            }
+                            onClick={() => {
+                                if (!isCreatingPullRequest) onCreatePullRequest()
+                            }}
+                        />
+                        {createPullRequestError && (
+                            <p role="alert" className="px-2.5 pb-1 text-[12px] text-[#E57373]">
+                                {createPullRequestError}
+                            </p>
+                        )}
+                    </>
                 )}
                 <SheetRow
                     icon={

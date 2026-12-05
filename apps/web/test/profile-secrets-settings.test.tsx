@@ -15,7 +15,6 @@ const { profileAPI } = await import('../src/features/profile/api/profile')
 const { secretsAPI, SECRETS_MENTION_KEY } = await import('../src/features/profile/api/secrets')
 const { ProfileSecretsSettings } =
     await import('../src/features/profile/components/ProfileSecretsSettings')
-const { SettingsTopBarContext } = await import('../src/features/profile/lib/settingsTopBar')
 const { ChatPromptInput } = await import('../src/features/chat/components/ChatPromptInput')
 const { setSkeletonPreview } = await import('../src/shared/lib/skeletonPreview')
 
@@ -24,7 +23,6 @@ import type {
     CreateSecretInput,
     SecretSummary,
 } from '../src/features/profile/api/secrets'
-import type { SettingsTopBarAction } from '../src/features/profile/lib/settingsTopBar'
 
 const row = (
     id: string,
@@ -62,19 +60,12 @@ const typeInto = (el: HTMLElement, value: string) => {
 }
 
 let queryClient: QueryClient
-let topBar: SettingsTopBarAction | null
 
 const wrap = () => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     return render(
         <QueryClientProvider client={queryClient}>
-            <SettingsTopBarContext.Provider
-                value={(action) => {
-                    topBar = action
-                }}
-            >
-                <ProfileSecretsSettings />
-            </SettingsTopBarContext.Provider>
+            <ProfileSecretsSettings />
         </QueryClientProvider>
     )
 }
@@ -130,7 +121,6 @@ describe('secrets settings page', () => {
 
     beforeEach(() => {
         cleanup()
-        topBar = null
         secrets = [
             row('sec-all', 'API_URL', null, 'Main api'),
             row('sec-web', 'API_URL', 'acme/web'),
@@ -556,11 +546,28 @@ describe('secrets settings page', () => {
             expect(screen.queryByPlaceholderText('SERVICE_USERNAME')).toBeNull()
         })
 
-        test('phones: the + of the top bar opens the dialog', async () => {
+        test('phones: Add secret shows beside the search, Bulk add is for wider screens', async () => {
             wrap()
-            await waitFor(() => expect(topBar?.label).toBe('Add secret'))
-            act(() => topBar!.onClick())
+            await screen.findAllByText('$API_URL')
+            const search = screen.getByLabelText('Search secrets')
+            const [add] = screen.getAllByRole('button', { name: 'Add secret' })
+            const bulk = screen.getByRole('button', { name: 'Bulk add' })
+            expect(add.textContent).toBe('Add secret')
+
+            // nothing from the button up to the toolbar hides it on phones
+            const toolbar = search.closest('.justify-between') as HTMLElement
+            expect(toolbar.contains(add)).toBe(true)
+            for (let el: HTMLElement | null = add; el && el !== toolbar; el = el.parentElement) {
+                expect(el.className.split(/\s+/)).not.toContain('hidden')
+            }
+            // Bulk add is still there for md and up; on phones it is in the Add secret dialog
+            expect(toolbar.contains(bulk)).toBe(true)
+            expect(bulk.className.split(/\s+/)).toContain('hidden')
+            expect(bulk.className.split(/\s+/)).toContain('md:block')
+
+            fireEvent.click(add)
             expect(await screen.findByPlaceholderText('SERVICE_USERNAME')).not.toBeNull()
+            expect(screen.getByRole('button', { name: 'Paste a .env file' })).not.toBeNull()
         })
     })
 

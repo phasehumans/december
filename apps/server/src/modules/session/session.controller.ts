@@ -32,6 +32,7 @@ import {
     getSessionFileContentParamsSchema,
     getSessionFileContentQuerySchema,
     getSessionPullRequestsParamsSchema,
+    createSessionPullRequestParamsSchema,
     getSessionPlanParamsSchema,
     getSessionTestsParamsSchema,
     getSessionPreviewPortParamsSchema,
@@ -454,6 +455,18 @@ export const getSessionPullRequests = asyncHandler(async (req: Request, res: Res
     return sendSuccess(res, 'session pull requests fetched successfully', result)
 })
 
+// "Create pull request" on a session whose branch a run pushed (201 when it opened one)
+export const createSessionPullRequest = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = createSessionPullRequestParamsSchema.parse(req.params)
+
+    const result = await sessionService.createSessionPullRequest({ userId, sessionId: id })
+    return result.created
+        ? sendSuccess(res, 'pull request opened', result, 201)
+        : sendSuccess(res, 'the session already has a pull request', result)
+})
+
 export const getSessionPlan = asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
@@ -569,6 +582,7 @@ export const sessionController = {
     getSessionFileTree,
     getSessionFileContent,
     getSessionPullRequests,
+    createSessionPullRequest,
     getSessionPlan,
     getSessionTests,
     getSessionPreviewPort,

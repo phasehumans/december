@@ -75,12 +75,8 @@ const updateSessionDefaults = asyncHandler(async (req: Request, res: Response) =
         throw new AppError('unauthorized', 401)
     }
 
-    const { defaultPlanFirst, defaultOpenPullRequest } = updateSessionDefaultsSchema.parse(req.body)
-    const result = await settingService.updateSessionDefaults({
-        userId,
-        defaultPlanFirst,
-        defaultOpenPullRequest,
-    })
+    const { defaultPlanFirst } = updateSessionDefaultsSchema.parse(req.body)
+    const result = await settingService.updateSessionDefaults({ userId, defaultPlanFirst })
     return sendSuccess(res, 'session defaults updated', result)
 })
 

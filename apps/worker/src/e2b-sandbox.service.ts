@@ -6,7 +6,7 @@ import {
     openrouterProvider,
     anthropicProvider,
 } from '@december/providers'
-import { appendHookContext, attachUserHooks, isGithubRun } from '@december/shared'
+import { isGithubRun } from '@december/shared'
 import {
     AskQuestionTool,
     BashTool,
@@ -53,6 +53,7 @@ import {
 } from './plugins'
 import { gitIdentityCommand } from './pr-opening'
 import { projectRules } from './project-rules'
+import { loadOpenPullRequestTool } from './pull-request-tool'
 import { publishWhenReady } from './redis-subscriber'
 import { RemotePlatformAdapter } from './remote-operations'
 import { failedRunEvents, runKillableCommand, stoppableRun } from './run-stop'
@@ -61,7 +62,6 @@ import { applySecretsToSandbox, secretEnvsOf, toSecretEnvs } from './sandbox-sec
 import { buildDenyRulesHook, buildTurnPrompt, createTurnCheckpoint } from './session-commands'
 import { shellQuote } from './shell-quote'
 import { TerminalBridgeService } from './terminal-bridge.service'
-import { createSandboxHookRunner, questionText, toUserHooks } from './user-hooks'
 import { archiveWorkspaceState } from './workspace'
 
 import type {
@@ -1037,9 +1037,16 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         workspaceDir: runWorkspaceDir,
     })
 
+    // a pull request only when the user asks for one: this tool saves the ask on the session
+    const pullRequestTool = await loadOpenPullRequestTool(sessionId)
+
     const harness = new AgentHarness({
         llm,
-        tools: memoryTool ? [...tools, memoryTool] : tools,
+        tools: [
+            ...tools,
+            ...(memoryTool ? [memoryTool] : []),
+            ...(pullRequestTool ? [pullRequestTool] : []),
+        ],
         operations: adapter,
         workspaceDir: runWorkspaceDir,
         projectRules: repoRules,
@@ -1071,39 +1078,6 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         agent.hooks = {
             ...agent.hooks,
             beforeToolCall: async (toolCall) => (await denyHook(toolCall)) ?? ownHook?.(toolCall),
-        }
-    }
-
-    // the user hooks saved on the account (connections page): the cli's rules, but each
-    // command runs in the sandbox. the command text is never logged (it can hold a secret)
-    const accountHooks = toUserHooks(connections.hooks)
-    const userHooks =
-        accountHooks.length > 0
-            ? attachUserHooks(agent, {
-                  listHooks: () => accountHooks,
-                  cwd: workspaceDir || '/workspace',
-                  runCommand: createSandboxHookRunner(
-                      () =>
-                          activeSandboxes.get(sessionId) || activeSandboxes.get(effectiveSandboxId)
-                  ),
-                  onNotice: (_message, tone) =>
-                      console.log(
-                          `[AGENT EXECUTION] a user hook ${tone === 'error' ? 'failed' : 'acted'} in session '${sessionId}'`
-                      ),
-              })
-            : null
-    if (userHooks && accountHooks.some((hook) => hook.event === 'Notification')) {
-        // Notification hooks run when the agent asks the user a question, like in the cli
-        const hooked = agent.hooks?.beforeToolCall
-        agent.hooks = {
-            ...agent.hooks,
-            beforeToolCall: async (toolCall) => {
-                const outcome = await hooked?.(toolCall)
-                if (toolCall.name === 'ask_question' && !(outcome as any)?.block) {
-                    void userHooks.runNotification('ask_question', questionText(toolCall.input))
-                }
-                return outcome
-            },
         }
     }
 
@@ -1271,26 +1245,6 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     error
                 )
             })
-            // user hooks: SessionStart on the first run of the session, then UserPromptSubmit,
-            // which can stop the prompt or add to it
-            let hookedPrompt = prompt
-            if (userHooks) {
-                if (!agent.messages.some((message) => message.role !== 'system')) {
-                    await userHooks.runSessionStart('startup')
-                }
-                const outcome = await userHooks.runPromptSubmit(prompt)
-                if (outcome.block) {
-                    yield {
-                        data: JSON.stringify({
-                            type: 'AgentError',
-                            error: `A UserPromptSubmit hook blocked the prompt: ${outcome.block}`,
-                        }),
-                    }
-                    yield { data: JSON.stringify({ type: 'AgentEnd' }) }
-                    return
-                }
-                hookedPrompt = appendHookContext(prompt, outcome.context)
-            }
             // the files sent with this message (#634) go into the sandbox, outside the
             // repository. the agent takes text only, so an image goes as a path too
             const turnAttachments =
@@ -1302,7 +1256,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                       })
                     : []
             const turnPrompt = await buildTurnPrompt({
-                prompt: hookedPrompt,
+                prompt,
                 planFirst: Boolean(planFirst),
                 sandbox: activeSandbox,
                 attachments: turnAttachments,
@@ -1364,17 +1318,6 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             yield { data: JSON.stringify({ type: 'AgentEnd' }) }
         } finally {
             activeAdapters.delete(adapter)
-            // Notification hooks run when the turn is done, like in the cli
-            if (userHooks) {
-                await userHooks
-                    .runNotification('turn_finished', 'December finished the turn.')
-                    .catch((error: unknown) => {
-                        console.warn(
-                            `[AGENT EXECUTION] notification hooks failed for '${sessionId}':`,
-                            error
-                        )
-                    })
-            }
             // the mcp connections belong to this run: the next run connects again
             await disconnectAgentMcpServers(agent)
             // a run that ends (or is stopped) no longer waits for an answer

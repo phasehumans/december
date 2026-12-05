@@ -85,7 +85,9 @@ describe('Skeleton UI Standards & Preview Mode', () => {
 
         // Real header and description
         expect(container.textContent).toContain('Repositories')
-        expect(container.textContent).toContain('Use a repository in a prompt as @repos:name.')
+        expect(container.textContent).toContain(
+            'Repositories December can work in. Use one as @repos:name.'
+        )
 
         // Real search input and button
         const searchInput = container.querySelector('input[placeholder="Search repositories"]')
@@ -106,7 +108,7 @@ describe('Skeleton UI Standards & Preview Mode', () => {
 
         // Real header and description
         expect(container.textContent).toContain('Secrets')
-        expect(container.textContent).toContain('Use a secret in a session as $NAME.')
+        expect(container.textContent).toContain('Values your sessions read as $NAME.')
 
         // Real search input and action buttons
         const searchInput = container.querySelector('input[placeholder="Search secrets"]')
@@ -248,7 +250,9 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         )
 
         expect(container.textContent).toContain('Repositories')
-        expect(container.textContent).toContain('Use a repository in a prompt as @repos:name.')
+        expect(container.textContent).toContain(
+            'Repositories December can work in. Use one as @repos:name.'
+        )
         expect(container.querySelector('input[placeholder="Search repositories"]')).not.toBeNull()
         expect(container.textContent).toContain('Add from GitHub')
 
@@ -310,7 +314,7 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         )
 
         expect(container.textContent).toContain('Secrets')
-        expect(container.textContent).toContain('Use a secret in a session as $NAME.')
+        expect(container.textContent).toContain('Values your sessions read as $NAME.')
         expect(container.querySelector('input[placeholder="Search secrets"]')).not.toBeNull()
         expect(container.textContent).toContain('Bulk add')
         expect(container.textContent).toContain('Add secret')

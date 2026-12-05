@@ -98,7 +98,7 @@ describe('Session configuration and the pull requests list (#632)', () => {
         await prisma.session.deleteMany({ where: { userId: { in: [ownerId, otherId] } } })
         await prisma.user.update({
             where: { id: ownerId },
-            data: { defaultPlanFirst: false, defaultOpenPullRequest: true },
+            data: { defaultPlanFirst: false },
         })
     })
 
@@ -109,44 +109,41 @@ describe('Session configuration and the pull requests list (#632)', () => {
 
     describe('session configuration', () => {
         it('saves the configuration sent with a new session', async () => {
+            // a page from before the switch was removed can still ask for a pull request
             const res = await as(ownerToken).post('/session', {
                 prompt: 'add a login page',
                 planFirst: true,
                 effort: 'fast',
-                openPullRequest: false,
+                openPullRequest: true,
             })
             expect(res.status).toBe(201)
             expect(res.body.data.session.config).toEqual({
                 planFirst: true,
                 effort: 'fast',
-                openPullRequest: false,
+                openPullRequest: true,
             })
             expect(await savedConfig(res.body.data.session.id)).toEqual({
                 planFirst: true,
                 effort: 'fast',
-                openPullRequest: false,
+                openPullRequest: true,
             })
 
             const read = await as(ownerToken).get(`/session/${res.body.data.session.id}`)
             expect(read.status).toBe(200)
-            expect(read.body.data.session.config.openPullRequest).toBe(false)
+            expect(read.body.data.session.config.openPullRequest).toBe(true)
         })
 
         it('fills a field the request leaves out from the user defaults', async () => {
             const saved = await as(ownerToken).patch('/setting/defaults', {
                 defaultPlanFirst: true,
-                defaultOpenPullRequest: false,
             })
             expect(saved.status).toBe(200)
-            // "save as default" in the prompt box keeps only these two
-            expect(saved.body.data).toEqual({
-                defaultPlanFirst: true,
-                defaultOpenPullRequest: false,
-            })
+            // "Set as default" in the prompt box keeps only plan first
+            expect(saved.body.data).toEqual({ defaultPlanFirst: true })
 
             const profile = await as(ownerToken).get('/setting')
             expect(profile.body.data.defaultPlanFirst).toBe(true)
-            expect(profile.body.data.defaultOpenPullRequest).toBe(false)
+            expect(profile.body.data).not.toHaveProperty('defaultOpenPullRequest')
 
             const res = await as(ownerToken).post('/session', { prompt: 'x', effort: 'fast' })
             expect(res.status).toBe(201)
@@ -157,14 +154,34 @@ describe('Session configuration and the pull requests list (#632)', () => {
             })
         })
 
-        it('starts on fast when no effort and no tier are sent', async () => {
+        it('starts on fast and with no pull request when nothing is sent', async () => {
             const res = await as(ownerToken).post('/session', { prompt: 'x' })
             expect(res.status).toBe(201)
             expect(res.body.data.session.config).toEqual({
                 planFirst: false,
                 effort: 'fast',
-                openPullRequest: true,
+                openPullRequest: false,
             })
+        })
+
+        it('a message keeps the pull request the user asked for', async () => {
+            const created = await as(ownerToken).post('/session', { prompt: 'x' })
+            const sessionId = created.body.data.session.id
+            // what the open_pull_request tool saves during a run
+            await prisma.sessionSettings.update({
+                where: { sessionId },
+                data: { config: { ...(await savedConfig(sessionId)), openPullRequest: true } },
+            })
+
+            const turn = await sessionService.resolveTurnConfig({
+                userId: ownerId,
+                sessionId,
+                billingSource: 'CREDITS',
+                tier: 'deep',
+                planFirst: true,
+            })
+            expect(turn.openPullRequest).toBe(true)
+            expect((await savedConfig(sessionId)).openPullRequest).toBe(true)
         })
 
         it('takes the credit tier as the effort when no effort is sent', async () => {
@@ -198,7 +215,7 @@ describe('Session configuration and the pull requests list (#632)', () => {
             expect(first).toEqual({
                 planFirst: true,
                 effort: 'fast',
-                openPullRequest: true,
+                openPullRequest: false,
                 model: 'gemini-2.5-flash',
                 provider: 'gemini',
                 // the + menu switches of the session: nothing turned off

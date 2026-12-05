@@ -85,7 +85,6 @@ beforeEach(() => {
         },
         defaults: {
             planFirst: false,
-            openPullRequest: true,
             idleStopMinutes: 10,
             archiveAfterDays: null,
             lowBalanceAlertCents: 100,
@@ -154,7 +153,6 @@ beforeEach(() => {
             status: 'APPROVED',
             buildPlan: 'a todo app',
             heardFrom: 'twitter',
-            agreedToFeedback: true,
             rejectReason: null,
             reviewedAt: null,
             createdAt: new Date().toISOString(),

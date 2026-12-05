@@ -92,7 +92,7 @@ describe('SearchModal component', () => {
         // the Defaults page is removed
         expect(screen.queryByText('Defaults')).toBeNull()
         expect(screen.getByText('Sandbox')).toBeDefined()
-        expect(screen.getByText('GitHub repositories')).toBeDefined()
+        expect(screen.getAllByText('Repositories').length).toBeGreaterThanOrEqual(1)
 
         // Verify Device Activation is removed
         expect(screen.queryByText('Device Activation')).toBeNull()

@@ -64,15 +64,6 @@ export const branchToSave = (data: {
 export const needsUserIdentity = (commitAuthor: PullRequestSettingsValues['commitAuthor']) =>
     commitAuthor === 'both'
 
-/** "december" opens the pull request as the December GitHub App; GitLab has no app */
-export const wantsAppToken = (data: {
-    prAuthor: PullRequestSettingsValues['prAuthor']
-    provider: GitProviderName
-}): boolean => {
-    const { prAuthor, provider } = data
-    return prAuthor === 'december' && provider === 'GITHUB'
-}
-
 /** the branch and the commit author of a session the GitHub App started: December's own */
 export const githubRunGit = (sessionId: string) => ({
     taskBranch: legacyTaskBranch(sessionId),
@@ -188,22 +179,4 @@ export const gitCommitCommand = (data: {
         ? ` -m ${sh(`Co-authored-by: ${coAuthor.name} <${coAuthor.email}>`)}`
         : ''
     return `git add -A && git commit -m ${sh(subject)}${trailer}`
-}
-
-/**
- * The tokens to open the pull request with, in order. "december" opens it as the December
- * GitHub App when the app is on the repository; the user's token is the fallback. GitLab
- * has no December app, so it always uses the user's token.
- */
-export const pickPullRequestTokens = (data: {
-    prAuthor: PullRequestSettingsValues['prAuthor']
-    provider: GitProviderName
-    userToken: string
-    appToken: string | null
-}): string[] => {
-    const { prAuthor, provider, userToken, appToken } = data
-    if (wantsAppToken({ prAuthor, provider }) && appToken) {
-        return [appToken, userToken]
-    }
-    return [userToken]
 }

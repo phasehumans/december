@@ -10,13 +10,11 @@ import {
     EmptyRow,
     FormError,
     ListBox,
-    ListHeader,
     ListRow,
     ListRows,
     ListSkeleton,
     ModalActions,
     MoreMenu,
-    PrimaryButton,
     RowActions,
     SearchInput,
     SecondaryButton,
@@ -26,11 +24,12 @@ import {
     matchesQuery,
     textareaClass,
 } from './ConnectionsUi'
+import { RulesSection } from './RulesTab'
 
 import type { ApiMemory } from '../api/memory'
 
-import { sectionBoxClass } from '@/features/profile/components/settingsStyles'
-import { SettingsRow } from '@/features/profile/components/SettingsUi'
+import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
+import { listEmptyClass, outlineButtonClass } from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
 
@@ -38,6 +37,7 @@ import { cn } from '@/shared/lib/utils'
 const sourceLabel = (memory: ApiMemory) =>
     memory.source === 'user' ? 'You' : memory.sessionTitle || 'A session'
 
+/** the Memory tab (U5-A): one search, then the Rules section and the Memories section */
 export const MemoryTab: React.FC = () => {
     const { addParam, openAdd, closeAdd } = useConnectionsNav()
     const {
@@ -70,108 +70,133 @@ export const MemoryTab: React.FC = () => {
     const isFull = memories.length >= MEMORIES_PER_USER_MAX
 
     return (
-        <div className="flex flex-col gap-4">
-            <div className={sectionBoxClass}>
-                <SettingsRow label="Use memory in cloud sessions">
-                    <Switch
-                        checked={enabled}
-                        disabled={isLoading || loadFailed}
-                        label="Use memory"
-                        onChange={(on) => run(setEnabled(on), 'Could not change memory')}
-                    />
-                </SettingsRow>
+        <div className="flex flex-col gap-6">
+            {/* one search for both sections (Q3) */}
+            <div className="flex items-center gap-2">
+                <SearchInput
+                    value={query}
+                    onChange={setQuery}
+                    placeholder="Search rules and memories"
+                />
             </div>
 
-            {memories.length > 0 && (
-                <div className="flex items-center gap-2">
-                    <SearchInput value={query} onChange={setQuery} placeholder="Search memory" />
-                    <span className="hidden md:block flex-1" />
-                    <PrimaryButton onClick={() => openAdd()}>Add memory</PrimaryButton>
-                    <MoreMenu
-                        label="Memory options"
-                        items={[
-                            {
-                                label: 'Delete all',
-                                danger: true,
-                                onClick: () => setIsDeletingAll(true),
-                            },
-                        ]}
-                    />
-                </div>
-            )}
-            <FormError>{actionError}</FormError>
+            <RulesSection query={query} />
 
-            <ListBox className={cn(!enabled && !isLoading && memories.length > 0 && 'opacity-60')}>
-                <ListHeader>
-                    <span className="flex-1">Memory</span>
-                    <span className="w-[150px]">From</span>
-                    <span className="w-[64px]">Saved</span>
-                    <span className="w-[56px] text-right">
-                        {memories.length > 0 && `${memories.length} / ${MEMORIES_PER_USER_MAX}`}
-                    </span>
-                </ListHeader>
-                {isLoading ? (
-                    <ListSkeleton />
-                ) : loadFailed ? (
-                    <EmptyRow
-                        action={
-                            <SecondaryButton onClick={() => retry()}>Try again</SecondaryButton>
-                        }
+            <section className="flex flex-col" aria-label="Memories">
+                <SettingsSectionHeading
+                    title="Memories"
+                    description={
+                        <>
+                            <span className="hidden md:inline">
+                                What December saved about your work.{' '}
+                            </span>
+                            {memories.length} of {MEMORIES_PER_USER_MAX}
+                            <span className="hidden md:inline">.</span>
+                        </>
+                    }
+                    action={
+                        <div className="flex items-center gap-2 shrink-0">
+                            <span className="hidden md:inline text-[12.5px] text-[#9A9998] whitespace-nowrap">
+                                Use in cloud sessions
+                            </span>
+                            <Switch
+                                checked={enabled}
+                                disabled={isLoading || loadFailed}
+                                label="Use memory in cloud sessions"
+                                onChange={(on) => run(setEnabled(on), 'Could not change memory')}
+                            />
+                            <button
+                                type="button"
+                                onClick={() => openAdd()}
+                                className={`${outlineButtonClass} whitespace-nowrap`}
+                            >
+                                Add memory
+                            </button>
+                            <MoreMenu
+                                label="Memory options"
+                                items={[
+                                    {
+                                        label: 'Delete all',
+                                        danger: true,
+                                        hidden: memories.length === 0,
+                                        onClick: () => setIsDeletingAll(true),
+                                    },
+                                ]}
+                            />
+                        </div>
+                    }
+                />
+                <div className="flex flex-col gap-2.5">
+                    <FormError>{actionError}</FormError>
+                    <ListBox
+                        className={cn(
+                            !enabled && !isLoading && memories.length > 0 && 'opacity-60'
+                        )}
                     >
-                        Could not load memory
-                    </EmptyRow>
-                ) : memories.length === 0 ? (
-                    <EmptyRow
-                        action={
-                            <SecondaryButton onClick={() => openAdd()}>Add memory</SecondaryButton>
-                        }
-                    >
-                        No memories yet
-                    </EmptyRow>
-                ) : filtered.length === 0 ? (
-                    <EmptyRow>No results for "{query.trim()}"</EmptyRow>
-                ) : (
-                    <ListRows>
-                        {filtered.map((memory) => (
-                            <ListRow key={memory.id} onClick={() => setEditing(memory)}>
-                                <span className="flex-1 min-w-0 flex flex-col">
-                                    <span className="text-[#D6D5C9] truncate">
-                                        {memory.content}
-                                    </span>
-                                    <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
-                                        {formatShortDate(memory.updatedAt)} · {sourceLabel(memory)}
-                                    </span>
-                                </span>
-                                <span className="hidden md:block w-[150px] truncate text-[12.5px] text-[#7B7A79]">
-                                    {sourceLabel(memory)}
-                                </span>
-                                <span className="hidden md:block w-[64px] text-[12.5px] text-[#7B7A79]">
-                                    {formatShortDate(memory.updatedAt)}
-                                </span>
-                                <span className="md:w-[56px] flex justify-end">
-                                    <RowActions
-                                        noun="memory"
-                                        onEdit={() => setEditing(memory)}
-                                        onDelete={() => setDeleting(memory)}
-                                    />
-                                    <MoreMenu
-                                        mobileOnly
-                                        label="Memory row options"
-                                        items={[
-                                            { label: 'Edit', onClick: () => setEditing(memory) },
-                                            {
-                                                label: 'Delete',
-                                                danger: true,
-                                                onClick: () => setDeleting(memory),
-                                            },
-                                        ]}
-                                    />
-                                </span>
-                            </ListRow>
-                        ))}
-                    </ListRows>
-                )}
-            </ListBox>
+                        {isLoading ? (
+                            <ListSkeleton />
+                        ) : loadFailed ? (
+                            <EmptyRow
+                                action={
+                                    <SecondaryButton onClick={() => retry()}>
+                                        Try again
+                                    </SecondaryButton>
+                                }
+                            >
+                                Could not load memory
+                            </EmptyRow>
+                        ) : memories.length === 0 ? (
+                            <EmptyRow art="memory">No memories yet</EmptyRow>
+                        ) : filtered.length === 0 ? (
+                            <div className={listEmptyClass}>No memories match</div>
+                        ) : (
+                            <ListRows>
+                                {filtered.map((memory) => (
+                                    <ListRow key={memory.id} onClick={() => setEditing(memory)}>
+                                        <span className="flex-1 min-w-0 flex flex-col">
+                                            <span className="text-[#D6D5C9] truncate">
+                                                {memory.content}
+                                            </span>
+                                            <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
+                                                {formatShortDate(memory.updatedAt)} ·{' '}
+                                                {sourceLabel(memory)}
+                                            </span>
+                                        </span>
+                                        <span className="hidden md:block w-[150px] truncate text-[12.5px] text-[#7B7A79]">
+                                            {sourceLabel(memory)}
+                                        </span>
+                                        <span className="hidden md:block w-[64px] text-[12.5px] text-[#7B7A79]">
+                                            {formatShortDate(memory.updatedAt)}
+                                        </span>
+                                        <span className="md:w-[56px] flex justify-end">
+                                            <RowActions
+                                                noun="memory"
+                                                onEdit={() => setEditing(memory)}
+                                                onDelete={() => setDeleting(memory)}
+                                            />
+                                            <MoreMenu
+                                                mobileOnly
+                                                label="Memory row options"
+                                                items={[
+                                                    {
+                                                        label: 'Edit',
+                                                        onClick: () => setEditing(memory),
+                                                    },
+                                                    {
+                                                        label: 'Delete',
+                                                        danger: true,
+                                                        onClick: () => setDeleting(memory),
+                                                    },
+                                                ]}
+                                            />
+                                        </span>
+                                    </ListRow>
+                                ))}
+                            </ListRows>
+                        )}
+                    </ListBox>
+                </div>
+            </section>
 
             {(addParam !== null || editing) && (
                 <MemoryForm

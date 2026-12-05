@@ -441,7 +441,6 @@ const requestFreeCredits = async (data: RequestFreeCredits) => {
             normalizedEmail,
             buildPlan,
             heardFrom,
-            agreedToFeedback: true,
             ipAddress,
             userAgent: userAgent?.slice(0, 500),
         })

@@ -65,8 +65,9 @@ export const submitFeedbackSchema = z
     })
     .strict()
 
-// "save as default" in the prompt box (#632): plan first and open pull request. both are
-// optional, at least one is sent
+// "Set as default" in the prompt box (#632): plan first. a web page from before the "open
+// pull request" switch was removed still sends defaultOpenPullRequest: it is taken and not
+// saved, since a pull request is opened only when the user asks for one
 export const updateSessionDefaultsSchema = z
     .object({
         defaultPlanFirst: z.boolean(),

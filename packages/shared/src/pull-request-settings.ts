@@ -4,9 +4,10 @@
 export type AutoReview = 'asked' | 'mine' | 'all'
 export type ReviewReplies = 'all' | 'mention' | 'off'
 
-// "open a pull request" is the prompt box default (User.defaultOpenPullRequest). a session
-// is always archived when its pull request merges, an automatic review runs once for each
-// pull request, on every repository the app can see, and bot comments are never answered
+// a cloud session opens a pull request only when the user asks for one (the session's run
+// config). a session is always archived when its pull request merges, an automatic review
+// runs once for each pull request, on every repository the app can see, and bot comments
+// are never answered
 export interface PullRequestSettingsValues {
     // opening (#637)
     branchPrefix: string

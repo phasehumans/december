@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { CONNECTIONS_BASE_PATH } from '../lib/paths'
 
-import type { ConnectionsTab } from '../types'
+import type { ConnectionsSection, ConnectionsTab } from '../types'
 
 /** links inside the connections page, plus the ?add flag that opens a tab's add modal */
 export const useConnectionsNav = () => {
@@ -16,8 +16,8 @@ export const useConnectionsNav = () => {
         [navigate]
     )
     const toItem = React.useCallback(
-        (tab: ConnectionsTab, id: string, options?: { replace?: boolean }) =>
-            navigate(`${CONNECTIONS_BASE_PATH}/${tab}/${encodeURIComponent(id)}`, options),
+        (section: ConnectionsSection, id: string, options?: { replace?: boolean }) =>
+            navigate(`${CONNECTIONS_BASE_PATH}/${section}/${encodeURIComponent(id)}`, options),
         [navigate]
     )
     const openAdd = React.useCallback(

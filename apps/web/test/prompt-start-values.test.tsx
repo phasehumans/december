@@ -32,8 +32,8 @@ const repo = (name: string, defaultBranch = 'main') => ({
     provider: 'GITHUB' as const,
 })
 
-// a new prompt box starts on fast and december credits; plan first and open pull request
-// come from "save as default" in the box. the Defaults page and its other values are gone
+// a new prompt box starts on fast and december credits, with plan first off: /plan turns
+// it on. there is no saved default for it any more
 describe('the prompt box start values', () => {
     let queryClient: QueryClient
     let account: Partial<Profile>
@@ -41,7 +41,12 @@ describe('the prompt box start values', () => {
     beforeEach(() => {
         // the stores are shared across tests in one bun process
         useModelSelection.getState().reset()
-        usePromptConfig.setState({ values: BASE_PROMPT_CONFIG, defaults: BASE_PROMPT_CONFIG })
+        usePromptConfig.setState({
+            values: BASE_PROMPT_CONFIG,
+            pluginsOff: [],
+            mcpsOff: [],
+            sessionSwitches: {},
+        })
         queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
         account = { id: 'user-1', githubConnected: true }
 
@@ -120,31 +125,25 @@ describe('the prompt box start values', () => {
         expect(onSubmit.mock.calls[0][1].runConfig.effort).toBe('deep')
     })
 
-    it('starts on plan first and no pull request from "save as default"', async () => {
-        account = { ...account, defaultPlanFirst: true, defaultOpenPullRequest: false }
+    it('an old saved plan first default is not used, and no pull request switch is sent', async () => {
+        account = { ...account, defaultPlanFirst: true }
         const onSubmit = mock((_prompt: string, _options?: any) => {})
         const { result } = openBox(onSubmit)
 
-        await waitFor(() =>
-            expect(usePromptConfig.getState().values).toEqual({
-                planFirst: true,
-                openPullRequest: false,
-            })
-        )
+        await waitFor(() => expect(profileAPI.getProfile).toHaveBeenCalled())
         act(() => result.current.handleInputChange('add a login page'))
         act(() => result.current.handleSubmit())
         expect(onSubmit.mock.calls[0][1].runConfig).toEqual({
-            planFirst: true,
+            planFirst: false,
             effort: 'fast',
-            openPullRequest: false,
         })
     })
 
     it('stays on credits with saved keys while the user has credits', async () => {
-        account = { ...account, creditBalance: 500, defaultPlanFirst: true }
+        account = { ...account, creditBalance: 500 }
         const { result } = openBox()
 
-        await waitFor(() => expect(usePromptConfig.getState().values.planFirst).toBe(true))
+        await waitFor(() => expect(profileAPI.getProfile).toHaveBeenCalled())
         await waitFor(() => expect(byokAPI.list).toHaveBeenCalled())
         expect(result.current.selectedSource).toBe('CREDITS')
         expect(result.current.selectedModel).toBe('')
@@ -166,10 +165,9 @@ describe('the prompt box start values', () => {
     })
 
     it('starts with no repository and does not load the list', async () => {
-        account = { ...account, defaultPlanFirst: true }
         const { result } = openBox()
 
-        await waitFor(() => expect(usePromptConfig.getState().values.planFirst).toBe(true))
+        await waitFor(() => expect(profileAPI.getProfile).toHaveBeenCalled())
         expect(result.current.selectedRepos).toEqual([])
         expect(result.current.selectedBranch).toBe('')
         expect(profileAPI.getGithubRepos).not.toHaveBeenCalled()
@@ -195,5 +193,103 @@ describe('the prompt box start values', () => {
         const { result } = openBox()
         act(() => result.current.handleSelectRepo({ ...repo('web'), defaultBranch: '' }))
         expect(result.current.selectedBranch).toBe('main')
+    })
+})
+
+// an open session: the + menu switches and @session: mentions go with each message
+describe('the prompt box of an open session', () => {
+    let queryClient: QueryClient
+
+    beforeEach(() => {
+        useModelSelection.getState().reset()
+        usePromptConfig.setState({
+            values: BASE_PROMPT_CONFIG,
+            pluginsOff: [],
+            mcpsOff: [],
+            sessionSwitches: {},
+        })
+        queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        spyOn(profileAPI, 'getProfile').mockImplementation(
+            async () => ({ id: 'user-1', creditBalance: 500 }) as Profile
+        )
+        spyOn(byokAPI, 'list').mockImplementation(async () => ({ providers: [], credentials: [] }))
+    })
+
+    afterEach(() => {
+        mock.restore()
+    })
+
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+
+    const openSession = (onSubmit = mock((_prompt: string, _options?: any) => {})) =>
+        renderHook(
+            () =>
+                usePromptInputController({
+                    onSubmit,
+                    isAuthenticated: true,
+                    mode: 'chat',
+                    sessionId: 'session-1',
+                }),
+            { wrapper }
+        )
+
+    const send = (result: { current: any }, text: string) => {
+        act(() => result.current.handleInputChange(text))
+        act(() => result.current.handleSubmit())
+    }
+
+    it('sends the switches of this session, also when they are all on', () => {
+        usePromptConfig.getState().loadSessionSwitches('session-1', {
+            pluginsOff: ['release-kit'],
+            mcpsOff: [],
+        })
+        const onSubmit = mock((_prompt: string, _options?: any) => {})
+        const { result } = openSession(onSubmit)
+
+        send(result, 'go on')
+        expect(onSubmit.mock.calls[0][1].runConfig).toMatchObject({
+            disabledPlugins: ['release-kit'],
+            disabledMcps: [],
+        })
+    })
+
+    it('sends no switches before the session loaded them, and never the new session ones', () => {
+        usePromptConfig.setState({ pluginsOff: ['from-home'], mcpsOff: ['linear'] })
+        const onSubmit = mock((_prompt: string, _options?: any) => {})
+        const { result } = openSession(onSubmit)
+
+        send(result, 'go on')
+        const runConfig = onSubmit.mock.calls[0][1].runConfig
+        expect(runConfig.disabledPlugins).toBeUndefined()
+        expect(runConfig.disabledMcps).toBeUndefined()
+    })
+
+    it('a switch changed in this tab is kept when the saved ones load later', () => {
+        usePromptConfig.getState().setMcpOff('sentry', true, 'session-1')
+        usePromptConfig.getState().loadSessionSwitches('session-1', {
+            pluginsOff: [],
+            mcpsOff: [],
+        })
+        expect(usePromptConfig.getState().sessionSwitches['session-1'].mcpsOff).toEqual(['sentry'])
+        // the switches of a new session stay as they were
+        expect(usePromptConfig.getState().mcpsOff).toEqual([])
+    })
+
+    it('sends the ids of the sessions mentioned, but not one deleted from the text', () => {
+        const onSubmit = mock((_prompt: string, _options?: any) => {})
+        const { result } = openSession(onSubmit)
+
+        act(() => result.current.handleSelectSession({ id: 'session-2', title: 'login fix' }))
+        act(() => result.current.handleSelectSession({ id: 'session-3', title: 'old api' }))
+        expect(result.current.input).toBe('@session:login fix @session:old api ')
+
+        send(result, '@session:login fix continue from it')
+        expect(onSubmit.mock.calls[0][1].runConfig.sessionMentions).toEqual(['session-2'])
+
+        // the mentions are cleared after a send
+        send(result, 'and one more thing')
+        expect(onSubmit.mock.calls[1][1].runConfig.sessionMentions).toBeUndefined()
     })
 })

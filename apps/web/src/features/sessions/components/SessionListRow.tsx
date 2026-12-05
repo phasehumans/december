@@ -165,11 +165,11 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         </Tooltip>
     )
 
-    // after the title, beside the archived mark and in the same small box
+    // after the title (P-B): the tilted pin on its own, no box
     const pinMark = session.isPinned && (
         <Tooltip position="top" content="This session is pinned">
-            <span className="flex items-center justify-center rounded bg-[#242323] p-1 shrink-0">
-                <Icons.Pin aria-label="Pinned" className="h-3 w-3 text-[#7B7A79]" />
+            <span className="flex items-center justify-center shrink-0">
+                <Icons.Pin aria-label="Pinned" className="h-3 w-3 text-[#A3A29F]" />
             </span>
         </Tooltip>
     )

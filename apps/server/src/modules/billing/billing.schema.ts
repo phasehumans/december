@@ -84,7 +84,9 @@ export const creditRequestSchema = z
             .trim()
             .min(1, { message: 'tell us how you heard about december' })
             .max(200, { message: 'keep it under 200 characters' }),
-        agreeToFeedback: z.literal(true, { message: 'agree to give feedback to request credits' }),
+        // the feedback box left the form; a tab opened before that still sends it, so it is
+        // taken and ignored
+        agreeToFeedback: z.boolean().optional(),
     })
     .strict()
 

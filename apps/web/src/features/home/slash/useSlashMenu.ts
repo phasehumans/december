@@ -20,7 +20,7 @@ import type { PromptInputSubmitOptions } from '@/features/home/types'
 import { useAppStore } from '@/app/store'
 import { usePromptBoxConnections } from '@/features/home/api/promptBoxConnections'
 import { saveHomeDraft } from '@/features/home/draft'
-import { usePromptConfig } from '@/features/home/promptConfig'
+import { selectPluginsOff, usePromptConfig } from '@/features/home/promptConfig'
 import {
     requestWorkspaceFile,
     requestWorkspaceTab,
@@ -117,6 +117,8 @@ interface UseSlashMenuArgs {
     /** caret position in the input */
     cursor: number
     scope: SlashScope
+    /** the open session: its own plugin switches take its skills out */
+    sessionId?: string
     isAuthenticated?: boolean
     onOpenAuth?: () => void
     /** writes the prompt text and puts the caret at the given position */
@@ -150,6 +152,7 @@ export const useSlashMenu = ({
     input,
     cursor,
     scope,
+    sessionId,
     isAuthenticated,
     onOpenAuth,
     setInput,
@@ -161,7 +164,7 @@ export const useSlashMenu = ({
     const queryClient = useQueryClient()
 
     const connections = usePromptBoxConnections(Boolean(isAuthenticated))
-    const pluginsOff = usePromptConfig((s) => s.pluginsOff)
+    const pluginsOff = usePromptConfig(selectPluginsOff(sessionId))
     const planFirst = usePromptConfig((s) => s.values.planFirst)
     const setConfigValue = usePromptConfig((s) => s.setValue)
     const previewState = useAppStore((s) => s.previewSession?.state)
@@ -820,14 +823,15 @@ export const useSlashMenu = ({
                 flash('Paste a pull request link after /review.')
                 return { clear: false }
             }
-            // a new session that reviews the pull request and opens none
+            // a new session that reviews the pull request. it opens none: a session opens a
+            // pull request only when the user asks for one
             return {
                 clear: true,
                 submit: {
                     prompt: buildReviewPrompt(parsed),
                     options: {
                         repoUrl: parsed.repoUrl,
-                        runConfig: { openPullRequest: false, planFirst: false },
+                        runConfig: { planFirst: false },
                     },
                 },
             }

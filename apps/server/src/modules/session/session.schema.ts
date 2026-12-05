@@ -274,6 +274,10 @@ export const getSessionPullRequestsParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
 
+export const createSessionPullRequestParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
 export const getSessionPlanParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })

@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 
+import { ReferralRow } from './BillingSections'
 import { SettingsRow, SettingsSection, outlineButtonClass } from './SettingsUi'
 
 import {
@@ -22,10 +23,9 @@ const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const requestCredits = useRequestFreeCredits()
     const [buildPlan, setBuildPlan] = useState('')
     const [heardFrom, setHeardFrom] = useState('')
-    const [agreed, setAgreed] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
-    const canSend = buildPlan.trim().length >= 3 && heardFrom.trim().length > 0 && agreed
+    const canSend = buildPlan.trim().length >= 3 && heardFrom.trim().length > 0
 
     const handleSend = async () => {
         setError(null)
@@ -33,7 +33,6 @@ const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             await requestCredits.mutateAsync({
                 buildPlan: buildPlan.trim(),
                 heardFrom: heardFrom.trim(),
-                agreeToFeedback: true,
             })
             onClose()
         } catch (err: any) {
@@ -46,7 +45,7 @@ const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             isOpen={true}
             onClose={onClose}
             title="Request $5 in credits"
-            description="One time for each person. We read each request."
+            description="One time for each person."
             variant="premium"
             showLogo={false}
             sheetOnPhone
@@ -61,39 +60,28 @@ const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 className="flex flex-col gap-4"
             >
                 <label className="flex flex-col gap-1.5">
-                    <span className={fieldLabelClass}>What will you build with December?</span>
+                    <span className={fieldLabelClass}>What will you build?</span>
                     <textarea
                         autoFocus
-                        aria-label="What will you build with December?"
+                        aria-label="What will you build?"
                         value={buildPlan}
                         maxLength={1000}
-                        rows={3}
+                        rows={2}
                         onChange={(e) => setBuildPlan(e.target.value)}
                         className={cn(inputClass, 'resize-none')}
                     />
                 </label>
                 <label className="flex flex-col gap-1.5">
-                    <span className={fieldLabelClass}>How did you hear about December?</span>
+                    <span className={fieldLabelClass}>Where did you hear about us?</span>
                     <input
                         type="text"
-                        aria-label="How did you hear about December?"
+                        aria-label="Where did you hear about us?"
                         value={heardFrom}
                         maxLength={200}
                         onChange={(e) => setHeardFrom(e.target.value)}
                         className={inputClass}
                     />
                 </label>
-                <label className="flex items-center gap-2.5 text-[13px] text-[#D6D5C9] cursor-pointer select-none">
-                    <input
-                        type="checkbox"
-                        aria-label="I will give feedback on December"
-                        checked={agreed}
-                        onChange={(e) => setAgreed(e.target.checked)}
-                        className="w-4 h-4 accent-[#87B2F4] cursor-pointer"
-                    />
-                    I will give feedback on December
-                </label>
-
                 <FormError>{error}</FormError>
 
                 <ModalActions
@@ -107,7 +95,10 @@ const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     )
 }
 
-/** $5 once per person, on request; an admin approves it by hand (#624 part 2) */
+/**
+ * $5 once per person, on request; an admin approves it by hand (#624 part 2). The invite
+ * link sits under it, since both are ways to get credits without paying.
+ */
 export const FreeCreditsSection: React.FC = () => {
     const { data: request, isLoading } = useFreeCreditRequest()
     const [showModal, setShowModal] = useState(false)
@@ -127,7 +118,7 @@ export const FreeCreditsSection: React.FC = () => {
                 : '$5 in credits, once'
 
     return (
-        <SettingsSection title="Free credits" description="Credits to try December with.">
+        <SettingsSection title="Free credits" description="Credits to try December, and to share.">
             <SettingsRow label={label}>
                 {!status && (
                     <button
@@ -139,6 +130,7 @@ export const FreeCreditsSection: React.FC = () => {
                     </button>
                 )}
             </SettingsRow>
+            <ReferralRow />
             {showModal && <FreeCreditsModal onClose={() => setShowModal(false)} />}
         </SettingsSection>
     )

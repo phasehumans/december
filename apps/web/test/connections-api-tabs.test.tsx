@@ -47,6 +47,8 @@ const originalFetch = globalThis.fetch
 let calls: Call[] = []
 let skills: Skill[] = []
 let mcps: Mcp[] = []
+/** installed plugins: their mcp servers show on the MCPs tab */
+let plugins: Record<string, unknown>[] = []
 /** the next write to a path that has this text fails with this reply */
 let failNext: { match: string; status: number; payload: Record<string, unknown> } | null = null
 /** while set, the server holds its answer to every write until this resolves */
@@ -107,6 +109,7 @@ const fakeServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
             return reply(200, { data: { deleted: true } })
         }
     }
+    if (kind === 'plugins' && method === 'GET') return reply(200, { data: { plugins } })
     if (kind === 'mcps') {
         if (method === 'GET') return reply(200, { data: { mcps } })
         if (method === 'PUT') {
@@ -241,6 +244,7 @@ beforeEach(() => {
     calls = []
     skills = [writeTests, reviewPr]
     mcps = [linear, broken, fresh, paused]
+    plugins = []
     failNext = null
     hold = null
     holdReads = null
@@ -269,6 +273,36 @@ describe('skills tab on the api', () => {
         const off = screen.getByRole('switch', { name: 'Turn api-review-pr on or off' })
         expect(on.getAttribute('aria-checked')).toBe('true')
         expect(off.getAttribute('aria-checked')).toBe('false')
+    })
+
+    test('a row shows the description, and who runs it is in the row menu (G4)', async () => {
+        renderAt('/settings/connections/skills')
+        const row = await rowOf('api-write-tests')
+        expect(within(row).getByText(writeTests.description)).toBeDefined()
+        expect(within(row).queryByText(/Only you|You and agent/)).toBeNull()
+
+        fireEvent.click(within(row).getByRole('button', { name: 'api-write-tests options' }))
+        const current = writeTests.runs === 'agent' ? 'You and agent' : 'Only you'
+        const other = writeTests.runs === 'agent' ? 'Only you' : 'You and agent'
+        expect(
+            screen.getByRole('menuitemradio', { name: current }).getAttribute('aria-checked')
+        ).toBe('true')
+        fireEvent.click(screen.getByRole('menuitemradio', { name: other }))
+        await waitFor(() =>
+            expect(calls.filter((call) => call.method === 'PUT')).toEqual([
+                {
+                    method: 'PUT',
+                    path: '/connections/skills/api-write-tests',
+                    body: {
+                        name: 'api-write-tests',
+                        description: writeTests.description,
+                        body: writeTests.body,
+                        runs: writeTests.runs === 'agent' ? 'user' : 'agent',
+                        enabled: writeTests.enabled,
+                    },
+                },
+            ])
+        )
     })
 
     test('the switch sends the PATCH and moves before the server answers', async () => {
@@ -500,14 +534,20 @@ describe('mcps tab on the api', () => {
     test('lists the mcp servers of the account with the status of each', async () => {
         renderAt('/settings/connections/mcps')
 
-        const pillOf = async (name: string) =>
-            within(await rowOf(name))
-                .getAllByText(/^(Connected|Error|Not used yet|Off)$/)
-                .map((pill) => pill.textContent)
-        expect(await pillOf('api-linear')).toContain('Connected')
-        expect(await pillOf('api-broken')).toContain('Error')
-        expect(await pillOf('api-fresh')).toContain('Not used yet')
-        expect(await pillOf('api-paused')).toContain('Off')
+        // G1 + G6: the address and the status as one grey line, red only when it failed
+        const lineOf = async (name: string, text: string) =>
+            within(await rowOf(name)).getByText(text)
+        expect(await lineOf('api-linear', 'mcp.linear.app/mcp · 3 tools')).toBeDefined()
+        const failed = await lineOf(
+            'api-broken',
+            'mcp.broken.dev/sse · Could not connect: The server did not answer in 20 seconds'
+        )
+        expect(failed.className).toContain('text-red-400')
+        const unused = await lineOf('api-fresh', 'mcp.fresh.dev/mcp · Not used yet')
+        expect(unused.className).not.toContain('text-red')
+        expect(await lineOf('api-paused', 'mcp.linear.app/mcp · 3 tools')).toBeDefined()
+        // no status pills in the rows
+        expect(within(await rowOf('api-linear')).queryByText('Connected')).toBeNull()
         expect(calls[0]).toEqual({ method: 'GET', path: '/connections/mcps', body: undefined })
 
         // sentry and neon are sample servers
@@ -516,6 +556,57 @@ describe('mcps tab on the api', () => {
         expect(shows('MCPs are coming soon')).toBe(false)
         // the api has no sign-in with oauth
         expect(screen.queryByRole('button', { name: 'Sign in' }) === null).toBe(true)
+    })
+})
+
+describe('mcps tab: logos, plugin servers and the add button', () => {
+    test('a server on a known host gets its logo, any other keeps its letter (I-A)', async () => {
+        renderAt('/settings/connections/mcps')
+        const logo = async (name: string) =>
+            (await rowOf(name)).querySelector('[data-logo]')?.getAttribute('data-logo')
+        expect(await logo('api-linear')).toBe('linear')
+        expect(await logo('api-broken')).toBe('letter')
+    })
+
+    test('the servers of installed plugins show as "From the X plugin"', async () => {
+        plugins = [
+            {
+                name: 'playwright',
+                description: 'browser',
+                sourceKind: 'marketplace',
+                source: 'playwright@december-official',
+                enabled: true,
+                skills: [],
+                mcpServers: [{ name: 'playwright', transport: 'stdio', target: 'npx x' }],
+                version: '1.0.0',
+                author: null,
+                commitSha: null,
+                env: [],
+                updateAvailable: false,
+                fileCount: 2,
+                sizeBytes: 100,
+                installedAt: '2026-11-28T10:00:00.000Z',
+                updatedAt: '2026-11-28T10:00:00.000Z',
+            },
+        ]
+        renderAt('/settings/connections/mcps')
+        const row = await rowOf('playwright')
+        expect(within(row).getByText('From the playwright plugin')).toBeDefined()
+        expect(row.querySelector('[data-logo]')?.getAttribute('data-logo')).toBe('playwright')
+        fireEvent.click(row)
+        expect(screen.getByTestId('location').textContent).toBe(
+            '/settings/connections/plugins/playwright'
+        )
+    })
+
+    test('the add buttons are on the page on every width (U2-A)', async () => {
+        renderAt('/settings/connections/mcps')
+        const add = await screen.findByRole('button', { name: 'Add MCP' })
+        expect(add.className.split(' ')).not.toContain('hidden')
+        cleanup()
+        renderAt('/settings/connections/skills')
+        const newSkill = await screen.findByRole('button', { name: 'New skill' })
+        expect(newSkill.className.split(' ')).not.toContain('hidden')
     })
 })
 
@@ -854,17 +945,17 @@ describe('the prompt box and late reads', () => {
 describe('with the preview on', () => {
     beforeEach(() => setConnectionsDemo(true))
 
-    test('the live tabs carry no demo pill, and import setup is not marked', () => {
-        renderAt('/settings/connections/apps')
+    test('the live tabs carry no demo pill, and import is not marked', async () => {
+        renderAt('/settings/connections/skills')
         const tab = (name: string) =>
             within(screen.getByRole('radiogroup', { name: 'Connections sections' }))
                 .getAllByRole('radio')
                 .find((radio) => radio.textContent?.startsWith(name)) as HTMLElement
-        for (const name of ['Apps', 'Skills', 'MCPs', 'Rules', 'Memory']) {
+        for (const name of ['Plugins', 'Skills', 'MCPs', 'Memory']) {
             expect(within(tab(name)).queryByText('Demo') === null).toBe(true)
         }
-        const importSetup = screen.getByRole('button', { name: /Import setup/ })
-        expect(within(importSetup).queryByText('Demo') === null).toBe(true)
+        const importButton = await screen.findByRole('button', { name: 'Import' })
+        expect(within(importButton).queryByText('Demo') === null).toBe(true)
     })
 
     test('skills and mcps read the api, not sample values', async () => {

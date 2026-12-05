@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import React from 'react'
 
 import { billingAPI } from '../src/features/billing/api/billing'
@@ -31,12 +31,19 @@ const renderSection = () =>
 
 const originalGet = billingAPI.getFreeCreditRequest
 const originalRequest = billingAPI.requestFreeCredits
+const originalReferral = billingAPI.getReferral
+
+beforeEach(() => {
+    // the invite row asks the server for its link: no link unless a test gives one
+    billingAPI.getReferral = (async () => null) as any
+})
 
 afterEach(() => {
     cleanup()
     // other test files share this module: put the real calls back
     billingAPI.getFreeCreditRequest = originalGet
     billingAPI.requestFreeCredits = originalRequest
+    billingAPI.getReferral = originalReferral
 })
 
 // #624 part 2: the $5 request lives on the billing page
@@ -57,14 +64,14 @@ describe('free credits on the billing page', () => {
         const submit = await view.findByRole('button', { name: 'Send request' })
         expect((submit as HTMLButtonElement).disabled).toBe(true)
 
-        typeInto(view.getByLabelText('What will you build with December?'), 'a game')
-        typeInto(view.getByLabelText('How did you hear about December?'), 'a friend')
-        fireEvent.click(view.getByLabelText('I will give feedback on December'))
+        typeInto(view.getByLabelText('What will you build?'), 'a game')
+        typeInto(view.getByLabelText('Where did you hear about us?'), 'a friend')
         expect((submit as HTMLButtonElement).disabled).toBe(false)
         fireEvent.click(submit)
 
         await waitFor(() => expect(view.getByText('Requested')).toBeTruthy())
-        expect(sent).toEqual({ buildPlan: 'a game', heardFrom: 'a friend', agreeToFeedback: true })
+        // the feedback box is gone: the body has the two answers only
+        expect(sent).toEqual({ buildPlan: 'a game', heardFrom: 'a friend' })
         expect(view.queryByRole('button', { name: 'Request $5' })).toBeNull()
     })
 
@@ -114,11 +121,10 @@ describe('free credits on the billing page', () => {
 
         const view = renderSection()
         fireEvent.click(await view.findByRole('button', { name: 'Request $5' }))
-        expect(view.getByText('One time for each person. We read each request.')).toBeTruthy()
+        expect(view.getByText('One time for each person.')).toBeTruthy()
 
-        typeInto(view.getByLabelText('What will you build with December?'), 'a game')
-        typeInto(view.getByLabelText('How did you hear about December?'), 'a friend')
-        fireEvent.click(view.getByLabelText('I will give feedback on December'))
+        typeInto(view.getByLabelText('What will you build?'), 'a game')
+        typeInto(view.getByLabelText('Where did you hear about us?'), 'a friend')
         fireEvent.click(view.getByRole('button', { name: 'Send request' }))
 
         await view.findByText('free credits were already requested for this email')
@@ -126,18 +132,49 @@ describe('free credits on the billing page', () => {
         expect(view.getByRole('button', { name: 'Send request' })).toBeTruthy()
     })
 
-    test('Send stays off until the plan has 3 letters, the source is filled and the box is ticked', async () => {
+    test('Send stays off until the plan has 3 letters and the source is filled', async () => {
         billingAPI.getFreeCreditRequest = (async () => null) as any
         const view = renderSection()
         fireEvent.click(await view.findByRole('button', { name: 'Request $5' }))
         const submit = view.getByRole('button', { name: 'Send request' }) as HTMLButtonElement
 
-        typeInto(view.getByLabelText('What will you build with December?'), 'ab')
-        typeInto(view.getByLabelText('How did you hear about December?'), 'x')
-        fireEvent.click(view.getByLabelText('I will give feedback on December'))
+        // no feedback box to tick
+        expect(view.queryByRole('checkbox')).toBeNull()
+
+        typeInto(view.getByLabelText('What will you build?'), 'abc')
         expect(submit.disabled).toBe(true)
 
-        typeInto(view.getByLabelText('What will you build with December?'), 'abc')
+        typeInto(view.getByLabelText('What will you build?'), 'ab')
+        typeInto(view.getByLabelText('Where did you hear about us?'), 'x')
+        expect(submit.disabled).toBe(true)
+
+        typeInto(view.getByLabelText('What will you build?'), 'abc')
         expect(submit.disabled).toBe(false)
+    })
+
+    test('the section has its grey line and the invite row under the $5 row', async () => {
+        billingAPI.getFreeCreditRequest = (async () => null) as any
+        billingAPI.getReferral = (async () => ({
+            code: 'k7m2p9xq',
+            link: 'https://app.trydecember.com/r/k7m2p9xq',
+            amountInCents: 500,
+            minTopUpInCents: 1000,
+            invited: 0,
+            credited: 0,
+            maxCredited: 20,
+        })) as any
+
+        const view = renderSection()
+        const request = await view.findByRole('button', { name: 'Request $5' })
+        expect(view.getByText('Credits to try December, and to share.')).toBeTruthy()
+
+        const invite = await view.findByText(
+            'Invite a friend. You both get $5 when they first add $10 or more.'
+        )
+        expect(view.getByRole('button', { name: 'Copy link' })).toBeTruthy()
+        // the invite row comes after the $5 row
+        expect(
+            request.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy()
     })
 })

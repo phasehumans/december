@@ -36,6 +36,13 @@ export type BackendSession = {
     createdByName?: string | null
     vmStatus?: 'PROVISIONING' | 'RUNNING' | 'STOPPED' | 'PAUSED' | 'FAILED' | string | null
     status?: string | null
+    /** GET /session/:id only: the session's run config and its + menu switches */
+    config?: {
+        planFirst?: boolean
+        effort?: 'fast' | 'deep'
+        disabledPlugins?: string[]
+        disabledMcps?: string[]
+    }
 }
 
 export type BackendSessionVersionSummary = {
@@ -314,11 +321,24 @@ export const sessionAPI = {
         return data || { gitStatus: '', gitDiff: '' }
     },
 
-    getSessionPullRequests: async (sessionId: string): Promise<{ pullRequest: any | null }> => {
-        const data = await apiRequest<{ pullRequest: any | null }>(
+    /** the pull request of the session, or the branch a run pushed when it has none */
+    getSessionPullRequests: async (
+        sessionId: string
+    ): Promise<{ pullRequest: any | null; pushedBranch?: string | null }> => {
+        const data = await apiRequest<{ pullRequest: any | null; pushedBranch?: string | null }>(
             `/session/${sessionId}/pull-requests`
         )
-        return data || { pullRequest: null }
+        return data || { pullRequest: null, pushedBranch: null }
+    },
+
+    /** "Create pull request": opens the pull request of the pushed branch on the git host */
+    createSessionPullRequest: async (
+        sessionId: string
+    ): Promise<{ pullRequest: any; created: boolean }> => {
+        return apiRequest<{ pullRequest: any; created: boolean }>(
+            `/session/${sessionId}/pull-request`,
+            { method: 'POST' }
+        )
     },
 
     getSessionPlan: async (sessionId: string): Promise<{ plan: any | null }> => {
@@ -393,7 +413,6 @@ export const sessionAPI = {
         tier?: 'fast' | 'deep'
         planFirst?: boolean
         effort?: 'fast' | 'deep'
-        openPullRequest?: boolean
         /** plugins and MCP servers switched off for this session only */
         disabledPlugins?: string[]
         disabledMcps?: string[]

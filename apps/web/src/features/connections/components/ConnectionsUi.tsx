@@ -1,15 +1,14 @@
 import { Check, ChevronLeft, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import React from 'react'
 
-import { BrandIcon } from './BrandIcons'
-
-import type { BrandKey } from '../types'
+import { BRAND_LOGOS, logoFill, type LogoKey } from '../lib/brandLogos'
 
 import {
     listBoxClass,
     listHeaderClass,
     listRowsClass,
 } from '@/features/profile/components/settingsStyles'
+import { ListArt, type ListArtKind } from '@/features/sessions/components/ListParts'
 import { Modal, ModalSheetContext } from '@/shared/components/ui/Modal'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -67,11 +66,18 @@ export const ListRow: React.FC<{
     </div>
 )
 
-export const EmptyRow: React.FC<{ children: React.ReactNode; action?: React.ReactNode }> = ({
-    children,
-    action,
-}) => (
+/** an empty list: an optional drawing (the same size as on the settings pages), the title, a button */
+export const EmptyRow: React.FC<{
+    children: React.ReactNode
+    action?: React.ReactNode
+    art?: ListArtKind
+}> = ({ children, action, art }) => (
     <div className="flex flex-col items-center justify-center gap-3 text-center min-h-[220px] p-6">
+        {art && (
+            <div className="h-[105px] w-[120px] text-[#8A8987]">
+                <ListArt kind={art} strokePx={2.2} widthPx={120} />
+            </div>
+        )}
         <h3 className="text-[14px] font-medium text-[#D6D5C9]">{children}</h3>
         {action}
     </div>
@@ -179,22 +185,67 @@ export const DemoPill: React.FC = () => (
     </span>
 )
 
-export const LogoTile: React.FC<{ brand?: BrandKey; name: string; large?: boolean }> = ({
-    brand,
+/** an official logo from brandLogos, in its brand colour (or light grey when that is too dark) */
+export const BrandLogo: React.FC<{ logo: LogoKey; className?: string }> = ({ logo, className }) => {
+    const art = BRAND_LOGOS[logo]
+    switch (art.kind) {
+        case 'path':
+            return (
+                <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+                    <path fill={logoFill(art.hex)} d={art.d} />
+                </svg>
+            )
+        case 'paths':
+            return (
+                <svg viewBox={art.viewBox} fill="none" aria-hidden="true" className={className}>
+                    {art.paths.map((path) => (
+                        <path key={path.d.slice(0, 24)} fill={path.fill} d={path.d} />
+                    ))}
+                </svg>
+            )
+        case 'strokes':
+            return (
+                <svg viewBox={art.viewBox} fill="none" aria-hidden="true" className={className}>
+                    {art.strokes.map((d) => (
+                        <path
+                            key={d.slice(0, 24)}
+                            d={d}
+                            stroke={logoFill(art.hex)}
+                            strokeWidth={art.strokeWidth}
+                            strokeLinecap="round"
+                        />
+                    ))}
+                </svg>
+            )
+        case 'image':
+            return (
+                <img
+                    src={art.src}
+                    alt=""
+                    aria-hidden="true"
+                    className={cn(className, 'rounded-[3px]')}
+                />
+            )
+        default:
+            return null
+    }
+}
+
+/** the dark tile in front of a plugin, MCP or account: its logo, or its first letter */
+export const LogoTile: React.FC<{ logo?: LogoKey; name: string; large?: boolean }> = ({
+    logo,
     name,
     large,
 }) => (
     <div
+        data-logo={logo ?? 'letter'}
         className={cn(
             'bg-[#191919] border border-[#383736] flex items-center justify-center shrink-0',
             large ? 'w-9 h-9 rounded-[10px]' : 'w-7 h-7 rounded-lg'
         )}
     >
-        {brand ? (
-            <BrandIcon
-                brand={brand}
-                className={large ? 'w-[18px] h-[18px]' : 'w-[15px] h-[15px]'}
-            />
+        {logo ? (
+            <BrandLogo logo={logo} className={large ? 'w-[18px] h-[18px]' : 'w-[15px] h-[15px]'} />
         ) : (
             <span className="text-[12px] font-semibold text-[#8F8E8D] uppercase">
                 {name.charAt(0)}
@@ -221,6 +272,7 @@ export const SearchInput: React.FC<{
     </div>
 )
 
+/** the blue add button beside a search, on every width (U2-A) */
 export const PrimaryButton: React.FC<{
     onClick: () => void
     children: React.ReactNode
@@ -229,7 +281,7 @@ export const PrimaryButton: React.FC<{
     <button
         type="button"
         onClick={onClick}
-        className="hidden md:flex px-4 py-1.5 rounded-lg bg-[#87B2F4] text-[#100E12] hover:bg-[#A3C7FF] text-[13px] font-medium transition-colors items-center justify-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+        className="flex px-4 py-1.5 rounded-lg bg-[#87B2F4] text-[#100E12] hover:bg-[#A3C7FF] text-[13px] font-medium transition-colors items-center justify-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
     >
         <Plus className="w-3.5 h-3.5" />
         <span>{children}</span>
@@ -341,6 +393,8 @@ export interface MenuItem {
     onClick: () => void
     danger?: boolean
     hidden?: boolean
+    /** the picked one of a choice in the menu: a check mark shows beside it */
+    checked?: boolean
 }
 
 /** ⋯ button with a small menu, like the Secrets row menu on phones */
@@ -379,6 +433,8 @@ export const MoreMenu: React.FC<{ items: MenuItem[]; label: string; mobileOnly?:
                             <button
                                 key={item.label}
                                 type="button"
+                                role={item.checked === undefined ? undefined : 'menuitemradio'}
+                                aria-checked={item.checked}
                                 onClick={(e) => {
                                     e.stopPropagation()
                                     setOpen(false)
@@ -392,7 +448,10 @@ export const MoreMenu: React.FC<{ items: MenuItem[]; label: string; mobileOnly?:
                                 )}
                             >
                                 {item.danger && <Trash2 className="w-3.5 h-3.5" />}
-                                {item.label}
+                                <span className="flex-1 min-w-0">{item.label}</span>
+                                {item.checked && (
+                                    <Check className="w-3.5 h-3.5 text-[#D6D5C9] shrink-0" />
+                                )}
                             </button>
                         ))}
                     </div>
@@ -409,12 +468,15 @@ export function ChoiceGroup<T extends string>({
     onChange,
     label,
     disabled,
+    fill,
 }: {
     options: { value: T; label: React.ReactNode }[]
     value: T
     onChange: (value: T) => void
     label: string
     disabled?: boolean
+    /** phones: the choices fill the width in equal parts (U3-A) */
+    fill?: boolean
 }) {
     const boxRef = React.useRef<HTMLDivElement>(null)
     // a narrow screen cuts the last choices off: keep the chosen one in view (a link to
@@ -433,7 +495,10 @@ export function ChoiceGroup<T extends string>({
             ref={boxRef}
             role="radiogroup"
             aria-label={label}
-            className="inline-flex items-center gap-1 bg-[#1a1a1a] p-0.5 rounded-lg border border-[#282828] self-start max-w-full overflow-x-auto no-scrollbar [scrollbar-width:none]"
+            className={cn(
+                'inline-flex items-center gap-1 bg-[#1a1a1a] p-0.5 rounded-lg border border-[#282828] self-start max-w-full overflow-x-auto no-scrollbar [scrollbar-width:none]',
+                fill && 'flex w-full md:inline-flex md:w-auto'
+            )}
         >
             {options.map((option) => (
                 <button
@@ -445,6 +510,7 @@ export function ChoiceGroup<T extends string>({
                     onClick={() => onChange(option.value)}
                     className={cn(
                         'px-2.5 py-1 text-[12px] font-medium rounded-md transition-all whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                        fill && 'flex-1 md:flex-initial',
                         value === option.value
                             ? 'bg-[#282828] text-white shadow-sm'
                             : 'text-[#8F8E8D] hover:text-[#D6D5C9]'

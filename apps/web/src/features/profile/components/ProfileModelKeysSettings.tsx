@@ -9,7 +9,7 @@ import {
     listRowNoteClass,
     listRowTitleClass,
 } from './settingsStyles'
-import { SettingsEmptyArt, SettingsPage, SettingsSection } from './SettingsUi'
+import { SettingsEmptyArt, SettingsPage } from './SettingsUi'
 
 import type { ByokCredential, ByokProvider } from '../api/byok'
 
@@ -19,10 +19,11 @@ import {
     ListRows,
     ListSkeleton,
     ModalActions,
+    SearchInput,
     inputClass,
+    matchesQuery,
 } from '@/features/connections/components/ConnectionsUi'
 import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokData'
-import { useSettingsTopBarAction } from '@/features/profile/lib/settingsTopBar'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Modal } from '@/shared/components/ui/Modal'
@@ -59,6 +60,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
 
     const [isAddOpen, setIsAddOpen] = useState(false)
     const [providerQuery, setProviderQuery] = useState('')
+    const [searchQuery, setSearchQuery] = useState('')
     const [selectedProvider, setSelectedProvider] = useState<ByokProvider | null>(null)
     const [apiKey, setApiKey] = useState('')
     const [showKey, setShowKey] = useState(false)
@@ -71,6 +73,9 @@ export const ProfileModelKeysSettings: React.FC = () => {
     const credentials = useMemo(() => data?.credentials ?? [], [data])
     const nameOf = (id: string) => providers.find((p) => p.id === id)?.name || id
     const isSaved = (id: string) => credentials.some((c) => c.provider === id)
+    const shownCredentials = credentials.filter((c) =>
+        matchesQuery(searchQuery, c.provider, nameOf(c.provider))
+    )
 
     const filteredProviders = useMemo(() => {
         const q = providerQuery.trim().toLowerCase()
@@ -85,9 +90,6 @@ export const ProfileModelKeysSettings: React.FC = () => {
         setSelectedProvider(null)
         setIsAddOpen(true)
     }
-
-    // phones: the + in the top bar opens the Add key dialog
-    useSettingsTopBarAction('Add key', openAdd)
 
     const closeAdd = () => {
         setIsAddOpen(false)
@@ -161,21 +163,26 @@ export const ProfileModelKeysSettings: React.FC = () => {
     return (
         <>
             <SettingsPage title="API keys" subtitle={PAGE_SUBTITLES.yourKeys}>
-                <SettingsSection
-                    title="Saved keys"
-                    description="Keys December can run on."
-                    bare
-                    action={
+                <div className="flex flex-col gap-3">
+                    {/* the same toolbar as Secrets: search on the left, Add key beside it */}
+                    <div className="flex items-center justify-between gap-3">
+                        <SearchInput
+                            value={searchQuery}
+                            onChange={setSearchQuery}
+                            placeholder="Search keys"
+                        />
                         <button
                             type="button"
                             onClick={openAdd}
-                            className={cn(blueButtonClass, 'hidden md:flex items-center gap-1.5')}
+                            className={cn(
+                                blueButtonClass,
+                                'flex items-center gap-1.5 whitespace-nowrap'
+                            )}
                         >
                             <Plus className="w-3.5 h-3.5" />
                             <span>Add key</span>
                         </button>
-                    }
-                >
+                    </div>
                     <ErrorAlert
                         message={
                             rowError ||
@@ -205,9 +212,11 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                     Add key
                                 </button>
                             </SettingsEmptyArt>
+                        ) : shownCredentials.length === 0 ? (
+                            <SettingsEmptyArt art="noResults" title="No keys match" />
                         ) : (
                             <ListRows>
-                                {credentials.map((credential) => {
+                                {shownCredentials.map((credential) => {
                                     const name = nameOf(credential.provider)
                                     const isChecking = checkingProvider === credential.provider
                                     return (
@@ -262,7 +271,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
                             </ListRows>
                         )}
                     </ListBox>
-                </SettingsSection>
+                </div>
             </SettingsPage>
 
             <Modal

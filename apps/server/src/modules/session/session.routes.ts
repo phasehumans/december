@@ -21,6 +21,14 @@ const stopLimiter = createRateLimiter({
     prefix: 'rl:session-stop:',
 })
 
+// each one asks the git host to open a pull request; cap it per user
+const createPullRequestLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    limit: 10,
+    message: 'Too many pull requests. Try again in a minute.',
+    prefix: 'rl:session-pull-request:',
+})
+
 const sessionRouter = Router()
 
 sessionRouter.use(authMiddleware)
@@ -49,6 +57,11 @@ sessionRouter.get('/:id/diff', sessionController.getSessionDiff)
 sessionRouter.get('/:id/files', sessionController.getSessionFileTree)
 sessionRouter.get('/:id/file', sessionController.getSessionFileContent)
 sessionRouter.get('/:id/pull-requests', sessionController.getSessionPullRequests)
+sessionRouter.post(
+    '/:id/pull-request',
+    createPullRequestLimiter,
+    sessionController.createSessionPullRequest
+)
 sessionRouter.get('/:id/plan', sessionController.getSessionPlan)
 sessionRouter.get('/:id/tests', sessionController.getSessionTests)
 sessionRouter.get('/:id/preview-port', sessionController.getSessionPreviewPort)

@@ -7,7 +7,7 @@ import type { GithubRepo } from '@/features/profile/api/profile'
 import type { BackendSession } from '@/features/sessions/api/session'
 
 import { usePromptBoxConnections } from '@/features/home/api/promptBoxConnections'
-import { isPromptConfigChanged, usePromptConfig } from '@/features/home/promptConfig'
+import { selectMcpsOff, selectPluginsOff, usePromptConfig } from '@/features/home/promptConfig'
 import { SECRETS_MENTION_KEY, secretsAPI, uniqueSecretNames } from '@/features/profile/api/secrets'
 import { repoKey, useConnectedRepos } from '@/features/profile/hooks/useConnectedRepos'
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
@@ -15,8 +15,8 @@ import { sessionAPI } from '@/features/sessions/api/session'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { cn } from '@/shared/lib/utils'
 
-// rows shown inside the prompt box menus: the lists beside the + menu and the
-// configuration menu. the same rows go in the desktop menu and in the phone bottom sheet.
+// rows shown inside the prompt box menus: the lists beside the + menu. the same rows go
+// in the desktop menu and in the phone bottom sheet.
 
 const rowClass =
     'flex items-center justify-between gap-3 px-3 py-1.5 rounded-xl text-[12.5px] font-medium text-[#EDEDEF] min-w-0'
@@ -82,84 +82,6 @@ export const ListSearch: React.FC<{
     />
 )
 
-/**
- * Configuration for one session: Plan first and Open pull request. Both are sent with
- * the prompt; "Set as default" saves them on the account.
- */
-export const PromptConfigRows: React.FC<{ mode: 'agent' | 'chat' }> = ({ mode }) => {
-    const values = usePromptConfig((s) => s.values)
-    const setValue = usePromptConfig((s) => s.setValue)
-    const saveAsDefault = usePromptConfig((s) => s.saveAsDefault)
-    const resetValues = usePromptConfig((s) => s.resetValues)
-    const isChanged = usePromptConfig(isPromptConfigChanged)
-    const [isSaved, setIsSaved] = React.useState(false)
-    const savedTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-
-    React.useEffect(
-        () => () => {
-            if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
-        },
-        []
-    )
-
-    // "Saved" shows in place of the label for two seconds. no toast
-    const flashSaved = () => {
-        setIsSaved(true)
-        if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
-        savedTimerRef.current = setTimeout(() => setIsSaved(false), 2000)
-    }
-
-    return (
-        <>
-            <div className={rowClass}>
-                <span>Plan first</span>
-                <MiniSwitch
-                    label="Plan first"
-                    checked={values.planFirst}
-                    onChange={(checked) => setValue('planFirst', checked)}
-                />
-            </div>
-            {mode === 'chat' ? (
-                // a running session cannot change this: it is fixed when the session starts
-                <div className={rowClass} aria-disabled="true">
-                    <span className="opacity-50">Open pull request</span>
-                    <span className={cn(hintClass, 'opacity-70')}>Set at start</span>
-                </div>
-            ) : (
-                <div className={rowClass}>
-                    <span>Open pull request</span>
-                    <MiniSwitch
-                        label="Open pull request"
-                        checked={values.openPullRequest}
-                        onChange={(checked) => setValue('openPullRequest', checked)}
-                    />
-                </div>
-            )}
-
-            {mode !== 'chat' && (
-                <>
-                    <div className="h-px bg-[#2B2A29] mx-1 my-1" />
-                    <button
-                        type="button"
-                        onClick={() => {
-                            saveAsDefault()
-                            flashSaved()
-                        }}
-                        className={quietRowClass}
-                    >
-                        {isSaved ? 'Saved' : 'Set as default'}
-                    </button>
-                    {isChanged && (
-                        <button type="button" onClick={resetValues} className={quietRowClass}>
-                            Reset
-                        </button>
-                    )}
-                </>
-            )}
-        </>
-    )
-}
-
 /** your repositories. a pick attaches the repo to the prompt */
 export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({ onPick }) => {
     const github = useGithubConnection(true)
@@ -222,10 +144,11 @@ export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({
     )
 }
 
-/** your sessions. a pick mentions the session in the prompt */
-export const SessionSideList: React.FC<{ onPick: (session: BackendSession) => void }> = ({
-    onPick,
-}) => {
+/** your sessions. a pick mentions the session in the prompt; the open session is left out */
+export const SessionSideList: React.FC<{
+    onPick: (session: BackendSession) => void
+    excludeId?: string
+}> = ({ onPick, excludeId }) => {
     const [query, setQuery] = React.useState('')
     const { data, isLoading } = useQuery({
         queryKey: ['sessions', 'mention'],
@@ -234,7 +157,7 @@ export const SessionSideList: React.FC<{ onPick: (session: BackendSession) => vo
 
     if (isLoading) return <div className={emptyClass}>Loading...</div>
 
-    const sessions = data?.sessions || []
+    const sessions = (data?.sessions || []).filter((session) => session.id !== excludeId)
     const needle = query.trim().toLowerCase()
     const shown = sessions
         .filter(
@@ -357,10 +280,16 @@ export const SkillSideList: React.FC<{
     )
 }
 
-/** installed plugins, each with a switch that turns it off for this session only */
-export const PluginSessionList: React.FC<{ onBrowse: () => void }> = ({ onBrowse }) => {
+/**
+ * installed plugins, each with a switch that turns it off for this session only. In an
+ * open session (sessionId) the switch holds from the next message
+ */
+export const PluginSessionList: React.FC<{ onBrowse: () => void; sessionId?: string }> = ({
+    onBrowse,
+    sessionId,
+}) => {
     const { plugins, isLoading } = usePromptBoxConnections()
-    const pluginsOff = usePromptConfig((s) => s.pluginsOff)
+    const pluginsOff = usePromptConfig(selectPluginsOff(sessionId))
     const setPluginOff = usePromptConfig((s) => s.setPluginOff)
 
     if (isLoading) return <div className={emptyClass}>Loading...</div>
@@ -384,7 +313,7 @@ export const PluginSessionList: React.FC<{ onBrowse: () => void }> = ({ onBrowse
                     <MiniSwitch
                         label={`Use ${plugin.name} in this session`}
                         checked={!pluginsOff.includes(plugin.name)}
-                        onChange={(checked) => setPluginOff(plugin.name, !checked)}
+                        onChange={(checked) => setPluginOff(plugin.name, !checked, sessionId)}
                     />
                 </div>
             ))}
@@ -392,10 +321,13 @@ export const PluginSessionList: React.FC<{ onBrowse: () => void }> = ({ onBrowse
     )
 }
 
-/** MCP servers, each with a switch that turns it off for this session only */
-export const McpSessionList: React.FC<{ onManage: () => void }> = ({ onManage }) => {
+/** MCP servers, each with a switch that turns it off for this session only (see above) */
+export const McpSessionList: React.FC<{ onManage: () => void; sessionId?: string }> = ({
+    onManage,
+    sessionId,
+}) => {
     const { mcps, isLoading } = usePromptBoxConnections()
-    const mcpsOff = usePromptConfig((s) => s.mcpsOff)
+    const mcpsOff = usePromptConfig(selectMcpsOff(sessionId))
     const setMcpOff = usePromptConfig((s) => s.setMcpOff)
 
     if (isLoading) return <div className={emptyClass}>Loading...</div>
@@ -426,7 +358,7 @@ export const McpSessionList: React.FC<{ onManage: () => void }> = ({ onManage })
                     <MiniSwitch
                         label={`Use ${mcp.name} in this session`}
                         checked={!mcpsOff.includes(mcp.name)}
-                        onChange={(checked) => setMcpOff(mcp.name, !checked)}
+                        onChange={(checked) => setMcpOff(mcp.name, !checked, sessionId)}
                     />
                 </div>
             ))}

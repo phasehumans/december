@@ -162,6 +162,11 @@ export type ListArtKind =
     | 'keys'
     | 'sandbox'
     | 'payments'
+    | 'plugins'
+    | 'rules'
+    | 'memory'
+    | 'skills'
+    | 'mcps'
 
 const circlePath = (cx: number, cy: number, r: number) =>
     `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
@@ -265,19 +270,25 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
             'M66 72l6 2',
         ],
     },
-    // settings, no secrets yet: a padlock
+    // settings, no secrets yet (D2-B): a field with its value hidden, and the text cursor
     secrets: {
-        lines: [
-            roundRectPath(28, 50, 72, 52, 10),
-            'M44 50V36a20 20 0 0 1 40 0V50',
-            circlePath(64, 72, 6),
-            'M64 78v10',
+        lines: [roundRectPath(10, 36, 108, 40, 10), 'M100 46v20'],
+        dots: [
+            circlePath(28, 56, 4.5),
+            circlePath(42, 56, 4.5),
+            circlePath(56, 56, 4.5),
+            circlePath(70, 56, 4.5),
+            circlePath(84, 56, 4.5),
         ],
     },
-    // settings, no API keys yet: a key lying flat
+    // settings, no API keys yet (D3-B): a key card
     keys: {
-        lines: [circlePath(36, 56, 20), 'M56 56H116', 'M100 56v16', 'M86 56v11'],
-        dots: [circlePath(36, 56, 4.5)],
+        lines: [
+            roundRectPath(12, 26, 104, 60, 10),
+            circlePath(38, 56, 11),
+            'M60 48h40',
+            'M60 64h26',
+        ],
     },
     // settings, no sandbox runs now: a closed box
     sandbox: {
@@ -292,6 +303,46 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
             'M46 48H82',
             'M46 64H66',
         ],
+    },
+    // connections, no plugins yet (D7-A): a puzzle piece
+    plugins: {
+        lines: ['M24 34h22a10 10 0 1 1 20 0h22v22a10 10 0 1 1 0 20v22H24V76a10 10 0 1 0 0-20Z'],
+    },
+    // connections, no rules yet (D9-B): a checklist
+    rules: {
+        lines: [
+            roundRectPath(14, 16, 18, 18, 4),
+            'M42 25h70',
+            roundRectPath(14, 46, 18, 18, 4),
+            'M42 55h56',
+            roundRectPath(14, 76, 18, 18, 4),
+            'M42 85h42',
+            'M18 25l4 4 7-8',
+            'M18 55l4 4 7-8',
+        ],
+    },
+    // connections, no memories yet (D10-A): a sticky note
+    memory: {
+        lines: ['M20 16H108V78L84 102H20Z', 'M108 78H84V102', 'M36 42h56', 'M36 58h38'],
+    },
+    // connections, no skills yet (D11-C): an open book
+    skills: {
+        lines: [
+            'M64 28C50 18 28 18 12 22V96c16-4 38-4 52 6c14-10 36-10 52-6V22c-16-4-38-4-52 6Z',
+            'M64 28V102',
+        ],
+    },
+    // connections, no MCPs yet (D12-B): a server rack
+    mcps: {
+        lines: [
+            roundRectPath(22, 12, 84, 26, 6),
+            roundRectPath(22, 43, 84, 26, 6),
+            roundRectPath(22, 74, 84, 26, 6),
+            'M56 25h36',
+            'M56 56h36',
+            'M56 87h36',
+        ],
+        dots: [circlePath(36, 25, 3.4), circlePath(36, 56, 3.4), circlePath(36, 87, 3.4)],
     },
     // the list could not load: a cloud with a line through it
     loadError: {

@@ -632,9 +632,6 @@ const resolvePromptSelection = (options?: {
 const toSessionConfig = (runConfig?: PromptRunConfig) => ({
     ...(runConfig?.planFirst !== undefined ? { planFirst: runConfig.planFirst } : {}),
     ...(runConfig?.effort ? { effort: runConfig.effort } : {}),
-    ...(runConfig?.openPullRequest !== undefined
-        ? { openPullRequest: runConfig.openPullRequest }
-        : {}),
     ...(runConfig?.disabledPlugins ? { disabledPlugins: runConfig.disabledPlugins } : {}),
     ...(runConfig?.disabledMcps ? { disabledMcps: runConfig.disabledMcps } : {}),
 })
@@ -768,6 +765,9 @@ const toPromptPayload = (data: {
         ...(runConfig?.skills?.length ? { skills: runConfig.skills } : {}),
         ...(runConfig?.disabledPlugins ? { disabledPlugins: runConfig.disabledPlugins } : {}),
         ...(runConfig?.disabledMcps ? { disabledMcps: runConfig.disabledMcps } : {}),
+        ...(runConfig?.sessionMentions?.length
+            ? { sessionMentions: runConfig.sessionMentions }
+            : {}),
         ...(attachmentIds?.length ? { attachments: attachmentIds } : {}),
         ...(clientMessageId ? { clientMessageId } : {}),
     }

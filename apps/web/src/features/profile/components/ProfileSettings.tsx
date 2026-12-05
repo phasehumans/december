@@ -10,7 +10,6 @@ import {
     BarChart3,
     Lock,
     MessageSquare,
-    Plus,
     LayoutDashboard,
     Box,
     Users,
@@ -20,7 +19,6 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 import { useAdminPath } from '../hooks/useAdminPath'
 import { useProfileSettingsController } from '../hooks/useProfileSettingsController'
-import { SettingsTopBarContext, type SettingsTopBarAction } from '../lib/settingsTopBar'
 
 import { ProfileBillingSettings } from './ProfileBillingSettings'
 import { ProfileDeleteAccountModal } from './ProfileDeleteAccountModal'
@@ -44,11 +42,7 @@ import { getProfileTabFromSlug, getSlugForProfileTab, type ProfileTab } from '@/
 import { ConnectionsPage } from '@/features/connections/components/ConnectionsPage'
 import { CONNECTIONS_BASE_PATH } from '@/features/connections/lib/paths'
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
-import {
-    MobileBackButton,
-    MobileIconButton,
-    MobileTopBar,
-} from '@/features/navigation/components/MobileTopBar'
+import { MobileBackButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { profileAPI } from '@/features/profile/api/profile'
 import { isTeamsEnabled } from '@/features/profile/lib/teams'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
@@ -248,7 +242,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
     const [feedbackModalOpen, setFeedbackModalOpen] = React.useState(false)
     // only the admin gets a path: everyone else never sees the link
     const adminPath = useAdminPath()
-    const [topBarAction, setTopBarAction] = React.useState<SettingsTopBarAction | null>(null)
 
     const {
         profile,
@@ -301,6 +294,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                     return (
                         <ProfileRepositoriesSettings
                             isGithubConnected={isGithubConnected}
+                            githubUsername={profile?.githubUsername}
                             onConnectGithub={connectGithub}
                         />
                     )
@@ -340,6 +334,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                 return (
                     <ProfileRepositoriesSettings
                         isGithubConnected={isGithubConnected}
+                        githubUsername={profile?.githubUsername}
                         onConnectGithub={connectGithub}
                     />
                 )
@@ -361,7 +356,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
     }
 
     return (
-        <SettingsTopBarContext.Provider value={setTopBarAction}>
+        <>
             <div className="flex w-full h-full bg-[#141414] md:bg-[#100E12] overflow-hidden p-0 md:p-[8px] no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                 <div className="flex flex-col md:flex-row w-full h-full bg-[#141414] rounded-none md:rounded-lg border-0 md:border md:border-[#242323] overflow-hidden no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                     {/* Desktop sidebar: visible only on md: and up */}
@@ -454,17 +449,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                                         label="Back"
                                         onClick={() => openMobileSheet('settings')}
                                     />
-                                }
-                                right={
-                                    topBarAction && (
-                                        <MobileIconButton
-                                            onClick={topBarAction.onClick}
-                                            label={topBarAction.label}
-                                            filled
-                                        >
-                                            <Plus className="w-[18px] h-[18px]" strokeWidth={1.8} />
-                                        </MobileIconButton>
-                                    )
                                 }
                             />
 
@@ -561,6 +545,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                     onClose={() => setFeedbackModalOpen(false)}
                 />
             </div>
-        </SettingsTopBarContext.Provider>
+        </>
     )
 }

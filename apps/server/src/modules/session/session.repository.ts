@@ -983,15 +983,49 @@ export async function findUserPreferences(userId: string) {
     return user?.preferences ?? null
 }
 
-/** the user's saved defaults for a new session: plan first and open pull request */
+/** the user's saved default for a new session: plan first */
 export async function findUserRunDefaults(userId: string) {
     return prisma.user.findUnique({
         where: { id: userId },
         select: {
             defaultPlanFirst: true,
-            defaultOpenPullRequest: true,
         },
     })
+}
+
+/**
+ * The sessions of this user that a prompt mentions, never the session it is sent to. Each
+ * comes with its first prompt and its last reply.
+ */
+export async function findMentionedSessions(ids: string[], userId: string, excludeId: string) {
+    const sessions = await prisma.session.findMany({
+        where: { id: { in: ids, not: excludeId }, userId },
+        select: {
+            id: true,
+            title: true,
+            githubRepoOwner: true,
+            githubRepoName: true,
+            repoUrl: true,
+            branch: true,
+            prUrl: true,
+            messages: {
+                where: { role: 'USER' },
+                orderBy: { sequence: 'asc' },
+                take: 1,
+                select: { content: true },
+            },
+        },
+    })
+    return Promise.all(
+        sessions.map(async (session) => {
+            const lastReply = await prisma.message.findFirst({
+                where: { sessionId: session.id, role: 'ASSISTANT' },
+                orderBy: { sequence: 'desc' },
+                select: { content: true },
+            })
+            return { ...session, lastReply: lastReply?.content ?? null }
+        })
+    )
 }
 
 /** the saved config of a session of this user; null when the session is not theirs */
@@ -1022,7 +1056,81 @@ export async function saveSessionRunConfig(
     })
 }
 
+const pullRequestSessionSelect = {
+    id: true,
+    title: true,
+    gitProvider: true,
+    githubRepoOwner: true,
+    githubRepoName: true,
+    branch: true,
+    prBranch: true,
+    prNumber: true,
+    prUrl: true,
+    prState: true,
+    prTitle: true,
+    prAdditions: true,
+    prDeletions: true,
+    prOpenedAt: true,
+    prUpdatedAt: true,
+    prCheckedAt: true,
+    settings: { select: { config: true } },
+} as const
+
+/** a session of this user with what opening its pull request needs; null when not theirs */
+export async function findSessionForPullRequest(sessionId: string, userId: string) {
+    return prisma.session.findFirst({
+        where: { id: sessionId, userId },
+        select: pullRequestSessionSelect,
+    })
+}
+
+/** the GitHub token the user connected (the worker pushes with it too) */
+export async function findUserGithubToken(userId: string) {
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { githubToken: true },
+    })
+    return user?.githubToken ?? null
+}
+
+export async function findPullRequestSettingsRow(userId: string) {
+    return prisma.pullRequestSettings.findUnique({ where: { userId } })
+}
+
+/**
+ * Saves the opened pull request on the session and turns `openPullRequest` on in its run
+ * config, so the next runs update the pull request
+ */
+export async function savePullRequest(
+    sessionId: string,
+    fields: Prisma.SessionUpdateInput,
+    previousConfig: unknown
+) {
+    const base =
+        previousConfig && typeof previousConfig === 'object' && !Array.isArray(previousConfig)
+            ? (previousConfig as Prisma.InputJsonObject)
+            : {}
+    const config = { ...base, openPullRequest: true }
+    const [session] = await prisma.$transaction([
+        prisma.session.update({
+            where: { id: sessionId },
+            data: fields,
+            select: pullRequestSessionSelect,
+        }),
+        prisma.sessionSettings.upsert({
+            where: { sessionId },
+            create: { sessionId, config },
+            update: { config },
+        }),
+    ])
+    return session
+}
+
 export const sessionRepository = {
+    findSessionForPullRequest,
+    findUserGithubToken,
+    findPullRequestSettingsRow,
+    savePullRequest,
     appendMessage,
     isProjectOfUser,
     saveUserPrompt,
@@ -1038,6 +1146,7 @@ export const sessionRepository = {
     archiveSessionsOnMerge,
     findUserRunDefaults,
     findSessionRunConfig,
+    findMentionedSessions,
     saveSessionRunConfig,
     countWorkingSessions,
     touchSandboxActivity,

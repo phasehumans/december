@@ -192,7 +192,7 @@ describe('Setting Schema - Unit Tests', () => {
     })
 
     describe('updateSessionDefaultsSchema', () => {
-        it('takes one or both booleans', () => {
+        it('takes one or both booleans (an old page still sends the pull request one)', () => {
             expect(ok(updateSessionDefaultsSchema, { defaultPlanFirst: true })).toBe(true)
             expect(ok(updateSessionDefaultsSchema, { defaultOpenPullRequest: false })).toBe(true)
             expect(

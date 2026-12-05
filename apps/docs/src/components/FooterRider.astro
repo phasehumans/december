@@ -13,12 +13,8 @@
 //
 // The start and finish lines are the side rails of the page column.
 //
-// Phones and tablets (below the lg breakpoint) have no side rails and no footer line, so there
-// is no race there. The horse only runs: it gallops across the screen at full speed, with no
-// walk, and comes round again after a short pause. With no line to stand on, it runs lower,
-// 10px above the footer row, so it reads as part of the footer. And with no line to show a
-// sliding hoof, it moves a little on every screen refresh, which is smoother than moving once
-// for each frame.
+// Phones and tablets (below the lg breakpoint) have no side rails and no footer line, so the
+// horse is hidden there.
 //
 // The motion is real: the gallop and the walk are Muybridge's photos and drawings (public
 // domain), sampled onto a grid of round dots, like an LED sign. See
@@ -28,14 +24,13 @@
 //
 // Place it as a direct child of the footer column container (the element that holds the
 // top SectionDivider). It sits on top of that line and takes no space.
-// With prefers-reduced-motion the horse stands still at the start line (on phones and tablets,
-// at the left edge of the footer text).
+// With prefers-reduced-motion the horse stands still at the start line.
 ---
 
 <canvas
   data-footer-rider
   aria-hidden="true"
-  class="pointer-events-none absolute bottom-full left-1/2 block h-12 w-screen max-w-none -translate-x-1/2 translate-y-3.5 sm:translate-y-2.5 lg:translate-y-[var(--divider-shift,0px)]"
+  class="pointer-events-none absolute bottom-full left-1/2 hidden lg:block h-12 w-screen max-w-none -translate-x-1/2 translate-y-3.5 sm:translate-y-2.5 lg:translate-y-[var(--divider-shift,0px)]"
 ></canvas>
 
 <script>
@@ -348,7 +343,8 @@
 
     const start = () => {
       stop();
-      if (!onScreen) return;
+      // Hidden below lg (see the note at the top)
+      if (!onScreen || !lgUp.matches) return;
       measure();
       if (reducedMotion.matches) {
         render({ x: startX, frame: SET0 });

@@ -9,7 +9,6 @@ const GROQ_MODELS = ['llama-3.3-70b-versatile', 'qwen-qwq-32b']
 
 const FRESH_DEFAULTS = {
     defaultPlanFirst: false,
-    defaultOpenPullRequest: true,
 }
 
 const authed = (token: string) => ({
@@ -40,8 +39,9 @@ const addGroqKey = (userId: string) =>
     })
 
 // the defaults that are left after the Defaults page was removed: "save as default" in the
-// prompt box (PATCH /setting/defaults: plan first and open pull request). the model source
-// setting on the API keys page is gone too: the prompt box picks credits or a key
+// prompt box (PATCH /setting/defaults: plan first). the model source setting on the API keys
+// page is gone too: the prompt box picks credits or a key. there is no pull request default:
+// a session opens a pull request only when the user asks for one
 describe('session defaults api', () => {
     const stamp = Date.now()
     const userIds: string[] = []
@@ -71,11 +71,12 @@ describe('session defaults api', () => {
 
     const profileOf = async (token: string) => (await authed(token).get('/setting')).body.data
 
-    it('a new account starts with no plan first, and a pull request', async () => {
+    it('a new account starts with no plan first, and no pull request default', async () => {
         const profile = await profileOf(user.token)
         for (const [key, value] of Object.entries(FRESH_DEFAULTS)) {
             expect({ key, value: profile[key] }).toEqual({ key, value })
         }
+        expect(profile).not.toHaveProperty('defaultOpenPullRequest')
     })
 
     it('the profile no longer has the removed defaults', async () => {
@@ -116,7 +117,7 @@ describe('session defaults api', () => {
     })
 
     describe('PATCH /setting/defaults', () => {
-        it('saves plan first and open pull request alone or together, and GET /setting shows it', async () => {
+        it('saves plan first, and GET /setting shows it', async () => {
             // fill the profile cache first, so a stale cache would show
             await profileOf(user.token)
 
@@ -124,41 +125,46 @@ describe('session defaults api', () => {
                 defaultPlanFirst: true,
             })
             expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({ defaultPlanFirst: true, defaultOpenPullRequest: true })
+            expect(res.body.data).toEqual({ defaultPlanFirst: true })
             let profile = await profileOf(user.token)
             expect(profile.defaultPlanFirst).toBe(true)
-            expect(profile.defaultOpenPullRequest).toBe(true)
-
-            res = await authed(user.token).patch('/setting/defaults', {
-                defaultOpenPullRequest: false,
-            })
-            expect(res.body.data).toEqual({ defaultPlanFirst: true, defaultOpenPullRequest: false })
 
             res = await authed(user.token).patch('/setting/defaults', {
                 defaultPlanFirst: false,
-                defaultOpenPullRequest: true,
             })
             expect(res.status).toBe(200)
             profile = await profileOf(user.token)
             expect(profile.defaultPlanFirst).toBe(false)
-            expect(profile.defaultOpenPullRequest).toBe(true)
+        })
+
+        it('a page from before the switch was removed still saves plan first', async () => {
+            // the old prompt box sends both: plan first is saved, the pull request one is not
+            const res = await authed(user.token).patch('/setting/defaults', {
+                defaultPlanFirst: true,
+                defaultOpenPullRequest: false,
+            })
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({ defaultPlanFirst: true })
+            const alone = await authed(user.token).patch('/setting/defaults', {
+                defaultOpenPullRequest: true,
+            })
+            expect(alone.status).toBe(200)
+            expect((await profileOf(user.token)).defaultPlanFirst).toBe(true)
         })
 
         it('the pull requests page no longer has its own copy of open pull request', async () => {
-            await authed(user.token).patch('/setting/defaults', { defaultOpenPullRequest: false })
             const pr = await authed(user.token).get('/setting/pull-requests')
             expect(pr.status).toBe(200)
             expect(pr.body.data).not.toHaveProperty('prCreate')
         })
 
-        it('a new session takes the saved values', async () => {
+        it('a new session takes the saved plan first, and opens no pull request', async () => {
             await prisma.user.update({
                 where: { id: user.userId },
                 data: { creditBalance: 10_000 },
             })
             await authed(user.token).patch('/setting/defaults', {
                 defaultPlanFirst: true,
-                defaultOpenPullRequest: false,
             })
             const res = await request(app)
                 .post('/api/v1/session')
@@ -179,6 +185,7 @@ describe('session defaults api', () => {
                 { defaultPlanFirst: 'yes' },
                 { defaultPlanFirst: null },
                 { defaultPlanFirst: 1 },
+                // still checked: an old page sends a boolean
                 { defaultOpenPullRequest: 'no' },
                 // the removed defaults
                 { defaultEffort: 'fast' },
@@ -197,7 +204,6 @@ describe('session defaults api', () => {
             }
             const saved = await prisma.user.findUnique({ where: { id: user.userId } })
             expect(saved?.defaultPlanFirst).toBe(false)
-            expect(saved?.defaultOpenPullRequest).toBe(true)
             expect(saved?.creditBalance).toBe(0)
             expect(saved?.isDeleted).toBe(false)
         })
@@ -205,11 +211,9 @@ describe('session defaults api', () => {
         it("changes only the signed-in user's defaults", async () => {
             await authed(user.token).patch('/setting/defaults', {
                 defaultPlanFirst: true,
-                defaultOpenPullRequest: false,
             })
             const profile = await profileOf(other.token)
             expect(profile.defaultPlanFirst).toBe(false)
-            expect(profile.defaultOpenPullRequest).toBe(true)
         })
     })
 })

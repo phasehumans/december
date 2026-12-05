@@ -316,11 +316,11 @@ describe('setting routes', () => {
     })
 
     describe('PATCH /setting/defaults', () => {
-        it('answers with the two defaults only', async () => {
+        it('answers with plan first only', async () => {
             const user = await newUser('defaults-shape')
             const res = await user.call('patch', '/defaults', { defaultPlanFirst: true })
             expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({ defaultPlanFirst: true, defaultOpenPullRequest: true })
+            expect(res.body.data).toEqual({ defaultPlanFirst: true })
         })
 
         it('refuses a body that is not an object', async () => {

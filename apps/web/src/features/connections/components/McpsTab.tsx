@@ -3,6 +3,8 @@ import React from 'react'
 
 import { connectionErrorMessage, useMcps } from '../hooks/useConnectionsData'
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
+import { usePlugins } from '../hooks/usePlugins'
+import { logoForPlugin, logoForUrl, shortUrl, type LogoKey } from '../lib/brandLogos'
 
 import {
     BackLink,
@@ -13,7 +15,6 @@ import {
     FactsBox,
     FormError,
     ListBox,
-    ListHeader,
     ListRow,
     ListRows,
     ListSkeleton,
@@ -31,9 +32,12 @@ import {
     matchesQuery,
     type PillTone,
 } from './ConnectionsUi'
+import { ImportSetupModal } from './ImportSetupModal'
 
+import type { ApiPlugin } from '../api/plugins'
 import type { ConnectionsMcp, McpAuth, McpTransport } from '../types'
 
+import { outlineButtonClass } from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
 
@@ -49,44 +53,100 @@ const statusPill = (mcp: ConnectionsMcp): { tone: PillTone; label: string } => {
     return { tone: 'ok', label: 'Connected' }
 }
 
+/** the grey line of a server row (G6): plain status text, red only when it failed */
+export const mcpStatusLine = (mcp: ConnectionsMcp): { text: string; failed: boolean } => {
+    if (mcp.status === 'error') {
+        return {
+            text: mcp.lastError ? `Could not connect: ${mcp.lastError}` : 'Could not connect',
+            failed: true,
+        }
+    }
+    // the status comes from a session: a server that no session used has none
+    if (mcp.status === 'unknown') return { text: 'Not used yet', failed: false }
+    const count = mcp.tools.length
+    return { text: `${count} ${count === 1 ? 'tool' : 'tools'}`, failed: false }
+}
+
+/** an mcp server that comes with an installed plugin. it opens the page of its plugin */
+type PluginServerRow = {
+    key: string
+    name: string
+    pluginName: string
+    enabled: boolean
+    logo?: LogoKey
+}
+
+const pluginServerRows = (plugins: ApiPlugin[]): PluginServerRow[] =>
+    plugins.flatMap((plugin) =>
+        plugin.mcpServers.map((server) => ({
+            key: `${plugin.name}/${server.name}`,
+            name: server.name,
+            pluginName: plugin.name,
+            enabled: plugin.enabled,
+            logo:
+                logoForPlugin(plugin) ??
+                (server.transport === 'stdio' ? undefined : logoForUrl(server.target)),
+        }))
+    )
+
 export const McpsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     const { addParam, closeAdd } = useConnectionsNav()
+    const [isImportOpen, setIsImportOpen] = React.useState(false)
     return (
         <>
-            {itemId ? <McpPage itemId={itemId} /> : <McpsList />}
-            <McpFormModal isOpen={addParam !== null && !itemId} onClose={closeAdd} />
+            {itemId ? (
+                <McpPage itemId={itemId} />
+            ) : (
+                <McpsList onImport={() => setIsImportOpen(true)} />
+            )}
+            <McpFormModal
+                isOpen={addParam !== null && !itemId}
+                onClose={closeAdd}
+                onImport={() => {
+                    closeAdd()
+                    setIsImportOpen(true)
+                }}
+            />
+            <ImportSetupModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />
         </>
     )
 }
 
-const McpsList: React.FC = () => {
+const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
     const { toItem, openAdd } = useConnectionsNav()
     const { mcps, isLoading, loadFailed, retry, setMcpEnabled } = useMcps()
+    const { plugins } = usePlugins()
     const [query, setQuery] = React.useState('')
     const [actionError, setActionError] = React.useState<string | null>(null)
 
-    const visible = mcps
-    const filtered = visible.filter((mcp) => matchesQuery(query, mcp.name, mcp.url))
+    const fromPlugins = pluginServerRows(plugins)
+    const filtered = mcps.filter((mcp) => matchesQuery(query, mcp.name, mcp.url))
+    const filteredFromPlugins = fromPlugins.filter((row) =>
+        matchesQuery(query, row.name, row.pluginName)
+    )
+    const hasAny = mcps.length > 0 || fromPlugins.length > 0
+    const importButton = (
+        <button
+            type="button"
+            onClick={onImport}
+            className={`${outlineButtonClass} hidden md:block`}
+        >
+            Import
+        </button>
+    )
 
     return (
         <div className="flex flex-col gap-4">
-            {visible.length > 0 && (
+            {hasAny && (
                 <div className="flex items-center gap-2">
                     <SearchInput value={query} onChange={setQuery} placeholder="Search MCPs" />
                     <span className="hidden md:block flex-1" />
+                    {importButton}
                     <PrimaryButton onClick={() => openAdd()}>Add MCP</PrimaryButton>
                 </div>
             )}
             <FormError>{actionError}</FormError>
             <ListBox>
-                <ListHeader>
-                    <span className="w-7" />
-                    <span className="flex-1">Name</span>
-                    <span className="w-[130px]">Source</span>
-                    <span className="w-[60px]">Tools</span>
-                    <span className="w-[110px]">Status</span>
-                    <span className="w-[72px]" />
-                </ListHeader>
                 {isLoading ? (
                     <ListSkeleton />
                 ) : loadFailed ? (
@@ -97,25 +157,29 @@ const McpsList: React.FC = () => {
                     >
                         Could not load MCPs
                     </EmptyRow>
-                ) : visible.length === 0 ? (
+                ) : !hasAny ? (
                     <EmptyRow
+                        art="mcps"
                         action={
-                            <SecondaryButton onClick={() => openAdd()}>Add MCP</SecondaryButton>
+                            <div className="flex items-center gap-2">
+                                <SecondaryButton onClick={() => openAdd()}>Add MCP</SecondaryButton>
+                                {importButton}
+                            </div>
                         }
                     >
                         No MCPs yet
                     </EmptyRow>
-                ) : filtered.length === 0 ? (
+                ) : filtered.length === 0 && filteredFromPlugins.length === 0 ? (
                     <EmptyRow>No results for "{query.trim()}"</EmptyRow>
                 ) : (
                     <ListRows>
                         {filtered.map((mcp) => {
-                            const pill = statusPill(mcp)
                             const off = !mcp.enabled
+                            const status = mcpStatusLine(mcp)
                             return (
                                 <ListRow key={mcp.name} onClick={() => toItem('mcps', mcp.name)}>
                                     <span className={cn(off && 'opacity-50')}>
-                                        <LogoTile brand={mcp.brand} name={mcp.name} />
+                                        <LogoTile logo={logoForUrl(mcp.url)} name={mcp.name} />
                                     </span>
                                     <span className="flex-1 min-w-0 flex flex-col">
                                         <span
@@ -126,44 +190,48 @@ const McpsList: React.FC = () => {
                                         >
                                             {mcp.name}
                                         </span>
-                                        <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
-                                            You
-                                        </span>
-                                    </span>
-                                    <span className="hidden md:block w-[130px] truncate text-[12.5px] text-[#7B7A79]">
-                                        You
-                                    </span>
-                                    <span className="hidden md:block w-[60px] text-[12.5px] text-[#7B7A79]">
-                                        {mcp.tools.length || ''}
-                                    </span>
-                                    <span className="hidden md:block w-[110px]">
-                                        <Pill tone={pill.tone}>{pill.label}</Pill>
-                                    </span>
-                                    <span className="md:w-[72px] flex items-center justify-end gap-2">
-                                        <span className="md:hidden">
-                                            {pill.tone !== 'ok' && pill.tone !== 'muted' && (
-                                                <Pill tone={pill.tone}>{pill.label}</Pill>
+                                        <span
+                                            className={cn(
+                                                'text-[12px] truncate',
+                                                status.failed ? 'text-red-400' : 'text-[#7B7A79]'
                                             )}
+                                        >
+                                            {shortUrl(mcp.url)} · {status.text}
                                         </span>
-                                        <Switch
-                                            checked={!off}
-                                            label={`Turn ${mcp.name} on or off`}
-                                            onChange={(on) => {
-                                                setActionError(null)
-                                                setMcpEnabled(mcp.name, on).catch((error) =>
-                                                    setActionError(
-                                                        connectionErrorMessage(
-                                                            error,
-                                                            'Could not update the MCP'
-                                                        )
+                                    </span>
+                                    <Switch
+                                        checked={!off}
+                                        label={`Turn ${mcp.name} on or off`}
+                                        onChange={(on) => {
+                                            setActionError(null)
+                                            setMcpEnabled(mcp.name, on).catch((error) =>
+                                                setActionError(
+                                                    connectionErrorMessage(
+                                                        error,
+                                                        'Could not update the MCP'
                                                     )
                                                 )
-                                            }}
-                                        />
-                                    </span>
+                                            )
+                                        }}
+                                    />
                                 </ListRow>
                             )
                         })}
+                        {filteredFromPlugins.map((row) => (
+                            <ListRow
+                                key={row.key}
+                                dim={!row.enabled}
+                                onClick={() => toItem('plugins', row.pluginName)}
+                            >
+                                <LogoTile logo={row.logo} name={row.name} />
+                                <span className="flex-1 min-w-0 flex flex-col">
+                                    <span className="truncate text-[#D6D5C9]">{row.name}</span>
+                                    <span className="text-[12px] text-[#7B7A79] truncate">
+                                        From the {row.pluginName} plugin
+                                    </span>
+                                </span>
+                            </ListRow>
+                        ))}
                     </ListRows>
                 )}
             </ListBox>
@@ -216,7 +284,7 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
             <BackLink label="MCPs" onClick={() => toTab('mcps')} />
             <DetailHeader
                 title={mcp.name}
-                logo={<LogoTile brand={mcp.brand} name={mcp.name} large />}
+                logo={<LogoTile logo={logoForUrl(mcp.url)} name={mcp.name} large />}
             >
                 <Pill tone={pill.tone}>{pill.label}</Pill>
                 <Switch
@@ -332,15 +400,18 @@ const McpFormModal: React.FC<{
     isOpen: boolean
     existing?: ConnectionsMcp
     onClose: () => void
-}> = ({ isOpen, existing, onClose }) => {
+    /** a new server only: the dialog offers to import from a repository (U1-A, phones) */
+    onImport?: () => void
+}> = ({ isOpen, existing, onClose, onImport }) => {
     if (!isOpen) return null
-    return <McpForm existing={existing} onClose={onClose} />
+    return <McpForm existing={existing} onClose={onClose} onImport={onImport} />
 }
 
-const McpForm: React.FC<{ existing?: ConnectionsMcp; onClose: () => void }> = ({
-    existing,
-    onClose,
-}) => {
+const McpForm: React.FC<{
+    existing?: ConnectionsMcp
+    onClose: () => void
+    onImport?: () => void
+}> = ({ existing, onClose, onImport }) => {
     const { toItem } = useConnectionsNav()
     const { mcps, saveMcp } = useMcps()
 
@@ -576,6 +647,17 @@ const McpForm: React.FC<{ existing?: ConnectionsMcp; onClose: () => void }> = ({
                     onCancel={onClose}
                     isPending={isSaving}
                     submitLabel={existing ? 'Save' : 'Add MCP'}
+                    leading={
+                        !existing && onImport ? (
+                            <button
+                                type="button"
+                                onClick={onImport}
+                                className="text-[12.5px] font-medium text-[#87B2F4] hover:underline cursor-pointer"
+                            >
+                                Import from a repository
+                            </button>
+                        ) : undefined
+                    }
                 />
             </form>
         </Modal>

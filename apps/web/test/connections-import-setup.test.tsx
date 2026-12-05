@@ -145,11 +145,11 @@ const gets = (path: string) => calls.filter((call) => call.method === 'GET' && c
 
 let client: InstanceType<typeof QueryClient>
 
-const renderPage = () => {
+const renderPage = (path = '/settings/connections/skills') => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     return render(
         <QueryClientProvider client={client}>
-            <MemoryRouter initialEntries={['/settings/connections/skills']}>
+            <MemoryRouter initialEntries={[path]}>
                 <ConnectionsPage />
             </MemoryRouter>
         </QueryClientProvider>
@@ -165,7 +165,7 @@ const box = (label: string) =>
 /** opens the dialog, picks acme/web and waits for the lists */
 const openWebPreview = async () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Import setup' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }))
     fireEvent.click(await within(dialog()).findByRole('button', { name: /web/ }))
     await within(dialog()).findByText('deploy')
 }
@@ -191,7 +191,10 @@ afterEach(() => {
 describe('import setup', () => {
     test('every user has the button, with no demo pill, and nothing is read before it opens', async () => {
         renderPage()
-        const button = screen.getByRole('button', { name: 'Import setup' })
+        // U1-A: an outline Import button beside the add button, on desktop
+        const button = await screen.findByRole('button', { name: 'Import' })
+        expect(button.className.split(' ')).toContain('hidden')
+        expect(button.className.split(' ')).toContain('md:block')
         expect(within(button).queryByText('Demo') === null).toBe(true)
         await waitFor(() => expect(gets('/connections/skills').length).toBe(1))
         expect(gets('/platform/github/repos')).toEqual([])
@@ -322,7 +325,7 @@ describe('import setup', () => {
     test('a repository that cannot be read shows what the server says', async () => {
         previewReply = { status: 404, payload: { message: 'Repository not found.' } }
         renderPage()
-        fireEvent.click(screen.getByRole('button', { name: 'Import setup' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Import' }))
         fireEvent.click(await within(dialog()).findByRole('button', { name: /web/ }))
 
         expect(await within(dialog()).findByText('Repository not found.')).toBeDefined()
@@ -337,7 +340,7 @@ describe('import setup', () => {
             },
         }
         renderPage()
-        fireEvent.click(screen.getByRole('button', { name: 'Import setup' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Import' }))
         fireEvent.click(await within(dialog()).findByRole('button', { name: /web/ }))
 
         expect(await within(dialog()).findByText('Nothing to import here.')).toBeDefined()
@@ -372,5 +375,26 @@ describe('import setup', () => {
         await openWebPreview()
         expect(posts('/connections/import/preview').length).toBe(1)
         expect(screen.queryByText('6 found')).toBeNull()
+    })
+
+    test('the MCPs tab has the Import button too', async () => {
+        renderPage('/settings/connections/mcps')
+        fireEvent.click(await screen.findByRole('button', { name: 'Import' }))
+        expect(dialog()).toBeDefined()
+    })
+
+    test('phones: the Add MCP dialog links to the import', async () => {
+        renderPage('/settings/connections/mcps?add=1')
+        fireEvent.click(await screen.findByRole('button', { name: 'Import from a repository' }))
+        expect(await within(dialog()).findByRole('button', { name: /web/ })).toBeDefined()
+        expect(screen.queryByLabelText('Server URL')).toBeNull()
+    })
+
+    test('phones: the new skill page links to the import', async () => {
+        renderPage('/settings/connections/skills/new')
+        const link = await screen.findByRole('button', { name: 'Import from a repository' })
+        expect(link.className.split(' ')).toContain('md:hidden')
+        fireEvent.click(link)
+        expect(await within(dialog()).findByRole('button', { name: /web/ })).toBeDefined()
     })
 })

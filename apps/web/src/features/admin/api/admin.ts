@@ -63,7 +63,6 @@ export interface AdminUserDetails {
     }
     defaults: {
         planFirst: boolean
-        openPullRequest: boolean
         idleStopMinutes: number
         archiveAfterDays: number | null
         lowBalanceAlertCents: number | null
@@ -137,7 +136,6 @@ export interface AdminUserDetails {
         status: 'PENDING' | 'APPROVED' | 'REJECTED'
         buildPlan: string
         heardFrom: string
-        agreedToFeedback: boolean
         rejectReason: string | null
         reviewedAt: string | null
         createdAt: string

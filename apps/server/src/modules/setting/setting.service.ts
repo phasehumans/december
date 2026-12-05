@@ -28,7 +28,6 @@ const settingSelect = {
     creditBalance: true,
     onboardingCompletedAt: true,
     defaultPlanFirst: true,
-    defaultOpenPullRequest: true,
     preferences: true,
 }
 
@@ -144,7 +143,7 @@ const updateName = async (data: UpdateName) => {
 }
 
 const updateSessionDefaults = async (data: UpdateSessionDefaults) => {
-    const { userId, defaultPlanFirst, defaultOpenPullRequest } = data
+    const { userId, defaultPlanFirst } = data
 
     const existingUser = await settingRepository.findUserByIdForExistCheck(userId)
     if (!existingUser) {
@@ -154,7 +153,6 @@ const updateSessionDefaults = async (data: UpdateSessionDefaults) => {
     // a field left out is undefined here, and keeps its value
     const updated = await settingRepository.updateSessionDefaults(userId, {
         defaultPlanFirst,
-        defaultOpenPullRequest,
     })
     await invalidateUserSettingCache(userId)
 
@@ -306,8 +304,8 @@ const submitFeedback = async (data: SubmitFeedback) => {
     return { id: created.id }
 }
 
-// a user with no saved row gets every default. "open a pull request" is not here: the
-// prompt box keeps it ("Set as default")
+// a user with no saved row gets every default. whether a session opens a pull request is
+// not here: it opens one only when the user asks for one
 const getPullRequestSettings = async (data: GetPullRequestSettings) => {
     const { userId } = data
     const row = await settingRepository.findPullRequestSettings(userId)

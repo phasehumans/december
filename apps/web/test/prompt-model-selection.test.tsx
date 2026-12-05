@@ -72,7 +72,7 @@ describe('Speed, model and provider routing', () => {
             model: undefined,
             provider: undefined,
             billingSource: 'CREDITS',
-            runConfig: { planFirst: false, effort: 'deep', openPullRequest: true },
+            runConfig: { planFirst: false, effort: 'deep' },
         })
     })
 
@@ -112,7 +112,7 @@ describe('Speed, model and provider routing', () => {
             model: 'claude-sonnet-5',
             provider: 'anthropic',
             billingSource: 'OWN_KEY',
-            runConfig: { planFirst: false, effort: 'fast', openPullRequest: true },
+            runConfig: { planFirst: false, effort: 'fast' },
         })
     })
 
@@ -202,7 +202,7 @@ describe('Speed, model and provider routing', () => {
         void generationAPI.generateProjectStream({
             prompt: 'Test prompt',
             billingSource: 'CREDITS',
-            runConfig: { planFirst: false, effort: 'deep', openPullRequest: true },
+            runConfig: { planFirst: false, effort: 'deep' },
             onEvent: () => {},
         })
 
@@ -217,7 +217,6 @@ describe('Speed, model and provider routing', () => {
             tier: 'deep',
             planFirst: false,
             effort: 'deep',
-            openPullRequest: true,
         })
         create.mockRestore()
     })

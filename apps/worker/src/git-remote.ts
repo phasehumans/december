@@ -1,9 +1,5 @@
 import { prisma } from '@december/database'
-import {
-    createGithubAppJwt,
-    createInstallationToken,
-    toPullRequestSettings,
-} from '@december/shared'
+import { createRepoInstallationToken, toPullRequestSettings } from '@december/shared'
 import {
     GitProviderError,
     getGitProvider,
@@ -155,32 +151,7 @@ export const resolveAppRepoToken = async (repoPath: string): Promise<string | nu
     const appId = process.env.GITHUB_APP_ID?.trim()
     const privateKey = process.env.GITHUB_APP_PRIVATE_KEY?.trim()
     if (!appId || !privateKey) return null
-    try {
-        const res = await fetch(`https://api.github.com/repos/${repoPath}/installation`, {
-            headers: {
-                Authorization: `Bearer ${createGithubAppJwt({ appId, privateKey })}`,
-                Accept: 'application/vnd.github+json',
-                'X-GitHub-Api-Version': '2022-11-28',
-                'User-Agent': 'December-App',
-            },
-        })
-        // 404: the app is not installed on this repository
-        if (!res.ok) return null
-        const installationId = ((await res.json()) as any)?.id
-        if (!installationId) return null
-        const { token } = await createInstallationToken({
-            appId,
-            privateKey,
-            installationId: String(installationId),
-        })
-        return token
-    } catch (error) {
-        console.warn(
-            `[GIT] no december app token for ${repoPath}:`,
-            error instanceof Error ? error.message : String(error)
-        )
-        return null
-    }
+    return createRepoInstallationToken({ appId, privateKey, repoPath })
 }
 
 /** the saved pull request settings of a user; every default when there is no row */

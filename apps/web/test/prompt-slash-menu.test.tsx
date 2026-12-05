@@ -19,6 +19,7 @@ const { promptBoxConnectionsAPI } = await import('../src/features/home/api/promp
 const { PromptInput } = await import('../src/features/home/components/PromptInput')
 const { useModelSelection } = await import('../src/features/home/model-selection')
 const { BASE_PROMPT_CONFIG, usePromptConfig } = await import('../src/features/home/promptConfig')
+const { profileAPI } = await import('../src/features/profile/api/profile')
 const { usePreferences } = await import('../src/features/profile/lib/preferences')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { PromptFooter } = await import('../src/shared/components/ui/PromptFooter')
@@ -198,9 +199,9 @@ beforeEach(() => {
     useModelSelection.getState().reset()
     usePromptConfig.setState({
         values: BASE_PROMPT_CONFIG,
-        defaults: BASE_PROMPT_CONFIG,
         pluginsOff: [],
         mcpsOff: [],
+        sessionSwitches: {},
     })
     usePreferences.setState({ sendKey: 'enter', soundOnFinish: false })
 })
@@ -222,7 +223,7 @@ describe('home prompt box placeholder', () => {
     test('a phone shows the short line', () =>
         onPhone(() => {
             wrap(<HomeBox />)
-            expect(box().placeholder).toBe('Ask December to build or fix...')
+            expect(box().placeholder).toBe('Ask December to build or fix bugs...')
         }))
 
     test('with a repo picked the text asks for the change', () => {
@@ -489,7 +490,7 @@ describe('slash menu on Home', () => {
         const [prompt, options] = onSubmit.mock.calls[0] as [string, any]
         expect(prompt).toContain('git fetch origin pull/42/head:review-42')
         expect(options.repoUrl).toBe('https://github.com/acme/shop')
-        expect(options.runConfig).toEqual({ openPullRequest: false, planFirst: false })
+        expect(options.runConfig).toEqual({ planFirst: false })
     })
 
     test('a slash in the middle of a sentence does not open the menu', () => {
@@ -500,8 +501,8 @@ describe('slash menu on Home', () => {
 
     test('the Commands row of the + menu opens the command list beside it', () => {
         wrap(<HomeBox />)
-        // the prompt box has no slash button of its own
-        expect(screen.queryByLabelText('Commands')).toBeNull()
+        // the / button beside + and the Commands row of the + menu both stay
+        expect(screen.getByRole('button', { name: 'Commands' })).not.toBeNull()
         fireEvent.click(screen.getByLabelText('Add'))
         const row = screen.getByRole('menuitem', { name: 'Commands' })
         expect(row.getAttribute('aria-haspopup')).toBe('menu')
@@ -582,6 +583,14 @@ describe('skills and MCP servers from the server', () => {
             ],
         })
 
+    test('the / button types a slash in the box and opens the slash menu', async () => {
+        answer()
+        wrap(<HomeBox />, { connections: 'api' })
+        fireEvent.click(screen.getByRole('button', { name: 'Commands' }))
+        expect(box().value).toBe('/')
+        expect(await list().findByText('/ship-notes')).not.toBeNull()
+    })
+
     test('with the demo flag off the skills in the slash menu come from the api', async () => {
         const get = answer()
         wrap(<HomeBox />, { connections: 'api' })
@@ -635,6 +644,37 @@ describe('skills and MCP servers from the server', () => {
         expect(usePromptConfig.getState().pluginsOff).toEqual(['release-kit'])
     })
 
+    test('in a session the Plugins and MCPs switches belong to that session', async () => {
+        answer()
+        wrap(
+            <PromptFooter
+                onUpload={() => {}}
+                onSubmit={() => {}}
+                hasInput={false}
+                isLoading={false}
+                isAuthenticated
+                mode="chat"
+                sessionId="session-1"
+            />,
+            { connections: 'api' }
+        )
+        fireEvent.click(screen.getByLabelText('Add'))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'MCPs' }))
+        fireEvent.click(await screen.findByLabelText('Use linear in this session'))
+        expect(usePromptConfig.getState().sessionSwitches['session-1'].mcpsOff).toEqual(['linear'])
+
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Plugins' }))
+        const kit = await screen.findByLabelText('Use release-kit in this session')
+        fireEvent.click(kit)
+        expect(usePromptConfig.getState().sessionSwitches['session-1'].pluginsOff).toEqual([
+            'release-kit',
+        ])
+        expect(kit.getAttribute('aria-checked')).toBe('false')
+        // the switches of a new session on home are not touched
+        expect(usePromptConfig.getState().mcpsOff).toEqual([])
+        expect(usePromptConfig.getState().pluginsOff).toEqual([])
+    })
+
     test('a skill chip and an MCP server switched off go out with the first prompt', async () => {
         answer()
         const sent = capturePrompts()
@@ -671,7 +711,6 @@ describe('skills and MCP servers from the server', () => {
             tier: 'fast',
             planFirst: false,
             effort: 'fast',
-            openPullRequest: true,
             disabledMcps: ['linear'],
         })
         expect(sent[0]).toEqual({
@@ -920,6 +959,9 @@ describe('model control', () => {
             expect(sheet.getByText('Run on')).not.toBeNull()
             expect(sheet.getByRole('radiogroup', { name: 'Speed' })).not.toBeNull()
             expect(sheet.queryByText('Model')).toBeNull()
+            // plan first is /plan, and there is no saved default
+            expect(sheet.queryByText('Plan first')).toBeNull()
+            expect(sheet.queryByText('Set as default')).toBeNull()
 
             fireEvent.click(sheet.getByRole('radio', { name: 'Your keys' }))
             expect(onSelectModel).toHaveBeenCalledWith('claude-sonnet-5', 'anthropic', 'OWN_KEY')
@@ -1135,40 +1177,45 @@ describe('prompt footer menus', () => {
         expect(screen.getByLabelText('Remove /write-tests')).not.toBeNull()
     })
 
-    test('a session has no Repositories, Plugins or MCPs rows', () => {
+    test('a session has every + row but Repositories, in the home order', () => {
         setConnectionsDemo(true)
-        footer({ mode: 'chat' })
+        footer({ mode: 'chat', sessionId: 'session-1', onSlash: () => {} })
         fireEvent.click(screen.getByLabelText('Add'))
-        expect(screen.getByText('Skills')).not.toBeNull()
-        expect(screen.queryByText('Repositories')).toBeNull()
-        expect(screen.queryByText('Plugins')).toBeNull()
-        expect(screen.queryByText('MCPs')).toBeNull()
+        const rows = screen.getAllByRole('menuitem').map((row) => row.textContent?.trim())
+        expect(rows).toEqual([
+            'Upload attachment',
+            'Sessions',
+            'Secrets',
+            'Commands',
+            'Skills',
+            'Plugins',
+            'MCPs',
+        ])
     })
 
-    test('configuration shows live switches: the server reads the settings (#632)', () => {
-        footer()
-        fireEvent.click(screen.getByLabelText('Configuration'))
-        const menu = screen.getByRole('group', { name: 'Configuration' })
-        expect(within(menu).getByRole('switch', { name: 'Plan first' })).not.toBeNull()
-        expect(within(menu).getByRole('switch', { name: 'Open pull request' })).not.toBeNull()
-        // Fast and Deep moved to the footer
-        expect(within(menu).queryByText('Effort')).toBeNull()
-        expect(within(menu).queryByText('Soon')).toBeNull()
+    test('the / button beside + opens the commands, on desktop and on a phone', async () => {
+        const onSlash = mock(() => {})
+        footer({ onSlash })
+        fireEvent.click(screen.getByRole('button', { name: 'Commands' }))
+        expect(onSlash).toHaveBeenCalledTimes(1)
+        cleanup()
+
+        await onPhone(() => {
+            footer({ onSlash, mode: 'chat', sessionId: 'session-1' })
+            fireEvent.click(screen.getByRole('button', { name: 'Commands' }))
+            expect(onSlash).toHaveBeenCalledTimes(2)
+        })
     })
 
-    test('a changed setting shows a dot, and Set as default saves it', () => {
+    test('a footer with no commands has no / button', () => {
         footer()
-        fireEvent.click(screen.getByLabelText('Configuration'))
-        expect(screen.queryByTestId('config-changed-dot')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Commands' })).toBeNull()
+    })
 
-        fireEvent.click(screen.getByRole('switch', { name: 'Plan first' }))
-        expect(screen.getByTestId('config-changed-dot')).not.toBeNull()
-        expect(screen.getByText('Reset')).not.toBeNull()
-
-        fireEvent.click(screen.getByText('Set as default'))
-        expect(screen.getByText('Saved')).not.toBeNull()
-        expect(usePromptConfig.getState().defaults.planFirst).toBe(true)
-        expect(screen.queryByTestId('config-changed-dot')).toBeNull()
+    test('the desktop footer has no Configuration button: /plan sets plan first', () => {
+        footer()
+        expect(screen.queryByLabelText('Configuration')).toBeNull()
+        expect(screen.queryByText('Set as default')).toBeNull()
     })
 })
 

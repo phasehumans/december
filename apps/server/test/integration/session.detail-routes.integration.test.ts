@@ -799,7 +799,7 @@ describe('session detail routes', () => {
         it('pull request is null for a session with none', async () => {
             const res = await as(ownerToken).get(`/session/${mainId}/pull-requests`)
             expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({ pullRequest: null })
+            expect(res.body.data).toEqual({ pullRequest: null, pushedBranch: null })
         })
 
         it('pull request falls back to the pull request saved on the session', async () => {
@@ -870,7 +870,7 @@ describe('session detail routes', () => {
         it('pull request is null for a session that opened none', async () => {
             const res = await as(ownerToken).get(`/session/${mainId}/pull-requests`)
             expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({ pullRequest: null })
+            expect(res.body.data).toEqual({ pullRequest: null, pushedBranch: null })
         })
 
         it('pending question is null when the agent asks nothing', async () => {

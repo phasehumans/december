@@ -269,17 +269,20 @@ describe('Billing Schema - Unit Tests', () => {
     })
 
     describe('creditRequestSchema', () => {
-        const valid = { buildPlan: 'a cli', heardFrom: 'x', agreeToFeedback: true }
+        const valid = { buildPlan: 'a cli', heardFrom: 'x' }
 
         it('takes a full request and trims the text', () => {
             const result = creditRequestSchema.parse({ ...valid, buildPlan: '  a cli  ' })
             expect(result.buildPlan).toBe('a cli')
         })
 
-        it('needs the feedback box to be true', () => {
+        it('takes and ignores the old feedback box from a tab opened before it was removed', () => {
+            expect(creditRequestSchema.safeParse({ ...valid, agreeToFeedback: true }).success).toBe(
+                true
+            )
             expect(
                 creditRequestSchema.safeParse({ ...valid, agreeToFeedback: false }).success
-            ).toBe(false)
+            ).toBe(true)
         })
 
         it('refuses a plan under 3 or over 1000 characters, and an unknown field', () => {

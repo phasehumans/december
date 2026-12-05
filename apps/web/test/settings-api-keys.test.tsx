@@ -12,10 +12,8 @@ const { render, fireEvent, screen, cleanup, waitFor, act } = await import('@test
 const { ProfileModelKeysSettings } =
     await import('../src/features/profile/components/ProfileModelKeysSettings')
 const { byokAPI } = await import('../src/features/profile/api/byok')
-const { SettingsTopBarContext } = await import('../src/features/profile/lib/settingsTopBar')
 
 import type { ByokCredential, ByokList } from '../src/features/profile/api/byok'
-import type { SettingsTopBarAction } from '../src/features/profile/lib/settingsTopBar'
 
 const PROVIDERS = [
     { id: 'groq', name: 'Groq', keyUrl: 'https://console.groq.com/keys' },
@@ -78,17 +76,13 @@ const setPhone = (isPhone: boolean) => {
     })) as any
 }
 
-let topBarAction: SettingsTopBarAction | null = null
-
 const renderPage = () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const result = render(
         <MemoryRouter>
-            <SettingsTopBarContext.Provider value={(action) => (topBarAction = action)}>
-                <QueryClientProvider client={queryClient}>
-                    <ProfileModelKeysSettings />
-                </QueryClientProvider>
-            </SettingsTopBarContext.Provider>
+            <QueryClientProvider client={queryClient}>
+                <ProfileModelKeysSettings />
+            </QueryClientProvider>
         </MemoryRouter>
     )
     return { ...result, queryClient }
@@ -130,7 +124,6 @@ const openAddFor = async (providerName: RegExp) => {
 
 beforeEach(() => {
     saved = [GROQ]
-    topBarAction = null
     setPhone(false)
 })
 
@@ -141,11 +134,17 @@ afterEach(() => {
 })
 
 describe('API keys page: the list', () => {
-    it('has the page heading, one section and no model source section', async () => {
+    it('has the page heading, a search and Add key toolbar, and no model source section', async () => {
         mockList()
         renderPage()
         expect(screen.getByText('API keys')).toBeDefined()
-        expect(screen.getByText('Saved keys')).toBeDefined()
+        // the section heading is gone: a toolbar like Secrets stands above the list
+        expect(screen.queryByText('Saved keys')).toBeNull()
+        expect(screen.queryByText('Keys December can run on.')).toBeNull()
+        expect((screen.getByLabelText('Search keys') as HTMLInputElement).placeholder).toBe(
+            'Search keys'
+        )
+        expect(screen.getByRole('button', { name: 'Add key' })).toBeDefined()
         await screen.findByTestId('byok-row-groq')
         expect(screen.queryByText('Model source')).toBeNull()
         expect(screen.queryByRole('radio')).toBeNull()
@@ -232,13 +231,45 @@ describe('API keys page: add a key', () => {
         expect(await screen.findByText('No provider matches')).toBeDefined()
     })
 
-    it('the phone top bar + opens the same dialog', async () => {
+    it('the search filters saved keys by provider name or id, and says when none match', async () => {
+        saved = [GROQ, OPENAI, { ...OPENAI, provider: 'watsonx', keyHint: 'ibm1' }]
         mockList()
         renderPage()
         await screen.findByTestId('byok-row-groq')
-        expect(topBarAction?.label).toBe('Add key')
-        act(() => topBarAction!.onClick())
-        expect(await screen.findByLabelText('Search providers')).toBeDefined()
+        const search = screen.getByLabelText('Search keys') as HTMLInputElement
+
+        // by name, any case
+        typeInto(search, 'OPEN')
+        await waitFor(() => expect(screen.queryByTestId('byok-row-groq')).toBeNull())
+        expect(screen.getByTestId('byok-row-openai')).toBeDefined()
+        expect(screen.queryByTestId('byok-row-watsonx')).toBeNull()
+
+        // the name is "watsonx.ai", the id "watsonx": a part of the name finds it
+        typeInto(search, '.ai')
+        await waitFor(() => expect(screen.getByTestId('byok-row-watsonx')).toBeDefined())
+        expect(screen.queryByTestId('byok-row-openai')).toBeNull()
+
+        typeInto(search, 'nothing-like')
+        expect(await screen.findByText('No keys match')).toBeDefined()
+        expect(screen.queryByTestId('byok-row-groq')).toBeNull()
+        // no matches is not "no keys": the empty state with its own Add key does not show
+        expect(screen.queryByText('No keys yet')).toBeNull()
+        expect(screen.getAllByRole('button', { name: 'Add key' })).toHaveLength(1)
+
+        typeInto(search, '')
+        await waitFor(() => expect(screen.getByTestId('byok-row-groq')).toBeDefined())
+        expect(screen.getByTestId('byok-row-openai')).toBeDefined()
+        expect(screen.getByTestId('byok-row-watsonx')).toBeDefined()
+    })
+
+    it('matches the provider id when a saved provider is not in the provider list', async () => {
+        saved = [GROQ, { ...OPENAI, provider: 'mystery-ai', keyHint: 'zzzz' }]
+        mockList()
+        renderPage()
+        await screen.findByTestId('byok-row-groq')
+        typeInto(screen.getByLabelText('Search keys') as HTMLInputElement, 'mystery')
+        await waitFor(() => expect(screen.queryByTestId('byok-row-groq')).toBeNull())
+        expect(screen.getByTestId('byok-row-mystery-ai')).toBeDefined()
     })
 
     it('shows the key page link and checks, saves and closes on success', async () => {
@@ -535,9 +566,11 @@ describe('API keys page on a phone', () => {
         // a larger tap area on phones
         expect(check.className).toContain('p-2')
         expect(remove.className).toContain('p-2')
-        // the desktop Add key button is hidden on phones; the top bar + stands in
-        expect(screen.getByRole('button', { name: 'Add key' }).className).toContain('hidden')
-        expect(topBarAction?.label).toBe('Add key')
+        // the Add key button shows on phones too, beside the search
+        const add = screen.getByRole('button', { name: 'Add key' })
+        expect(add.className.split(/\s+/)).not.toContain('hidden')
+        expect(add.textContent).toBe('Add key')
+        expect(screen.getByLabelText('Search keys')).toBeDefined()
 
         fireEvent.click(remove)
         const submit = (await screen.findByRole('button', { name: 'Remove' })) as HTMLButtonElement
@@ -551,7 +584,11 @@ describe('API keys page on a phone', () => {
         mockList()
         renderPage()
         await screen.findByText('No keys yet')
-        act(() => topBarAction!.onClick())
+        // the toolbar button (the first one) opens the dialog; the empty state has its own
+        const [toolbarAdd] = screen.getAllByRole('button', { name: 'Add key' })
+        expect(screen.getAllByRole('button', { name: 'Add key' })).toHaveLength(2)
+        expect(toolbarAdd.className.split(/\s+/)).not.toContain('hidden')
+        fireEvent.click(toolbarAdd)
         fireEvent.click(await screen.findByRole('button', { name: /^Groq$/ }))
         const { form } = dialogForm()
         const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement

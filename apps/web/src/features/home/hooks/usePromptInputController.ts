@@ -94,6 +94,10 @@ export const usePromptInputController = ({
     const [cursorPosition, setCursorPosition] = useState<number | null>(null)
     const [selectedIndex, setSelectedIndex] = useState(0)
     const [selectedRepos, setSelectedRepos] = useState<any[]>([])
+    /** the sessions picked as @session: mentions. the server reads them for the agent */
+    const [mentionedSessions, setMentionedSessions] = useState<
+        Array<{ id: string; label: string }>
+    >([])
     const [selectedBranch, setSelectedBranch] = useState('')
     // starts from the shared selection, so a model picked on the home page carries into
     // the session's prompt box
@@ -349,15 +353,6 @@ export const usePromptInputController = ({
         }
     }, [byokData, defaultsProfile, initialModel, selectedProvider, selectedSource])
 
-    // the saved session defaults (#632) replace the ones this browser remembered
-    useEffect(() => {
-        if (!defaultsProfile) return
-        usePromptConfig.getState().applyServerDefaults({
-            planFirst: defaultsProfile.defaultPlanFirst,
-            openPullRequest: defaultsProfile.defaultOpenPullRequest,
-        })
-    }, [defaultsProfile])
-
     const isControlled = value !== undefined
     const input = isControlled ? value : internalInput
 
@@ -524,6 +519,7 @@ export const usePromptInputController = ({
         input,
         cursor: currentCursor,
         scope: mode === 'chat' ? 'session' : 'home',
+        sessionId: mode === 'chat' ? sessionId : undefined,
         isAuthenticated,
         onOpenAuth,
         setInput: setInputAt,
@@ -552,9 +548,7 @@ export const usePromptInputController = ({
     const atSearchQuery = isAtTriggered ? atMatch[1].toLowerCase() : ''
 
     const modeProviders =
-        mode === 'chat'
-            ? MENTION_PROVIDERS.filter((p) => !['repos', 'sessions'].includes(p.id))
-            : MENTION_PROVIDERS
+        mode === 'chat' ? MENTION_PROVIDERS.filter((p) => p.id !== 'repos') : MENTION_PROVIDERS
     const filteredProviders = modeProviders.filter(
         (p) =>
             p.title.toLowerCase().includes(atSearchQuery) ||
@@ -608,7 +602,10 @@ export const usePromptInputController = ({
         enabled: isSessionsTriggered && !!isAuthenticated,
     })
 
-    const sessions = sessionsData?.sessions || []
+    // the open session is never mentioned in itself
+    const sessions = (sessionsData?.sessions || []).filter(
+        (session) => mode !== 'chat' || session.id !== sessionId
+    )
     const filteredSessions = sessions.filter(
         (session) =>
             (session.title || 'Untitled session').toLowerCase().includes(sessionsSearchQuery) ||
@@ -740,7 +737,13 @@ export const usePromptInputController = ({
     }
 
     const handleSelectSession = (session: any) => {
-        insertMention(/@sessions?:[^\s]*$/, `@session:${session.title || session.id} `)
+        const label = session.title || session.id
+        insertMention(/@sessions?:[^\s]*$/, `@session:${label} `)
+        setMentionedSessions((prev) =>
+            prev.some((item) => item.id === session.id)
+                ? prev
+                : [...prev, { id: session.id, label }]
+        )
     }
 
     const handleSelectSecret = (secret: any) => {
@@ -808,10 +811,31 @@ export const usePromptInputController = ({
                 issueNumber = parseInt(issueMatch[1], 10)
             }
 
-            const { values: configValues, pluginsOff, mcpsOff } = usePromptConfig.getState()
+            const config = usePromptConfig.getState()
+            const configValues = config.values
             const skills = slash.pickedSkills
-            // a running session cannot change its plugins or MCP servers
             const isNewSession = mode !== 'chat'
+            // a new session starts with the + menu switches. an open session sends its own
+            // with each message, once they are loaded, so a change holds from this message
+            const sessionSwitches =
+                !isNewSession && sessionId ? config.sessionSwitches[sessionId] : undefined
+            const switches = isNewSession
+                ? {
+                      ...(config.pluginsOff.length > 0
+                          ? { disabledPlugins: config.pluginsOff }
+                          : {}),
+                      ...(config.mcpsOff.length > 0 ? { disabledMcps: config.mcpsOff } : {}),
+                  }
+                : sessionSwitches
+                  ? {
+                        disabledPlugins: sessionSwitches.pluginsOff,
+                        disabledMcps: sessionSwitches.mcpsOff,
+                    }
+                  : {}
+            // a mention whose text was deleted from the box is not sent
+            const sessionMentions = mentionedSessions
+                .filter((item) => (input || '').includes(`@session:${item.label}`))
+                .map((item) => item.id)
             const submitOptions: PromptInputSubmitOptions = {
                 repoUrl,
                 branch,
@@ -822,12 +846,9 @@ export const usePromptInputController = ({
                     planFirst: configValues.planFirst,
                     // fast or deep: on credits the tier, on a key how much the model reasons
                     effort: selectedSpeed,
-                    ...(isNewSession ? { openPullRequest: configValues.openPullRequest } : {}),
                     ...(skills.length > 0 ? { skills } : {}),
-                    ...(isNewSession && pluginsOff.length > 0
-                        ? { disabledPlugins: pluginsOff }
-                        : {}),
-                    ...(isNewSession && mcpsOff.length > 0 ? { disabledMcps: mcpsOff } : {}),
+                    ...switches,
+                    ...(sessionMentions.length > 0 ? { sessionMentions } : {}),
                 },
             }
 
@@ -840,6 +861,7 @@ export const usePromptInputController = ({
                 onChange?.('')
                 setSelectedRepos([])
                 setSelectedBranch('')
+                setMentionedSessions([])
                 slash.clearChips()
                 // a new session starts from the saved configuration. a running session keeps its own
                 if (isNewSession) usePromptConfig.getState().reset()

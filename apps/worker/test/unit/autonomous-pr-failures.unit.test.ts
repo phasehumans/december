@@ -13,6 +13,8 @@ describe('the task branch when git refuses a step (review E2)', () => {
         findUser: prisma.user.findUnique,
         updateSession: prisma.session.update,
         findPrSettings: prisma.pullRequestSettings.findUnique,
+        findSettings: prisma.sessionSettings.findUnique,
+        upsertSettings: prisma.sessionSettings.upsert,
     }
     let sessionUpdates: any[] = []
     let prSettings: Record<string, unknown> | null = null
@@ -28,6 +30,8 @@ describe('the task branch when git refuses a step (review E2)', () => {
             githubRepoOwner: 'acme',
             githubRepoName: 'web',
             branch: 'main',
+            // the user asked for a pull request
+            settings: { config: { openPullRequest: true } },
             ...session,
         })) as any
         const sandbox = {
@@ -57,6 +61,8 @@ describe('the task branch when git refuses a step (review E2)', () => {
         requests = []
         prSettings = { commitAuthor: 'december', prAuthor: 'user' }
         prisma.pullRequestSettings.findUnique = mock(async () => prSettings) as any
+        prisma.sessionSettings.findUnique = mock(async () => null) as any
+        prisma.sessionSettings.upsert = mock(async () => ({})) as any
         prisma.user.findUnique = mock(async () => ({ id: userId, githubToken: 'ghu_t' })) as any
         prisma.session.update = mock(async (args: any) => {
             sessionUpdates.push(args)
@@ -86,6 +92,8 @@ describe('the task branch when git refuses a step (review E2)', () => {
         prisma.user.findUnique = original.findUser
         prisma.session.update = original.updateSession
         prisma.pullRequestSettings.findUnique = original.findPrSettings
+        prisma.sessionSettings.findUnique = original.findSettings
+        prisma.sessionSettings.upsert = original.upsertSettings
     })
 
     it('uses december/<id> when the saved prefix gives a name git refuses', async () => {

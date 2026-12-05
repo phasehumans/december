@@ -45,7 +45,8 @@ const SPEED_TIPS: Record<Speed, string> = {
 // lists longer than this get a search box
 const SEARCH_FROM = 9
 
-const groupClass = 'inline-flex items-center gap-0.5 ml-1 p-0.5 rounded-full border border-white/5'
+// no padding: the active pill touches the border. 28px segments keep the switch 30px tall
+const groupClass = 'inline-flex items-center ml-1 rounded-full border border-white/5'
 const tooltipClass =
     'absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 z-50 hidden group-hover/seg:flex bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg whitespace-nowrap pointer-events-none text-[12px] font-medium text-[#EDEDEF]'
 const rowClass =
@@ -136,13 +137,13 @@ const useModelSource = (props: ModelControlProps) => {
 
 const segmentClass = (isActive: boolean) =>
     cn(
-        'flex items-center justify-center w-7 h-6 rounded-full transition-colors outline-none cursor-pointer touch-manipulation',
+        'flex items-center justify-center w-8 h-7 rounded-full transition-colors outline-none cursor-pointer touch-manipulation',
         isActive ? 'bg-white/10 text-[#EDEDEF]' : 'text-[#8E8E8E] hover:text-[#EDEDEF]'
     )
 /** a segment with a word in it: Fast | Deep, Credits | Your keys */
 const wordSegmentClass = (isActive: boolean) =>
     cn(
-        'px-2.5 h-6 rounded-full text-[12px] font-medium transition-colors outline-none cursor-pointer touch-manipulation',
+        'px-2.5 h-7 rounded-full text-[12px] font-medium transition-colors outline-none cursor-pointer touch-manipulation',
         isActive ? 'bg-white/10 text-[#EDEDEF]' : 'text-[#8E8E8E] hover:text-[#EDEDEF]'
     )
 const configRowClass =
@@ -212,7 +213,7 @@ export const SourceSwitch: React.FC<
         <div
             role="radiogroup"
             aria-label="Model source"
-            className="inline-flex items-center gap-0.5 p-0.5 rounded-full border border-white/5"
+            className="inline-flex items-center rounded-full border border-white/5"
         >
             <div className="relative group/seg">
                 <button

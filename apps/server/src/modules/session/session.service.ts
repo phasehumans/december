@@ -1,14 +1,26 @@
 import { prisma } from '@december/database'
 import {
+    createRepoInstallationToken,
     DEFAULT_SESSION_RUN_CONFIG,
+    isValidBranchName,
     joinRepoFullName,
+    readPushedBranch,
     readSessionRunConfig,
     readSessionSwitches,
     interruptChannel,
     SPEND_LIMIT_CONTINUE,
     SPEND_LIMIT_STOP,
+    toPullRequestSettings,
 } from '@december/shared'
-import { detectGitProvider, getGitProvider } from '@december/shared/git'
+import {
+    detectGitProvider,
+    getGitProvider,
+    openPullRequestWithTokens,
+    pickPullRequestTokens,
+    toPullRequestText,
+    toSavedPullRequestFields,
+    wantsAppToken,
+} from '@december/shared/git'
 import { enqueueJob, publishEvent } from '@december/shared/queue'
 import { Queue } from 'bullmq'
 import Redis from 'ioredis'
@@ -36,6 +48,7 @@ import { getIO } from '../../socket'
 import { attachmentService } from '../attachment/attachment.service'
 import { byokService } from '../byok/byok.service'
 import { cliDispatcher } from '../cli/cli.dispatcher'
+import { integrationsService } from '../integration/integration.service'
 import { notificationService } from '../notification/notification.service'
 import { runtimeService } from '../runtime/runtime.service'
 import { secretsService } from '../secrets/secrets.service'
@@ -50,6 +63,7 @@ import {
     decidePromptRoute,
     isLimitQuestionId,
     isWorkingVmStatus,
+    MAX_SESSION_MENTIONS,
     readMessageWhileWorking,
     toHeldRunParts,
     toCreditTier,
@@ -62,9 +76,12 @@ import {
     toTagsCacheKey,
     toLimitQuestionPrompt,
     toListTitle,
+    toGitHostName,
 } from './session.utils'
 
 import type {
+    DescribeMentionedSessions,
+    MentionedSession,
     RecordPreviewActivity,
     TouchPreviewActivity,
     GetUserSessions,
@@ -99,6 +116,10 @@ import type {
     GetSessionFileContent,
     GetSessionPullRequests,
     SessionPullRequest,
+    CreateSessionPullRequest,
+    CreatedSessionPullRequest,
+    ReadSessionPullRequest,
+    ResolvePullRequestUserToken,
     GetSessionPlan,
     GetSessionTests,
     GetSessionPreviewPort,
@@ -459,19 +480,20 @@ const getUserRunDefaults = async (data: GetUserRunDefaults): Promise<SessionRunC
     const { userId } = data
     const user = await sessionRepository.findUserRunDefaults(userId)
     if (!user) return DEFAULT_SESSION_RUN_CONFIG
-    // plan first and open pull request are saved from the prompt box ("save as default");
-    // the speed has no saved default, a new session starts on fast
+    // plan first is saved from the prompt box ("Set as default"). the speed has no saved
+    // default, a new session starts on fast, and a pull request is opened only when the
+    // user asks for one
     return {
         planFirst: user.defaultPlanFirst,
         effort: DEFAULT_SESSION_RUN_CONFIG.effort,
-        openPullRequest: user.defaultOpenPullRequest,
+        openPullRequest: DEFAULT_SESSION_RUN_CONFIG.openPullRequest,
     }
 }
 
 /**
  * The configuration and model of one message in a session. `planFirst` and `effort` sent
- * with the message are saved, so they hold for the next turns too; `openPullRequest` is
- * fixed when the session starts. On december credits the model comes from the tier (fast
+ * with the message are saved, so they hold for the next turns too; a message never changes
+ * `openPullRequest` (the agent's open_pull_request tool and "Create pull request" do). On december credits the model comes from the tier (fast
  * or deep), never from the client, and the tier is also the effort unless one is sent.
  */
 const resolveTurnConfig = async (data: ResolveTurnConfig): Promise<TurnConfig> => {
@@ -535,6 +557,39 @@ const resolveTurnConfig = async (data: ResolveTurnConfig): Promise<TurnConfig> =
     }
 
     return { ...next, ...switches, ...turnModel }
+}
+
+/**
+ * The sessions a prompt mentions with @session:, in the order they were picked. Only the
+ * user's own sessions are read, never the session the prompt goes to, and at most
+ * MAX_SESSION_MENTIONS of them.
+ */
+const describeMentionedSessions = async (
+    data: DescribeMentionedSessions
+): Promise<MentionedSession[]> => {
+    const { userId, sessionId, mentionIds } = data
+    const ids = [...new Set(mentionIds)].slice(0, MAX_SESSION_MENTIONS)
+    if (!userId || ids.length === 0) return []
+    const rows = await sessionRepository.findMentionedSessions(ids, userId, sessionId)
+    const byId = new Map(rows.map((row) => [row.id, row]))
+    return ids.flatMap((id) => {
+        const row = byId.get(id)
+        if (!row) return []
+        const repo =
+            joinRepoFullName(row.githubRepoOwner, row.githubRepoName) ??
+            row.githubRepoName ??
+            row.repoUrl
+        return [
+            {
+                title: row.title,
+                repo,
+                branch: row.branch,
+                prUrl: row.prUrl,
+                firstPrompt: row.messages[0]?.content ?? null,
+                lastReply: row.lastReply,
+            },
+        ]
+    })
 }
 
 /**
@@ -608,7 +663,11 @@ const getSession = async (data: GetSession) => {
     const generatedFiles = {} // Deprecated: Monolithic full-repo JSON payload deprecated
 
     const saved = await sessionRepository.findSessionRunConfig(sessionId, userId)
-    const config = readSessionRunConfig(saved?.config, await getUserRunDefaults({ userId }))
+    const config = {
+        ...readSessionRunConfig(saved?.config, await getUserRunDefaults({ userId })),
+        // the + menu switches of this session: the web shows them in the Plugins and MCPs lists
+        ...readSessionSwitches(saved?.config),
+    }
     // the files sent with each prompt (#634)
     const filesByMessage = await attachmentService.getSessionAttachments({ sessionId })
 
@@ -1612,30 +1671,39 @@ const getSessionFileContent = async (data: GetSessionFileContent) => {
 
 const getSessionPullRequests = async (
     data: GetSessionPullRequests
-): Promise<{ pullRequest: SessionPullRequest | null }> => {
+): Promise<{ pullRequest: SessionPullRequest | null; pushedBranch: string | null }> => {
     const { userId, sessionId } = data
-    const session = await sessionRepository.findSessionById(sessionId, userId)
+    const session = await sessionRepository.findSessionForPullRequest(sessionId, userId)
     if (!session) {
         throw new AppError('Session not found', 404)
     }
 
+    const pullRequest = await readSessionPullRequest({ session })
+    // a branch a run pushed with no pull request yet: the web shows "Create pull request"
+    const pushedBranch = pullRequest ? null : readPushedBranch(session.settings?.config)
+    return { pullRequest, pushedBranch }
+}
+
+/** the pull request of the session: the worker's cache of the last run, or the saved one */
+const readSessionPullRequest = async (
+    data: ReadSessionPullRequest
+): Promise<SessionPullRequest | null> => {
+    const { session } = data
     const saved = toSavedPullRequest(session)
 
     try {
         const redis = getSessionRedis()
         if (redis) {
-            const cached = await redis.get(`session_pull_requests:${sessionId}`)
+            const cached = await redis.get(`session_pull_requests:${session.id}`)
             if (cached) {
                 const parsed = JSON.parse(cached)
                 const pullRequest: SessionPullRequest | null = parsed.pullRequest ?? parsed
-                return {
-                    pullRequest: pickSessionPullRequest({
-                        cached: pullRequest,
-                        saved,
-                        savedPrTitle: session.prTitle,
-                        gitProvider: session.gitProvider,
-                    }),
-                }
+                return pickSessionPullRequest({
+                    cached: pullRequest,
+                    saved,
+                    savedPrTitle: session.prTitle,
+                    gitProvider: session.gitProvider,
+                })
             }
         }
     } catch (error) {
@@ -1644,7 +1712,114 @@ const getSessionPullRequests = async (
     }
 
     // the cache is gone (it is not kept for ever): the pull request saved on the session
-    return { pullRequest: saved }
+    return saved
+}
+
+/**
+ * "Create pull request" on a session whose branch a run already pushed. It opens the pull
+ * request through the git host with the rules the worker uses at the end of a run (the
+ * author setting, the GitHub App first, draft), with no run and no sandbox. The session
+ * keeps the pull request, and `openPullRequest` is turned on so later runs update it.
+ */
+const createSessionPullRequest = async (
+    data: CreateSessionPullRequest
+): Promise<CreatedSessionPullRequest> => {
+    const { userId, sessionId } = data
+    const session = await sessionRepository.findSessionForPullRequest(sessionId, userId)
+    if (!session) {
+        throw new AppError('Session not found', 404)
+    }
+
+    // one pull request for each session: the one it has is the answer
+    const existing = toSavedPullRequest(session)
+    if (existing) {
+        return { pullRequest: existing, created: false }
+    }
+
+    const branch = readPushedBranch(session.settings?.config)
+    const repoOwner = session.githubRepoOwner
+    const repoName = session.githubRepoName
+    if (!branch || !isValidBranchName(branch) || !repoOwner || !repoName) {
+        throw new AppError('This session has no pushed branch.', 409)
+    }
+
+    const gitProvider = session.gitProvider
+    const host = toGitHostName(gitProvider)
+    const repoPath = `${repoOwner}/${repoName}`
+    const prSettings = toPullRequestSettings(
+        await sessionRepository.findPullRequestSettingsRow(userId)
+    )
+    const userToken = await resolvePullRequestUserToken({ userId, gitProvider })
+    const appToken =
+        wantsAppToken({ prAuthor: prSettings.prAuthor, provider: gitProvider }) &&
+        env.GITHUB_APP_ID &&
+        env.GITHUB_APP_PRIVATE_KEY
+            ? await createRepoInstallationToken({
+                  appId: env.GITHUB_APP_ID,
+                  privateKey: env.GITHUB_APP_PRIVATE_KEY,
+                  repoPath,
+              })
+            : null
+    const tokens = pickPullRequestTokens({
+        prAuthor: prSettings.prAuthor,
+        provider: gitProvider,
+        userToken,
+        appToken,
+    })
+    if (tokens.length === 0) {
+        throw new AppError(`Connect ${host} to open the pull request.`, 400)
+    }
+
+    const { title, body } = toPullRequestText({ sessionTitle: session.title, branch })
+    const opened = await openPullRequestWithTokens({
+        provider: getGitProvider(gitProvider),
+        tokens,
+        repoPath,
+        title,
+        head: branch,
+        base: session.branch || 'main',
+        body,
+        draft: prSettings.prDraft,
+        onRefused: (error) => {
+            console.error('[Session] the git host refused the pull request', error)
+        },
+    })
+    if (!opened) {
+        throw new AppError(`${host} did not open the pull request. Try again.`, 502)
+    }
+
+    const saved = await sessionRepository.savePullRequest(
+        sessionId,
+        toSavedPullRequestFields({
+            pullRequest: opened.pullRequest,
+            provider: gitProvider,
+            branch,
+            fallbackTitle: title,
+        }),
+        session.settings?.config
+    )
+    await invalidateUserRecentSessions(userId)
+
+    const pullRequest = toSavedPullRequest(saved)
+    if (!pullRequest) {
+        throw new AppError(`${host} did not open the pull request. Try again.`, 502)
+    }
+    return { pullRequest, created: true }
+}
+
+/** the user's own token on the git host, or null when the host is not connected */
+const resolvePullRequestUserToken = async (
+    data: ResolvePullRequestUserToken
+): Promise<string | null> => {
+    const { userId, gitProvider } = data
+    if (gitProvider === 'GITLAB') {
+        return integrationsService.getGitlabAccessToken({ userId }).catch((error: unknown) => {
+            // not connected, or the sign-in could not be renewed: no token of the user
+            if (error instanceof AppError) return null
+            throw error
+        })
+    }
+    return sessionRepository.findUserGithubToken(userId)
 }
 
 const getSessionPlan = async (data: GetSessionPlan) => {
@@ -2363,6 +2538,7 @@ export const sessionService = {
     getSessionFacets,
     resolveTurnConfig,
     recordUserPrompt,
+    describeMentionedSessions,
     routePrompt,
     deliverSteering,
     releaseRun,
@@ -2383,6 +2559,7 @@ export const sessionService = {
     getSessionFileTree,
     getSessionFileContent,
     getSessionPullRequests,
+    createSessionPullRequest,
     getSessionPlan,
     getSessionTests,
     getSessionPreviewPort,

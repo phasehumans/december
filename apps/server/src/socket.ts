@@ -11,7 +11,7 @@ import { attachmentService } from './modules/attachment/attachment.service'
 import { getTokenIssuedAtMs } from './modules/auth/auth.utils'
 import { secretsService } from './modules/secrets/secrets.service'
 import { sessionService } from './modules/session/session.service'
-import { mergeHeldRun } from './modules/session/session.utils'
+import { mergeHeldRun, toPromptWithMentions } from './modules/session/session.utils'
 import { usageService } from './modules/usage/usage.service'
 import { AppError } from './shared/appError'
 
@@ -369,6 +369,8 @@ export function initSocket(httpServer: any) {
                 skills?: string[]
                 disabledPlugins?: string[]
                 disabledMcps?: string[]
+                // the ids of the sessions mentioned with @session: in this prompt
+                sessionMentions?: string[]
                 // the ids of the files uploaded for this prompt (#634)
                 attachments?: string[]
                 // the id the web gave this message (#637), sent back with its events
@@ -556,6 +558,25 @@ export function initSocket(httpServer: any) {
                             console.error('[SERVER CORE] could not attach the files', error)
                             return []
                         })
+                    // the agent gets the mentioned sessions under the prompt; the saved
+                    // message above keeps the user's own text
+                    const mentionedSessions = await sessionService
+                        .describeMentionedSessions({
+                            userId,
+                            sessionId: targetSessionId,
+                            mentionIds: toNameList(data.sessionMentions) ?? [],
+                        })
+                        .catch((error: unknown) => {
+                            console.error(
+                                '[SERVER CORE] could not read the mentioned sessions',
+                                error
+                            )
+                            return []
+                        })
+                    const agentPrompt = toPromptWithMentions({
+                        prompt: data.prompt,
+                        sessions: mentionedSessions,
+                    })
                     const runParts = mergeHeldRun({
                         heldRun: atLimit?.heldRun ?? null,
                         attachments,
@@ -568,7 +589,7 @@ export function initSocket(httpServer: any) {
                         const delivery = await sessionService.deliverSteering({
                             sessionId: targetSessionId,
                             message: {
-                                prompt: data.prompt,
+                                prompt: agentPrompt,
                                 skills: runParts.skills,
                                 ...(userMessageSequence ? { userMessageSequence } : {}),
                                 ...(runParts.attachments.length > 0
@@ -597,7 +618,7 @@ export function initSocket(httpServer: any) {
                         userId: socket.data.userId,
                         // the owner of the session's run mark: the worker runs only this job
                         ...(runId ? { runId } : {}),
-                        prompt: data.prompt,
+                        prompt: agentPrompt,
                         secrets: decryptedSecrets,
                         model: turn.model,
                         provider: turn.provider,

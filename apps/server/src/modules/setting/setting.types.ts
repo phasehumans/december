@@ -26,11 +26,10 @@ export type UpdateNotifications = {
     settings: NotificationSettings
 }
 
-// "save as default" in the prompt box: plan first and open pull request
+// "Set as default" in the prompt box: plan first
 export type UpdateSessionDefaults = {
     userId: string
     defaultPlanFirst?: boolean
-    defaultOpenPullRequest?: boolean
 }
 
 export type GetToolDenyRules = {

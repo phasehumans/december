@@ -11,7 +11,11 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
     const originalUpdateSession = prisma.session.update
     const originalFindGitConnection = prisma.gitConnection.findUnique
     const originalFindPrSettings = prisma.pullRequestSettings.findUnique
+    const originalFindSettings = prisma.sessionSettings.findUnique
+    const originalUpsertSettings = prisma.sessionSettings.upsert
     let sessionUpdates: any[] = []
+    // the run configs the worker saved (`SessionSettings.config`)
+    let configWrites: any[] = []
     // the saved pull request settings row of the user (#637). null: every default
     let prSettings: Record<string, unknown> | null = null
 
@@ -23,6 +27,12 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
         // today's behaviour, so the tests below this line read as before the settings
         prSettings = { commitAuthor: 'december', prAuthor: 'user' }
         prisma.pullRequestSettings.findUnique = mock(async () => prSettings) as any
+        configWrites = []
+        prisma.sessionSettings.findUnique = mock(async () => null) as any
+        prisma.sessionSettings.upsert = mock(async (args: any) => {
+            configWrites.push(args.update.config)
+            return {}
+        }) as any
         prisma.session.update = mock(async (args: any) => {
             sessionUpdates.push(args)
             return {}
@@ -36,6 +46,8 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
         prisma.session.update = originalUpdateSession
         prisma.gitConnection.findUnique = originalFindGitConnection
         prisma.pullRequestSettings.findUnique = originalFindPrSettings
+        prisma.sessionSettings.findUnique = originalFindSettings
+        prisma.sessionSettings.upsert = originalUpsertSettings
     })
 
     it('creates dedicated task branch december/<sessionId>, commits with author identity, pushes to origin, and creates GitHub PR', async () => {
@@ -50,6 +62,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             githubRepoOwner: 'phasehumans',
             githubRepoName: 'december',
             branch: 'main',
+            settings: { config: { openPullRequest: true } },
         })) as any
 
         prisma.user.findUnique = mock(async () => ({
@@ -213,11 +226,22 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
         expect(sessionUpdates).toEqual([
             { where: { id: sessionId }, data: { prBranch: 'december/sess-no-pr' } },
         ])
+        // "Create pull request" can open one for this branch later
+        expect(configWrites).toEqual([{ pushedBranch: 'december/sess-no-pr' }])
     })
 
     it('returns null and skips push/PR creation if git status is clean', async () => {
         const sessionId = 'sess-clean'
         const executedCommands: string[] = []
+        prisma.session.findUnique = mock(async () => ({
+            id: sessionId,
+            userId: 'user-clean',
+            githubRepoOwner: 'phasehumans',
+            githubRepoName: 'december',
+            branch: 'main',
+            prBranch: `december/${sessionId}`,
+            settings: { config: { openPullRequest: false } },
+        })) as any
 
         const mockSandbox = {
             commands: {
@@ -240,6 +264,94 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
         expect(executedCommands.some((c) => c.includes('git push'))).toBe(false)
     })
 
+    describe('a pull request asked for in a run with no new changes', () => {
+        const sessionId = 'sess-asked-later'
+        const cleanSandbox = (executedCommands: string[]) => ({
+            commands: {
+                run: mock(async (cmd: string) => {
+                    executedCommands.push(cmd)
+                    // nothing changed and nothing to push
+                    if (cmd.includes('git rev-list --count')) return { stdout: '0\n', exitCode: 0 }
+                    return { stdout: '', exitCode: 0 }
+                }),
+            },
+        })
+        const askedSession = (config: Record<string, unknown>) => {
+            prisma.session.findUnique = mock(async () => ({
+                id: sessionId,
+                userId: 'user-asked-later',
+                title: 'Refactor the cart',
+                githubRepoOwner: 'acme',
+                githubRepoName: 'shop',
+                branch: 'main',
+                prBranch: 'feat/cart',
+                prNumber: null,
+                settings: { config },
+            })) as any
+            prisma.user.findUnique = mock(async () => ({ githubToken: 'ghu_user_token' })) as any
+        }
+        let opened: any[] = []
+        beforeEach(() => {
+            opened = []
+            globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+                if (url.toString().endsWith('/pulls') && init?.method === 'POST') {
+                    const body = JSON.parse(String(init.body))
+                    opened.push(body)
+                    return new Response(
+                        JSON.stringify({
+                            number: 12,
+                            title: body.title,
+                            html_url: 'https://github.com/acme/shop/pull/12',
+                            state: 'open',
+                        }),
+                        { status: 201 }
+                    )
+                }
+                return new Response('{}', { status: 200 })
+            }) as any
+        })
+
+        it('opens it for the branch an earlier run pushed, with no new push', async () => {
+            askedSession({ openPullRequest: true, pushedBranch: 'feat/cart' })
+            const executedCommands: string[] = []
+
+            const result = await handleAutonomousTaskBranchAndPr({
+                sessionId,
+                sandbox: cleanSandbox(executedCommands),
+            })
+
+            expect(result?.prNumber).toBe(12)
+            expect(opened).toHaveLength(1)
+            expect(opened[0]).toMatchObject({ head: 'feat/cart', base: 'main' })
+            expect(executedCommands.some((c) => c.includes('git push'))).toBe(false)
+            expect(executedCommands.some((c) => c.includes('git commit'))).toBe(false)
+            expect(sessionUpdates.at(-1)?.data).toMatchObject({
+                prNumber: 12,
+                prBranch: 'feat/cart',
+            })
+        })
+
+        it('opens nothing when no run pushed the branch', async () => {
+            askedSession({ openPullRequest: true })
+            const result = await handleAutonomousTaskBranchAndPr({
+                sessionId,
+                sandbox: cleanSandbox([]),
+            })
+            expect(result).toBeNull()
+            expect(opened).toHaveLength(0)
+        })
+
+        it('opens nothing when the user did not ask', async () => {
+            askedSession({ openPullRequest: false, pushedBranch: 'feat/cart' })
+            const result = await handleAutonomousTaskBranchAndPr({
+                sessionId,
+                sandbox: cleanSandbox([]),
+            })
+            expect(result).toBeNull()
+            expect(opened).toHaveLength(0)
+        })
+    })
+
     it('pushes and opens the pull request when the tree is clean but the agent made commits', async () => {
         const sessionId = 'sess-own-commits'
         const userId = 'user-own-commits'
@@ -252,6 +364,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             githubRepoOwner: 'phasehumans',
             githubRepoName: 'december',
             branch: 'main',
+            settings: { config: { openPullRequest: true } },
         })) as any
         prisma.user.findUnique = mock(async () => ({
             id: userId,
@@ -314,6 +427,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             githubRepoOwner: 'phasehumans',
             githubRepoName: 'december',
             branch: 'main',
+            settings: { config: { openPullRequest: true } },
         })) as any
 
         prisma.user.findUnique = mock(async () => ({
@@ -390,6 +504,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             githubRepoOwner: 'acme/tools',
             githubRepoName: 'importer',
             branch: 'develop',
+            settings: { config: { openPullRequest: true } },
         })) as any
         prisma.user.findUnique = mock(async () => ({
             id: userId,
@@ -474,6 +589,8 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
                 githubRepoOwner: 'acme',
                 githubRepoName: 'web',
                 branch: 'main',
+                // the user asked for a pull request
+                settings: { config: { openPullRequest: true } },
                 ...session,
             })) as any
             prisma.user.findUnique = mock(async () => ({
@@ -667,10 +784,12 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             expect((openRequests(requests) as any[])[0].authorization).toBe('Bearer ghu_user_token')
         })
 
-        it('a session with no saved configuration follows the default of the user', async () => {
+        it('a session with no saved configuration opens no pull request', async () => {
             prSettings = { prAuthor: 'user', commitAuthor: 'december' }
+            // the old account default is not read any more: only an ask opens one
             const { sandbox, executedCommands, requests } = setup({
-                user: { defaultOpenPullRequest: false },
+                settings: null,
+                user: { defaultOpenPullRequest: true },
             })
 
             const result = await handleAutonomousTaskBranchAndPr({ sessionId, sandbox })

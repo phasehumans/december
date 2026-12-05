@@ -54,12 +54,12 @@ export const blueButtonClass =
 
 /** the one grey line under each page heading */
 export const PAGE_SUBTITLES = {
-    account: 'Manage your profile, preferences and sign-in.',
-    pullRequests: 'Set how December opens, answers and reviews pull requests.',
-    sandbox: 'See what runs now, and set when it stops.',
-    yourKeys: 'Add your own API keys. Runs on them use no December credits.',
-    billing: 'Manage your credits and payments.',
-    usage: 'View what your sessions used and what it cost.',
+    account: 'Your profile, preferences and sign-in.',
+    pullRequests: 'How December opens and reviews pull requests.',
+    sandbox: 'What runs now, and when it stops.',
+    yourKeys: 'Your own model keys. Runs on them use no credits.',
+    billing: 'Credits, limits and payments.',
+    usage: 'What your sessions used, and what it cost.',
     members: 'Invite people to your team. Shared sessions and billing come later.',
-    connections: 'Manage the apps and tools December can use.',
+    connections: 'Plugins, skills, MCPs and memory for your sessions.',
 } as const

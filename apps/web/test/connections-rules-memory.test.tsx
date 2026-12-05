@@ -14,7 +14,7 @@ const { MemoryRouter, useLocation } = await import('react-router-dom')
 const { ConnectionsPage } = await import('../src/features/connections/components/ConnectionsPage')
 const { setConnectionsDemo } = await import('../src/features/connections/lib/connectionsDemo')
 
-// the Rules and Memory tabs on the real api, the Apps tab states, and the page shell. only
+// the Memory tab (rules and memories) on the real api, and the page shell. only
 // fetch is replaced: the tests read what the page shows and which request it sends.
 
 type Rule = { name: string; body: string; enabled: boolean; updatedAt: string }
@@ -216,7 +216,8 @@ describe('rules tab', () => {
         expect(await screen.findByText('code-style')).toBeDefined()
         expect(shows('commits')).toBe(true)
         expect(shows('Rules are coming soon')).toBe(false)
-        expect(screen.getAllByText('0.0 KiB').length).toBeGreaterThan(0)
+        expect(screen.getAllByText(/^\d+ B$/).length).toBeGreaterThan(0)
+        expect(shows('0.0 KiB')).toBe(false)
         expect(shows('Demo')).toBe(false)
     })
 
@@ -345,10 +346,14 @@ describe('rules tab', () => {
         expect(await screen.findByText('Rule not found')).toBeDefined()
     })
 
-    test('the phone top bar + opens a new rule', async () => {
-        renderAt('/settings/connections/rules')
+    test('rules are a section of the Memory tab with a New rule button (U5-A)', async () => {
+        renderAt('/settings/connections/memory')
         await screen.findByText('code-style')
-        fireEvent.click(screen.getByRole('button', { name: 'Add to Rules' }))
+        const section = screen.getByRole('region', { name: 'Rules' })
+        expect(within(section).getByRole('heading', { name: 'Rules' })).toBeDefined()
+        expect(within(section).getByText('December follows these in every session.')).toBeDefined()
+        expect(screen.queryByLabelText(/^Add to /)).toBeNull()
+        fireEvent.click(within(section).getByRole('button', { name: 'New rule' }))
         expect(location()).toBe('/settings/connections/rules/new')
     })
 })
@@ -360,15 +365,23 @@ describe('memory tab', () => {
         expect(shows('lowercase commit messages')).toBe(true)
         expect(screen.getAllByText('fix auth redirect').length).toBeGreaterThan(0)
         expect(screen.getAllByText('You').length).toBeGreaterThan(0)
-        expect(shows('2 / 100')).toBe(true)
-        const sw = screen.getByRole('switch', { name: 'Use memory' })
+        const section = screen.getByRole('region', { name: 'Memories' })
+        expect(within(section).getByRole('heading', { name: 'Memories' })).toBeDefined()
+        expect(
+            within(section).getByText(
+                (_, el) =>
+                    el?.tagName === 'P' &&
+                    el.textContent === 'What December saved about your work. 2 of 100.'
+            )
+        ).toBeDefined()
+        const sw = within(section).getByRole('switch', { name: 'Use memory in cloud sessions' })
         expect(sw.getAttribute('aria-checked')).toBe('true')
         expect(shows('Memory is coming soon')).toBe(false)
     })
 
     test('the switch turns memory off with a PUT, and moves back on an error', async () => {
         renderAt('/settings/connections/memory')
-        const sw = await screen.findByRole('switch', { name: 'Use memory' })
+        const sw = await screen.findByRole('switch', { name: 'Use memory in cloud sessions' })
         await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false))
         fireEvent.click(sw)
         await waitFor(() =>
@@ -494,74 +507,67 @@ describe('memory tab', () => {
         expect(await screen.findByText('prefers bun over npm')).toBeDefined()
     })
 
-    test('a memory link opens the tab, and the phone + opens the add dialog', async () => {
+    test('a memory link opens the tab, and Add memory on the heading opens the dialog', async () => {
         renderAt('/settings/connections/memory/some-id')
         await waitFor(() => expect(location()).toBe('/settings/connections/memory'))
         await screen.findByText('prefers bun over npm')
-        fireEvent.click(screen.getByRole('button', { name: 'Add to Memory' }))
+        expect(screen.queryByLabelText(/^Add to /)).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Add memory' }))
         expect(await screen.findByText('Add memory', { selector: 'h2' })).toBeDefined()
     })
 
     test('search filters by text and by session', async () => {
         renderAt('/settings/connections/memory')
         await screen.findByText('prefers bun over npm')
-        typeInto(screen.getByLabelText('Search memory'), 'auth redirect')
+        typeInto(screen.getByLabelText('Search rules and memories'), 'auth redirect')
         expect(shows('prefers bun over npm')).toBe(true)
         expect(shows('lowercase commit messages')).toBe(false)
-        typeInto(screen.getByLabelText('Search memory'), 'nothing like this')
-        expect(shows('No results for "nothing like this"')).toBe(true)
-    })
-})
-
-describe('apps tab', () => {
-    test('shows gitlab when the server has it, and disconnect asks first', async () => {
-        renderAt('/settings/connections/apps')
-        expect(await screen.findByText('GitLab')).toBeDefined()
-        expect(shows('Slack')).toBe(false)
-        cleanup()
-        calls = []
-        renderAt('/settings/connections/apps/gitlab')
-        fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
-        expect(screen.getByText('Disconnect GitLab?')).toBeDefined()
-        expect(writes()).toEqual([])
-        fireEvent.click(within(dialog()).getByRole('button', { name: 'Disconnect' }))
-        await waitFor(() =>
-            expect(writes()).toEqual([
-                { method: 'DELETE', path: '/integrations/gitlab', body: undefined },
-            ])
-        )
+        typeInto(screen.getByLabelText('Search rules and memories'), 'nothing like this')
+        expect(shows('No memories match')).toBe(true)
+        expect(shows('No rules match')).toBe(true)
     })
 
-    test('a profile that cannot load says so with Try again, not a Connect button', async () => {
-        failReads = ['/setting']
-        renderAt('/settings/connections/apps', null)
-        expect(await screen.findByText('Could not load apps')).toBeDefined()
-        expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull()
-        expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
+    test('one search filters both rules and memories (Q3)', async () => {
+        renderAt('/settings/connections/memory')
+        await screen.findByText('code-style')
+        await screen.findByText('prefers bun over npm')
+        typeInto(screen.getByLabelText('Search rules and memories'), 'lowercase')
+        // the commits rule says "lowercase", and so does one memory
+        expect(shows('commits')).toBe(true)
+        expect(shows('code-style')).toBe(false)
+        expect(shows('lowercase commit messages')).toBe(true)
+        expect(shows('prefers bun over npm')).toBe(false)
+    })
+
+    test('delete all stays reachable in the ⋯ menu of the Memories heading', async () => {
+        renderAt('/settings/connections/memory')
+        await screen.findByText('prefers bun over npm')
+        const section = screen.getByRole('region', { name: 'Memories' })
+        fireEvent.click(within(section).getByRole('button', { name: 'Memory options' }))
+        expect(screen.getByRole('button', { name: 'Delete all' })).toBeDefined()
     })
 })
 
 describe('page shell', () => {
     test('the heading has one grey line and every tab is a button', async () => {
-        renderAt('/settings/connections/apps')
+        renderAt('/settings/connections/skills')
         expect(screen.getByRole('heading', { name: 'Connections' })).toBeDefined()
-        expect(shows('Manage the apps and tools December can use.')).toBe(true)
+        expect(shows('Plugins, skills, MCPs and memory for your sessions.')).toBe(true)
         const tabs = within(screen.getByRole('radiogroup', { name: 'Connections sections' }))
-        for (const name of ['Apps', 'Plugins', 'Skills', 'MCPs', 'Hooks', 'Rules', 'Memory']) {
+        for (const name of ['Plugins', 'Skills', 'MCPs', 'Memory']) {
             expect(tabs.getByRole('radio', { name: new RegExp(`^${name}`) })).toBeDefined()
         }
-        fireEvent.click(tabs.getByRole('radio', { name: 'Rules' }))
-        expect(location()).toBe('/settings/connections/rules')
+        expect(tabs.queryByRole('radio', { name: 'Rules' })).toBeNull()
         fireEvent.click(tabs.getByRole('radio', { name: 'Memory' }))
         expect(location()).toBe('/settings/connections/memory')
     })
 
-    test('a rule page has a back button to the list on phones', async () => {
+    test('a rule page has a back button to the Memory tab on phones', async () => {
         renderAt('/settings/connections/rules/code-style')
         await screen.findByLabelText('Name')
         expect(screen.queryByRole('heading', { name: 'Connections' })).toBeNull()
-        const back = screen.getAllByRole('button', { name: /Rules/ })[0]!
+        const back = screen.getAllByRole('button', { name: /Memory/ })[0]!
         fireEvent.click(back)
-        expect(location()).toBe('/settings/connections/rules')
+        expect(location()).toBe('/settings/connections/memory')
     })
 })

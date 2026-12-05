@@ -484,7 +484,7 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
                         title="Repositories"
                         subtitle={
                             <>
-                                Use a repository in a prompt as{' '}
+                                Repositories December can work in. Use one as{' '}
                                 <span className="text-[#87B2F4]">@repos:name</span>.
                             </>
                         }
@@ -534,7 +534,7 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
                         title="Secrets"
                         subtitle={
                             <>
-                                Use a secret in a session as{' '}
+                                Values your sessions read as{' '}
                                 <span className="text-[#87B2F4]">$NAME</span>.
                             </>
                         }

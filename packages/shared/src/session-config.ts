@@ -1,6 +1,7 @@
 /**
- * How a cloud session runs (#632). `openPullRequest` is fixed when the session starts,
- * `planFirst` and `effort` can change with every message. The values are saved in
+ * How a cloud session runs (#632). `planFirst` and `effort` can change with every message.
+ * `openPullRequest` is off until the user asks for a pull request: the agent's
+ * open_pull_request tool or "Create pull request" turns it on. The values are saved in
  * `SessionSettings.config` and the worker reads them for each turn.
  */
 export type SessionEffort = 'fast' | 'deep'
@@ -10,7 +11,7 @@ export interface SessionRunConfig {
     planFirst: boolean
     /** the reasoning depth of the model; on december credits it also picks the model */
     effort: SessionEffort
-    /** false: branch and commits only, no pull request */
+    /** false: branch and commits only, no pull request. true: the user asked for one */
     openPullRequest: boolean
 }
 
@@ -18,7 +19,8 @@ export const DEFAULT_SESSION_RUN_CONFIG: SessionRunConfig = {
     planFirst: false,
     // a new session starts on fast; the prompt box switches to deep
     effort: 'fast',
-    openPullRequest: true,
+    // a pull request is opened only when the user asks for one
+    openPullRequest: false,
 }
 
 export const isSessionEffort = (value: unknown): value is SessionEffort =>
@@ -41,6 +43,19 @@ export const readSessionRunConfig = (
                 ? saved.openPullRequest
                 : fallback.openPullRequest,
     }
+}
+
+/**
+ * The session branch the worker pushed, saved in `SessionSettings.config` as
+ * `pushedBranch` after each push. null when no run pushed it yet. "Create pull request"
+ * and a pull request asked for in a run with no new changes open it for this branch.
+ */
+export const readPushedBranch = (value: unknown): string | null => {
+    const saved =
+        value && typeof value === 'object' && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : {}
+    return typeof saved.pushedBranch === 'string' && saved.pushedBranch ? saved.pushedBranch : null
 }
 
 /** the + menu switches of a session: plugins and mcp servers turned off for it only */

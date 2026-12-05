@@ -12,6 +12,8 @@ import {
 import React, { useEffect, useRef, useState } from 'react'
 
 import { useAppStore } from '@/app/store'
+import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
+import { pushedBranchOf, toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
 import { GIT_HOST_LABELS, webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { cn } from '@/shared/lib/utils'
@@ -34,6 +36,9 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
     // a run that pushed only a branch, or whose pull request was not opened, sends a result
     // with no number: that is no pull request, so the view shows none
     const pullRequest = storedPullRequest?.prNumber ? storedPullRequest : null
+    // a branch a run pushed with no pull request: "Create pull request" opens one
+    const pushedBranch = pushedBranchOf(storedPullRequest)
+    const createPullRequest = useCreatePullRequest(sessionId)
     const [readState, setReadState] = useState<ReadState>('loading')
     // a press on Retry reads again
     const [attempt, setAttempt] = useState(0)
@@ -51,7 +56,8 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
             .getSessionPullRequests(sessionId)
             .then((res) => {
                 if (!isCurrent) return
-                if (res?.pullRequest) setPullRequest(res.pullRequest)
+                const next = res ? toStoredPullRequest(res) : null
+                if (next) setPullRequest(next)
                 setReadState('ready')
             })
             .catch((error: unknown) => {
@@ -95,16 +101,36 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
                         <span className="text-[14px] font-semibold text-[#EDEDEF]">
                             {failed ? 'Could not load the pull request' : 'No pull request yet'}
                         </span>
-                        {!failed && branch && (
+                        {!failed && (pushedBranch || branch) && (
                             <span className="text-[12px] text-[#8E8D8C]">
                                 The changes are on the branch{' '}
                                 <code className="text-[#A1A1AA] bg-[#202022] px-1 py-0.5 rounded">
-                                    {branch}
+                                    {pushedBranch || branch}
                                 </code>
                                 .
                             </span>
                         )}
                     </div>
+                    {!failed && pushedBranch && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => void createPullRequest.create()}
+                                disabled={createPullRequest.isPending}
+                                aria-busy={createPullRequest.isPending}
+                                className="px-3 py-1.5 rounded-lg bg-[#252528] hover:bg-[#2F2F33] text-xs font-medium text-white transition-colors border border-[#3A3A3D] disabled:opacity-60 disabled:cursor-default"
+                            >
+                                {createPullRequest.isPending
+                                    ? 'Creating pull request...'
+                                    : 'Create pull request'}
+                            </button>
+                            {createPullRequest.error && (
+                                <span role="alert" className="text-[12px] text-rose-300">
+                                    {createPullRequest.error}
+                                </span>
+                            )}
+                        </>
+                    )}
                     {failed && (
                         <button
                             type="button"

@@ -1,9 +1,4 @@
-import {
-    RULE_MAX_BYTES,
-    RULE_NAME_PATTERN,
-    RULES_TOTAL_MAX_BYTES,
-    utf8Bytes,
-} from '@december/shared/agent-context'
+import { RULE_MAX_BYTES, RULE_NAME_PATTERN, utf8Bytes } from '@december/shared/agent-context'
 import React from 'react'
 
 import { useRules } from '../hooks/useAccountContext'
@@ -21,14 +16,11 @@ import {
     FormError,
     GhostButton,
     ListBox,
-    ListHeader,
     ListRow,
     ListRows,
     ListSkeleton,
     MoreMenu,
-    PrimaryButton,
     RowActions,
-    SearchInput,
     SecondaryButton,
     Switch,
     WhiteButton,
@@ -41,21 +33,20 @@ import {
 
 import type { ApiRule } from '../api/rules'
 
+import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
+import { listEmptyClass, outlineButtonClass } from '@/features/profile/components/settingsStyles'
 import { cn } from '@/shared/lib/utils'
 
 const NEW_RULE_PATH = `${CONNECTIONS_BASE_PATH}/rules/new`
 
-const formatKib = (bytes: number) => `${(bytes / 1024).toFixed(1)} KiB`
+/** bytes below 1 KiB show as bytes, so a short rule does not read as 0.0 KiB */
+const formatSize = (bytes: number) =>
+    bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`
 
-export const RulesTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
-    if (itemId) return <RuleEditor itemId={itemId} />
-    return <RulesList />
-}
-
-const RulesList: React.FC = () => {
+/** the Rules section of the Memory tab: the list, filtered by the search of the tab (U5-A) */
+export const RulesSection: React.FC<{ query: string }> = ({ query }) => {
     const { navigate, toItem } = useConnectionsNav()
     const { rules, isLoading, loadFailed, retry, setRuleEnabled, deleteRule } = useRules()
-    const [query, setQuery] = React.useState('')
     const [deleting, setDeleting] = React.useState<string | null>(null)
     const [actionError, setActionError] = React.useState<string | null>(null)
 
@@ -66,102 +57,93 @@ const RulesList: React.FC = () => {
     }
 
     const filtered = rules.filter((rule) => matchesQuery(query, rule.name, rule.body))
-    const totalBytes = rules.reduce((sum, rule) => sum + utf8Bytes(rule.body), 0)
 
     return (
-        <div className="flex flex-col gap-4">
-            {rules.length > 0 && (
-                <div className="flex items-center gap-2">
-                    <SearchInput value={query} onChange={setQuery} placeholder="Search rules" />
-                    <span className="hidden md:block flex-1" />
-                    <PrimaryButton onClick={() => navigate(NEW_RULE_PATH)}>New rule</PrimaryButton>
-                </div>
-            )}
-            <FormError>{actionError}</FormError>
-            <ListBox>
-                <ListHeader>
-                    <span className="flex-1">Name</span>
-                    <span className="w-[80px]">Size</span>
-                    <span className="w-[136px] text-right whitespace-nowrap">
-                        {rules.length > 0 &&
-                            `${formatKib(totalBytes)} / ${RULES_TOTAL_MAX_BYTES / 1024} KiB`}
-                    </span>
-                </ListHeader>
-                {isLoading ? (
-                    <ListSkeleton />
-                ) : loadFailed ? (
-                    <EmptyRow
-                        action={
-                            <SecondaryButton onClick={() => retry()}>Try again</SecondaryButton>
-                        }
+        <section className="flex flex-col" aria-label="Rules">
+            <SettingsSectionHeading
+                title="Rules"
+                description="December follows these in every session."
+                action={
+                    <button
+                        type="button"
+                        onClick={() => navigate(NEW_RULE_PATH)}
+                        className={outlineButtonClass}
                     >
-                        Could not load rules
-                    </EmptyRow>
-                ) : rules.length === 0 ? (
-                    <EmptyRow
-                        action={
-                            <SecondaryButton onClick={() => navigate(NEW_RULE_PATH)}>
-                                New rule
-                            </SecondaryButton>
-                        }
-                    >
-                        No rules yet
-                    </EmptyRow>
-                ) : filtered.length === 0 ? (
-                    <EmptyRow>No results for "{query.trim()}"</EmptyRow>
-                ) : (
-                    <ListRows>
-                        {filtered.map((rule) => (
-                            <ListRow key={rule.name} onClick={() => toItem('rules', rule.name)}>
-                                <span className="flex-1 min-w-0 flex flex-col">
-                                    <span
-                                        className={cn(
-                                            'font-mono truncate',
-                                            rule.enabled ? 'text-[#D6D5C9]' : 'text-[#7B7A79]'
-                                        )}
-                                    >
-                                        {rule.name}
+                        New rule
+                    </button>
+                }
+            />
+            <div className="flex flex-col gap-2.5">
+                <FormError>{actionError}</FormError>
+                <ListBox>
+                    {isLoading ? (
+                        <ListSkeleton />
+                    ) : loadFailed ? (
+                        <EmptyRow
+                            action={
+                                <SecondaryButton onClick={() => retry()}>Try again</SecondaryButton>
+                            }
+                        >
+                            Could not load rules
+                        </EmptyRow>
+                    ) : rules.length === 0 ? (
+                        <EmptyRow art="rules">No rules yet</EmptyRow>
+                    ) : filtered.length === 0 ? (
+                        <div className={listEmptyClass}>No rules match</div>
+                    ) : (
+                        <ListRows>
+                            {filtered.map((rule) => (
+                                <ListRow key={rule.name} onClick={() => toItem('rules', rule.name)}>
+                                    <span className="flex-1 min-w-0 flex flex-col">
+                                        <span
+                                            className={cn(
+                                                'font-mono truncate',
+                                                rule.enabled ? 'text-[#D6D5C9]' : 'text-[#7B7A79]'
+                                            )}
+                                        >
+                                            {rule.name}
+                                        </span>
+                                        <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
+                                            {formatSize(utf8Bytes(rule.body))}
+                                        </span>
                                     </span>
-                                    <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
-                                        {formatKib(utf8Bytes(rule.body))}
+                                    <span className="hidden md:block w-[80px] text-[12.5px] text-[#7B7A79]">
+                                        {formatSize(utf8Bytes(rule.body))}
                                     </span>
-                                </span>
-                                <span className="hidden md:block w-[80px] text-[12.5px] text-[#7B7A79]">
-                                    {formatKib(utf8Bytes(rule.body))}
-                                </span>
-                                <span className="md:w-[136px] flex items-center justify-end gap-2">
-                                    <RowActions
-                                        noun="rule"
-                                        onEdit={() => toItem('rules', rule.name)}
-                                        onDelete={() => setDeleting(rule.name)}
-                                    />
-                                    <Switch
-                                        checked={rule.enabled}
-                                        label={`Turn ${rule.name} on or off`}
-                                        onChange={(on) =>
-                                            run(
-                                                setRuleEnabled(rule.name, on),
-                                                'Could not update the rule'
-                                            )
-                                        }
-                                    />
-                                    <MoreMenu
-                                        mobileOnly
-                                        label={`${rule.name} options`}
-                                        items={[
-                                            {
-                                                label: 'Delete rule',
-                                                danger: true,
-                                                onClick: () => setDeleting(rule.name),
-                                            },
-                                        ]}
-                                    />
-                                </span>
-                            </ListRow>
-                        ))}
-                    </ListRows>
-                )}
-            </ListBox>
+                                    <span className="flex items-center justify-end gap-2">
+                                        <RowActions
+                                            noun="rule"
+                                            onEdit={() => toItem('rules', rule.name)}
+                                            onDelete={() => setDeleting(rule.name)}
+                                        />
+                                        <Switch
+                                            checked={rule.enabled}
+                                            label={`Turn ${rule.name} on or off`}
+                                            onChange={(on) =>
+                                                run(
+                                                    setRuleEnabled(rule.name, on),
+                                                    'Could not update the rule'
+                                                )
+                                            }
+                                        />
+                                        <MoreMenu
+                                            mobileOnly
+                                            label={`${rule.name} options`}
+                                            items={[
+                                                {
+                                                    label: 'Delete rule',
+                                                    danger: true,
+                                                    onClick: () => setDeleting(rule.name),
+                                                },
+                                            ]}
+                                        />
+                                    </span>
+                                </ListRow>
+                            ))}
+                        </ListRows>
+                    )}
+                </ListBox>
+            </div>
             <ConfirmModal
                 isOpen={deleting !== null}
                 title={`Delete ${deleting ?? ''}?`}
@@ -173,13 +155,14 @@ const RulesList: React.FC = () => {
                     setDeleting(null)
                 }}
             />
-        </div>
+        </section>
     )
 }
 
 type RuleDraft = { name: string; body: string }
 
-const RuleEditor: React.FC<{ itemId: string }> = ({ itemId }) => {
+/** the page of one rule, or of a new one. its back link goes to the Memory tab */
+export const RuleEditor: React.FC<{ itemId: string }> = ({ itemId }) => {
     const { toTab } = useConnectionsNav()
     const data = useRules()
 
@@ -187,7 +170,7 @@ const RuleEditor: React.FC<{ itemId: string }> = ({ itemId }) => {
     if (data.isLoading) {
         return (
             <div className="flex flex-col">
-                <BackLink label="Rules" onClick={() => toTab('rules')} />
+                <BackLink label="Memory" onClick={() => toTab('memory')} />
                 <ListBox className="mt-4">
                     <ListSkeleton />
                 </ListBox>
@@ -224,7 +207,7 @@ const RuleForm: React.FC<{ itemId: string; data: ReturnType<typeof useRules> }> 
     if (!isNew && !existing) {
         return (
             <div className="flex flex-col">
-                <BackLink label="Rules" onClick={() => toTab('rules')} />
+                <BackLink label="Memory" onClick={() => toTab('memory')} />
                 <ListBox className="mt-4">
                     <EmptyRow>{loadFailed ? 'Could not load rules' : 'Rule not found'}</EmptyRow>
                 </ListBox>
@@ -297,7 +280,7 @@ const RuleForm: React.FC<{ itemId: string; data: ReturnType<typeof useRules> }> 
                 }
             }}
         >
-            <BackLink label="Rules" onClick={() => guard(() => toTab('rules'))} />
+            <BackLink label="Memory" onClick={() => guard(() => toTab('memory'))} />
             <DetailHeader title={isNew ? 'New rule' : existing?.name} mono={!isNew}>
                 {existing && (
                     <Switch
@@ -314,7 +297,7 @@ const RuleForm: React.FC<{ itemId: string; data: ReturnType<typeof useRules> }> 
                 <span className="flex-1" />
                 {saved && <DoneHint>Saved</DoneHint>}
                 <span className="hidden md:block">
-                    <GhostButton onClick={() => guard(() => toTab('rules'))}>Cancel</GhostButton>
+                    <GhostButton onClick={() => guard(() => toTab('memory'))}>Cancel</GhostButton>
                 </span>
                 <WhiteButton type="submit" disabled={!canSave}>
                     {isSaving ? 'Saving' : 'Save rule'}
@@ -362,7 +345,7 @@ const RuleForm: React.FC<{ itemId: string; data: ReturnType<typeof useRules> }> 
                                 isOverLimit ? 'text-red-500' : 'text-[#7B7A79]'
                             )}
                         >
-                            {formatKib(size)} / {RULE_MAX_BYTES / 1024} KiB
+                            {formatSize(size)} / {RULE_MAX_BYTES / 1024} KiB
                         </span>
                     </div>
                     <textarea
@@ -389,7 +372,7 @@ const RuleForm: React.FC<{ itemId: string; data: ReturnType<typeof useRules> }> 
                     if (!existing) return
                     void run(async () => {
                         await deleteRule(existing.name)
-                        toTab('rules')
+                        toTab('memory')
                     }, 'Could not delete the rule')
                 }}
             />

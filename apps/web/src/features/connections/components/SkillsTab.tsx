@@ -14,7 +14,6 @@ import {
     FormError,
     GhostButton,
     ListBox,
-    ListHeader,
     ListRow,
     ListRows,
     ListSkeleton,
@@ -31,9 +30,11 @@ import {
     textareaClass,
     useFlash,
 } from './ConnectionsUi'
+import { ImportSetupModal } from './ImportSetupModal'
 
 import type { ConnectionsSkill, SkillRunner } from '../types'
 
+import { outlineButtonClass } from '@/features/profile/components/settingsStyles'
 import { cn } from '@/shared/lib/utils'
 
 // the same rules as the server
@@ -51,11 +52,15 @@ export const SkillsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     return <SkillsList />
 }
 
+const NEW_SKILL_PATH = '/settings/connections/skills/new'
+
 const SkillsList: React.FC = () => {
     const { navigate, toItem } = useConnectionsNav()
-    const { skills, isLoading, loadFailed, retry, setSkillEnabled, deleteSkill } = useSkills()
+    const { skills, isLoading, loadFailed, retry, saveSkill, setSkillEnabled, deleteSkill } =
+        useSkills()
     const [query, setQuery] = React.useState('')
     const [deleting, setDeleting] = React.useState<string | null>(null)
+    const [isImportOpen, setIsImportOpen] = React.useState(false)
     const [actionError, setActionError] = React.useState<string | null>(null)
 
     /** runs a change from a row. a change the server refuses shows above the list */
@@ -66,6 +71,15 @@ const SkillsList: React.FC = () => {
 
     const visible = skills
     const filtered = visible.filter((skill) => matchesQuery(query, skill.name, skill.description))
+    const importButton = (
+        <button
+            type="button"
+            onClick={() => setIsImportOpen(true)}
+            className={`${outlineButtonClass} hidden md:block`}
+        >
+            Import
+        </button>
+    )
 
     return (
         <div className="flex flex-col gap-4">
@@ -73,19 +87,14 @@ const SkillsList: React.FC = () => {
                 <div className="flex items-center gap-2">
                     <SearchInput value={query} onChange={setQuery} placeholder="Search skills" />
                     <span className="hidden md:block flex-1" />
-                    <PrimaryButton onClick={() => navigate('/settings/connections/skills/new')}>
+                    {importButton}
+                    <PrimaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
                         New skill
                     </PrimaryButton>
                 </div>
             )}
             <FormError>{actionError}</FormError>
             <ListBox>
-                <ListHeader>
-                    <span className="flex-1">Name</span>
-                    <span className="w-[130px]">Source</span>
-                    <span className="w-[110px]">Runs</span>
-                    <span className="w-[104px]" />
-                </ListHeader>
                 {isLoading ? (
                     <ListSkeleton />
                 ) : loadFailed ? (
@@ -98,12 +107,14 @@ const SkillsList: React.FC = () => {
                     </EmptyRow>
                 ) : visible.length === 0 ? (
                     <EmptyRow
+                        art="skills"
                         action={
-                            <SecondaryButton
-                                onClick={() => navigate('/settings/connections/skills/new')}
-                            >
-                                New skill
-                            </SecondaryButton>
+                            <div className="flex items-center gap-2">
+                                <SecondaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
+                                    New skill
+                                </SecondaryButton>
+                                {importButton}
+                            </div>
                         }
                     >
                         No skills yet
@@ -112,57 +123,62 @@ const SkillsList: React.FC = () => {
                     <EmptyRow>No results for "{query.trim()}"</EmptyRow>
                 ) : (
                     <ListRows>
-                        {filtered.map((skill) => {
-                            return (
-                                <ListRow
-                                    key={skill.name}
-                                    onClick={() => toItem('skills', skill.name)}
-                                >
-                                    <span className="flex-1 min-w-0 flex flex-col">
-                                        <span className="font-mono text-[#D6D5C9] truncate">
-                                            {skill.name}
-                                        </span>
-                                        <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
-                                            You · {RUNNER_LABEL[skill.runs]}
-                                        </span>
+                        {filtered.map((skill) => (
+                            <ListRow key={skill.name} onClick={() => toItem('skills', skill.name)}>
+                                {/* G4: the description is the grey line; who runs it is in ⋯ */}
+                                <span className="flex-1 min-w-0 flex flex-col">
+                                    <span
+                                        className={cn(
+                                            'font-mono truncate',
+                                            skill.enabled ? 'text-[#D6D5C9]' : 'text-[#7B7A79]'
+                                        )}
+                                    >
+                                        {skill.name}
                                     </span>
-                                    <span className="hidden md:block w-[130px] truncate text-[12.5px] text-[#7B7A79]">
-                                        You
+                                    <span className="text-[12px] text-[#7B7A79] truncate">
+                                        {skill.description}
                                     </span>
-                                    <span className="hidden md:block w-[110px] truncate text-[12.5px] text-[#7B7A79]">
-                                        {RUNNER_LABEL[skill.runs]}
-                                    </span>
-                                    <span className="md:w-[104px] flex items-center justify-end gap-2">
-                                        <RowActions
-                                            noun="skill"
-                                            onEdit={() => toItem('skills', skill.name)}
-                                            onDelete={() => setDeleting(skill.name)}
-                                        />
-                                        <Switch
-                                            checked={skill.enabled}
-                                            label={`Turn ${skill.name} on or off`}
-                                            onChange={(on) =>
-                                                run(
-                                                    setSkillEnabled(skill.name, on),
-                                                    'Could not update the skill'
-                                                )
-                                            }
-                                        />
-                                        <MoreMenu
-                                            mobileOnly
-                                            label={`${skill.name} options`}
-                                            items={[
-                                                {
-                                                    label: 'Delete skill',
-                                                    danger: true,
-                                                    onClick: () => setDeleting(skill.name),
+                                </span>
+                                <span className="flex items-center justify-end gap-2 shrink-0">
+                                    <RowActions
+                                        noun="skill"
+                                        onEdit={() => toItem('skills', skill.name)}
+                                        onDelete={() => setDeleting(skill.name)}
+                                    />
+                                    <Switch
+                                        checked={skill.enabled}
+                                        label={`Turn ${skill.name} on or off`}
+                                        onChange={(on) =>
+                                            run(
+                                                setSkillEnabled(skill.name, on),
+                                                'Could not update the skill'
+                                            )
+                                        }
+                                    />
+                                    <MoreMenu
+                                        label={`${skill.name} options`}
+                                        items={[
+                                            ...(['agent', 'user'] as const).map((runs) => ({
+                                                label: RUNNER_LABEL[runs],
+                                                checked: skill.runs === runs,
+                                                onClick: () => {
+                                                    if (skill.runs === runs) return
+                                                    run(
+                                                        saveSkill({ ...skill, runs }),
+                                                        'Could not update the skill'
+                                                    )
                                                 },
-                                            ]}
-                                        />
-                                    </span>
-                                </ListRow>
-                            )
-                        })}
+                                            })),
+                                            {
+                                                label: 'Delete skill',
+                                                danger: true,
+                                                onClick: () => setDeleting(skill.name),
+                                            },
+                                        ]}
+                                    />
+                                </span>
+                            </ListRow>
+                        ))}
                     </ListRows>
                 )}
             </ListBox>
@@ -176,6 +192,7 @@ const SkillsList: React.FC = () => {
                     setDeleting(null)
                 }}
             />
+            <ImportSetupModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />
         </div>
     )
 }
@@ -236,6 +253,7 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
     const [isSaving, setIsSaving] = React.useState(false)
     const [actionError, setActionError] = React.useState<string | null>(null)
     const [saved, flashSaved] = useFlash()
+    const [isImportOpen, setIsImportOpen] = React.useState(false)
 
     const isDirty = isNew
         ? Boolean(draft.name || draft.description || draft.body)
@@ -367,6 +385,15 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
             </DetailHeader>
 
             <div className="flex flex-col gap-4">
+                {isNew && (
+                    <button
+                        type="button"
+                        onClick={() => setIsImportOpen(true)}
+                        className="md:hidden -mt-2 self-start text-[12.5px] font-medium text-[#87B2F4] hover:underline cursor-pointer"
+                    >
+                        Import from a repository
+                    </button>
+                )}
                 <FormError>{actionError}</FormError>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="flex flex-col gap-1.5">
@@ -453,6 +480,7 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
             </div>
 
             {modal}
+            <ImportSetupModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />
             <ConfirmModal
                 isOpen={isDeleting}
                 title={`Delete ${existing?.name ?? ''}?`}

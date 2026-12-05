@@ -65,7 +65,6 @@ async function updateSessionDefaults(
     id: string,
     data: {
         defaultPlanFirst?: boolean
-        defaultOpenPullRequest?: boolean
     }
 ) {
     return prisma.user.update({
@@ -73,7 +72,6 @@ async function updateSessionDefaults(
         data,
         select: {
             defaultPlanFirst: true,
-            defaultOpenPullRequest: true,
         },
     })
 }

@@ -804,7 +804,8 @@ describe('Connections: skills and mcp servers (#632)', () => {
                 planFirst: false,
                 // no speed sent: a new session starts on fast
                 effort: 'fast',
-                openPullRequest: true,
+                // a pull request only when the user asks for one
+                openPullRequest: false,
                 disabledMcps: ['sentry'],
             })
         })

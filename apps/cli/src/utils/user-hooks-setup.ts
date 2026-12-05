@@ -13,7 +13,7 @@ import { isWorkspaceTrusted, resolveWorkspaceRoot } from './workspace-trust'
 
 import type { Agent } from '@december/agent'
 
-// the agent wiring moved to @december/shared, so a cloud session runs hooks the same way
+// the agent wiring lives in @december/shared
 export { MAX_STOP_HOOK_CONTINUES, appendHookContext } from '@december/shared'
 
 export interface UserHooksController extends UserHooksAgentController {

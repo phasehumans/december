@@ -6,7 +6,6 @@ import { useNavigate } from 'react-router-dom'
 import { ChangesWorkspace } from './ChangesWorkspace'
 import { DesktopWorkspace } from './DesktopWorkspace'
 import { MobileSessionActionsSheet } from './MobileSessionActionsSheet'
-import { TerminalWorkspace } from './TerminalWorkspace'
 import { WorkspaceHeader } from './WorkspaceHeader'
 import { WorkspaceScreenMainContent } from './WorkspaceScreenMainContent'
 
@@ -20,10 +19,12 @@ import { ChatThread as ChatSidebar } from '@/features/chat/components/ChatThread
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { useModelSelection } from '@/features/home/model-selection'
 import { MobileIconButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
+import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
+import { pushedBranchOf, toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
 import { sessionAPI } from '@/features/sessions/api/session'
 
-type MobileWorkspaceTab = 'chat' | 'changes' | 'desktop' | 'shell'
+type MobileWorkspaceTab = 'chat' | 'changes' | 'desktop'
 
 const ChangesTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
     <svg
@@ -54,19 +55,6 @@ const DesktopTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h
     </svg>
 )
 
-const ShellTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
-    <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        className={className}
-    >
-        <polyline points="3 4.5 7 8 3 11.5" strokeLinecap="round" strokeLinejoin="round" />
-        <line x1="8.5" y1="12" x2="13" y2="12" strokeLinecap="round" />
-    </svg>
-)
-
 const MOBILE_WORKSPACE_TABS: Array<{
     id: MobileWorkspaceTab
     label: string
@@ -86,11 +74,6 @@ const MOBILE_WORKSPACE_TABS: Array<{
         id: 'desktop',
         label: 'Desktop',
         icon: <DesktopTabIcon />,
-    },
-    {
-        id: 'shell',
-        label: 'Shell',
-        icon: <ShellTabIcon />,
     },
 ]
 
@@ -332,6 +315,34 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         if (mobilePrUrl) window.open(mobilePrUrl, '_blank', 'noopener,noreferrer')
     }
 
+    // a branch a run pushed with no pull request: "Create pull request" in the sheet
+    const storedPullRequest = useAppStore((state) => state.pullRequest)
+    const mobilePushedBranch = mobilePrLabel ? null : pushedBranchOf(storedPullRequest)
+    const createMobilePullRequest = useCreatePullRequest(projectId)
+
+    // the pull request of a session on a repository (or its pushed branch), read when the
+    // session opens, so the pull request tab and "Create pull request" show without a run
+    const hasRepository = Boolean(currentSession?.githubRepoName)
+    React.useEffect(() => {
+        if (!projectId || !hasRepository) return
+        let isCurrent = true
+        sessionAPI
+            .getSessionPullRequests(projectId)
+            .then((res) => {
+                const store = useAppStore.getState()
+                // a live update from a run is newer than this read
+                if (!isCurrent || store.pullRequest) return
+                const next = toStoredPullRequest(res)
+                if (next) store.setPullRequest(next)
+            })
+            .catch((error: unknown) => {
+                console.warn('[WorkspaceScreen] could not read the pull request', error)
+            })
+        return () => {
+            isCurrent = false
+        }
+    }, [projectId, hasRepository])
+
     const handleSaveMobileTitle = async (nextTitle: string) => {
         const trimmed = nextTitle.trim()
         if (!trimmed || trimmed === displayProjectName || !projectId) return
@@ -550,22 +561,6 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             </PanelErrorBoundary>
                         </div>
                     </div>
-
-                    {/* Shell Tab */}
-                    <div
-                        className={
-                            mobileActiveTab === 'shell'
-                                ? 'h-full min-h-0 flex flex-col'
-                                : 'hidden h-full min-h-0 flex flex-col'
-                        }
-                    >
-                        <PanelErrorBoundary resetKey={projectId}>
-                            <TerminalWorkspace
-                                previewSessionId={previewSession?.previewId || projectId}
-                                generatedFiles={activeFilesToDisplay}
-                            />
-                        </PanelErrorBoundary>
-                    </div>
                 </div>
 
                 <MobileSessionActionsSheet
@@ -575,6 +570,11 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     tag={sessionTag || null}
                     prLabel={mobilePrLabel}
                     onOpenPullRequest={handleOpenMobilePullRequest}
+                    onCreatePullRequest={
+                        mobilePushedBranch ? () => void createMobilePullRequest.create() : undefined
+                    }
+                    isCreatingPullRequest={createMobilePullRequest.isPending}
+                    createPullRequestError={createMobilePullRequest.error}
                     onRename={(nextTitle) => {
                         void handleSaveMobileTitle(nextTitle)
                     }}

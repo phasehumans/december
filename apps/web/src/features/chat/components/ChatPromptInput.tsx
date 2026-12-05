@@ -1,11 +1,15 @@
+import { useQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import React, { useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import type { ChatPromptInputProps } from '@/features/chat/types'
 
+import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
+import { usePromptConfig } from '@/features/home/promptConfig'
 import { SlashHelpPanel, SlashMenu } from '@/features/home/slash/SlashMenu'
+import { sessionAPI } from '@/features/sessions/api/session'
 import { Icons } from '@/shared/components/ui/Icons'
 import { PromptFooter } from '@/shared/components/ui/PromptFooter'
 
@@ -34,10 +38,14 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         dropdownPosition,
         isAtTriggered,
         isReposTriggered,
+        isSessionsTriggered,
         isSecretsTriggered,
         filteredProviders,
+        filteredSessions,
         filteredSecrets,
+        isSessionsLoading,
         isSecretsLoading,
+        handleSelectSession,
         handleSelectSecret,
         handleInputChange,
         handleSelect,
@@ -78,6 +86,22 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         onModelChange: props.onModelChange,
         onNavigate: navigate,
     })
+
+    // the plugin and MCP switches saved on this session, for the + menu lists. the same
+    // query as the workspace header, so it is read once
+    const sessionId: string | undefined = props.sessionId
+    const { data: openSession } = useQuery({
+        queryKey: ['session', sessionId],
+        queryFn: () => (sessionId ? sessionAPI.getSession(sessionId) : null),
+        enabled: Boolean(sessionId && isAuthenticated),
+    })
+    useEffect(() => {
+        if (!sessionId || !openSession?.config) return
+        usePromptConfig.getState().loadSessionSwitches(sessionId, {
+            pluginsOff: openSession.config.disabledPlugins ?? [],
+            mcpsOff: openSession.config.disabledMcps ?? [],
+        })
+    }, [sessionId, openSession])
 
     // Auto-focus on mount and when mode changes
     useEffect(() => {
@@ -196,6 +220,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     {isAuthenticated &&
                         isAtTriggered &&
                         !isReposTriggered &&
+                        !isSessionsTriggered &&
                         !isSecretsTriggered &&
                         !forceClose && (
                             <div
@@ -231,6 +256,18 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                                 )}
                             </div>
                         )}
+
+                    {isAuthenticated && isSessionsTriggered && !forceClose && (
+                        <SessionMentionMenu
+                            dropdownRef={dropdownRef}
+                            position={dropdownPosition}
+                            isLoading={isSessionsLoading}
+                            sessions={filteredSessions}
+                            selectedIndex={selectedIndex}
+                            setSelectedIndex={setSelectedIndex}
+                            onPick={handleSelectSession}
+                        />
+                    )}
 
                     {isAuthenticated && isSecretsTriggered && !forceClose && (
                         <div
@@ -295,6 +332,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     isAuthenticated={isAuthenticated}
                     onOpenAuth={onOpenAuth}
                     mode={props.mode || 'chat'}
+                    sessionId={sessionId}
                     selectedModel={selectedModel}
                     selectedProvider={selectedProvider}
                     selectedSource={selectedSource}
@@ -313,6 +351,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     onSlash={() => slash.open()}
                     slashCommands={slash.commands}
                     onPickCommand={slash.runCommand}
+                    onPickSession={handleSelectSession}
                     onPickSecret={handleSelectSecret}
                     onPickSkill={slash.addSkillChip}
                 />

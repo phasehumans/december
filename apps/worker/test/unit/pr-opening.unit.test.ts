@@ -1,3 +1,4 @@
+import { pickPullRequestTokens, wantsAppToken } from '@december/shared/git'
 import { describe, expect, it } from 'bun:test'
 
 import {
@@ -5,12 +6,10 @@ import {
     DECEMBER_IDENTITY,
     legacyTaskBranch,
     needsUserIdentity,
-    wantsAppToken,
     gitCommitCommand,
     gitIdentityCommand,
     hasWorkToPublish,
     pickCommitAuthor,
-    pickPullRequestTokens,
     pickTaskBranch,
     toUserIdentity,
 } from '../../src/pr-opening'
@@ -208,6 +207,25 @@ describe('pull request opening settings (#637)', () => {
                     appToken: 'app-token',
                 })
             ).toEqual(['user-token'])
+        })
+
+        it('leaves out a missing user token, so only the app opens it', () => {
+            expect(
+                pickPullRequestTokens({
+                    prAuthor: 'december',
+                    provider: 'GITHUB',
+                    userToken: null,
+                    appToken: 'app-token',
+                })
+            ).toEqual(['app-token'])
+            expect(
+                pickPullRequestTokens({
+                    prAuthor: 'user',
+                    provider: 'GITHUB',
+                    userToken: null,
+                    appToken: 'app-token',
+                })
+            ).toEqual([])
         })
     })
 
