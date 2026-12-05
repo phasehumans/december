@@ -3,7 +3,7 @@ import { describe, it, expect, afterAll } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 describe('Auth Device CLI Flow Integration Tests', () => {
     const testEmail = `devicetest-${Date.now()}@example.com`
@@ -28,7 +28,7 @@ describe('Auth Device CLI Flow Integration Tests', () => {
         })
         testUserId = user.id
 
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
 
         userAccessToken = authCookieToken(loginRes)
     })

@@ -3,7 +3,7 @@ import { describe, it, expect, afterAll } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 describe('Auth Account Management & Signout All Integration Tests', () => {
     const testEmail = `accounttest-${Date.now()}@example.com`
@@ -27,10 +27,10 @@ describe('Auth Account Management & Signout All Integration Tests', () => {
         testUserId = user.id
 
         // Login twice to create 2 sessions
-        const loginRes1 = await signInWithEmailCode(app, testEmail)
+        const loginRes1 = await signInWithPassword(app, testEmail)
         accessToken = authCookieToken(loginRes1)
 
-        await signInWithEmailCode(app, testEmail)
+        await signInWithPassword(app, testEmail)
 
         const activeSessions = await prisma.authSession.findMany({
             where: { userId: testUserId, isRevoked: false },
@@ -55,7 +55,7 @@ describe('Auth Account Management & Signout All Integration Tests', () => {
 
     it('2. DELETE /api/v1/auth/account - soft deletes user account and clears OAuth tokens', async () => {
         // Relogin to get fresh token
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
         const freshAccessToken = authCookieToken(loginRes)
         const installationId = `acct-del-${Date.now()}`
         await prisma.githubAppInstallation.create({
@@ -94,7 +94,7 @@ describe('Auth Account Management & Signout All Integration Tests', () => {
         await prisma.githubAppInstallation.delete({ where: { installationId } })
 
         // Signing in to a deleted account should fail
-        const loginDeletedRes = await signInWithEmailCode(app, testEmail)
+        const loginDeletedRes = await signInWithPassword(app, testEmail)
 
         expect(loginDeletedRes.status).toBe(403)
         expect(loginDeletedRes.body.message).toBe('account has been deleted')

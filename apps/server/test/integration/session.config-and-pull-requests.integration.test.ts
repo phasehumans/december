@@ -7,7 +7,7 @@ import request from 'supertest'
 import app from '../../src/app'
 import { env } from '../../src/env'
 import { sessionService } from '../../src/modules/session/session.service'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 import type { Prisma } from '@december/database'
 
@@ -90,8 +90,8 @@ describe('Session configuration and the pull requests list (#632)', () => {
         })
         otherId = other.id
 
-        ownerToken = authCookieToken(await signInWithEmailCode(app, ownerEmail))
-        otherToken = authCookieToken(await signInWithEmailCode(app, otherEmail))
+        ownerToken = authCookieToken(await signInWithPassword(app, ownerEmail))
+        otherToken = authCookieToken(await signInWithPassword(app, otherEmail))
     })
 
     beforeEach(async () => {

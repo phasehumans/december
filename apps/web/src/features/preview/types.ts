@@ -114,54 +114,6 @@ export interface PreviewWindowProps {
     onToggleSidebar: () => void
 }
 
-export type PlanPhaseId = 'reproduce' | 'locate' | 'implement' | 'test' | 'pr'
-export type PlanPhaseStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
-
-export interface PlanMilestone {
-    id: PlanPhaseId
-    title: string
-    description: string
-    status: PlanPhaseStatus
-    rationale?: string
-    logs: string[]
-    startedAt?: string
-    completedAt?: string
-}
-
-export interface SessionPlan {
-    sessionId: string
-    activePhaseId: PlanPhaseId
-    milestones: PlanMilestone[]
-    updatedAt: number
-}
-
-export interface TestCaseResult {
-    id: string
-    name: string
-    suite?: string
-    status: 'passed' | 'failed' | 'skipped'
-    durationMs?: number
-    failureMessage?: string
-    stackTrace?: string
-}
-
-export interface TestSuiteSummary {
-    total: number
-    passed: number
-    failed: number
-    skipped: number
-    durationMs?: number
-}
-
-export interface SessionTestReport {
-    command: string
-    status: 'passed' | 'failed' | 'error' | 'running'
-    summary: TestSuiteSummary
-    tests: TestCaseResult[]
-    rawOutput: string
-    executedAt: string
-}
-
 export interface BrowserViewportData {
     url?: string
     title?: string

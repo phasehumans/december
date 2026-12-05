@@ -6,6 +6,7 @@ import { sendSuccess } from '../../shared/response'
 
 import {
     updateNameSchema,
+    changePasswordSchema,
     updateNotificationSchema,
     updateOnboardingSchema,
     updateSessionDefaultsSchema,
@@ -54,6 +55,20 @@ const updateName = asyncHandler(async (req: Request, res: Response) => {
 
     const result = await settingService.updateName({ userId, name })
     return sendSuccess(res, 'name updated successfully', result)
+})
+
+const changePassword = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId as string | undefined
+    const sessionId = req.user?.sessionId as string | undefined
+
+    if (!userId || !sessionId) {
+        throw new AppError('unauthorized', 401)
+    }
+
+    const parseData = changePasswordSchema.parse(req.body)
+
+    const result = await settingService.changePassword({ ...parseData, userId, sessionId })
+    return sendSuccess(res, 'password saved', result)
 })
 
 const updateNotifications = asyncHandler(async (req: Request, res: Response) => {
@@ -267,6 +282,7 @@ export const settingController = {
     getMe,
     getProfile,
     updateName,
+    changePassword,
     updateNotifications,
     updateSessionDefaults,
     getToolDenyRules,

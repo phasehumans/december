@@ -8,6 +8,7 @@ import {
     startPreviewSchema,
 } from './runtime.schema'
 import { runtimeService } from './runtime.service'
+import { isRuntimeSecretValid } from './runtime.utils'
 
 import type { Request, Response } from 'express'
 
@@ -62,10 +63,7 @@ const deletePreview = asyncHandler(async (req: Request, res: Response) => {
 })
 
 const receiveRuntimeStatus = asyncHandler(async (req: Request, res: Response) => {
-    const expectedSecret = process.env.RUNTIME_SHARED_SECRET
-    const receivedSecret = req.header('x-december-runtime-secret')
-
-    if (expectedSecret && receivedSecret !== expectedSecret) {
+    if (!isRuntimeSecretValid(req.header('x-december-runtime-secret'))) {
         throw new AppError('unauthorized runtime callback', 401)
     }
 

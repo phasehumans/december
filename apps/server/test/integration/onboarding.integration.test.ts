@@ -4,7 +4,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { authService } from '../../src/modules/auth/auth.service'
-import { cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 // Every new user must go through /onboarding once: no sign-up path may set the completion date.
 describe('Onboarding: every new user starts not done', () => {
@@ -27,14 +27,14 @@ describe('Onboarding: every new user starts not done', () => {
         return user
     }
 
-    it('email code sign-up', async () => {
+    it('email and password sign-up', async () => {
         const startRes = await request(app)
-            .post('/api/v1/auth/email/start')
+            .post('/api/v1/auth/signup')
             .set('x-forwarded-for', getRandomIP())
-            .send({ email: emailUser })
+            .send({ email: emailUser, password: 'password-123' })
         expect(startRes.status).toBe(200)
 
-        const verifyRes = await signInWithEmailCode(app, emailUser)
+        const verifyRes = await signInWithPassword(app, emailUser)
         expect(verifyRes.status).toBe(200)
 
         const user = await completedAtFor(emailUser)

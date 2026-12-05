@@ -12,7 +12,7 @@ import {
     encodePullRequestCursor,
 } from '../../src/modules/session/session.utils'
 import { appCache } from '../../src/shared/cache'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 import type { Prisma } from '@december/database'
 
@@ -110,8 +110,8 @@ describe('Pull requests page server', () => {
             data: { email: otherEmail, name: 'PRs Other', emailVerified: true },
         })
         otherId = other.id
-        ownerToken = authCookieToken(await signInWithEmailCode(app, ownerEmail))
-        otherToken = authCookieToken(await signInWithEmailCode(app, otherEmail))
+        ownerToken = authCookieToken(await signInWithPassword(app, ownerEmail))
+        otherToken = authCookieToken(await signInWithPassword(app, otherEmail))
     })
 
     beforeEach(async () => {

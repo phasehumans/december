@@ -465,15 +465,24 @@ export type GetSessionDiff = {
     sessionId: string
 }
 
-export type GetSessionFileTree = {
-    userId: string
-    sessionId: string
-}
-
 export type GetSessionFileContent = {
     userId: string
     sessionId: string
     path: string
+}
+
+export type ParseWorkspaceFileRead = {
+    path: string
+    stdout: string
+}
+
+/** one file of the session workspace for the file viewer; size is in bytes */
+export interface WorkspaceFileContent {
+    path: string
+    content: string
+    binary: boolean
+    truncated: boolean
+    size?: number
 }
 
 export type GetSessionPullRequests = {
@@ -500,11 +509,6 @@ export type CreatedSessionPullRequest = {
     pullRequest: SessionPullRequest
     /** false: the session already had this pull request, nothing was opened */
     created: boolean
-}
-
-export type GetSessionPlan = {
-    userId: string
-    sessionId: string
 }
 
 export type SavedPullRequestRow = {
@@ -543,11 +547,6 @@ export type SessionPullRequest = {
     ciStatus?: 'passing' | 'pending' | 'failed'
     createdAt?: string
     updatedAt?: string
-}
-
-export interface GetSessionTests {
-    userId: string
-    sessionId: string
 }
 
 export interface GetSessionPreviewPort {

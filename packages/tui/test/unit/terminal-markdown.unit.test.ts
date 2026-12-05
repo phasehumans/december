@@ -336,3 +336,54 @@ describe('Terminal Markdown Formatter (Renderer)', () => {
         expect(codeSeg?.style?.bg).toBeUndefined()
     })
 })
+
+describe('lists, headings and bold with code (M1, M2, M3)', () => {
+    const rows = (md: string, width = 40) =>
+        formatMarkdownToLines(md, width).map((l) =>
+            l
+                .map((seg) => seg.text)
+                .join('')
+                .trimEnd()
+        )
+
+    it('wraps a list item under its text, not at column 0 (M1)', () => {
+        expect(rows('- Tech Stack: React 18, TypeScript, Vite, Tailwind CSS', 30)).toEqual([
+            '• Tech Stack: React 18,',
+            '  TypeScript, Vite, Tailwind',
+            '  CSS',
+        ])
+        expect(rows('1. Request-Response only: the client asks', 30)).toEqual([
+            '1. Request-Response only: the',
+            '   client asks',
+        ])
+    })
+
+    it('keeps nested list items indented (M2)', () => {
+        expect(rows('- Key Features:\n  - Problem catalog\n    - deep\n- Next')).toEqual([
+            '• Key Features:',
+            '  • Problem catalog',
+            '    • deep',
+            '• Next',
+        ])
+        expect(rows('1. Old Workarounds:\n   * Short Polling\n   * Long Polling')).toEqual([
+            '1. Old Workarounds:',
+            '  • Short Polling',
+            '  • Long Polling',
+        ])
+    })
+
+    it('parses ** and `code` inside headings and bold (M3)', () => {
+        const heading = formatMarkdownToLines('#### **A. Web Client (`/web`)**', 60)
+        expect(heading.map((l) => l.map((seg) => seg.text).join(''))).toEqual([
+            'A. Web Client (/web)',
+        ])
+        expect(heading[0]!.every((seg) => seg.style?.bold)).toBe(true)
+        expect(heading[0]!.find((seg) => seg.text === '/web')?.style?.fg).toBe(THEME.colors.brand)
+
+        const bullet = formatMarkdownToLines('- **`README.md`**: restored', 60)
+        expect(bullet[0]!.map((seg) => seg.text).join('')).toBe('• README.md: restored')
+        const code = bullet[0]!.find((seg) => seg.text === 'README.md')
+        expect(code?.style?.bold).toBe(true)
+        expect(code?.style?.fg).toBe(THEME.colors.brand)
+    })
+})

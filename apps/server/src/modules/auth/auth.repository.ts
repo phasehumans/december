@@ -59,6 +59,20 @@ async function consumeOtp(id: string, otpHash: string) {
     return count === 1
 }
 
+// a new password ends every sign-in: whoever knew the old one is signed out
+async function setPasswordAndRevokeSessions(userId: string, passwordHash: string) {
+    return prisma.$transaction([
+        prisma.user.update({
+            where: { id: userId },
+            data: { password: passwordHash },
+        }),
+        prisma.authSession.updateMany({
+            where: { userId, isRevoked: false },
+            data: { isRevoked: true, revokedAt: new Date() },
+        }),
+    ])
+}
+
 async function createSession(data: Prisma.AuthSessionUncheckedCreateInput) {
     return prisma.authSession.create({ data })
 }
@@ -164,6 +178,7 @@ async function deleteAccount(userId: string) {
                 githubConnected: false,
                 githubAppInstall: false,
                 githubUsername: null,
+                password: null,
             },
             select: {
                 id: true,
@@ -270,6 +285,7 @@ async function findActiveSessionsByUser(userId: string) {
 }
 
 export const authRepository = {
+    setPasswordAndRevokeSessions,
     findActiveSessionsByUser,
     findSessionUserAgents,
     claimOtpAttempt,

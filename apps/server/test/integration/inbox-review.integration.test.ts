@@ -56,26 +56,38 @@ describe('inbox review: inbox items and no extra mail', () => {
 
     describe('sign-up and sign-in', () => {
         const email = `inbox-signin-${stamp}@example.com`
+        const PASSWORD = 'inbox-password-1'
 
+        // the first call signs up (code), later calls log in with the password
         const signIn = async (userAgent: string) => {
-            const started = await request(app)
-                .post('/api/v1/auth/email/start')
-                .set('x-forwarded-for', getRandomIP())
-                .send({ email })
-            expect([200, 201, 429]).toContain(started.status)
-            await prisma.user.update({
-                where: { email },
-                data: {
-                    otpHash: await bcrypt.hash(CODE, env.BCRYPT_SALT_ROUNDS),
-                    otpExpiresAt: new Date(Date.now() + 10 * 60 * 1000 - 31 * 1000),
-                    otpAttempts: 0,
-                },
-            })
+            const existing = await prisma.user.findUnique({ where: { email } })
+            if (!existing) {
+                const started = await request(app)
+                    .post('/api/v1/auth/signup')
+                    .set('x-forwarded-for', getRandomIP())
+                    .send({ email, password: PASSWORD })
+                expect(started.status).toBe(200)
+                await prisma.user.update({
+                    where: { email },
+                    data: {
+                        otpHash: await bcrypt.hash(CODE, env.BCRYPT_SALT_ROUNDS),
+                        otpExpiresAt: new Date(Date.now() + 10 * 60 * 1000 - 31 * 1000),
+                        otpAttempts: 0,
+                    },
+                })
+                const res = await request(app)
+                    .post('/api/v1/auth/verify')
+                    .set('x-forwarded-for', getRandomIP())
+                    .set('User-Agent', userAgent)
+                    .send({ email, otp: CODE })
+                expect(res.status).toBe(200)
+                return
+            }
             const res = await request(app)
-                .post('/api/v1/auth/email/verify')
+                .post('/api/v1/auth/login')
                 .set('x-forwarded-for', getRandomIP())
                 .set('User-Agent', userAgent)
-                .send({ email, otp: CODE })
+                .send({ email, password: PASSWORD })
             expect(res.status).toBe(200)
         }
 

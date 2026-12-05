@@ -909,12 +909,18 @@ async function main() {
                         isError: Boolean(event.result.error),
                     })
                 } else if (event.type === 'AgentUsage') {
+                    // some providers (anthropic) count cached prompt tokens apart
+                    const cachedTokens = event.promptTokensExcludeCache
+                        ? (event.cacheReadInputTokens || 0) + (event.cacheCreationInputTokens || 0)
+                        : 0
                     differentialApp.state.contextTokens =
-                        event.promptTokens + event.completionTokens
+                        event.promptTokens + cachedTokens + event.completionTokens
                     differentialApp.addTurnOutputTokens(event.completionTokens)
                     void recordUsage({ ...event, sessionId: agent.sessionId })
                     differentialApp.render()
                 } else if (event.type === 'ContextCompacted') {
+                    // a provider error may have told us a smaller window for this model
+                    differentialApp.state.maxContextTokens = agent.getContextWindow()
                     differentialApp.appendCompactionMarker({
                         tokensBefore: event.tokensBefore,
                         tokensAfter: event.tokensAfter,
@@ -2489,6 +2495,11 @@ async function main() {
     })
 
     differentialApp.state.announcement = announcement
+
+    // the agent compacts against the same window the status bar shows (the provider's own list first)
+    agent.setContextWindowSource((model) =>
+        getModelContextWindow(model, differentialApp.state.selectedProvider)
+    )
 
     differentialApp.start()
 

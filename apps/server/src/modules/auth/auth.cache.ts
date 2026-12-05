@@ -102,3 +102,67 @@ class SessionCache {
 }
 
 export const sessionCache = new SessionCache()
+
+const LOGIN_FAIL_WINDOW_SEC = 15 * 60
+const LOGIN_MAX_FAILS = 10
+
+/**
+ * Wrong passwords per email, so one account cannot be guessed at from many addresses. After
+ * LOGIN_MAX_FAILS in the window the email cannot log in with a password until the window ends
+ * or the password is reset. Kept in Redis, or in memory when Redis is not ready.
+ */
+class LoginAttempts {
+    private fails = new Map<string, { count: number; expiresAt: number }>()
+
+    private key(email: string) {
+        return `auth:login-fails:${email}`
+    }
+
+    async isLocked(email: string): Promise<boolean> {
+        if (redisClient && redisClient.status === 'ready') {
+            try {
+                const count = Number(await redisClient.get(this.key(email))) || 0
+                return count >= LOGIN_MAX_FAILS
+            } catch (err) {
+                console.error('[LoginAttempts Redis Get Error]', err)
+            }
+        }
+        const entry = this.fails.get(email)
+        if (!entry || entry.expiresAt <= Date.now()) return false
+        return entry.count >= LOGIN_MAX_FAILS
+    }
+
+    async recordFail(email: string): Promise<void> {
+        if (redisClient && redisClient.status === 'ready') {
+            try {
+                const count = await redisClient.incr(this.key(email))
+                if (count === 1) await redisClient.expire(this.key(email), LOGIN_FAIL_WINDOW_SEC)
+                return
+            } catch (err) {
+                console.error('[LoginAttempts Redis Incr Error]', err)
+            }
+        }
+        const entry = this.fails.get(email)
+        if (!entry || entry.expiresAt <= Date.now()) {
+            this.fails.set(email, {
+                count: 1,
+                expiresAt: Date.now() + LOGIN_FAIL_WINDOW_SEC * 1000,
+            })
+            return
+        }
+        entry.count += 1
+    }
+
+    async clear(email: string): Promise<void> {
+        this.fails.delete(email)
+        if (redisClient && redisClient.status === 'ready') {
+            try {
+                await redisClient.del(this.key(email))
+            } catch (err) {
+                console.error('[LoginAttempts Redis Del Error]', err)
+            }
+        }
+    }
+}
+
+export const loginAttempts = new LoginAttempts()

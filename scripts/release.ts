@@ -14,8 +14,8 @@ if (!version) {
 
 console.log(`Releasing v${version}...`)
 
-// Pre-flight: sync the model catalog with what providers serve (keys from .env.parity when
-// present, public model lists otherwise), then check it
+// Pre-flight: sync the model catalog with what providers serve (keys from
+// ~/.december/parity.env when present, public model lists otherwise), then check it
 console.log('Syncing model provider catalog with live endpoints...')
 await $`bun run models:sync`
 await $`bun run models:metadata`

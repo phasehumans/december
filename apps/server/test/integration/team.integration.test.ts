@@ -8,7 +8,7 @@ import app from '../../src/app'
 import { env } from '../../src/env'
 import { byokUtils } from '../../src/modules/byok/byok.utils'
 import { setEmailQueue } from '../../src/modules/email/email.queue'
-import { cleanupTestUser, createSignedInUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { cleanupTestUser, createSignedInUser, getRandomIP, signInWithPassword } from '../helpers'
 
 // #640, the base of team accounts: a team for each user, invites, roles and the audit log
 describe('team accounts (the base)', () => {
@@ -775,7 +775,7 @@ describe('team accounts (the base)', () => {
                 .set('Authorization', `Bearer ${users.outsider.token}`)
 
         try {
-            const signIn = await signInWithEmailCode(app, emails.outsider)
+            const signIn = await signInWithPassword(app, emails.outsider)
             expect(signIn.status).toBe(200)
             const saved = await call('post', '/secrets').send({ name: secretName, value: 'v1' })
             expect(saved.status).toBe(201)

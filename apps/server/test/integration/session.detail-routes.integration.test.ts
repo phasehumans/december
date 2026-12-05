@@ -1,17 +1,17 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+
 import { prisma } from '@december/database'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
 import { ensureStorageBucket } from '../../src/config/s3'
+import { setMockSandboxRunner } from '../../src/modules/platform/platform.utils'
 import { runtimeService } from '../../src/modules/runtime/runtime.service'
-import {
-    deletePrefix,
-    putTextFile,
-    sessionPrefix,
-    sessionWorkspaceKey,
-} from '../../src/shared/project-storage'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { deletePrefix, sessionPrefix } from '../../src/shared/project-storage'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 // the detail routes of one session: create, read, messages and the read-only views
 describe('session detail routes', () => {
@@ -33,6 +33,15 @@ describe('session detail routes', () => {
     let mainId: string
     const storedSessionIds: string[] = []
 
+    // each sandbox is a folder here: the read script runs in bash with ROOT set to it
+    const machinesDir = mkdtempSync(join(tmpdir(), 'december-machines-'))
+    const machineRoot = (vmId: string) => join(machinesDir, vmId)
+    const writeMachineFile = (vmId: string, path: string, content: string) => {
+        const file = join(machineRoot(vmId), path)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, content)
+    }
+
     const as = (token?: string) => {
         const withAuth = (req: request.Test) => {
             const sent = req.set('x-forwarded-for', getRandomIP())
@@ -50,7 +59,7 @@ describe('session detail routes', () => {
         const user = await prisma.user.create({
             data: { email, name: `Detail ${label}`, emailVerified: true, creditBalance },
         })
-        const token = authCookieToken(await signInWithEmailCode(app, email))
+        const token = authCookieToken(await signInWithPassword(app, email))
         return { id: user.id, token }
     }
 
@@ -64,6 +73,16 @@ describe('session detail routes', () => {
 
     beforeAll(async () => {
         await ensureStorageBucket()
+        setMockSandboxRunner(async ({ sandboxId, command, envs }) => {
+            const run = Bun.spawnSync(['bash', '-c', command], {
+                env: { PATH: process.env.PATH, ...envs, ROOT: machineRoot(String(sandboxId)) },
+            })
+            return {
+                exitCode: run.exitCode,
+                stdout: run.stdout.toString(),
+                stderr: run.stderr.toString(),
+            }
+        })
         const owner = await makeUser('owner', 5000)
         const stranger = await makeUser('stranger', 5000)
         const broke = await makeUser('broke', 0)
@@ -90,13 +109,16 @@ describe('session detail routes', () => {
         })
         mainId = main.id
         storedSessionIds.push(mainId)
-        await putTextFile({
-            key: sessionWorkspaceKey(mainId, 'src/secret.ts'),
-            content: `export const value = '${SECRET}'\n`,
-        })
+        writeMachineFile(
+            `vm-detail-${stamp}`,
+            'src/secret.ts',
+            `export const value = '${SECRET}'\n`
+        )
     })
 
     afterAll(async () => {
+        setMockSandboxRunner(null)
+        rmSync(machinesDir, { recursive: true, force: true })
         for (const sessionId of storedSessionIds) {
             await deletePrefix(sessionPrefix(sessionId)).catch((error: unknown) => {
                 console.warn('[test] could not remove stored files:', error)
@@ -115,11 +137,8 @@ describe('session detail routes', () => {
         '',
         '/messages',
         '/diff',
-        '/files',
         '/file?path=src/secret.ts',
         '/pull-requests',
-        '/plan',
-        '/tests',
         '/preview-port',
         '/desktop-viewport',
         '/pending-question',
@@ -644,53 +663,45 @@ describe('session detail routes', () => {
         })
     })
 
-    describe('GET /session/:id/files and /file', () => {
+    describe('GET /session/:id/file', () => {
+        const filesVm = `vm-files-${stamp}`
+        const otherVm = `vm-other-${stamp}`
         let otherId: string
         let filesId: string
 
         beforeAll(async () => {
-            const files = await prisma.session.create({ data: { userId: ownerId, title: 'Files' } })
+            const files = await prisma.session.create({
+                data: {
+                    userId: ownerId,
+                    title: 'Files',
+                    vmId: filesVm,
+                    sandboxStatus: 'RUNNING',
+                },
+            })
             filesId = files.id
-            storedSessionIds.push(filesId)
-            await putTextFile({ key: sessionWorkspaceKey(filesId, 'README.md'), content: '# hi' })
-            await putTextFile({
-                key: sessionWorkspaceKey(filesId, 'src/app/index.ts'),
-                content: 'console.log(1)',
-            })
-            await putTextFile({
-                key: sessionWorkspaceKey(filesId, 'bin/tool'),
-                content: 'abc\u0000def',
-            })
-            await putTextFile({
-                key: sessionWorkspaceKey(filesId, 'big.txt'),
-                content: 'a'.repeat(1_000_010),
-            })
+            writeMachineFile(filesVm, 'README.md', '# hi')
+            writeMachineFile(filesVm, 'src/app/index.ts', 'console.log(1)')
+            writeMachineFile(filesVm, 'bin/tool', 'abc\u0000def')
+            writeMachineFile(filesVm, 'big.txt', 'a'.repeat(1_000_010))
+            writeMachineFile(filesVm, 'empty.txt', '')
 
-            // another user's session, whose file must stay out of reach
+            // another user's sandbox, whose file must stay out of reach
             const other = await prisma.session.create({
-                data: { userId: strangerId, title: 'Other files' },
+                data: {
+                    userId: strangerId,
+                    title: 'Other files',
+                    vmId: otherVm,
+                    sandboxStatus: 'RUNNING',
+                },
             })
             otherId = other.id
-            storedSessionIds.push(otherId)
-            await putTextFile({
-                key: sessionWorkspaceKey(otherId, 'private.txt'),
-                content: `stranger ${SECRET}`,
-            })
-        })
-
-        it("lists every file of the session's workspace and nothing else", async () => {
-            const res = await as(ownerToken).get(`/session/${filesId}/files`)
-            expect(res.status).toBe(200)
-            expect([...res.body.data.files].sort()).toEqual(
-                ['README.md', 'big.txt', 'bin/tool', 'src/app/index.ts'].sort()
+            writeMachineFile(otherVm, 'private.txt', `stranger ${SECRET}`)
+            // links that point out of the workspace
+            symlinkSync(
+                join(machineRoot(otherVm), 'private.txt'),
+                join(machineRoot(filesVm), 'out')
             )
-        })
-
-        it('lists no files for a session with none', async () => {
-            const empty = await prisma.session.create({ data: { userId: ownerId, title: 'None' } })
-            const res = await as(ownerToken).get(`/session/${empty.id}/files`)
-            expect(res.status).toBe(200)
-            expect(res.body.data.files).toEqual([])
+            symlinkSync(machineRoot(otherVm), join(machineRoot(filesVm), 'outdir'))
         })
 
         it('returns the text of a file', async () => {
@@ -712,6 +723,14 @@ describe('session detail routes', () => {
             expect(res.body.data.content).toBe('# hi')
         })
 
+        it('returns an empty file as empty text', async () => {
+            const res = await as(ownerToken).get(`/session/${filesId}/file?path=empty.txt`)
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual(
+                expect.objectContaining({ content: '', binary: false, size: 0 })
+            )
+        })
+
         it('does not show a binary file', async () => {
             const res = await as(ownerToken).get(`/session/${filesId}/file?path=bin/tool`)
             expect(res.status).toBe(200)
@@ -728,29 +747,41 @@ describe('session detail routes', () => {
             expect(res.body.data.size).toBe(1_000_010)
         })
 
-        it('returns empty text for a missing file', async () => {
-            const res = await as(ownerToken).get(`/session/${filesId}/file?path=nope.txt`)
-            expect(res.status).toBe(200)
-            expect(res.body.data.content).toBe('')
-            expect(res.body.data.binary).toBe(false)
+        it('returns empty text for a missing file or a folder', async () => {
+            for (const path of ['nope.txt', 'src']) {
+                const res = await as(ownerToken).get(`/session/${filesId}/file`).query({ path })
+                expect(res.status).toBe(200)
+                expect(res.body.data.content).toBe('')
+                expect(res.body.data.binary).toBe(false)
+            }
         })
 
         for (const path of [
-            `../${'x'}/../../${'OTHER'}/workspace/private.txt`,
-            '../../OTHER/workspace/private.txt',
-            '..\\..\\OTHER\\workspace\\private.txt',
-            '....//....//OTHER/workspace/private.txt',
-            '/../../../sessions/OTHER/workspace/private.txt',
+            '../OTHER/private.txt',
+            '../../OTHER/private.txt',
+            '..\\OTHER\\private.txt',
+            '/../OTHER/private.txt',
+            'src/../../OTHER/private.txt',
+            'out',
+            'outdir/private.txt',
+            '$(cat ../OTHER/private.txt)',
+            '"; cat ../OTHER/private.txt; echo "',
         ]) {
-            it(`does not leave the session with a path like ${path}`, async () => {
+            it(`does not leave the workspace with a path like ${path}`, async () => {
                 const res = await as(ownerToken)
                     .get(`/session/${filesId}/file`)
-                    .query({ path: path.replace(/OTHER/g, otherId) })
+                    .query({ path: path.replace(/OTHER/g, otherVm) })
                 expect(res.status).toBe(200)
                 expect(res.body.data.content).toBe('')
                 expect(JSON.stringify(res.body)).not.toContain(SECRET)
             })
         }
+
+        it('refuses a session with no machine (409)', async () => {
+            const none = await prisma.session.create({ data: { userId: ownerId, title: 'None' } })
+            const res = await as(ownerToken).get(`/session/${none.id}/file?path=README.md`)
+            expect(res.status).toBe(409)
+        })
 
         it('refuses a missing or empty path (400)', async () => {
             for (const query of ['', '?path=']) {
@@ -765,8 +796,8 @@ describe('session detail routes', () => {
             expect(res.status).toBe(400)
         })
 
-        it("never lists another user's files", async () => {
-            const res = await as(ownerToken).get(`/session/${otherId}/files`)
+        it("never reads another user's files", async () => {
+            const res = await as(ownerToken).get(`/session/${otherId}/file?path=private.txt`)
             expect(res.status).toBe(404)
             expectNoLeak(res)
         })
@@ -779,19 +810,6 @@ describe('session detail routes', () => {
             const res = await as(ownerToken).get(`/session/${mainId}/diff`)
             expect(res.status).toBe(200)
             expect(res.body.data).toEqual({ gitStatus: '', gitDiff: '' })
-        })
-
-        it('plan is null', async () => {
-            const res = await as(ownerToken).get(`/session/${mainId}/plan`)
-            expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({ plan: null })
-        })
-
-        it('tests are null', async () => {
-            const res = await as(ownerToken).get(`/session/${mainId}/tests`)
-            expect(res.status).toBe(200)
-            expect(res.body.success).toBe(true)
-            expect(res.body.data).toBeNull()
         })
 
         it('desktop viewport is null', async () => {

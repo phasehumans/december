@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from 'lucide-react'
 import React from 'react'
 
 import { AuthModalBrand } from './AuthModalBrand'
@@ -19,17 +20,22 @@ const legalLinkClass = 'text-white hover:text-[#EDEDED] transition-colors'
 export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
     authMode,
     email,
+    password,
+    notice,
     errorMessage,
     isAuthPending,
     isGooglePending,
     isGithubPending,
     onEmailChange,
+    onPasswordChange,
+    onForgotPassword,
     onGoogleLogin,
     onGithubLogin,
     onSubmit,
     onToggleAuthMode,
 }) => {
     const isSignup = authMode === 'signup'
+    const [showPassword, setShowPassword] = React.useState(false)
 
     return (
         <div className="flex flex-col">
@@ -91,6 +97,45 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                     className={authInputClass}
                 />
 
+                <div className="relative">
+                    <input
+                        id="auth-password"
+                        aria-label="Password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={isSignup ? 8 : undefined}
+                        autoComplete={isSignup ? 'new-password' : 'current-password'}
+                        placeholder="Password"
+                        value={password}
+                        onChange={(event) => onPasswordChange(event.target.value)}
+                        disabled={isAuthPending}
+                        className={`${authInputClass} pr-9`}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => setShowPassword((shown) => !shown)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#737373] hover:text-[#EDEDED] transition-colors cursor-pointer"
+                    >
+                        {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                </div>
+
+                {!isSignup && (
+                    <button
+                        type="button"
+                        onClick={onForgotPassword}
+                        disabled={isAuthPending}
+                        className="self-end font-sans text-xs text-[#888888] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                        Forgot password?
+                    </button>
+                )}
+
+                {notice && !errorMessage && (
+                    <p className="font-sans text-xs text-[#888888] px-1 text-center">{notice}</p>
+                )}
+
                 {errorMessage && (
                     <p className="font-sans text-xs text-red-400 px-1 text-center">
                         {errorMessage}
@@ -99,7 +144,7 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
 
                 <button
                     type="submit"
-                    disabled={isAuthPending || email.trim().length === 0}
+                    disabled={isAuthPending || email.trim().length === 0 || password.length === 0}
                     className={`${authPrimaryButtonClass} mt-0.5`}
                 >
                     {isAuthPending ? 'Please wait...' : isSignup ? 'Sign up' : 'Log in'}

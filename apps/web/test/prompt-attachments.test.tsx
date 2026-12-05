@@ -469,9 +469,6 @@ describe('attachments on a chat message', () => {
                 role="user"
                 content="read these"
                 attachments={[{ name: 'notes.txt' }, { name: 'shot.png' }]}
-                isGenerating={false}
-                executionTime={0}
-                index={0}
             />
         )
         expect(screen.getByText('read these')).toBeTruthy()

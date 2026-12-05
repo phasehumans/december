@@ -3,7 +3,7 @@
 December is a better coding agent. It reads your code, writes changes, and runs commands in your terminal or in the cloud at [trydecember.com](https://trydecember.com).
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8e15b973-eddc-4bcb-96a0-26d37c35c718" alt="December" width="100%"/>
+  <img src="https://trydecember.com/illustrations/terminal.png" alt="December running in a terminal" width="100%"/>
 </p>
 
 - Use any model. Link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, or Gemini), sign in with December, or use your own API keys from 40+ providers.

@@ -7,21 +7,24 @@ import { FileWorkspace } from './FileWorkspace'
 import { PlanChecklistPanel } from './PlanChecklistPanel'
 import { PullRequestsWorkspace } from './PullRequestsWorkspace'
 import { TerminalWorkspace } from './TerminalWorkspace'
-import { TestVerificationPanel } from './TestVerificationPanel'
-import { ALL_TAB_DEFS, FileTabIcon, WorkspaceHeaderViewTabs } from './WorkspaceHeaderViewTabs'
+import { FileTabIcon, WorkspaceHeaderViewTabs } from './WorkspaceHeaderViewTabs'
 
+import type { ChangesFocus } from './ChangesWorkspace'
 import type { WorkspaceTabId } from './WorkspaceHeaderViewTabs'
 import type { GeneratedProjectFile, PreviewSessionStatus } from '@/features/preview/types'
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
 
 import { useAppStore } from '@/app/store'
+import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
 import {
     clearWorkspaceTabRequest,
     onWorkspaceTabRequest,
+    peekWorkspaceChangesPath,
     peekWorkspaceFilePath,
     peekWorkspaceTabRequest,
 } from '@/features/preview/lib/workspaceTabRequest'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { readIsPhone } from '@/shared/lib/useIsPhone'
 
 interface WorkspaceScreenMainContentProps {
     isChatSidebarCollapsed: boolean
@@ -69,7 +72,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     const [openTabs, setOpenTabs] = React.useState<WorkspaceTabId[]>([
         'plan',
         'changes',
-        'tests',
         'desktop',
         'shell',
     ])
@@ -79,6 +81,21 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     const pullRequest = useAppStore((state) => state.pullRequest)
     // the file that /open shows in the file tab
     const [openFilePath, setOpenFilePath] = React.useState<string | null>(null)
+    // the file a chat row asked to see in Changes
+    const [changesFocus, setChangesFocus] = React.useState<ChangesFocus | null>(null)
+    const focusIdRef = React.useRef(0)
+    // once shown, the request is dropped, so a later visit to Changes does not jump back
+    const handleFocusApplied = React.useCallback((id: number) => {
+        setChangesFocus((prev) => (prev?.id === id ? null : prev))
+    }, [])
+    const workspaceCounts = useWorkspaceCounts()
+    const tabCounts = React.useMemo(
+        () => ({
+            ...(workspaceCounts.plan ? { plan: workspaceCounts.plan } : {}),
+            ...(workspaceCounts.changes > 0 ? { changes: String(workspaceCounts.changes) } : {}),
+        }),
+        [workspaceCounts.plan, workspaceCounts.changes]
+    )
     const fileTab = React.useMemo(
         () =>
             openFilePath
@@ -149,18 +166,26 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         setActiveTab(tabId)
     }
 
-    // a pull request row or the /diff command asked for a tab. the pull request tab
-    // waits until the session's pull request is loaded
+    // a pull request row, a chat row or the /diff command asked for a tab. the pull request
+    // tab waits until the session's pull request is loaded. on a phone the phone tabs show
+    // Changes and Plan, so they take those requests
     const hasPullRequest = Boolean(pullRequest)
     React.useEffect(() => {
         const applyRequest = () => {
             const requested = peekWorkspaceTabRequest()
             if (!requested) return
             if (requested === 'pull_requests' && !hasPullRequest) return
+            if ((requested === 'changes' || requested === 'plan') && readIsPhone()) return
             if (requested === 'file') {
                 const path = peekWorkspaceFilePath()
                 if (!path) return
                 setOpenFilePath(path)
+            }
+            if (requested === 'changes') {
+                const path = peekWorkspaceChangesPath()
+                focusIdRef.current += 1
+                // no path ("Review"): the tab opens where it is, with no old file request
+                setChangesFocus(path ? { path, id: focusIdRef.current } : null)
             }
             clearWorkspaceTabRequest()
             setOpenTabs((prev) => (prev.includes(requested) ? prev : [...prev, requested]))
@@ -169,8 +194,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         applyRequest()
         return onWorkspaceTabRequest(applyRequest)
     }, [hasPullRequest])
-
-    const activeDef = ALL_TAB_DEFS.find((t) => t.id === activeTab)
 
     return (
         <div className="flex-1 flex flex-col h-full bg-[#141414] relative overflow-hidden min-h-0">
@@ -185,6 +208,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     onBack={onBack}
                     availablePrs={availablePrs}
                     fileTab={fileTab}
+                    counts={tabCounts}
                 />
 
                 <Tooltip
@@ -222,7 +246,9 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                 />
             </div>
 
-            {activeTab === 'changes' && <ChangesWorkspace />}
+            {activeTab === 'changes' && (
+                <ChangesWorkspace focus={changesFocus} onFocusApplied={handleFocusApplied} />
+            )}
 
             <div
                 className={
@@ -242,11 +268,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                 />
             )}
 
-            {activeTab === 'plan' && (
-                <PlanChecklistPanel
-                    sessionId={previewSession?.previewId || projectId || undefined}
-                />
-            )}
+            {activeTab === 'plan' && <PlanChecklistPanel />}
 
             {activeTab === 'file' && openFilePath && (
                 <FileWorkspace
@@ -254,37 +276,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     path={openFilePath}
                 />
             )}
-
-            {activeTab === 'tests' && (
-                <TestVerificationPanel
-                    sessionId={previewSession?.previewId || projectId || undefined}
-                />
-            )}
-
-            {activeTab !== 'desktop' &&
-                activeTab !== 'changes' &&
-                activeTab !== 'shell' &&
-                activeTab !== 'pull_requests' &&
-                activeTab !== 'plan' &&
-                activeTab !== 'tests' &&
-                activeTab !== 'file' && (
-                    <div className="flex-1 flex flex-col items-center justify-center bg-[#141414] text-[#8E8D8C] select-none p-6 font-sans w-full h-full">
-                        <div className="flex flex-col items-center gap-3 max-w-sm text-center">
-                            <div className="w-10 h-10 rounded-xl bg-[#1E1E20] border border-[#2A2A2D] flex items-center justify-center text-[#A1A1AA]">
-                                {activeDef?.icon}
-                            </div>
-                            <div className="flex flex-col gap-1">
-                                <span className="text-[14px] font-semibold text-[#EDEDEF]">
-                                    {activeDef?.label} View
-                                </span>
-                                <span className="text-[12px] text-[#8E8D8C]">
-                                    Workspace options and details for{' '}
-                                    {activeDef?.label.toLowerCase()} will appear here.
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                )}
         </div>
     )
 }

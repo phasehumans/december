@@ -1,13 +1,14 @@
+import bcrypt from 'bcrypt'
 import { describe, it, expect } from 'bun:test'
 
-import { sessionCache } from '../../src/modules/auth/auth.cache'
+import { loginAttempts, sessionCache } from '../../src/modules/auth/auth.cache'
 import { authRepository } from '../../src/modules/auth/auth.repository'
 import { authService } from '../../src/modules/auth/auth.service'
 import { notificationService } from '../../src/modules/notification/notification.service'
 import { AppError } from '../../src/shared/appError'
 
 describe('Auth Service - Unit Tests', () => {
-    describe('startEmailAuth', () => {
+    describe('signup', () => {
         it('should throw AppError 403 if the account was deleted', async () => {
             const originalFind = authRepository.findUserByEmail
             authRepository.findUserByEmail = (async () => ({
@@ -18,7 +19,7 @@ describe('Auth Service - Unit Tests', () => {
 
             try {
                 await expect(
-                    authService.startEmailAuth({ email: 'deleted@example.com' })
+                    authService.signup({ email: 'deleted@example.com', password: 'password-123' })
                 ).rejects.toThrow(new AppError('account has been deleted', 403))
             } finally {
                 authRepository.findUserByEmail = originalFind
@@ -35,7 +36,7 @@ describe('Auth Service - Unit Tests', () => {
 
             try {
                 await expect(
-                    authService.startEmailAuth({ email: 'recent@example.com' })
+                    authService.signup({ email: 'recent@example.com', password: 'password-123' })
                 ).rejects.toThrow(
                     new AppError('please wait a few seconds before requesting a new code', 429)
                 )
@@ -45,14 +46,14 @@ describe('Auth Service - Unit Tests', () => {
         })
     })
 
-    describe('verifyEmailAuth', () => {
+    describe('verifySignup', () => {
         it('should throw AppError 401 if no user or code exists', async () => {
             const originalFind = authRepository.findUserByEmail
             authRepository.findUserByEmail = (async () => null) as any
 
             try {
                 await expect(
-                    authService.verifyEmailAuth({ email: 'unknown@example.com', otp: '123456' })
+                    authService.verifySignup({ email: 'unknown@example.com', otp: '123456' })
                 ).rejects.toThrow(new AppError('invalid or expired code, request a new one', 401))
             } finally {
                 authRepository.findUserByEmail = originalFind
@@ -71,7 +72,7 @@ describe('Auth Service - Unit Tests', () => {
 
             try {
                 await expect(
-                    authService.verifyEmailAuth({ email: 'deleted@example.com', otp: '123456' })
+                    authService.verifySignup({ email: 'deleted@example.com', otp: '123456' })
                 ).rejects.toThrow(new AppError('account has been deleted', 403))
             } finally {
                 authRepository.findUserByEmail = originalFind
@@ -79,7 +80,7 @@ describe('Auth Service - Unit Tests', () => {
         })
     })
 
-    describe('verifyEmailAuth attempt limit', () => {
+    describe('email code attempt limit (password reset)', () => {
         const otpHash = '$2b$04$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01'
 
         const withUser = async (
@@ -119,7 +120,10 @@ describe('Auth Service - Unit Tests', () => {
                 },
                 async () => {
                     await expect(
-                        authService.verifyEmailAuth({ email: 'otp@example.com', otp: '123456' })
+                        authService.verifyPasswordResetCode({
+                            email: 'otp@example.com',
+                            otp: '123456',
+                        })
                     ).rejects.toThrow(new AppError('too many attempts, request a new code', 429))
                     expect(compared).toBe(false)
                 }
@@ -134,7 +138,10 @@ describe('Auth Service - Unit Tests', () => {
                 },
                 async () => {
                     await expect(
-                        authService.verifyEmailAuth({ email: 'otp@example.com', otp: '123456' })
+                        authService.verifyPasswordResetCode({
+                            email: 'otp@example.com',
+                            otp: '123456',
+                        })
                     ).rejects.toThrow(new AppError('too many attempts, request a new code', 429))
                 }
             )
@@ -148,15 +155,18 @@ describe('Auth Service - Unit Tests', () => {
                 },
                 async () => {
                     await expect(
-                        authService.verifyEmailAuth({ email: 'otp@example.com', otp: '123456' })
+                        authService.verifyPasswordResetCode({
+                            email: 'otp@example.com',
+                            otp: '123456',
+                        })
                     ).rejects.toThrow(new AppError('invalid code', 401))
                 }
             )
         })
     })
 
-    describe('startEmailAuth race', () => {
-        it('returns 429, not 500, when another start created the user first', async () => {
+    describe('signup race', () => {
+        it('returns 429, not 500, when another sign-up created the user first', async () => {
             const originalFind = authRepository.findUserByEmail
             const originalCreate = authRepository.createUser
             authRepository.findUserByEmail = (async () => null) as any
@@ -166,7 +176,7 @@ describe('Auth Service - Unit Tests', () => {
 
             try {
                 await expect(
-                    authService.startEmailAuth({ email: 'race@example.com' })
+                    authService.signup({ email: 'race@example.com', password: 'password-123' })
                 ).rejects.toThrow(
                     new AppError('please wait a few seconds before requesting a new code', 429)
                 )
@@ -174,6 +184,137 @@ describe('Auth Service - Unit Tests', () => {
                 authRepository.findUserByEmail = originalFind
                 authRepository.createUser = originalCreate
             }
+        })
+    })
+
+    describe('signup of a verified email', () => {
+        it('refuses with 409 and sends no code', async () => {
+            const originalFind = authRepository.findUserByEmail
+            const originalUpdate = authRepository.updateUser
+            let updated = false
+            authRepository.findUserByEmail = (async () => ({
+                id: 'user-v',
+                email: 'taken@example.com',
+                emailVerified: true,
+            })) as any
+            authRepository.updateUser = (async () => {
+                updated = true
+            }) as any
+
+            try {
+                await expect(
+                    authService.signup({ email: 'taken@example.com', password: 'password-123' })
+                ).rejects.toThrow(
+                    new AppError('an account with this email already exists, log in instead', 409)
+                )
+                expect(updated).toBe(false)
+            } finally {
+                authRepository.findUserByEmail = originalFind
+                authRepository.updateUser = originalUpdate
+            }
+        })
+
+        it('verifySignup refuses a verified account, so a reset code cannot sign in there', async () => {
+            const originalFind = authRepository.findUserByEmail
+            authRepository.findUserByEmail = (async () => ({
+                id: 'user-v',
+                email: 'taken@example.com',
+                emailVerified: true,
+                otpHash: 'hash',
+                otpExpiresAt: new Date(Date.now() + 60 * 1000),
+            })) as any
+
+            try {
+                await expect(
+                    authService.verifySignup({ email: 'taken@example.com', otp: '123456' })
+                ).rejects.toThrow(new AppError('invalid or expired code, request a new one', 401))
+            } finally {
+                authRepository.findUserByEmail = originalFind
+            }
+        })
+    })
+
+    describe('login', () => {
+        const withUser = async (user: object | null, run: () => Promise<void>) => {
+            const originalFind = authRepository.findUserByEmail
+            authRepository.findUserByEmail = (async () => user) as any
+            try {
+                await run()
+            } finally {
+                authRepository.findUserByEmail = originalFind
+                await loginAttempts.clear('login@example.com')
+            }
+        }
+
+        it('gives the same answer for an unknown email and a wrong password', async () => {
+            const password = await bcrypt.hash('right-password', 4)
+            await withUser(null, async () => {
+                await expect(
+                    authService.login({ email: 'login@example.com', password: 'wrong-password' })
+                ).rejects.toThrow(new AppError('invalid email or password', 401))
+            })
+            await withUser(
+                { id: 'u', email: 'login@example.com', emailVerified: true, password },
+                async () => {
+                    await expect(
+                        authService.login({
+                            email: 'login@example.com',
+                            password: 'wrong-password',
+                        })
+                    ).rejects.toThrow(new AppError('invalid email or password', 401))
+                }
+            )
+        })
+
+        it('tells an account with no password how to sign in', async () => {
+            await withUser(
+                { id: 'u', email: 'login@example.com', emailVerified: true, password: null },
+                async () => {
+                    await expect(
+                        authService.login({ email: 'login@example.com', password: 'anything-1' })
+                    ).rejects.toThrow(/no password yet/)
+                }
+            )
+        })
+
+        it('refuses an unfinished sign-up only after the password matches', async () => {
+            const password = await bcrypt.hash('right-password', 4)
+            await withUser(
+                { id: 'u', email: 'login@example.com', emailVerified: false, password },
+                async () => {
+                    await expect(
+                        authService.login({
+                            email: 'login@example.com',
+                            password: 'right-password',
+                        })
+                    ).rejects.toThrow(
+                        new AppError(
+                            'please verify your email: sign up again to get a new code',
+                            403
+                        )
+                    )
+                }
+            )
+        })
+
+        it('locks the email after 10 wrong passwords, even with the right one', async () => {
+            const password = await bcrypt.hash('right-password', 4)
+            await withUser(
+                { id: 'u', email: 'login@example.com', emailVerified: true, password },
+                async () => {
+                    for (let i = 0; i < 10; i++) {
+                        await expect(
+                            authService.login({ email: 'login@example.com', password: 'nope-nope' })
+                        ).rejects.toThrow(new AppError('invalid email or password', 401))
+                    }
+                    await expect(
+                        authService.login({
+                            email: 'login@example.com',
+                            password: 'right-password',
+                        })
+                    ).rejects.toThrow(/too many wrong passwords/)
+                }
+            )
         })
     })
 
@@ -246,6 +387,27 @@ describe('Auth Service - Unit Tests', () => {
                     expect(updates[0].emailVerified).toBe(true)
                     expect(updates[0].otpHash).toBeNull()
                     expect(updates[0].otpAttempts).toBe(0)
+                    // the unfinished sign-up's password was never proven: it goes
+                    expect(updates[0].password).toBeNull()
+                }
+            )
+        })
+
+        it('github keeps the password of a verified account it links to', async () => {
+            await withSocialStubs(
+                {
+                    byEmail: {
+                        id: 'verified',
+                        email: 'victim@example.com',
+                        emailVerified: true,
+                        password: 'hash',
+                        githubId: null,
+                    },
+                },
+                async ({ updates }) => {
+                    await authService.github(githubLogin)
+                    expect(updates).toHaveLength(1)
+                    expect('password' in updates[0]).toBe(false)
                 }
             )
         })

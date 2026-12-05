@@ -15,6 +15,29 @@ async function findUserByIdForInfo(id: string) {
     })
 }
 
+async function findUserPasswordById(id: string) {
+    return prisma.user.findUnique({
+        where: { id },
+        select: { id: true, email: true, password: true },
+    })
+}
+
+// a new password ends every other sign-in: whoever knew the old one is signed out
+async function updatePasswordAndRevokeOtherSessions(data: {
+    userId: string
+    passwordHash: string
+    keepSessionId: string
+}) {
+    const { userId, passwordHash, keepSessionId } = data
+    return prisma.$transaction([
+        prisma.user.update({ where: { id: userId }, data: { password: passwordHash } }),
+        prisma.authSession.updateMany({
+            where: { userId, isRevoked: false, id: { not: keepSessionId } },
+            data: { isRevoked: true, revokedAt: new Date() },
+        }),
+    ])
+}
+
 async function countGithubInstallations(userId: string) {
     return prisma.githubAppInstallation.count({ where: { userId } })
 }
@@ -229,6 +252,8 @@ export const settingRepository = {
     findUserByIdForInfo,
     countGithubInstallations,
     findUserByIdForProfile,
+    findUserPasswordById,
+    updatePasswordAndRevokeOtherSessions,
     findUserByIdForExistCheck,
     updateUserName,
 

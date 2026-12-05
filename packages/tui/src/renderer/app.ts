@@ -955,7 +955,11 @@ export class DifferentialApp {
     private pasteBuffer: string | null = null
     private streamRenderTimer: ReturnType<typeof setTimeout> | null = null
     private lastStreamRenderTime = 0
-    private static readonly STREAM_THROTTLE_MS = 16 // 60fps streaming throttle window
+    // 30fps while streaming: text reads the same as at 60fps, and the terminal repaints
+    // half as often (each repaint costs the terminal app CPU, most of all on WSL/ConPTY)
+    private static readonly STREAM_THROTTLE_MS = 33
+    // About 8 spinner frames a second: still smooth, with fewer repaints
+    private static readonly SPINNER_FRAME_MS = 120
     private toolRenderTimer: ReturnType<typeof setTimeout> | null = null
     private lastToolRenderTime = 0
     private static readonly TOOL_THROTTLE_MS = 33 // ~30fps max for tool output updates
@@ -1501,7 +1505,7 @@ export class DifferentialApp {
             if (hasAnimation) {
                 this.render()
             }
-        }, 80)
+        }, DifferentialApp.SPINNER_FRAME_MS)
     }
 
     stopSpinner(): void {

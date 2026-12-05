@@ -5,7 +5,9 @@ import React from 'react'
 import { useAuthModalController } from '../hooks/useAuthModalController'
 
 import { AuthModalAuthStep } from './AuthModalAuthStep'
+import { AuthModalForgotEmailStep } from './AuthModalForgotEmailStep'
 import { AuthModalOtpStep } from './AuthModalOtpStep'
+import { AuthModalResetStep } from './AuthModalResetStep'
 
 import type { AuthMode, AuthModalProps } from '@/features/auth/types'
 
@@ -23,8 +25,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         step,
         email,
         setEmail,
+        password,
+        setPassword,
+        newPassword,
+        setNewPassword,
+        confirmPassword,
+        setConfirmPassword,
         otp,
         errorMessage,
+        notice,
         googleLogin,
         githubLogin,
         isAuthPending,
@@ -32,7 +41,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         isGithubPending,
         isOtpPending,
         isResendPending,
+        isForgotEmailPending,
+        isResetPending,
         handleAuthSubmit,
+        handleForgotPassword,
+        handleForgotEmailSubmit,
+        handleResetSubmit,
+        handleBackToForgotEmail,
         handleResendCode,
         handleOtpChange,
         handleOtpKeyDown,
@@ -74,23 +89,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             transition={{ duration: 0.25, ease: 'easeOut' }}
                             className="w-full max-w-[340px] relative z-10"
                         >
-                            {step === 'auth' ? (
+                            {step === 'auth' && (
                                 <AuthModalAuthStep
                                     authMode={authMode}
                                     email={email}
+                                    password={password}
+                                    notice={notice}
                                     errorMessage={errorMessage}
                                     isAuthPending={isAuthPending}
                                     isGooglePending={isGooglePending}
                                     isGithubPending={isGithubPending}
                                     onEmailChange={setEmail}
+                                    onPasswordChange={setPassword}
+                                    onForgotPassword={handleForgotPassword}
                                     onGoogleLogin={googleLogin}
                                     onGithubLogin={githubLogin}
                                     onSubmit={handleAuthSubmit}
                                     onToggleAuthMode={handleToggleAuthMode}
                                 />
-                            ) : (
+                            )}
+                            {(step === 'otp' || step === 'forgot-otp') && (
                                 <AuthModalOtpStep
                                     email={email}
+                                    title={
+                                        step === 'otp' ? 'Verify your email' : 'Reset your password'
+                                    }
                                     otp={otp}
                                     errorMessage={errorMessage}
                                     isPending={isOtpPending}
@@ -100,8 +123,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     onPaste={handleOtpPaste}
                                     onSubmit={handleOtpSubmit}
                                     onResend={handleResendCode}
-                                    onBack={handleBackToAuth}
+                                    onBack={
+                                        step === 'otp' ? handleBackToAuth : handleBackToForgotEmail
+                                    }
                                     setOtpInputRef={setOtpInputRef}
+                                />
+                            )}
+                            {step === 'forgot-email' && (
+                                <AuthModalForgotEmailStep
+                                    email={email}
+                                    errorMessage={errorMessage}
+                                    isPending={isForgotEmailPending}
+                                    onEmailChange={setEmail}
+                                    onSubmit={handleForgotEmailSubmit}
+                                    onBack={handleBackToAuth}
+                                />
+                            )}
+                            {step === 'forgot-reset' && (
+                                <AuthModalResetStep
+                                    newPassword={newPassword}
+                                    confirmPassword={confirmPassword}
+                                    errorMessage={errorMessage}
+                                    isPending={isResetPending}
+                                    onNewPasswordChange={setNewPassword}
+                                    onConfirmPasswordChange={setConfirmPassword}
+                                    onSubmit={handleResetSubmit}
+                                    onBack={handleBackToForgotEmail}
                                 />
                             )}
                         </motion.div>

@@ -40,11 +40,15 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
             <AuthModalAuthStep
                 authMode="signup"
                 email=""
+                password=""
+                notice={null}
                 errorMessage={null}
                 isAuthPending={false}
                 isGooglePending={false}
                 isGithubPending={false}
                 onEmailChange={() => {}}
+                onPasswordChange={() => {}}
+                onForgotPassword={() => {}}
                 onGoogleLogin={() => {}}
                 onGithubLogin={() => {}}
                 onSubmit={() => {}}
@@ -101,15 +105,22 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
         }
     })
 
-    it('AuthModalAuthStep asks only for an email, no password', () => {
+    it('AuthModalAuthStep log in asks for email and password, with forgot password', () => {
         const { container } = renderAuthStep({ authMode: 'login' })
 
         expect(screen.getByLabelText(/Email address/i)).toBeDefined()
-        expect(container.querySelector('input[type="password"]')).toBeNull()
-        expect(screen.queryByText(/Forgot password/i)).toBeNull()
+        expect(container.querySelector('input[type="password"]')).not.toBeNull()
+        expect(screen.getByText(/Forgot password/i)).toBeDefined()
         expect(screen.getByRole('button', { name: 'Sign up' })).toBeDefined()
         expect(container.querySelector('button[type="submit"]')?.textContent).toBe('Log in')
         expect(screen.getByText(/By continuing, you agree to our/i)).toBeDefined()
+    })
+
+    it('AuthModalAuthStep sign up has a password and no forgot password link', () => {
+        const { container } = renderAuthStep({ authMode: 'signup' })
+
+        expect(container.querySelector('input[type="password"]')).not.toBeNull()
+        expect(screen.queryByText(/Forgot password/i)).toBeNull()
     })
 
     it('AuthModalAuthStep has no ChatGPT sign-in', () => {
@@ -123,6 +134,7 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
         render(
             <AuthModalOtpStep
                 email="you@example.com"
+                title="Verify your email"
                 otp={['', '', '', '', '', '']}
                 errorMessage={null}
                 isPending={false}

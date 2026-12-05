@@ -42,20 +42,20 @@ describe('Auth Email Templates - Unit Tests', () => {
             expect(text).toContain('support@december.com')
         })
 
-        it('should render the sign-in email for a returning user', () => {
+        it('should render the password reset email', () => {
             const { subject, html, text } = renderOtpEmail({
                 otp: '102938',
-                type: 'login',
+                type: 'password_reset',
                 supportEmail: 'support@december.com',
                 webUrl: 'https://trydecember.com',
             })
 
-            expect(subject).toBe('Your December sign-in code: 102938')
-            expect(html).toContain('Sign in to December')
+            expect(subject).toBe('Your December password reset code: 102938')
+            expect(html).toContain('Reset your password')
             expect(html).toContain('102938')
             expect(html).not.toContain('Verify your email')
-            expect(text).toContain('Your sign-in code: 102938')
-            expect(text).toContain('Nobody can sign in without this code')
+            expect(text).toContain('Your reset code: 102938')
+            expect(text).toContain('Your password stays the same')
         })
     })
 })

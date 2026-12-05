@@ -263,6 +263,9 @@ description: |
         expect(systemPrompt).toContain('<rules>')
         expect(systemPrompt).toContain('Use bash for file operations like ls, rg, find')
         expect(systemPrompt).toContain('Be concise in your responses')
+        expect(systemPrompt).toContain(
+            'Do not paste code in the final reply unless the user asks for it'
+        )
         expect(systemPrompt).toContain('Show file paths clearly when working with files')
     })
 

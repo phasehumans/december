@@ -1,14 +1,31 @@
-import { MODEL_CONTEXT_WINDOWS } from '@december/providers'
+import { DEFAULT_CONTEXT_WINDOW, resolveContextWindow } from '@december/providers'
 
 import type { LLMProvider } from '@december/providers'
 import type { Message, AgentMessage } from '@december/shared'
 
-export const DEFAULT_MAX_TOKENS = 32000 // safe limit
+/** context window assumed when the model is unknown */
+export const DEFAULT_MAX_TOKENS = DEFAULT_CONTEXT_WINDOW
+/** old tool results are only cleared once the context is this full */
+export const PRUNE_THRESHOLD_RATIO = 0.6
+/** the summary compaction runs once the context is this full */
+export const COMPACT_THRESHOLD_RATIO = 0.8
 export const DEFAULT_MAX_TURNS_THRESHOLD = 15
 export const PRUNE_PROTECT_TOKENS = 40_000
 export const PRUNE_MINIMUM_SAVINGS = 15_000
 export const PRUNE_PROTECT_STEPS = 3
 export const PRUNE_PROTECTED_TOOLS = new Set(['skill'])
+
+/** The context window to compact against: the given limit, else the model's window, else 500k. */
+export function resolveContextLimit(
+    maxTokens?: number,
+    modelOptions?: Record<string, any>
+): number {
+    if (maxTokens) return maxTokens
+    const modelName = modelOptions?.model
+    const known =
+        typeof modelName === 'string' ? resolveContextWindow({ model: modelName }) : undefined
+    return known ?? DEFAULT_MAX_TOKENS
+}
 
 export interface PruneOptions {
     protectTokens?: number
@@ -294,6 +311,8 @@ export interface CompactionOptions {
     force?: boolean
     /** extra instructions for the summary, e.g. "keep the auth refactor details" */
     focus?: string
+    /** the context size as the provider counted it, used instead of the estimate when known */
+    currentTokens?: number
 }
 
 /** messages kept as-is after a forced compaction (about two turns) */
@@ -307,23 +326,16 @@ export async function compactContextIfNeeded(
     signal?: AbortSignal,
     options?: CompactionOptions
 ): Promise<Message[]> {
-    let limit = maxTokens
-    if (!limit) {
-        const modelName = modelOptions?.model
-        if (modelName && MODEL_CONTEXT_WINDOWS[modelName]) {
-            limit = MODEL_CONTEXT_WINDOWS[modelName]
-        } else {
-            limit = DEFAULT_MAX_TOKENS
-        }
-    }
+    const limit = resolveContextLimit(maxTokens, modelOptions)
 
-    const currentTokens = estimateTokens(messages)
+    const currentTokens = options?.currentTokens ?? estimateTokens(messages)
     const userTurnCount = messages.filter((m) => m.role === 'user' && !(m as any).isUI).length
     const maxTurns = options?.maxTurns
     const minTokens = options?.minTokens ?? 0
     const exceedsTurnThreshold =
         typeof maxTurns === 'number' && userTurnCount > maxTurns && currentTokens >= minTokens
-    const exceedsTokenThreshold = currentTokens >= limit * 0.8 && currentTokens >= minTokens
+    const exceedsTokenThreshold =
+        currentTokens >= limit * COMPACT_THRESHOLD_RATIO && currentTokens >= minTokens
 
     const force = options?.force === true
 

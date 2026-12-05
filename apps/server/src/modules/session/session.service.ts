@@ -32,14 +32,7 @@ import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
 import { claimOnce, setFlag, takeFlag } from '../../shared/claim-once'
 import { escapeLike } from '../../shared/escape-like'
-import {
-    deletePrefix,
-    sessionPrefix,
-    sessionWorkspaceKey,
-    sessionWorkspacePrefix,
-    listPrefix,
-    getTextFile,
-} from '../../shared/project-storage'
+import { deletePrefix, sessionPrefix } from '../../shared/project-storage'
 import {
     claimRun,
     leaveStopRequest,
@@ -52,6 +45,7 @@ import { byokService } from '../byok/byok.service'
 import { cliDispatcher } from '../cli/cli.dispatcher'
 import { integrationsService } from '../integration/integration.service'
 import { notificationService } from '../notification/notification.service'
+import { executeSandboxCommand } from '../platform/platform.utils'
 import { runtimeService } from '../runtime/runtime.service'
 import { secretsService } from '../secrets/secrets.service'
 import { usageService } from '../usage/usage.service'
@@ -78,6 +72,8 @@ import {
     toLimitQuestionPrompt,
     toListTitle,
     toGitHostName,
+    parseWorkspaceFileRead,
+    READ_WORKSPACE_FILE_SCRIPT,
 } from './session.utils'
 
 import type {
@@ -113,16 +109,14 @@ import type {
     SmartSearchSessions,
     SmartSearchFilters,
     GetSessionDiff,
-    GetSessionFileTree,
     GetSessionFileContent,
+    WorkspaceFileContent,
     GetSessionPullRequests,
     SessionPullRequest,
     CreateSessionPullRequest,
     CreatedSessionPullRequest,
     ReadSessionPullRequest,
     ResolvePullRequestUserToken,
-    GetSessionPlan,
-    GetSessionTests,
     GetSessionPreviewPort,
     SessionPreviewPortResult,
     SubmitQuestionAnswer,
@@ -339,10 +333,7 @@ const createSession = async (data: CreateSession) => {
         ownKeyModel = await resolveOwnKeyModel({ userId, provider, model })
     } else {
         if (model && type !== 'SEARCH') ownKeyModel = toWalletTurnModel({ model })
-        const minBalance =
-            type === 'SEARCH'
-                ? 1
-                : parseInt(process.env.MIN_SESSION_START_BALANCE_IN_CENTS || '50', 10)
+        const minBalance = type === 'SEARCH' ? 1 : env.MIN_SESSION_START_BALANCE_IN_CENTS
         const hasBalance = await usageService.hasMinimumBalance({
             userId,
             minBalanceInCents: minBalance,
@@ -1128,22 +1119,22 @@ const endSessionRuns = async (data: EndSessionRuns) => {
     if (!redisUrl) return
 
     let redis: Redis | null = null
-    let minioWipeQueue: Queue | null = null
+    let storageWipeQueue: Queue | null = null
     try {
         redis = new Redis(redisUrl)
-        minioWipeQueue = new Queue('minio_wipe', { connection: redis as any })
+        storageWipeQueue = new Queue('storage_wipe', { connection: redis as any })
         for (const sessionId of sessionIds) {
-            await minioWipeQueue.add(
+            await storageWipeQueue.add(
                 'wipe',
                 { prefix: sessionPrefix(sessionId) },
                 { attempts: 3, backoff: { type: 'exponential', delay: 1000 } }
             )
         }
     } catch (e) {
-        console.warn('[Session] Failed to enqueue minio_wipe job:', e)
+        console.warn('[Session] Failed to enqueue storage_wipe job:', e)
     } finally {
-        if (minioWipeQueue) {
-            await minioWipeQueue.close().catch(() => {
+        if (storageWipeQueue) {
+            await storageWipeQueue.close().catch(() => {
                 // Intentionally swallowed: queue close error during deletion cleanup
             })
         }
@@ -1625,63 +1616,37 @@ const getSessionDiff = async (data: GetSessionDiff) => {
     }
 }
 
-const getSessionFileTree = async (data: GetSessionFileTree) => {
-    const { userId, sessionId } = data
-    const session = await sessionRepository.findSessionById(sessionId, userId)
-    if (!session) {
-        throw new AppError('Session not found', 404)
-    }
-
-    const prefix = sessionWorkspacePrefix(sessionId)
-    try {
-        const objects = await listPrefix(prefix)
-        const files: string[] = []
-        for (const obj of objects) {
-            const key = obj.Key
-            if (!key) continue
-            const relativePath = key.substring(prefix.length)
-            if (!relativePath || relativePath.endsWith('/')) continue
-            files.push(relativePath)
-        }
-        return { files }
-    } catch {
-        // Intentionally swallowed: storage fallback if S3 prefix cannot be listed
-        return { files: [] }
-    }
-}
-
-// about 1 MB of text: more would freeze the file viewer
-const MAX_OPEN_FILE_CHARS = 1_000_000
-
-const getSessionFileContent = async (data: GetSessionFileContent) => {
+/** one file of the workspace, read from the session machine (the /open command) */
+const getSessionFileContent = async (
+    data: GetSessionFileContent
+): Promise<WorkspaceFileContent> => {
     const { userId, sessionId, path } = data
-    const session = await sessionRepository.findSessionById(sessionId, userId)
+    const session = await sessionRepository.findSessionRunState(sessionId, userId)
     if (!session) {
         throw new AppError('Session not found', 404)
     }
 
     const cleanPath = path.replace(/^\/+/, '')
-    // the shared key builder drops ".." parts, so a path never leaves this session
-    const key = sessionWorkspaceKey(sessionId, cleanPath)
-
-    try {
-        const content = (await getTextFile(key)) ?? ''
-        // /open shows a file in the browser: a binary file or a huge one is not shown whole
-        if (content.includes('\u0000')) {
-            return { path: cleanPath, content: '', binary: true, truncated: false }
-        }
-        const truncated = content.length > MAX_OPEN_FILE_CHARS
-        return {
-            path: cleanPath,
-            content: truncated ? content.slice(0, MAX_OPEN_FILE_CHARS) : content,
-            binary: false,
-            truncated,
-            size: content.length,
-        }
-    } catch {
-        // Intentionally swallowed: storage fallback if file does not exist or S3 is unreachable
-        return { path: cleanPath, content: '' }
+    const hasMachine =
+        session.vmId && (session.sandboxStatus === 'RUNNING' || session.sandboxStatus === 'PAUSED')
+    if (!hasMachine) {
+        throw new AppError('This session has no machine. Send a message to start one.', 409)
     }
+
+    let stdout: string
+    try {
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: READ_WORKSPACE_FILE_SCRIPT,
+            envs: { ROOT: '/workspace', FILE_PATH: cleanPath },
+            timeoutMs: 20_000,
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not read ${cleanPath} in session ${sessionId}:`, error)
+        throw new AppError('Could not read the file from the session machine.', 502)
+    }
+    return parseWorkspaceFileRead({ path: cleanPath, stdout })
 }
 
 const getSessionPullRequests = async (
@@ -1835,52 +1800,6 @@ const resolvePullRequestUserToken = async (
         })
     }
     return sessionRepository.findUserGithubToken(userId)
-}
-
-const getSessionPlan = async (data: GetSessionPlan) => {
-    const { userId, sessionId } = data
-    const session = await sessionRepository.findSessionById(sessionId, userId)
-    if (!session) {
-        throw new AppError('Session not found', 404)
-    }
-
-    try {
-        const redis = getSessionRedis()
-        if (redis) {
-            const cached = await redis.get(`session_plan:${sessionId}`)
-            if (cached) {
-                const parsed = JSON.parse(cached)
-                return { plan: parsed.plan ?? parsed }
-            }
-        }
-    } catch {
-        // Intentionally swallowed: Redis retrieval fallback for session plan
-    }
-
-    // no plan saved: the agent has not written one, so there is nothing to show
-    return { plan: null }
-}
-
-const getSessionTests = async (data: GetSessionTests) => {
-    const { userId, sessionId } = data
-    const session = await sessionRepository.findSessionById(sessionId, userId)
-    if (!session) {
-        throw new AppError('Session not found', 404)
-    }
-
-    const redis = getSessionRedis()
-    if (redis) {
-        try {
-            const cached = await redis.get(`session_test_results:${sessionId}`)
-            if (cached) {
-                return JSON.parse(cached)
-            }
-        } catch {
-            // Intentionally swallowed: Redis offline fallback handled
-        }
-    }
-
-    return null
 }
 
 const getSessionPreviewPort = async (
@@ -2576,12 +2495,9 @@ export const sessionService = {
     streamSearchResponse,
     smartSearchSessions,
     getSessionDiff,
-    getSessionFileTree,
     getSessionFileContent,
     getSessionPullRequests,
     createSessionPullRequest,
-    getSessionPlan,
-    getSessionTests,
     getSessionPreviewPort,
     submitQuestionAnswer,
     getPendingQuestion,

@@ -6,10 +6,29 @@ import {
     extractFileManifests,
     formatFileManifestsXml,
     isSafeCompactionBoundary,
+    resolveContextLimit,
+    DEFAULT_MAX_TOKENS,
 } from '../../src/utils/compaction'
 import { MockLLM } from '../mock-provider'
 
 import type { Message } from '@december/shared'
+
+describe('resolveContextLimit (Unit)', () => {
+    test('uses the given limit first', () => {
+        expect(resolveContextLimit(1234, { model: 'claude-opus-5-5' })).toBe(1234)
+    })
+
+    test('finds windows for model ids that are not exact catalog keys', () => {
+        expect(resolveContextLimit(undefined, { model: 'claude-fable-5-2' })).toBe(1_000_000)
+        expect(resolveContextLimit(undefined, { model: 'claude-opus-5-5' })).toBe(1_000_000)
+    })
+
+    test('assumes 500k for an unknown model or no model', () => {
+        expect(DEFAULT_MAX_TOKENS).toBe(500_000)
+        expect(resolveContextLimit(undefined, { model: 'unknown-custom-model' })).toBe(500_000)
+        expect(resolveContextLimit(undefined, undefined)).toBe(500_000)
+    })
+})
 
 describe('compactContextIfNeeded (Unit)', () => {
     test('does not compact if below threshold', async () => {

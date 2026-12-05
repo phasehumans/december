@@ -7,6 +7,7 @@ import type { AuthModalOtpStepProps } from '@/features/auth/types'
 
 export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
     email,
+    title,
     otp,
     errorMessage,
     isPending,
@@ -23,7 +24,8 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
         <div className="flex flex-col">
             <div className="flex flex-col items-center text-center mb-6">
                 <AuthModalBrand />
-                <p className="mt-3 font-sans text-xs sm:text-[13px] text-[#888888] leading-relaxed">
+                <h2 className="mt-3 font-sans text-[13px] font-medium text-white">{title}</h2>
+                <p className="mt-1 font-sans text-xs sm:text-[13px] text-[#888888] leading-relaxed">
                     Enter the code we sent to{' '}
                     <span className="text-white font-medium break-all">{email}</span>
                 </p>

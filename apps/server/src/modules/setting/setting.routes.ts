@@ -14,6 +14,15 @@ const feedbackLimiter = createRateLimiter({
     prefix: 'rl:setting-feedback:',
 })
 
+// a wrong current password is a guess at it: a per-user limit keeps a stolen sign-in from
+// trying many
+const passwordLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    message: 'Too many password changes. Try again in 15 minutes.',
+    prefix: 'rl:setting-password:',
+})
+
 const settingRouter = Router()
 
 // public: the link in announcement emails carries a signed token instead of a session
@@ -25,6 +34,7 @@ settingRouter.use(authMiddleware)
 settingRouter.get('/me', settingController.getMe)
 settingRouter.get('/', settingController.getProfile)
 settingRouter.patch('/name', settingController.updateName)
+settingRouter.patch('/password', passwordLimiter, settingController.changePassword)
 settingRouter.patch('/notifications', settingController.updateNotifications)
 settingRouter.patch('/defaults', settingController.updateSessionDefaults)
 settingRouter.get('/permissions', settingController.getToolDenyRules)

@@ -6,6 +6,7 @@ import {
     readUsageTokens,
 } from '@december/shared'
 
+import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
 import { cliDispatcher } from '../cli/cli.dispatcher'
@@ -362,9 +363,6 @@ const getUsage = async (data: SessionRef) => {
     }
 }
 
-// a new session needs this much (MIN_SESSION_START_BALANCE_IN_CENTS)
-const START_BALANCE_IN_CENTS = parseInt(process.env.MIN_SESSION_START_BALANCE_IN_CENTS || '50', 10)
-
 /** /check: one answer for what a cloud session needs */
 const getCheck = async (data: GetCheck) => {
     const { userId, sessionId } = data
@@ -385,7 +383,7 @@ const getCheck = async (data: GetCheck) => {
         gitlab: { connected: Boolean(gitlab), username: gitlab?.username ?? null },
         credits: {
             balanceInCents: Math.round(user.creditBalance * 100) / 100,
-            enoughToStart: user.creditBalance >= START_BALANCE_IN_CENTS,
+            enoughToStart: user.creditBalance >= env.MIN_SESSION_START_BALANCE_IN_CENTS,
         },
         keys: user.providerCredentials.map((key) => ({
             provider: key.provider,

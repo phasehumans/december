@@ -25,18 +25,18 @@ redisConnection.on('error', (err) => {
     console.error('[Background Redis Error]', err?.message || err)
 })
 
-// setup minio_wipe worker
-const minioWipeWorker = new Worker(
-    'minio_wipe',
+// deletes the stored files under a prefix (a deleted session's attachments)
+const storageWipeWorker = new Worker(
+    'storage_wipe',
     async (job) => {
         const { prefix } = job.data
-        console.log(`[Background] Executing minio_wipe for prefix: ${prefix}`)
+        console.log(`[Background] Executing storage_wipe for prefix: ${prefix}`)
         await deletePrefix(prefix)
     },
     { connection: redisConnection as any }
 )
 
-minioWipeWorker.on('failed', (job, err) => {
+storageWipeWorker.on('failed', (job, err) => {
     console.error(`[Background] Job ${job?.id} failed with error ${err.message}`)
 })
 

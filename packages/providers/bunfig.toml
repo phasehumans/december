@@ -1,0 +1,3 @@
+[test]
+# tests never call a paid service or read a real provider key
+preload = ["../../test/no-paid-calls.ts"]

@@ -310,7 +310,40 @@ body,
     border-right: 1.5px solid #87b2f4;
 }
 
+/* a light passing over the text of something live (the chat's live line), as the CLI does.
+   --shimmer-base sets the text colour */
+.live-shimmer {
+    --shimmer-base: #8e8d8c;
+    background-image: linear-gradient(
+        90deg,
+        var(--shimmer-base) 0%,
+        var(--shimmer-base) 40%,
+        #ededef 50%,
+        var(--shimmer-base) 60%,
+        var(--shimmer-base) 100%
+    );
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: liveShimmer 1.8s linear infinite;
+}
+
+@keyframes liveShimmer {
+    from {
+        background-position: 100% 0;
+    }
+    to {
+        background-position: -150% 0;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
+    .live-shimmer {
+        animation: none;
+        background: none;
+        color: var(--shimmer-base);
+    }
     .animate-sheet-in {
         animation: none;
     }

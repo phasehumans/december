@@ -3,9 +3,9 @@ import { describe, it, expect, afterAll } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
-describe('Auth Flow Integration Tests (Email code sign up, Log in, Signout)', () => {
+describe('Auth Flow Integration Tests (Sign up with a password, Log in, Signout)', () => {
     const testEmail = `flowtest-${Date.now()}@example.com`
     let testUserId: string
     let accessToken: string
@@ -17,11 +17,11 @@ describe('Auth Flow Integration Tests (Email code sign up, Log in, Signout)', ()
         }
     })
 
-    it('1. POST /api/v1/auth/email/start - creates unverified user', async () => {
+    it('1. POST /api/v1/auth/signup - creates unverified user', async () => {
         const res = await request(app)
-            .post('/api/v1/auth/email/start')
+            .post('/api/v1/auth/signup')
             .set('x-forwarded-for', getRandomIP())
-            .send({ email: testEmail })
+            .send({ email: testEmail, password: 'test-password-123' })
 
         expect(res.status).toBe(200)
         expect(res.body.message).toBe('otp sent to email')
@@ -32,7 +32,7 @@ describe('Auth Flow Integration Tests (Email code sign up, Log in, Signout)', ()
         testUserId = user!.id
     })
 
-    it('2. POST /api/v1/auth/email/verify - verifies OTP and issues tokens', async () => {
+    it('2. POST /api/v1/auth/verify - verifies OTP and issues tokens', async () => {
         const bcrypt = await import('bcrypt')
         const { env } = await import('../../src/env')
         const otpHash = await bcrypt.hash('654321', env.BCRYPT_SALT_ROUNDS)
@@ -46,7 +46,7 @@ describe('Auth Flow Integration Tests (Email code sign up, Log in, Signout)', ()
         })
 
         const res = await request(app)
-            .post('/api/v1/auth/email/verify')
+            .post('/api/v1/auth/verify')
             .set('x-forwarded-for', getRandomIP())
             .send({ email: testEmail, otp: '654321' })
 
@@ -60,8 +60,8 @@ describe('Auth Flow Integration Tests (Email code sign up, Log in, Signout)', ()
         expect(user?.emailVerified).toBe(true)
     })
 
-    it('3. POST /api/v1/auth/email/verify - logs a verified user in again with a new code', async () => {
-        const res = await signInWithEmailCode(app, testEmail)
+    it('3. POST /api/v1/auth/login - logs a verified user in with the password', async () => {
+        const res = await signInWithPassword(app, testEmail)
 
         expect(res.status).toBe(200)
         // the token is only in the httpOnly cookie

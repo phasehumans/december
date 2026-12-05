@@ -1,5 +1,7 @@
 import type { Message } from '@/features/chat/types'
 
+import { stepFailed } from '@/features/chat/lib/toolSteps'
+
 export interface DiffLine {
     type: 'added' | 'deleted' | 'context' | 'hunk'
     content: string
@@ -79,6 +81,8 @@ export function parseDiffLines(diffText: string): DiffLine[] {
             if (match) {
                 oldLineNum = parseInt(match[1], 10)
                 newLineNum = parseInt(match[2], 10)
+                // the line range only, without the function name git puts after it
+                result.push({ type: 'hunk', content: match[0] })
             }
         } else if (line.startsWith('---') || line.startsWith('+++')) {
             // skip header
@@ -105,6 +109,31 @@ export function parseDiffLines(diffText: string): DiffLine[] {
     }
 
     return result
+}
+
+/** a path as the diff keys it: no workspace folder, no leading ./ or / */
+const normalizeDiffPath = (path: string): string =>
+    path
+        .replace(/\\/g, '/')
+        .replace(/^\/?workspace\//, '')
+        .replace(/^\.\//, '')
+        .replace(/^\/+/, '')
+
+/**
+ * The changed file a path names (a file row in the chat asks for its diff). The chat may
+ * give a full path or a shorter one than the diff, so a path that ends the other matches too.
+ */
+export function findFileDiff(files: ParsedFileDiff[], path: string): ParsedFileDiff | null {
+    const wanted = normalizeDiffPath(path)
+    if (!wanted) return null
+    const exact = files.find((file) => normalizeDiffPath(file.filePath) === wanted)
+    if (exact) return exact
+    return (
+        files.find((file) => {
+            const filePath = normalizeDiffPath(file.filePath)
+            return filePath.endsWith(`/${wanted}`) || wanted.endsWith(`/${filePath}`)
+        }) ?? null
+    )
 }
 
 export function splitFilePath(fullPath: string): {
@@ -211,6 +240,8 @@ export function extractSessionFileDiffs(
                     lines: parseDiffLines(diff),
                 })
             } else if (block.type === 'command') {
+                // a failed or unfinished edit changed nothing: left out, as in the chat's summary
+                if (block.status !== 'success' || stepFailed(block)) continue
                 let parsedInput: any = {}
                 if (typeof block.toolInput === 'string') {
                     try {

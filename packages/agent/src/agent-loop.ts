@@ -1,6 +1,13 @@
 import util from 'util'
 
-import { classifyProviderError, pickCatalogModel, supportsModelThinking } from '@december/providers'
+import {
+    classifyProviderError,
+    isContextOverflowError,
+    parseContextLimitFromError,
+    pickCatalogModel,
+    rememberContextWindow,
+    supportsModelThinking,
+} from '@december/providers'
 import {
     normalizeReasoningLevel,
     safeParseJson,
@@ -600,6 +607,9 @@ async function streamAssistantResponse(
     let loggedModel = agent.modelOptions?.model
     let attemptCount = 0
     const startTime = Date.now()
+    // a request longer than the model allows is compacted and sent again, once
+    let overflowRetried = false
+    let forceCompact = false
 
     try {
         const retryPromise = pRetry(
@@ -615,16 +625,20 @@ async function streamAssistantResponse(
 
                 const compactionResult = await agent.conversation.compactIfNeeded(
                     agent.llm,
-                    undefined,
+                    agent.getContextWindow(),
                     agent.modelOptions,
                     signal,
                     {
                         minTokens: 4000,
+                        force: forceCompact || undefined,
                         onStatus: (status) => {
                             eventQueue.push({ type: 'AgentStatus', message: status })
                         },
                     }
                 )
+                forceCompact = false
+                // the provider's token count for this request belongs to these messages
+                const sentMessageCount = agent.messages.length
 
                 if (compactionResult.compacted) {
                     eventQueue.push({
@@ -784,6 +798,15 @@ async function streamAssistantResponse(
                     } else if (chunk.type === 'provider_blocks') {
                         providerBlocks = { provider: chunk.provider, blocks: chunk.blocks }
                     } else if (chunk.type === 'usage') {
+                        // the context size: some providers count cached tokens apart from the prompt
+                        const cachedTokens = chunk.promptTokensExcludeCache
+                            ? (chunk.cacheReadInputTokens || 0) +
+                              (chunk.cacheCreationInputTokens || 0)
+                            : 0
+                        agent.conversation.recordContextUsage(
+                            (chunk.promptTokens || 0) + cachedTokens,
+                            sentMessageCount
+                        )
                         lastUsage = {
                             promptTokens: chunk.promptTokens,
                             completionTokens: chunk.completionTokens,
@@ -836,6 +859,22 @@ async function streamAssistantResponse(
                         error.message ||
                         String(actualError)
                     ).toLowerCase()
+                    if (!overflowRetried && isContextOverflowError(msg)) {
+                        overflowRetried = true
+                        forceCompact = true
+                        const limit = parseContextLimitFromError(msg)
+                        const model = agent.modelOptions?.model
+                        if (limit && typeof model === 'string') {
+                            rememberContextWindow(undefined, model, limit)
+                        }
+                        const providerName = getCleanProviderDisplayName(agent.llm?.id, model)
+                        eventQueue.push({
+                            type: 'AgentStatus',
+                            message: `The conversation is longer than ${providerName} allows${limit ? ` (${limit} tokens)` : ''}. Compacting and retrying...\n`,
+                        })
+                        return
+                    }
+
                     const isPermanentQuotaError =
                         msg.includes('insufficient_quota') ||
                         msg.includes('insufficient credits') ||

@@ -1,3 +1,4 @@
+import { DEFAULT_CONTEXT_WINDOW, resolveContextWindow } from '@december/providers'
 import {
     DeferredToolRegistry,
     type DeferredToolMetadata,
@@ -113,6 +114,8 @@ export class Agent {
     /** The workspace snapshot of the running turn; tools that can change files wait for it */
     public pendingSnapshot?: Promise<void>
     private titleUpgradeAttempted = new Set<string>()
+    /** where the host reads a model's context window (the cli adds the provider's own list) */
+    private contextWindowSource?: (model: string) => number | undefined
     /** Saves run one after another, so a background save never overlaps the next one */
     private saveChain: Promise<void> = Promise.resolve()
 
@@ -342,6 +345,25 @@ export class Agent {
         await this.loadSessionTitle()
     }
 
+    /** Sets where the host reads a model's context window, e.g. the provider's live model list. */
+    public setContextWindowSource(source?: (model: string) => number | undefined) {
+        this.contextWindowSource = source
+    }
+
+    /**
+     * The context window of the current model, which compaction works against: the host's
+     * source, else the shared resolver (catalog, models.dev, name), else 500k.
+     */
+    public getContextWindow(): number {
+        const model = typeof this.modelOptions?.model === 'string' ? this.modelOptions.model : ''
+        if (!model) return DEFAULT_CONTEXT_WINDOW
+        return (
+            this.contextWindowSource?.(model) ??
+            resolveContextWindow({ model, provider: this.llm?.id }) ??
+            DEFAULT_CONTEXT_WINDOW
+        )
+    }
+
     /**
      * Compacts the conversation now (/compact), without waiting for the context threshold.
      * `focus` is added to the summary instructions. The result is saved to the session.
@@ -356,12 +378,12 @@ export class Agent {
         try {
             const result = await this.conversation.compactIfNeeded(
                 this.llm,
-                undefined,
+                this.getContextWindow(),
                 this.modelOptions,
                 abortController.signal,
                 { force: true, focus: options?.focus, onStatus: options?.onStatus }
             )
-            if (result.compacted) await this.saveContext()
+            if (result.compacted || result.pruned) await this.saveContext()
             return result
         } finally {
             if (this.activeAbortController === abortController) {

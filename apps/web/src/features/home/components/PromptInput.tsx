@@ -124,7 +124,7 @@ export const PromptInput: React.FC<
       `}
             >
                 <div
-                    className={`flex flex-wrap items-start w-full relative rounded-t-[16px] overflow-visible ${minimized ? 'py-3 pl-5 pr-12 min-h-[48px]' : 'pt-[12px] pl-5 pr-12 pb-1 min-h-[72px] text-[14.5px]'}`}
+                    className={`flex flex-wrap items-start w-full relative rounded-t-[16px] overflow-visible ${minimized ? 'py-3 pl-5 pr-12 min-h-[48px]' : 'pt-[12px] pl-5 pr-12 pb-1 min-h-[80px] text-[14.5px]'}`}
                 >
                     {selectedRepos.map((repo, idx) => (
                         <div

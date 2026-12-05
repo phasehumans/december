@@ -5,7 +5,6 @@ import React from 'react'
 import { useAppStore } from '../src/app/store'
 import { PlanChecklistPanel } from '../src/features/preview/components/PlanChecklistPanel'
 import { pullRequestUrlOf } from '../src/features/pullrequests/lib/pullRequests'
-import { sessionAPI } from '../src/features/sessions/api/session'
 import { SessionListRow } from '../src/features/sessions/components/SessionListRow'
 import { openExternal, repoOfSession } from '../src/features/sessions/lib/sessionLinks'
 
@@ -83,9 +82,8 @@ describe('links to other sites', () => {
 
 describe('the plan tab', () => {
     test('shows "No plan yet" and no made-up steps when the agent wrote no plan', async () => {
-        useAppStore.setState({ sessionPlan: null })
-        sessionAPI.getSessionPlan = mock(async () => ({ plan: null }))
-        render(<PlanChecklistPanel sessionId="sess-no-plan" />)
+        useAppStore.setState({ messages: [] })
+        render(<PlanChecklistPanel />)
         expect(screen.getByText('No plan yet')).not.toBeNull()
         expect(screen.queryByText('Reproduce & Understand')).toBeNull()
     })

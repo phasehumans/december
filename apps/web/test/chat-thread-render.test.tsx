@@ -1,0 +1,454 @@
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
+import React from 'react'
+
+if (!globalThis.document) {
+    GlobalRegistrator.register()
+}
+
+// load react-dom and the app only after the dom exists
+const { render, screen, fireEvent, cleanup, waitFor, within } =
+    await import('@testing-library/react')
+const { MemoryRouter } = await import('react-router-dom')
+const { useAppStore } = await import('../src/app/store')
+const { AssistantTurn } = await import('../src/features/chat/components/AssistantTurn')
+const { ChatThread } = await import('../src/features/chat/components/ChatThread')
+const { sessionAPI } = await import('../src/features/sessions/api/session')
+const { clearWorkspaceTabRequest, peekWorkspaceChangesPath, peekWorkspaceTabRequest } =
+    await import('../src/features/preview/lib/workspaceTabRequest')
+
+import type { Message, MessageBlock } from '../src/features/chat/types'
+
+const cmd = (
+    id: string,
+    toolName: string,
+    toolInput: Record<string, unknown>,
+    status: 'running' | 'success' | 'error' = 'success',
+    output = ''
+): MessageBlock => ({ type: 'command', toolCallId: id, toolName, toolInput, status, output })
+
+const plan = (statuses: string[]) => ({
+    items: statuses.map((status, i) => ({ text: `Step ${i + 1}`, status })),
+})
+
+const PROMPT_AT = '2026-12-05T10:00:00.000Z'
+const user = (id: string, content: string, createdAt = PROMPT_AT): Message => ({
+    id,
+    role: 'user',
+    content,
+    createdAt,
+})
+
+const finishedTurn: Message = {
+    id: 'a1',
+    role: 'assistant',
+    content: 'Added the limit.',
+    status: 'done',
+    updatedAt: '2026-12-05T10:02:14.000Z',
+    blocks: [
+        { type: 'thinking', content: 'Look at the routes first.', durationMs: 6000 },
+        cmd('r1', 'read_file', { path: 'src/auth.ts' }),
+        cmd('r2', 'grep_search', { query: 'rateLimit' }),
+        cmd('e1', 'edit_file', {
+            path: '/workspace/apps/server/src/auth.routes.ts',
+            oldText: 'a',
+            newText: 'b\nc',
+        }),
+        cmd(
+            'b1',
+            'bash',
+            { command: 'bun run typecheck' },
+            'success',
+            'Command failed with exit code 2:\nauth.routes.ts(16,5): TS2345'
+        ),
+        cmd('w1', 'write_file', { path: 'test/auth.test.ts', content: 'one\ntwo\nthree' }),
+        {
+            type: 'text',
+            content:
+                'Added the limit:\n\n1. first\n2. second\n\n```ts\nif (a) {\n    run()\n}\n```\n\n| a | b |\n| - | - |\n| 1 | 2 |',
+        },
+    ],
+}
+
+const renderTurn = (props: Partial<React.ComponentProps<typeof AssistantTurn>> = {}) =>
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <AssistantTurn
+                messages={[finishedTurn]}
+                live={false}
+                planOpenBefore={false}
+                promptCreatedAt={PROMPT_AT}
+                finishesPlan={false}
+                sessionId="s1"
+                {...props}
+            />
+        </QueryClientProvider>
+    )
+
+const renderThread = (props: Partial<React.ComponentProps<typeof ChatThread>> = {}) => {
+    const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    })
+    client.setQueryData(['byok'], { providers: [], credentials: [] })
+    client.setQueryData(['connections', 'prompt-box'], { skills: [], plugins: [], mcps: [] })
+    return render(
+        <QueryClientProvider client={client}>
+            <MemoryRouter>
+                <ChatThread
+                    mode="mobile"
+                    messages={[]}
+                    onPromptSubmit={() => {}}
+                    onBack={() => {}}
+                    isGenerating={false}
+                    executionTime={0}
+                    editPrompt=""
+                    setEditPrompt={() => {}}
+                    handleApplyEdit={() => {}}
+                    isApplyingEdit={false}
+                    isCollapsed={false}
+                    projectId="s1"
+                    {...props}
+                />
+            </MemoryRouter>
+        </QueryClientProvider>
+    )
+}
+
+beforeEach(() => {
+    useAppStore.setState({ pullRequest: null, isProjectOpening: false, isAuthenticated: false })
+    clearWorkspaceTabRequest()
+})
+
+afterEach(() => {
+    cleanup()
+    mock.restore()
+    clearWorkspaceTabRequest()
+})
+
+describe('a finished turn', () => {
+    test('its steps fold into one closed "Worked for" row; the reply and the overview stay', () => {
+        renderTurn()
+        expect(screen.getByText(/Worked for 2m 14s/)).not.toBeNull()
+        expect(screen.getByText(/5 steps/)).not.toBeNull()
+        // closed: no step rows
+        expect(screen.queryByText('Ran')).toBeNull()
+        // the reply
+        expect(screen.getByText('Added the limit:')).not.toBeNull()
+        // the overview row: 2 files, the failed command changed none
+        expect(screen.getByText('2 files changed')).not.toBeNull()
+        expect(screen.getByText('+5')).not.toBeNull()
+        expect(screen.getByText('-1')).not.toBeNull()
+        expect(document.body.textContent).not.toContain('└')
+    })
+
+    test('opening it shows quiet rows: dots, verbs, file names, counts, no result lines', () => {
+        renderTurn()
+        fireEvent.click(screen.getByText(/Worked for/))
+        expect(screen.getByText('Thought for 6s')).not.toBeNull()
+        expect(screen.getByText('Explored')).not.toBeNull()
+        expect(screen.getByText('1 file, 1 search')).not.toBeNull()
+        const edited = screen.getByText('auth.routes.ts')
+        expect(edited.closest('button')?.getAttribute('title')).toBe(
+            'apps/server/src/auth.routes.ts'
+        )
+        expect(screen.getByText('Created')).not.toBeNull()
+        expect(screen.getByText('+3')).not.toBeNull()
+        // the failed command: a red dot, no output until clicked
+        const ran = screen.getByText('bun run typecheck').closest('button')!
+        expect(ran.querySelector('[data-step-state]')?.getAttribute('data-step-state')).toBe(
+            'failed'
+        )
+        expect(screen.queryByText(/TS2345/)).toBeNull()
+        fireEvent.click(ran)
+        expect(screen.getByText(/TS2345/)).not.toBeNull()
+        expect(document.body.textContent).not.toContain('└')
+        expect(document.body.textContent).not.toContain('Bash(')
+    })
+
+    test('a file row opens Changes at its diff; Review opens Changes at the top', () => {
+        renderTurn()
+        fireEvent.click(screen.getByText(/Worked for/))
+        fireEvent.click(screen.getByText('auth.routes.ts'))
+        expect(peekWorkspaceTabRequest()).toBe('changes')
+        expect(peekWorkspaceChangesPath()).toBe('apps/server/src/auth.routes.ts')
+        fireEvent.click(screen.getByText('Review'))
+        expect(peekWorkspaceTabRequest()).toBe('changes')
+        expect(peekWorkspaceChangesPath()).toBeNull()
+    })
+
+    test('the reply is markdown: numbered lists, tables, and code as plain text', () => {
+        renderTurn()
+        expect(document.querySelector('[data-reply] ol')).not.toBeNull()
+        expect(document.querySelector('[data-reply] table')).not.toBeNull()
+        const pre = document.querySelector('[data-reply] pre')!
+        expect(pre.textContent).toBe('if (a) {\n    run()\n}')
+        // no code box: no header, no Copy inside it
+        expect(within(pre as HTMLElement).queryByText('Copy')).toBeNull()
+        expect(pre.querySelector('code')).toBeNull()
+    })
+
+    test('Copy under the reply copies the reply text', async () => {
+        const writeText = mock(async (_text: string) => {})
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText },
+            configurable: true,
+        })
+        renderTurn()
+        fireEvent.click(screen.getByText('Copy'))
+        await waitFor(() => expect(screen.getByText('Copied')).not.toBeNull())
+        expect(writeText.mock.calls[0]![0]).toContain('Added the limit:')
+    })
+
+    test('without message times the row says "Worked" with its steps', () => {
+        renderTurn({ promptCreatedAt: undefined })
+        expect(screen.getByText(/^Worked/).textContent).toBe('Worked · 5 steps')
+    })
+
+    test('Create pull request shows only on the turn that finished the plan, with a pushed branch', async () => {
+        const create = spyOn(sessionAPI, 'createSessionPullRequest').mockImplementation(
+            async () => ({ pullRequest: { prNumber: 7, state: 'open' } }) as never
+        )
+        const turn: Message = {
+            ...finishedTurn,
+            blocks: [...finishedTurn.blocks!, cmd('p1', 'update_plan', plan(['done', 'done']))],
+        }
+        // no pushed branch: no button
+        const first = renderTurn({ messages: [turn], finishesPlan: true })
+        expect(screen.queryByText('Create pull request')).toBeNull()
+        first.unmount()
+
+        // the offer is on the session's last turn that finished the plan
+        useAppStore.setState({
+            messages: [turn],
+            pullRequest: { state: 'branch', headRef: 'december/limit' },
+        })
+        const second = renderTurn({ messages: [turn], finishesPlan: false })
+        expect(screen.queryByText('Create pull request')).toBeNull()
+        second.unmount()
+
+        renderTurn({ messages: [turn], finishesPlan: true })
+        fireEvent.click(screen.getByText('Create pull request'))
+        await waitFor(() => expect(create).toHaveBeenCalledWith('s1'))
+        // the pull request exists: nothing on the row
+        await waitFor(() => expect(screen.queryByText('Create pull request')).toBeNull())
+    })
+
+    test('update_plan rows open the Plan tab, compaction and stop are dividers', () => {
+        const turn: Message = {
+            id: 'a2',
+            role: 'assistant',
+            content: '',
+            status: 'done',
+            blocks: [
+                cmd('p1', 'update_plan', plan(['in_progress', 'pending', 'pending'])),
+                { type: 'compaction', summary: 'Earlier work on the limiter.' },
+                cmd('p2', 'update_plan', plan(['done', 'in_progress', 'pending'])),
+                { type: 'interrupt' },
+            ],
+        }
+        renderTurn({ messages: [turn] })
+        expect(screen.getByText('Stopped')).not.toBeNull()
+        fireEvent.click(screen.getByText(/Worked for|Worked/))
+        expect(screen.getByText('Planned')).not.toBeNull()
+        expect(screen.getByText('· 3 steps')).not.toBeNull()
+        expect(screen.getByText('Updated plan')).not.toBeNull()
+        expect(screen.getByText('· 1 of 3')).not.toBeNull()
+        fireEvent.click(screen.getByText('Updated plan'))
+        expect(peekWorkspaceTabRequest()).toBe('plan')
+        expect(screen.queryByText('Earlier work on the limiter.')).toBeNull()
+        fireEvent.click(screen.getByText('Context compacted'))
+        expect(screen.getByText('Earlier work on the limiter.')).not.toBeNull()
+        expect(document.body.textContent).not.toContain('{"items"')
+    })
+
+    test('a subagent is one "Agent <role>" row', () => {
+        const turn: Message = {
+            id: 'a3',
+            role: 'assistant',
+            content: '',
+            status: 'done',
+            blocks: [cmd('s1', 'invoke_subagent', { role: 'reviewer', task: 'review' })],
+        }
+        renderTurn({ messages: [turn] })
+        fireEvent.click(screen.getByText(/Worked/))
+        expect(screen.getByText('Agent')).not.toBeNull()
+        expect(screen.getByText('reviewer')).not.toBeNull()
+        expect(document.body.textContent).not.toContain('SubAgent')
+    })
+})
+
+describe('the chat while December works', () => {
+    const liveMessages = (): Message[] => [
+        user('u1', 'add a rate limit'),
+        {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            status: 'building',
+            local: true,
+            createdAt: new Date(Date.now() - 48_000).toISOString(),
+            blocks: [
+                cmd('p1', 'update_plan', plan(['done', 'in_progress', 'pending'])),
+                cmd('r1', 'read_file', { path: 'src/a.ts' }),
+                cmd('r2', 'read_file', { path: 'src/b.ts' }, 'running'),
+            ],
+        },
+    ]
+
+    test('steps stream open, the live line is at the end, the plan strip sits on the box', () => {
+        renderThread({ messages: liveMessages(), isGenerating: true })
+        // the explore row is the newest step: open
+        expect(screen.getByText('Exploring')).not.toBeNull()
+        expect(screen.getByText('a.ts')).not.toBeNull()
+        const live = document.querySelector('[data-live-line]')!
+        expect(live.textContent).toContain('Looking through src/b.ts…')
+        expect(live.textContent).toContain('48s')
+        // the live line is the last thing in the stream
+        const turn = document.querySelector('[data-turn="live"]')!
+        expect(turn.compareDocumentPosition(live) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        const strip = document.querySelector('[data-plan-strip]')!
+        expect(strip.textContent).toContain('Plan 1 of 3')
+        expect(strip.textContent).toContain('Step 2')
+        fireEvent.click(strip)
+        expect(peekWorkspaceTabRequest()).toBe('plan')
+        // no braille spinner
+        expect(document.body.textContent).not.toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/)
+    })
+
+    test('the strip and the live line go when the turn ends', () => {
+        const messages = liveMessages()
+        const { rerender } = renderThread({ messages, isGenerating: true })
+        expect(document.querySelector('[data-plan-strip]')).not.toBeNull()
+        rerender(
+            <QueryClientProvider client={new QueryClient()}>
+                <MemoryRouter>
+                    <ChatThread
+                        mode="mobile"
+                        messages={messages}
+                        onPromptSubmit={() => {}}
+                        onBack={() => {}}
+                        isGenerating={false}
+                        executionTime={0}
+                        editPrompt=""
+                        setEditPrompt={() => {}}
+                        handleApplyEdit={() => {}}
+                        isApplyingEdit={false}
+                        isCollapsed={false}
+                        projectId="s1"
+                    />
+                </MemoryRouter>
+            </QueryClientProvider>
+        )
+        expect(document.querySelector('[data-plan-strip]')).toBeNull()
+        expect(document.querySelector('[data-live-line]')).toBeNull()
+        expect(screen.getByText(/Worked/)).not.toBeNull()
+    })
+
+    test('a live thought shows as the topic and the latest sentence, not as a row', () => {
+        const messages: Message[] = [
+            user('u1', 'check the types'),
+            {
+                id: 'a1',
+                role: 'assistant',
+                content: '',
+                status: 'thinking',
+                local: true,
+                createdAt: new Date().toISOString(),
+                blocks: [
+                    {
+                        type: 'thinking',
+                        content: '**The env value**\nwindowMs comes from env as a string.',
+                        isStreaming: true,
+                        startedAt: Date.now(),
+                    },
+                ],
+            },
+        ]
+        renderThread({ messages, isGenerating: true })
+        const live = document.querySelector('[data-live-line]')!
+        expect(live.textContent).toContain('Thinking about the env value…')
+        expect(live.textContent).toContain('windowMs comes from env as a string')
+        expect(screen.queryByText(/^Thought/)).toBeNull()
+    })
+
+    test('an open question makes the live line wait for the user', () => {
+        const messages: Message[] = [
+            user('u1', 'migrate'),
+            {
+                id: 'a1',
+                role: 'assistant',
+                content: '',
+                status: 'building',
+                local: true,
+                createdAt: new Date().toISOString(),
+                blocks: [
+                    cmd(
+                        'q1',
+                        'ask_question',
+                        {
+                            questions: [
+                                { question: 'Which database?', options: ['Postgres', 'SQLite'] },
+                            ],
+                        },
+                        'running'
+                    ),
+                ],
+            },
+        ]
+        renderThread({ messages, isGenerating: true })
+        expect(screen.getByText('Which database?')).not.toBeNull()
+        expect(document.querySelector('[data-live-line]')!.textContent).toContain('Waiting for you')
+    })
+})
+
+describe('chat details', () => {
+    test('Retry on an error sends the last message of the user again', () => {
+        const sent: string[] = []
+        renderThread({
+            messages: [
+                user('u1', 'add a rate limit'),
+                {
+                    id: 'a1',
+                    role: 'assistant',
+                    content: '',
+                    status: 'error',
+                    blocks: [{ type: 'error', error: 'The model provider stopped the request.' }],
+                },
+            ],
+            onPromptSubmit: (prompt) => sent.push(prompt),
+        })
+        expect(screen.getByText('The model provider stopped the request.')).not.toBeNull()
+        fireEvent.click(screen.getByText('Retry'))
+        expect(sent).toEqual(['add a rate limit'])
+    })
+
+    test('an own-key error keeps the switch to credits', () => {
+        renderThread({
+            messages: [
+                user('u1', 'go'),
+                {
+                    id: 'a1',
+                    role: 'assistant',
+                    content: '',
+                    status: 'error',
+                    blocks: [{ type: 'error', error: 'Invalid key', action: 'switch_to_credits' }],
+                },
+            ],
+        })
+        expect(screen.getByText('Switch to December credits')).not.toBeNull()
+    })
+
+    test('grey rows show while the messages of a session load', () => {
+        useAppStore.setState({ isProjectOpening: true })
+        renderThread({ messages: [user('u1', 'old session message')] })
+        expect(document.querySelector('[data-chat-skeleton]')).not.toBeNull()
+        expect(screen.queryByText('old session message')).toBeNull()
+    })
+
+    test('a user message has Copy on hover', () => {
+        renderThread({ messages: [user('u1', 'hello there')] })
+        expect(screen.getByText('hello there')).not.toBeNull()
+        expect(screen.getByText('Copy')).not.toBeNull()
+    })
+})

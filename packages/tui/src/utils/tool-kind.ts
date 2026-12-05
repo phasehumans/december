@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import { toRelativePath } from './terminal-link'
 
 /** What a tool call does, as the chat and the activity line describe it */
@@ -107,6 +109,22 @@ export function toolCommandText(input: Record<string, any>, command?: string): s
         .trim()
 }
 
+/** Redirects that only hide output: dropped from the shown command (T4) */
+const QUIET_REDIRECTS = /\s*(?:2>\s*\/dev\/null|&>\s*\/dev\/null|>\s*\/dev\/null|2>&1)/g
+
+/**
+ * The command as the chat shows it (T4): without redirects that only hide output, and
+ * without a leading `cd <workspace> &&`, so a cut row ends on words that matter.
+ */
+export function cleanCommandText(command: string, cwd: string = process.cwd()): string {
+    let text = command.replace(QUIET_REDIRECTS, '')
+    const cd = text.match(/^cd\s+(["']?)([^"'&;|]+)\1\s*&&\s*/)
+    if (cd && path.resolve(cwd, cd[2]!.trim()) === path.resolve(cwd)) {
+        text = text.slice(cd[0].length)
+    }
+    return text.trim() || command
+}
+
 export type ExploreKind = 'read' | 'list' | 'search'
 
 export function exploreKind(name?: string, command?: string): ExploreKind {
@@ -169,9 +187,12 @@ export function middleEllipsis(text: string, max: number): string {
     return `${text.slice(0, front)}…${text.slice(text.length - (keep - front))}`
 }
 
-/** "1.2s" for durations of a second or more; shorter durations are not shown (D4) */
+/** Steps shorter than this show no time: a short wait is noise (T7) */
+const MIN_STEP_DURATION_MS = 5000
+
+/** "14.2s" for durations of 5 seconds or more; shorter durations are not shown (D4, T7) */
 export function formatStepDuration(ms?: number): string {
-    if (ms === undefined || ms < 1000) return ''
+    if (ms === undefined || ms < MIN_STEP_DURATION_MS) return ''
     if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
     const s = Math.floor(ms / 1000)
     return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`

@@ -658,6 +658,28 @@ export const localOperations: PlatformAdapter = {
 let activeLspClient: LspClient | null = null
 let activeLspWorkspace: string | null = null
 
+/**
+ * The TypeScript server keeps the whole project in memory and rechecks it in the
+ * background, so it is stopped after this long without use. The next call starts it again.
+ */
+const LSP_IDLE_TIMEOUT_MS = 5 * 60_000
+let lspIdleTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleLspIdleStop(client: LspClient): void {
+    if (lspIdleTimer) clearTimeout(lspIdleTimer)
+    lspIdleTimer = setTimeout(() => {
+        lspIdleTimer = null
+        if (activeLspClient !== client) return
+        activeLspClient = null
+        activeLspWorkspace = null
+        client.shutdown().catch(() => {
+            // Intentionally swallowed: the server may already have exited
+        })
+    }, LSP_IDLE_TIMEOUT_MS)
+    // An idle timer must not keep December running after the session ends
+    lspIdleTimer.unref?.()
+}
+
 export function isTypeScriptProject(workspaceDir: string): boolean {
     return (
         nodeFs.existsSync(path.join(workspaceDir, 'tsconfig.json')) ||
@@ -669,6 +691,7 @@ export async function getOrLaunchLspClient(customWorkspaceDir?: string): Promise
     const workspaceDir = customWorkspaceDir || getScopedCwd()
 
     if (activeLspClient && activeLspWorkspace === workspaceDir) {
+        scheduleLspIdleStop(activeLspClient)
         return activeLspClient
     }
 
@@ -699,6 +722,7 @@ export async function getOrLaunchLspClient(customWorkspaceDir?: string): Promise
         return null
     }
 
+    scheduleLspIdleStop(client)
     return activeLspClient
 }
 

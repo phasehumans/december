@@ -7,8 +7,13 @@ import { ApiError } from '@/shared/api/client'
 import { getGithubClientId } from '@/shared/config/env'
 
 type UseAuthMutationsOptions = {
+    // the sign-up code was emailed
     onCodeSent: () => void
     onAuthSuccess: () => void
+    // forgot password: the reset code was emailed, the code is right, the password is set
+    onResetCodeSent: () => void
+    onResetCodeChecked: () => void
+    onPasswordReset: () => void
     setErrorMessage: (message: string | null) => void
 }
 
@@ -58,28 +63,53 @@ const getErrorMessage = (error: unknown) => {
 export const useAuthMutations = ({
     onCodeSent,
     onAuthSuccess,
+    onResetCodeSent,
+    onResetCodeChecked,
+    onPasswordReset,
     setErrorMessage,
 }: UseAuthMutationsOptions) => {
-    const emailStartMutation = useMutation({
-        mutationFn: authAPI.startEmailAuth,
-        onSuccess: () => {
-            setErrorMessage(null)
-            onCodeSent()
-        },
-        onError: (error) => {
-            setErrorMessage(getErrorMessage(error))
-        },
+    const onError = (error: unknown) => {
+        setErrorMessage(getErrorMessage(error))
+    }
+    const succeedWith = (next: () => void) => () => {
+        setErrorMessage(null)
+        next()
+    }
+
+    const signupMutation = useMutation({
+        mutationFn: authAPI.signup,
+        onSuccess: succeedWith(onCodeSent),
+        onError,
     })
 
-    const emailVerifyMutation = useMutation({
-        mutationFn: authAPI.verifyEmailAuth,
-        onSuccess: () => {
-            setErrorMessage(null)
-            onAuthSuccess()
-        },
-        onError: (error) => {
-            setErrorMessage(getErrorMessage(error))
-        },
+    const verifySignupMutation = useMutation({
+        mutationFn: authAPI.verifySignup,
+        onSuccess: succeedWith(onAuthSuccess),
+        onError,
+    })
+
+    const loginMutation = useMutation({
+        mutationFn: authAPI.login,
+        onSuccess: succeedWith(onAuthSuccess),
+        onError,
+    })
+
+    const resetRequestMutation = useMutation({
+        mutationFn: authAPI.requestPasswordReset,
+        onSuccess: succeedWith(onResetCodeSent),
+        onError,
+    })
+
+    const resetVerifyMutation = useMutation({
+        mutationFn: authAPI.verifyPasswordResetCode,
+        onSuccess: succeedWith(onResetCodeChecked),
+        onError,
+    })
+
+    const resetPasswordMutation = useMutation({
+        mutationFn: authAPI.resetPassword,
+        onSuccess: succeedWith(onPasswordReset),
+        onError,
     })
 
     const googleMutation = useMutation({
@@ -145,11 +175,18 @@ export const useAuthMutations = ({
     }
 
     const isAuthPending =
-        emailStartMutation.isPending || googleMutation.isPending || githubMutation.isPending
+        signupMutation.isPending ||
+        loginMutation.isPending ||
+        googleMutation.isPending ||
+        githubMutation.isPending
 
     return {
-        emailStartMutation,
-        emailVerifyMutation,
+        signupMutation,
+        verifySignupMutation,
+        loginMutation,
+        resetRequestMutation,
+        resetVerifyMutation,
+        resetPasswordMutation,
         googleMutation,
         googleLogin,
         githubMutation,

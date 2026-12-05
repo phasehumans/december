@@ -4,14 +4,7 @@ import React from 'react'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
-export type WorkspaceTabId =
-    | 'plan'
-    | 'changes'
-    | 'desktop'
-    | 'shell'
-    | 'pull_requests'
-    | 'tests'
-    | 'file'
+export type WorkspaceTabId = 'plan' | 'changes' | 'desktop' | 'shell' | 'pull_requests' | 'file'
 
 export interface WorkspaceTabDef {
     id: WorkspaceTabId
@@ -20,7 +13,7 @@ export interface WorkspaceTabDef {
 }
 
 // Pixel-perfect SVG icons matching the UI reference screenshot
-const PlanIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+export const PlanIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
     <svg
         viewBox="0 0 16 16"
         fill="none"
@@ -99,20 +92,6 @@ const PullRequestsIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5
     </svg>
 )
 
-const TestsIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
-    <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        className={className}
-    >
-        <path d="M6 2v4l-3 6.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5L10 6V2" />
-        <path d="M5 2h6" strokeLinecap="round" />
-        <path d="M5 10.5h6" strokeLinecap="round" />
-    </svg>
-)
-
 /** the icon of the file tab that /open adds */
 export const FileTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
     <svg
@@ -130,14 +109,9 @@ export const FileTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3
 export const BASE_TAB_DEFS: WorkspaceTabDef[] = [
     { id: 'plan', label: 'Plan', icon: <PlanIcon /> },
     { id: 'changes', label: 'Changes', icon: <ChangesIcon /> },
-    { id: 'tests', label: 'Tests', icon: <TestsIcon /> },
     { id: 'desktop', label: 'Desktop', icon: <DesktopIcon /> },
     { id: 'shell', label: 'Shell', icon: <ShellIcon /> },
 ]
-
-export const AVAILABLE_PRS: WorkspaceTabDef[] = []
-
-export const ALL_TAB_DEFS: WorkspaceTabDef[] = [...BASE_TAB_DEFS, ...AVAILABLE_PRS]
 
 interface WorkspaceHeaderViewTabsProps {
     openTabs: WorkspaceTabId[]
@@ -150,10 +124,13 @@ interface WorkspaceHeaderViewTabsProps {
     availablePrs?: WorkspaceTabDef[]
     /** the file tab of /open. it is only in the tab bar, not in the + menu */
     fileTab?: WorkspaceTabDef
+    /** a quiet count after a tab's label (Plan "1/3", Changes "2"); none when empty */
+    counts?: Partial<Record<WorkspaceTabId, string>>
 }
 
 const ViewTabItem: React.FC<{
     def: WorkspaceTabDef
+    count?: string
     isActive: boolean
     canClose: boolean
     isDragOver: boolean
@@ -166,6 +143,7 @@ const ViewTabItem: React.FC<{
     onDragEnd: () => void
 }> = ({
     def,
+    count,
     isActive,
     canClose,
     isDragOver,
@@ -205,6 +183,17 @@ const ViewTabItem: React.FC<{
                 {def.icon}
             </span>
             <span className="pointer-events-none truncate">{def.label}</span>
+            {count && (
+                <span
+                    data-testid={`tab-count-${def.id}`}
+                    className={cn(
+                        'pointer-events-none font-mono text-[11px] font-medium shrink-0',
+                        isActive ? 'text-[#B9B8B6]' : 'text-[#8E8D8C]'
+                    )}
+                >
+                    {count}
+                </span>
+            )}
             {canClose && (
                 <Tooltip content={`Close ${def.label.toLowerCase()}`} position="bottom">
                     <button
@@ -233,6 +222,7 @@ export const WorkspaceHeaderViewTabs: React.FC<WorkspaceHeaderViewTabsProps> = (
     onBack,
     availablePrs = [],
     fileTab,
+    counts,
 }) => {
     const [isMenuOpen, setIsMenuOpen] = React.useState(false)
     const [isPrSubmenuOpen, setIsPrSubmenuOpen] = React.useState(false)
@@ -337,6 +327,7 @@ export const WorkspaceHeaderViewTabs: React.FC<WorkspaceHeaderViewTabsProps> = (
                         <ViewTabItem
                             key={tabId}
                             def={def}
+                            count={counts?.[tabId]}
                             isActive={activeTab === tabId}
                             canClose={openTabs.length > 1}
                             isDragOver={dragOverTabId === tabId}

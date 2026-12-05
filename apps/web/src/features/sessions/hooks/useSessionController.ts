@@ -232,7 +232,10 @@ export const useSessionController = (
 
             try {
                 const detail = await sessionAPI.getSessionDetail(projectId, versionId)
-                queryClient.setQueryData(['session', projectId], detail)
+                // ['session', id] holds the session itself (what getSession returns), not the
+                // whole detail: the header, the pull request load and the + menu read it
+                const openedSession = detail.project || detail.session
+                if (openedSession) queryClient.setQueryData(['session', projectId], openedSession)
                 hydrateProjectDetail(detail)
             } catch (error) {
                 setProjectLoadError(

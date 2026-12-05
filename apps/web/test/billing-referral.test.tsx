@@ -229,7 +229,7 @@ describe('/r/<code> and the sign-up', () => {
 
         await waitFor(() => expect(view.getByTestId('where').textContent).toBe('/signup'))
 
-        await authAPI.verifyEmailAuth({ email: 'new@example.com', otp: '123456' })
+        await authAPI.verifySignup({ email: 'new@example.com', otp: '123456' })
         expect(authBodies()).toEqual([
             { email: 'new@example.com', otp: '123456', referralCode: 'k7m2p9xq' },
         ])
@@ -250,9 +250,9 @@ describe('/r/<code> and the sign-up', () => {
 
     test('the code is used once: a later sign-in does not send it', async () => {
         openLink('/r/k7m2p9xq')
-        await authAPI.verifyEmailAuth({ email: 'new@example.com', otp: '123456' })
+        await authAPI.verifySignup({ email: 'new@example.com', otp: '123456' })
 
-        await authAPI.verifyEmailAuth({ email: 'new@example.com', otp: '654321' })
+        await authAPI.verifySignup({ email: 'new@example.com', otp: '654321' })
 
         expect(authBodies()[1]).toEqual({ email: 'new@example.com', otp: '654321' })
     })
@@ -263,18 +263,18 @@ describe('/r/<code> and the sign-up', () => {
         Date.now = () => start
         openLink('/r/k7m2p9xq')
 
-        // asking for the email code does not send or use up the referral code
+        // asking for the sign-up code does not send or use up the referral code
         Date.now = () => start + 29 * day
-        await authAPI.startEmailAuth({ email: 'new@example.com' })
+        await authAPI.signup({ email: 'new@example.com', password: 'password-123' })
         await authAPI.google({ code: 'day-29' })
         // a new visit to the link, and a sign-up 31 days after it
         Date.now = () => start
         openLink('/r/k7m2p9xq')
         Date.now = () => start + 31 * day
-        await authAPI.verifyEmailAuth({ email: 'new@example.com', otp: '123456' })
+        await authAPI.verifySignup({ email: 'new@example.com', otp: '123456' })
 
         expect(authBodies()).toEqual([
-            { email: 'new@example.com' },
+            { email: 'new@example.com', password: 'password-123' },
             { code: 'day-29', referralCode: 'k7m2p9xq' },
             { email: 'new@example.com', otp: '123456' },
         ])

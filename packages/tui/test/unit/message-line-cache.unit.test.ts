@@ -126,7 +126,7 @@ describe('MessageLineCache', () => {
                         '1',
                         'bash',
                         { command: 'bun test' },
-                        { output: '14 pass\n', durationMs: 2100 }
+                        { output: '14 pass\n', durationMs: 6100 }
                     ),
                     tool(
                         '2',
@@ -140,7 +140,7 @@ describe('MessageLineCache', () => {
             )
         )
         expect(rows).toEqual([
-            '● Ran bun test  2.1s',
+            '● Ran bun test  6.1s',
             '    └ 14 pass',
             '● Ran bun run lint',
             '    └ ok',
@@ -150,7 +150,7 @@ describe('MessageLineCache', () => {
         ])
     })
 
-    it('shows the live output tail with no gutter, then one result line (S7)', () => {
+    it('shows the live output tail with no gutter, then no result line for longer output (S7, T2)', () => {
         const cache = new MessageLineCache()
         const messages: MessageItem[] = [
             { role: 'user', content: 'test' },
@@ -172,10 +172,10 @@ describe('MessageLineCache', () => {
 
         messages[1]!.toolCall!.status = 'success'
         messages[1]!.toolCall!.output = '✓ one\n14 pass · 0 fail\n'
-        messages[1]!.toolCall!.durationMs = 2100
+        messages[1]!.toolCall!.durationMs = 6100
         const done = textOf(cache.getLines(messages, 100))
-        expect(done).toContain('● Ran bun test test/session  2.1s')
-        expect(done).toContain('    └ 14 pass · 0 fail')
+        expect(done).toContain('● Ran bun test test/session  6.1s')
+        expect(done.some((l) => l.includes('└'))).toBe(false)
     })
 
     it('marks a failed command with a red dot, the exit code and the first error (S8)', () => {
@@ -188,7 +188,7 @@ describe('MessageLineCache', () => {
                     { command: 'bun run typecheck' },
                     {
                         status: 'error',
-                        durationMs: 4300,
+                        durationMs: 9300,
                         output: 'Command failed with exit code 2:\n$ tsc --noEmit\nsrc/a.ts(42,7): error TS2322: bad\nsrc/a.ts(58,3): error TS2554: worse\nsrc/b.ts(1,1): error TS1: worst\n',
                     }
                 ),
@@ -196,7 +196,7 @@ describe('MessageLineCache', () => {
             100
         )
         const rows = textOf(lines)
-        expect(rows[0]).toBe('● Ran bun run typecheck  exit 2 · 4.3s')
+        expect(rows[0]).toBe('● Ran bun run typecheck  exit 2 · 9.3s')
         expect(lines[0]![0]!.style?.fg).toBe(THEME.colors.error)
         expect(rows[1]).toBe('    └ src/a.ts(42,7): error TS2322: bad')
         expect(rows[2]).toBe('      +2 more errors')
@@ -397,7 +397,7 @@ describe('MessageLineCache', () => {
                 }
             )
         )
-        expect(rows).toContain('● Created src/x.ts  24 lines')
+        expect(rows).toContain('● Wrote src/x.ts  24 lines')
         expect(rows.filter((r) => r.includes('+ row')).length).toBe(8)
         expect(rows).toContain('         … 16 more lines · /diff')
     })
@@ -584,7 +584,7 @@ describe('MessageLineCache', () => {
                         'search_web',
                         { query: 'bun 1.2 release notes' },
                         {
-                            durationMs: 1200,
+                            durationMs: 6200,
                             output: 'Search Results for "x":\n\n1. A\n   URL: a\n\n2. B\n   URL: b\n',
                         }
                     ),
@@ -604,9 +604,131 @@ describe('MessageLineCache', () => {
                 100
             )
         )
-        expect(rows[0]).toBe('● Searched web "bun 1.2 release notes"  2 results · 1.2s')
+        expect(rows[0]).toBe('● Searched web "bun 1.2 release notes"  2 results · 6.2s')
         expect(rows[1]).toBe('● Fetched bun.sh/blog/bun-v1.2  42 KB')
         expect(rows[2]).toBe('● github · create issue "Session TTL ignores env"')
         expect(rows[3]).toBe('    └ acme/api#482 opened')
+    })
+
+    describe('fewer step rows (T1, T2, T4, T5)', () => {
+        const bash = (id: string, command: string, extra = {}) =>
+            tool(id, 'bash', { command }, { output: 'a\nb\n', ...extra })
+
+        it('joins read-only commands into the Explored row (T1)', () => {
+            const rows = textOf(
+                new MessageLineCache().getLines(
+                    [
+                        bash('1', 'ls -la'),
+                        tool('2', 'read_file', { path: 'README.md' }, { output: 'x' }),
+                        tool('3', 'read_file', { path: 'package.json' }, { output: 'x' }),
+                        bash('4', "find . -maxdepth 2 -not -path '*/.*'"),
+                        bash('5', 'ls -la server/src judge/src'),
+                        tool('6', 'read_file', { path: 'docker-compose.yml' }, { output: 'x' }),
+                        bash('7', 'git status --short'),
+                    ],
+                    100
+                )
+            )
+            expect(rows).toEqual(['● Explored 3 files · 1 search · 2 directories · 1 command', ''])
+        })
+
+        it('keeps a failed read-only command as its own red row (T1)', () => {
+            const lines = new MessageLineCache().getLines(
+                [
+                    tool('1', 'read_file', { path: 'a.ts' }, { output: 'x' }),
+                    bash('2', 'cat missing.ts', {
+                        status: 'error',
+                        output: 'Command failed with exit code 1:\ncat: missing.ts: No such file',
+                    }),
+                ],
+                100
+            )
+            const rows = textOf(lines)
+            expect(rows[0]).toBe('● Read a.ts')
+            expect(rows[1]).toBe('● Ran cat missing.ts  exit 1')
+            expect(lines[1]![0]!.style?.fg).toBe(THEME.colors.error)
+        })
+
+        it('shows a lone read-only command as a Ran row with no line count (T1, T3)', () => {
+            const rows = textOf(
+                new MessageLineCache().getLines([bash('1', 'ls packages/tools/src')], 100)
+            )
+            expect(rows).toEqual(['● Ran ls packages/tools/src', ''])
+        })
+
+        it('shows no └ line for long output or the no-output notice (T2)', () => {
+            const rows = textOf(
+                new MessageLineCache().getLines(
+                    [
+                        bash('1', 'git checkout README.md', {
+                            output: 'Updated 1 path from the index',
+                        }),
+                        tool('2', 'edit_file', { path: 'a.ts', old: 'a', new: 'b' }),
+                        bash('3', 'df -h', { output: 'Filesystem Size\ntmpfs 781M\n' }),
+                    ],
+                    100
+                )
+            )
+            expect(rows).toContain('    └ Updated 1 path from the index')
+            expect(rows).toContain('● Ran df -h')
+            expect(rows.some((l) => l.includes('tmpfs'))).toBe(false)
+        })
+
+        it('trims redirects and cd into the workspace from the shown command (T4)', () => {
+            const rows = textOf(
+                new MessageLineCache().getLines(
+                    [
+                        bash('1', `cd ${process.cwd()} && bun run build 2>&1`),
+                        tool('2', 'edit_file', { path: 'a.ts', old: 'a', new: 'b' }),
+                        bash('3', 'cd /tmp && bun x 2>/dev/null'),
+                    ],
+                    100
+                )
+            )
+            expect(rows[0]).toBe('● Ran bun run build')
+            expect(rows).toContain('● Ran cd /tmp && bun x')
+        })
+
+        it('joins back-to-back passing commands into one row (T5)', () => {
+            const quiet = { output: 'Command executed successfully with no output.' }
+            const two = textOf(
+                new MessageLineCache().getLines([bash('1', 'df -h'), bash('2', 'free -h')], 100)
+            )
+            expect(two).toEqual(['● Ran df -h, free -h', ''])
+
+            const four = textOf(
+                new MessageLineCache().getLines(
+                    [
+                        bash('1', 'bun install', { ...quiet, durationMs: 2400 }),
+                        bash('2', 'bun run build', { ...quiet, durationMs: 6100 }),
+                        bash('3', 'bun run typecheck', { ...quiet, durationMs: 8300 }),
+                        bash('4', 'bun run lint', { ...quiet, durationMs: 3000 }),
+                    ],
+                    100
+                )
+            )
+            expect(four[0]).toBe('● Ran 4 commands · bun install, bun run build +2  19.8s')
+        })
+
+        it('does not join a command that shows a line, fails or still runs (T5)', () => {
+            const rows = textOf(
+                new MessageLineCache().getLines(
+                    [
+                        bash('1', 'bun install'),
+                        bash('2', 'git checkout a.ts', { output: 'Updated 1 path' }),
+                        bash('3', 'bun run build'),
+                        bash('4', 'bun test', { status: 'running', output: '' }),
+                    ],
+                    100,
+                    { liveTurn: true }
+                )
+            )
+            expect(rows.filter((l) => l.startsWith('●'))).toEqual([
+                '● Ran bun install',
+                '● Ran git checkout a.ts',
+                '● Ran bun run build',
+                '● Running bun test',
+            ])
+        })
     })
 })

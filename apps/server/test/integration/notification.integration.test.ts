@@ -4,7 +4,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { notificationService } from '../../src/modules/notification/notification.service'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 describe('Notification Integration Tests', () => {
     const testEmail = `notiftest-${Date.now()}@example.com`
@@ -23,7 +23,7 @@ describe('Notification Integration Tests', () => {
         })
         testUserId = user.id
 
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
 
         accessToken = authCookieToken(loginRes)
 

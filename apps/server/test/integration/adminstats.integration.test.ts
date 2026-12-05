@@ -281,7 +281,7 @@ describe('admin overview, analytics and system', () => {
             'agent_jobs',
             'sweep_jobs',
             'email_jobs',
-            'minio_wipe',
+            'storage_wipe',
         ])
         expect(data.errors.hourly).toHaveLength(24)
         // E1 and E2: the machine the server runs on

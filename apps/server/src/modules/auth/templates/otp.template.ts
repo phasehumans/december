@@ -1,7 +1,7 @@
 import { renderBaseEmail } from './base.template'
 
-// 'signup' is a new user verifying their email, 'login' is a returning user signing in.
-export type OtpType = 'signup' | 'login'
+// 'signup' is a new user verifying their email, 'password_reset' is a user who forgot their password.
+export type OtpType = 'signup' | 'password_reset'
 
 const OTP_COPY: Record<
     OtpType,
@@ -14,12 +14,12 @@ const OTP_COPY: Record<
         description: 'Use the code below to finish creating your December account.',
         notice: 'If you didn’t try to sign up for December, you can safely ignore this email.',
     },
-    login: {
-        subject: 'Your December sign-in code',
-        codeLabel: 'Your sign-in code',
-        heading: 'Sign in to December',
-        description: 'Use the code below to sign in to December.',
-        notice: 'If you didn’t try to sign in, you can safely ignore this email. Nobody can sign in without this code.',
+    password_reset: {
+        subject: 'Your December password reset code',
+        codeLabel: 'Your reset code',
+        heading: 'Reset your password',
+        description: 'Use the code below to set a new password for your December account.',
+        notice: 'If you didn’t ask to reset your password, you can safely ignore this email. Your password stays the same.',
     },
 }
 

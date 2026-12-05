@@ -102,7 +102,7 @@ describe('Email Worker - Unit Tests', () => {
                 type: 'otp',
                 to: 'fail@example.com',
                 otp: '123456',
-                otpType: 'login',
+                otpType: 'password_reset',
             },
         }
 

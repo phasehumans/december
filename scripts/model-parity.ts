@@ -2,19 +2,20 @@
  * model parity (issue #619): asks every provider which models it serves, the same way the cli
  * does, and compares the answer with packages/providers/src/model-catalog.json.
  *
- *   bun scripts/model-parity.ts                       # report, keys from .env.parity
+ *   bun scripts/model-parity.ts                       # report, keys from ~/.december/parity.env
  *   bun scripts/model-parity.ts --provider groq,xai   # some providers
  *   bun scripts/model-parity.ts --json parity.json    # also write the full lists
  *   bun scripts/model-parity.ts --apply               # update the catalog from what was served
  *   bun scripts/model-parity.ts --keys env            # read keys from the environment (ci)
  *   bun scripts/model-parity.ts --validate            # offline catalog checks only (ci)
  *
- * keys come from `.env.parity` (gitignored) by default, never from `.env`, so the server's own keys
- * are not mixed in. a key is only ever sent to its own provider. providers without a key are still
- * read when their model list is public. subscriptions use the logged-in session in
- * ~/.december/config.json unless --no-subscriptions is passed.
+ * keys come from `~/.december/parity.env` (outside the repo) by default, never from `.env`, so the
+ * server's own keys are not mixed in. a key is only ever sent to its own provider. providers
+ * without a key are still read when their model list is public. subscriptions use the logged-in
+ * session in ~/.december/config.json unless --no-subscriptions is passed.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 
 import {
@@ -23,6 +24,7 @@ import {
     extractProviderMessage,
     MODEL_CATALOG,
     parseModelsResponse,
+    resolveContextWindow,
     resolveModelsRequest,
 } from '@december/providers'
 
@@ -36,7 +38,9 @@ const argValue = (name: string): string | undefined => {
 }
 
 const CATALOG_FILE = path.resolve(process.cwd(), 'packages/providers/src/model-catalog.json')
-const envFile = path.resolve(process.cwd(), argValue('--env') || '.env.parity')
+const envFile = argValue('--env')
+    ? path.resolve(process.cwd(), argValue('--env')!)
+    : path.join(homedir(), '.december', 'parity.env')
 const keysFrom = argValue('--keys') === 'env' ? 'env' : 'file'
 const jsonOut = argValue('--json')
 const apply = args.includes('--apply')
@@ -309,12 +313,49 @@ function validateCatalog(): string[] {
     return problems
 }
 
+/**
+ * --context-gaps: catalog models with no context window in the catalog or models.dev. The agent
+ * assumes 500k for them until a provider error states the limit, so each one is worth fixing:
+ * add `contextWindow` to the model in the catalog, or add the model to models.dev.
+ */
+function findContextGaps(): string[] {
+    const gaps: string[] = []
+    for (const [provider, entry] of Object.entries(MODEL_CATALOG.providers) as [string, any][]) {
+        for (const m of entry.models || []) {
+            if (!resolveContextWindow({ provider, model: m.id })) gaps.push(`${provider}: ${m.id}`)
+        }
+    }
+    return gaps
+}
+
+/** the gaps as markdown, for the sync pull request and the run summary */
+function formatContextGaps(gaps: string[]): string {
+    if (gaps.length === 0) {
+        return '\n### context windows\n\nevery catalog model has a context window.\n'
+    }
+    return [
+        '',
+        `### ${gaps.length} model(s) with no context window`,
+        '',
+        'the agent assumes 500k for these until a provider error states the limit. add `contextWindow` to the model in `packages/providers/src/model-catalog.json`, or add the model to models.dev (github.com/sst/models.dev).',
+        '',
+        ...gaps.map((g) => `- ${g}`),
+        '',
+    ].join('\n')
+}
+
 const short = (ids: string[], n = 6) =>
     ids.length === 0
         ? '-'
         : `${ids.slice(0, n).join(', ')}${ids.length > n ? ` (+${ids.length - n})` : ''}`
 
 async function main() {
+    if (args.includes('--context-gaps')) {
+        // a report, not a failure: the sync pull request must still open
+        console.log(formatContextGaps(findContextGaps()))
+        return
+    }
+
     if (args.includes('--validate')) {
         const problems = validateCatalog()
         if (problems.length > 0) {

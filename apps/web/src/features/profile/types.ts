@@ -5,6 +5,7 @@ export interface Profile {
     createdAt: string
     updatedAt: string
     emailVerified: boolean
+    hasPassword?: boolean
     githubConnected: boolean
     githubUsername?: string
 }

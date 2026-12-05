@@ -16,14 +16,14 @@ services:
             [
                 'sh',
                 '-c',
-                'redis-server --appendonly yes --requirepass "$${REDIS_PASSWORD:-redis_secure_password}"',
+                'redis-server --appendonly yes --requirepass "$${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env.production}"',
             ]
         volumes:
             - redisdata:/data
         ports:
             - '127.0.0.1:6379:6379'
         healthcheck:
-            test: ['CMD-SHELL', 'redis-cli -a "$${REDIS_PASSWORD:-redis_secure_password}" ping']
+            test: ['CMD-SHELL', 'redis-cli -a "$${REDIS_PASSWORD}" ping']
             interval: 5s
             timeout: 5s
             retries: 5

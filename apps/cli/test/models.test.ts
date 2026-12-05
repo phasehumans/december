@@ -188,26 +188,21 @@ describe('models utils', () => {
     })
 
     describe('getModelContextWindow', () => {
-        it('returns 1000000 for gemini models', () => {
-            expect(getModelContextWindow('gemini-3.7-flash')).toBe(1000000)
-            expect(getModelContextWindow('gemini-3.6-flash')).toBe(1000000)
+        it('returns the catalog window for gemini models', () => {
+            expect(getModelContextWindow('gemini-3.7-flash')).toBe(1048576)
+            expect(getModelContextWindow('gemini-3.6-flash')).toBe(1048576)
         })
 
-        it('returns 200000 for claude models', () => {
-            expect(getModelContextWindow('claude-3-7-sonnet-latest')).toBe(200000)
-        })
-
-        it('returns 200000 for o3-mini/o1 models', () => {
+        it('returns 200000 for o3-mini', () => {
             expect(getModelContextWindow('o3-mini')).toBe(200000)
         })
 
-        it('returns 128000 for gpt-4 and deepseek models', () => {
+        it('returns 128000 for gpt-4o', () => {
             expect(getModelContextWindow('gpt-4o')).toBe(128000)
-            expect(getModelContextWindow('deepseek-chat')).toBe(128000)
         })
 
-        it('returns 100000 as default', () => {
-            expect(getModelContextWindow('unknown-model')).toBe(100000)
+        it('returns 500k as default', () => {
+            expect(getModelContextWindow('unknown-model')).toBe(500_000)
         })
     })
 

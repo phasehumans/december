@@ -6,7 +6,7 @@ import request from 'supertest'
 import app from '../../src/app'
 import { cliDispatcher } from '../../src/modules/cli/cli.dispatcher'
 import { appCache } from '../../src/shared/cache'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 // the detail routes of one session that act: preview, stop, answers, disconnect, search
 describe('session detail action routes', () => {
@@ -48,7 +48,7 @@ describe('session detail action routes', () => {
         const user = await prisma.user.create({
             data: { email, name: `Actions ${label}`, emailVerified: true, creditBalance: 5000 },
         })
-        const token = authCookieToken(await signInWithEmailCode(app, email))
+        const token = authCookieToken(await signInWithPassword(app, email))
         return { id: user.id, token }
     }
 

@@ -8,8 +8,12 @@ import { sendSuccess } from '../../shared/response'
 
 import { authCookie } from './auth.cookie'
 import {
-    emailAuthStartSchema,
-    emailAuthVerifySchema,
+    signupSchema,
+    verifySignupSchema,
+    loginSchema,
+    forgotPasswordRequestSchema,
+    forgotPasswordVerifySchema,
+    resetPasswordSchema,
     googleAuthSchema,
     githubAuthSchema,
     pollDeviceTokenSchema,
@@ -21,27 +25,56 @@ import { authService } from './auth.service'
 
 import type { Request, Response } from 'express'
 
-const startEmailAuth = asyncHandler(async (req: Request, res: Response) => {
-    const parseData = emailAuthStartSchema.parse(req.body)
-    const result = await authService.startEmailAuth(parseData)
+const clientInfo = (req: Request) => ({
+    userAgent: req.get('user-agent') || 'unknown',
+    ipAddress: req.ip || req.socket.remoteAddress || 'unknown',
+})
+
+const signup = asyncHandler(async (req: Request, res: Response) => {
+    const parseData = signupSchema.parse(req.body)
+    const result = await authService.signup(parseData)
     return sendSuccess(res, 'otp sent to email', result)
 })
 
-const verifyEmailAuth = asyncHandler(async (req: Request, res: Response) => {
-    const parseData = emailAuthVerifySchema.parse(req.body)
+const verifySignup = asyncHandler(async (req: Request, res: Response) => {
+    const parseData = verifySignupSchema.parse(req.body)
 
-    const userAgent = req.get('user-agent') || 'unknown'
-    const ipAddress = req.ip || req.socket.remoteAddress || 'unknown'
-
-    const { accessToken, isNewUser } = await authService.verifyEmailAuth({
+    const { accessToken, isNewUser } = await authService.verifySignup({
         ...parseData,
-        userAgent,
-        ipAddress,
+        ...clientInfo(req),
     })
     authCookie.setAuthCookies(res, accessToken)
 
     // the token is only in the httpOnly cookie: page scripts can never read it
-    return sendSuccess(res, 'login successful', { isNewUser })
+    return sendSuccess(res, 'signup successful', { isNewUser })
+})
+
+const login = asyncHandler(async (req: Request, res: Response) => {
+    const parseData = loginSchema.parse(req.body)
+
+    const { accessToken } = await authService.login({ ...parseData, ...clientInfo(req) })
+    authCookie.setAuthCookies(res, accessToken)
+
+    return sendSuccess(res, 'login successful', {})
+})
+
+const requestPasswordReset = asyncHandler(async (req: Request, res: Response) => {
+    const parseData = forgotPasswordRequestSchema.parse(req.body)
+    await authService.requestPasswordReset(parseData)
+    // the same answer whether or not the email has an account
+    return sendSuccess(res, 'if the email has an account, a reset code was sent')
+})
+
+const verifyPasswordResetCode = asyncHandler(async (req: Request, res: Response) => {
+    const parseData = forgotPasswordVerifySchema.parse(req.body)
+    await authService.verifyPasswordResetCode(parseData)
+    return sendSuccess(res, 'code is valid')
+})
+
+const resetPassword = asyncHandler(async (req: Request, res: Response) => {
+    const parseData = resetPasswordSchema.parse(req.body)
+    await authService.resetPassword(parseData)
+    return sendSuccess(res, 'password updated, log in with the new password')
 })
 
 const google = asyncHandler(async (req: Request, res: Response) => {
@@ -372,8 +405,12 @@ const getDeviceStatus = asyncHandler(async (req: Request, res: Response) => {
 })
 
 export const authController = {
-    startEmailAuth,
-    verifyEmailAuth,
+    signup,
+    verifySignup,
+    login,
+    requestPasswordReset,
+    verifyPasswordResetCode,
+    resetPassword,
     google,
     github,
     refreshSession,

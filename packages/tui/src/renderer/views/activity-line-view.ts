@@ -3,6 +3,7 @@ import { latestThoughtSentence } from '../../utils/thought'
 import {
     agentRole,
     classifyTool,
+    cleanCommandText,
     exploreTarget,
     middleEllipsis,
     parseToolInput,
@@ -269,7 +270,9 @@ export function detectPhase(
             return {
                 phase: 'running',
                 detail:
-                    shortTarget(toolCommandText(parseToolInput(tc.input), tc.command)) || undefined,
+                    shortTarget(
+                        cleanCommandText(toolCommandText(parseToolInput(tc.input), tc.command))
+                    ) || undefined,
             }
         }
         const edits = [...byKind('edit'), ...byKind('write')]

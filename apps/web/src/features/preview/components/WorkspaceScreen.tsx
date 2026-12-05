@@ -1,14 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, MessageSquare, MoreHorizontal, RotateCw } from 'lucide-react'
+import { MessageSquare, MoreHorizontal } from 'lucide-react'
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { ChangesWorkspace } from './ChangesWorkspace'
 import { DesktopWorkspace } from './DesktopWorkspace'
 import { MobileSessionActionsSheet } from './MobileSessionActionsSheet'
+import { PlanChecklistPanel } from './PlanChecklistPanel'
 import { WorkspaceHeader } from './WorkspaceHeader'
+import { PlanIcon } from './WorkspaceHeaderViewTabs'
 import { WorkspaceScreenMainContent } from './WorkspaceScreenMainContent'
 
+import type { MobileWorkspaceTab } from '@/features/preview/hooks/useMobileWorkspaceTabs'
 import type { WorkspaceScreenProps } from '@/features/preview/types'
 
 import { useAppStore } from '@/app/store'
@@ -20,11 +23,15 @@ import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBound
 import { useModelSelection } from '@/features/home/model-selection'
 import { MobileIconButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
+import { useMobileWorkspaceTabs } from '@/features/preview/hooks/useMobileWorkspaceTabs'
+import { useOpenWorkspaceOnRequest } from '@/features/preview/hooks/useOpenWorkspaceOnRequest'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
-import { pushedBranchOf, toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
+import {
+    offeredPushedBranch,
+    realPullRequestOf,
+    toStoredPullRequest,
+} from '@/features/preview/lib/pullRequestState'
 import { sessionAPI } from '@/features/sessions/api/session'
-
-type MobileWorkspaceTab = 'chat' | 'changes' | 'desktop'
 
 const ChangesTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
     <svg
@@ -55,27 +62,13 @@ const DesktopTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h
     </svg>
 )
 
-const MOBILE_WORKSPACE_TABS: Array<{
-    id: MobileWorkspaceTab
-    label: string
-    icon: React.ReactNode
-}> = [
+const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string; icon: React.ReactNode }> =
     {
-        id: 'chat',
-        label: 'Chat',
-        icon: <MessageSquare className="w-3.5 h-3.5" />,
-    },
-    {
-        id: 'changes',
-        label: 'Changes',
-        icon: <ChangesTabIcon />,
-    },
-    {
-        id: 'desktop',
-        label: 'Desktop',
-        icon: <DesktopTabIcon />,
-    },
-]
+        chat: { label: 'Chat', icon: <MessageSquare className="w-3.5 h-3.5" /> },
+        changes: { label: 'Changes', icon: <ChangesTabIcon /> },
+        plan: { label: 'Plan', icon: <PlanIcon /> },
+        desktop: { label: 'Desktop', icon: <DesktopTabIcon /> },
+    }
 
 export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     onBack,
@@ -204,6 +197,9 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const [chatWidth, setChatWidth] = React.useState<number | undefined>(undefined)
     const [isResizingChat, setIsResizingChat] = React.useState(false)
     const [isPreviewPanelCollapsed, setIsPreviewPanelCollapsed] = React.useState(false)
+    // a chat row asked for a tab while the workspace panel is closed: open it
+    const openPreviewPanel = React.useCallback(() => setIsPreviewPanelCollapsed(false), [])
+    useOpenWorkspaceOnRequest(isPreviewPanelCollapsed, openPreviewPanel)
     const chatWidthRef = React.useRef(chatWidth)
 
     React.useEffect(() => {
@@ -242,6 +238,14 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         if (onBack) onBack()
     }, [onBack])
 
+    const {
+        activeTab: mobileActiveTab,
+        setActiveTab: setMobileActiveTab,
+        changesFocus: mobileChangesFocus,
+        onChangesFocusApplied: onMobileChangesFocusApplied,
+        tabs: mobileTabs,
+    } = useMobileWorkspaceTabs()
+
     const handleOpenFileWrapper = React.useCallback(
         (path: string) => {
             setActiveTab('changes')
@@ -250,7 +254,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                 onOpenFile(path)
             }
         },
-        [setActiveTab, onOpenFile]
+        [setActiveTab, setMobileActiveTab, onOpenFile]
     )
 
     const [isMobileUpdatingTag, setIsMobileUpdatingTag] = React.useState(false)
@@ -297,27 +301,18 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         }
     }, [isMobileArchived, projectId, queryClient])
 
-    const [mobileActiveTab, setMobileActiveTab] = React.useState<MobileWorkspaceTab>('chat')
-
     // only a real pull request gets the chip and the row (no placeholder number)
-    const mobilePrUrl = React.useMemo(() => {
-        const prNumber = currentSession?.prNumber
-        if (!prNumber) return null
-        const repoUrl = currentSession?.repoUrl?.replace(/\.git$/, '').replace(/\/$/, '')
-        if (repoUrl?.startsWith('https://github.com/')) return `${repoUrl}/pull/${prNumber}`
-        const repoName = currentSession?.githubRepoName
-        if (repoName?.includes('/')) return `https://github.com/${repoName}/pull/${prNumber}`
-        return null
-    }, [currentSession?.prNumber, currentSession?.repoUrl, currentSession?.githubRepoName])
-    const mobilePrLabel = mobilePrUrl ? `#${currentSession?.prNumber}` : null
+    const storedPullRequest = useAppStore((state) => state.pullRequest)
+    const realPullRequest = realPullRequestOf(storedPullRequest, currentSession)
+    const mobilePrUrl = realPullRequest?.url ?? null
+    const mobilePrLabel = mobilePrUrl ? `#${realPullRequest?.number}` : null
 
     const handleOpenMobilePullRequest = () => {
         if (mobilePrUrl) window.open(mobilePrUrl, '_blank', 'noopener,noreferrer')
     }
 
     // a branch a run pushed with no pull request: "Create pull request" in the sheet
-    const storedPullRequest = useAppStore((state) => state.pullRequest)
-    const mobilePushedBranch = mobilePrLabel ? null : pushedBranchOf(storedPullRequest)
+    const mobilePushedBranch = offeredPushedBranch(storedPullRequest, currentSession)
     const createMobilePullRequest = useCreatePullRequest(projectId)
 
     // the pull request of a session on a repository (or its pushed branch), read when the
@@ -434,7 +429,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                 {/* Mobile Tabs Bar directly below Header */}
                 <div className="shrink-0 bg-[#141414] border-b border-[#222225] px-3 py-1.5 z-30">
                     <div className="flex items-center gap-1 overflow-x-auto no-scrollbar justify-start">
-                        {MOBILE_WORKSPACE_TABS.map((tab) => {
+                        {mobileTabs.map(({ id, count }) => {
+                            const tab = { id, ...MOBILE_WORKSPACE_TABS[id] }
                             const isActive = mobileActiveTab === tab.id
                             return (
                                 <button
@@ -457,6 +453,16 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                         {tab.icon}
                                     </span>
                                     <span className="truncate">{tab.label}</span>
+                                    {count && (
+                                        <span
+                                            data-testid={`mobile-tab-count-${tab.id}`}
+                                            className={`font-mono text-[11px] font-medium shrink-0 ${
+                                                isActive ? 'text-[#B9B8B6]' : 'text-[#8E8D8C]'
+                                            }`}
+                                        >
+                                            {count}
+                                        </span>
+                                    )}
                                 </button>
                             )
                         })}
@@ -502,8 +508,18 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     {mobileActiveTab === 'changes' && (
                         <div className="h-full min-h-0 flex flex-col">
                             <PanelErrorBoundary resetKey={projectId}>
-                                <ChangesWorkspace />
+                                <ChangesWorkspace
+                                    focus={mobileChangesFocus}
+                                    onFocusApplied={onMobileChangesFocusApplied}
+                                />
                             </PanelErrorBoundary>
+                        </div>
+                    )}
+
+                    {/* Plan Tab */}
+                    {mobileActiveTab === 'plan' && (
+                        <div className="h-full min-h-0 flex flex-col">
+                            <PlanChecklistPanel />
                         </div>
                     )}
 
@@ -515,32 +531,6 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                 : 'hidden h-full min-h-0 flex flex-col'
                         }
                     >
-                        {/* Mobile Desktop Top Control Bar */}
-                        <div className="h-9 px-3 bg-[#181818] border-b border-[#242323] flex items-center justify-between shrink-0">
-                            <div className="flex items-center gap-2">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                                <span className="text-[11.5px] font-medium text-[#D6D5C9]">
-                                    Live Preview
-                                </span>
-                            </div>
-                            <div className="flex items-center gap-1">
-                                <button
-                                    onClick={handleRefreshPreview}
-                                    className="p-1.5 rounded-md text-[#7B7A79] hover:text-[#D6D5C9] hover:bg-white/5 transition-colors cursor-pointer"
-                                    title="Refresh Preview"
-                                >
-                                    <RotateCw className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                    onClick={handleOpenInNewTab}
-                                    className="p-1.5 rounded-md text-[#7B7A79] hover:text-[#D6D5C9] hover:bg-white/5 transition-colors cursor-pointer"
-                                    title="Open in New Tab"
-                                >
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                </button>
-                            </div>
-                        </div>
-
                         <div className="flex-1 min-h-0 relative">
                             <PanelErrorBoundary resetKey={projectId}>
                                 <DesktopWorkspace

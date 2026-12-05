@@ -61,6 +61,8 @@ packages/database/src/generated/
 .env.*
 .env*.local
 !.env*.example
+# fake values only, safe to commit
+!.env.test
 !*.env.example
 
 # SSH & SSL Keys / Certificates

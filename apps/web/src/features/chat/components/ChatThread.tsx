@@ -1,51 +1,71 @@
 import React from 'react'
 
+import { AssistantTurn } from './AssistantTurn'
 import { ChatMessage } from './ChatMessage'
 import { ChatPromptInput } from './ChatPromptInput'
+import { LiveLine } from './LiveLine'
+import { PlanStrip } from './PlanStrip'
 import { QueuedMessages } from './QueuedMessages'
 import { SpendLimitQuestionCard } from './SpendLimitQuestionCard'
 
-import type { ChatSidebarProps } from '@/features/chat/types'
+import type { ChatSidebarProps, Message, MessageBlock } from '@/features/chat/types'
 import type { PromptInputSubmitOptions } from '@/features/home/types'
 
+import { useAppStore } from '@/app/store'
+import {
+    finishesPlan,
+    latestPlan,
+    planInMessage,
+    planProgress,
+} from '@/features/chat/lib/agentPlan'
+import { groupChatRows } from '@/features/chat/lib/turnItems'
 import { generationAPI } from '@/features/generation/api/generation'
+import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cn } from '@/shared/lib/utils'
+
+/** grey rows while the messages of a session load */
+const ChatSkeleton: React.FC = () => (
+    <div data-chat-skeleton className="flex flex-col gap-3 pt-1" aria-label="Loading the chat">
+        <Skeleton className="ml-auto h-[34px] w-[62%] rounded-xl" />
+        <Skeleton className="h-[10px] w-[78%] rounded-[5px]" />
+        <Skeleton className="h-[10px] w-[54%] rounded-[5px]" />
+    </div>
+)
+
+/** one empty list, so the live line does not see a new one on every render */
+const EMPTY_BLOCKS: MessageBlock[] = []
+
+const parseTime = (value?: string): number | null => {
+    if (!value) return null
+    const ms = Date.parse(value)
+    return Number.isFinite(ms) ? ms : null
+}
 
 export const ChatThread: React.FC<ChatSidebarProps> = ({
     messages,
     onPromptSubmit,
-    onBack,
     isGenerating,
-    executionTime,
     editPrompt,
     setEditPrompt,
-    handleApplyEdit,
     isApplyingEdit,
     isCollapsed,
-    onClose,
     mode = 'sidebar',
-    projectName,
-    generatedFiles,
-    projectType,
-    onTriggerSimulation,
     isAuthenticated,
     onOpenAuth,
-    onOpenFile,
     projectId,
     customWidth,
     isDragging,
     isPreviewCollapsed,
-    onTogglePreview,
-    activeVersionId,
-    sessionTag,
 }) => {
     const scrollContainerRef = React.useRef<HTMLDivElement | null>(null)
     const contentRef = React.useRef<HTMLDivElement | null>(null)
     const [shouldAutoScroll, setShouldAutoScroll] = React.useState(true)
+    const [hasNewActivity, setHasNewActivity] = React.useState(false)
     const prevMessagesLengthRef = React.useRef(messages.length)
     const [isMounted, setIsMounted] = React.useState(false)
-
-    const versionTag = sessionTag || (activeVersionId ? `#${activeVersionId.slice(0, 4)}` : null)
+    const isOpening = useAppStore((state) => state.isProjectOpening)
+    const isGeneratingRef = React.useRef(isGenerating)
+    isGeneratingRef.current = isGenerating
 
     React.useEffect(() => {
         const timer = setTimeout(() => {
@@ -57,6 +77,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     React.useEffect(() => {
         if (messages.length > prevMessagesLengthRef.current) {
             setShouldAutoScroll(true)
+            setHasNewActivity(false)
         }
         prevMessagesLengthRef.current = messages.length
     }, [messages.length])
@@ -70,11 +91,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
             Math.abs(container.scrollHeight - container.scrollTop - container.clientHeight) <=
             threshold
 
-        if (!isAtBottom) {
-            setShouldAutoScroll(false)
-        } else {
-            setShouldAutoScroll(true)
-        }
+        setShouldAutoScroll(isAtBottom)
+        if (isAtBottom) setHasNewActivity(false)
     }
 
     React.useEffect(() => {
@@ -83,28 +101,39 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         if (!container || !content) return
 
         let frameId: number | null = null
+        // the observer also calls once when it starts: only growth is new content
+        let lastHeight = content.getBoundingClientRect().height
 
-        const triggerScroll = () => {
-            if (!shouldAutoScroll) return
+        const onContentResize = () => {
+            const height = content.getBoundingClientRect().height
+            const grew = height > lastHeight + 0.5
+            lastHeight = height
+            if (!shouldAutoScroll) {
+                // the user reads back while December works: a pill says something new came
+                if (grew && isGeneratingRef.current) setHasNewActivity(true)
+                return
+            }
             if (frameId !== null) return
             frameId = requestAnimationFrame(() => {
                 frameId = null
-                if (container && shouldAutoScroll) {
-                    container.scrollTop = container.scrollHeight
-                }
+                container.scrollTop = container.scrollHeight
             })
         }
 
-        const observer = new ResizeObserver(() => {
-            triggerScroll()
-        })
-
+        const observer = new ResizeObserver(onContentResize)
         observer.observe(content)
         return () => {
             if (frameId !== null) cancelAnimationFrame(frameId)
             observer.disconnect()
         }
     }, [shouldAutoScroll])
+
+    const jumpToLatest = () => {
+        const container = scrollContainerRef.current
+        if (container) container.scrollTop = container.scrollHeight
+        setShouldAutoScroll(true)
+        setHasNewActivity(false)
+    }
 
     const handleSubmit = (options?: PromptInputSubmitOptions) => {
         const nextPrompt = editPrompt.trim()
@@ -117,38 +146,137 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         setEditPrompt('')
     }
 
+    // Retry on an error sends the last message of the user again, the way the box sends one
+    const messagesRef = React.useRef(messages)
+    messagesRef.current = messages
+    const onPromptSubmitRef = React.useRef(onPromptSubmit)
+    onPromptSubmitRef.current = onPromptSubmit
+    const handleRetry = React.useCallback(() => {
+        const list = messagesRef.current
+        for (let i = list.length - 1; i >= 0; i--) {
+            const message = list[i]!
+            if (message.role === 'user' && message.content.trim()) {
+                onPromptSubmitRef.current(message.content.trim())
+                return
+            }
+        }
+    }, [])
+
+    const rows = React.useMemo(() => groupChatRows(messages), [messages])
+
+    // the turn December works on now: the last one, when the run streams in this tab or the
+    // turn comes after the last message of the user
+    const lastRow = rows[rows.length - 1]
+    let lastTurnIndex = -1
+    for (let i = rows.length - 1; i >= 0; i--) {
+        if (rows[i]!.type === 'turn') {
+            lastTurnIndex = i
+            break
+        }
+    }
+    const lastTurn = lastTurnIndex >= 0 ? rows[lastTurnIndex] : undefined
+    const lastTurnMessage =
+        lastTurn?.type === 'turn' ? lastTurn.messages[lastTurn.messages.length - 1] : undefined
+    const liveTurnIndex =
+        isGenerating && lastTurn && (lastRow === lastTurn || Boolean(lastTurnMessage?.local))
+            ? lastTurnIndex
+            : -1
+
+    // per turn: the prompt it answers, whether a plan was open before it, and whether it
+    // took the plan to done
+    const turnFacts = React.useMemo(() => {
+        const facts = new Map<
+            string,
+            { promptCreatedAt?: string; planOpenBefore: boolean; finishesPlan: boolean }
+        >()
+        let planOpen = false
+        let prompt: Message | undefined
+        for (const row of rows) {
+            if (row.type === 'user') {
+                prompt = row.message
+                continue
+            }
+            const finishes = row.messages.some((_, offset) =>
+                finishesPlan(messages, row.startIndex + offset)
+            )
+            facts.set(row.key, {
+                promptCreatedAt: prompt?.createdAt,
+                planOpenBefore: planOpen,
+                finishesPlan: finishes,
+            })
+            for (const message of row.messages) {
+                const plan = planInMessage(message)
+                if (plan) planOpen = !planProgress(plan)?.allDone
+            }
+        }
+        return facts
+    }, [rows, messages])
+
+    // the live line counts from the send of this tab, or from the prompt the run answers
+    const runStartRef = React.useRef<number>(Date.now())
+    const wasGeneratingRef = React.useRef(isGenerating)
+    if (isGenerating && !wasGeneratingRef.current) runStartRef.current = Date.now()
+    wasGeneratingRef.current = isGenerating
+
+    const liveMessage = liveTurnIndex >= 0 ? lastTurnMessage : undefined
+    const streamsHere = Boolean(liveMessage?.local)
+    let lastPromptAt: number | null = null
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i]!.role === 'user') {
+            lastPromptAt = parseTime(messages[i]!.createdAt)
+            break
+        }
+    }
+    const turnStartedAt =
+        (streamsHere ? parseTime(liveMessage?.createdAt) : lastPromptAt) ??
+        lastPromptAt ??
+        runStartRef.current
+
+    const isWorking = isGenerating || isApplyingEdit
+    const plan = React.useMemo(() => planProgress(latestPlan(messages)), [messages])
+    const showPlanStrip = Boolean(isWorking && plan && !plan.allDone)
+    const showSkeleton = isOpening && !isGenerating
+
     const messagesList = (
-        <div className="flex flex-col gap-8" ref={contentRef}>
-            {messages.map((msg, index) => {
-                const isLast = index === messages.length - 1
-                return (
-                    <ChatMessage
-                        key={msg.id}
-                        id={msg.id}
-                        role={msg.role === 'system' ? 'assistant' : msg.role}
-                        content={msg.content}
-                        attachments={msg.attachments}
-                        blocks={msg.blocks}
-                        thoughts={msg.thoughts}
-                        plan={msg.plan}
-                        summary={msg.summary}
-                        isGenerating={isGenerating}
-                        executionTime={executionTime}
-                        index={index}
-                        status={msg.status}
-                        statusMessage={msg.statusMessage}
-                        generatedFiles={isLast ? generatedFiles : undefined}
-                        appliedFiles={msg.appliedFiles}
-                        projectType={projectType}
-                        tokensUsed={msg.tokensUsed}
-                        creditsUsed={msg.creditsUsed}
-                        modelName={msg.modelName}
-                        onTriggerSimulation={onTriggerSimulation}
-                        onOpenFile={onOpenFile}
-                        projectId={projectId}
-                    />
-                )
-            })}
+        <div className="flex flex-col gap-3" ref={contentRef}>
+            {showSkeleton ? (
+                <ChatSkeleton />
+            ) : (
+                rows.map((row, index) => {
+                    if (row.type === 'user') {
+                        return (
+                            <ChatMessage
+                                key={row.key}
+                                content={row.message.content}
+                                attachments={row.message.attachments}
+                            />
+                        )
+                    }
+                    const facts = turnFacts.get(row.key)
+                    return (
+                        <AssistantTurn
+                            key={row.key}
+                            messages={row.messages}
+                            live={index === liveTurnIndex}
+                            planOpenBefore={facts?.planOpenBefore ?? false}
+                            promptCreatedAt={facts?.promptCreatedAt}
+                            finishesPlan={facts?.finishesPlan ?? false}
+                            sessionId={projectId}
+                            onRetry={
+                                index === lastTurnIndex && !isWorking ? handleRetry : undefined
+                            }
+                        />
+                    )
+                })
+            )}
+            {isGenerating && !showSkeleton && (
+                <LiveLine
+                    blocks={streamsHere ? (liveMessage?.blocks ?? EMPTY_BLOCKS) : null}
+                    statusMessage={streamsHere ? liveMessage?.statusMessage : undefined}
+                    statusSetAt={streamsHere ? liveMessage?.statusSetAt : undefined}
+                    turnStartedAt={turnStartedAt}
+                />
+            )}
             {/* a session paused at a spend limit asks "Continue?" here (#638) */}
             {projectId && isAuthenticated && (
                 <SpendLimitQuestionCard sessionId={projectId} isRunning={isGenerating} />
@@ -158,22 +286,36 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
 
     // the box takes a new message while December works (#637): it is queued or sent now.
     // the stop button ends the run; the session and its files stay
-    const isWorking = isGenerating || isApplyingEdit
     const promptInput = (
-        <>
+        <div className="relative">
+            {hasNewActivity && isGenerating && (
+                <button
+                    type="button"
+                    onClick={jumpToLatest}
+                    className="absolute bottom-full left-1/2 z-40 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#333333] bg-[#262629] px-3 py-1 text-[12px] text-[#EDEDEF] shadow-lg shadow-black/30 cursor-pointer hover:bg-[#2C2C2F] font-sans"
+                >
+                    ↓ New activity
+                </button>
+            )}
             <QueuedMessages sessionId={projectId} isWorking={isWorking} />
-            <ChatPromptInput
-                value={editPrompt}
-                onChange={setEditPrompt}
-                onSubmit={handleSubmit}
-                sessionId={projectId}
-                isGenerating={isGenerating}
-                isApplyingEdit={isApplyingEdit}
-                isAuthenticated={isAuthenticated}
-                onOpenAuth={onOpenAuth}
-                onStop={projectId ? () => generationAPI.stopSessionStream(projectId) : undefined}
-            />
-        </>
+            {showPlanStrip && plan && <PlanStrip progress={plan} />}
+            {/* with the strip on top, the box keeps its round corners at the bottom only */}
+            <div className={cn(showPlanStrip && '[&_[data-prompt-box]>div.group]:rounded-t-none')}>
+                <ChatPromptInput
+                    value={editPrompt}
+                    onChange={setEditPrompt}
+                    onSubmit={handleSubmit}
+                    sessionId={projectId}
+                    isGenerating={isGenerating}
+                    isApplyingEdit={isApplyingEdit}
+                    isAuthenticated={isAuthenticated}
+                    onOpenAuth={onOpenAuth}
+                    onStop={
+                        projectId ? () => generationAPI.stopSessionStream(projectId) : undefined
+                    }
+                />
+            </div>
+        </div>
     )
 
     if (mode === 'mobile') {

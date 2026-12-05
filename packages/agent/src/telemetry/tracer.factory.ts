@@ -24,12 +24,7 @@ export function createAgentTracer(options: CreateAgentTracerOptions): AgentTrace
 
     const publicKey = options.publicKey || process.env.LANGFUSE_PUBLIC_KEY
     const secretKey = options.secretKey || process.env.LANGFUSE_SECRET_KEY
-    const baseUrl =
-        options.baseUrl ||
-        process.env.LANGFUSE_BASE_URL ||
-        process.env.LANGFUSE_BASEURL ||
-        process.env.LANGFUSE_HOST ||
-        'https://cloud.langfuse.com'
+    const baseUrl = options.baseUrl || process.env.LANGFUSE_BASE_URL || 'https://cloud.langfuse.com'
 
     // Case 1: Cloud Agent -> Enabled in both Production and Development if keys exist
     if (options.runtime === 'cloud') {

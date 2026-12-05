@@ -8,7 +8,10 @@ import {
     classifyModelsFailure,
     extractProviderMessage,
     formatModelLabel,
-    getModelContextWindow as getCatalogContextWindow,
+    DEFAULT_CONTEXT_WINDOW,
+    loadLearnedContextWindows,
+    onContextWindowLearned,
+    resolveContextWindow,
     getModelDetails,
     MODEL_CATALOG,
     parseModelsResponse,
@@ -45,6 +48,33 @@ function getModelsCacheFile(): string {
         return canonicalFile
     }
     return legacyFile
+}
+
+let learnedWindowsLoaded = false
+
+/**
+ * Loads the context windows providers stated in errors in earlier runs (context-windows.json,
+ * next to the model cache), and saves each new one, so a model is too long at most once.
+ */
+export function initLearnedContextWindows(): void {
+    if (learnedWindowsLoaded) return
+    learnedWindowsLoaded = true
+    const isTestEnv =
+        process.env.NODE_ENV === 'test' || !!process.env.BUN_TEST || !!process.env.VITEST
+    if (isTestEnv && !process.env.DECEMBER_TEST_LOAD_CACHE) return
+    const file = path.join(path.dirname(getModelsCacheFile()), 'context-windows.json')
+    try {
+        if (existsSync(file)) loadLearnedContextWindows(JSON.parse(readFileSync(file, 'utf-8')))
+    } catch {
+        // Intentionally swallowed: a broken file only means the windows are learned again
+    }
+    onContextWindowLearned((learned) => {
+        fs.mkdir(path.dirname(file), { recursive: true })
+            .then(() => fs.writeFile(file, JSON.stringify(learned, null, 2) + '\n'))
+            .catch(() => {
+                // Intentionally swallowed: the window still holds for this run
+            })
+    })
 }
 
 /** `<provider>:<16 hex fingerprint | default>:<base url>`; anything else holds a raw key */
@@ -723,27 +753,18 @@ export const ensureValidModelForProvider = (provider: string, model?: string): s
 }
 
 /**
- * The context window for a model: what the provider's own model list says when we have read it
- * (G3), else the catalog, else a guess from the name.
+ * The context window for a model: a window the provider stated in an error, what the provider's
+ * own model list says when we have read it (G3), the catalog, then models.dev (see
+ * resolveContextWindow), else 500k. The agent compacts against the same number.
  */
 export const getModelContextWindow = (model: string, provider?: string): number => {
+    initLearnedContextWindows()
     const wanted = (model || '').toLowerCase().trim()
+    let live: number | undefined
     if (wanted && provider) {
-        const normalized = provider.toLowerCase().trim()
-        // 1. the active provider's own list (another provider may serve the same id differently)
-        const live = newestLiveEntry(normalized)
-        const hit = live?.models.find((m) => m.value.toLowerCase() === wanted)
-        if (hit?.contextWindow) return hit.contextWindow
-        // 2. this provider's catalog entry
-        const canonical = MODEL_CATALOG.aliases[normalized] || normalized
-        const cat = MODEL_CATALOG.providers[canonical]?.models.find(
-            (m) => m.id.toLowerCase() === wanted
-        )
-        if (cat?.contextWindow) return cat.contextWindow
-        // 3. models.dev
-        const details = getModelDetails(normalized, model)
-        if (details?.contextWindow) return details.contextWindow
+        // the active provider's own list (another provider may serve the same id differently)
+        const entry = newestLiveEntry(provider.toLowerCase().trim())
+        live = entry?.models.find((m) => m.value.toLowerCase() === wanted)?.contextWindow
     }
-    // 4. any catalog entry, then a guess from the name
-    return getCatalogContextWindow(model)
+    return resolveContextWindow({ model, provider, live }) ?? DEFAULT_CONTEXT_WINDOW
 }

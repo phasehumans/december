@@ -78,6 +78,8 @@ export type BackendMessage = {
 
 export type BackendSessionDetail = {
     project: BackendSession & { name?: string; prompt?: string; status?: string }
+    /** GET /session/:id sends the session here; older answers used `project` */
+    session?: BackendSession
     versions: BackendSessionVersionSummary[]
     selectedVersionId: string | null
     activeVersion:
@@ -344,20 +346,6 @@ export const sessionAPI = {
             `/session/${sessionId}/pull-request`,
             { method: 'POST' }
         )
-    },
-
-    getSessionPlan: async (sessionId: string): Promise<{ plan: any | null }> => {
-        const data = await apiRequest<{ plan: any | null }>(`/session/${sessionId}/plan`)
-        return data || { plan: null }
-    },
-
-    getSessionTests: async (
-        sessionId: string
-    ): Promise<import('@/features/preview/types').SessionTestReport | null> => {
-        const data = await apiRequest<import('@/features/preview/types').SessionTestReport | null>(
-            `/session/${sessionId}/tests`
-        )
-        return data || null
     },
 
     getSessionPreviewPort: async (

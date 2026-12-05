@@ -4,22 +4,58 @@ import { z } from 'zod'
 // dropped: a sign-up never fails for it
 const referralCodeSchema = z.string().trim().min(1).max(64).optional().catch(undefined)
 
-export const emailAuthStartSchema = z.object({
-    email: z
-        .string({ message: 'email is required' })
-        .trim()
-        .toLowerCase()
-        .email('please enter a valid email address'),
+const emailSchema = z
+    .string({ message: 'email is required' })
+    .trim()
+    .toLowerCase()
+    .email('please enter a valid email address')
+
+const otpSchema = z
+    .string({ message: 'code is required' })
+    .regex(/^\d{6}$/, 'code must be exactly 6 digits')
+
+// bcrypt reads only the first 72 bytes, so a longer password is refused instead of cut short
+export const passwordSchema = (field: string) =>
+    z
+        .string({ message: `${field} is required` })
+        .min(8, `${field} must be at least 8 characters`)
+        .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, {
+            message: `${field} is too long`,
+        })
+
+export const signupSchema = z.object({
+    email: emailSchema,
+    password: passwordSchema('password'),
 })
 
-export const emailAuthVerifySchema = z.object({
-    email: z
-        .string({ message: 'email is required' })
-        .trim()
-        .toLowerCase()
-        .email('please enter a valid email address'),
-    otp: z.string({ message: 'otp is required' }).regex(/^\d{6}$/, 'otp must be exactly 6 digits'),
+export const verifySignupSchema = z.object({
+    email: emailSchema,
+    otp: otpSchema,
     referralCode: referralCodeSchema,
+})
+
+// a log-in checks the password against the stored hash, so only presence and size are checked
+export const loginSchema = z.object({
+    email: emailSchema,
+    password: z
+        .string({ message: 'password is required' })
+        .min(1, 'password is required')
+        .max(256, 'invalid email or password'),
+})
+
+export const forgotPasswordRequestSchema = z.object({
+    email: emailSchema,
+})
+
+export const forgotPasswordVerifySchema = z.object({
+    email: emailSchema,
+    otp: otpSchema,
+})
+
+export const resetPasswordSchema = z.object({
+    email: emailSchema,
+    otp: otpSchema,
+    newPassword: passwordSchema('new password'),
 })
 
 export const googleAuthSchema = z

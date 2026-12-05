@@ -34,10 +34,6 @@ export function sessionWorkspaceKey(sessionId: string, path: string) {
     return `sessions/${sessionId}/workspace/${normalizePath(path)}`
 }
 
-export function sessionWorkspacePrefix(sessionId: string) {
-    return `sessions/${sessionId}/workspace/`
-}
-
 export function sessionPrefix(sessionId: string) {
     return `sessions/${sessionId}/`
 }

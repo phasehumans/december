@@ -3,7 +3,7 @@ import { describe, it, expect, afterAll, beforeAll } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 describe('Session Integration Tests', () => {
     const user1Email = `sessiontest1-${Date.now()}@example.com`
@@ -40,11 +40,11 @@ describe('Session Integration Tests', () => {
         user2Id = u2.id
 
         // Login User 1
-        const loginRes1 = await signInWithEmailCode(app, user1Email)
+        const loginRes1 = await signInWithPassword(app, user1Email)
         user1Token = authCookieToken(loginRes1)
 
         // Login User 2
-        const loginRes2 = await signInWithEmailCode(app, user2Email)
+        const loginRes2 = await signInWithPassword(app, user2Email)
         user2Token = authCookieToken(loginRes2)
     })
 

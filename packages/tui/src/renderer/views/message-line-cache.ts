@@ -11,6 +11,7 @@ import { toRelativePath } from '../../utils/terminal-link'
 import {
     agentRole,
     classifyTool,
+    cleanCommandText,
     exploreKind,
     exploreTarget,
     formatStepDuration,
@@ -241,7 +242,7 @@ function pendingRow(m: MessageItem, width: number): FormattedLine[] {
         verb = 'Run'
         target = toolCommandText(input, tc.command)
     } else if (kind === 'edit' || kind === 'write') {
-        verb = kind === 'write' ? 'Create' : 'Edit'
+        verb = kind === 'write' ? 'Write' : 'Edit'
         target = middleEllipsis(toolFilePath(input, tc.command), Math.max(10, width - 16))
     } else {
         const match = (tc.command || '').match(/^([A-Za-z0-9_]+)\(([\s\S]*)\)$/)
@@ -305,9 +306,14 @@ function exploreRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
     const maxTarget = Math.max(10, ctx.width - 16)
     const lines: FormattedLine[] = []
 
+    if (group.length === 1 && kindOf(group[0]!) === 'command') return commandRows(group[0]!, ctx)
+
     if (running) {
         const live = [...group].reverse().find((m) => m.toolCall?.status === 'running')!.toolCall!
-        const target = exploreTarget(live.name, parseToolInput(live.input), live.command)
+        const target =
+            classifyTool(live.name, live.command) === 'command'
+                ? cleanCommandText(commandText(live))
+                : exploreTarget(live.name, parseToolInput(live.input), live.command)
         lines.push(
             stepRow(color, [
                 { text: 'Exploring', style: { fg: THEME.colors.muted } },
@@ -344,8 +350,18 @@ function exploreRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
         const files = new Set<string>()
         let searches = 0
         let dirs = 0
+        let commands = 0
         for (const m of group) {
             const tc = m.toolCall!
+            if (kindOf(m) === 'command') {
+                const ro = readOnlyCommand(commandText(tc))
+                if (ro?.kind === 'read' && ro.files.length > 0)
+                    for (const f of ro.files) files.add(f)
+                else if (ro?.kind === 'list') dirs++
+                else if (ro?.kind === 'search') searches++
+                else commands++
+                continue
+            }
             const kind = exploreKind(tc.name, tc.command)
             if (kind === 'read')
                 files.add(exploreTarget(tc.name, parseToolInput(tc.input), tc.command))
@@ -356,6 +372,7 @@ function exploreRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
         if (files.size > 0) parts.push(plural(files.size, 'file', 'files'))
         if (searches > 0) parts.push(plural(searches, 'search', 'searches'))
         if (dirs > 0) parts.push(plural(dirs, 'directory', 'directories'))
+        if (commands > 0) parts.push(plural(commands, 'command', 'commands'))
         lines.push(
             stepRow(color, [
                 { text: 'Explored', style: { fg: THEME.colors.text } },
@@ -390,7 +407,7 @@ function editRows(group: MessageItem[], ctx: RowContext, open: boolean): Formatt
     if (running) {
         lines.push(
             stepRow(color, [
-                { text: isWrite ? 'Creating' : 'Editing', style: { fg: THEME.colors.muted } },
+                { text: isWrite ? 'Writing' : 'Editing', style: { fg: THEME.colors.muted } },
                 { text: ` ${shownPath}`, style: { fg: THEME.colors.dim } },
             ])
         )
@@ -410,7 +427,8 @@ function editRows(group: MessageItem[], ctx: RowContext, open: boolean): Formatt
     if (isWrite && !failed) {
         lines.push(
             stepRow(color, [
-                { text: 'Created', style: { fg: THEME.colors.text } },
+                // "Wrote", not "Created": the write tool does not say whether the file was new (T6)
+                { text: 'Wrote', style: { fg: THEME.colors.text } },
                 { text: ` ${shownPath}`, style: { fg: THEME.colors.muted } },
                 ...meta(plural(added, 'line', 'lines')),
             ])
@@ -419,7 +437,7 @@ function editRows(group: MessageItem[], ctx: RowContext, open: boolean): Formatt
         lines.push(
             stepRow(color, [
                 {
-                    text: failed ? (isWrite ? 'Create' : 'Edit') : 'Edited',
+                    text: failed ? (isWrite ? 'Write' : 'Edit') : 'Edited',
                     style: { fg: THEME.colors.text },
                 },
                 { text: ` ${shownPath}`, style: { fg: THEME.colors.muted } },
@@ -479,8 +497,7 @@ function backgroundTaskId(output?: string): string | null {
 
 function commandRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
     const tc = m.toolCall!
-    const cmd = toolCommandText(parseToolInput(tc.input), tc.command)
-    const shownCmd = truncate(cmd, Math.max(10, ctx.width - 24))
+    const shownCmd = truncate(cleanCommandText(commandText(tc)), Math.max(10, ctx.width - 24))
     const color = glyphColor(tc, ctx)
     const output = tc.output || ''
     const lines: FormattedLine[] = []
@@ -589,20 +606,6 @@ function commandRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
         return lines
     }
 
-    // A command that lists or prints things gets a line count, not its last line: that line
-    // is just whatever came last, not a summary. One line of output is still shown.
-    const outputLines = output.split(/\r?\n/).filter((l) => l.trim()).length
-    if (outputLines > 1 && isListingCommand(cmd)) {
-        lines.push(
-            stepRow(color, [
-                { text: 'Ran', style: { fg: THEME.colors.text } },
-                { text: ` ${shownCmd}`, style: { fg: THEME.colors.muted } },
-                ...meta([`${outputLines} lines`, duration].filter(Boolean).join(' · ')),
-            ])
-        )
-        return lines
-    }
-
     lines.push(
         stepRow(color, [
             { text: 'Ran', style: { fg: THEME.colors.text } },
@@ -610,30 +613,59 @@ function commandRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
             ...meta(duration),
         ])
     )
-    const last = lastNonEmptyLine(output)
-    if (last) lines.push(resultLine(last, ctx.width))
+    const result = passingResultLine(output)
+    if (result) lines.push(resultLine(result, ctx.width))
     return lines
 }
 
-const LISTING_COMMANDS = new Set([
-    'find',
-    'fd',
-    'ls',
-    'tree',
-    'grep',
-    'egrep',
-    'rg',
-    'ag',
-    'cat',
-    'head',
-    'tail',
-    'bat',
-    'less',
-    'more',
-    'nl',
-])
-const LISTING_GIT = new Set(['log', 'ls-files', 'show', 'diff', 'grep', 'branch', 'tag'])
-/** Filters that keep a listing a listing when piped after it */
+/** Back-to-back passing commands with nothing under them, as one row (T5) */
+function commandRunRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
+    const names = group.map((m) => cleanCommandText(commandText(m.toolCall!)))
+    const totalMs = group.reduce((n, m) => n + (m.toolCall!.durationMs ?? 0), 0)
+    const shown =
+        names.length <= 3
+            ? names.join(', ')
+            : `${names.length} commands · ${names.slice(0, 2).join(', ')} +${names.length - 2}`
+    return [
+        stepRow(THEME.colors.dim, [
+            { text: 'Ran', style: { fg: THEME.colors.text } },
+            {
+                text: ` ${truncate(shown, Math.max(10, ctx.width - 24))}`,
+                style: { fg: THEME.colors.muted },
+            },
+            ...meta(formatStepDuration(totalMs)),
+        ]),
+    ]
+}
+
+/** What the bash tool returns for a command that printed nothing */
+const NO_OUTPUT_NOTICE = 'Command executed successfully with no output.'
+
+function commandText(tc: MessageToolCall): string {
+    return toolCommandText(parseToolInput(tc.input), tc.command)
+}
+
+function commandFailed(tc: MessageToolCall): boolean {
+    return isFailed(tc) || /^Command failed with exit code/m.test(tc.output || '')
+}
+
+/**
+ * The line a passing command shows under its row (T2): only output of exactly one line, as
+ * "Updated 1 path from the index". The last line of longer output is just whatever came
+ * last, and the no-output notice is our own text, so neither is shown.
+ */
+function passingResultLine(output: string): string {
+    const lines = output.split(/\r?\n/).filter((l) => l.trim())
+    if (lines.length !== 1) return ''
+    const only = lines[0]!.trim()
+    return only === NO_OUTPUT_NOTICE ? '' : only
+}
+
+const READ_COMMANDS = new Set(['cat', 'head', 'tail', 'bat', 'less', 'more', 'nl', 'wc'])
+const LIST_COMMANDS = new Set(['ls', 'tree'])
+const SEARCH_COMMANDS = new Set(['find', 'fd', 'grep', 'egrep', 'rg', 'ag'])
+const READ_ONLY_GIT = new Set(['status', 'log', 'show', 'diff', 'ls-files', 'grep', 'blame'])
+/** Filters that keep a read-only command read-only when piped after it */
 const LISTING_FILTERS = new Set([
     'head',
     'tail',
@@ -642,26 +674,99 @@ const LISTING_FILTERS = new Set([
     'grep',
     'rg',
     'cut',
+    'wc',
     'less',
     'more',
 ])
+/** Options that make find or fd run other commands or delete files */
+const FIND_ACTIONS =
+    /(?:^|\s)(?:-exec|-execdir|-ok|-okdir|-delete|-fprint\w*|-fls|-x|-X|--exec\S*)(?:\s|$)/
+
+export interface ReadOnlyCommand {
+    kind: 'read' | 'list' | 'search' | 'command'
+    /** Files a read command prints, as cat or head name them */
+    files: string[]
+}
 
 /**
- * True when a command only lists or prints things (find, ls, grep, cat, git log), so its
- * last output line is not a summary. Looks at the last command of a && or ; chain, and every
- * stage of its pipe must be a listing command or a filter such as head or sort.
+ * Reads a shell command that only looks at things (ls, find, rg, cat, git status), so it can
+ * join the Explored row (T1). Every part of a && or ; chain must be read-only (a leading
+ * `cd` is fine), and every pipe stage after the first must be a filter such as head or sort.
+ * Anything that could write, such as an output redirect, `$(…)` or find -delete, returns null.
+ * The kind comes from the last part of the chain.
  */
-export function isListingCommand(command: string): boolean {
-    const chain = command.split(/&&|\|\||;/)
-    const lastCommand = chain[chain.length - 1]?.trim() ?? ''
-    if (!lastCommand) return false
-    const stages = lastCommand.split('|').map((stage) => stage.trim().split(/\s+/))
-    return stages.every((words, i) => {
-        const args = words.filter((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
-        const name = (args[0] ?? '').replace(/^.*\//, '')
-        if (name === 'git') return LISTING_GIT.has(args[1] ?? '')
-        return i === 0 ? LISTING_COMMANDS.has(name) : LISTING_FILTERS.has(name)
-    })
+export function readOnlyCommand(command: string): ReadOnlyCommand | null {
+    const text = cleanCommandText(command)
+    if (/[`<>]|\$\(/.test(text)) return null
+    let result: ReadOnlyCommand | null = null
+    for (const part of text.split(/&&|\|\||;/)) {
+        const stages = part
+            .trim()
+            .split('|')
+            .map((stage) =>
+                stage
+                    .trim()
+                    .split(/\s+/)
+                    .filter((w) => w && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
+            )
+        const first = stages[0] ?? []
+        const name = (first[0] ?? '').replace(/^.*\//, '')
+        if (!name) return null
+        if (name === 'cd' && stages.length === 1) continue
+        const filtersOnly = stages.slice(1).every((words) => {
+            const filter = (words[0] ?? '').replace(/^.*\//, '')
+            if (filter === 'sort' && words.some((w) => w === '-o' || w.startsWith('--output'))) {
+                return false
+            }
+            return LISTING_FILTERS.has(filter)
+        })
+        if (!filtersOnly) return null
+        let kind: ReadOnlyCommand['kind']
+        if (name === 'git') {
+            if (!READ_ONLY_GIT.has(first[1] ?? '')) return null
+            kind = 'command'
+        } else if (READ_COMMANDS.has(name)) kind = 'read'
+        else if (LIST_COMMANDS.has(name)) kind = 'list'
+        else if (SEARCH_COMMANDS.has(name)) {
+            if ((name === 'find' || name === 'fd') && FIND_ACTIONS.test(part)) return null
+            kind = 'search'
+        } else return null
+        const files =
+            kind === 'read'
+                ? first
+                      .slice(1)
+                      .filter((w) => !w.startsWith('-') && !/^\d+$/.test(w))
+                      .map((w) => toRelativePath(w.replace(/^["']|["']$/g, '')))
+                : []
+        result = { kind, files }
+    }
+    return result
+}
+
+/** A read-only command that joins the Explored row (T1); a failed one keeps its own red row */
+function isExploreCommand(m: MessageItem): boolean {
+    if (kindOf(m) !== 'command') return false
+    const tc = m.toolCall!
+    if (commandFailed(tc) || backgroundTaskId(tc.output)) return false
+    return readOnlyCommand(commandText(tc)) !== null
+}
+
+/** A read, list or search tool call, or a read-only command: one Explored row holds a run */
+function isExploreStep(m: MessageItem | undefined): boolean {
+    if (!m || !isToolMessage(m)) return false
+    return kindOf(m) === 'explore' || isExploreCommand(m)
+}
+
+/** A finished, passing command with nothing under its row: it can share a row (T5) */
+function isQuietCommand(m: MessageItem | undefined): boolean {
+    if (!m || !isToolMessage(m) || kindOf(m) !== 'command') return false
+    const tc = m.toolCall!
+    return (
+        tc.status === 'success' &&
+        !commandFailed(tc) &&
+        !backgroundTaskId(tc.output) &&
+        !passingResultLine(tc.output || '')
+    )
 }
 
 function agentRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
@@ -1185,17 +1290,27 @@ export class MessageLineCache {
                 continue
             }
             const kind = kindOf(m)
-            if (kind === 'explore') {
+            if (isExploreStep(m)) {
                 let j = i + 1
-                while (
-                    j < visible.length &&
-                    isToolMessage(visible[j]) &&
-                    kindOf(visible[j]!) === 'explore'
-                )
+                while (j < visible.length && visible[j] !== pending && isExploreStep(visible[j]))
                     j++
                 blocks.push({ lines: exploreRows(visible.slice(i, j), ctx), isStep: true })
                 i = j
                 continue
+            }
+            if (isQuietCommand(m)) {
+                let j = i + 1
+                while (
+                    j < visible.length &&
+                    isQuietCommand(visible[j]) &&
+                    !isExploreStep(visible[j])
+                )
+                    j++
+                if (j - i > 1) {
+                    blocks.push({ lines: commandRunRows(visible.slice(i, j), ctx), isStep: true })
+                    i = j
+                    continue
+                }
             }
             if (kind === 'edit' || kind === 'write') {
                 const tc = m.toolCall!

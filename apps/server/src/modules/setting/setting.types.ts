@@ -13,6 +13,14 @@ export type UpdateName = {
     name: string
 }
 
+export type ChangePassword = {
+    userId: string
+    // this sign-in stays; every other sign-in of the account ends
+    sessionId: string
+    currentPassword?: string
+    newPassword: string
+}
+
 export type NotificationSettings = {
     notifyProductUpdates?: boolean
     notifySecurityAlerts?: true

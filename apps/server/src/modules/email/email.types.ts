@@ -1,6 +1,6 @@
 import type { JobsOptions } from 'bullmq'
 
-export type OtpType = 'signup' | 'login'
+export type OtpType = 'signup' | 'password_reset'
 
 export type SendOtpEmailParams = {
     to: string

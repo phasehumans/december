@@ -14,10 +14,12 @@ interface FileWorkspaceProps {
 
 /** the file tab: one file of the session workspace, read only (the /open command) */
 export const FileWorkspace: React.FC<FileWorkspaceProps> = ({ sessionId, path }) => {
-    const { data, isLoading, isError } = useQuery({
+    const { data, isLoading, isError, error } = useQuery({
         queryKey: ['session-file', sessionId, path],
         queryFn: () => sessionFilesAPI.getSessionFile(sessionId as string, path),
         enabled: Boolean(sessionId && path),
+        // the file is read from the session machine: a focus must not wake a paused one
+        refetchOnWindowFocus: false,
     })
 
     const lines = React.useMemo(() => (data?.content ? data.content.split('\n') : []), [data])
@@ -42,7 +44,11 @@ export const FileWorkspace: React.FC<FileWorkspaceProps> = ({ sessionId, path })
                     ))}
                 </div>
             ) : isError ? (
-                <div className="p-4 text-[12.5px] text-[#8F8E8D]">Could not load the file.</div>
+                <div className="p-4 text-[12.5px] text-[#8F8E8D]">
+                    {error instanceof Error && error.message
+                        ? error.message
+                        : 'Could not load the file.'}
+                </div>
             ) : lines.length === 0 ? (
                 <div className="p-4 text-[12.5px] text-[#8F8E8D]">Empty or not found.</div>
             ) : (

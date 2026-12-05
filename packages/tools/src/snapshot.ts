@@ -1,9 +1,73 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
+
+/** A folder with more new files than this is too big to copy into a snapshot each turn. */
+export const MAX_SNAPSHOT_NEW_FILES = 20_000
+/** Counting stops after this long: a folder that slow to list is too big too. */
+const FILE_COUNT_TIMEOUT_MS = 10_000
+/** A full-folder git command that runs longer than this is stopped. */
+const SNAPSHOT_GIT_TIMEOUT_MS = 60_000
+
+const DEFAULT_EXCLUDES = ['.december', '.git', 'node_modules', 'dist', '.turbo', '.next', '.cache']
+
+/**
+ * Why snapshots are off for a workspace. Each turn's snapshot stages the whole folder,
+ * so in the home folder or a large non-repo folder it would hash files on every turn.
+ */
+export type SnapshotSkipReason = 'home' | 'root' | 'too-many-files' | 'too-slow'
+
+export function describeSnapshotSkip(reason: SnapshotSkipReason): string {
+    switch (reason) {
+        case 'home':
+            return 'Snapshots are off in your home folder. Start December in a project folder to undo turns.'
+        case 'root':
+            return 'Snapshots are off at the top of the file system. Start December in a project folder to undo turns.'
+        case 'too-many-files':
+            return `Snapshots are off in this folder: it has more than ${MAX_SNAPSHOT_NEW_FILES.toLocaleString('en-US')} files that git does not ignore.`
+        case 'too-slow':
+            return 'Snapshots are off in this folder: copying it took too long.'
+    }
+}
+
+/**
+ * Counts the files a full-folder `git add` would read, stopping early past the limit.
+ * Returns Infinity when the count passes the limit or takes too long.
+ */
+async function countNewFiles(args: string[], cwd: string, limit: number): Promise<number> {
+    return new Promise((resolve) => {
+        let count = 0
+        let settled = false
+        const child = spawn('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] })
+        const finish = (value: number) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            if (child.exitCode === null) child.kill('SIGKILL')
+            resolve(value)
+        }
+        const timer = setTimeout(() => finish(Number.POSITIVE_INFINITY), FILE_COUNT_TIMEOUT_MS)
+        child.stdout.on('data', (chunk: Buffer) => {
+            for (const byte of chunk) if (byte === 0) count++
+            if (count > limit) finish(Number.POSITIVE_INFINITY)
+        })
+        // The bun and node typings disagree on ChildProcess events, as in lsp-client.ts
+        const events = child as unknown as NodeJS.EventEmitter
+        events.on('error', () => finish(Number.POSITIVE_INFINITY))
+        events.on('close', (code: number | null) =>
+            finish(code === 0 ? count : Number.POSITIVE_INFINITY)
+        )
+    })
+}
+
+function isGitTimeout(err: unknown): boolean {
+    const e = err as { killed?: boolean; signal?: string } | null
+    return Boolean(e?.killed && e.signal === 'SIGTERM')
+}
 
 export interface SnapshotRecord {
     id: string
@@ -45,8 +109,19 @@ export class SnapshotManager {
     private records: SnapshotRecord[] = []
     private initialized = false
     private tracking = true
+    /** undefined until checked once per process */
+    private skipReason: SnapshotSkipReason | null | undefined
+    private isGitRepo = false
+    private sizeCheck: Promise<SnapshotSkipReason | null> | null = null
 
-    constructor(workspaceDir?: string, customSnapshotsDir?: string) {
+    private readonly maxNewFiles: number
+
+    constructor(
+        workspaceDir?: string,
+        customSnapshotsDir?: string,
+        options?: { maxNewFiles?: number }
+    ) {
+        this.maxNewFiles = options?.maxNewFiles ?? MAX_SNAPSHOT_NEW_FILES
         this.workspaceDir = path.resolve(workspaceDir || process.cwd())
         this.snapshotsDir = customSnapshotsDir
             ? path.resolve(customSnapshotsDir)
@@ -64,6 +139,16 @@ export class SnapshotManager {
 
     public async init(): Promise<void> {
         if (this.initialized) return
+
+        // Never create a snapshot store in the home folder or at the root
+        const home = path.resolve(os.homedir())
+        if (this.workspaceDir === home) this.skipReason = 'home'
+        else if (path.parse(this.workspaceDir).root === this.workspaceDir) this.skipReason = 'root'
+        if (this.skipReason) {
+            this.records = []
+            this.initialized = true
+            return
+        }
 
         await fs.mkdir(this.snapshotsDir, { recursive: true })
 
@@ -93,6 +178,7 @@ export class SnapshotManager {
             // Intentionally swallowed: workspace has no .git/objects
         }
 
+        this.isGitRepo = hasWorkspaceObjects
         if (hasWorkspaceObjects) {
             const alternatesDir = path.join(this.snapshotsDir, 'objects', 'info')
             await fs.mkdir(alternatesDir, { recursive: true })
@@ -105,15 +191,7 @@ export class SnapshotManager {
         await fs.mkdir(infoDir, { recursive: true })
         const excludeFile = path.join(infoDir, 'exclude')
 
-        const defaultExcludes = [
-            '.december',
-            '.git',
-            'node_modules',
-            'dist',
-            '.turbo',
-            '.next',
-            '.cache',
-        ]
+        const defaultExcludes = [...DEFAULT_EXCLUDES]
 
         // Inherit workspace .gitignore rules if present
         const workspaceGitignore = path.join(this.workspaceDir, '.gitignore')
@@ -143,22 +221,59 @@ export class SnapshotManager {
         this.initialized = true
     }
 
+    /**
+     * Null when snapshots can run here. Checked once per process: the home folder and the
+     * root are always skipped, and so is a folder with too many files that git would copy
+     * (for a git repo, its untracked files; otherwise every file not yet in a snapshot).
+     */
+    public async getSkipReason(): Promise<SnapshotSkipReason | null> {
+        await this.init()
+        if (this.skipReason !== undefined) return this.skipReason
+        if (!this.sizeCheck) {
+            const excludes = DEFAULT_EXCLUDES.map((pattern) => `--exclude=${pattern}`)
+            const listArgs = ['ls-files', '--others', '--exclude-standard', '-z', ...excludes]
+            const args = this.isGitRepo
+                ? listArgs
+                : ['--git-dir', this.snapshotsDir, '--work-tree', this.workspaceDir, ...listArgs]
+            this.sizeCheck = countNewFiles(args, this.workspaceDir, this.maxNewFiles).then(
+                (count) => {
+                    const reason = count > this.maxNewFiles ? 'too-many-files' : null
+                    // A slow git run may have turned snapshots off while the count ran
+                    if (this.skipReason === undefined) this.skipReason = reason
+                    return this.skipReason
+                }
+            )
+        }
+        return this.sizeCheck
+    }
+
+    /** Stages the whole workspace; a run that is too slow turns snapshots off for the session */
+    private async stageAll(env?: NodeJS.ProcessEnv): Promise<void> {
+        try {
+            await execFileAsync(
+                'git',
+                ['--git-dir', this.snapshotsDir, '--work-tree', this.workspaceDir, 'add', '-A'],
+                { cwd: this.workspaceDir, env, timeout: SNAPSHOT_GIT_TIMEOUT_MS }
+            )
+        } catch (err) {
+            if (isGitTimeout(err)) this.skipReason = 'too-slow'
+            throw err
+        }
+    }
+
+    /** Records the workspace before a turn. Null when snapshots are off here (see getSkipReason). */
     public async createSnapshot(options: {
         turnIndex: number
         sessionId?: string
         messageId?: string
         prompt?: string
-    }): Promise<SnapshotRecord> {
-        await this.init()
+    }): Promise<SnapshotRecord | null> {
+        if (await this.getSkipReason()) return null
 
         const { turnIndex, sessionId, messageId, prompt } = options
 
         // 1. Stage all workspace files into shadow git
-        await execFileAsync(
-            'git',
-            ['--git-dir', this.snapshotsDir, '--work-tree', this.workspaceDir, 'add', '-A'],
-            { cwd: this.workspaceDir }
-        )
+        await this.stageAll()
 
         // 2. Write tree
         const { stdout: treeOut } = await execFileAsync(
@@ -264,21 +379,23 @@ export class SnapshotManager {
             // Intentionally swallowed: without an index git stages every file from scratch
         }
 
+        const env = { ...process.env, GIT_INDEX_FILE: tmpIndex }
         const git = async (args: string[]): Promise<string> => {
             const { stdout } = await execFileAsync(
                 'git',
                 ['--git-dir', this.snapshotsDir, '--work-tree', this.workspaceDir, ...args],
                 {
                     cwd: this.workspaceDir,
-                    env: { ...process.env, GIT_INDEX_FILE: tmpIndex },
+                    env,
                     maxBuffer: 64 * 1024 * 1024,
+                    timeout: SNAPSHOT_GIT_TIMEOUT_MS,
                 }
             )
             return stdout
         }
 
         try {
-            await git(['add', '-A'])
+            await this.stageAll(env)
             const diffArgs = ['diff', '--cached', '--no-renames', '--no-color']
             const [nameStatusOut, numstatOut, patchOut] = await Promise.all([
                 git([...diffArgs, '--name-status', '-z', commitHash]),
@@ -350,11 +467,7 @@ export class SnapshotManager {
         const commitHash = targetRecord.commitHash
 
         // Stage current workspace state into shadow git so diff is accurate
-        await execFileAsync(
-            'git',
-            ['--git-dir', this.snapshotsDir, '--work-tree', this.workspaceDir, 'add', '-A'],
-            { cwd: this.workspaceDir }
-        )
+        await this.stageAll()
 
         // Diff target commit vs current working tree. --no-renames splits a rename into
         // a delete plus an add, so both sides get restored. -z keeps unusual paths unquoted.
@@ -456,7 +569,7 @@ export class SnapshotManager {
 
     public async onBeforeFileMutation(filePath: string): Promise<void> {
         if (!this.tracking) return
-        await this.init()
+        if (await this.getSkipReason()) return
 
         // Stage file if it exists
         try {

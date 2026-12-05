@@ -54,7 +54,11 @@ export const getUserFacingGenerationError = (message: string) => {
 }
 
 export const mapBackendMessageToUIMessage = (message: BackendMessage): Message => {
-    const mapped = mapBackendMessage(message)
+    const mapped = {
+        ...mapBackendMessage(message),
+        createdAt: message.createdAt,
+        updatedAt: message.updatedAt,
+    }
     // the files sent with the message (#634)
     return message.attachments?.length
         ? { ...mapped, attachments: message.attachments.map(({ id, name }) => ({ id, name })) }

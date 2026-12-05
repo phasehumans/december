@@ -47,7 +47,6 @@ import {
 import { buildDenyRulesHook, buildTurnPrompt, createTurnCheckpoint } from './session-commands'
 import { shellQuote } from './shell-quote'
 import { TerminalBridgeService } from './terminal-bridge.service'
-import { archiveWorkspaceState } from './workspace'
 
 import type {
     ProvisionSandboxInput,
@@ -532,18 +531,6 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
             (sandboxId ? activeSandboxes.get(sandboxId) : undefined)
 
         if (sandbox) {
-            // Archive workspace state to MinIO before pausing
-            await archiveWorkspaceState({
-                sessionId,
-                workspaceDir: `/workspace`,
-                sandbox,
-            }).catch((err) => {
-                console.error(
-                    `[E2BSandboxService] Workspace archiving warning for session ${sessionId}:`,
-                    err
-                )
-            })
-
             if (typeof sandbox.pause === 'function') {
                 await sandbox.pause()
             }

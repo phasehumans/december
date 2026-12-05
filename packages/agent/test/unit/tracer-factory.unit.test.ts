@@ -13,8 +13,6 @@ describe('Agent Tracer Factory (Unit)', () => {
         delete process.env.LANGFUSE_PUBLIC_KEY
         delete process.env.LANGFUSE_SECRET_KEY
         delete process.env.LANGFUSE_BASE_URL
-        delete process.env.LANGFUSE_BASEURL
-        delete process.env.LANGFUSE_HOST
     })
 
     afterEach(() => {
@@ -86,7 +84,7 @@ describe('Agent Tracer Factory (Unit)', () => {
         expect(tracer).toBeInstanceOf(NoopTracer)
     })
 
-    it('resolves baseUrl from LANGFUSE_BASE_URL, LANGFUSE_BASEURL, and LANGFUSE_HOST', () => {
+    it('resolves baseUrl from LANGFUSE_BASE_URL', () => {
         process.env.LANGFUSE_PUBLIC_KEY = 'pk-lf-test'
         process.env.LANGFUSE_SECRET_KEY = 'sk-lf-test'
         process.env.NODE_ENV = 'development'

@@ -28,13 +28,10 @@ import {
     streamSearchResponseBodySchema,
     smartSearchSessionsSchema,
     getSessionDiffParamsSchema,
-    getSessionFileTreeParamsSchema,
     getSessionFileContentParamsSchema,
     getSessionFileContentQuerySchema,
     getSessionPullRequestsParamsSchema,
     createSessionPullRequestParamsSchema,
-    getSessionPlanParamsSchema,
-    getSessionTestsParamsSchema,
     getSessionPreviewPortParamsSchema,
     submitQuestionAnswerParamsSchema,
     submitQuestionAnswerBodySchema,
@@ -421,15 +418,6 @@ export const getSessionDiff = asyncHandler(async (req: Request, res: Response) =
     return sendSuccess(res, 'session diff fetched successfully', result)
 })
 
-export const getSessionFileTree = asyncHandler(async (req: Request, res: Response) => {
-    const userId = req.user?.userId
-    if (!userId) throw new AppError('unauthorized', 401)
-    const { id } = getSessionFileTreeParamsSchema.parse(req.params)
-
-    const result = await sessionService.getSessionFileTree({ userId, sessionId: id })
-    return sendSuccess(res, 'session file tree fetched successfully', result)
-})
-
 export const getSessionFileContent = asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
@@ -463,24 +451,6 @@ export const createSessionPullRequest = asyncHandler(async (req: Request, res: R
     return result.created
         ? sendSuccess(res, 'pull request opened', result, 201)
         : sendSuccess(res, 'the session already has a pull request', result)
-})
-
-export const getSessionPlan = asyncHandler(async (req: Request, res: Response) => {
-    const userId = req.user?.userId
-    if (!userId) throw new AppError('unauthorized', 401)
-    const { id } = getSessionPlanParamsSchema.parse(req.params)
-
-    const result = await sessionService.getSessionPlan({ userId, sessionId: id })
-    return sendSuccess(res, 'session plan fetched successfully', result)
-})
-
-export const getSessionTests = asyncHandler(async (req: Request, res: Response) => {
-    const userId = req.user?.userId
-    if (!userId) throw new AppError('unauthorized', 401)
-    const { id } = getSessionTestsParamsSchema.parse(req.params)
-
-    const result = await sessionService.getSessionTests({ userId, sessionId: id })
-    return sendSuccess(res, 'session tests fetched successfully', result)
 })
 
 export const recordPreviewActivity = asyncHandler(async (req: Request, res: Response) => {
@@ -577,12 +547,9 @@ export const sessionController = {
     streamSearchResponse,
     smartSearchSessions,
     getSessionDiff,
-    getSessionFileTree,
     getSessionFileContent,
     getSessionPullRequests,
     createSessionPullRequest,
-    getSessionPlan,
-    getSessionTests,
     getSessionPreviewPort,
     submitQuestionAnswer,
     getPendingQuestion,

@@ -10,7 +10,7 @@ import { HelpMenuView } from '../../src/renderer/views/help-menu-view'
 import { formatMarkdownToLines } from '../../src/renderer/views/markdown'
 import { McpMenuView } from '../../src/renderer/views/mcp-menu-view'
 import { MenuFooterView } from '../../src/renderer/views/menu-footer-view'
-import { isListingCommand } from '../../src/renderer/views/message-line-cache'
+import { readOnlyCommand } from '../../src/renderer/views/message-line-cache'
 import { ModelSelectMenuView } from '../../src/renderer/views/model-select-menu-view'
 import { formatSettingValue } from '../../src/renderer/views/settings-menu-view'
 
@@ -117,14 +117,29 @@ describe('final audit fixes', () => {
 })
 
 describe('command rows and the chat end (round 2)', () => {
-    it('shows a line count, not the last line, for listing commands', () => {
-        expect(isListingCommand("find packages/providers -maxdepth 3 -not -path '*/.*'")).toBe(true)
-        expect(isListingCommand('cd packages && ls -la')).toBe(true)
-        expect(isListingCommand('rg SESSION_TTL src | head -20')).toBe(true)
-        expect(isListingCommand('git log --oneline -5')).toBe(true)
-        expect(isListingCommand('find . -name "*.ts" | wc -l')).toBe(false)
-        expect(isListingCommand('bun test test/session')).toBe(false)
-        expect(isListingCommand('git status')).toBe(false)
+    it('reads which commands only look at things (T1)', () => {
+        const kind = (cmd: string) => readOnlyCommand(cmd)?.kind ?? null
+        expect(kind("find packages/providers -maxdepth 3 -not -path '*/.*'")).toBe('search')
+        expect(kind('cd packages && ls -la')).toBe('list')
+        expect(kind('rg SESSION_TTL src | head -20')).toBe('search')
+        expect(kind('git log --oneline -5')).toBe('command')
+        expect(kind('git status --short')).toBe('command')
+        expect(kind('find . -name "*.ts" | wc -l')).toBe('search')
+        expect(kind('ls -la && ls -la apps packages 2>/dev/null')).toBe('list')
+        expect(readOnlyCommand('cat README.md package.json')?.files).toEqual([
+            'README.md',
+            'package.json',
+        ])
+        // Anything that can write or run something else stays its own row
+        expect(kind('bun test test/session')).toBe(null)
+        expect(kind('rm -rf dist && ls')).toBe(null)
+        expect(kind('cat a.ts > b.ts')).toBe(null)
+        expect(kind('find . -name "*.tmp" -delete')).toBe(null)
+        expect(kind('find . -exec rm {} ;')).toBe(null)
+        expect(kind('ls $(cat list)')).toBe(null)
+        expect(kind('sort -o out.txt in.txt')).toBe(null)
+        expect(kind('git checkout README.md')).toBe(null)
+        expect(kind('git branch -D old')).toBe(null)
     })
 
     it('keeps exactly one blank row between a finished chat and the prompt box', () => {

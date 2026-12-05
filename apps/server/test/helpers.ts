@@ -104,12 +104,45 @@ export function authCookieToken(res: { headers: Record<string, any> }): string {
     throw new Error('no accessToken cookie in the response')
 }
 
+export const TEST_PASSWORD = 'test-password-123'
+
 /**
- * Sign an existing user in the way the app does: set a known email code, then verify it.
- * Returns the supertest response. The token is only in the accessToken cookie: read it with
- * authCookieToken.
+ * Sign an existing user in the way the app does. A verified user gets a known password and
+ * logs in with it. A user whose sign-up is not finished gets a known sign-up code and
+ * verifies it, which finishes the sign-up. Returns the supertest response. The token is only
+ * in the accessToken cookie: read it with authCookieToken.
  */
-export async function signInWithEmailCode(app: Express, email: string) {
+export async function signInWithPassword(app: Express, email: string) {
+    const user = await prisma.user.findUnique({ where: { email } })
+
+    if (user && !user.emailVerified) {
+        await prisma.user.update({
+            where: { email },
+            data: {
+                otpHash: await bcrypt.hash(TEST_OTP, env.BCRYPT_SALT_ROUNDS),
+                otpExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+                otpAttempts: 0,
+            },
+        })
+        return request(app)
+            .post('/api/v1/auth/verify')
+            .set('x-forwarded-for', getRandomIP())
+            .send({ email, otp: TEST_OTP })
+    }
+
+    await prisma.user.update({
+        where: { email },
+        data: { password: await bcrypt.hash(TEST_PASSWORD, env.BCRYPT_SALT_ROUNDS) },
+    })
+
+    return request(app)
+        .post('/api/v1/auth/login')
+        .set('x-forwarded-for', getRandomIP())
+        .send({ email, password: TEST_PASSWORD })
+}
+
+/** Put a known code on a user, as if one was emailed. Returns the code. */
+export async function setTestOtp(email: string) {
     await prisma.user.update({
         where: { email },
         data: {
@@ -118,11 +151,7 @@ export async function signInWithEmailCode(app: Express, email: string) {
             otpAttempts: 0,
         },
     })
-
-    return request(app)
-        .post('/api/v1/auth/email/verify')
-        .set('x-forwarded-for', getRandomIP())
-        .send({ email, otp: TEST_OTP })
+    return TEST_OTP
 }
 
 /**

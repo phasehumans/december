@@ -82,7 +82,8 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                         </h1>
                     </div>
                 </div>
-                <div className="w-full max-w-[638px] px-2 md:px-0 relative -top-[1px] -left-[4px]">
+                {/* -mt-2 matches the 8px the box grew, so it grows upward and the strip and tabs stay put */}
+                <div className="w-full max-w-[638px] px-2 md:px-0 relative -top-[1px] -left-[4px] -mt-2">
                     <div className="absolute bottom-[calc(100%+10px)] left-2 md:left-0 right-2 md:right-0 z-10 flex justify-between items-end">
                         <div className="flex items-center gap-2 select-none mb-1 ml-1.5 md:ml-2 group cursor-default">
                             <Icons.DecemberLogo

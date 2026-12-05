@@ -5,7 +5,7 @@ import request from 'supertest'
 import app from '../../src/app'
 import { sessionCache } from '../../src/modules/auth/auth.cache'
 import { generateAccessToken } from '../../src/modules/auth/auth.utils'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 describe('Auth Refresh Token & Rotation Integration Tests', () => {
     const testEmail = `refreshtest-${Date.now()}@example.com`
@@ -22,7 +22,7 @@ describe('Auth Refresh Token & Rotation Integration Tests', () => {
 
     // a token for the session of a new sign-in, made some time ago
     const signInWithOldToken = async (ageMs: number) => {
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
         expect(loginRes.status).toBe(200)
         const sessionId = sessionIdOf(authCookieToken(loginRes))
         const token = generateAccessToken(
@@ -63,7 +63,7 @@ describe('Auth Refresh Token & Rotation Integration Tests', () => {
         })
         testUserId = user.id
 
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
 
         expect(loginRes.status).toBe(200)
         refreshToken = authCookieToken(loginRes)
@@ -103,7 +103,7 @@ describe('Auth Refresh Token & Rotation Integration Tests', () => {
 
     it('3. POST /api/v1/auth/refresh - rotates tokens atomically and updates previousRefreshTokenHash and rotatedAt', async () => {
         // Log in to get fresh active session
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
 
         expect(loginRes.status).toBe(200)
         const activeToken = authCookieToken(loginRes)
@@ -129,7 +129,7 @@ describe('Auth Refresh Token & Rotation Integration Tests', () => {
 
     it('4. POST /api/v1/auth/refresh - handles concurrent multi-tab refresh within 30-second grace window', async () => {
         // Log in to get fresh active session
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
 
         expect(loginRes.status).toBe(200)
         const sharedTabToken = authCookieToken(loginRes)
@@ -180,7 +180,7 @@ describe('Auth Refresh Token & Rotation Integration Tests', () => {
     })
 
     it('6. authMiddleware - authenticates via HTTP-only accessToken cookie', async () => {
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
 
         expect(loginRes.status).toBe(200)
         const cookies = loginRes.headers['set-cookie']
@@ -200,7 +200,7 @@ describe('Auth Refresh Token & Rotation Integration Tests', () => {
     })
 
     it('7. POST /api/v1/auth/refresh - renews an expired token while its session is active', async () => {
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
         const sessionId = sessionIdOf(authCookieToken(loginRes))
         const expiredToken = generateAccessToken(
             { userId: testUserId, sessionId },
@@ -219,7 +219,7 @@ describe('Auth Refresh Token & Rotation Integration Tests', () => {
     })
 
     it('8. POST /api/v1/auth/refresh - a cookie refresh puts the new token only in the cookie', async () => {
-        const loginRes = await signInWithEmailCode(app, testEmail)
+        const loginRes = await signInWithPassword(app, testEmail)
         const token = authCookieToken(loginRes)
 
         const res = await request(app)

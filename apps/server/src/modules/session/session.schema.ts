@@ -265,10 +265,6 @@ export const getSessionDiffParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
 
-export const getSessionFileTreeParamsSchema = z.object({
-    id: z.string().uuid('Invalid session ID'),
-})
-
 export const getSessionFileContentParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
@@ -282,14 +278,6 @@ export const getSessionPullRequestsParamsSchema = z.object({
 })
 
 export const createSessionPullRequestParamsSchema = z.object({
-    id: z.string().uuid('Invalid session ID'),
-})
-
-export const getSessionPlanParamsSchema = z.object({
-    id: z.string().uuid('Invalid session ID'),
-})
-
-export const getSessionTestsParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
 

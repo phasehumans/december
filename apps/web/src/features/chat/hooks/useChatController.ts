@@ -137,6 +137,7 @@ export const useChatController = (
                             id: message.clientMessageId ?? `${assistantMessageId}-user-${index}`,
                             role: 'user',
                             content: message.prompt ?? '',
+                            createdAt: new Date().toISOString(),
                         }
                     )
                 })
@@ -150,6 +151,8 @@ export const useChatController = (
                         content: '',
                         type: 'text',
                         status: 'thinking',
+                        local: true,
+                        createdAt: new Date().toISOString(),
                     },
                     ...prev.filter((m) => waitingIds.has(m.id)),
                 ]
@@ -365,12 +368,11 @@ export const useChatController = (
                                     setAssistantStatus(activeMessageId, 'thinking')
                                     return
                                 case 'AgentStatus':
-                                    if (event.data?.message) {
-                                        setAssistantStatusMessage(
-                                            activeMessageId,
-                                            event.data.message
-                                        )
-                                    }
+                                    // an empty status clears the last one (a retry that went through)
+                                    setAssistantStatusMessage(
+                                        activeMessageId,
+                                        event.data?.message || undefined
+                                    )
                                     return
                                 case 'ThinkingChunk':
                                     if (event.data?.content) {
@@ -756,10 +758,13 @@ export const useChatController = (
 
                 const baseId = Date.now().toString()
                 const assistantMessageId = `${baseId}-assistant`
+                // the time the live line counts from: stamped here, the server's comes on reload
+                const sentAt = new Date().toISOString()
                 const userMsg: Message = {
                     id: baseId,
                     role: 'user',
                     content: normalizedPrompt,
+                    createdAt: sentAt,
                     ...(options?.attachments?.length
                         ? { attachments: options.attachments.map(({ name }) => ({ name })) }
                         : {}),
@@ -770,6 +775,8 @@ export const useChatController = (
                     content: '',
                     type: 'text',
                     status: 'thinking',
+                    local: true,
+                    createdAt: sentAt,
                 }
 
                 setMessages([userMsg, assistantMsg])
@@ -837,10 +844,13 @@ export const useChatController = (
                     emitted: true,
                 })
             }
+            // the time the live line counts from: stamped here, the server's comes on reload
+            const sentAt = new Date().toISOString()
             const userMsg: Message = {
                 id: baseId,
                 role: 'user',
                 content: visibleUserMessage,
+                createdAt: sentAt,
                 ...(attachments?.length
                     ? { attachments: attachments.map(({ name }) => ({ name })) }
                     : {}),
@@ -851,6 +861,8 @@ export const useChatController = (
                 content: '',
                 type: 'text',
                 status: 'thinking',
+                local: true,
+                createdAt: sentAt,
             }
 
             // an answer that still waits for a run of another tab, with no content, is dropped
@@ -950,9 +962,11 @@ export const useChatController = (
                                 setAssistantStatus(activeMessageId, 'thinking')
                                 return
                             case 'AgentStatus':
-                                if (event.data?.message) {
-                                    setAssistantStatusMessage(activeMessageId, event.data.message)
-                                }
+                                // an empty status clears the last one (a retry that went through)
+                                setAssistantStatusMessage(
+                                    activeMessageId,
+                                    event.data?.message || undefined
+                                )
                                 return
                             case 'ThinkingChunk':
                                 if (event.data?.content) {
@@ -1342,6 +1356,7 @@ export const useChatController = (
                     id,
                     role: 'user',
                     content: text,
+                    createdAt: new Date().toISOString(),
                     ...(options?.attachments?.length
                         ? { attachments: options.attachments.map(({ name }) => ({ name })) }
                         : {}),

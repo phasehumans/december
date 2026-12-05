@@ -4,7 +4,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { cliDispatcher } from '../../src/modules/cli/cli.dispatcher'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 describe('Search Mode Integration Tests (#454, #455, #457)', () => {
     const userEmail = `searchtest-${Date.now()}@example.com`
@@ -74,11 +74,11 @@ describe('Search Mode Integration Tests (#454, #455, #457)', () => {
         brokeUserId = bu.id
 
         // Login User 1
-        const loginRes = await signInWithEmailCode(app, userEmail)
+        const loginRes = await signInWithPassword(app, userEmail)
         userToken = authCookieToken(loginRes)
 
         // Login Broke User
-        const brokeLoginRes = await signInWithEmailCode(app, brokeUserEmail)
+        const brokeLoginRes = await signInWithPassword(app, brokeUserEmail)
         brokeUserToken = authCookieToken(brokeLoginRes)
     })
 

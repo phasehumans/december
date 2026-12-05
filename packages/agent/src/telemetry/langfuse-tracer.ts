@@ -24,11 +24,7 @@ export class LangfuseTracer implements AgentTracer {
     constructor(options: LangfuseTracerOptions) {
         this.options = options
         const baseUrl =
-            options.baseUrl ||
-            process.env.LANGFUSE_BASE_URL ||
-            process.env.LANGFUSE_BASEURL ||
-            process.env.LANGFUSE_HOST ||
-            'https://cloud.langfuse.com'
+            options.baseUrl || process.env.LANGFUSE_BASE_URL || 'https://cloud.langfuse.com'
 
         this.client =
             options.client ||

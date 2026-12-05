@@ -6,17 +6,53 @@ export type TokenPayload = {
     exp?: number
 }
 
-export type StartEmailAuth = {
+export type Signup = {
     email: string
+    password: string
 }
 
-export type VerifyEmailAuth = {
+export type VerifySignup = {
     email: string
     otp: string
-    // the code of an invite link. it counts only when this sign-in makes the account
+    // the code of an invite link. it counts only when this sign-up makes the account
     referralCode?: string
     userAgent?: string
     ipAddress?: string
+}
+
+export type Login = {
+    email: string
+    password: string
+    userAgent?: string
+    ipAddress?: string
+}
+
+export type RequestPasswordReset = {
+    email: string
+}
+
+export type VerifyPasswordResetCode = {
+    email: string
+    otp: string
+}
+
+export type ResetPassword = {
+    email: string
+    otp: string
+    newPassword: string
+}
+
+export type OtpUser = {
+    id: string
+    otpHash: string | null
+    otpExpiresAt: Date | null
+}
+
+export type CheckOtp = {
+    user: OtpUser
+    otp: string
+    // a correct code is used up. the reset form checks the code first and uses it on submit
+    consume: boolean
 }
 
 export type IssueSession = {

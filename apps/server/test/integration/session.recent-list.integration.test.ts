@@ -5,7 +5,7 @@ import request from 'supertest'
 import app from '../../src/app'
 import { sessionService } from '../../src/modules/session/session.service'
 import { appCache } from '../../src/shared/cache'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 import type { Prisma } from '@december/database'
 
@@ -76,8 +76,8 @@ describe('Session recent list (pin, needs answer, archive merged)', () => {
         })
         otherId = other.id
 
-        ownerToken = authCookieToken(await signInWithEmailCode(app, ownerEmail))
-        otherToken = authCookieToken(await signInWithEmailCode(app, otherEmail))
+        ownerToken = authCookieToken(await signInWithPassword(app, ownerEmail))
+        otherToken = authCookieToken(await signInWithPassword(app, otherEmail))
     })
 
     afterAll(async () => {

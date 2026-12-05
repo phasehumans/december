@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
+import { env } from '../../src/env'
 import { cleanupTestUser, getRandomIP } from '../helpers'
 
 describe('Runtime Module Integration Tests', () => {
@@ -88,20 +89,48 @@ describe('Runtime Module Integration Tests', () => {
         expect(res.body.data.previewId).toBe(testSessionId)
     })
 
-    it('4. POST /api/v1/runtime/previews/:id/callback - receives runtime callback without auth (200)', async () => {
-        const res = await request(app)
-            .post(`/api/v1/runtime/previews/${testSessionId}/callback`)
-            .set('x-forwarded-for', getRandomIP())
-            .send({
-                previewId: testSessionId,
-                projectId: testSessionId,
-                status: 'ready',
-                state: 'Healthy',
-                updatedAt: new Date().toISOString(),
-            })
+    describe('4. POST /api/v1/runtime/previews/:id/callback', () => {
+        const callbackBody = () => ({
+            previewId: testSessionId,
+            projectId: testSessionId,
+            status: 'ready',
+            state: 'Healthy',
+            updatedAt: new Date().toISOString(),
+        })
+        const sendCallback = (secret?: string) => {
+            const req = request(app)
+                .post(`/api/v1/runtime/previews/${testSessionId}/callback`)
+                .set('x-forwarded-for', getRandomIP())
+            if (secret !== undefined) req.set('x-december-runtime-secret', secret)
+            return req.send(callbackBody())
+        }
+        const originalSecret = env.RUNTIME_SHARED_SECRET
 
-        expect(res.status).toBe(200)
-        expect(res.body.data.previewId).toBe(testSessionId)
+        afterAll(() => {
+            env.RUNTIME_SHARED_SECRET = originalSecret
+        })
+
+        it('refuses every call when RUNTIME_SHARED_SECRET is not set (401)', async () => {
+            env.RUNTIME_SHARED_SECRET = undefined
+            expect((await sendCallback()).status).toBe(401)
+            expect((await sendCallback('')).status).toBe(401)
+            expect((await sendCallback('anything')).status).toBe(401)
+        })
+
+        it('refuses a call with no secret or a wrong secret (401)', async () => {
+            env.RUNTIME_SHARED_SECRET = 'runtime-test-secret'
+            expect((await sendCallback()).status).toBe(401)
+            expect((await sendCallback('runtime-test-secreT')).status).toBe(401)
+            expect((await sendCallback('short')).status).toBe(401)
+        })
+
+        it('records the status with the right secret (200)', async () => {
+            env.RUNTIME_SHARED_SECRET = 'runtime-test-secret'
+            const res = await sendCallback('runtime-test-secret')
+
+            expect(res.status).toBe(200)
+            expect(res.body.data.previewId).toBe(testSessionId)
+        })
     })
 
     it('5. DELETE /api/v1/runtime/previews/:id - stops and deletes preview (200)', async () => {

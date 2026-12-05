@@ -110,3 +110,55 @@ describe('Agent Resilience, Rate Limiting & Error Recovery (Integration)', () =>
         )
     })
 })
+
+describe('Context overflow recovery (Integration)', () => {
+    it('learns the window from the error, compacts and retries once', async () => {
+        const { forgetContextWindows } = await import('@december/providers')
+        forgetContextWindows()
+        let mainCalls = 0
+        let summaryCalls = 0
+        const mockLlm: LLMProvider = {
+            id: 'mock-overflow',
+            stream: async function* (messages: any[]) {
+                if (String(messages[0]?.content || '').includes('memory manager')) {
+                    summaryCalls++
+                    yield { type: 'text', text: 'SUMMARY OF EARLIER WORK' }
+                    return
+                }
+                mainCalls++
+                if (mainCalls === 1) {
+                    yield* []
+                    const err: any = new Error(
+                        "400 This model's maximum context length is 32768 tokens. However, your messages resulted in 40000 tokens."
+                    )
+                    err.status = 400
+                    throw err
+                }
+                yield { type: 'text', text: 'done' }
+            },
+        }
+
+        const agent = new Agent({
+            llm: mockLlm,
+            tools: [],
+            operations: {} as any,
+            modelOptions: { model: 'overflow-test-model' },
+        })
+        for (let i = 0; i < 8; i++) {
+            agent.conversation.addMessage({ role: 'user', content: `question ${i}` })
+            agent.conversation.addMessage({ role: 'assistant', content: `answer ${i}` })
+        }
+
+        const events: any[] = []
+        for await (const event of runAgentLoop(agent, 'next question')) {
+            events.push(event)
+        }
+
+        expect(mainCalls).toBe(2)
+        expect(summaryCalls).toBe(1)
+        expect(events.some((e) => e.type === 'ContextCompacted')).toBe(true)
+        expect(events.some((e) => e.type === 'AgentError')).toBe(false)
+        expect(agent.getContextWindow()).toBe(32_768)
+        forgetContextWindows()
+    }, 20_000)
+})

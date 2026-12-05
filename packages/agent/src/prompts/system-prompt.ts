@@ -10,6 +10,8 @@ export const DEFAULT_PI_RULES = `<rules>
 - Do not run the same command again when you already have its output
 - Quote commit messages, file contents, and other facts exactly as the tool output shows them
 - Be concise in your responses
+- Do not paste code in the final reply unless the user asks for it
+- Answer overview and explain questions in about 15 lines. Do not add tables, diagrams or run steps unless the user asks for them. Offer to go deeper instead
 - Show file paths clearly when working with files
 </rules>`
 

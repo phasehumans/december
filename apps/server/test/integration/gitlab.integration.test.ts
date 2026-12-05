@@ -5,7 +5,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { env } from '../../src/env'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 const realFetch = globalThis.fetch
 const gitlabCalls: { url: string; init?: RequestInit }[] = []
@@ -31,7 +31,7 @@ const signedInUser = async (label: string) => {
     const user = await prisma.user.create({
         data: { email, name: 'GitLab Test', emailVerified: true },
     })
-    const res = await signInWithEmailCode(app, email)
+    const res = await signInWithPassword(app, email)
     return { user, auth: `Bearer ${authCookieToken(res)}` }
 }
 

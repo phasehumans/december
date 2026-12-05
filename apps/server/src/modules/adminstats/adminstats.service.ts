@@ -61,7 +61,7 @@ const QUEUES: Array<{ name: string; label: string }> = [
     { name: 'agent_jobs', label: 'Agent runs' },
     { name: 'sweep_jobs', label: 'Sweeps' },
     { name: 'email_jobs', label: 'Emails' },
-    { name: 'minio_wipe', label: 'Storage cleanup' },
+    { name: 'storage_wipe', label: 'Storage cleanup' },
 ]
 
 const queueObjects = new Map<string, Queue>()

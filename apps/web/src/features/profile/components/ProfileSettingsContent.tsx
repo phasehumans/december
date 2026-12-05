@@ -1,6 +1,7 @@
 import React from 'react'
 
 import { AccountNotificationsSection } from './AccountNotificationsSection'
+import { AccountPasswordSection } from './AccountPasswordSection'
 import { AccountPreferencesSection } from './AccountPreferencesSection'
 import { AccountSections } from './AccountSections'
 import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
@@ -89,6 +90,8 @@ const PhoneAccountSettings: React.FC<ProfileSettingsContentProps> = (props) => {
                 <ProfileSection name={name} email={profile?.email} onEdit={onOpenNameModal} />
             </div>
 
+            <AccountPasswordSection hasPassword={Boolean(profile?.hasPassword)} />
+
             <AccountPreferencesSection />
 
             <AccountNotificationsSection onNotificationChange={onNotificationChange} />
@@ -125,6 +128,10 @@ export const ProfileSettingsContent: React.FC<ProfileSettingsContentProps> = (pr
             <SettingsPageHeader title="Account" subtitle={PAGE_SUBTITLES.account} />
             <div className="mb-5">
                 <ProfileSection name={name} email={profile?.email} onEdit={onOpenNameModal} />
+            </div>
+
+            <div className="mb-5">
+                <AccountPasswordSection hasPassword={Boolean(profile?.hasPassword)} />
             </div>
 
             <div className="mb-5">

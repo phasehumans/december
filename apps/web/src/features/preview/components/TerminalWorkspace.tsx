@@ -5,6 +5,8 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 // @ts-expect-error -- CSS file import lacks TypeScript declarations
 import '@xterm/xterm/css/xterm.css'
 
+import { WorkspaceSubBar } from './WorkspaceSubBar'
+
 import type { GeneratedProjectFile } from '@/features/preview/types'
 
 import { API_BASE_URL } from '@/shared/api/client'
@@ -202,15 +204,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({ previewSes
     if (!previewSessionId || connectionStatus === 'unavailable') {
         return (
             <div className="flex-1 flex flex-col h-full bg-[#141414] text-[#EDEDEF] font-sans select-none overflow-hidden">
-                {/* Status Bar */}
-                <div className="h-9 px-3.5 bg-[#141414] border-b border-[#222225] flex items-center justify-between shrink-0">
-                    <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-zinc-600 shrink-0" />
-                        <span className="text-[12px] font-medium text-[#A1A1AA]">
-                            No runtime container active
-                        </span>
-                    </div>
-                </div>
+                <WorkspaceSubBar status="off" label="No container running" />
 
                 {/* Informative Body */}
                 <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
@@ -233,42 +227,31 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({ previewSes
 
     return (
         <div className="flex-1 min-h-0 flex flex-col bg-[#141414] text-[#E4E4E7] font-sans w-full h-full select-none overflow-hidden">
-            {/* Status Header Bar */}
-            <div className="h-9 px-3.5 bg-[#141414] border-b border-[#222225] flex items-center justify-between shrink-0 z-10">
-                <div className="flex items-center gap-2">
-                    {connectionStatus === 'connected' && (
-                        <>
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                            <span className="text-[12px] font-medium text-[#D6D5C9]">
-                                Live Terminal Connected
-                            </span>
-                        </>
-                    )}
-                    {connectionStatus === 'connecting' && (
-                        <>
-                            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                            <span className="text-[12px] font-medium text-[#D6D5C9]">
-                                Connecting to runtime container...
-                            </span>
-                        </>
-                    )}
-                    {connectionStatus === 'disconnected' && (
-                        <>
-                            <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                            <span className="text-[12px] font-medium text-[#F87171]">
-                                Terminal Disconnected
-                            </span>
-                        </>
-                    )}
-                </div>
-
-                <div className="flex items-center gap-1.5">
+            <WorkspaceSubBar
+                status={
+                    connectionStatus === 'connected'
+                        ? 'live'
+                        : connectionStatus === 'connecting'
+                          ? 'waiting'
+                          : 'error'
+                }
+                label={
+                    connectionStatus === 'connected'
+                        ? 'Connected'
+                        : connectionStatus === 'connecting'
+                          ? 'Connecting'
+                          : 'Disconnected'
+                }
+                className="z-10"
+            >
+                <span className="flex-1" />
+                <div className="flex items-center gap-1">
                     {connectionStatus === 'disconnected' && (
                         <button
                             type="button"
                             onClick={handleReconnect}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-[#D6D5C9] bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer border border-white/5 outline-none"
-                            title="Reconnect to runtime terminal"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[#8E8D8C] hover:bg-white/5 hover:text-white transition-colors cursor-pointer outline-none"
+                            title="Reconnect to the terminal"
                         >
                             <RotateCw className="w-3 h-3" />
                             <span>Reconnect</span>
@@ -277,13 +260,13 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({ previewSes
                     <button
                         type="button"
                         onClick={handleClear}
-                        className="p-1 rounded text-[#7B7A79] hover:text-[#D6D5C9] hover:bg-white/5 transition-colors cursor-pointer outline-none"
+                        className="p-1.5 rounded text-[#8E8D8C] hover:text-white hover:bg-white/5 transition-colors cursor-pointer outline-none"
                         title="Clear terminal buffer"
                     >
                         <Trash2 className="w-3.5 h-3.5" />
                     </button>
                 </div>
-            </div>
+            </WorkspaceSubBar>
 
             {/* Terminal Main Container */}
             <div className="flex-1 min-h-0 relative bg-[#141414] overflow-hidden">

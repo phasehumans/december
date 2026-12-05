@@ -27,7 +27,8 @@ describe('Ticket #402: Terminal Workspace Connection Status and Shell Cleanup', 
     it('renders clear informative status state when no runtime container is available', () => {
         render(<TerminalWorkspace previewSessionId={null} />)
 
-        expect(screen.getByText('No runtime container active')).toBeDefined()
+        expect(screen.getByText('No container running')).toBeDefined()
+        expect(screen.getByTestId('sub-bar-dot').getAttribute('data-status')).toBe('off')
         expect(screen.getByText('Runtime Container Unavailable')).toBeDefined()
         expect(
             screen.getByText(
@@ -42,7 +43,8 @@ describe('Ticket #402: Terminal Workspace Connection Status and Shell Cleanup', 
     it('renders connecting state when previewSessionId is provided', () => {
         render(<TerminalWorkspace previewSessionId="session-test-123" />)
 
-        expect(screen.getByText('Connecting to runtime container...')).toBeDefined()
+        expect(screen.getByText('Connecting')).toBeDefined()
+        expect(screen.getByTestId('sub-bar-dot').getAttribute('data-status')).toBe('waiting')
         // Ensure no simulated virtual filesystem
         expect(screen.queryByText('december-workspace')).toBeNull()
     })

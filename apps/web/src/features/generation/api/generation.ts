@@ -121,18 +121,6 @@ export type GenerationStreamEvent =
           }
       }
     | {
-          type: 'PlanMilestoneUpdate'
-          data: {
-              plan?: any
-          }
-      }
-    | {
-          type: 'TestExecutionUpdate'
-          data: {
-              report?: any
-          }
-      }
-    | {
           type: 'PreviewPortDetected'
           data: {
               port?: number
@@ -465,21 +453,6 @@ export function normalizeAgentStreamEvent(raw: any): GenerationStreamEvent {
             return {
                 type: 'PullRequestUpdate',
                 data: { pullRequest, sessionId: eventSessionId },
-            }
-        }
-        case 'PlanMilestoneUpdate': {
-            const plan = (typeof innerData === 'object' && innerData?.plan) || payload.plan || null
-            return {
-                type: 'PlanMilestoneUpdate',
-                data: { plan },
-            }
-        }
-        case 'TestExecutionUpdate': {
-            const report =
-                (typeof innerData === 'object' && innerData?.report) || payload.report || null
-            return {
-                type: 'TestExecutionUpdate',
-                data: { report },
             }
         }
         case 'PreviewPortDetected': {
@@ -892,18 +865,6 @@ const runOverSocket = async (
                     forSession === store.activeProjectId
                 ) {
                     store.setPullRequest(streamEvent.data.pullRequest)
-                }
-            }
-
-            if (streamEvent.type === 'PlanMilestoneUpdate') {
-                if (streamEvent.data?.plan !== undefined) {
-                    useAppStore.getState().setSessionPlan(streamEvent.data.plan)
-                }
-            }
-
-            if (streamEvent.type === 'TestExecutionUpdate') {
-                if (streamEvent.data?.report !== undefined) {
-                    useAppStore.getState().setTestReport(streamEvent.data.report)
                 }
             }
 

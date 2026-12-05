@@ -1,6 +1,7 @@
 import { checkBranchPrefix } from '@december/shared'
 import { z } from 'zod'
 
+import { passwordSchema } from '../auth/auth.schema'
 import { isValidTimezone } from '../notification/notification.utils'
 
 // a control character (a new line, a tab, NUL) in a name breaks the emails and lists it
@@ -17,6 +18,14 @@ export const updateNameSchema = z
             .refine((value) => !CONTROL_CHARACTERS.test(value), {
                 message: 'name cannot have control characters',
             }),
+    })
+    .strict()
+
+// currentPassword is needed only when the account already has a password
+export const changePasswordSchema = z
+    .object({
+        currentPassword: z.string().max(256, 'current password is incorrect').optional(),
+        newPassword: passwordSchema('new password'),
     })
     .strict()
 

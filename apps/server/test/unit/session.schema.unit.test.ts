@@ -18,8 +18,6 @@ import {
     getSessionFileContentParamsSchema,
     getSessionFileContentQuerySchema,
     getSessionPullRequestsParamsSchema,
-    getSessionPlanParamsSchema,
-    getSessionTestsParamsSchema,
     getSessionPreviewPortParamsSchema,
     submitQuestionAnswerParamsSchema,
     submitQuestionAnswerBodySchema,
@@ -144,10 +142,6 @@ describe('Session Schemas - Unit Tests', () => {
                 schema: getSessionPullRequestsParamsSchema,
             },
             {
-                name: 'getSessionPlanParamsSchema',
-                schema: getSessionPlanParamsSchema,
-            },
-            {
                 name: 'getSessionDesktopViewportParamsSchema',
                 schema: getSessionDesktopViewportParamsSchema,
             },
@@ -223,14 +217,12 @@ describe('Session Schemas - Unit Tests', () => {
         })
     })
 
-    describe('getSessionTestsParamsSchema & getSessionPreviewPortParamsSchema', () => {
+    describe('getSessionPreviewPortParamsSchema', () => {
         it('should validate valid UUID session id', () => {
-            expect(getSessionTestsParamsSchema.parse({ id: validUuid }).id).toBe(validUuid)
             expect(getSessionPreviewPortParamsSchema.parse({ id: validUuid }).id).toBe(validUuid)
         })
 
         it('should fail if session id is invalid', () => {
-            expect(() => getSessionTestsParamsSchema.parse({ id: 'invalid-id' })).toThrow()
             expect(() => getSessionPreviewPortParamsSchema.parse({ id: 'invalid-id' })).toThrow()
         })
     })

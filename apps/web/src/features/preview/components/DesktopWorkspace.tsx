@@ -1,14 +1,7 @@
-import {
-    AlertTriangle,
-    Check,
-    ChevronDown,
-    Copy,
-    ExternalLink,
-    Globe,
-    Monitor,
-    RotateCw,
-} from 'lucide-react'
+import { Check, ChevronDown, Copy, ExternalLink, Monitor, RotateCw } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
+
+import { WorkspaceSubBar } from './WorkspaceSubBar'
 
 import { useAppStore } from '@/app/store'
 import { sessionAPI } from '@/features/sessions/api/session'
@@ -105,49 +98,36 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
             data-testid="desktop-workspace"
             className="flex-1 flex flex-col w-full h-full min-h-0 bg-[#141414] text-[#EDEDEF] select-none font-sans overflow-hidden"
         >
-            {/* 1. Desktop Browser Chrome Bar */}
-            <div className="h-10 px-3 bg-[#181818] border-b border-[#242323] flex items-center justify-between shrink-0 gap-3 z-20">
-                {/* Left: Mode Badge */}
-                <div className="flex items-center gap-2 shrink-0">
-                    {hasScreenshot ? (
-                        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-medium">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                            <span>Browser Automation</span>
-                        </div>
-                    ) : hasPreviewUrl ? (
-                        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[11px] font-medium">
-                            <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
-                            <span>Live Preview</span>
-                        </div>
-                    ) : (
-                        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[#91908F] text-[11px] font-medium">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#91908F] shrink-0" />
-                            <span>Desktop Sandbox</span>
-                        </div>
-                    )}
-
-                    {desktopViewport?.action && (
-                        <span className="hidden sm:inline-block text-[10.5px] text-[#A1A1AA] bg-[#222225] px-1.5 py-0.5 rounded font-mono">
-                            {desktopViewport.action}
-                        </span>
-                    )}
-                </div>
-
-                {/* Center: Address Bar */}
-                <div className="flex-1 max-w-xl mx-auto flex items-center bg-[#111111] border border-[#2B2A2A] rounded-md px-2.5 py-1 text-[12px] text-[#D4D4D8] font-mono shadow-inner overflow-hidden">
-                    <Globe className="w-3.5 h-3.5 text-[#71717A] mr-2 shrink-0" />
-                    <span data-testid="desktop-address-bar" className="truncate flex-1 select-text">
+            {/* 1. the sub-bar: status, address, controls */}
+            <WorkspaceSubBar
+                status={hasScreenshot || hasPreviewUrl ? 'live' : 'off'}
+                label={
+                    hasScreenshot
+                        ? 'Browser automation'
+                        : hasPreviewUrl
+                          ? 'Live preview'
+                          : 'No preview'
+                }
+                className="z-20"
+            >
+                <span className="flex-1" />
+                <div className="min-w-0 flex items-center gap-1.5 text-[12px] text-[#8E8D8C]">
+                    <span
+                        data-testid="desktop-address-bar"
+                        className="truncate select-text max-w-[320px]"
+                        title={activeUrl}
+                    >
                         {activeUrl}
                     </span>
                     {activeUrl !== 'about:blank' && (
                         <button
                             type="button"
                             onClick={handleCopyUrl}
-                            className="ml-2 text-[#71717A] hover:text-white transition-colors cursor-pointer"
+                            className="p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/5 transition-colors cursor-pointer shrink-0"
                             title="Copy URL"
                         >
                             {copied ? (
-                                <Check className="w-3 h-3 text-emerald-400" />
+                                <Check className="w-3 h-3 text-[#4ADE80]" />
                             ) : (
                                 <Copy className="w-3 h-3" />
                             )}
@@ -155,34 +135,30 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                     )}
                 </div>
 
-                {/* Right: Actions & Error Pill */}
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                     {totalErrors > 0 && (
                         <button
                             type="button"
                             onClick={() => setIsDiagnosticsOpen((prev) => !prev)}
                             className={cn(
-                                'flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer',
-                                isDiagnosticsOpen
-                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                    : 'bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20'
+                                'px-1.5 py-0.5 rounded text-[12px] text-[#F87171] hover:bg-white/5 transition-colors cursor-pointer',
+                                isDiagnosticsOpen && 'bg-white/5'
                             )}
-                            title="Toggle Console and Network Diagnostics"
+                            title="Console and network errors"
                         >
-                            <AlertTriangle className="w-3 h-3 shrink-0" />
-                            <span>{totalErrors} error(s)</span>
+                            {totalErrors} {totalErrors === 1 ? 'error' : 'errors'}
                         </button>
                     )}
 
                     {hasScreenshot && hasPreviewUrl && (
-                        <div className="flex items-center bg-[#222225] p-0.5 rounded text-[11px]">
+                        <div className="flex items-center bg-[#1E1E1E] p-0.5 rounded text-[11px]">
                             <button
                                 type="button"
                                 onClick={() => setViewMode('screenshot')}
                                 className={cn(
                                     'px-2 py-0.5 rounded font-medium transition-colors cursor-pointer',
                                     viewMode === 'screenshot'
-                                        ? 'bg-[#333338] text-white'
+                                        ? 'bg-[#2A2928] text-white'
                                         : 'text-[#8E8D8C] hover:text-white'
                                 )}
                             >
@@ -194,7 +170,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                                 className={cn(
                                     'px-2 py-0.5 rounded font-medium transition-colors cursor-pointer',
                                     viewMode === 'preview'
-                                        ? 'bg-[#333338] text-white'
+                                        ? 'bg-[#2A2928] text-white'
                                         : 'text-[#8E8D8C] hover:text-white'
                                 )}
                             >
@@ -203,11 +179,11 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                         </div>
                     )}
 
-                    <Tooltip content="Refresh View" position="bottom" align="end">
+                    <Tooltip content="Refresh" position="bottom" align="end">
                         <button
                             type="button"
                             onClick={handleRefresh}
-                            className="p-1.5 text-[#91908F] hover:text-white rounded hover:bg-white/5 transition-colors cursor-pointer"
+                            className="p-1.5 text-[#8E8D8C] hover:text-white rounded hover:bg-white/5 transition-colors cursor-pointer"
                         >
                             <RotateCw className="w-3.5 h-3.5" />
                         </button>
@@ -218,14 +194,14 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                             <button
                                 type="button"
                                 onClick={handleOpenInNewTab}
-                                className="p-1.5 text-[#91908F] hover:text-white rounded hover:bg-white/5 transition-colors cursor-pointer"
+                                className="p-1.5 text-[#8E8D8C] hover:text-white rounded hover:bg-white/5 transition-colors cursor-pointer"
                             >
                                 <ExternalLink className="w-3.5 h-3.5" />
                             </button>
                         </Tooltip>
                     )}
                 </div>
-            </div>
+            </WorkspaceSubBar>
 
             {/* 2. Main Viewport Area */}
             <div className="flex-1 relative min-h-0 bg-[#0E0E0E] flex flex-col items-center justify-center overflow-auto p-4">

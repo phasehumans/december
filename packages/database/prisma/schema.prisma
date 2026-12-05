@@ -16,6 +16,8 @@ model User {
   emailVerified          Boolean       @default(false)
   googleId               String?
   otpExpiresAt           DateTime?
+  // bcrypt hash; null for accounts made with GitHub or Google that never set one
+  password               String?
   otpHash                String?
   otpAttempts            Int           @default(0)
   githubId               String?       @unique

@@ -1,7 +1,5 @@
 import React from 'react'
 
-import { TestVerificationPanel } from './TestVerificationPanel'
-
 import type { PreviewAreaProps } from '@/features/preview/types'
 
 import { usePreviewAreaController } from '@/features/preview/hooks/usePreviewAreaController'
@@ -142,8 +140,8 @@ export const PreviewArea: React.FC<PreviewAreaProps> = ({
                         </div>
                     </div>
                 ) : !previewUrl ? (
-                    /* 3. test verification panel fallback for non-web projects */
-                    <TestVerificationPanel sessionId={projectId || undefined} />
+                    /* 3. no preview url yet: an empty pane */
+                    <div className="absolute inset-0 bg-[#141414]" />
                 ) : (
                     /* 3. main iframe browser viewport */
                     <iframe

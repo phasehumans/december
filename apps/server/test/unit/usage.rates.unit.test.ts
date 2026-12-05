@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test'
 
+import { env } from '../../src/env'
 import {
     resolveModelRate,
     fetchLiveModelRates,
@@ -87,26 +88,18 @@ describe('Usage Rates & Cost Calculation - Unit Tests', () => {
         })
 
         it('respects custom fallback rate environment variables', () => {
-            const originalInput = process.env.FALLBACK_MODEL_INPUT_RATE
-            const originalOutput = process.env.FALLBACK_MODEL_OUTPUT_RATE
-            process.env.FALLBACK_MODEL_INPUT_RATE = '1.50'
-            process.env.FALLBACK_MODEL_OUTPUT_RATE = '6.00'
+            const originalInput = env.FALLBACK_MODEL_INPUT_RATE
+            const originalOutput = env.FALLBACK_MODEL_OUTPUT_RATE
+            env.FALLBACK_MODEL_INPUT_RATE = 1.5
+            env.FALLBACK_MODEL_OUTPUT_RATE = 6
 
             try {
                 const fallback = resolveModelRate('another-custom-model')
                 expect(fallback.inputRate).toBe(1.5)
                 expect(fallback.outputRate).toBe(6.0)
             } finally {
-                if (originalInput !== undefined) {
-                    process.env.FALLBACK_MODEL_INPUT_RATE = originalInput
-                } else {
-                    delete process.env.FALLBACK_MODEL_INPUT_RATE
-                }
-                if (originalOutput !== undefined) {
-                    process.env.FALLBACK_MODEL_OUTPUT_RATE = originalOutput
-                } else {
-                    delete process.env.FALLBACK_MODEL_OUTPUT_RATE
-                }
+                env.FALLBACK_MODEL_INPUT_RATE = originalInput
+                env.FALLBACK_MODEL_OUTPUT_RATE = originalOutput
             }
         })
     })

@@ -32,12 +32,6 @@ import {
 } from './git-remote'
 import { finishGithubRun } from './github-run'
 import {
-    createDefaultSessionPlan,
-    inferPhaseFromToolCall,
-    advancePlanPhase,
-    type SessionPlan,
-} from './plan-milestones'
-import {
     AHEAD_COUNT_COMMAND,
     branchToSave,
     gitCommitCommand,
@@ -53,11 +47,6 @@ import { publishWhenReady, subscribeWhenReady } from './redis-subscriber'
 import { moveMessagesToEnd } from './run-steering'
 import { closeStoppedTurn, createInterruptHub } from './run-stop'
 import { checkRunSpend, prismaSpendLimitStore, spendLimitEvent } from './spend-limits'
-import {
-    isTestExecutionCommand,
-    parseTestOutput,
-    type SessionTestReport,
-} from './test-runner-parser'
 
 import type { BillingSource } from './llm-source'
 import type { RunSteering } from './run-steering'
@@ -312,21 +301,6 @@ const openBranchPullRequest = async (data: {
     }
 
     await publishPullRequestUpdate(sessionId, prResult)
-
-    // Advance plan to completed PR milestone
-    let prPlan = createDefaultSessionPlan(sessionId)
-    prPlan = advancePlanPhase({
-        plan: prPlan,
-        targetPhaseId: 'pr',
-        rationale: `Task completed and PR #${prResult.prNumber || 'new'} generated`,
-        log: `Pushed branch ${taskBranch} to origin`,
-    })
-    prPlan.milestones = prPlan.milestones.map((m) => ({
-        ...m,
-        status: 'completed',
-        completedAt: m.completedAt || new Date().toISOString(),
-    }))
-    void updateSessionPlan({ sessionId, plan: prPlan })
 
     return prResult
 }
@@ -590,52 +564,6 @@ export async function handleAutonomousTaskBranchAndPr(options: {
     }
 }
 
-export async function updateSessionPlan(options: {
-    sessionId: string
-    plan: SessionPlan
-}): Promise<void> {
-    const { sessionId, plan } = options
-    const payload = JSON.stringify({
-        type: 'PlanMilestoneUpdate',
-        sessionId,
-        plan,
-        updatedAt: Date.now(),
-    })
-
-    if (redisPub && redisPub.status === 'ready') {
-        await redisPub.set(`session_plan:${sessionId}`, payload).catch(() => {
-            // Intentionally swallowed: Redis set fallback in test environment
-        })
-        await redisPub.publish(`session_events:${sessionId}`, payload).catch(() => {
-            // Intentionally swallowed: Redis publish fallback in test environment
-        })
-    }
-}
-
-export async function updateSessionTestResults(data: {
-    sessionId: string
-    report: SessionTestReport
-}): Promise<void> {
-    const { sessionId, report } = data
-    const payload = JSON.stringify({
-        type: 'TestExecutionUpdate',
-        sessionId,
-        report,
-        updatedAt: Date.now(),
-    })
-
-    if (redisPub && redisPub.status === 'ready') {
-        await redisPub
-            .set(`session_test_results:${sessionId}`, JSON.stringify(report))
-            .catch(() => {
-                // Intentionally swallowed: Redis cache set fallback in test environment
-            })
-        await redisPub.publish(`session_events:${sessionId}`, payload).catch(() => {
-            // Intentionally swallowed: Redis publish fallback in test environment
-        })
-    }
-}
-
 export async function updateSandboxListeningPort(
     sessionId: string,
     sandbox: any
@@ -756,11 +684,6 @@ export async function processGrpcStream(
         modifiedFiles: new Set(),
         hasError: false,
     }
-
-    let sessionPlan: SessionPlan = createDefaultSessionPlan(sessionId)
-    await updateSessionPlan({ sessionId, plan: sessionPlan }).catch(() => {
-        // Intentionally swallowed: Initial plan broadcast fallback
-    })
 
     const storage = new PrismaDurableStepStorage(prisma)
     const kernel =
@@ -965,17 +888,6 @@ export async function processGrpcStream(
                     output: '',
                 })
 
-                // Infer and advance plan milestone phase based on tool execution
-                const inferredPhase = inferPhaseFromToolCall(toolName, toolInput)
-                if (inferredPhase) {
-                    sessionPlan = advancePlanPhase({
-                        plan: sessionPlan,
-                        targetPhaseId: inferredPhase,
-                        log: `Invoked tool ${toolName} (${toolInput?.filePath || toolInput?.path || toolInput?.command || ''})`.trim(),
-                    })
-                    void updateSessionPlan({ sessionId, plan: sessionPlan })
-                }
-
                 // Strictly filter modified files by mutating tools only; never flag read-only tools (read_file, grep, find)
                 if (MUTATING_TOOL_NAMES.has(toolName.toLowerCase())) {
                     const filePath = toolInput.filePath || toolInput.path || toolInput.file
@@ -1018,26 +930,6 @@ export async function processGrpcStream(
                     if (activeSandbox) {
                         void updateSandboxGitDiff(sessionId, activeSandbox)
                         void updateSandboxListeningPort(sessionId, activeSandbox)
-                    }
-
-                    // Parse test execution output and publish structured test verification report
-                    const rawCommand =
-                        block?.toolInput?.CommandLine ||
-                        block?.toolInput?.command ||
-                        block?.toolInput?.cmd ||
-                        ''
-                    // a test command that a stop cut short has no result to report
-                    if (rawCommand && isTestExecutionCommand(rawCommand) && !result.stopped) {
-                        const exitCode = result.exitCode ?? (result.error ? 1 : 0)
-                        const testReport = parseTestOutput(rawCommand, block.output || '', exitCode)
-                        void updateSessionTestResults({ sessionId, report: testReport })
-
-                        sessionPlan = advancePlanPhase({
-                            plan: sessionPlan,
-                            targetPhaseId: 'test',
-                            log: `Executed tests: ${testReport.summary.passed} passed, ${testReport.summary.failed} failed`,
-                        })
-                        void updateSessionPlan({ sessionId, plan: sessionPlan })
                     }
                 }
 

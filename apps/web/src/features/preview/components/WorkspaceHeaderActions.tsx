@@ -4,6 +4,9 @@ import React, { useState } from 'react'
 
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
 
+import { useAppStore } from '@/app/store'
+import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
+import { offeredPushedBranch, realPullRequestOf } from '@/features/preview/lib/pullRequestState'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { useArchiveConfirm } from '@/features/sessions/components/SessionArchiveModal'
 import { Button } from '@/shared/components/ui/Button'
@@ -26,9 +29,7 @@ interface WorkspaceHeaderActionsProps {
 }
 
 export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
-    projectName,
     projectId,
-    activeVersionId,
     isPreviewCollapsed,
     onTogglePreview,
     onStartRename,
@@ -80,45 +81,34 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
         }, 150)
     }
 
-    const prNumber = (sessionData as any)?.prNumber
-    const prState = (sessionData as any)?.prState
-    const githubRepoUrl = (sessionData as any)?.githubRepoUrl
-    const hasPr = Boolean(prNumber != null || githubRepoUrl)
-    const prNumberDisplay =
-        prNumber != null
-            ? `#${prNumber}`
-            : activeVersionId
-              ? `#${activeVersionId.slice(0, 4)}`
-              : '#1'
-    const prBadgeTitle =
-        prNumber != null
-            ? `Open Pull Request #${prNumber} in GitHub`
-            : `Open Pull Request ${prNumberDisplay} in GitHub`
-    const prTitle = projectName ? `feat(workspace): ${projectName}` : 'Workspace Project'
-    const branchName = projectName
-        ? `feature/${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-        : 'main'
+    // only a real pull request gets the badge: its number, title, branch and link
+    const storedPullRequest = useAppStore((state) => state.pullRequest)
+    const pullRequest = realPullRequestOf(storedPullRequest, sessionData)
+    // a branch a run pushed with no pull request: "Create pull request"
+    const pushedBranch = offeredPushedBranch(storedPullRequest, sessionData)
+    const createPullRequest = useCreatePullRequest(projectId)
+    const prUrl = pullRequest?.url ?? null
+    const prBranch = pullRequest?.branch ?? null
 
     const handleCopyBranch = (e: React.MouseEvent) => {
         e.stopPropagation()
         e.preventDefault()
-        navigator.clipboard.writeText(branchName)
-        setIsCopiedBranch(true)
-        setTimeout(() => setIsCopiedBranch(false), 2000)
+        if (!prBranch) return
+        navigator.clipboard.writeText(prBranch).then(
+            () => {
+                setIsCopiedBranch(true)
+                setTimeout(() => setIsCopiedBranch(false), 2000)
+            },
+            (error: unknown) => {
+                console.warn('[WorkspaceHeaderActions] could not copy the branch', error)
+            }
+        )
     }
 
-    const handleOpenGithub = (e: React.MouseEvent) => {
+    const handleOpenPullRequest = (e: React.MouseEvent) => {
         e.stopPropagation()
         e.preventDefault()
-        if (githubRepoUrl && prNumber != null) {
-            const base = githubRepoUrl.endsWith('/') ? githubRepoUrl.slice(0, -1) : githubRepoUrl
-            window.open(`${base}/pull/${prNumber}`, '_blank', 'noopener,noreferrer')
-            return
-        }
-        const prNum =
-            prNumber != null ? prNumber : activeVersionId ? activeVersionId.slice(0, 4) : '1'
-        const url = `https://github.com/phasehumans/december/pull/${prNum}`
-        window.open(url, '_blank', 'noopener,noreferrer')
+        if (prUrl) window.open(prUrl, '_blank', 'noopener,noreferrer')
     }
 
     const handleToggleArchive = React.useCallback(async () => {
@@ -218,21 +208,41 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                 </div>
             )}
 
-            {/* PR Tag Badge with Hover Info Card */}
-            {hasPr && (
+            {/* a pushed branch with no pull request: open one on the git host */}
+            {pushedBranch && (
+                <button
+                    type="button"
+                    onClick={() => void createPullRequest.create()}
+                    disabled={createPullRequest.isPending}
+                    title={createPullRequest.error ?? pushedBranch}
+                    data-error={createPullRequest.error ? 'true' : undefined}
+                    className="hidden md:inline-flex items-center h-7 px-2.5 mx-0.5 rounded-lg border border-[#333333] bg-[#1E1E1E] text-[12px] font-medium text-[#EDEDEF] hover:bg-[#262626] transition-colors cursor-pointer outline-none disabled:opacity-60 disabled:cursor-default"
+                >
+                    {createPullRequest.isPending
+                        ? 'Creating pull request...'
+                        : 'Create pull request'}
+                </button>
+            )}
+
+            {/* PR badge with a hover card */}
+            {pullRequest && (
                 <div
                     className="hidden lg:flex items-center mx-0.5 relative"
                     onMouseEnter={handlePrMouseEnter}
                     onMouseLeave={handlePrMouseLeave}
                 >
                     <div
-                        onClick={handleOpenGithub}
-                        className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1C1A22] border border-[#2E2838] text-[11px] font-mono text-[#C084FC] hover:bg-[#252030] hover:border-[#3E344A] transition-colors cursor-pointer select-none"
-                        title={prBadgeTitle}
+                        onClick={handleOpenPullRequest}
+                        className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1C1A22] border border-[#2E2838] text-[11px] font-mono text-[#C084FC] hover:bg-[#252030] hover:border-[#3E344A] transition-colors select-none ${prUrl ? 'cursor-pointer' : 'cursor-default'}`}
+                        title={
+                            prUrl
+                                ? `Open pull request #${pullRequest.number}`
+                                : `Pull request #${pullRequest.number}`
+                        }
                     >
                         <Icons.GitPullRequest className="w-3.5 h-3.5 text-[#C084FC]" />
                         <span className="font-medium tracking-tight text-[#C084FC]">
-                            {prNumberDisplay}
+                            #{pullRequest.number}
                         </span>
                     </div>
 
@@ -244,84 +254,97 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                             onMouseLeave={handlePrMouseLeave}
                             onClick={(e) => e.stopPropagation()}
                         >
-                            {/* Top Row: PR Title + Action Icons (Copy & GitHub) */}
+                            {/* Top Row: PR Title + Action Icons (Copy & Open) */}
                             <div className="flex items-center justify-between gap-1.5">
-                                <button
-                                    type="button"
-                                    onClick={handleOpenGithub}
-                                    className="truncate text-left text-[12.5px] font-medium text-[#E1E1E1] hover:text-purple-300 transition-colors max-w-[190px] leading-snug cursor-pointer"
-                                    title={`Open in GitHub: ${prTitle}`}
-                                >
-                                    {prTitle}
-                                </button>
+                                {pullRequest.title ? (
+                                    <button
+                                        type="button"
+                                        onClick={handleOpenPullRequest}
+                                        className="truncate text-left text-[12.5px] font-medium text-[#E1E1E1] hover:text-purple-300 transition-colors max-w-[190px] leading-snug cursor-pointer"
+                                        title={pullRequest.title}
+                                    >
+                                        {pullRequest.title}
+                                    </button>
+                                ) : (
+                                    <span />
+                                )}
 
-                                {/* Action Icons Pill Capsule */}
-                                <div className="flex items-center gap-0.5 shrink-0 relative bg-[#262626]/90 border border-[#333333] rounded-md p-0.5">
-                                    {hoveredPrIcon && (
-                                        <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 pointer-events-none z-50">
-                                            <div className="rounded-md bg-[#181818] border border-[#333333] px-2 py-0.5 text-[10.5px] font-medium text-[#FFFFFF] shadow-xl whitespace-nowrap">
-                                                {hoveredPrIcon === 'copy'
-                                                    ? isCopiedBranch
-                                                        ? 'Copied!'
-                                                        : 'Copy branch name'
-                                                    : 'Open in GitHub'}
+                                {(prBranch || prUrl) && (
+                                    <div className="flex items-center gap-0.5 shrink-0 relative bg-[#262626]/90 border border-[#333333] rounded-md p-0.5">
+                                        {hoveredPrIcon && (
+                                            <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 pointer-events-none z-50">
+                                                <div className="rounded-md bg-[#181818] border border-[#333333] px-2 py-0.5 text-[10.5px] font-medium text-[#FFFFFF] shadow-xl whitespace-nowrap">
+                                                    {hoveredPrIcon === 'copy'
+                                                        ? isCopiedBranch
+                                                            ? 'Copied!'
+                                                            : 'Copy branch name'
+                                                        : 'Open pull request'}
+                                                </div>
                                             </div>
-                                        </div>
-                                    )}
-
-                                    {/* Copy Branch */}
-                                    <button
-                                        type="button"
-                                        onClick={handleCopyBranch}
-                                        onMouseEnter={() => setHoveredPrIcon('copy')}
-                                        onMouseLeave={() => setHoveredPrIcon(null)}
-                                        className={`flex h-5 w-5 items-center justify-center rounded text-[#999999] transition-colors hover:bg-[#333333] hover:text-[#FFFFFF] outline-none cursor-pointer ${
-                                            isCopiedBranch ? 'bg-[#333333] text-emerald-400' : ''
-                                        }`}
-                                        aria-label="Copy branch name"
-                                    >
-                                        {isCopiedBranch ? (
-                                            <Icons.Check className="h-3 w-3 text-emerald-400" />
-                                        ) : (
-                                            <Icons.Copy className="h-3 w-3" />
                                         )}
-                                    </button>
 
-                                    {/* GitHub */}
-                                    <button
-                                        type="button"
-                                        onClick={handleOpenGithub}
-                                        onMouseEnter={() => setHoveredPrIcon('github')}
-                                        onMouseLeave={() => setHoveredPrIcon(null)}
-                                        className="flex h-5 w-5 items-center justify-center rounded text-[#999999] transition-colors hover:bg-[#333333] hover:text-[#FFFFFF] outline-none cursor-pointer"
-                                        aria-label="Open in GitHub"
-                                    >
-                                        <Icons.Github className="h-3 w-3" />
-                                    </button>
-                                </div>
+                                        {prBranch && (
+                                            <button
+                                                type="button"
+                                                onClick={handleCopyBranch}
+                                                onMouseEnter={() => setHoveredPrIcon('copy')}
+                                                onMouseLeave={() => setHoveredPrIcon(null)}
+                                                className={`flex h-5 w-5 items-center justify-center rounded text-[#999999] transition-colors hover:bg-[#333333] hover:text-[#FFFFFF] outline-none cursor-pointer ${
+                                                    isCopiedBranch
+                                                        ? 'bg-[#333333] text-emerald-400'
+                                                        : ''
+                                                }`}
+                                                aria-label="Copy branch name"
+                                            >
+                                                {isCopiedBranch ? (
+                                                    <Icons.Check className="h-3 w-3 text-emerald-400" />
+                                                ) : (
+                                                    <Icons.Copy className="h-3 w-3" />
+                                                )}
+                                            </button>
+                                        )}
+
+                                        {prUrl && (
+                                            <button
+                                                type="button"
+                                                onClick={handleOpenPullRequest}
+                                                onMouseEnter={() => setHoveredPrIcon('github')}
+                                                onMouseLeave={() => setHoveredPrIcon(null)}
+                                                className="flex h-5 w-5 items-center justify-center rounded text-[#999999] transition-colors hover:bg-[#333333] hover:text-[#FFFFFF] outline-none cursor-pointer"
+                                                aria-label="Open pull request"
+                                            >
+                                                <Icons.Github className="h-3 w-3" />
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
-                            {/* Bottom Row: Git PR Icon + Repo/PR Ref + State + Branch */}
+                            {/* Bottom Row: number, state and branch */}
                             <div className="mt-0.5 flex items-center gap-1 text-[11px] leading-tight pt-0.5">
                                 <Icons.GitPullRequest className="w-3 h-3 text-[#C084FC] shrink-0" />
                                 <span className="truncate text-[#999999] font-normal">
-                                    {prNumberDisplay}
+                                    #{pullRequest.number}
                                 </span>
-                                {prState && (
+                                {pullRequest.state && (
                                     <>
                                         <span className="text-[#555555] select-none">•</span>
                                         <span className="font-medium text-[#10B981] text-[11px] capitalize">
-                                            {prState}
+                                            {pullRequest.state}
                                         </span>
                                     </>
                                 )}
-                                <span className="text-[#555555] select-none">•</span>
-                                <span
-                                    className="truncate font-mono text-[10.5px] text-[#888888] max-w-[120px]"
-                                    title={branchName}
-                                >
-                                    {branchName}
-                                </span>
+                                {prBranch && (
+                                    <>
+                                        <span className="text-[#555555] select-none">•</span>
+                                        <span
+                                            className="truncate font-mono text-[10.5px] text-[#888888] max-w-[120px]"
+                                            title={prBranch}
+                                        >
+                                            {prBranch}
+                                        </span>
+                                    </>
+                                )}
                             </div>
                         </div>
                     )}

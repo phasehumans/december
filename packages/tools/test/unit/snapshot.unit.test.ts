@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { describe, expect, it, beforeEach, afterEach } from 'bun:test'
+import { describe, expect, it, beforeEach, afterEach, spyOn } from 'bun:test'
 
 import { SnapshotManager, setSnapshotManager } from '../../src/snapshot'
 
@@ -323,5 +323,82 @@ describe('SnapshotManager (Unit)', () => {
         await fs.writeFile(path.join(tempDir, 'a.txt'), '1\n', 'utf8')
         const base = await manager.createSnapshot({ turnIndex: 1 })
         expect(await manager.diffSinceSnapshot(base.commitHash)).toEqual([])
+    })
+
+    describe('folders too big to snapshot each turn', () => {
+        const run = async (cwd: string, args: string[]) => {
+            const { execFile } = await import('node:child_process')
+            const { promisify } = await import('node:util')
+            await promisify(execFile)('git', args, { cwd })
+        }
+
+        it('skips the home folder without creating a snapshot store there', async () => {
+            const homedir = spyOn(os, 'homedir').mockReturnValue(tempDir)
+            try {
+                await fs.writeFile(path.join(tempDir, 'a.txt'), '1\n', 'utf8')
+                const manager = new SnapshotManager(tempDir)
+                expect(await manager.getSkipReason()).toBe('home')
+                expect(await manager.createSnapshot({ turnIndex: 1 })).toBeNull()
+                await manager.onBeforeFileMutation('a.txt')
+                expect(manager.getSnapshots()).toEqual([])
+                const created = await fs
+                    .access(path.join(tempDir, '.december'))
+                    .then(() => true)
+                    .catch(() => false)
+                expect(created).toBe(false)
+            } finally {
+                homedir.mockRestore()
+            }
+        })
+
+        it('skips a folder with more new files than the limit', async () => {
+            for (let i = 0; i < 4; i++) {
+                await fs.writeFile(path.join(tempDir, `f${i}.txt`), `${i}\n`, 'utf8')
+            }
+            const manager = new SnapshotManager(tempDir, undefined, { maxNewFiles: 3 })
+            expect(await manager.getSkipReason()).toBe('too-many-files')
+            expect(await manager.createSnapshot({ turnIndex: 1 })).toBeNull()
+        })
+
+        it('does not count ignored folders', async () => {
+            await fs.mkdir(path.join(tempDir, 'node_modules', 'pkg'), { recursive: true })
+            for (let i = 0; i < 5; i++) {
+                await fs.writeFile(path.join(tempDir, 'node_modules', 'pkg', `${i}.js`), '', 'utf8')
+            }
+            await fs.writeFile(path.join(tempDir, 'index.ts'), 'x\n', 'utf8')
+            const manager = new SnapshotManager(tempDir, undefined, { maxNewFiles: 3 })
+            expect(await manager.getSkipReason()).toBeNull()
+            expect(await manager.createSnapshot({ turnIndex: 1 })).not.toBeNull()
+        })
+
+        it('in a git repo counts only untracked files', async () => {
+            await run(tempDir, ['init', '-q'])
+            for (let i = 0; i < 5; i++) {
+                await fs.writeFile(path.join(tempDir, `tracked${i}.txt`), `${i}\n`, 'utf8')
+            }
+            await run(tempDir, ['add', '-A'])
+            await run(tempDir, [
+                '-c',
+                'user.email=t@t',
+                '-c',
+                'user.name=t',
+                'commit',
+                '-q',
+                '-m',
+                'init',
+            ])
+            await fs.writeFile(path.join(tempDir, 'new.txt'), 'n\n', 'utf8')
+
+            const small = new SnapshotManager(tempDir, undefined, { maxNewFiles: 3 })
+            expect(await small.getSkipReason()).toBeNull()
+
+            for (let i = 0; i < 3; i++) {
+                await fs.writeFile(path.join(tempDir, `new${i}.txt`), 'n\n', 'utf8')
+            }
+            const big = new SnapshotManager(tempDir, path.join(tempDir, '.snap2'), {
+                maxNewFiles: 3,
+            })
+            expect(await big.getSkipReason()).toBe('too-many-files')
+        })
     })
 })

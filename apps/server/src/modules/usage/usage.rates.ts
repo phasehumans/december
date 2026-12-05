@@ -1,5 +1,7 @@
 import { OFFICIAL_MODEL_RATES as SHARED_MODEL_RATES } from '@december/shared'
 
+import { env } from '../../env'
+
 import type { ModelRate } from './usage.types'
 
 const SERVER_MODEL_RATES: Record<string, ModelRate> = {
@@ -193,12 +195,9 @@ export function resolveModelRate(modelName: string): ModelRate {
     }
 
     // 4. Default fallback rates ($2.00 / $8.00 per 1M tokens or custom fallback env)
-    const fallbackInput = parseFloat(process.env.FALLBACK_MODEL_INPUT_RATE ?? '2.00')
-    const fallbackOutput = parseFloat(process.env.FALLBACK_MODEL_OUTPUT_RATE ?? '8.00')
-
     return {
         name: modelName,
-        inputRate: fallbackInput,
-        outputRate: fallbackOutput,
+        inputRate: env.FALLBACK_MODEL_INPUT_RATE,
+        outputRate: env.FALLBACK_MODEL_OUTPUT_RATE,
     }
 }

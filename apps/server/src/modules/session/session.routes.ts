@@ -54,7 +54,6 @@ sessionRouter.patch('/:id/unpin', sessionController.unpinSession)
 sessionRouter.put('/:id/tags', sessionController.updateSessionTags)
 sessionRouter.delete('/:id', sessionController.deleteSession)
 sessionRouter.get('/:id/diff', sessionController.getSessionDiff)
-sessionRouter.get('/:id/files', sessionController.getSessionFileTree)
 sessionRouter.get('/:id/file', sessionController.getSessionFileContent)
 sessionRouter.get('/:id/pull-requests', sessionController.getSessionPullRequests)
 sessionRouter.post(
@@ -62,8 +61,6 @@ sessionRouter.post(
     createPullRequestLimiter,
     sessionController.createSessionPullRequest
 )
-sessionRouter.get('/:id/plan', sessionController.getSessionPlan)
-sessionRouter.get('/:id/tests', sessionController.getSessionTests)
 sessionRouter.get('/:id/preview-port', sessionController.getSessionPreviewPort)
 sessionRouter.post('/:id/preview-activity', sessionController.recordPreviewActivity)
 sessionRouter.post('/:id/stop', stopLimiter, sessionController.stopSession)

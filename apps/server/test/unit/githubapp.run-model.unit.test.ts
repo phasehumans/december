@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 
+import { env } from '../../src/env'
 import {
     minRunStartBalanceInCents,
     pickRunnableOwnKey,
@@ -7,27 +8,21 @@ import {
 
 // a github run pays with December credits; with no credits left it falls back to a saved key
 describe('github run model source helpers', () => {
-    const original = process.env.MIN_SESSION_START_BALANCE_IN_CENTS
+    const original = env.MIN_SESSION_START_BALANCE_IN_CENTS
 
     afterEach(() => {
-        if (original === undefined) delete process.env.MIN_SESSION_START_BALANCE_IN_CENTS
-        else process.env.MIN_SESSION_START_BALANCE_IN_CENTS = original
+        env.MIN_SESSION_START_BALANCE_IN_CENTS = original
     })
 
     describe('minRunStartBalanceInCents', () => {
         it('is 50 cents by default, like a session start', () => {
-            delete process.env.MIN_SESSION_START_BALANCE_IN_CENTS
+            expect(original).toBe(50)
             expect(minRunStartBalanceInCents()).toBe(50)
         })
 
         it('reads the same env value as a session start', () => {
-            process.env.MIN_SESSION_START_BALANCE_IN_CENTS = '200'
+            env.MIN_SESSION_START_BALANCE_IN_CENTS = 200
             expect(minRunStartBalanceInCents()).toBe(200)
-        })
-
-        it('falls back to 50 for a value that is not a number', () => {
-            process.env.MIN_SESSION_START_BALANCE_IN_CENTS = 'lots'
-            expect(minRunStartBalanceInCents()).toBe(50)
         })
     })
 

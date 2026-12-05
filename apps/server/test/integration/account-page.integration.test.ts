@@ -454,11 +454,11 @@ describe('account page api', () => {
             expect(saved?.isDeleted).toBe(true)
             expect(saved?.deletedAt).toBeInstanceOf(Date)
 
-            // the email cannot get a sign-in code until the purge
+            // the email cannot sign up again until the purge
             const start = await request(app)
-                .post('/api/v1/auth/email/start')
+                .post('/api/v1/auth/signup')
                 .set('x-forwarded-for', getRandomIP())
-                .send({ email: `account-delete-${stamp}@example.com` })
+                .send({ email: `account-delete-${stamp}@example.com`, password: 'password-123' })
             expect(start.status).toBe(403)
         })
 

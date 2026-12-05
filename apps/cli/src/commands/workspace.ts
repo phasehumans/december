@@ -332,15 +332,18 @@ export async function handleRewindCommand(options?: {
     const RESET = '\x1b[0m'
     const BOLD = '\x1b[1m'
 
-    const { getSnapshotManager } = await import('@december/tools')
+    const { getSnapshotManager, describeSnapshotSkip } = await import('@december/tools')
     const manager = getSnapshotManager(process.cwd())
     await manager.init()
 
     const snapshots = manager.getSnapshots()
+    // Only worth asking when there is nothing to show: it may count the folder's files
+    const skipReason = snapshots.length === 0 ? await manager.getSkipReason() : null
+    const skipNotice = skipReason ? ` ${describeSnapshotSkip(skipReason)}` : ''
 
     if (options?.list) {
         if (snapshots.length === 0) {
-            console.log(`\n${GRAY}No snapshots recorded in this workspace.${RESET}\n`)
+            console.log(`\n${GRAY}No snapshots recorded in this workspace.${skipNotice}${RESET}\n`)
             return
         }
 
@@ -360,7 +363,7 @@ export async function handleRewindCommand(options?: {
     }
 
     if (snapshots.length === 0) {
-        console.log(`\n${YELLOW}Warning:${RESET} No snapshots available to rewind.\n`)
+        console.log(`\n${YELLOW}Warning:${RESET} No snapshots available to rewind.${skipNotice}\n`)
         return
     }
 

@@ -1,13 +1,24 @@
 import { referralCode } from '@/features/auth/referral'
 import { apiRequest } from '@/shared/api/client'
 
-type EmailAuthStartInput = {
+type SignupInput = {
+    email: string
+    password: string
+}
+
+type EmailInput = {
     email: string
 }
 
-type EmailAuthVerifyInput = {
+type CodeInput = {
     email: string
     otp: string
+}
+
+type ResetPasswordInput = {
+    email: string
+    otp: string
+    newPassword: string
 }
 
 type GoogleInput = {
@@ -24,7 +35,7 @@ type AuthResult = {
 }
 
 /**
- * The three calls that can make an account send the code of an invite link (/r/<code>),
+ * The calls that can make an account send the code of an invite link (/r/<code>),
  * when this browser has one. The server uses it for a new account only. After a sign-in
  * that worked the code is removed: an account that exists can never use it.
  */
@@ -39,18 +50,29 @@ const postWithReferral = async <T>(path: string, data: object) => {
     return result
 }
 
-// Email sign-up and log-in are one flow: send a code, then verify it.
-const startEmailAuth = (data: EmailAuthStartInput) => {
-    return apiRequest<{ message: string }>('/auth/email/start', {
+const postPublic = <T>(path: string, data: object) =>
+    apiRequest<T>(path, {
         method: 'POST',
         includeAuth: false,
         body: JSON.stringify(data),
     })
-}
 
-const verifyEmailAuth = (data: EmailAuthVerifyInput) => {
-    return postWithReferral<AuthResult>('/auth/email/verify', data)
-}
+// sign up saves the password and emails a code; verifySignup makes the account
+const signup = (data: SignupInput) => postPublic<{ message: string }>('/auth/signup', data)
+
+const verifySignup = (data: CodeInput) => postWithReferral<AuthResult>('/auth/verify', data)
+
+const login = (data: SignupInput) => postPublic<void>('/auth/login', data)
+
+// forgot password: email a code, check it, then set the new password with it
+const requestPasswordReset = (data: EmailInput) =>
+    postPublic<void>('/auth/forgot-password/request', data)
+
+const verifyPasswordResetCode = (data: CodeInput) =>
+    postPublic<void>('/auth/forgot-password/verify', data)
+
+const resetPassword = (data: ResetPasswordInput) =>
+    postPublic<void>('/auth/forgot-password/reset', data)
 
 const google = (data: GoogleInput) => {
     return postWithReferral<void>('/auth/google', data)
@@ -61,8 +83,12 @@ const github = (data: GithubInput) => {
 }
 
 export const authAPI = {
-    startEmailAuth,
-    verifyEmailAuth,
+    signup,
+    verifySignup,
+    login,
+    requestPasswordReset,
+    verifyPasswordResetCode,
+    resetPassword,
     google,
     github,
 }

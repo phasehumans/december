@@ -40,6 +40,16 @@ jobs:
             - name: Sync model details from models.dev
               run: bun scripts/sync-model-metadata.ts
 
+            # models the agent has no window for: listed in the pull request and the run summary
+            - name: Check models with no context window
+              run: |
+                  bun scripts/model-parity.ts --context-gaps > "$RUNNER_TEMP/gaps.md"
+                  cat "$RUNNER_TEMP/gaps.md" | tee -a "$RUNNER_TEMP/parity.md" >> "$GITHUB_STEP_SUMMARY"
+                  gaps=$(grep -c '^- ' "$RUNNER_TEMP/gaps.md" || true)
+                  if [ "$gaps" -gt 0 ]; then
+                      echo "::warning title=Context windows::$gaps catalog model(s) have no context window, see the run summary"
+                  fi
+
             - name: Check for model catalog changes
               id: git-diff
               run: |

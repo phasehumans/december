@@ -22,6 +22,7 @@ import type {
     MergeHeldRun,
     MentionedSession,
     MessageWhileWorking,
+    ParseWorkspaceFileRead,
     PromptRoute,
     PullRequestCursor,
     PullRequestSortBy,
@@ -37,6 +38,7 @@ import type {
     ToPromptWithMentions,
     ToWalletTurnModel,
     WalletTurnModel,
+    WorkspaceFileContent,
 } from './session.types'
 
 /**
@@ -516,4 +518,45 @@ export const pickSessionPullRequest = (data: {
     }
     if (saved) return saved
     return cached?.prNumber ? cleanCachedPullRequest(cached, gitProvider) : null
+}
+
+// about 1 MB of text: more would freeze the file viewer
+export const MAX_OPEN_FILE_BYTES = 1_000_000
+
+/**
+ * Reads one file of the workspace in the session machine. The path comes in as the
+ * FILE_PATH env value, never in the command text, and realpath keeps ".." and links
+ * inside ROOT. It prints "missing", or the size in bytes and then the start of the file
+ * in base64.
+ */
+export const READ_WORKSPACE_FILE_SCRIPT = [
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
+    'f=$(realpath -- "$root/$FILE_PATH" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$f" in "$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    '[ -f "$f" ] || { echo missing; exit 0; }',
+    'wc -c < "$f" | tr -d " "',
+    `head -c ${MAX_OPEN_FILE_BYTES} -- "$f" | base64`,
+].join('\n')
+
+/** the file the read script printed; a binary file is not shown */
+export const parseWorkspaceFileRead = (data: ParseWorkspaceFileRead): WorkspaceFileContent => {
+    const { path, stdout } = data
+    const newline = stdout.indexOf('\n')
+    const head = (newline === -1 ? stdout : stdout.slice(0, newline)).trim()
+    const size = /^\d+$/.test(head) ? Number(head) : null
+    if (size === null) {
+        return { path, content: '', binary: false, truncated: false }
+    }
+
+    const bytes = Buffer.from(stdout.slice(newline + 1).replace(/\s+/g, ''), 'base64')
+    if (bytes.includes(0)) {
+        return { path, content: '', binary: true, truncated: false, size }
+    }
+    return {
+        path,
+        content: bytes.toString('utf8'),
+        binary: false,
+        truncated: size > MAX_OPEN_FILE_BYTES,
+        size,
+    }
 }

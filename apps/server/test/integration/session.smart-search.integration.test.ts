@@ -5,7 +5,7 @@ import request from 'supertest'
 import app from '../../src/app'
 import { cliDispatcher } from '../../src/modules/cli/cli.dispatcher'
 import { appCache } from '../../src/shared/cache'
-import { authCookieToken, cleanupTestUser, getRandomIP, signInWithEmailCode } from '../helpers'
+import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -77,8 +77,8 @@ describe('Smart session search (AI filters)', () => {
             data: { updatedAt: new Date(Date.now() - 30 * DAY_MS) },
         })
 
-        userToken = authCookieToken(await signInWithEmailCode(app, userEmail))
-        brokeToken = authCookieToken(await signInWithEmailCode(app, brokeEmail))
+        userToken = authCookieToken(await signInWithPassword(app, userEmail))
+        brokeToken = authCookieToken(await signInWithPassword(app, brokeEmail))
     })
 
     beforeEach(async () => {

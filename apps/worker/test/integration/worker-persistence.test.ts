@@ -2,7 +2,6 @@ import { prisma } from '@december/database'
 import { afterAll, describe, it, expect, beforeEach, mock } from 'bun:test'
 
 import { processGrpcStream } from '../../src/listener'
-import { syncWorkspaceFilesToS3 } from '../../src/workspace'
 
 // put back after the suite: the next test files in the same run use the real database
 const real = {
@@ -15,7 +14,7 @@ const real = {
     transaction: prisma.$transaction,
 }
 
-describe('Worker Automated Persistence & S3 Workspace Sync', () => {
+describe('Worker Automated Persistence', () => {
     afterAll(() => {
         prisma.message.create = real.messageCreate
         prisma.message.findFirst = real.messageFindFirst
@@ -159,31 +158,5 @@ describe('Worker Automated Persistence & S3 Workspace Sync', () => {
         expect(usageArgs.data.outputTokens).toBe(120)
         expect(usageArgs.data.totalTokens).toBe(570)
         expect(usageArgs.data.model).toBe('gemini-3.6-flash')
-    })
-
-    it('syncWorkspaceFilesToS3 batch uploads modified sandbox files', async () => {
-        const sessionId = 'test-session-s3-sync'
-        const mockSandbox = {
-            commands: {
-                run: async (cmd: string) => {
-                    if (cmd.includes('cat "/workspace/src/App.tsx"')) {
-                        return {
-                            stdout: Buffer.from('export default function App() {}').toString(
-                                'base64'
-                            ),
-                        }
-                    }
-                    return { stdout: '' }
-                },
-            },
-        }
-
-        const uploaded = await syncWorkspaceFilesToS3({
-            sessionId,
-            modifiedFiles: ['src/App.tsx'],
-            sandbox: mockSandbox,
-        })
-
-        expect(uploaded).toEqual(['src/App.tsx'])
     })
 })

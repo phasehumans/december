@@ -4,6 +4,8 @@ import {
     compactContextIfNeeded,
     estimateTokens,
     pruneToolResults,
+    resolveContextLimit,
+    PRUNE_THRESHOLD_RATIO,
     type CompactionOptions,
 } from './utils/compaction'
 
@@ -51,6 +53,8 @@ export interface ConversationManagerOptions {
 
 export class ConversationManager {
     private _messages: AgentMessage[] = []
+    /** the context size the provider reported for the last request, and how many messages it held */
+    private lastUsage?: { tokens: number; messageCount: number }
     public workspaceRoot?: string
     public pinnedRules?: string
     public maxMemoryBytes: number = MAX_WORKSPACE_MEMORY_BYTES
@@ -202,6 +206,27 @@ export class ConversationManager {
 
     set messages(msgs: AgentMessage[]) {
         this._messages = msgs
+        this.lastUsage = undefined
+    }
+
+    /**
+     * Saves the context size the provider counted for a request (prompt with cached tokens,
+     * plus the reply), sent with the first `messageCount` messages.
+     */
+    recordContextUsage(tokens: number, messageCount: number = this._messages.length) {
+        if (tokens > 0) this.lastUsage = { tokens, messageCount }
+    }
+
+    /**
+     * The context size now: the provider's count for the last request plus an estimate of the
+     * messages added after it, else an estimate of the whole history.
+     */
+    contextTokens(): number {
+        const usage = this.lastUsage
+        if (usage && usage.messageCount <= this._messages.length) {
+            return usage.tokens + estimateTokens(this._messages.slice(usage.messageCount) as any)
+        }
+        return estimateTokens(this._messages as any)
     }
 
     addMessage(msg: AgentMessage) {
@@ -219,6 +244,7 @@ export class ConversationManager {
         const cutIndex = this._messages.findIndex((m) => m.id === messageId)
         if (cutIndex === -1) return false
         this._messages = this._messages.slice(0, cutIndex)
+        this.lastUsage = undefined
         return true
     }
 
@@ -229,10 +255,16 @@ export class ConversationManager {
         signal?: AbortSignal,
         options?: CompactionOptions
     ): Promise<CompactResult> {
-        const tokensBefore = estimateTokens(this._messages as any)
+        const tokensBefore = this.contextTokens()
+        const limit = resolveContextLimit(maxTokens, modelOptions)
 
-        // Tier 1: Zero-LLM Tool Result Pruning
-        const pruneResult = pruneToolResults(this._messages)
+        // Tier 1: Zero-LLM Tool Result Pruning, only once the context is getting full.
+        // Below that, old tool output is already shortened in the prompt (evaporation), and
+        // clearing it from history would change the cached prompt prefix for nothing.
+        const pruneResult =
+            options?.force || tokensBefore >= limit * PRUNE_THRESHOLD_RATIO
+                ? pruneToolResults(this._messages)
+                : { pruned: false, tokensSaved: 0 }
 
         const originalLength = this._messages.length
 
@@ -244,6 +276,11 @@ export class ConversationManager {
             onStatus: options?.onStatus,
             force: options?.force,
             focus: options?.focus,
+            // a prune only makes the context smaller, so the lower of the old count and a
+            // fresh estimate is the best guess of its size now
+            currentTokens: pruneResult.pruned
+                ? Math.min(tokensBefore, estimateTokens(this._messages as any))
+                : tokensBefore,
         }
 
         const newMessages = (await compactContextIfNeeded(
@@ -255,8 +292,11 @@ export class ConversationManager {
             effectiveOptions
         )) as AgentMessage[]
 
+        if (pruneResult.pruned) this.lastUsage = undefined
+
         if (newMessages.length < originalLength) {
             this._messages = newMessages
+            this.lastUsage = undefined
             const summaryMsg = newMessages[1]
             return {
                 compacted: true,
@@ -268,9 +308,10 @@ export class ConversationManager {
             }
         }
 
+        // A prune alone is a quiet cleanup, not a compaction: no marker in the chat
         if (pruneResult.pruned) {
             return {
-                compacted: true,
+                compacted: false,
                 summary: `Pruned old tool results, saving ~${pruneResult.tokensSaved} tokens.`,
                 pruned: true,
                 tokensSaved: pruneResult.tokensSaved,

@@ -11,6 +11,8 @@ export type Profile = {
     createdAt: string
     updatedAt: string
     emailVerified: boolean
+    // false for an account made with GitHub or Google that never set a password
+    hasPassword?: boolean
     githubConnected: boolean
     githubAppInstall?: boolean
     githubUsername?: string
@@ -78,6 +80,14 @@ const buildUrl = (baseUrl: string, params: Record<string, string>) => {
 
 const getProfile = () => {
     return apiRequest<BackendProfile>('/setting')
+}
+
+// currentPassword only when the account has a password. every other sign-in ends
+const changePassword = (data: { currentPassword?: string; newPassword: string }) => {
+    return apiRequest<{ hasPassword: boolean }>('/setting/password', {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+    })
 }
 
 const updateName = (data: UpdateNameInput) => {
@@ -303,6 +313,7 @@ const submitFeedback = (data: { rating: 'sad' | 'neutral' | 'happy' | null; feed
 }
 
 export const profileAPI = {
+    changePassword,
     getProfile,
     updateName,
     updateNotifications,

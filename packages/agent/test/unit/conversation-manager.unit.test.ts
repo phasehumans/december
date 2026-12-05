@@ -125,13 +125,69 @@ describe('ConversationManager (Unit)', () => {
         manager.addMessage({ role: 'assistant', content: 'ack 3' })
 
         const llm = new MockLLM()
-        // Large maxTokens so Tier 2 does not trigger, but Tier 1 prunes
-        const result = await manager.compactIfNeeded(llm, 1_000_000)
+        // ~62k of 100k is past the 60% prune line but below the 80% summary line
+        const result = await manager.compactIfNeeded(llm, 100_000)
 
-        expect(result.compacted).toBe(true)
+        // a prune alone is not shown as a compaction
+        expect(result.compacted).toBe(false)
         expect(result.pruned).toBe(true)
         expect(result.tokensSaved).toBeGreaterThan(15000)
         expect(manager.messages[3]!.content).toBe('[Old tool result content cleared]')
+        expect(llm.calls.length).toBe(0)
+    })
+
+    test('a 1M model does not prune or compact a tool-heavy session far below its window', async () => {
+        const manager = new ConversationManager()
+        manager.addMessage({ role: 'system', content: 'system' })
+        manager.addMessage({ role: 'user', content: 'fix the bug' })
+        const output = Array.from({ length: 400 }, (_, i) => `line ${i} of some file`).join('\n')
+        const llm = new MockLLM()
+        for (let step = 1; step <= 30; step++) {
+            manager.addMessage({
+                role: 'assistant',
+                content: '',
+                toolCalls: [{ id: `t${step}`, name: 'read_file', input: '{"path":"a.ts"}' }],
+            })
+            manager.addMessage({ role: 'tool', toolCallId: `t${step}`, content: output })
+            const result = await manager.compactIfNeeded(
+                llm,
+                undefined,
+                { model: 'claude-opus-5-5' },
+                undefined,
+                { minTokens: 4000 }
+            )
+            expect(result.compacted).toBe(false)
+            expect(result.pruned).toBeFalsy()
+        }
+        expect(
+            manager.messages.every((m) => m.content !== '[Old tool result content cleared]')
+        ).toBe(true)
+        expect(llm.calls.length).toBe(0)
+    })
+
+    test("counts the context from the provider's last token count plus newer messages", () => {
+        const manager = new ConversationManager()
+        manager.addMessage({ role: 'system', content: 'system' })
+        manager.addMessage({ role: 'user', content: 'x'.repeat(400_000) }) // ~100k estimated
+        manager.recordContextUsage(30_000, 2) // the provider counted 30k for these two messages
+        manager.addMessage({ role: 'assistant', content: 'y'.repeat(4_000) }) // ~1k estimated
+        expect(manager.contextTokens()).toBe(31_000)
+
+        // a new message list makes the count stale
+        manager.messages = manager.messages.slice(0, 2)
+        expect(manager.contextTokens()).toBeGreaterThan(99_000)
+    })
+
+    test("compacts on the provider's count, not the raw history estimate", async () => {
+        const manager = new ConversationManager()
+        manager.addMessage({ role: 'system', content: 'system' })
+        for (let i = 0; i < 30; i++) {
+            manager.addMessage({ role: 'user', content: 'x'.repeat(20_000) }) // ~150k estimated
+        }
+        const llm = new MockLLM()
+        manager.recordContextUsage(50_000) // what was really sent (old output shortened)
+        const result = await manager.compactIfNeeded(llm, 100_000)
+        expect(result.compacted).toBe(false)
         expect(llm.calls.length).toBe(0)
     })
 

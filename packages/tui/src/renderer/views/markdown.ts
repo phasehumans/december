@@ -52,26 +52,12 @@ function parseInlineMarkdown(
         if (lineText.slice(i, i + 2) === '**') {
             const closing = lineText.indexOf('**', i + 2)
             if (closing !== -1) {
-                const boldText = lineText.slice(i + 2, closing)
-                segments.push({
-                    text: boldText,
-                    style: {
-                        fg: THEME.colors.text,
-                        bold: true,
-                    },
-                })
+                segments.push(...boldSegments(lineText.slice(i + 2, closing)))
                 i = closing + 2
                 continue
             } else if (options?.streamingTail && i + 2 < lineText.length) {
                 // Stabilize trailing unclosed bold during active streaming: apply style without raw asterisks
-                const remaining = lineText.slice(i + 2)
-                segments.push({
-                    text: remaining,
-                    style: {
-                        fg: THEME.colors.text,
-                        bold: true,
-                    },
-                })
+                segments.push(...boldSegments(lineText.slice(i + 2), options))
                 break
             }
         }
@@ -153,6 +139,76 @@ function parseInlineMarkdown(
     }
 
     return segments.length > 0 ? segments : [{ text: '', style: {} }]
+}
+
+/**
+ * The inside of **bold** text, parsed again so `code` and links in it keep their own color
+ * instead of showing raw backticks (M3). Every segment is bold.
+ */
+function boldSegments(text: string, options?: { streamingTail?: boolean }): FormattedLine {
+    return parseInlineMarkdown(text, options)
+        .filter((seg) => seg.text)
+        .map((seg) => ({
+            text: seg.text,
+            style: { ...seg.style, fg: seg.style?.fg ?? THEME.colors.text, bold: true },
+        }))
+}
+
+/** A list item: its indent, its marker (-, *, + or 1.) and its text */
+const LIST_ITEM = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/
+/** Deepest list level that gets its own indent */
+const MAX_LIST_DEPTH = 4
+
+function indentWidth(leading: string): number {
+    return leading.replace(/\t/g, '    ').length
+}
+
+/**
+ * How deep the list item at rawLines[r] is nested (M2): 0 for a top item. Reads the items
+ * above it in the same list, so 2-space, 3-space and 4-space nesting all work.
+ */
+function listDepth(rawLines: string[], r: number, indent: number): number {
+    const above: number[] = []
+    for (let k = r - 1; k >= 0 && r - k <= 200; k--) {
+        const line = rawLines[k]!
+        if (!line.trim()) continue
+        const match = line.match(LIST_ITEM)
+        if (!match) {
+            // An indented line continues the item above it; anything else ends the list
+            if (/^\s/.test(line)) continue
+            break
+        }
+        const itemIndent = indentWidth(match[1]!)
+        above.push(itemIndent)
+        if (itemIndent === 0) break
+    }
+    const stack: number[] = []
+    for (const itemIndent of [...above.reverse(), indent]) {
+        while (stack.length > 0 && stack[stack.length - 1]! > itemIndent) stack.pop()
+        if (stack.length === 0 || stack[stack.length - 1]! < itemIndent) stack.push(itemIndent)
+    }
+    return Math.min(MAX_LIST_DEPTH, stack.length - 1)
+}
+
+/**
+ * Wraps a list item so its wrapped lines start under its text, not at column 0 (M1):
+ *   • Tech Stack: React 18, TypeScript,
+ *     Vite, Tailwind CSS.
+ */
+function wrapListItem(
+    lead: string,
+    marker: TextSegment,
+    content: FormattedLine,
+    maxWidth: number
+): FormattedLine[] {
+    const hang = lead.length + stringWidth(marker.text)
+    return wrapSegments(content, Math.max(10, maxWidth - hang)).map((row, i) => {
+        const prefix: FormattedLine =
+            i === 0
+                ? [...(lead ? [{ text: lead, style: {} }] : []), marker]
+                : [{ text: ' '.repeat(hang), style: {} }]
+        return [...prefix, ...row]
+    })
 }
 
 /**
@@ -769,34 +825,43 @@ export function formatMarkdownToLines(
         if (rawLine.startsWith('#')) {
             const level = rawLine.match(/^#+/)?.[0].length ?? 1
             const headingText = rawLine.replace(/^#+\s*/, '')
-            const hLine: FormattedLine = [
-                {
-                    text: headingText,
-                    style: {
-                        fg: level <= 2 ? THEME.colors.text : THEME.colors.muted,
-                        bold: true,
-                    },
+            const headingFg = level <= 2 ? THEME.colors.text : THEME.colors.muted
+            // **, `code` and links inside a heading are parsed, not printed raw (M3)
+            const headingSegments = parseInlineMarkdown(headingText, {
+                streamingTail: isTrailingLine && Boolean(cache?.stabilizeInline),
+            }).map((seg) => ({
+                text: seg.text,
+                style: {
+                    ...seg.style,
+                    fg:
+                        !seg.style?.fg || seg.style.fg === THEME.colors.text
+                            ? headingFg
+                            : seg.style.fg,
+                    bold: true,
                 },
-            ]
-            outputLines.push(hLine)
+            }))
+            const hLines = wrapSegments(headingSegments, maxWidth)
+            outputLines.push(...hLines)
             if (!isTrailingLine && cache) {
-                cache.committedOutputLines.push(hLine)
+                cache.committedOutputLines.push(...hLines)
                 cache.committedRawCount = r + 1
             }
             continue
         }
 
-        // Bullet lists (- item or * item)
-        if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-            const bulletContent = trimmed.slice(2)
-            const inlineParsed = parseInlineMarkdown(bulletContent, {
+        // List items (- item, * item, + item, 1. item), nested by their indent (M1, M2)
+        const listMatch = rawLine.match(LIST_ITEM)
+        if (listMatch) {
+            const indent = indentWidth(listMatch[1]!)
+            const depth = listDepth(rawLines, r, indent)
+            const numbered = /\d/.test(listMatch[2]!)
+            const marker: TextSegment = numbered
+                ? { text: `${listMatch[2]} `, style: { fg: THEME.colors.text } }
+                : { text: '• ', style: { fg: THEME.colors.dim } }
+            const inlineParsed = parseInlineMarkdown(listMatch[3]!, {
                 streamingTail: isTrailingLine && Boolean(cache?.stabilizeInline),
             })
-            const formattedBullet: FormattedLine = [
-                { text: '• ', style: { fg: THEME.colors.dim } },
-                ...inlineParsed,
-            ]
-            const wrapped = wrapSegments(formattedBullet, maxWidth)
+            const wrapped = wrapListItem('  '.repeat(depth), marker, inlineParsed, maxWidth)
             outputLines.push(...wrapped)
             if (!isTrailingLine && cache) {
                 cache.committedOutputLines.push(...wrapped)

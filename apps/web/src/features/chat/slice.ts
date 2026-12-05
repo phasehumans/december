@@ -1,6 +1,6 @@
 import { StateCreator } from 'zustand'
 
-import { Message } from '@/features/chat/types'
+import { Message, MessageBlock } from '@/features/chat/types'
 import { getUserFacingGenerationError } from '@/features/chat/utils'
 import { OutputOperation } from '@/features/preview/types'
 
@@ -67,6 +67,35 @@ export interface ChatSlice {
     setAssistantAppliedFiles: (messageId: string, appliedFiles: string[]) => void
 }
 
+/**
+ * Ends the thoughts still being written: the next block (text, a tool call, a notice) or the
+ * end of the thinking phase closes them, and the time they ran is kept for "Thought for 6s".
+ */
+const closeThinking = (blocks: MessageBlock[], now = Date.now()): MessageBlock[] => {
+    let changed = false
+    const next = blocks.map((block) => {
+        if (block.type !== 'thinking' || !block.isStreaming) return block
+        changed = true
+        return {
+            ...block,
+            isStreaming: false,
+            ...(block.startedAt !== undefined && block.durationMs === undefined
+                ? { durationMs: Math.max(0, now - block.startedAt) }
+                : {}),
+        }
+    })
+    return changed ? next : blocks
+}
+
+/**
+ * New output ends a status the agent sent (a retry, a tool being written): the CLI clears
+ * its status on every chunk too
+ */
+const withoutStatus = (message: Message): Message =>
+    message.statusMessage === undefined && message.statusSetAt === undefined
+        ? message
+        : { ...message, statusMessage: undefined, statusSetAt: undefined }
+
 export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
     messages: [],
     generationPhase: null,
@@ -91,34 +120,49 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
         })),
     setAssistantStatus: (messageId, status) => {
         get().updateAssistantMessage(messageId, (message) => {
-            const blocks = message.blocks?.map((b) =>
-                b.type === 'thinking' ? { ...b, isStreaming: status === 'thinking' } : b
-            )
-            return { ...message, status, blocks: blocks ?? message.blocks }
+            // a new turn of the run leaves the thoughts of the last one closed
+            const blocks =
+                message.blocks && status !== 'thinking'
+                    ? closeThinking(message.blocks)
+                    : message.blocks
+            const finished = status === 'done' || status === 'error'
+            return {
+                ...message,
+                status,
+                blocks,
+                // the reply's last save, as the server keeps it: the turn's time ends here
+                ...(finished ? { updatedAt: new Date().toISOString() } : {}),
+            }
         })
     },
     setAssistantStatusMessage: (messageId, statusMessage) => {
-        get().updateAssistantMessage(messageId, (message) => ({ ...message, statusMessage }))
+        // the agent sends an empty status when the request went through
+        get().updateAssistantMessage(messageId, (message) => ({
+            ...message,
+            statusMessage: statusMessage || undefined,
+            statusSetAt: statusMessage ? Date.now() : undefined,
+        }))
     },
     appendThinkingChunk: (messageId, chunk) => {
         get().updateAssistantMessage(messageId, (message) => {
             const blocks = message.blocks ? [...message.blocks] : []
             const lastBlock = blocks[blocks.length - 1]
-            if (lastBlock && lastBlock.type === 'thinking') {
+            // a closed thought stays closed: a new thought after it is its own block
+            if (lastBlock && lastBlock.type === 'thinking' && lastBlock.isStreaming) {
                 blocks[blocks.length - 1] = {
                     ...lastBlock,
                     content: `${lastBlock.content}${chunk}`,
-                    isStreaming: true,
                 }
             } else {
                 blocks.push({
                     type: 'thinking',
                     content: chunk,
                     isStreaming: true,
+                    startedAt: Date.now(),
                 })
             }
             return {
-                ...message,
+                ...withoutStatus(message),
                 thoughts: `${message.thoughts ?? ''}${chunk}`,
                 blocks,
             }
@@ -126,7 +170,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
     },
     appendStreamChunk: (messageId, chunk) => {
         get().updateAssistantMessage(messageId, (message) => {
-            const blocks = message.blocks ? [...message.blocks] : []
+            const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
             const lastBlock = blocks[blocks.length - 1]
             if (lastBlock && lastBlock.type === 'text') {
                 blocks[blocks.length - 1] = {
@@ -140,7 +184,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
                 })
             }
             return {
-                ...message,
+                ...withoutStatus(message),
                 content: `${message.content ?? ''}${chunk}`,
                 blocks,
             }
@@ -148,7 +192,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
     },
     addToolCallBlock: (messageId, toolCall) => {
         get().updateAssistantMessage(messageId, (message) => {
-            const blocks = message.blocks ? [...message.blocks] : []
+            const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
             const existingIndex = blocks.findIndex(
                 (b) => b.type === 'command' && b.toolCallId === toolCall.toolCallId
             )
@@ -172,7 +216,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
                 })
             }
             return {
-                ...message,
+                ...withoutStatus(message),
                 blocks,
             }
         })
@@ -197,7 +241,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
     },
     updateToolCallResult: (messageId, result) => {
         get().updateAssistantMessage(messageId, (message) => {
-            const blocks = message.blocks ? [...message.blocks] : []
+            const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
             let found = false
 
             for (let i = blocks.length - 1; i >= 0; i--) {
@@ -243,7 +287,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
     },
     addFileChangeBlock: (messageId, fileChange) => {
         get().updateAssistantMessage(messageId, (message) => {
-            const blocks = message.blocks ? [...message.blocks] : []
+            const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
             blocks.push({
                 type: 'file_change',
                 filePath: fileChange.filePath,
@@ -258,7 +302,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
     },
     addCompactionBlock: (messageId, summary) => {
         get().updateAssistantMessage(messageId, (message) => {
-            const blocks = message.blocks ? [...message.blocks] : []
+            const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
             blocks.push({
                 type: 'compaction',
                 summary,
@@ -271,13 +315,15 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
     },
     addInterruptBlock: (messageId) => {
         get().updateAssistantMessage(messageId, (message) => {
-            const blocks = message.blocks ? [...message.blocks] : []
+            const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
             blocks.push({
                 type: 'interrupt',
             })
             return {
-                ...message,
+                ...withoutStatus(message),
                 blocks,
+                // the turn's time ends here
+                updatedAt: new Date().toISOString(),
             }
         })
     },
@@ -315,15 +361,17 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
             ? errorMessage
             : getUserFacingGenerationError(errorMessage)
         get().updateAssistantMessage(messageId, (message) => {
-            const blocks = message.blocks ? [...message.blocks] : []
+            const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
             blocks.push({
                 type: 'error',
                 error: userFacingMessage,
                 ...(options?.ownKey ? { action: 'switch_to_credits' as const } : {}),
             })
             return {
-                ...message,
+                ...withoutStatus(message),
                 status: 'error',
+                // the turn's time ends here
+                updatedAt: new Date().toISOString(),
                 content: message.content.trim()
                     ? `${message.content.trim()}\n\n${userFacingMessage}`
                     : userFacingMessage,

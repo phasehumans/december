@@ -73,7 +73,7 @@ describe('Setting Module Integration Tests', () => {
         expect(res.status).toBe(200)
         expect(res.body.data.id).toBe(testUserId)
         expect(res.body.data.email).toBe(testEmail)
-        expect(res.body.data).not.toHaveProperty('hasPassword')
+        expect(res.body.data.hasPassword).toBe(false)
         expect(res.body.data).not.toHaveProperty('password')
     })
 

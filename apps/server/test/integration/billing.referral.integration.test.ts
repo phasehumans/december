@@ -56,15 +56,17 @@ const post = (path: string, body: Record<string, unknown>) =>
 
 const OTP = '864209'
 
-/** a sign-up with the email code: start, then verify with a known code */
+const PASSWORD = 'referral-password-1'
+
+/** a sign-up with email and password: sign up, then verify with a known code */
 const signUpWithEmail = async (address: string, referralCode?: unknown) => {
-    const started = await post('/auth/email/start', { email: address })
+    const started = await post('/auth/signup', { email: address, password: PASSWORD })
     expect(started.status).toBe(200)
     await prisma.user.update({
         where: { email: address },
         data: { otpHash: await bcrypt.hash(OTP, env.BCRYPT_SALT_ROUNDS) },
     })
-    return post('/auth/email/verify', {
+    return post('/auth/verify', {
         email: address,
         otp: OTP,
         ...(referralCode === undefined ? {} : { referralCode }),
@@ -322,13 +324,19 @@ describe('sign-up with a referral code', () => {
         const inviter = await newUser('late-inviter')
         const code = await codeOf(inviter.token)
 
-        // email code: the account signed up with no code, then signs in with one
+        // email: the account signed up with no code. signing up again is refused, and a
+        // log-in with a code does not attach it
         const emailAddress = email('late-email')
         await signUpWithEmail(emailAddress)
         await prisma.user.update({ where: { email: emailAddress }, data: { otpExpiresAt: null } })
-        const again = await signUpWithEmail(emailAddress, code)
-        expect(again.status).toBe(200)
-        expect(again.body.data.isNewUser).toBe(false)
+        const again = await post('/auth/signup', { email: emailAddress, password: PASSWORD })
+        expect(again.status).toBe(409)
+        const login = await post('/auth/login', {
+            email: emailAddress,
+            password: PASSWORD,
+            referralCode: code,
+        })
+        expect(login.status).toBe(200)
         expect(await referralOf(emailAddress)).toBeNull()
 
         // google and github: the account is there already
@@ -388,14 +396,16 @@ describe('sign-up with a referral code', () => {
         expect((await referralOf(dotted))?.inviterId).toBe(inviter.userId)
     })
 
-    // review C8: the email flow was started (a row with no verified email), then the
+    // review C8: the email sign-up was started (a row with no verified email), then the
     // person finished the sign-up with google or github. that is a new account
-    it('google and github: a sign-up that started with the email code keeps the referral', async () => {
+    it('google and github: a sign-up that started with email keeps the referral', async () => {
         const inviter = await newUser('started-inviter')
         const code = await codeOf(inviter.token)
 
         const googleAddress = email('started-google')
-        expect((await post('/auth/email/start', { email: googleAddress })).status).toBe(200)
+        expect(
+            (await post('/auth/signup', { email: googleAddress, password: PASSWORD })).status
+        ).toBe(200)
         stub = stubGoogle({ email: googleAddress, sub: `google-${stamp}-started` })
         const google = await post('/auth/google', { credential: 'id-token', referralCode: code })
         expect(google.status).toBe(200)
@@ -403,7 +413,9 @@ describe('sign-up with a referral code', () => {
         expect((await referralOf(googleAddress))?.inviterId).toBe(inviter.userId)
 
         const githubAddress = email('started-github')
-        expect((await post('/auth/email/start', { email: githubAddress })).status).toBe(200)
+        expect(
+            (await post('/auth/signup', { email: githubAddress, password: PASSWORD })).status
+        ).toBe(200)
         stub = stubGithub({ email: githubAddress, id: stamp + 7 })
         const github = await post('/auth/github', { code: 'oauth-code', referralCode: code })
         expect(github.status).toBe(200)

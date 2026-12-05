@@ -47,8 +47,6 @@ const envSchema = z
 
         ACCESS_TOKEN_SECRET: z.string().min(1),
         ACCESS_TOKEN_EXPIRES_IN: z.string().default('30d'),
-        REFRESH_TOKEN_SECRET: emptyAsUndefined,
-        REFRESH_TOKEN_EXPIRES_IN: z.string().default('30d'),
 
         GOOGLE_CLIENT_ID: emptyAsUndefined,
         GOOGLE_CLIENT_SECRET: emptyAsUndefined,
@@ -62,22 +60,9 @@ const envSchema = z
             (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
             z.string().url().optional()
         ),
-        SUPABASE_CLIENT_ID: emptyAsUndefined,
-        SUPABASE_CLIENT_SECRET: emptyAsUndefined,
-        SUPABASE_REDIRECT_URI: z.preprocess(
-            (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
-            z.string().url().optional()
-        ),
-        NOTION_CLIENT_ID: emptyAsUndefined,
-        NOTION_CLIENT_SECRET: emptyAsUndefined,
-        NOTION_REDIRECT_URI: z.preprocess(
-            (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
-            z.string().url().optional()
-        ),
 
         RAZORPAY_KEY_ID: emptyAsUndefined,
         RAZORPAY_KEY_SECRET: emptyAsUndefined,
-        RAZORPAY_PRO_PLAN_ID: emptyAsUndefined,
         RAZORPAY_WEBHOOK_SECRET: emptyAsUndefined,
         USD_TO_INR_RATE: z.coerce.number().default(92.68),
         // referrals (#638): the credit for the inviter and for the new account, paid when the
@@ -92,9 +77,6 @@ const envSchema = z
         // 'true' turns the /team routes on again (see issue 640)
         TEAMS_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()),
 
-        COINBASE_API_KEY: emptyAsUndefined,
-        COINBASE_WEBHOOK_SECRET: emptyAsUndefined,
-
         // December credits run Claude only, on this key. own keys never fall back to it
         ANTHROPIC_API_KEY: emptyAsUndefined,
         BCRYPT_SALT_ROUNDS: z.coerce.number().default(10),
@@ -105,6 +87,14 @@ const envSchema = z
         REDIS_URL: emptyAsUndefined,
         AGENT_TOKEN_SECRET: emptyAsUndefined,
         MAX_CONCURRENT_SESSIONS_PER_USER: z.coerce.number().default(10),
+        // the credits a new session on December credits needs before it starts, in cents
+        MIN_SESSION_START_BALANCE_IN_CENTS: z.coerce.number().int().min(0).default(50),
+        // the price of a model with no known rate, in USD per 1M tokens
+        FALLBACK_MODEL_INPUT_RATE: z.coerce.number().min(0).default(2),
+        FALLBACK_MODEL_OUTPUT_RATE: z.coerce.number().min(0).default(8),
+        // the preview runtime sends it in x-december-runtime-secret. without it, the
+        // runtime callback refuses every call
+        RUNTIME_SHARED_SECRET: emptyAsUndefined,
         // comma-separated; only these verified accounts can use the admin panel (#624)
         ADMIN_EMAILS: emptyAsUndefined,
         // the web path of the admin panel. only admins are told it (profile.adminPath)

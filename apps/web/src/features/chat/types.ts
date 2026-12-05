@@ -1,7 +1,14 @@
 import type { PromptInputSubmitOptions } from '@/features/home/types'
 
 export type MessageBlock =
-    | { type: 'thinking'; content: string; isStreaming?: boolean }
+    | {
+          type: 'thinking'
+          content: string
+          isStreaming?: boolean
+          /** when this tab saw the thought start and how long it ran (not saved: older thoughts have neither) */
+          startedAt?: number
+          durationMs?: number
+      }
     | { type: 'compaction'; summary: string }
     | { type: 'interrupt' }
     | {
@@ -34,12 +41,19 @@ export interface Message {
     code?: string
     status?: 'thinking' | 'building' | 'done' | 'error'
     statusMessage?: string
+    /** when the status message came, for the countdown of a retry */
+    statusSetAt?: number
+    /** an answer this tab made for a run it streams (not read from the server) */
+    local?: boolean
     tokensUsed?: number
     creditsUsed?: number
     modelName?: string
     appliedFiles?: string[]
     /** the files the user sent with this message (#634) */
     attachments?: MessageAttachment[]
+    /** when the server saved the message first and last: a turn's time is the reply's last save less the prompt's first */
+    createdAt?: string
+    updatedAt?: string
 }
 
 export interface MessageAttachment {
@@ -47,28 +61,11 @@ export interface MessageAttachment {
     name: string
 }
 
+/** a message of the user in the chat */
 export interface ChatMessageProps {
-    role: 'user' | 'assistant'
+    role?: 'user'
     content: string
     attachments?: MessageAttachment[]
-    blocks?: MessageBlock[]
-    thoughts?: string
-    plan?: string
-    summary?: string
-    isGenerating: boolean
-    executionTime: number
-    index: number
-    status?: 'thinking' | 'building' | 'done' | 'error'
-    statusMessage?: string
-    generatedFiles?: Record<string, any>
-    appliedFiles?: string[]
-    projectType?: 'generated' | 'github' | 'zip'
-    tokensUsed?: number
-    creditsUsed?: number
-    expandCommands?: boolean
-    onTriggerSimulation?: (type: 'generated' | 'github' | 'zip') => void
-    onOpenFile?: (path: string) => void
-    projectId?: string | null
 }
 
 export interface ChatPromptInputProps {

@@ -313,12 +313,9 @@ export const toWebhookRepository = (payload: any) => ({
 export const sessionLink = (sessionId: string) =>
     `${(env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')}/session/${sessionId}`
 
-// the balance a session needs to start on credits: the same env value and default as
-// createSession in session.service.ts
-export const minRunStartBalanceInCents = (): number => {
-    const value = parseInt(process.env.MIN_SESSION_START_BALANCE_IN_CENTS || '50', 10)
-    return Number.isFinite(value) ? value : 50
-}
+// the balance a session needs to start on credits: the same env value as createSession
+// in session.service.ts
+export const minRunStartBalanceInCents = (): number => env.MIN_SESSION_START_BALANCE_IN_CENTS
 
 /**
  * The saved key a github run falls back to when the installer has no credits: the first key

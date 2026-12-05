@@ -2979,9 +2979,9 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
                         toolCall: {
                             id: 'tc-bash',
                             name: 'run_command',
-                            command: 'Bash(git status)',
+                            command: 'Bash(git checkout README.md)',
                             status: 'success',
-                            output: 'On branch main\nnothing to commit',
+                            output: 'Updated 1 path from the index',
                         },
                     },
                 ],
@@ -2990,11 +2990,10 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
             const text = Array.from({ length: buffer.height }, (_, i) => buffer.getLine(i)).join(
                 '\n'
             )
-            // One row per step: counts from a line diff, then the command's last line (S4, S7)
+            // One row per step: counts from a line diff, then the command's one output line (S4, T2)
             expect(text).toContain('● Edited src/app.ts  +2')
-            expect(text).toContain('● Ran git status')
-            expect(text).toContain('    └ nothing to commit')
-            expect(text).not.toContain('On branch main')
+            expect(text).toContain('● Ran git checkout README.md')
+            expect(text).toContain('    └ Updated 1 path from the index')
         })
     })
 })

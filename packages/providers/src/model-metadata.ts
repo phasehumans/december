@@ -62,3 +62,18 @@ export function getModelDetails(provider: string, model: string): ModelDetails |
         deprecated: Boolean(flags & DEPRECATED),
     }
 }
+
+/**
+ * The context window models.dev gives for this id when the provider is unknown: the largest
+ * any provider lists, since a request that is too long is compacted and sent again.
+ */
+export function findMetadataContextWindow(model: string): number | undefined {
+    if (!model) return undefined
+    const id = model.toLowerCase().trim()
+    let largest = 0
+    for (const entries of Object.values(PROVIDERS)) {
+        const entry = entries[id]
+        if (entry && entry[1] > largest) largest = entry[1]
+    }
+    return largest || undefined
+}

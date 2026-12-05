@@ -54,8 +54,7 @@ export const getClientEnv = (key: string): string | undefined => {
 
 export const getWebUrl = (): string => {
     // 1. Explicit environment overrides
-    const explicitWebUrl =
-        getClientEnv('WEB_URL') ?? getClientEnv('DOCS_URL') ?? getClientEnv('LANDING_URL')
+    const explicitWebUrl = getClientEnv('WEB_URL')
 
     if (explicitWebUrl) {
         return explicitWebUrl.endsWith('/') ? explicitWebUrl.slice(0, -1) : explicitWebUrl
@@ -113,7 +112,6 @@ export const getApiBaseUrl = (): string => {
     // 2. Explicit environment overrides
     const explicitServerUrl =
         getClientEnv('SERVER_URL') ??
-        getClientEnv('BASE_URL') ??
         (typeof process !== 'undefined' && process.env.NODE_ENV === 'production'
             ? 'https://api.trydecember.com'
             : 'http://localhost:4000')
@@ -135,7 +133,6 @@ export const getWebSocketUrl = (): string => {
 
     const explicitServerUrl =
         getClientEnv('SERVER_URL') ??
-        getClientEnv('BASE_URL') ??
         (typeof process !== 'undefined' && process.env.NODE_ENV === 'production'
             ? 'https://api.trydecember.com'
             : 'http://localhost:4000')
@@ -152,11 +149,7 @@ export const getGithubClientId = (): string => {
 }
 
 export const getGithubRedirectUri = (apiBaseUrl: string = getApiBaseUrl()): string => {
-    return (
-        getClientEnv('GITHUB_REDIRECT_URI') ??
-        getClientEnv('PUBLIC_GITHUB_REDIRECT_URI') ??
-        `${apiBaseUrl}/integrations/github/connect`
-    )
+    return `${apiBaseUrl}/integrations/github/connect`
 }
 
 export const getGithubAppName = (): string => {

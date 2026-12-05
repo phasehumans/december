@@ -810,29 +810,4 @@ describe('Session Service - Unit Tests', () => {
             expect(res).toEqual({ pullRequest: null, pushedBranch: 'feat/cart' })
         })
     })
-
-    describe('getSessionPlan', () => {
-        it('should throw AppError 404 if session is not found', async () => {
-            sessionRepository.findSessionById = mock(async () => null) as any
-            await expect(
-                (sessionService as any).getSessionPlan({
-                    userId: testUserId,
-                    sessionId: testSessionId,
-                })
-            ).rejects.toThrow('Session not found')
-        })
-
-        it('returns no plan when the agent has not saved one', async () => {
-            sessionRepository.findSessionById = mock(async () => ({
-                id: testSessionId,
-                userId: testUserId,
-            })) as any
-
-            const res = await (sessionService as any).getSessionPlan({
-                userId: testUserId,
-                sessionId: testSessionId,
-            })
-            expect(res).toEqual({ plan: null })
-        })
-    })
 })

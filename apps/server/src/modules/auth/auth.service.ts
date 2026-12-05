@@ -12,7 +12,7 @@ import { billingService } from '../billing/billing.service'
 import { notificationService } from '../notification/notification.service'
 import { sessionService } from '../session/session.service'
 
-import { sessionCache } from './auth.cache'
+import { loginAttempts, sessionCache } from './auth.cache'
 import { authRepository } from './auth.repository'
 import {
     sendOTP,
@@ -26,8 +26,13 @@ import {
 } from './auth.utils'
 
 import type {
-    StartEmailAuth,
-    VerifyEmailAuth,
+    Signup,
+    VerifySignup,
+    Login,
+    RequestPasswordReset,
+    VerifyPasswordResetCode,
+    ResetPassword,
+    CheckOtp,
     IssueSession,
     Google,
     Github,
@@ -60,6 +65,9 @@ const clearedOtp = { otpHash: null, otpExpiresAt: null, otpAttempts: 0 }
 const expiredOtp = { otpHash: null, otpExpiresAt: null }
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+
+// a bcrypt hash of a random value, compared when the email has no account (see login)
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10)
 
 // a new account gets a welcome item in the inbox (no welcome email: inbox review E1-A)
 const sendWelcomeNotice = async (userId: string) => {
@@ -148,64 +156,15 @@ const issueSession = async (data: IssueSession) => {
     return { accessToken }
 }
 
-// Email sign-in and sign-up are one flow: send a 6-digit code, create the user if they are new.
-const startEmailAuth = async (data: StartEmailAuth) => {
-    const { email } = data
+/**
+ * Checks a 6-digit email code. Every guess counts before the compare, so guesses sent in
+ * parallel cannot get more than OTP_MAX_ATTEMPTS tries at one code. With consume, a correct
+ * code is used up, and only one request can use it.
+ */
+const checkOtp = async (data: CheckOtp) => {
+    const { user, otp, consume } = data
 
-    const existingUser = await authRepository.findUserByEmail(email)
-
-    if (existingUser && (existingUser.deletedAt || existingUser.isDeleted)) {
-        throw new AppError('account has been deleted', 403)
-    }
-
-    if (existingUser?.otpExpiresAt) {
-        const sentAt = existingUser.otpExpiresAt.getTime() - OTP_TTL_MS
-        if (Date.now() - sentAt < OTP_RESEND_COOLDOWN_MS) {
-            throw new AppError('please wait a few seconds before requesting a new code', 429)
-        }
-    }
-
-    const otp = crypto.randomInt(100000, 1000000).toString()
-    const otpFields = {
-        otpHash: await bcrypt.hash(otp, env.BCRYPT_SALT_ROUNDS),
-        otpExpiresAt: new Date(Date.now() + OTP_TTL_MS),
-        otpAttempts: 0,
-    }
-
-    if (existingUser) {
-        await authRepository.updateUser(existingUser.id, otpFields)
-    } else {
-        try {
-            await authRepository.createUser({
-                name: email.split('@')[0]?.replace(/\d+/g, '') || 'User',
-                email,
-                emailVerified: false,
-                ...otpFields,
-            })
-        } catch (error: any) {
-            // two starts for a new email at once: the other one created the user and sent a code
-            if (error?.code === 'P2002') {
-                throw new AppError('please wait a few seconds before requesting a new code', 429)
-            }
-            throw error
-        }
-    }
-
-    await sendOTP(email, otp, existingUser?.emailVerified ? 'login' : 'signup')
-
-    return { message: 'otp sent successfully' }
-}
-
-const verifyEmailAuth = async (data: VerifyEmailAuth) => {
-    const { email, otp, userAgent, ipAddress, referralCode } = data
-
-    const user = await authRepository.findUserByEmail(email)
-
-    if (user && (user.deletedAt || user.isDeleted)) {
-        throw new AppError('account has been deleted', 403)
-    }
-
-    if (!user || !user.otpHash || !user.otpExpiresAt) {
+    if (!user.otpHash || !user.otpExpiresAt) {
         throw new AppError('invalid or expired code, request a new one', 401)
     }
 
@@ -214,8 +173,6 @@ const verifyEmailAuth = async (data: VerifyEmailAuth) => {
         throw new AppError('code expired, request a new one', 401)
     }
 
-    // Count the guess before comparing. The count is tied to the code read above, so guesses
-    // sent in parallel cannot get more than OTP_MAX_ATTEMPTS tries at one code.
     const hasAttemptLeft = await authRepository.claimOtpAttempt(
         user.id,
         user.otpHash,
@@ -239,14 +196,98 @@ const verifyEmailAuth = async (data: VerifyEmailAuth) => {
         throw new AppError('invalid code', 401)
     }
 
-    const isNewUser = !user.emailVerified
+    if (!consume) return
 
-    // A correct code still has to be the stored one: a code cleared by a lockout or used by
-    // another request cannot sign in.
+    // a code cleared by a lockout or used by another request cannot be used
     const isConsumed = await authRepository.consumeOtp(user.id, user.otpHash)
     if (!isConsumed) {
         throw new AppError('invalid or expired code, request a new one', 401)
     }
+}
+
+const newOtpFields = async () => {
+    const otp = crypto.randomInt(100000, 1000000).toString()
+    return {
+        otp,
+        fields: {
+            otpHash: await bcrypt.hash(otp, env.BCRYPT_SALT_ROUNDS),
+            otpExpiresAt: new Date(Date.now() + OTP_TTL_MS),
+            otpAttempts: 0,
+        },
+    }
+}
+
+const isInResendWait = (otpExpiresAt: Date | null) => {
+    if (!otpExpiresAt) return false
+    const sentAt = otpExpiresAt.getTime() - OTP_TTL_MS
+    return Date.now() - sentAt < OTP_RESEND_COOLDOWN_MS
+}
+
+/**
+ * Sign up: save the password and email a code. The account is made, and the password works,
+ * only after the code proves the email (verifySignup). Signing up again before that replaces
+ * the password and sends a new code.
+ */
+const signup = async (data: Signup) => {
+    const { email, password } = data
+
+    const existingUser = await authRepository.findUserByEmail(email)
+
+    if (existingUser && (existingUser.deletedAt || existingUser.isDeleted)) {
+        throw new AppError('account has been deleted', 403)
+    }
+
+    if (existingUser?.emailVerified) {
+        throw new AppError('an account with this email already exists, log in instead', 409)
+    }
+
+    if (existingUser && isInResendWait(existingUser.otpExpiresAt)) {
+        throw new AppError('please wait a few seconds before requesting a new code', 429)
+    }
+
+    const passwordHash = await bcrypt.hash(password, env.BCRYPT_SALT_ROUNDS)
+    const { otp, fields } = await newOtpFields()
+
+    if (existingUser) {
+        await authRepository.updateUser(existingUser.id, { password: passwordHash, ...fields })
+    } else {
+        try {
+            await authRepository.createUser({
+                name: email.split('@')[0]?.replace(/\d+/g, '') || 'User',
+                email,
+                emailVerified: false,
+                password: passwordHash,
+                ...fields,
+            })
+        } catch (error: any) {
+            // two sign-ups for a new email at once: the other one made the row and sent a code
+            if (error?.code === 'P2002') {
+                throw new AppError('please wait a few seconds before requesting a new code', 429)
+            }
+            throw error
+        }
+    }
+
+    await sendOTP(email, otp, 'signup')
+
+    return { message: 'otp sent successfully' }
+}
+
+const verifySignup = async (data: VerifySignup) => {
+    const { email, otp, userAgent, ipAddress, referralCode } = data
+
+    const user = await authRepository.findUserByEmail(email)
+
+    if (user && (user.deletedAt || user.isDeleted)) {
+        throw new AppError('account has been deleted', 403)
+    }
+
+    // a verified account has no sign-up code: a reset code cannot sign in here
+    if (!user || user.emailVerified) {
+        throw new AppError('invalid or expired code, request a new one', 401)
+    }
+
+    await checkOtp({ user, otp, consume: true })
 
     const { accessToken } = await issueSession({
         userId: user.id,
@@ -255,18 +296,123 @@ const verifyEmailAuth = async (data: VerifyEmailAuth) => {
         ipAddress,
     })
 
-    if (isNewUser) {
-        // a new account that came from an invite link (#638). an account that exists never gets one
-        await billingService.attachReferral({
-            inviteeId: user.id,
-            inviteeEmail: user.email,
-            code: referralCode,
-        })
+    // a new account that came from an invite link (#638)
+    await billingService.attachReferral({
+        inviteeId: user.id,
+        inviteeEmail: user.email,
+        code: referralCode,
+    })
 
-        await sendWelcomeNotice(user.id)
+    await sendWelcomeNotice(user.id)
+
+    return { accessToken, isNewUser: true }
+}
+
+const login = async (data: Login) => {
+    const { email, password, userAgent, ipAddress } = data
+
+    if (await loginAttempts.isLocked(email)) {
+        throw new AppError(
+            'too many wrong passwords, try again in 15 minutes or reset your password',
+            429
+        )
     }
 
-    return { accessToken, isNewUser }
+    const user = await authRepository.findUserByEmail(email)
+
+    if (!user) {
+        // the same work as a real check, so the answer time does not tell if the email exists
+        await bcrypt.compare(password, DUMMY_PASSWORD_HASH)
+        await loginAttempts.recordFail(email)
+        throw new AppError('invalid email or password', 401)
+    }
+
+    // sign up says this too, so it tells nothing new
+    if (user.deletedAt || user.isDeleted) {
+        throw new AppError('account has been deleted', 403)
+    }
+
+    if (!user.password) {
+        throw new AppError(
+            'this account has no password yet. continue with github or google, or use forgot password to set one',
+            401
+        )
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password)
+
+    if (!isMatch) {
+        await loginAttempts.recordFail(email)
+        throw new AppError('invalid email or password', 401)
+    }
+
+    if (!user.emailVerified) {
+        throw new AppError('please verify your email: sign up again to get a new code', 403)
+    }
+
+    await loginAttempts.clear(email)
+
+    const { accessToken } = await issueSession({
+        userId: user.id,
+        method: 'email',
+        userAgent,
+        ipAddress,
+    })
+
+    return { accessToken }
+}
+
+/**
+ * Forgot password, step 1: email a reset code. The answer is the same whether or not the
+ * email has an account. Accounts made with GitHub or Google use this to set a first password.
+ */
+const requestPasswordReset = async (data: RequestPasswordReset) => {
+    const { email } = data
+
+    const user = await authRepository.findUserByEmail(email)
+
+    if (!user || user.deletedAt || user.isDeleted || !user.emailVerified) {
+        return
+    }
+
+    if (isInResendWait(user.otpExpiresAt)) {
+        throw new AppError('please wait a few seconds before requesting a new code', 429)
+    }
+
+    const { otp, fields } = await newOtpFields()
+    await authRepository.updateUser(user.id, fields)
+
+    await sendOTP(user.email, otp, 'password_reset')
+}
+
+const findResetUser = async (email: string) => {
+    const user = await authRepository.findUserByEmail(email)
+    if (!user || user.deletedAt || user.isDeleted || !user.emailVerified) {
+        throw new AppError('invalid or expired code, request a new one', 401)
+    }
+    return user
+}
+
+// step 2: check the code, so the form can ask for the new password. the code stays for step 3
+const verifyPasswordResetCode = async (data: VerifyPasswordResetCode) => {
+    const { email, otp } = data
+
+    const user = await findResetUser(email)
+    await checkOtp({ user, otp, consume: false })
+}
+
+// step 3: set the new password with the code. every sign-in of the account ends
+const resetPassword = async (data: ResetPassword) => {
+    const { email, otp, newPassword } = data
+
+    const user = await findResetUser(email)
+    await checkOtp({ user, otp, consume: true })
+
+    const passwordHash = await bcrypt.hash(newPassword, env.BCRYPT_SALT_ROUNDS)
+    await authRepository.setPasswordAndRevokeSessions(user.id, passwordHash)
+    await sessionCache.invalidateUser(user.id)
+    await loginAttempts.clear(email)
+    await removeSignedOutPush({ userId: user.id })
 }
 
 const google = async (data: Google) => {
@@ -299,6 +445,8 @@ const google = async (data: Google) => {
             googleId: sub,
             emailVerified: true,
             ...clearedOtp,
+            // the password of an unfinished sign-up was never proven to be the owner's
+            ...(startedWithEmail ? { password: null } : {}),
         })
         if (startedWithEmail) {
             await billingService.attachReferral({
@@ -358,6 +506,8 @@ const github = async (data: Github) => {
             githubUsername: ghUsername || user.githubUsername,
             emailVerified: true,
             ...clearedOtp,
+            // the password of an unfinished sign-up was never proven to be the owner's
+            ...(startedWithEmail ? { password: null } : {}),
         })
         if (startedWithEmail) {
             await billingService.attachReferral({
@@ -825,8 +975,12 @@ const purgeDeletedAccounts = async (data: PurgeDeletedAccounts) => {
 }
 
 export const authService = {
-    startEmailAuth,
-    verifyEmailAuth,
+    signup,
+    verifySignup,
+    login,
+    requestPasswordReset,
+    verifyPasswordResetCode,
+    resetPassword,
     google,
     github,
     refreshSession,

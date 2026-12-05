@@ -29,6 +29,10 @@ describe('Web Workbench Desktop Tab (Ticket #591 - Seam 3)', () => {
         expect(screen.getByTestId('desktop-empty-placeholder')).toBeDefined()
         expect(screen.getByText('Headless Browser Automation')).toBeDefined()
         expect(screen.getByText('about:blank')).toBeDefined()
+        expect(screen.getByText('No preview')).toBeDefined()
+        expect(screen.getByTestId('sub-bar-dot').getAttribute('data-status')).toBe('off')
+        // no coloured pills
+        expect(screen.queryByText('Desktop Sandbox')).toBeNull()
     })
 
     it('renders browser automation badge, active URL, and screenshot when viewport is captured', () => {
@@ -45,8 +49,9 @@ describe('Web Workbench Desktop Tab (Ticket #591 - Seam 3)', () => {
 
         render(<DesktopWorkspace />)
 
-        expect(screen.getByText('Browser Automation')).toBeDefined()
-        expect(screen.getByText('navigate')).toBeDefined()
+        // D1-B: one grey label and a status dot, no coloured pill
+        expect(screen.getByText('Browser automation')).toBeDefined()
+        expect(screen.getByTestId('sub-bar-dot').getAttribute('data-status')).toBe('live')
         expect(screen.getByTestId('desktop-address-bar').textContent).toContain(
             'http://localhost:3000/settings'
         )
@@ -70,8 +75,8 @@ describe('Web Workbench Desktop Tab (Ticket #591 - Seam 3)', () => {
 
         render(<DesktopWorkspace />)
 
-        // Error pill should display total error count (2)
-        const errorBtn = screen.getByRole('button', { name: /2 error\(s\)/i })
+        // the error count on the sub-bar (2)
+        const errorBtn = screen.getByRole('button', { name: '2 errors' })
         expect(errorBtn).toBeDefined()
 
         // Diagnostics drawer starts collapsed
@@ -95,7 +100,7 @@ describe('Web Workbench Desktop Tab (Ticket #591 - Seam 3)', () => {
     it('renders preview iframe fallback when previewUrl is present without screenshot', () => {
         render(<DesktopWorkspace previewUrl="http://localhost:5173" />)
 
-        expect(screen.getByText('Live Preview')).toBeDefined()
+        expect(screen.getByText('Live preview')).toBeDefined()
         expect(screen.getByTestId('desktop-address-bar').textContent).toContain(
             'http://localhost:5173'
         )

@@ -1,8 +1,11 @@
 import { toPullRequestSettings } from '@december/shared'
+import bcrypt from 'bcrypt'
 
+import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
 import { getAdminPath, isAdminEmail, isValidUnsubscribeToken } from '../admin/admin.utils'
+import { loginAttempts, sessionCache } from '../auth/auth.cache'
 import { notificationService } from '../notification/notification.service'
 import { sessionService } from '../session/session.service'
 
@@ -29,6 +32,8 @@ const settingSelect = {
     onboardingCompletedAt: true,
     defaultPlanFirst: true,
     preferences: true,
+    // only to tell if one is set: the hash never leaves the server
+    password: true,
 }
 
 import type {
@@ -36,6 +41,7 @@ import type {
     GetMe,
     GetProfile,
     UpdateName,
+    ChangePassword,
     UpdateNotifications,
     GetOnboarding,
     UpdateOnboarding,
@@ -95,8 +101,10 @@ const getProfile = async (data: GetProfile) => {
         // for the web app only; every admin api route checks ADMIN_EMAILS again on the server.
         // only the admin is told where the panel is
         const isAdmin = profile.emailVerified && isAdminEmail(profile.email)
+        const { password, ...rest } = profile
         return {
-            ...profile,
+            ...rest,
+            hasPassword: password !== null,
             // any linked install counts as installed, the same rule as onboarding
             githubAppInstall: Boolean(profile.githubAppInstall) || installations > 0,
             preferences: toPreferences(profile.preferences),
@@ -140,6 +148,44 @@ const updateName = async (data: UpdateName) => {
     await invalidateUserSettingCache(userId)
 
     return updatedUser
+}
+
+/**
+ * Sets or changes the password of the signed-in user. An account made with GitHub or Google
+ * sets its first one without a current password. Every other sign-in ends.
+ */
+const changePassword = async (data: ChangePassword) => {
+    const { userId, sessionId, currentPassword, newPassword } = data
+
+    const user = await settingRepository.findUserPasswordById(userId)
+
+    if (!user) {
+        throw new AppError('user not found', 404)
+    }
+
+    if (user.password) {
+        if (!currentPassword) {
+            throw new AppError('current password is required', 400)
+        }
+        if (!(await bcrypt.compare(currentPassword, user.password))) {
+            throw new AppError('current password is incorrect', 401)
+        }
+        if (await bcrypt.compare(newPassword, user.password)) {
+            throw new AppError('new password must be different from current password', 400)
+        }
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, env.BCRYPT_SALT_ROUNDS)
+    await settingRepository.updatePasswordAndRevokeOtherSessions({
+        userId,
+        passwordHash,
+        keepSessionId: sessionId,
+    })
+    await sessionCache.invalidateUser(userId)
+    await loginAttempts.clear(user.email)
+    await invalidateUserSettingCache(userId)
+
+    return { hasPassword: true }
 }
 
 const updateSessionDefaults = async (data: UpdateSessionDefaults) => {
@@ -353,6 +399,7 @@ export const settingService = {
     unsubscribe,
     getMe,
     getProfile,
+    changePassword,
     updateName,
     updateNotifications,
     updateSessionDefaults,

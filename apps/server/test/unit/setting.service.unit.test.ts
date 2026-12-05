@@ -82,13 +82,15 @@ describe('Setting Service - Unit Tests', () => {
                 id: 'u1',
                 email: 'alice@example.com',
                 name: 'Alice',
+                password: 'bcrypt-hash',
             })) as any
 
             try {
                 const res = await settingService.getProfile({ userId: 'u1' })
                 expect(res.id).toBe('u1')
                 expect(res.email).toBe('alice@example.com')
-                expect(res).not.toHaveProperty('hasPassword')
+                expect(res.hasPassword).toBe(true)
+                expect(res).not.toHaveProperty('password')
             } finally {
                 settingRepository.findUserByIdForProfile = original
             }

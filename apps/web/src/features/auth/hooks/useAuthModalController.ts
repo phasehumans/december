@@ -22,8 +22,12 @@ export const useAuthModalController = ({
     const [authMode, setAuthMode] = React.useState<AuthMode>(initialMode)
     const [step, setStep] = React.useState<AuthStep>('auth')
     const [email, setEmail] = React.useState('')
+    const [password, setPassword] = React.useState('')
+    const [newPassword, setNewPassword] = React.useState('')
+    const [confirmPassword, setConfirmPassword] = React.useState('')
     const [otp, setOtp] = React.useState(['', '', '', '', '', ''])
     const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
+    const [notice, setNotice] = React.useState<string | null>(null)
     const inputRefs = React.useRef<(HTMLInputElement | null)[]>([])
     // back button and back swipe close the modal instead of leaving the page
     const closeModal = React.useCallback(() => onClose?.(), [onClose])
@@ -34,14 +38,24 @@ export const useAuthModalController = ({
             setAuthMode(initialMode)
             setStep('auth')
             setEmail('')
+            setPassword('')
+            setNewPassword('')
+            setConfirmPassword('')
             setErrorMessage(null)
+            setNotice(null)
             setOtp(['', '', '', '', '', ''])
         }
     }, [isOpen, initialMode])
 
+    const clearOtp = () => setOtp(['', '', '', '', '', ''])
+
     const {
-        emailStartMutation,
-        emailVerifyMutation,
+        signupMutation,
+        verifySignupMutation,
+        loginMutation,
+        resetRequestMutation,
+        resetVerifyMutation,
+        resetPasswordMutation,
         googleMutation,
         googleLogin,
         githubMutation,
@@ -49,22 +63,70 @@ export const useAuthModalController = ({
         isAuthPending,
     } = useAuthMutations({
         onCodeSent: () => {
-            setOtp(['', '', '', '', '', ''])
+            clearOtp()
             setStep('otp')
         },
         onAuthSuccess,
+        onResetCodeSent: () => {
+            clearOtp()
+            setStep('forgot-otp')
+        },
+        onResetCodeChecked: () => {
+            setNewPassword('')
+            setConfirmPassword('')
+            setStep('forgot-reset')
+        },
+        onPasswordReset: () => {
+            // every sign-in ended: log in again with the new password
+            setPassword('')
+            setAuthMode('login')
+            setNotice('Password updated. Log in with your new password.')
+            setStep('auth')
+        },
         setErrorMessage,
     })
 
     const handleAuthSubmit = (event: React.FormEvent) => {
         event.preventDefault()
         setErrorMessage(null)
-        emailStartMutation.mutate({ email })
+        setNotice(null)
+        if (authMode === 'signup') {
+            signupMutation.mutate({ email, password })
+        } else {
+            loginMutation.mutate({ email, password })
+        }
     }
 
+    // the sign-up code and the reset code each send again the way they were first sent
     const handleResendCode = () => {
         setErrorMessage(null)
-        emailStartMutation.mutate({ email })
+        if (step === 'forgot-otp') {
+            resetRequestMutation.mutate({ email })
+        } else {
+            signupMutation.mutate({ email, password })
+        }
+    }
+
+    const handleForgotPassword = () => {
+        setErrorMessage(null)
+        setNotice(null)
+        setStep('forgot-email')
+    }
+
+    const handleForgotEmailSubmit = (event: React.FormEvent) => {
+        event.preventDefault()
+        setErrorMessage(null)
+        resetRequestMutation.mutate({ email })
+    }
+
+    const handleResetSubmit = (event: React.FormEvent) => {
+        event.preventDefault()
+        if (newPassword !== confirmPassword) {
+            setErrorMessage('Passwords do not match.')
+            return
+        }
+        setErrorMessage(null)
+        resetPasswordMutation.mutate({ email, otp: otp.join(''), newPassword })
     }
 
     const handleOtpChange = (index: number, value: string) => {
@@ -106,20 +168,29 @@ export const useAuthModalController = ({
     const handleOtpSubmit = (event: React.FormEvent) => {
         event.preventDefault()
         setErrorMessage(null)
-        emailVerifyMutation.mutate({
-            email,
-            otp: otp.join(''),
-        })
+        const code = { email, otp: otp.join('') }
+        if (step === 'forgot-otp') {
+            resetVerifyMutation.mutate(code)
+        } else {
+            verifySignupMutation.mutate(code)
+        }
     }
 
     const handleToggleAuthMode = () => {
         setErrorMessage(null)
+        setNotice(null)
         setAuthMode((prevMode) => (prevMode === 'login' ? 'signup' : 'login'))
     }
 
     const handleBackToAuth = () => {
         setErrorMessage(null)
         setStep('auth')
+    }
+
+    // from the reset code or the new password, back to the email of the forgot form
+    const handleBackToForgotEmail = () => {
+        setErrorMessage(null)
+        setStep('forgot-email')
     }
 
     const setOtpInputRef = (index: number, element: HTMLInputElement | null) => {
@@ -131,16 +202,29 @@ export const useAuthModalController = ({
         step,
         email,
         setEmail,
+        password,
+        setPassword,
+        newPassword,
+        setNewPassword,
+        confirmPassword,
+        setConfirmPassword,
         otp,
         errorMessage,
+        notice,
         googleLogin,
         githubLogin,
         isAuthPending,
         isGooglePending: googleMutation.isPending,
         isGithubPending: githubMutation.isPending,
-        isOtpPending: emailVerifyMutation.isPending,
-        isResendPending: emailStartMutation.isPending,
+        isOtpPending: verifySignupMutation.isPending || resetVerifyMutation.isPending,
+        isResendPending: signupMutation.isPending || resetRequestMutation.isPending,
+        isForgotEmailPending: resetRequestMutation.isPending,
+        isResetPending: resetPasswordMutation.isPending,
         handleAuthSubmit,
+        handleForgotPassword,
+        handleForgotEmailSubmit,
+        handleResetSubmit,
+        handleBackToForgotEmail,
         handleResendCode,
         handleOtpChange,
         handleOtpKeyDown,

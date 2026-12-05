@@ -86,12 +86,14 @@ describe('Profile Settings Notifications Tab Placement', () => {
         expect(screen.queryByText('Export my data')).toBeNull()
         expect(screen.getByText('Delete all sessions')).toBeDefined()
 
-        // Account header: name and email, with no username or password rows
+        // Account header: name and email, with no username row
         expect(screen.getByText('Test User')).toBeDefined()
         expect(screen.getByText('test@example.com')).toBeDefined()
         expect(screen.getByRole('button', { name: 'Edit name' })).toBeDefined()
         expect(screen.queryByText('Username')).toBeNull()
-        expect(screen.queryByText('Password')).toBeNull()
+        // an account with no password is offered to set one
+        expect(screen.getByRole('heading', { name: 'Password' })).toBeDefined()
+        expect(screen.getByRole('button', { name: 'Set password' })).toBeDefined()
 
         // each button says its action and does not repeat the row label
         expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toBeDefined()

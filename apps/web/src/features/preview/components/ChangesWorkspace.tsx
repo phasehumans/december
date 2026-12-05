@@ -4,7 +4,8 @@ import React, { useState, useMemo, useRef, useEffect } from 'react'
 import type { ParsedFileDiff, DiffLine } from '@/features/preview/utils/diffParser'
 
 import { useAppStore } from '@/app/store'
-import { extractSessionFileDiffs, parseUnifiedGitDiff } from '@/features/preview/utils/diffParser'
+import { useWorkspaceFileDiffs } from '@/features/preview/hooks/useWorkspaceCounts'
+import { findFileDiff } from '@/features/preview/utils/diffParser'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
@@ -131,7 +132,17 @@ function renderCodeTokens(text: string, isDeleted: boolean, isAdded: boolean): R
 
 // Diff Line Row with Gutter
 const DiffLineRenderer: React.FC<{ line: DiffLine; lineIdx: number }> = ({ line }) => {
-    if (line.type === 'hunk') return null
+    // the line range of a hunk, between hunks so a jump in line numbers shows
+    if (line.type === 'hunk') {
+        return (
+            <div
+                data-testid="diff-hunk"
+                className="w-full font-mono text-[11.5px] leading-[1.9] text-[#7A8AA6] bg-[#1A1F28] pl-[55px] pr-3 whitespace-pre select-text"
+            >
+                {line.content}
+            </div>
+        )
+    }
 
     const isAdded = line.type === 'added'
     const isDeleted = line.type === 'deleted'
@@ -261,6 +272,8 @@ const TreeItem: React.FC<{
         return (
             <div
                 onClick={() => onSelectFile(node.path)}
+                aria-current={isSelected ? 'true' : undefined}
+                data-testid={`tree-file-${node.path}`}
                 className={cn(
                     'flex items-center justify-between px-1.5 py-1 rounded cursor-pointer transition-colors select-none',
                     isSelected
@@ -320,12 +333,31 @@ const TreeItem: React.FC<{
     )
 }
 
-export const ChangesWorkspace: React.FC = () => {
-    const messages = useAppStore((state) => state.messages)
+/** a Changes request for one file's diff; a new id asks again for the same file */
+export interface ChangesFocus {
+    path: string
+    id: number
+}
+
+/** the folders above a file path in the tree, outermost first */
+const foldersOf = (filePath: string): string[] => {
+    const parts = filePath.split('/').filter(Boolean)
+    const folders: string[] = []
+    for (let i = 1; i < parts.length; i++) folders.push(parts.slice(0, i).join('/'))
+    return folders
+}
+
+export const ChangesWorkspace: React.FC<{
+    focus?: ChangesFocus | null
+    /** the request is done (shown on the final diff, or its file is not there): drop it */
+    onFocusApplied?: (id: number) => void
+}> = ({ focus = null, onFocusApplied }) => {
     const gitDiff = useAppStore((state) => state.gitDiff)
     const activeProjectId = useAppStore((state) => state.activeProjectId)
     const setGitDiff = useAppStore((state) => state.setGitDiff)
     const setGitStatus = useAppStore((state) => state.setGitStatus)
+    // the read of the sandbox diff came back (with or without a diff)
+    const [diffRead, setDiffRead] = useState(false)
 
     useEffect(() => {
         if (!activeProjectId || gitDiff !== null) return
@@ -336,21 +368,18 @@ export const ChangesWorkspace: React.FC = () => {
                 if (!isMounted) return
                 if (res?.gitDiff) setGitDiff(res.gitDiff)
                 if (res?.gitStatus) setGitStatus(res.gitStatus)
+                setDiffRead(true)
             })
             .catch(() => {
-                // Intentionally swallowed: Session diff fetch fallback
+                // Intentionally swallowed: Session diff fetch fallback, the chat's edits show
+                if (isMounted) setDiffRead(true)
             })
         return () => {
             isMounted = false
         }
     }, [activeProjectId, gitDiff, setGitDiff, setGitStatus])
 
-    const fileDiffs = useMemo(() => {
-        if (gitDiff && gitDiff.trim().length > 0) {
-            return parseUnifiedGitDiff(gitDiff)
-        }
-        return extractSessionFileDiffs(messages)
-    }, [gitDiff, messages])
+    const fileDiffs = useWorkspaceFileDiffs()
     const dynamicTreeNodes = useMemo(() => buildFileTreeFromDiffs(fileDiffs), [fileDiffs])
 
     // Accordions expansion state: default collapsed or matching user selection
@@ -411,6 +440,70 @@ export const ChangesWorkspace: React.FC = () => {
         )
     }, [fileDiffs, searchQuery])
 
+    // a file row in the chat asked for this file: open it, mark it in the tree, scroll to
+    // it. the request may come before the diff is read, so it waits for the file to show,
+    // and shows it again when the sandbox diff comes and replaces the list
+    const withGitDiff = Boolean(gitDiff && gitDiff.trim().length > 0)
+    const diffSettled = gitDiff !== null || !activeProjectId || diffRead
+    const appliedFocusRef = useRef<{ id: number; filePath: string; withGitDiff: boolean } | null>(
+        null
+    )
+    const [scrollToPath, setScrollToPath] = useState<string | null>(null)
+    useEffect(() => {
+        if (!focus) return
+        const file = findFileDiff(fileDiffs, focus.path)
+        if (!file) {
+            if (diffSettled) onFocusApplied?.(focus.id)
+            return
+        }
+        const applied = appliedFocusRef.current
+        if (diffSettled) onFocusApplied?.(focus.id)
+        if (
+            applied &&
+            applied.id === focus.id &&
+            applied.filePath === file.filePath &&
+            applied.withGitDiff === withGitDiff
+        ) {
+            return
+        }
+        appliedFocusRef.current = { id: focus.id, filePath: file.filePath, withGitDiff }
+        setSearchQuery('')
+        setSelectedPath(file.filePath)
+        setExpandedFiles((prev) => ({ ...prev, [file.filePath]: true }))
+        setOpenFolders((prev) => {
+            const next = { ...prev }
+            for (const folder of foldersOf(file.filePath)) next[folder] = true
+            return next
+        })
+        setScrollToPath(file.filePath)
+    }, [focus, fileDiffs, withGitDiff, diffSettled, onFocusApplied])
+
+    useEffect(() => {
+        if (!scrollToPath) return
+        const element = fileRefs.current[scrollToPath]
+        if (!element) return
+        setScrollToPath(null)
+        element.scrollIntoView?.({ block: 'start' })
+    }, [scrollToPath, filteredDiffs])
+
+    const totals = useMemo(
+        () =>
+            fileDiffs.reduce(
+                (sum, file) => ({
+                    additions: sum.additions + file.additions,
+                    deletions: sum.deletions + file.deletions,
+                }),
+                { additions: 0, deletions: 0 }
+            ),
+        [fileDiffs]
+    )
+    const allExpanded = fileDiffs.every((file) => expandedFiles[file.filePath] !== false)
+    const setAllExpanded = (expanded: boolean) => {
+        setExpandedFiles(
+            Object.fromEntries(fileDiffs.map((file) => [file.filePath, expanded] as const))
+        )
+    }
+
     if (fileDiffs.length === 0) {
         return (
             <div className="flex-1 flex flex-col items-center justify-center bg-[#141414] text-[#8E8D8C] select-none p-6 font-sans w-full h-full">
@@ -433,143 +526,166 @@ export const ChangesWorkspace: React.FC = () => {
     }
 
     return (
-        <div className="flex-1 flex flex-row bg-[#191919] text-[#EDEDED] font-sans w-full h-full overflow-hidden">
-            {/* Left Main Diff Accordions Area: Seamless unrounded continuous list */}
-            <div className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 chat-scrollbar p-0 space-y-0 bg-[#191919]">
-                {filteredDiffs.length === 0 ? (
-                    <div className="flex-1 flex flex-col items-center justify-center bg-[#141414] text-[#8E8D8C] select-none p-6 font-sans w-full h-full">
-                        <div className="flex flex-col items-center gap-1.5 max-w-xs text-center">
-                            <span className="text-[13.5px] font-medium text-[#EDEDEF]">
-                                Nothing to show
-                            </span>
-                            <span className="text-[12px] text-[#8E8D8C]">
-                                No modified files matching your filter.
-                            </span>
-                        </div>
-                    </div>
-                ) : (
-                    filteredDiffs.map((file) => {
-                        const isExpanded = expandedFiles[file.filePath] !== false
-                        const isCopied = copiedFile === file.filePath
-
-                        return (
-                            <div
-                                key={file.filePath}
-                                ref={(el) => {
-                                    fileRefs.current[file.filePath] = el
-                                }}
-                                className="w-full shrink-0 flex flex-col rounded-none overflow-hidden bg-[#191919]"
-                            >
-                                {/* File Accordion Header */}
-                                <div
-                                    onClick={() => toggleFile(file.filePath)}
-                                    className={cn(
-                                        'w-full shrink-0 min-h-[38px] flex items-center justify-between gap-3 px-4 py-2.5 cursor-pointer select-none bg-[#191919]',
-                                        isExpanded && 'border-b border-[#262626]'
-                                    )}
-                                >
-                                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                                        {isExpanded ? (
-                                            <ChevronDown className="w-4 h-4 text-[#EDEDED] shrink-0" />
-                                        ) : (
-                                            <ChevronRight className="w-4 h-4 text-[#8E8D8C] shrink-0" />
-                                        )}
-
-                                        <span className="font-semibold text-[13.5px] text-white truncate">
-                                            {file.fileName}
-                                        </span>
-                                        {file.directory && file.directory !== '.' && (
-                                            <span className="text-[13px] text-[#8E8D8C] truncate">
-                                                {file.directory}
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    <div className="flex items-center gap-3 shrink-0">
-                                        {/* Copy Button */}
-                                        <Tooltip
-                                            content={isCopied ? 'Copied!' : 'Copy diff'}
-                                            position="top"
-                                        >
-                                            <button
-                                                type="button"
-                                                onClick={(e) =>
-                                                    handleCopy(e, file.diff, file.filePath)
-                                                }
-                                                className="p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                                            >
-                                                {isCopied ? (
-                                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                                ) : (
-                                                    <Copy className="w-3.5 h-3.5" />
-                                                )}
-                                            </button>
-                                        </Tooltip>
-
-                                        {/* Stats Badges */}
-                                        {file.action === 'created' ? (
-                                            <span className="text-[#10B981] font-mono text-[13px] font-medium">
-                                                +{file.additions} Added
-                                            </span>
-                                        ) : file.action === 'deleted' ? (
-                                            <span className="text-[#EF4444] font-mono text-[13px] font-medium">
-                                                -{file.deletions} Deleted
-                                            </span>
-                                        ) : (
-                                            <div className="flex items-center gap-1 font-mono text-[13px] font-medium">
-                                                <span className="text-[#10B981]">
-                                                    +{file.additions}
-                                                </span>
-                                                <span className="text-[#EF4444]">
-                                                    -{file.deletions}
-                                                </span>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* Expanded Diff Viewer */}
-                                {isExpanded && (
-                                    <div className="w-full shrink-0 flex flex-col bg-[#1F1F1F] font-mono">
-                                        {/* Diff Lines Content */}
-                                        <div className="overflow-x-auto chat-scrollbar py-0.5 bg-[#1F1F1F] w-full">
-                                            <div className="min-w-full w-max flex flex-col">
-                                                {file.lines.map((line, idx) => (
-                                                    <DiffLineRenderer
-                                                        key={idx}
-                                                        line={line}
-                                                        lineIdx={idx}
-                                                    />
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )
-                    })
-                )}
+        <div className="flex-1 flex flex-col bg-[#191919] text-[#EDEDED] font-sans w-full h-full min-h-0 overflow-hidden">
+            {/* totals of all changed files, and one switch to close or open them all */}
+            <div
+                data-testid="changes-totals"
+                className="h-9 shrink-0 flex items-center gap-2.5 px-3.5 bg-[#141414] border-b border-[#222225] text-[12px] text-[#8E8D8C] select-none"
+            >
+                <span className="font-medium text-[#EDEDEF]">
+                    {fileDiffs.length} {fileDiffs.length === 1 ? 'file' : 'files'}
+                </span>
+                <span className="font-mono text-[#4ADE80]">+{totals.additions}</span>
+                <span className="font-mono text-[#F87171]">-{totals.deletions}</span>
+                <span className="flex-1" />
+                <button
+                    type="button"
+                    onClick={() => setAllExpanded(!allExpanded)}
+                    className="text-[#8E8D8C] hover:text-[#EDEDEF] transition-colors cursor-pointer outline-none"
+                >
+                    {allExpanded ? 'Collapse all' : 'Expand all'}
+                </button>
             </div>
-
-            {/* Right Side Files Explorer Sidebar: Dynamically built from actual fileDiffs */}
-            <div className="w-56 border-l border-[#222225] bg-[#141414] flex flex-col h-full shrink-0">
-                <div className="flex-1 overflow-y-auto chat-scrollbar p-2.5 space-y-0.5 select-none text-xs">
-                    {dynamicTreeNodes.length === 0 ? (
-                        <div className="py-4 text-center text-[#8E8D8C] text-[12px]">
-                            No changes
+            <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
+                {/* Left Main Diff Accordions Area: Seamless unrounded continuous list */}
+                <div className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 chat-scrollbar p-0 space-y-0 bg-[#191919]">
+                    {filteredDiffs.length === 0 ? (
+                        <div className="flex-1 flex flex-col items-center justify-center bg-[#141414] text-[#8E8D8C] select-none p-6 font-sans w-full h-full">
+                            <div className="flex flex-col items-center gap-1.5 max-w-xs text-center">
+                                <span className="text-[13.5px] font-medium text-[#EDEDEF]">
+                                    Nothing to show
+                                </span>
+                                <span className="text-[12px] text-[#8E8D8C]">
+                                    No modified files matching your filter.
+                                </span>
+                            </div>
                         </div>
                     ) : (
-                        dynamicTreeNodes.map((child) => (
-                            <TreeItem
-                                key={child.path}
-                                node={child}
-                                selectedPath={selectedPath}
-                                onSelectFile={handleSelectFileFromTree}
-                                openFolders={openFolders}
-                                onToggleFolder={toggleFolder}
-                            />
-                        ))
+                        filteredDiffs.map((file) => {
+                            const isExpanded = expandedFiles[file.filePath] !== false
+                            const isCopied = copiedFile === file.filePath
+
+                            return (
+                                <div
+                                    key={file.filePath}
+                                    data-testid={`diff-file-${file.filePath}`}
+                                    data-expanded={isExpanded ? 'true' : 'false'}
+                                    ref={(el) => {
+                                        fileRefs.current[file.filePath] = el
+                                    }}
+                                    className="w-full shrink-0 flex flex-col rounded-none overflow-hidden bg-[#191919]"
+                                >
+                                    {/* File Accordion Header */}
+                                    <div
+                                        onClick={() => toggleFile(file.filePath)}
+                                        className={cn(
+                                            'w-full shrink-0 min-h-[38px] flex items-center justify-between gap-3 px-4 py-2.5 cursor-pointer select-none bg-[#191919]',
+                                            isExpanded && 'border-b border-[#262626]'
+                                        )}
+                                    >
+                                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                                            {isExpanded ? (
+                                                <ChevronDown className="w-4 h-4 text-[#EDEDED] shrink-0" />
+                                            ) : (
+                                                <ChevronRight className="w-4 h-4 text-[#8E8D8C] shrink-0" />
+                                            )}
+
+                                            <span className="font-semibold text-[13.5px] text-white truncate">
+                                                {file.fileName}
+                                            </span>
+                                            {file.directory && file.directory !== '.' && (
+                                                <span className="text-[13px] text-[#8E8D8C] truncate">
+                                                    {file.directory}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="flex items-center gap-3 shrink-0">
+                                            {/* Copy Button */}
+                                            <Tooltip
+                                                content={isCopied ? 'Copied!' : 'Copy diff'}
+                                                position="top"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) =>
+                                                        handleCopy(e, file.diff, file.filePath)
+                                                    }
+                                                    className="p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                                >
+                                                    {isCopied ? (
+                                                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                                    ) : (
+                                                        <Copy className="w-3.5 h-3.5" />
+                                                    )}
+                                                </button>
+                                            </Tooltip>
+
+                                            {/* Stats Badges */}
+                                            {file.action === 'created' ? (
+                                                <span className="text-[#10B981] font-mono text-[13px] font-medium">
+                                                    +{file.additions} Added
+                                                </span>
+                                            ) : file.action === 'deleted' ? (
+                                                <span className="text-[#EF4444] font-mono text-[13px] font-medium">
+                                                    -{file.deletions} Deleted
+                                                </span>
+                                            ) : (
+                                                <div className="flex items-center gap-1 font-mono text-[13px] font-medium">
+                                                    <span className="text-[#10B981]">
+                                                        +{file.additions}
+                                                    </span>
+                                                    <span className="text-[#EF4444]">
+                                                        -{file.deletions}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Expanded Diff Viewer */}
+                                    {isExpanded && (
+                                        <div className="w-full shrink-0 flex flex-col bg-[#1F1F1F] font-mono">
+                                            {/* Diff Lines Content */}
+                                            <div className="overflow-x-auto chat-scrollbar py-0.5 bg-[#1F1F1F] w-full">
+                                                <div className="min-w-full w-max flex flex-col">
+                                                    {file.lines.map((line, idx) => (
+                                                        <DiffLineRenderer
+                                                            key={idx}
+                                                            line={line}
+                                                            lineIdx={idx}
+                                                        />
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )
+                        })
                     )}
+                </div>
+
+                {/* Right Side Files Explorer Sidebar: Dynamically built from actual fileDiffs */}
+                <div className="w-56 border-l border-[#222225] bg-[#141414] flex flex-col h-full shrink-0">
+                    <div className="flex-1 overflow-y-auto chat-scrollbar p-2.5 space-y-0.5 select-none text-xs">
+                        {dynamicTreeNodes.length === 0 ? (
+                            <div className="py-4 text-center text-[#8E8D8C] text-[12px]">
+                                No changes
+                            </div>
+                        ) : (
+                            dynamicTreeNodes.map((child) => (
+                                <TreeItem
+                                    key={child.path}
+                                    node={child}
+                                    selectedPath={selectedPath}
+                                    onSelectFile={handleSelectFileFromTree}
+                                    openFolders={openFolders}
+                                    onToggleFolder={toggleFolder}
+                                />
+                            ))
+                        )}
+                    </div>
                 </div>
             </div>
         </div>
