@@ -26,10 +26,8 @@ describe('Rate Limiter & Structured Logger Middleware Integration', () => {
     })
 
     it('lets a page of another origin read the file name of a download', async () => {
-        const res = await request(app)
-            .get('/api/v1/core/health')
-            .set('Origin', 'https://app.trydecember.com')
-        expect(res.headers['access-control-allow-origin']).toBe('https://app.trydecember.com')
+        const res = await request(app).get('/api/v1/core/health').set('Origin', env.APP_URL)
+        expect(res.headers['access-control-allow-origin']).toBe(env.APP_URL)
         expect(res.headers['access-control-expose-headers']).toBe('Content-Disposition')
     })
 

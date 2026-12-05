@@ -14,6 +14,7 @@ import { sessionService } from './modules/session/session.service'
 import { mergeHeldRun, toPromptWithMentions } from './modules/session/session.utils'
 import { usageService } from './modules/usage/usage.service'
 import { AppError } from './shared/appError'
+import { allowedOrigins, billingUrl, isLocalOrigin } from './shared/urls'
 
 import type { TokenPayload } from './modules/auth/auth.types'
 
@@ -40,22 +41,7 @@ const agentJobsQueue = new Queue('agent_jobs', { connection: pubClient as any })
 let io: Server
 
 export function initSocket(httpServer: any) {
-    const allowedOrigins = [
-        env.WEB_URL?.replace(/\/+$/, ''),
-        env.APP_URL?.replace(/\/+$/, ''),
-        'https://app.trydecember.com',
-        'https://trydecember.com',
-        'https://www.trydecember.com',
-        ...(env.NODE_ENV !== 'production'
-            ? [
-                  'http://localhost:3000',
-                  'http://localhost:2000',
-                  'http://localhost:5173',
-                  'http://127.0.0.1:3000',
-                  'http://127.0.0.1:2000',
-              ]
-            : []),
-    ].filter(Boolean) as string[]
+    const corsOrigins = allowedOrigins()
 
     io = new Server(httpServer, {
         cors: {
@@ -64,9 +50,8 @@ export function initSocket(httpServer: any) {
                     return callback(null, true)
                 }
                 if (
-                    allowedOrigins.includes(origin) ||
-                    (env.NODE_ENV !== 'production' &&
-                        (origin.includes('localhost') || origin.includes('127.0.0.1')))
+                    corsOrigins.includes(origin) ||
+                    (env.NODE_ENV !== 'production' && isLocalOrigin(origin))
                 ) {
                     return callback(null, true)
                 }
@@ -466,12 +451,10 @@ export function initSocket(httpServer: any) {
                         if (!hasBalance) {
                             socket.emit('agent_event', {
                                 type: 'AgentError',
-                                message:
-                                    'Insufficient wallet credits. Please add credits at https://app.trydecember.com/settings/billing to continue.',
+                                message: `Insufficient wallet credits. Please add credits at ${billingUrl()} to continue.`,
                             })
                             socket.emit('error', {
-                                message:
-                                    'Insufficient wallet credits. Please add credits at https://app.trydecember.com/settings/billing to continue.',
+                                message: `Insufficient wallet credits. Please add credits at ${billingUrl()} to continue.`,
                             })
                             return
                         }

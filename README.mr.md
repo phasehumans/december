@@ -9,7 +9,8 @@
 December हा एक अधिक चांगला कोडिंग एजंट आहे. तो तुमचा कोड वाचतो, बदल लिहितो आणि कमांड चालवतो. तुम्ही तो टर्मिनलमध्ये किंवा क्लाउडमध्ये [trydecember.com](https://trydecember.com) वर वापरू शकता.
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8e15b973-eddc-4bcb-96a0-26d37c35c718" alt="December" width="100%"/>
+  <img src="https://trydecember.com/illustrations/terminal.png" alt="December running in a terminal" width="49%"/>
+  <img src="https://trydecember.com/illustrations/web.png" alt="December Cloud running in a web browser" width="49%"/>
 </p>
 
 - कोणतेही मॉडेल वापरा. तुम्ही आधीच पैसे भरत असलेला प्लॅन (Claude, ChatGPT, GitHub Copilot किंवा Gemini) जोडा, December मध्ये साइन इन करा किंवा 40 पेक्षा जास्त प्रोव्हायडर्सच्या तुमच्या स्वतःच्या API की वापरा.

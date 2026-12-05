@@ -2,6 +2,7 @@ import { buildCheckpointCommand, findMatchingRule, getLearnPrompt } from '@decem
 
 import { withAttachments } from './attachments'
 import { withPickedSkills } from './connections'
+import { envInt } from './env-number'
 import { withPlanFirst } from './plan-first'
 
 import type { TurnAttachment } from './attachments'
@@ -66,7 +67,10 @@ export const createTurnCheckpoint = async (data: { sandbox?: any; sequence?: num
     const { sandbox, sequence } = data
     if (!sandbox?.commands?.run || !sequence || sequence < 1) return false
     const result = await sandbox.commands
-        .run(buildCheckpointCommand(sequence), { cwd: '/workspace', timeoutMs: 60_000 })
+        .run(buildCheckpointCommand(sequence), {
+            cwd: '/workspace',
+            timeoutMs: envInt('CHECKPOINT_TIMEOUT_MS', 60_000),
+        })
         .catch((error: unknown) => {
             console.warn(`[WORKER] turn checkpoint ${sequence} failed:`, error)
             return null

@@ -4,10 +4,29 @@
  * name for the path in the sandbox. This file has no imports, so the browser can load it.
  */
 
-export const ATTACHMENT_MAX_FILES = 5
-export const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024
-/** all files of one session together */
-export const ATTACHMENT_SESSION_MAX_BYTES = 50 * 1024 * 1024
+// a limit from the env (ATTACHMENT_MAX_FILES, ATTACHMENT_MAX_MB, ATTACHMENT_SESSION_MAX_MB).
+// the web build writes the same keys in; a browser without them gets the default
+const envLimit = (read: () => string | undefined, fallback: number): number => {
+    let raw: string | undefined
+    try {
+        raw = read()
+    } catch {
+        // Intentionally swallowed: no process in a browser bundle that was built without the key
+        raw = undefined
+    }
+    const value = Number(raw)
+    return raw && Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+const MB = 1024 * 1024
+
+export const ATTACHMENT_MAX_FILES = envLimit(() => process.env.ATTACHMENT_MAX_FILES, 5)
+/** one file, in MB and in bytes */
+export const ATTACHMENT_MAX_MB = envLimit(() => process.env.ATTACHMENT_MAX_MB, 5)
+export const ATTACHMENT_MAX_BYTES = ATTACHMENT_MAX_MB * MB
+/** all files of one session together, in MB and in bytes */
+export const ATTACHMENT_SESSION_MAX_MB = envLimit(() => process.env.ATTACHMENT_SESSION_MAX_MB, 50)
+export const ATTACHMENT_SESSION_MAX_BYTES = ATTACHMENT_SESSION_MAX_MB * MB
 const ATTACHMENT_NAME_MAX_LENGTH = 100
 
 export const ATTACHMENT_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'] as const

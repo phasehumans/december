@@ -61,8 +61,6 @@ packages/database/src/generated/
 .env.*
 .env*.local
 !.env*.example
-# fake values only, safe to commit
-!.env.test
 !*.env.example
 
 # SSH & SSL Keys / Certificates
@@ -132,6 +130,7 @@ users.txt
 /docs/*
 !/docs/agents/
 !/docs/adr/
+!/docs/research/
 ai.md
 
 # Outreach scripts and logs

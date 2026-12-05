@@ -60,7 +60,6 @@ describe('apps/docs link integrity verification', () => {
         '/me',
         // Generated at build time by endpoints in src/pages/*.ts
         '/llms.txt',
-        '/llms-full.txt',
         '/sitemap.xml',
     ])
 

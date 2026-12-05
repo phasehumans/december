@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { E2BSandboxService } from '../../src/e2b-sandbox.service'
 import {
     IdleSandboxSweeper,
-    MAX_RUNNING_SANDBOXES_PER_USER,
+    maxRunningSandboxesPerUser,
     reserveSandboxSlot,
     SANDBOX_IDLE_PAUSE_MS,
     touchSandboxActivity,
@@ -85,7 +85,7 @@ describe('sandbox limits (#624 part 4)', () => {
     })
 
     it('allows 10 running sandboxes per user', () => {
-        expect(MAX_RUNNING_SANDBOXES_PER_USER).toBe(10)
+        expect(maxRunningSandboxesPerUser()).toBe(10)
         expect(SANDBOX_IDLE_PAUSE_MS).toBe(10 * 60 * 1000)
     })
 
@@ -325,5 +325,21 @@ describe('sandbox limits (#624 part 4)', () => {
         expect(pausedById).toEqual([oldest.vmId as string])
         expect(await runningCount()).toBe(10)
         E2BSandboxService.resetMockClient()
+    })
+})
+
+describe('maxRunningSandboxesPerUser', () => {
+    it('reads MAX_CONCURRENT_SESSIONS_PER_USER and falls back to 10', () => {
+        const before = process.env.MAX_CONCURRENT_SESSIONS_PER_USER
+        try {
+            process.env.MAX_CONCURRENT_SESSIONS_PER_USER = '3'
+            expect(maxRunningSandboxesPerUser()).toBe(3)
+            process.env.MAX_CONCURRENT_SESSIONS_PER_USER = ''
+            expect(maxRunningSandboxesPerUser()).toBe(10)
+            process.env.MAX_CONCURRENT_SESSIONS_PER_USER = 'abc'
+            expect(maxRunningSandboxesPerUser()).toBe(10)
+        } finally {
+            process.env.MAX_CONCURRENT_SESSIONS_PER_USER = before
+        }
     })
 })

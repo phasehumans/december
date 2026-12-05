@@ -2,6 +2,7 @@ import { isAuthorizedGithubSender } from '@december/shared'
 import jwt from 'jsonwebtoken'
 
 import { env } from '../../env'
+import { isSiteHost, appUrl as sharedAppUrl } from '../../shared/urls'
 
 import type {
     PullRequestStateEvent,
@@ -53,7 +54,7 @@ export const getInstallationDetails = async (installationId: string): Promise<an
                 'X-GitHub-Api-Version': '2022-11-28',
                 'User-Agent': 'December-App',
             },
-            signal: AbortSignal.timeout(3000),
+            signal: AbortSignal.timeout(env.GITHUB_INSTALLATION_TIMEOUT_MS),
         })
 
         if (!response.ok) {
@@ -74,7 +75,8 @@ const DEFAULT_INSTALL_RETURN_PATH = '/settings/repositories'
 export const resolveInstallReturnUrl = (data: ResolveInstallReturnUrl): string => {
     const {
         returnUrl,
-        appUrl = env.APP_URL || 'https://app.trydecember.com',
+        appUrl = sharedAppUrl(),
+        webUrl = env.WEB_URL,
         isProduction = env.NODE_ENV === 'production',
     } = data
     const baseAppUrl = appUrl.replace(/\/+$/, '')
@@ -88,10 +90,7 @@ export const resolveInstallReturnUrl = (data: ResolveInstallReturnUrl): string =
         const { hostname, protocol } = new URL(returnUrl)
         const isLocal = hostname === 'localhost' || hostname === '127.0.0.1'
         const appHostname = new URL(baseAppUrl).hostname
-        const isOwnHost =
-            hostname === appHostname ||
-            hostname === 'trydecember.com' ||
-            hostname.endsWith('.trydecember.com')
+        const isOwnHost = hostname === appHostname || isSiteHost(hostname, webUrl)
 
         if ((isLocal && !isProduction) || (isOwnHost && protocol === 'https:')) {
             return returnUrl
@@ -310,8 +309,7 @@ export const toWebhookRepository = (payload: any) => ({
 })
 
 // the session page on the web app
-export const sessionLink = (sessionId: string) =>
-    `${(env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')}/session/${sessionId}`
+export const sessionLink = (sessionId: string) => sharedAppUrl(`/session/${sessionId}`)
 
 // the balance a session needs to start on credits: the same env value as createSession
 // in session.service.ts

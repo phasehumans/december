@@ -4,6 +4,8 @@ import { billingAPI } from '../api/billing'
 
 import type { CreditsHistoryParams, TransactionsParams } from '../api/billing'
 
+import { formatCredit } from '@/shared/lib/format'
+
 export const billingQueryKeys = {
     overview: ['billing-overview'] as const,
     freeCredits: ['free-credit-request'] as const,
@@ -41,6 +43,12 @@ export const useBillingTransactions = (params: TransactionsParams) => {
         staleTime: 30 * 1000,
         placeholderData: keepPreviousData,
     })
+}
+
+/** the free credits a user can request, as the pages say it: "$5". the server sets it */
+export const useFreeCreditsAmount = (): string => {
+    const { data } = useBillingOverview()
+    return formatCredit(data?.freeCreditsInCents ?? 500)
 }
 
 export const useFreeCreditRequest = () => {

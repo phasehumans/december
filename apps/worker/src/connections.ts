@@ -8,6 +8,7 @@ import { checkMcpUrl } from '@december/shared'
 import { decryptText } from '@december/shared/crypto'
 import { createGuardedMcpFetch, MCP_REFUSAL_REASONS } from '@december/tools'
 
+import { envInt } from './env-number'
 import { resolveSecretsEncKey } from './llm-source'
 
 import type { PluginRow } from './plugins'
@@ -272,8 +273,8 @@ export const toMcpCheck = (
 
 type McpClientInfo = Parameters<typeof toMcpCheck>[0]
 
-/** about 20 seconds for one server to connect and list its tools */
-export const MCP_CONNECT_TIMEOUT_MS = 20_000
+/** the time one server has to connect and list its tools (MCP_CONNECT_TIMEOUT_MS, 20 s) */
+export const MCP_CONNECT_TIMEOUT_MS = envInt('MCP_CONNECT_TIMEOUT_MS', 20_000)
 const TIMED_OUT = Symbol('timed out')
 
 /**

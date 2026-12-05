@@ -7,6 +7,7 @@ import { enqueueJob } from '@december/shared/queue'
 import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
+import { appUrl, billingUrl } from '../../shared/urls'
 import { notificationService } from '../notification/notification.service'
 import { secretsService } from '../secrets/secrets.service'
 import { sessionService } from '../session/session.service'
@@ -120,7 +121,7 @@ const verifyInstallationAccess = async (
                 client_secret: env.GITHUB_CLIENT_SECRET,
                 code,
             }),
-            signal: AbortSignal.timeout(5000),
+            signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS),
         })
         const tokenData = (await tokenResponse.json()) as { access_token?: string }
         const token = tokenData.access_token
@@ -129,7 +130,7 @@ const verifyInstallationAccess = async (
         const auth = { ...GITHUB_API_HEADERS, Authorization: `Bearer ${token}` }
         const userResponse = await fetch('https://api.github.com/user', {
             headers: auth,
-            signal: AbortSignal.timeout(5000),
+            signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS),
         })
         const githubUser = userResponse.ok ? ((await userResponse.json()) as { id?: number }) : {}
         const githubId = githubUser.id != null ? String(githubUser.id) : null
@@ -137,7 +138,7 @@ const verifyInstallationAccess = async (
         for (let page = 1; page <= MAX_REPO_LIST_PAGES; page++) {
             const response = await fetch(
                 `https://api.github.com/user/installations?per_page=100&page=${page}`,
-                { headers: auth, signal: AbortSignal.timeout(5000) }
+                { headers: auth, signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS) }
             )
             if (!response.ok) break
             const json = (await response.json()) as { installations?: { id?: number }[] }
@@ -516,7 +517,7 @@ const startGithubRun = async (data: StartGithubRun): Promise<StartGithubRunResul
     } catch (err) {
         // our own errors (no balance, too many running sessions, a bad key) are meant for people
         if (err instanceof AppError) {
-            const billing = `${(env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')}/settings/billing`
+            const billing = billingUrl()
             const message =
                 err.statusCode === 402 ? `${err.message} Add credits: ${billing}` : err.message
             if (announce) await replyOnGithub({ token, run, body: message })
@@ -597,8 +598,7 @@ const loadInstallationOwner = async (installationId: string) => {
     }
 }
 
-const claimLink = () =>
-    `${(env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')}/settings/repositories`
+const claimLink = () => appUrl('/settings/repositories')
 
 const isBotAuthor = (login?: string | null, type?: string | null) =>
     type === 'Bot' || isDecemberBotLogin(login) || Boolean(login?.endsWith('[bot]'))

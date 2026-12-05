@@ -1,5 +1,6 @@
 import { Router } from 'express'
 
+import { env } from '../../env'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { createRateLimiter } from '../../middleware/rate-limiter'
 
@@ -9,7 +10,7 @@ import { settingController } from './setting.controller'
 // account from filling them
 const feedbackLimiter = createRateLimiter({
     windowMs: 60 * 60 * 1000,
-    limit: 10,
+    limit: env.RATE_LIMIT_FEEDBACK,
     message: 'Too much feedback at once. Try again in an hour.',
     prefix: 'rl:setting-feedback:',
 })
@@ -18,7 +19,7 @@ const feedbackLimiter = createRateLimiter({
 // trying many
 const passwordLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: 10,
+    limit: env.RATE_LIMIT_PASSWORD_CHANGE,
     message: 'Too many password changes. Try again in 15 minutes.',
     prefix: 'rl:setting-password:',
 })

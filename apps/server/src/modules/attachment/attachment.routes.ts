@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BYTES } from '@december/shared'
+import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_MB } from '@december/shared'
 import express, { Router } from 'express'
 
 import { authMiddleware } from '../../middleware/auth.middleware'
@@ -14,7 +14,7 @@ const readFile = express.raw({ type: 'application/octet-stream', limit: ATTACHME
 const readFileBody = (req: Request, res: Response, next: NextFunction) =>
     readFile(req, res, (error?: unknown) => {
         if ((error as { type?: string } | undefined)?.type === 'entity.too.large') {
-            return next(new AppError('the file is larger than 5 MB', 413))
+            return next(new AppError(`the file is larger than ${ATTACHMENT_MAX_MB} MB`, 413))
         }
         return next(error)
     })

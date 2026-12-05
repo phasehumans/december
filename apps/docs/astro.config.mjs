@@ -48,6 +48,7 @@ export default defineConfig({
         // 302, not the default 301/308: browsers cache permanent redirects, so a later change would not reach them
         '/blog': { status: 302, destination: '/me' },
         '/llm.txt': '/llms.txt',
+        '/llms-full.txt': '/llms.txt',
         '/login': 'https://app.trydecember.com/login',
     },
     integrations: [mdx()],

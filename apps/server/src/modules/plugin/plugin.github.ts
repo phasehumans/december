@@ -13,6 +13,7 @@ import { gunzipSync } from 'node:zlib'
 
 import { isInternalAddress } from '@december/shared'
 
+import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 
 import type { GithubPluginSource, RepoArchive, RepoArchiveEntry } from './plugin.types'
@@ -23,7 +24,7 @@ export const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024
 /** the largest unzipped archive the server reads */
 export const MAX_UNZIPPED_BYTES = 80 * 1024 * 1024
 export const MAX_ARCHIVE_ENTRIES = 20_000
-export const ARCHIVE_TIMEOUT_MS = 30_000
+export const ARCHIVE_TIMEOUT_MS = env.PLUGIN_ARCHIVE_TIMEOUT_MS
 
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
 const REPO = /^[A-Za-z0-9._-]{1,100}$/

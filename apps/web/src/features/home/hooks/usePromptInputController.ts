@@ -1,4 +1,8 @@
-import { ATTACHMENT_MAX_FILES, checkAttachment } from '@december/shared/attachments'
+import {
+    ATTACHMENT_MAX_FILES,
+    ATTACHMENT_MAX_MB,
+    checkAttachment,
+} from '@december/shared/attachments'
 import { REASONING_LABELS, WALLET_MODELS, WALLET_PROVIDER } from '@december/shared/reasoning'
 import { useQuery } from '@tanstack/react-query'
 import { KeyRound, Folder } from 'lucide-react'
@@ -147,7 +151,7 @@ export const usePromptInputController = ({
                 reason === 'count'
                     ? `Up to ${ATTACHMENT_MAX_FILES} files for each prompt.`
                     : reason === 'size'
-                      ? `${file.name} is over 5 MB.`
+                      ? `${file.name} is over ${ATTACHMENT_MAX_MB} MB.`
                       : reason === 'empty'
                         ? `${file.name} is empty.`
                         : `${file.name} cannot be attached. Use images or text files.`

@@ -184,8 +184,9 @@ describe('GitHubApp Service - Unit Tests', () => {
 
     describe('resolveInstallReturnUrl', () => {
         const appUrl = 'https://app.trydecember.com'
+        const webUrl = 'https://trydecember.com'
         const prod = (returnUrl: string) =>
-            resolveInstallReturnUrl({ returnUrl, appUrl, isProduction: true })
+            resolveInstallReturnUrl({ returnUrl, appUrl, webUrl, isProduction: true })
 
         it('keeps relative paths on the app host', () => {
             expect(prod('/settings/repositories')).toBe(

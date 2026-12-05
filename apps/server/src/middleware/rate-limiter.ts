@@ -88,10 +88,12 @@ export const createRateLimiter = (options: RateLimiterOptions = {}) => {
     })
 }
 
-// Global baseline rate limiter (1000 req / 15 min in prod, 5000 in dev)
+const isDevelopment = env.NODE_ENV === 'development'
+
+// Global baseline rate limiter (RATE_LIMIT_GLOBAL per 15 min; empty: 1000, 5000 in dev)
 export const globalRateLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: env.NODE_ENV === 'development' ? 5000 : 1000,
+    limit: env.RATE_LIMIT_GLOBAL ?? (isDevelopment ? 5000 : 1000),
     message: 'Global API rate limit exceeded',
     prefix: 'rl:global:',
 })
@@ -99,42 +101,42 @@ export const globalRateLimiter = createRateLimiter({
 // Strict rate limiters for specific sensitive modules
 export const authRateLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: env.NODE_ENV === 'development' ? 100 : 30,
+    limit: env.RATE_LIMIT_AUTH ?? (isDevelopment ? 100 : 30),
     message: 'Too many authentication attempts, please try again after 15 minutes',
     prefix: 'rl:auth:',
 })
 
 export const refreshRateLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: env.NODE_ENV === 'development' ? 500 : 150,
+    limit: env.RATE_LIMIT_REFRESH ?? (isDevelopment ? 500 : 150),
     message: 'Too many session refresh requests, please try again later',
     prefix: 'rl:refresh:',
 })
 
 export const runtimeRateLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    limit: 30,
+    limit: env.RATE_LIMIT_RUNTIME,
     message: 'Too many runtime execution requests, please try again in a minute',
     prefix: 'rl:runtime:',
 })
 
 export const cliRateLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    limit: 60,
+    limit: env.RATE_LIMIT_CLI,
     message: 'CLI rate limit exceeded',
     prefix: 'rl:cli:',
 })
 
 export const deviceCodeLimiter = createRateLimiter({
     windowMs: 5 * 60 * 1000,
-    limit: 5,
+    limit: env.RATE_LIMIT_DEVICE_CODE,
     message: 'Too many device code generation requests, please try again after 5 minutes',
     prefix: 'rl:device:',
 })
 
 export const deviceTokenPollLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: 180,
+    limit: env.RATE_LIMIT_DEVICE_POLL,
     message: 'Too many device token polling requests, please try again later',
     prefix: 'rl:device-poll:',
 })

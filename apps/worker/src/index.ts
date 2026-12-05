@@ -471,14 +471,12 @@ export const worker = new Worker(
                 `[WORKER ENGINE] E2B Sandbox container '${provisionResult.sandboxId}' is RUNNING (isMock: ${provisionResult.isMock}). Initializing agent session...`
             )
 
-            const isProd = process.env.NODE_ENV === 'production'
-            const defaultApiUrl = isProd
-                ? 'https://api.trydecember.com/api/v1'
-                : 'http://localhost:4000/api/v1'
-
-            const apiHostUrl = process.env.SERVER_URL
-                ? `${process.env.SERVER_URL.replace(/\/+$/, '')}/api/v1`
-                : process.env.API_URL || defaultApiUrl
+            // the api the agent in the sandbox calls back, from SERVER_URL
+            const serverUrl = process.env.SERVER_URL?.trim()
+            if (process.env.NODE_ENV === 'production' && !serverUrl) {
+                throw new Error('SERVER_URL must be configured in production for Worker.')
+            }
+            const apiHostUrl = `${(serverUrl || 'http://localhost:4000').replace(/\/+$/, '')}/api/v1`
             const stream = await E2BSandboxService.runAgentSession({
                 sessionId,
                 userId,

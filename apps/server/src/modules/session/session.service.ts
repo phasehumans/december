@@ -39,6 +39,7 @@ import {
     pushSteering,
     releaseRun as releaseRunMark,
 } from '../../shared/run-mark'
+import { billingUrl } from '../../shared/urls'
 import { getIO } from '../../socket'
 import { attachmentService } from '../attachment/attachment.service'
 import { byokService } from '../byok/byok.service'
@@ -1382,7 +1383,7 @@ const streamSearchResponse = async (data: StreamSearchResponse) => {
     })
     if (!hasBalance) {
         throw new AppError(
-            'Insufficient credits in December Wallet. Please add credits at https://app.trydecember.com/settings/billing to continue using Search.',
+            `Insufficient credits in December Wallet. Please add credits at ${billingUrl()} to continue using Search.`,
             402
         )
     }
@@ -1640,7 +1641,7 @@ const getSessionFileContent = async (
             sessionId,
             command: READ_WORKSPACE_FILE_SCRIPT,
             envs: { ROOT: '/workspace', FILE_PATH: cleanPath },
-            timeoutMs: 20_000,
+            timeoutMs: env.WORKSPACE_FILE_READ_TIMEOUT_MS,
         }))
     } catch (error) {
         console.warn(`[Session] could not read ${cleanPath} in session ${sessionId}:`, error)

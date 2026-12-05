@@ -167,6 +167,12 @@ const result = await Bun.build({
                     ? 'https://api.trydecember.com'
                     : 'http://localhost:4000')
         ),
+        // the attachment limits (packages/shared/src/attachments.ts); empty means the default
+        'process.env.ATTACHMENT_MAX_FILES': JSON.stringify(process.env.ATTACHMENT_MAX_FILES || ''),
+        'process.env.ATTACHMENT_MAX_MB': JSON.stringify(process.env.ATTACHMENT_MAX_MB || ''),
+        'process.env.ATTACHMENT_SESSION_MAX_MB': JSON.stringify(
+            process.env.ATTACHMENT_SESSION_MAX_MB || ''
+        ),
         'process.env.GITHUB_CLIENT_ID': JSON.stringify(
             process.env.PUBLIC_GITHUB_CLIENT_ID ||
                 process.env.GITHUB_CLIENT_ID ||

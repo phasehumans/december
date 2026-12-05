@@ -30,3 +30,7 @@ export const getServerUrl = (env?: string): string =>
         : DEFAULT_DEV_SERVER_URL)
 
 export const getApiV1Url = (env?: string): string => `${getServerUrl(env)}/api/v1`
+
+// the git author of the commits the agent makes in a sandbox
+export const AGENT_GIT_NAME = 'December Agent'
+export const AGENT_GIT_EMAIL = 'agent@trydecember.com'

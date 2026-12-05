@@ -1,5 +1,7 @@
 import { Sandbox } from 'e2b'
 
+import { env } from '../../env'
+
 export interface SandboxCommandOptions {
     sandboxId?: string | null
     sessionId?: string
@@ -31,9 +33,15 @@ export const executeSandboxCommand = async (
         return mockSandboxRunner(options)
     }
 
-    const { sandboxId, command, cwd = '/workspace', timeoutMs = 120000, envs } = options
+    const {
+        sandboxId,
+        command,
+        cwd = '/workspace',
+        timeoutMs = env.SANDBOX_COMMAND_TIMEOUT_MS,
+        envs,
+    } = options
 
-    const apiKey = process.env.E2B_API_KEY
+    const apiKey = env.E2B_API_KEY
     if (!apiKey || !sandboxId || sandboxId.startsWith('mock-') || process.env.NODE_ENV === 'test') {
         return {
             exitCode: 0,

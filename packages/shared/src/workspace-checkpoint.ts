@@ -4,9 +4,12 @@
  * server restores one on /rewind. The snapshots live in their own git directory, so the
  * repository's own history, branches and index are never touched.
  */
+
+import { AGENT_GIT_EMAIL, AGENT_GIT_NAME } from './constants'
+
 export const CHECKPOINT_WORKSPACE = '/workspace'
 
-const GIT = `git -c user.name="December Agent" -c user.email="agent@trydecember.com" --git-dir="$HOME/.december/checkpoints" --work-tree=${CHECKPOINT_WORKSPACE}`
+const GIT = `git -c user.name="${AGENT_GIT_NAME}" -c user.email="${AGENT_GIT_EMAIL}" --git-dir="$HOME/.december/checkpoints" --work-tree=${CHECKPOINT_WORKSPACE}`
 
 const turnRef = (sequence: number) => `refs/december/turns/${Math.trunc(sequence)}`
 

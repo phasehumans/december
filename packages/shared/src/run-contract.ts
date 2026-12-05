@@ -33,6 +33,9 @@ export const STOP_REQUEST_SECONDS = QUEUED_RUN_MARK_SECONDS
 export const IDLE_STOP_MINUTES = [10, 30, 60] as const
 export type IdleStopMinutes = (typeof IDLE_STOP_MINUTES)[number]
 export const DEFAULT_IDLE_STOP_MINUTES: IdleStopMinutes = 10
+/** a value (SANDBOX_IDLE_STOP_MINUTES, a saved setting) when it is one of the choices, else 10 */
+export const toIdleStopMinutes = (value: unknown): IdleStopMinutes =>
+    IDLE_STOP_MINUTES.find((choice) => choice === Number(value)) ?? DEFAULT_IDLE_STOP_MINUTES
 /** a sandbox that has been starting this long is left over from a crashed worker */
 export const STALE_SANDBOX_START_MS = 15 * 60 * 1000
 

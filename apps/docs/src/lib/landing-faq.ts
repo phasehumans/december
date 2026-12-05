@@ -13,7 +13,7 @@ export const landingFaq: FaqEntry[] = [
         label: 'Comparison',
         question: 'How is December different from Claude Code or Codex?',
         answer: [
-            "Those tools are built around one company's models. December works with any model, and it can also run on the Claude Code or Codex plan you already pay for.",
+            "Those tools are built around one company's models. December works with any model, and it can also run on a Claude, ChatGPT, GitHub Copilot, or Gemini plan you already pay for.",
             'It is fully open source under the MIT license, and it can run in cloud sandboxes with live previews, not just in your terminal.',
         ],
     },

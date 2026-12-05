@@ -3,6 +3,9 @@ import { describe, expect, it } from 'bun:test'
 import {
     ATTACHMENT_MAX_BYTES,
     ATTACHMENT_MAX_FILES,
+    ATTACHMENT_MAX_MB,
+    ATTACHMENT_SESSION_MAX_BYTES,
+    ATTACHMENT_SESSION_MAX_MB,
     checkAttachment,
     getAttachmentKind,
     safeAttachmentName,
@@ -76,5 +79,12 @@ describe('prompt attachments', () => {
         )
         expect(checkAttachment({ name: 'notes.txt', size: 0, count: 0 })).toBe('empty')
         expect(checkAttachment({ name: 'notes.txt', size: 10, count: 5 })).toBe('count')
+    })
+})
+
+describe('limits from the env', () => {
+    it('keeps the defaults when the env has no value', () => {
+        expect(ATTACHMENT_MAX_BYTES).toBe(ATTACHMENT_MAX_MB * 1024 * 1024)
+        expect(ATTACHMENT_SESSION_MAX_BYTES).toBe(ATTACHMENT_SESSION_MAX_MB * 1024 * 1024)
     })
 })

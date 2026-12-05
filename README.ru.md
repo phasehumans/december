@@ -9,7 +9,8 @@
 December является более совершенным агентом для программирования. Он читает ваш код, вносит изменения и выполняет команды в терминале или в облаке на [trydecember.com](https://trydecember.com).
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8e15b973-eddc-4bcb-96a0-26d37c35c718" alt="December" width="100%"/>
+  <img src="https://trydecember.com/illustrations/terminal.png" alt="December running in a terminal" width="49%"/>
+  <img src="https://trydecember.com/illustrations/web.png" alt="December Cloud running in a web browser" width="49%"/>
 </p>
 
 - Любая модель. Подключите подписку, за которую вы уже платите (Claude, ChatGPT, GitHub Copilot или Gemini), войдите в аккаунт December или используйте свои API-ключи от более чем 40 провайдеров.

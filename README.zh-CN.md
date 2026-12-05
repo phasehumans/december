@@ -9,7 +9,8 @@
 December 是一个更好的编程智能体。它读取你的代码、编写修改并运行命令，可以在终端中使用，也可以在云端 [trydecember.com](https://trydecember.com) 使用。
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8e15b973-eddc-4bcb-96a0-26d37c35c718" alt="December" width="100%"/>
+  <img src="https://trydecember.com/illustrations/terminal.png" alt="December running in a terminal" width="49%"/>
+  <img src="https://trydecember.com/illustrations/web.png" alt="December Cloud running in a web browser" width="49%"/>
 </p>
 
 - 支持任意模型。可以关联你已付费的套餐（Claude、ChatGPT、GitHub Copilot 或 Gemini），登录 December 账号，或使用来自 40 多家服务商的 API 密钥。

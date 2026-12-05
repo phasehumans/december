@@ -10,6 +10,7 @@ import {
 } from '@december/shared'
 import { detectGitProvider, getGitProvider } from '@december/shared/git'
 
+import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 
 import { smartSearchFiltersSchema } from './session.schema'
@@ -192,9 +193,9 @@ export const toPullRequestState = (value: unknown): PullRequestState =>
  */
 export const PULL_REQUEST_REFRESH_TIMING = {
     /** the list answers after this, the refresh ends in the background */
-    waitMs: 2000,
+    waitMs: env.PR_REFRESH_WAIT_MS,
     /** a refresh that hangs this long no longer stops a new one */
-    lockMs: 30_000,
+    lockMs: env.PR_REFRESH_LOCK_MS,
 }
 
 /** the column that orders rows with the same, or no, value of the sort column */

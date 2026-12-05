@@ -35,7 +35,7 @@ import type {
 
 const ANALYTICS_TTL_SECONDS = 5 * 60
 const HEALTH_TTL_SECONDS = 30
-const CHECK_TIMEOUT_MS = 2000
+const CHECK_TIMEOUT_MS = env.HEALTH_CHECK_TIMEOUT_MS
 
 // how long the event loop waits behind other work: a sign the server is overloaded
 const loopDelay = monitorEventLoopDelay({ resolution: 20 })

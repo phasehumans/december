@@ -1,3 +1,5 @@
+import { env } from '../../../env'
+
 import { renderBaseEmail } from './base.template'
 
 // 'signup' is a new user verifying their email, 'password_reset' is a user who forgot their password.
@@ -44,7 +46,9 @@ export const renderOtpEmail = ({
 }: RenderOtpEmailOptions): RenderedEmail => {
     const copy = OTP_COPY[type] ?? OTP_COPY.signup
     const subject = `${copy.subject}: ${otp}`
-    const previewText = `${copy.codeLabel} is ${otp}. Valid for 10 minutes.`
+    const minutes = env.LOGIN_CODE_TTL_MINUTES
+    const validFor = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
+    const previewText = `${copy.codeLabel} is ${otp}. Valid for ${validFor}.`
     const heading = copy.heading
     const description = copy.description
     const securityNotice = copy.notice
@@ -78,7 +82,7 @@ export const renderOtpEmail = ({
       <tr>
         <td style='padding-bottom: 36px; text-align: center;'>
           <p class='text-secondary' style='margin: 0; font-size: 13px; line-height: 20px; color: #57534e;'>
-            This code expires in <strong class='text-primary' style='color: #1c1917; font-weight: 600;'>10 minutes</strong>.
+            This code expires in <strong class='text-primary' style='color: #1c1917; font-weight: 600;'>${validFor}</strong>.
           </p>
           <p class='text-muted' style='margin: 0; font-size: 12px; line-height: 18px; color: #a8a29e;'>
             ${securityNotice}
@@ -100,7 +104,7 @@ ${description}
 
 ${copy.codeLabel}: ${otp}
 
-This code expires in 10 minutes.
+This code expires in ${validFor}.
 
 ${securityNotice}
 

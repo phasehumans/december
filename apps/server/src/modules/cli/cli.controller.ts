@@ -1,5 +1,6 @@
 import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
+import { billingUrl } from '../../shared/urls'
 
 import { ChatCompletionsSchema } from './cli.schema'
 import { cliService } from './cli.service'
@@ -17,7 +18,7 @@ const chatCompletions = asyncHandler(async (req: Request, res: Response) => {
     const hasBalance = await cliService.verifyWalletBalance({ userId })
     if (!hasBalance) {
         throw new AppError(
-            'Insufficient credits in December Wallet. Please add credits at https://app.trydecember.com/settings/billing or configure Bring Your Own Key (BYOK) via `/login` to continue using December.',
+            `Insufficient credits in December Wallet. Please add credits at ${billingUrl()} or configure Bring Your Own Key (BYOK) via \`/login\` to continue using December.`,
             402
         )
     }

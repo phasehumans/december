@@ -1,5 +1,6 @@
 import { Router } from 'express'
 
+import { env } from '../../env'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { createRateLimiter } from '../../middleware/rate-limiter'
 
@@ -8,7 +9,7 @@ import { sessionCommandController } from './sessioncommand.controller'
 // /compact, /btw and titles call a model; /codesearch and /tasks reach the machine
 const modelCommandLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    limit: 20,
+    limit: env.RATE_LIMIT_MODEL_COMMAND,
     message: 'Too many commands. Try again in a minute.',
     prefix: 'rl:session-command-model:',
 })

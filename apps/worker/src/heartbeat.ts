@@ -1,5 +1,7 @@
 import os from 'os'
 
+import { envInt } from './env-number'
+
 const BEAT_MS = 30_000
 const HOUR_MS = 60 * 60 * 1000
 // one hash for all workers: the admin system tab reads it with one HGETALL
@@ -58,7 +60,8 @@ export const startWorkerHeartbeat = (data: { redis: RedisLike; jobs?: JobEvents 
 
     const pingBetterStack = () => {
         if (!betterStackUrl) return
-        fetch(betterStackUrl, { signal: AbortSignal.timeout(10_000) }).catch(() => {
+        const timeoutMs = envInt('HEARTBEAT_PING_TIMEOUT_MS', 10_000)
+        fetch(betterStackUrl, { signal: AbortSignal.timeout(timeoutMs) }).catch(() => {
             // Intentionally swallowed: Better Stack alerts only after several missed pings
         })
     }

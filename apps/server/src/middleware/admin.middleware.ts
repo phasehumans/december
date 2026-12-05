@@ -128,7 +128,7 @@ export const requireAdminCode = async (req: Request, res: Response, next: NextFu
 
 const adminWriteLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: 60,
+    limit: env.RATE_LIMIT_ADMIN_WRITE,
     prefix: 'rl:admin:write:',
     message: 'Too many admin actions. Wait a few minutes.',
 })

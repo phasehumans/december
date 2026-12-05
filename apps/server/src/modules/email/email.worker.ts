@@ -4,6 +4,7 @@ import Redis from 'ioredis'
 import resend from '../../config/email'
 import { env } from '../../env'
 import { claimOnce } from '../../shared/claim-once'
+import { appUrl as sharedAppUrl } from '../../shared/urls'
 import { getAdminPath } from '../admin/admin.utils'
 import { renderOtpEmail } from '../auth/templates/otp.template'
 import { notificationService } from '../notification/notification.service'
@@ -15,7 +16,7 @@ import type { EmailJobData, ProcessEmailJobResult } from './email.types'
 export const processEmailJob = async (job: Job<EmailJobData>): Promise<ProcessEmailJobResult> => {
     const data = job.data
     const fromEmail = env.SENDER_EMAIL || 'onboarding@resend.dev'
-    const appUrl = (env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')
+    const appUrl = sharedAppUrl()
 
     if (data.type === 'otp') {
         const { to, otp, otpType = 'signup' } = data

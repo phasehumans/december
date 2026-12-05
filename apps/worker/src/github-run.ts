@@ -1,5 +1,6 @@
 import { prisma } from '@december/database'
 import {
+    AGENT_GIT_EMAIL,
     createInstallationToken,
     createIssueComment,
     createPullRequest,
@@ -9,6 +10,7 @@ import {
     toPullRequestSettings,
 } from '@december/shared'
 
+import { envInt } from './env-number'
 import { shellQuote as sh } from './shell-quote'
 
 import type { GithubRun, ReviewLineComment } from '@december/shared'
@@ -32,9 +34,11 @@ type SandboxLike = {
 const WORKSPACE = '/workspace'
 const REVIEW_FILE = '.december/review.json'
 const MAX_REVIEW_COMMENTS = 10
-const TEST_TIMEOUT_MS = 15 * 60 * 1000
+// GITHUB_RUN_TEST_TIMEOUT_MS and SANDBOX_COMMAND_TIMEOUT_MS, 15 and 2 minutes when empty
+const TEST_TIMEOUT_MS = envInt('GITHUB_RUN_TEST_TIMEOUT_MS', 15 * 60 * 1000)
+const COMMAND_TIMEOUT_MS = envInt('SANDBOX_COMMAND_TIMEOUT_MS', 120_000)
 
-const run = async (sandbox: SandboxLike, cmd: string, timeoutMs = 120_000) => {
+const run = async (sandbox: SandboxLike, cmd: string, timeoutMs = COMMAND_TIMEOUT_MS) => {
     try {
         const res = await sandbox.commands!.run(cmd, { cwd: WORKSPACE, timeoutMs })
         return {
@@ -123,7 +127,7 @@ export const prepareGithubWorkspace = async (data: {
     await run(sandbox, `mkdir -p .december && echo '.december/' >> .git/info/exclude`)
     await run(
         sandbox,
-        'git config user.name "December" && git config user.email "agent@trydecember.com"'
+        `git config user.name "December" && git config user.email "${AGENT_GIT_EMAIL}"`
     )
 
     let workBranch: string

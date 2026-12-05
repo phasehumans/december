@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto'
 import {
     ATTACHMENT_MAX_BYTES,
     ATTACHMENT_MAX_FILES,
+    ATTACHMENT_MAX_MB,
     ATTACHMENT_SESSION_MAX_BYTES,
+    ATTACHMENT_SESSION_MAX_MB,
     safeAttachmentName,
 } from '@december/shared'
 
@@ -35,7 +37,7 @@ const uploadAttachment = async (data: UploadAttachment): Promise<AttachmentInfo>
 
     if (content.length === 0) throw new AppError('the file is empty', 400)
     if (content.length > ATTACHMENT_MAX_BYTES) {
-        throw new AppError('the file is larger than 5 MB', 413)
+        throw new AppError(`the file is larger than ${ATTACHMENT_MAX_MB} MB`, 413)
     }
 
     const safeName = safeAttachmentName(name)
@@ -46,7 +48,10 @@ const uploadAttachment = async (data: UploadAttachment): Promise<AttachmentInfo>
 
     const usedBytes = await attachmentRepository.sumSessionBytes(sessionId)
     if (usedBytes + content.length > ATTACHMENT_SESSION_MAX_BYTES) {
-        throw new AppError('this session has no room for more files (50 MB for each session)', 413)
+        throw new AppError(
+            `this session has no room for more files (${ATTACHMENT_SESSION_MAX_MB} MB for each session)`,
+            413
+        )
     }
 
     const id = randomUUID()

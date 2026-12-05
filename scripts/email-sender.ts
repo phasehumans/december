@@ -60,9 +60,8 @@ export const loadSmtpCredentials = (options?: {
         }
     }
 
-    const envSender = process.env.SMTP_USER || process.env.SMTP_EMAIL || process.env.GMAIL_USER
-    const envPassword =
-        process.env.SMTP_PASS || process.env.SMTP_PASSWORD || process.env.GMAIL_APP_PASSWORD
+    const envSender = process.env.SMTP_USER
+    const envPassword = process.env.SMTP_PASS
 
     if (envSender && envPassword) {
         return {

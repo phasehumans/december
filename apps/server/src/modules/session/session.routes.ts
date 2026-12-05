@@ -1,5 +1,6 @@
 import { Router } from 'express'
 
+import { env } from '../../env'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { createRateLimiter } from '../../middleware/rate-limiter'
 
@@ -8,7 +9,7 @@ import { sessionController } from './session.controller'
 // each smart search may call a model and charge credits; cap it per user
 const smartSearchLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    limit: 30,
+    limit: env.RATE_LIMIT_SMART_SEARCH,
     message: 'Too many searches. Try again in a minute.',
     prefix: 'rl:smart-search:',
 })
@@ -16,7 +17,7 @@ const smartSearchLimiter = createRateLimiter({
 // each stop sends an interrupt and can queue a sandbox pause; cap it per user
 const stopLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    limit: 30,
+    limit: env.RATE_LIMIT_SESSION_STOP,
     message: 'Too many stops. Try again in a minute.',
     prefix: 'rl:session-stop:',
 })
@@ -24,7 +25,7 @@ const stopLimiter = createRateLimiter({
 // each one asks the git host to open a pull request; cap it per user
 const createPullRequestLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    limit: 10,
+    limit: env.RATE_LIMIT_PULL_REQUEST,
     message: 'Too many pull requests. Try again in a minute.',
     prefix: 'rl:session-pull-request:',
 })

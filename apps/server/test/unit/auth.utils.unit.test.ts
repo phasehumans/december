@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 
+import { env } from '../../src/env'
 import {
     hashRefreshToken,
     getNameFromEmail,
@@ -9,6 +10,8 @@ import {
     verifyTokenIgnoringExpiry,
     getTokenIssuedAtMs,
     isTokenReplaced,
+    parseDurationMs,
+    sessionTtlMs,
     TOKEN_GRACE_PERIOD_MS,
     extractToken,
     sendOTP,
@@ -178,5 +181,28 @@ describe('Auth Utils - Unit Tests', () => {
                 emailService.sendOtpEmail = originalSendOtp
             }
         })
+    })
+})
+
+describe('session time from ACCESS_TOKEN_EXPIRES_IN', () => {
+    it('reads durations the way jsonwebtoken does', () => {
+        expect(parseDurationMs('30d')).toBe(30 * 24 * 60 * 60 * 1000)
+        expect(parseDurationMs('12h')).toBe(12 * 60 * 60 * 1000)
+        expect(parseDurationMs('15m')).toBe(15 * 60 * 1000)
+        expect(parseDurationMs('90s')).toBe(90 * 1000)
+        expect(parseDurationMs('2w')).toBe(14 * 24 * 60 * 60 * 1000)
+        expect(parseDurationMs('500')).toBe(500)
+        expect(parseDurationMs(' 7 D ')).toBe(7 * 24 * 60 * 60 * 1000)
+    })
+
+    it('gives null for a value it cannot read', () => {
+        expect(parseDurationMs('')).toBeNull()
+        expect(parseDurationMs('soon')).toBeNull()
+        expect(parseDurationMs('0d')).toBeNull()
+        expect(parseDurationMs('-5d')).toBeNull()
+    })
+
+    it('uses the env value for the session time', () => {
+        expect(sessionTtlMs()).toBe(parseDurationMs(env.ACCESS_TOKEN_EXPIRES_IN) ?? 0)
     })
 })

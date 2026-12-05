@@ -1,5 +1,6 @@
 import { Router } from 'express'
 
+import { env } from '../../env'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { createRateLimiter } from '../../middleware/rate-limiter'
 
@@ -9,7 +10,7 @@ import { byokController } from './byok.controller'
 // route from being used to test stolen keys in bulk.
 const keyCheckLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: 10,
+    limit: env.RATE_LIMIT_KEY_CHECK,
     message: 'Too many key checks. Try again in 15 minutes.',
     prefix: 'rl:byok-check:',
 })

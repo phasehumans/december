@@ -17,6 +17,16 @@ const emptyAsUndefined = z.preprocess(
     z.string().min(1).optional()
 )
 
+const emptyToUndefined = (val: unknown) =>
+    typeof val === 'string' && val.trim() === '' ? undefined : val
+
+// a whole number at or above min; empty means the default
+const intOrDefault = (fallback: number, min = 0) =>
+    z.preprocess(emptyToUndefined, z.coerce.number().int().min(min).default(fallback))
+
+// a whole number above zero, or undefined when empty
+const optionalInt = z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).optional())
+
 const envSchema = z
     .object({
         PORT: z.coerce.number().default(4000),
@@ -98,10 +108,14 @@ const envSchema = z
         // comma-separated; only these verified accounts can use the admin panel (#624)
         ADMIN_EMAILS: emptyAsUndefined,
         // the web path of the admin panel. only admins are told it (profile.adminPath)
-        ADMIN_PATH: z
-            .string()
-            .regex(/^\/[a-z0-9-]{6,64}$/, 'ADMIN_PATH must look like /ops-x7k2q')
-            .optional(),
+        // empty means not set, so the ADMIN_PATH= line of .env.example parses
+        ADMIN_PATH: z.preprocess(
+            (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+            z
+                .string()
+                .regex(/^\/[a-z0-9-]{6,64}$/, 'ADMIN_PATH must look like /ops-x7k2q')
+                .optional()
+        ),
         // the most credits an admin gives in 24 hours, in cents: approved requests and
         // credits added by hand together ($50)
         ADMIN_DAILY_CREDIT_CAP_CENTS: z.coerce.number().int().min(0).default(5000),
@@ -118,6 +132,106 @@ const envSchema = z
         GITHUB_APP_NAME: emptyAsUndefined,
         GITHUB_APP_PRIVATE_KEY: emptyAsUndefined,
         GITHUB_APP_WEBHOOK_SECRET: emptyAsUndefined,
+
+        // product limits. each default is the value the code had before it moved here
+        // the one-time free credits a user can request (#624 part 2), in cents
+        FREE_CREDITS_IN_CENTS: intOrDefault(500),
+        // how long a sign-in or sign-up code works
+        LOGIN_CODE_TTL_MINUTES: intOrDefault(10, 1),
+        // a deleted account is purged for good this long after the delete
+        ACCOUNT_PURGE_AFTER_DAYS: intOrDefault(90, 1),
+        // files sent with a prompt (#634). the web build reads the same keys
+        ATTACHMENT_MAX_FILES: intOrDefault(5, 1),
+        ATTACHMENT_MAX_MB: intOrDefault(5, 1),
+        ATTACHMENT_SESSION_MAX_MB: intOrDefault(50, 1),
+        // requests per 15 minutes (global, auth, refresh) or per minute (runtime, cli).
+        // empty: 5000, 100 and 500 in development, 1000, 30 and 150 elsewhere; 30 and 60
+        RATE_LIMIT_GLOBAL: optionalInt,
+        RATE_LIMIT_AUTH: optionalInt,
+        RATE_LIMIT_REFRESH: optionalInt,
+        RATE_LIMIT_RUNTIME: intOrDefault(30, 1),
+        RATE_LIMIT_CLI: intOrDefault(60, 1),
+        // the limits of single routes. the window of each is in the code: per minute, per 15
+        // minutes (15m), per 5 minutes (5m) or per hour (1h). .env.test sets 1000 for the
+        // routes that tests call many times
+        RATE_LIMIT_DEVICE_CODE: intOrDefault(5, 1), // 5m, cli sign-in codes
+        RATE_LIMIT_DEVICE_POLL: intOrDefault(180, 1), // 15m, cli sign-in polling
+        RATE_LIMIT_MODEL_COMMAND: intOrDefault(20, 1), // per minute, /model in a session
+        RATE_LIMIT_KEY_CHECK: intOrDefault(10, 1), // 15m, checking an own api key
+        RATE_LIMIT_RAZORPAY_WEBHOOK: intOrDefault(120, 1), // per minute
+        RATE_LIMIT_BILLING_ORDER: intOrDefault(15, 1), // per minute, new top-up orders
+        RATE_LIMIT_BILLING_VERIFY: intOrDefault(30, 1), // per minute, payment checks
+        RATE_LIMIT_CREDIT_REQUEST: intOrDefault(5, 1), // 1h, free credit requests
+        RATE_LIMIT_SMART_SEARCH: intOrDefault(30, 1), // per minute
+        RATE_LIMIT_SESSION_STOP: intOrDefault(30, 1), // per minute
+        RATE_LIMIT_PULL_REQUEST: intOrDefault(10, 1), // per minute, opening a pull request
+        RATE_LIMIT_PLUGIN_FETCH: intOrDefault(30, 1), // 15m, fetching a plugin
+        RATE_LIMIT_SECRET_VALUE: intOrDefault(60, 1), // 15m, reading a secret value
+        RATE_LIMIT_TEAM_INVITE: intOrDefault(30, 1), // 1h, team invites
+        RATE_LIMIT_FEEDBACK: intOrDefault(10, 1), // 1h, feedback messages
+        RATE_LIMIT_PASSWORD_CHANGE: intOrDefault(10, 1), // 15m, settings password change
+        RATE_LIMIT_ADMIN_WRITE: intOrDefault(60, 1), // 15m, admin panel changes
+
+        // internal timeouts, in ms. each default is the value the code had before
+        GITHUB_API_TIMEOUT_MS: intOrDefault(5000, 1), // github sign-in and app install calls
+        GITHUB_INSTALLATION_TIMEOUT_MS: intOrDefault(3000, 1), // reading an app installation
+        CLOUDFLARE_API_TIMEOUT_MS: intOrDefault(8000, 1), // admin panel cloudflare stats
+        HEALTH_CHECK_TIMEOUT_MS: intOrDefault(2000, 1), // admin system checks (status page: 3x)
+        ADMIN_STATS_QUERY_TIMEOUT_MS: intOrDefault(20000, 1), // one admin stats transaction
+        ADMIN_STATS_STATEMENT_TIMEOUT_MS: intOrDefault(5000, 1), // one admin stats sql statement
+        PLUGIN_ARCHIVE_TIMEOUT_MS: intOrDefault(30000, 1), // downloading a plugin from github
+        SANDBOX_COMMAND_TIMEOUT_MS: intOrDefault(120000, 1), // a command in a sandbox (worker too)
+        SESSION_COMMAND_TIMEOUT_MS: intOrDefault(30000, 1), // a slash command in a sandbox
+        WORKSPACE_FILE_READ_TIMEOUT_MS: intOrDefault(20000, 1), // the file viewer reading a file
+        PR_REFRESH_WAIT_MS: intOrDefault(2000, 1), // the pull request list answers after this
+        PR_REFRESH_LOCK_MS: intOrDefault(30000, 1), // a hung pull request refresh is let go after this
+        // the timeouts below are read by the worker
+        GITHUB_RUN_TEST_TIMEOUT_MS: intOrDefault(900000, 1), // the tests of a github app run
+        MCP_CONNECT_TIMEOUT_MS: intOrDefault(20000, 1), // connecting a user's mcp server
+        PLUGIN_MCP_CONNECT_TIMEOUT_MS: intOrDefault(30000, 1), // connecting a plugin's mcp servers
+        HEARTBEAT_PING_TIMEOUT_MS: intOrDefault(10000, 1), // the better stack heartbeat ping
+        CHECKPOINT_TIMEOUT_MS: intOrDefault(60000, 1), // a workspace snapshot before a turn
+        EPHEMERAL_SANDBOX_TIMEOUT_MS: intOrDefault(600000, 1), // a one-off task sandbox
+        // the sandbox keys below are read by the worker; the server shows the idle default
+        // the idle pause of a user who did not choose one: 10, 30 or 60
+        SANDBOX_IDLE_STOP_MINUTES: z.preprocess(
+            emptyToUndefined,
+            z.coerce
+                .number()
+                .refine((n) => [10, 30, 60].includes(n), 'must be 10, 30 or 60')
+                .default(10)
+        ),
+        // E2B pauses a sandbox this long after its timeout was last set
+        E2B_SANDBOX_TIMEOUT_MINUTES: intOrDefault(30, 1),
+        // the E2B template a new sandbox starts from
+        E2B_TEMPLATE: z.preprocess(emptyToUndefined, z.string().default('base')),
+
+        // the keys below are read by the worker, the agent package, the database package,
+        // docker-compose.yml or scripts/, not by the server. they are here so this schema
+        // lists every key of the env files
+        // cloud sandboxes (worker, and the server's sandbox commands)
+        E2B_API_KEY: emptyAsUndefined,
+        // the test database (packages/database, when NODE_ENV is test). empty in production
+        TEST_DATABASE_URL: emptyAsUndefined,
+        // production redis password (docker-compose.yml). local redis has none
+        REDIS_PASSWORD: emptyAsUndefined,
+        // worker heartbeat ping to Better Stack, optional
+        BETTERSTACK_WORKER_HEARTBEAT_URL: z.preprocess(
+            (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+            z.string().url().optional()
+        ),
+        // agent traces (packages/agent/src/telemetry). 'true' traces local runs outside
+        // development too; keep it false in production
+        DECEMBER_DEV_TELEMETRY: z.preprocess((val) => val === 'true' || val === true, z.boolean()),
+        LANGFUSE_PUBLIC_KEY: emptyAsUndefined,
+        LANGFUSE_SECRET_KEY: emptyAsUndefined,
+        LANGFUSE_BASE_URL: z.preprocess(
+            (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+            z.string().url().default('https://cloud.langfuse.com')
+        ),
+        // gmail smtp for personal notes (scripts/email-sender.ts)
+        SMTP_USER: emptyAsUndefined,
+        SMTP_PASS: emptyAsUndefined,
     })
     .superRefine((data, ctx) => {
         if (data.NODE_ENV === 'production') {

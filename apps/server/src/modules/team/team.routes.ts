@@ -12,7 +12,7 @@ const teamRouter = Router()
 // an invite sends a mail, so it has its own limit for each user
 const inviteLimiter = createRateLimiter({
     windowMs: 60 * 60 * 1000,
-    max: env.NODE_ENV === 'test' ? 1000 : 30,
+    limit: env.RATE_LIMIT_TEAM_INVITE,
     message: 'Too many invites. Please try again later.',
     prefix: 'rl:team:invite:',
 })

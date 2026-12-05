@@ -1,0 +1,127 @@
+[
+    [
+        ["  ", null, null, null],
+        ["✱ ", "#89B4F8", null, 1],
+        ["December", "#E4E4E7", null, 1],
+        [" v0.4.22", "#71717A", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["team@trydecember.com", "#71717A", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["Claude Sonnet 5.5 · Claude Subscription", "#71717A", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["~/code/december (main)", "#71717A", null, null]
+    ],
+    [],
+    [
+        ["  ", null, null, null],
+        ["❭ ", "#89B4F8", "#262629", null],
+        [
+            "add rate limiting to the login route, 5 tries per minute for each IP",
+            "#E4E4E7",
+            "#262629",
+            null
+        ],
+        ["                        ", null, "#262629", null]
+    ],
+    [],
+    [
+        ["  ", null, null, null],
+        ["● ", "#71717A", null, null],
+        ["Wrote", "#E4E4E7", null, null],
+        [" src/middleware/rate-limit.ts", "#A1A1AA", null, null],
+        ["  38 lines", "#71717A", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["● ", "#71717A", null, null],
+        ["Edited", "#E4E4E7", null, null],
+        [" src/auth/auth.routes.ts", "#A1A1AA", null, null],
+        ["  +2", "#6EE7B7", null, null],
+        [" -1", "#F87171", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["     1   ", "#71717A", null, null],
+        ["import { Router } from 'express'", "#A1A1AA", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["     2   ", "#71717A", null, null],
+        ["import { login, logout, refresh } from './auth.controller'", "#A1A1AA", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["     3 ", "#71717A", "#0F2419", null],
+        ["+ ", "#6EE7B7", "#0F2419", null],
+        ["import { loginLimit } from '../middleware/rate-limit'", "#E4E4E7", "#0F2419", null],
+        ["                                   ", null, "#0F2419", null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["     4", "#71717A", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["    17   ", "#71717A", null, null],
+        ["router.post('/refresh', refresh)", "#A1A1AA", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["    18 ", "#71717A", "#2C1214", null],
+        ["- ", "#F87171", "#2C1214", null],
+        ["router.post('/login', login)", "#E4E4E7", "#2C1214", null],
+        ["                                                            ", null, "#2C1214", null]
+    ],
+    [
+        ["  ", null, null, null],
+        ["    18 ", "#71717A", "#0F2419", null],
+        ["+ ", "#6EE7B7", "#0F2419", null],
+        ["router.post('/login', loginLimit, login)", "#E4E4E7", "#0F2419", null],
+        ["                                                ", null, "#0F2419", null]
+    ],
+    [],
+    [
+        ["  ", null, null, null],
+        ["✱ ", "#89B4F8", null, null],
+        ["R", "#FFFFFF", null, null],
+        ["u", "#E4E4E7", null, null],
+        ["nning the auth tests…", "#A1A1AA", null, null],
+        ["  48s", "#71717A", null, null]
+    ],
+    [],
+    [
+        ["  ", null, null, null],
+        [
+            "──────────────────────────────────────────────────────────────────────────────────────────────",
+            "#3F3F46",
+            null,
+            null
+        ]
+    ],
+    [
+        ["  ", null, null, null],
+        ["❭ ", "#A1A1AA", null, null],
+        ["Type to queue a message · esc to interrupt", "#71717A", null, null]
+    ],
+    [
+        ["  ", null, null, null],
+        [
+            "──────────────────────────────────────────────────────────────────────────────────────────────",
+            "#3F3F46",
+            null,
+            null
+        ]
+    ],
+    [
+        ["  ", null, null, null],
+        ["Claude Sonnet 5.5", "#A1A1AA", null, null],
+        ["                                                                 ", null, null, null],
+        ["24.3k tokens", "#71717A", null, null]
+    ]
+]

@@ -9,7 +9,8 @@
 December es un agente de programación mejor. Lee tu código, escribe cambios y ejecuta comandos en tu terminal o en la nube en [trydecember.com](https://trydecember.com).
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8e15b973-eddc-4bcb-96a0-26d37c35c718" alt="December" width="100%"/>
+  <img src="https://trydecember.com/illustrations/terminal.png" alt="December running in a terminal" width="49%"/>
+  <img src="https://trydecember.com/illustrations/web.png" alt="December Cloud running in a web browser" width="49%"/>
 </p>
 
 - Usa cualquier modelo. Vincula un plan que ya pagas (Claude, ChatGPT, GitHub Copilot o Gemini), inicia sesión con December o usa tus propias claves de API de más de 40 proveedores.

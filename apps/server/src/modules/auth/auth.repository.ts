@@ -1,5 +1,7 @@
 import { prisma } from '@december/database'
 
+import { env } from '../../env'
+
 import type { Prisma } from '@december/database'
 
 async function findUserByEmail(email: string) {
@@ -21,7 +23,10 @@ async function findUserById(id: string) {
 }
 
 async function createUser(data: Prisma.UserUncheckedCreateInput) {
-    return prisma.user.create({ data })
+    // a new account starts with the idle pause of SANDBOX_IDLE_STOP_MINUTES
+    return prisma.user.create({
+        data: { idleStopMinutes: env.SANDBOX_IDLE_STOP_MINUTES, ...data },
+    })
 }
 
 async function updateUser(id: string, data: Prisma.UserUpdateInput) {

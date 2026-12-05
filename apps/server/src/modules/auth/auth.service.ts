@@ -6,6 +6,7 @@ import { redisClient } from '../../config/redis'
 import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { deletePrefix, projectPrefix, sessionPrefix } from '../../shared/project-storage'
+import { appUrl } from '../../shared/urls'
 import { attachmentService } from '../attachment/attachment.service'
 import { auditService } from '../audit/audit.service'
 import { billingService } from '../billing/billing.service'
@@ -23,6 +24,7 @@ import {
     TOKEN_GRACE_PERIOD_MS,
     describeUserAgent,
     ACCOUNT_PURGE_AFTER_MS,
+    sessionTtlMs,
 } from './auth.utils'
 
 import type {
@@ -56,7 +58,8 @@ import type {
     TokenPayload,
 } from './auth.types'
 
-const OTP_TTL_MS = 10 * 60 * 1000
+// how long a sign-in or sign-up code works (LOGIN_CODE_TTL_MINUTES)
+const OTP_TTL_MS = env.LOGIN_CODE_TTL_MINUTES * 60 * 1000
 const OTP_RESEND_COOLDOWN_MS = 30 * 1000
 const OTP_MAX_ATTEMPTS = 5
 
@@ -64,7 +67,7 @@ const clearedOtp = { otpHash: null, otpExpiresAt: null, otpAttempts: 0 }
 // an expired code is removed but its try count stays, so it cannot be reset by expiry
 const expiredOtp = { otpHash: null, otpExpiresAt: null }
 
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const SESSION_TTL_MS = sessionTtlMs()
 
 // a bcrypt hash of a random value, compared when the email has no account (see login)
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10)
@@ -556,7 +559,7 @@ const isCurrentToken = (data: IsCurrentToken) => {
 
 /**
  * Gives a new token for a session that is still signed in. The token sent may have expired:
- * the session row decides. A session is active for 30 days after its last use.
+ * the session row decides. A session is active for ACCESS_TOKEN_EXPIRES_IN after its last use.
  */
 const refreshSession = async (data: RefreshSession) => {
     const { refreshToken } = data
@@ -781,7 +784,7 @@ const generateDeviceCode = async () => {
             return {
                 deviceCode,
                 userCode,
-                verificationUri: `${(env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')}/activate`,
+                verificationUri: appUrl('/activate'),
                 expiresIn,
                 interval: 5,
             }

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 
-import { env } from '../../env'
+import { appUrl } from '../../shared/urls'
 
 import type { MemberRow, TeamMemberView, TeamRole } from './team.types'
 import type { AuditEventRow } from '../audit/audit.types'
@@ -18,8 +18,7 @@ export const hashInviteToken = (token: string): string =>
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase()
 
 /** the link in the invite mail: a page of the web app */
-export const buildInviteUrl = (token: string): string =>
-    `${(env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')}/invite/${token}`
+export const buildInviteUrl = (token: string): string => appUrl(`/invite/${token}`)
 
 /** asha@example.com becomes a***@example.com: enough to know which of your addresses it is */
 export const maskEmail = (email: string): string => {

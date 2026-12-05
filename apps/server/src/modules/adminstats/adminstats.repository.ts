@@ -1,5 +1,7 @@
 import { Prisma, prisma } from '@december/database'
 
+import { env } from '../../env'
+
 // G1: every analytics read runs read-only with a 5-second limit, so a slow query is
 // stopped by Postgres instead of holding the database. G3: values go in as parameters;
 // the only raw text is the fixed column names below, never anything a user typed.
@@ -30,10 +32,13 @@ const readOnly = async <T>(run: (tx: Prisma.TransactionClient) => Promise<T>) =>
         return await prisma.$transaction(
             async (tx) => {
                 await tx.$executeRaw`SET TRANSACTION READ ONLY`
-                await tx.$executeRaw`SET LOCAL statement_timeout = 5000`
+                // a whole number from the env schema, so it is safe in the sql text
+                await tx.$executeRawUnsafe(
+                    `SET LOCAL statement_timeout = ${Math.trunc(env.ADMIN_STATS_STATEMENT_TIMEOUT_MS)}`
+                )
                 return run(tx)
             },
-            { maxWait: 5000, timeout: 20000 }
+            { maxWait: 5000, timeout: env.ADMIN_STATS_QUERY_TIMEOUT_MS }
         )
     } finally {
         releaseSlot()

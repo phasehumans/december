@@ -10,6 +10,7 @@ import { gunzipSync } from 'node:zlib'
 import { checkMcpUrl } from '@december/shared'
 import { McpClientManager, createGuardedMcpFetch } from '@december/tools'
 
+import { envInt } from './env-number'
 import { secretEnvsOf } from './sandbox-secrets'
 import { shellQuote } from './shell-quote'
 
@@ -402,7 +403,15 @@ export const connectPluginMcpServers = async (data: {
     timeoutMs?: number
     makeTransport?: (server: PluginServer & { config: StdioServerConfig }) => any
 }): Promise<Array<{ name: string; status: 'connected' | 'error' }>> => {
-    const { agent, sandbox, servers, cwd, secrets, timeoutMs = 30_000, makeTransport } = data
+    const {
+        agent,
+        sandbox,
+        servers,
+        cwd,
+        secrets,
+        timeoutMs = envInt('PLUGIN_MCP_CONNECT_TIMEOUT_MS', 30_000),
+        makeTransport,
+    } = data
     if (servers.length === 0) return []
     if (!agent.mcpClientManager) {
         agent.mcpClientManager = new McpClientManager({

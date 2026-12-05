@@ -1,4 +1,4 @@
-// Docs sidebar and Documentation Directory order. Also used to order llms.txt and llms-full.txt.
+// Docs sidebar and Documentation Directory order. Also used to order llms.txt.
 export interface DocsNavItem {
     slug: string
     label: string

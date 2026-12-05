@@ -105,6 +105,7 @@ describe('Billing Integration Tests', () => {
         expect(Object.keys(res.body.data).sort()).toEqual([
             'createdAt',
             'creditBalance',
+            'freeCreditsInCents',
             'usdToInrRate',
         ])
     })

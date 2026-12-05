@@ -1,4 +1,7 @@
 import { env } from '../../env'
+import { isSiteHost, siteDomain } from '../../shared/urls'
+
+import { sessionTtlMs } from './auth.utils'
 
 import type { Response } from 'express'
 
@@ -21,8 +24,10 @@ const getCookieDomain = (): string | undefined => {
             return undefined
         }
 
-        if (hostname === 'trydecember.com' || hostname.endsWith('.trydecember.com')) {
-            return '.trydecember.com'
+        // the web app on a subdomain of the site (app.trydecember.com): the cookie is for the
+        // whole site domain, from WEB_URL
+        if (siteDomain().includes('.') && isSiteHost(hostname)) {
+            return `.${siteDomain()}`
         }
 
         const parts = hostname.split('.')
@@ -56,7 +61,8 @@ const getClientVisibleCookieOptions = () => ({
     ...(cookieDomain ? { domain: cookieDomain } : {}),
 })
 
-const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60 * 1000 // 30 days
+// the cookies last as long as the session (ACCESS_TOKEN_EXPIRES_IN)
+const SESSION_COOKIE_MAX_AGE = sessionTtlMs()
 
 const setAuthCookies = (res: Response, accessToken: string, refreshToken?: string) => {
     const base = getBaseCookieOptions()

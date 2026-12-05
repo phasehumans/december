@@ -1,4 +1,4 @@
-import { DEFAULT_IDLE_STOP_MINUTES, IDLE_STOP_MINUTES } from '@december/shared'
+import { DEFAULT_IDLE_STOP_MINUTES, IDLE_STOP_MINUTES, toIdleStopMinutes } from '@december/shared'
 import { afterEach, describe, expect, it } from 'bun:test'
 
 import { errorHandler } from '../../src/middleware/error.middleware'
@@ -305,5 +305,15 @@ describe('sandbox settings - unit', () => {
             const res = run(new Error('boom'))
             expect(res.statusCode).toBe(500)
         })
+    })
+})
+
+describe('toIdleStopMinutes', () => {
+    it('keeps a choice and turns anything else into the default', () => {
+        expect(toIdleStopMinutes('30')).toBe(30)
+        expect(toIdleStopMinutes(60)).toBe(60)
+        expect(toIdleStopMinutes('')).toBe(DEFAULT_IDLE_STOP_MINUTES)
+        expect(toIdleStopMinutes('45')).toBe(DEFAULT_IDLE_STOP_MINUTES)
+        expect(toIdleStopMinutes(undefined)).toBe(DEFAULT_IDLE_STOP_MINUTES)
     })
 })

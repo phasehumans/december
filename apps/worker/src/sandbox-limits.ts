@@ -1,17 +1,20 @@
 import { prisma } from '@december/database'
-import {
-    DEFAULT_IDLE_STOP_MINUTES,
-    IDLE_STOP_MINUTES,
-    STALE_SANDBOX_START_MS,
-} from '@december/shared'
+import { IDLE_STOP_MINUTES, STALE_SANDBOX_START_MS, toIdleStopMinutes } from '@december/shared'
+
+import { envInt } from './env-number'
 
 // #624 part 4: running sandboxes are counted per user in the database (Session.sandboxStatus),
-// so the limit holds with any number of workers. paused sandboxes do not count.
-export const MAX_RUNNING_SANDBOXES_PER_USER = 10
+// so the limit holds with any number of workers. paused sandboxes do not count. the limit is
+// MAX_CONCURRENT_SESSIONS_PER_USER, the same env key the server checks when a session starts
+export const DEFAULT_MAX_RUNNING_SANDBOXES_PER_USER = 10
+export const maxRunningSandboxesPerUser = (): number =>
+    envInt('MAX_CONCURRENT_SESSIONS_PER_USER', DEFAULT_MAX_RUNNING_SANDBOXES_PER_USER)
 // the idle time of a user who did not choose one (User.idleStopMinutes, #637)
-export const SANDBOX_IDLE_PAUSE_MS = DEFAULT_IDLE_STOP_MINUTES * 60 * 1000
-// E2B pauses a sandbox this long after its timeout was last set (create, resume, extend)
-export const E2B_SANDBOX_TIMEOUT_MS = 30 * 60 * 1000
+export const SANDBOX_IDLE_PAUSE_MS =
+    toIdleStopMinutes(process.env.SANDBOX_IDLE_STOP_MINUTES) * 60 * 1000
+// E2B pauses a sandbox this long after its timeout was last set (create, resume, extend):
+// E2B_SANDBOX_TIMEOUT_MINUTES, 30 when empty
+export const E2B_SANDBOX_TIMEOUT_MS = envInt('E2B_SANDBOX_TIMEOUT_MINUTES', 30) * 60 * 1000
 // a sandbox that must stay up past the E2B timeout gets it pushed forward from this idle
 // time on: half of the timeout, so a few missed sweeps do no harm
 const EXTEND_IDLE_FROM_MS = E2B_SANDBOX_TIMEOUT_MS / 2
@@ -43,7 +46,7 @@ type ReserveSandboxSlotInput = {
 export const reserveSandboxSlot = async (
     data: ReserveSandboxSlotInput
 ): Promise<{ toPause: SandboxToPause[] }> => {
-    const { userId, sessionId, maxRunning = MAX_RUNNING_SANDBOXES_PER_USER } = data
+    const { userId, sessionId, maxRunning = maxRunningSandboxesPerUser() } = data
 
     return prisma.$transaction(async (tx) => {
         // serializes reservations for one user across workers until the transaction ends

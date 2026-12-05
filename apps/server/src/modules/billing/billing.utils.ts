@@ -3,6 +3,7 @@ import crypto from 'crypto'
 import { zoneClock } from '@december/shared'
 
 import { env } from '../../env'
+import { appUrl } from '../../shared/urls'
 import { isValidTimezone } from '../notification/notification.utils'
 
 import type {
@@ -112,8 +113,8 @@ export const usdToInrRate = (): number => {
 export const toPaise = (amountInCents: number, rate: number): number =>
     Math.round(amountInCents * rate)
 
-// the one-time free credits a user can request (#624 part 2)
-export const FREE_CREDITS_IN_CENTS = 500
+// the one-time free credits a user can request (#624 part 2), from FREE_CREDITS_IN_CENTS
+export const FREE_CREDITS_IN_CENTS = env.FREE_CREDITS_IN_CENTS
 
 const GMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com'])
 
@@ -366,8 +367,7 @@ export const normalizeReferralCode = (code: string | null | undefined): string |
 }
 
 /** the invite link of a code: a page of the web app that keeps the code for the sign-up */
-export const referralLink = (code: string): string =>
-    `${(env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')}/r/${code}`
+export const referralLink = (code: string): string => appUrl(`/r/${code}`)
 
 /** the credit for each side, and how many paid referrals one inviter can have */
 export const referralConfig = () => ({

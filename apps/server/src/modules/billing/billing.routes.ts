@@ -12,8 +12,9 @@ billingRouter.post(
     '/webhook/razorpay',
     createRateLimiter({
         windowMs: 60 * 1000,
-        max: env.NODE_ENV === 'test' ? 1000 : 120,
+        limit: env.RATE_LIMIT_RAZORPAY_WEBHOOK,
         message: 'Too many webhook requests.',
+        prefix: 'rl:billing:webhook:',
     }),
     billingController.handleRazorpayWebhook
 )
@@ -32,7 +33,7 @@ billingRouter.post(
     '/wallet/order/razorpay',
     createRateLimiter({
         windowMs: 60 * 1000,
-        max: env.NODE_ENV === 'test' ? 1000 : 15,
+        limit: env.RATE_LIMIT_BILLING_ORDER,
         message: 'Too many order requests. Please try again in a minute.',
         prefix: 'rl:billing:order:',
     }),
@@ -43,7 +44,7 @@ billingRouter.post(
     '/wallet/verify/razorpay',
     createRateLimiter({
         windowMs: 60 * 1000,
-        max: env.NODE_ENV === 'test' ? 1000 : 30,
+        limit: env.RATE_LIMIT_BILLING_VERIFY,
         message: 'Too many verification attempts. Please try again in a minute.',
         prefix: 'rl:billing:verify:',
     }),
@@ -55,7 +56,7 @@ billingRouter.post(
     '/credit-request',
     createRateLimiter({
         windowMs: 60 * 60 * 1000,
-        max: env.NODE_ENV === 'test' ? 1000 : 5,
+        limit: env.RATE_LIMIT_CREDIT_REQUEST,
         message: 'Too many requests. Please try again later.',
         prefix: 'rl:billing:credit-request:',
     }),

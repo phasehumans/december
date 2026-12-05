@@ -5,6 +5,7 @@ import { SettingsRow, SettingsSection, outlineButtonClass } from './SettingsUi'
 
 import {
     useFreeCreditRequest,
+    useFreeCreditsAmount,
     useRequestFreeCredits,
 } from '@/features/billing/hooks/useBillingData'
 import {
@@ -21,6 +22,7 @@ const formatDate = (iso?: string | null) =>
 
 const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const requestCredits = useRequestFreeCredits()
+    const amount = useFreeCreditsAmount()
     const [buildPlan, setBuildPlan] = useState('')
     const [heardFrom, setHeardFrom] = useState('')
     const [error, setError] = useState<string | null>(null)
@@ -44,7 +46,7 @@ const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         <Modal
             isOpen={true}
             onClose={onClose}
-            title="Request $5 in credits"
+            title={`Request ${amount} in credits`}
             description="One time for each person."
             variant="premium"
             showLogo={false}
@@ -96,11 +98,12 @@ const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 }
 
 /**
- * $5 once per person, on request; an admin approves it by hand (#624 part 2). The invite
+ * Free credits (FREE_CREDITS_IN_CENTS, $5 by default) once per person, on request; an admin approves it by hand (#624 part 2). The invite
  * link sits under it, since both are ways to get credits without paying.
  */
 export const FreeCreditsSection: React.FC = () => {
     const { data: request, isLoading } = useFreeCreditRequest()
+    const amount = useFreeCreditsAmount()
     const [showModal, setShowModal] = useState(false)
 
     if (isLoading) return null
@@ -115,7 +118,7 @@ export const FreeCreditsSection: React.FC = () => {
                   : 'Declined'
               : status === 'PENDING'
                 ? 'Requested'
-                : '$5 in credits, once'
+                : `${amount} in credits, once`
 
     return (
         <SettingsSection title="Free credits" description="Credits to try December, and to share.">
@@ -126,7 +129,7 @@ export const FreeCreditsSection: React.FC = () => {
                         onClick={() => setShowModal(true)}
                         className={outlineButtonClass}
                     >
-                        Request $5
+                        Request {amount}
                     </button>
                 )}
             </SettingsRow>

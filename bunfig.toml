@@ -1,0 +1,4 @@
+[test]
+# ci runs bun test from the repo root, where the bunfig.toml of each package is not read.
+# tests never call a paid service or read a real provider key
+preload = ["./test/no-paid-calls.ts"]

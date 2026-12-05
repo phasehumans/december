@@ -20,6 +20,7 @@ import {
     loadUserConnections,
     pickTurnSkills,
 } from './connections'
+import { envInt } from './env-number'
 import { resolveGitToken, resolveSessionGit, withGitToken } from './git-remote'
 import { getGithubRunToken, prepareGithubWorkspace } from './github-run'
 import { runModelConfig } from './llm-source'
@@ -97,6 +98,8 @@ const getRedisPub = (): Redis => {
 
 // E2B lifetime without activity; keepSandboxAlive pushes it forward while the sandbox is busy
 const SANDBOX_TIMEOUT_MS = E2B_SANDBOX_TIMEOUT_MS
+// the E2B template a new sandbox starts from (E2B_TEMPLATE)
+const E2B_TEMPLATE = process.env.E2B_TEMPLATE?.trim() || 'base'
 const KEEP_ALIVE_THROTTLE_MS = 60 * 1000
 const lastKeepAliveAt = new Map<string, number>()
 
@@ -332,7 +335,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
 
             const sandbox = await Sandbox.create({
                 apiKey: effectiveApiKey,
-                template: template || 'base',
+                template: template || E2B_TEMPLATE,
                 timeoutMs: timeoutMs || SANDBOX_TIMEOUT_MS,
                 // a backstop for the idle sweeper: at the timeout E2B pauses, never deletes
                 lifecycle: { onTimeout: 'pause' },
@@ -1303,8 +1306,8 @@ const runEphemeralTask = async (data: EphemeralTaskInput): Promise<EphemeralTask
         } else if (process.env.E2B_API_KEY) {
             sandbox = await Sandbox.create({
                 apiKey: process.env.E2B_API_KEY,
-                template: 'base',
-                timeoutMs: 600000,
+                template: E2B_TEMPLATE,
+                timeoutMs: envInt('EPHEMERAL_SANDBOX_TIMEOUT_MS', 600_000),
             })
         } else {
             sandbox = {

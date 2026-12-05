@@ -9,7 +9,8 @@
 December はより優れたコーディングエージェントです。コードを読み、変更を書き、コマンドを実行します。ターミナルでも、クラウド（[trydecember.com](https://trydecember.com)）でも使えます。
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8e15b973-eddc-4bcb-96a0-26d37c35c718" alt="December" width="100%"/>
+  <img src="https://trydecember.com/illustrations/terminal.png" alt="December running in a terminal" width="49%"/>
+  <img src="https://trydecember.com/illustrations/web.png" alt="December Cloud running in a web browser" width="49%"/>
 </p>
 
 - どのモデルでも使えます。契約中のプラン（Claude、ChatGPT、GitHub Copilot、Gemini）を連携するか、December にサインインするか、40 以上のプロバイダーの API キーを使えます。

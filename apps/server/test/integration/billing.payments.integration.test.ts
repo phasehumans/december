@@ -132,13 +132,14 @@ describe('GET /billing/overview', () => {
         expect((await api().get('/billing/overview')).status).toBe(401)
     })
 
-    it('answers only the balance, the start date and the rate', async () => {
+    it('answers only the balance, the start date, the rate and the free credits', async () => {
         const user = await newUser('overview', 1234.5)
         const res = await api(user.token).get('/billing/overview')
         expect(res.status).toBe(200)
         expect(Object.keys(res.body.data).sort()).toEqual([
             'createdAt',
             'creditBalance',
+            'freeCreditsInCents',
             'usdToInrRate',
         ])
         expect(res.body.data.creditBalance).toBe(1234.5)

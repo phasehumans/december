@@ -32,7 +32,7 @@ export const getAdminLimits = () => ({
 })
 
 /** The web path of the admin panel. Only admins get it, in their profile. */
-export const getAdminPath = (): string => process.env.ADMIN_PATH ?? env.ADMIN_PATH ?? '/admin'
+export const getAdminPath = (): string => process.env.ADMIN_PATH || env.ADMIN_PATH || '/admin'
 
 const stripSlash = (url: string) => url.replace(/\/+$/, '')
 
@@ -44,7 +44,7 @@ const stripSlash = (url: string) => url.replace(/\/+$/, '')
 export const isAllowedAdminOrigin = (origin: string | undefined): boolean => {
     const isProduction = (process.env.NODE_ENV ?? env.NODE_ENV) === 'production'
     if (!origin) return !isProduction
-    const allowed = [stripSlash(process.env.APP_URL ?? env.APP_URL), 'https://app.trydecember.com']
+    const allowed = [stripSlash(process.env.APP_URL || env.APP_URL)]
     if (allowed.includes(stripSlash(origin))) return true
     if (isProduction) return false
     try {

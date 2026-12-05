@@ -33,6 +33,39 @@ export const sendOTP = async (email: string, otp: string, type: OtpType = 'signu
     await emailService.sendOtpEmail({ to: email, otp, type })
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+const DEFAULT_SESSION_TTL_MS = 30 * DAY_MS
+const DURATION_UNIT_MS: Record<string, number> = {
+    ms: 1,
+    s: 1000,
+    m: 60 * 1000,
+    h: 60 * 60 * 1000,
+    d: DAY_MS,
+    w: 7 * DAY_MS,
+}
+
+/**
+ * A duration as jsonwebtoken reads expiresIn, in ms: 30d, 12h, 15m, 90s, 500ms, or a plain
+ * number of ms. Anything else is null.
+ */
+export const parseDurationMs = (value: string): number | null => {
+    const match = value
+        .trim()
+        .toLowerCase()
+        .match(/^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d|w)?$/)
+    if (!match) return null
+    const unitMs = DURATION_UNIT_MS[match[2] ?? 'ms'] ?? 1
+    const ms = Number(match[1]) * unitMs
+    return Number.isFinite(ms) && ms > 0 ? ms : null
+}
+
+/**
+ * How long a signed-in session lasts after its last use, from ACCESS_TOKEN_EXPIRES_IN: the
+ * token, the session row and the cookies all use it. 30 days when it does not parse.
+ */
+export const sessionTtlMs = (): number =>
+    parseDurationMs(env.ACCESS_TOKEN_EXPIRES_IN) ?? DEFAULT_SESSION_TTL_MS
+
 export const generateAccessToken = (
     payload: TokenPayload,
     options?: { expiresIn?: SignOptions['expiresIn']; issuedAt?: Date }
@@ -149,5 +182,5 @@ export const describeUserAgent = (
     return { kind: 'web', label: system ? `${browser} on ${system}` : browser }
 }
 
-/** a deleted account is purged for good this long after the delete */
-export const ACCOUNT_PURGE_AFTER_MS = 90 * 24 * 60 * 60 * 1000
+/** a deleted account is purged for good this long after the delete (ACCOUNT_PURGE_AFTER_DAYS) */
+export const ACCOUNT_PURGE_AFTER_MS = env.ACCOUNT_PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000

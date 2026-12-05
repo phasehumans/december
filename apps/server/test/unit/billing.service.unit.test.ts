@@ -23,7 +23,7 @@ describe('Billing Service - Unit Tests', () => {
             }
         })
 
-        it('answers only the balance, the start date and the rate', async () => {
+        it('answers only the balance, the start date, the rate and the free credits', async () => {
             const originalFindUser = billingRepository.findUserForOverview
 
             const mockCreatedAt = new Date('2026-01-01T00:00:00.000Z')
@@ -39,6 +39,7 @@ describe('Billing Service - Unit Tests', () => {
                     creditBalance: 5000,
                     createdAt: mockCreatedAt,
                     usdToInrRate: 95.26,
+                    freeCreditsInCents: 500,
                 })
             } finally {
                 billingRepository.findUserForOverview = originalFindUser

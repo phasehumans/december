@@ -6,6 +6,8 @@ export interface BillingOverview {
     createdAt: string
     // the INR for one USD that a Razorpay top-up is charged at
     usdToInrRate?: number
+    // the one-time free credits a user can request, in cents
+    freeCreditsInCents?: number
 }
 
 /** one row of the payments list on Billing. pending checkouts are not in it */

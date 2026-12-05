@@ -1,4 +1,4 @@
-import { isValidBranchName, toBranchName } from '@december/shared'
+import { AGENT_GIT_EMAIL, AGENT_GIT_NAME, isValidBranchName, toBranchName } from '@december/shared'
 
 import { shellQuote as sh } from './shell-quote'
 
@@ -17,8 +17,8 @@ export interface CommitIdentity {
 }
 
 export const DECEMBER_IDENTITY: CommitIdentity = {
-    name: 'December Agent',
-    email: 'agent@trydecember.com',
+    name: AGENT_GIT_NAME,
+    email: AGENT_GIT_EMAIL,
 }
 
 /** the branch of a session from before the prefix setting, and of a GitHub App run */

@@ -14,7 +14,6 @@ import {
     disconnectSessionParamsSchema,
     proxyPreviewParamsSchema,
     getSessionDiffParamsSchema,
-    getSessionFileTreeParamsSchema,
     getSessionFileContentParamsSchema,
     getSessionFileContentQuerySchema,
     getSessionPullRequestsParamsSchema,
@@ -132,7 +131,6 @@ describe('Session Schemas - Unit Tests', () => {
             { name: 'deleteSessionParamsSchema', schema: deleteSessionParamsSchema },
             { name: 'disconnectSessionParamsSchema', schema: disconnectSessionParamsSchema },
             { name: 'getSessionDiffParamsSchema', schema: getSessionDiffParamsSchema },
-            { name: 'getSessionFileTreeParamsSchema', schema: getSessionFileTreeParamsSchema },
             {
                 name: 'getSessionFileContentParamsSchema',
                 schema: getSessionFileContentParamsSchema,

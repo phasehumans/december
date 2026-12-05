@@ -3,7 +3,12 @@ import jwt from 'jsonwebtoken'
 
 import { env } from '../env'
 import { sessionCache } from '../modules/auth/auth.cache'
-import { extractToken, getTokenIssuedAtMs, isTokenReplaced } from '../modules/auth/auth.utils'
+import {
+    extractToken,
+    getTokenIssuedAtMs,
+    isTokenReplaced,
+    sessionTtlMs,
+} from '../modules/auth/auth.utils'
 
 import type { TokenPayload } from '../modules/auth/auth.types'
 import type { Request, Response, NextFunction } from 'express'
@@ -32,14 +37,15 @@ export const parseAuthToken = (req: Request, _res: Response, next: NextFunction)
     next()
 }
 
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
-const SESSION_EXTEND_BELOW_MS = 25 * 24 * 60 * 60 * 1000
+const SESSION_TTL_MS = sessionTtlMs()
+// a session in use is pushed forward once less than 5/6 of its time is left (25 of 30 days)
+const SESSION_EXTEND_BELOW_MS = (SESSION_TTL_MS * 5) / 6
 
 /**
  * Checks the session a valid token points to: it must exist, belong to the token's user, not
  * be revoked, expired or replaced, and the user must not be deleted. Returns the reason it
  * fails, or null. HTTP requests and socket connections both use it. A session in use is
- * extended to 30 days from now.
+ * extended to the full session time (ACCESS_TOKEN_EXPIRES_IN) from now.
  */
 export const checkSignedInSession = async (data: {
     userId: string

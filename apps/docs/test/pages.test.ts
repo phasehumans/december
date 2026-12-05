@@ -63,7 +63,7 @@ describe('apps/docs page content & layout tests', () => {
             )
             expect(footerHtml).toContain('mailto:team@trydecember.com')
             expect(footerHtml).toContain('https://github.com/phasehumans')
-            expect(footerHtml).toContain('https://x.com/phasehumans')
+            expect(footerHtml).not.toContain('https://x.com/phasehumans')
             expect(footerHtml).not.toContain('https://www.linkedin.com/in/phasehumans/')
             expect(footerHtml).not.toContain('https://github.com/phasehumans/december')
             expect(footerHtml).not.toContain('https://www.npmjs.com/package/@trydecember/cli')
@@ -94,7 +94,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('december_cloud_nudge_dismissed')
         })
 
-        it('renders docs and blog in the header on all sizes and github and x icons in the single-line mobile footer', () => {
+        it('renders docs and blog in the header on all sizes and github and email icons in the single-line mobile footer', () => {
             const html = getLandingHtml()
             const headerHtml = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
             const footerHtml = html.slice(html.indexOf('<footer'))
@@ -107,7 +107,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(headerHtml).not.toContain('https://x.com/phasehumans')
             expect(headerHtml).not.toContain('https://github.com/phasehumans')
 
-            // Mobile Footer: single line with built by on left and GitHub & X icons on right
+            // Mobile Footer: single line with built by on left and GitHub & email icons on right
             const mobileFooterHtml = footerHtml.slice(
                 footerHtml.indexOf('Mobile View'),
                 footerHtml.indexOf('Desktop View')
@@ -120,8 +120,9 @@ describe('apps/docs page content & layout tests', () => {
                 mobileFooterHtml.indexOf('aria-label="GitHub"')
             )
             expect(mobileFooterHtml.indexOf('aria-label="GitHub"')).toBeLessThan(
-                mobileFooterHtml.indexOf('aria-label="X (Twitter)"')
+                mobileFooterHtml.indexOf('aria-label="Email"')
             )
+            expect(mobileFooterHtml).not.toContain('aria-label="X (Twitter)"')
         })
 
         it('renders non-sticky navbar without divider line, mobile hidden sign-in, and Get Started button', () => {

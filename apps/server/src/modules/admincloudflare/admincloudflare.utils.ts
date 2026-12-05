@@ -1,3 +1,5 @@
+import { env } from '../../env'
+
 import type {
     CloudflareConfig,
     CountGroup,
@@ -10,7 +12,7 @@ import type {
 // Analytics) and edge traffic (zone analytics). The token never leaves the server.
 
 const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4'
-const TIMEOUT_MS = 8000
+const TIMEOUT_MS = env.CLOUDFLARE_API_TIMEOUT_MS
 
 // the two sites the panel reports on, by hostname (one Web Analytics site tag can cover
 // more hosts, so the hostname is the clean filter)

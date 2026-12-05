@@ -17,6 +17,7 @@ import {
 } from './AdminUi'
 import { AdminUserCard, CopyEmail, UserTags } from './AdminUserCard'
 
+import { useFreeCreditsAmount } from '@/features/billing/hooks/useBillingData'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
@@ -245,6 +246,7 @@ const RequestActions: React.FC<{ requestId: string; onReject: () => void }> = ({
         () => adminAPI.approveCreditRequest(requestId),
         [KEY, ['admin', 'credit-ledger'], ['admin', 'overview']]
     )
+    const amount = useFreeCreditsAmount()
     return (
         <div className="flex flex-col items-end gap-1">
             <div className="flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
@@ -254,7 +256,7 @@ const RequestActions: React.FC<{ requestId: string; onReject: () => void }> = ({
                     disabled={approve.isPending}
                     onClick={() => approve.mutate([])}
                 >
-                    Approve $5
+                    Approve {amount}
                 </AdminButton>
             </div>
             <ErrorLine error={approve.error} />

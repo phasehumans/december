@@ -1,4 +1,6 @@
-import { DEFAULT_IDLE_STOP_MINUTES, IDLE_STOP_MINUTES } from '@december/shared'
+import { IDLE_STOP_MINUTES, toIdleStopMinutes } from '@december/shared'
+
+import { env } from '../../env'
 
 import { preferencesSchema } from './setting.schema'
 
@@ -34,6 +36,6 @@ export const toSandboxSettings = (data: {
     // the choices are the same as in the worker's idle sweep (packages/shared, run-contract.ts)
     idleStopMinutes:
         IDLE_STOP_MINUTES.find((value) => value === data.idleStopMinutes) ??
-        DEFAULT_IDLE_STOP_MINUTES,
+        toIdleStopMinutes(env.SANDBOX_IDLE_STOP_MINUTES),
     archiveAfterDays: ARCHIVE_AFTER_DAYS.find((value) => value === data.archiveAfterDays) ?? null,
 })

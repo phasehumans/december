@@ -1,4 +1,5 @@
 import { env } from '../../env'
+import { appUrl } from '../../shared/urls'
 
 import type { NotifyEventKind, NotifyEventMessage, NotifyLevel } from './notification.types'
 import type { VapidKeys } from '../../shared/web-push'
@@ -17,7 +18,7 @@ export const levelAllows = (level: NotifyLevel, kind: NotifyEventKind): boolean 
     return IMPORTANT_EVENTS.has(kind)
 }
 
-export const appUrl = () => (env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')
+export { appUrl }
 
 export const money = (cents: number) => `$${(Math.max(cents, 0) / 100).toFixed(2)}`
 
@@ -93,7 +94,7 @@ export const vapidKeys = (): VapidKeys | null => {
     const publicKey = process.env.VAPID_PUBLIC_KEY ?? env.VAPID_PUBLIC_KEY
     const privateKey = process.env.VAPID_PRIVATE_KEY ?? env.VAPID_PRIVATE_KEY
     if (!publicKey || !privateKey) return null
-    const subject = process.env.VAPID_SUBJECT ?? env.VAPID_SUBJECT ?? appUrl()
+    const subject = process.env.VAPID_SUBJECT || env.VAPID_SUBJECT || appUrl()
     return { publicKey, privateKey, subject }
 }
 

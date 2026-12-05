@@ -1,3 +1,4 @@
+import { AGENT_GIT_EMAIL, AGENT_GIT_NAME } from '@december/shared'
 import {
     GitProviderError,
     MAX_REPO_LIST_SIZE,
@@ -225,8 +226,8 @@ const updateRepo = async (data: UpdateRepo) => {
             : currentBranch
 
     const gitCommands = [
-        'git config user.name "December Agent"',
-        'git config user.email "agent@trydecember.com"',
+        `git config user.name "${AGENT_GIT_NAME}"`,
+        `git config user.email "${AGENT_GIT_EMAIL}"`,
         `git checkout -B '${branch}' 2>/dev/null || true`,
         `git remote set-url origin '${remoteUrl}' 2>/dev/null || git remote add origin '${remoteUrl}'`,
         'git add -A',

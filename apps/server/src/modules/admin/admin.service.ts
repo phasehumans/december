@@ -1,7 +1,7 @@
 import { enqueueJob } from '@december/shared/queue'
 
-import { env } from '../../env'
 import { AppError } from '../../shared/appError'
+import { appUrl } from '../../shared/urls'
 import { admintotpService } from '../admintotp/admintotp.service'
 import { describeUserAgent } from '../auth/auth.utils'
 import { FREE_CREDITS_IN_CENTS } from '../billing/billing.utils'
@@ -32,8 +32,6 @@ import type {
 } from './admin.types'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-
-const appUrl = () => (env.APP_URL || 'https://app.trydecember.com').replace(/\/+$/, '')
 
 const audit = async (data: WriteAuditLog) => {
     const { adminUserId, action, targetType, targetId, metadata } = data

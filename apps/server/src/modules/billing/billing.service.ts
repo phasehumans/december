@@ -74,6 +74,8 @@ const getOverview = async (data: GetOverview) => {
         creditBalance: user.creditBalance,
         createdAt: user.createdAt,
         usdToInrRate: usdToInrRate(),
+        // the one-time free credits a user can request (FREE_CREDITS_IN_CENTS)
+        freeCreditsInCents: FREE_CREDITS_IN_CENTS,
     }
 }
 

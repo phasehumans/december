@@ -17,10 +17,11 @@ describe('tests never call a paid service', () => {
         )
     })
 
+    // an empty value is no key: .env.test lists every key, some of them empty
     it('never sees a real provider key', () => {
-        expect(process.env.ANTHROPIC_API_KEY).toBeUndefined()
-        expect(process.env.OPENAI_API_KEY).toBeUndefined()
-        expect(process.env.GEMINI_API_KEY).toBeUndefined()
-        expect(process.env.OPENROUTER_API_KEY).toBeUndefined()
+        expect(process.env.ANTHROPIC_API_KEY || undefined).toBeUndefined()
+        expect(process.env.OPENAI_API_KEY || undefined).toBeUndefined()
+        expect(process.env.GEMINI_API_KEY || undefined).toBeUndefined()
+        expect(process.env.OPENROUTER_API_KEY || undefined).toBeUndefined()
     })
 })

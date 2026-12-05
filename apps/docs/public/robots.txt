@@ -7,7 +7,6 @@ Sitemap: https://trydecember.com/sitemap.xml
 
 # LLM Context Feeds (https://llmstxt.org/)
 # LLMs-Text: https://trydecember.com/llms.txt
-# LLMs-Full: https://trydecember.com/llms-full.txt
 
 # Search & AI Crawlers
 User-agent: Googlebot

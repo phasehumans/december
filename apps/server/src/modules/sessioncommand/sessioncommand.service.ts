@@ -69,7 +69,11 @@ const clearListCache = async (userId: string) => {
 }
 
 /** runs a command in the session machine; the machine must exist (running or paused) */
-const runInSandbox = async (session: CommandSession, command: string, timeoutMs = 30_000) => {
+const runInSandbox = async (
+    session: CommandSession,
+    command: string,
+    timeoutMs = env.SESSION_COMMAND_TIMEOUT_MS
+) => {
     const hasMachine =
         session.vmId && (session.sandboxStatus === 'RUNNING' || session.sandboxStatus === 'PAUSED')
     if (!hasMachine) {

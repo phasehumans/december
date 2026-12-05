@@ -10,7 +10,7 @@ import { pluginController } from './plugin.controller'
 // account from making the server download all day
 const pluginFetchLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: env.NODE_ENV === 'test' ? 1000 : 30,
+    limit: env.RATE_LIMIT_PLUGIN_FETCH,
     message: 'Too many plugin installs. Try again in 15 minutes.',
     prefix: 'rl:plugin-fetch:',
 })

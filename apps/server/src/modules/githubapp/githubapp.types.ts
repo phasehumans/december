@@ -92,6 +92,8 @@ export type ToLocalCallbackUrl = {
 export type ResolveInstallReturnUrl = {
     returnUrl: string
     appUrl?: string
+    // the landing page url: its domain and subdomains count as our own hosts
+    webUrl?: string
     isProduction?: boolean
 }
 
