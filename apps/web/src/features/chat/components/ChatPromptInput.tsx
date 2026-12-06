@@ -135,7 +135,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
             data-prompt-box
             onDrop={handleDrop}
             onDragOver={handleDragOver}
-            className="relative w-full bg-[#141414] shrink-0 z-30"
+            className="relative w-full shrink-0 z-30"
         >
             {(attachmentNote || slash.note) && (
                 // the result of a command (/copy, /rename) or a refused file: one grey

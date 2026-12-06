@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import {
     MoreHorizontal,
     Pencil,
@@ -17,21 +17,15 @@ import {
     Trash2,
 } from 'lucide-react'
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-
-import { SessionInsightsModal } from './SessionInsightsModal'
 
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
 
 import { useAppStore } from '@/app/store'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
+import { useSessionMenu, type SessionMenuDialog } from '@/features/preview/hooks/useSessionMenu'
 import { offeredPushedBranch, realPullRequestOf } from '@/features/preview/lib/pullRequestState'
-import { sandboxAPI } from '@/features/profile/api/sandbox'
-import { ProfileFeedbackModal } from '@/features/profile/components/ProfileFeedbackModal'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { useArchiveConfirm } from '@/features/sessions/components/SessionArchiveModal'
-import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
-import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { Button } from '@/shared/components/ui/Button'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -69,36 +63,12 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false)
     const moreMenuRef = React.useRef<HTMLDivElement | null>(null)
 
-    // Fetch session details for archive status and stats
-    const { data: sessionData } = useQuery({
-        queryKey: ['session', projectId],
-        queryFn: () => (projectId ? sessionAPI.getSession(projectId) : null),
-        enabled: Boolean(projectId),
-        staleTime: 5000,
-    })
-
-    const isArchived = Boolean((sessionData as any)?.isArchived)
-    // GET /session/:id sends the row: pinnedAt, not isPinned
-    const isPinned = Boolean(sessionData?.pinnedAt ?? sessionData?.isPinned)
-    // the agent works or the sandbox (Computer) is up: Stop session pauses both
-    const canStop =
-        ['PROVISIONING', 'RUNNING'].includes(sessionData?.vmStatus ?? '') ||
-        ['STARTING', 'RUNNING'].includes(sessionData?.sandboxStatus ?? '')
-
-    const navigate = useNavigate()
-    const sessionActions = useSessionActions(() => navigate('/'))
-    const linksFor = useSessionLinks()
-    const onNewInRepo = sessionData ? linksFor(sessionData).onNewInRepo : undefined
-    const [dialog, setDialog] = useState<'insights' | 'feedback' | 'report' | null>(null)
-    const [isLinkCopied, setIsLinkCopied] = useState(false)
-    const [stopError, setStopError] = useState<string | null>(null)
-
+    const menu = useSessionMenu(projectId)
+    const { sessionData, isArchived, isPinned, canStop, onNewInRepo, isLinkCopied, stopError } =
+        menu
     // the run state changes on its own, so the menu reads the session again when it opens
     const openMoreMenu = () => {
-        if (!isMoreMenuOpen && projectId) {
-            void queryClient.invalidateQueries({ queryKey: ['session', projectId] })
-        }
-        setStopError(null)
+        if (!isMoreMenuOpen) menu.onMenuOpen()
         setIsMoreMenuOpen(!isMoreMenuOpen)
     }
 
@@ -206,45 +176,15 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
 
     const closeMenu = () => setIsMoreMenuOpen(false)
 
-    const copyLink = () => {
-        if (!projectId) return
-        const url = `${window.location.origin}/sessions/${projectId}`
-        navigator.clipboard.writeText(url).then(
-            () => {
-                setIsLinkCopied(true)
-                setTimeout(() => {
-                    setIsLinkCopied(false)
-                    closeMenu()
-                }, 700)
-            },
-            (error: unknown) => {
-                console.warn('[WorkspaceHeaderActions] could not copy the session link', error)
-            }
-        )
-    }
+    const copyLink = () => menu.copyLink(closeMenu)
 
-    // ends the agent run and pauses the sandbox; the next prompt resumes it
     const stopSession = async () => {
-        if (!projectId) return
-        try {
-            await sandboxAPI.stop(projectId)
-            closeMenu()
-        } catch (error) {
-            setStopError(error instanceof Error ? error.message : 'Could not stop the session.')
-        } finally {
-            void queryClient.invalidateQueries({ queryKey: ['session', projectId] })
-            void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-            // the worker pauses the sandbox a moment later
-            setTimeout(() => {
-                void queryClient.invalidateQueries({ queryKey: ['session', projectId] })
-                void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-            }, 2000)
-        }
+        if (await menu.stopSession()) closeMenu()
     }
 
-    const openDialog = (next: 'insights' | 'feedback' | 'report') => {
+    const openDialog = (next: SessionMenuDialog) => {
         closeMenu()
-        setDialog(next)
+        menu.openDialog(next)
     }
 
     type MenuItem = {
@@ -270,7 +210,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                           ),
                           action: () => {
                               closeMenu()
-                              sessionActions.togglePin({ ...sessionData, isPinned })
+                              menu.togglePin()
                           },
                       },
                   ]
@@ -375,7 +315,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                           icon: <Trash2 className={iconClass} />,
                           action: () => {
                               closeMenu()
-                              sessionActions.openDelete(sessionData)
+                              menu.openDelete()
                           },
                           tone: 'danger' as const,
                       },
@@ -389,18 +329,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
             {showMenu && (
                 <>
                     {archiveModal}
-                    {sessionActions.modals}
-                    <SessionInsightsModal
-                        isOpen={dialog === 'insights'}
-                        onClose={() => setDialog(null)}
-                        session={sessionData}
-                    />
-                    <ProfileFeedbackModal
-                        isOpen={dialog === 'feedback' || dialog === 'report'}
-                        onClose={() => setDialog(null)}
-                        kind={dialog === 'report' ? 'report' : 'feedback'}
-                        sessionId={projectId}
-                    />
+                    {menu.modals}
                 </>
             )}
             {/* Archived indicator badge */}

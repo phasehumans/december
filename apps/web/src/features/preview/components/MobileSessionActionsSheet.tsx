@@ -1,4 +1,20 @@
-import { Archive, ArchiveRestore, ExternalLink, Pencil, Tag } from 'lucide-react'
+import {
+    Archive,
+    ArchiveRestore,
+    BarChart3,
+    Check,
+    ExternalLink,
+    Flag,
+    GitBranchPlus,
+    Link2,
+    MessageSquare,
+    Pencil,
+    Pin,
+    PinOff,
+    Square,
+    Tag,
+    Trash2,
+} from 'lucide-react'
 import React from 'react'
 
 import { BottomSheet, SheetHeader, SheetRow } from '@/shared/components/ui/BottomSheet'
@@ -23,6 +39,19 @@ interface MobileSessionActionsSheetProps {
     isSavingTags: boolean
     isArchived: boolean
     onToggleArchive: () => void
+    /** the rest of the desktop ⋯ menu (useSessionMenu); a row shows when its action is set */
+    isPinned?: boolean
+    onTogglePin?: () => void
+    isLinkCopied?: boolean
+    onCopyLink?: (onDone: () => void) => void
+    onNewInRepo?: () => void
+    onInsights?: () => void
+    onFeedback?: () => void
+    onReport?: () => void
+    /** set while the agent works or the computer is up */
+    onStop?: () => Promise<boolean>
+    stopError?: string | null
+    onDelete?: () => void
 }
 
 const inputClass =
@@ -49,8 +78,10 @@ const PrIcon: React.FC = () => (
     </svg>
 )
 
-// session ⋯ sheet on phones: tag and PR # on top, then rename, tags, pull request,
-// and archive. rename and tags open as a second level inside the sheet.
+// session ⋯ sheet on phones: tag and PR # on top, then the rows of the desktop ⋯ menu in its
+// order. rename and tags open as a second level inside the sheet.
+const rowIcon = 'w-[17px] h-[17px]'
+
 export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps> = ({
     isOpen,
     onClose,
@@ -66,6 +97,17 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
     isSavingTags,
     isArchived,
     onToggleArchive,
+    isPinned = false,
+    onTogglePin,
+    isLinkCopied = false,
+    onCopyLink,
+    onNewInRepo,
+    onInsights,
+    onFeedback,
+    onReport,
+    onStop,
+    stopError = null,
+    onDelete,
 }) => {
     const [level, setLevel] = React.useState<Level>('root')
     const [confirmArchive, setConfirmArchive] = React.useState(false)
@@ -213,16 +255,47 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
         )
         body = (
             <div className="flex flex-col gap-0.5 pb-1">
+                {onTogglePin && !isArchived && (
+                    <SheetRow
+                        icon={
+                            isPinned ? <PinOff className={rowIcon} /> : <Pin className={rowIcon} />
+                        }
+                        label={isPinned ? 'Unpin' : 'Pin'}
+                        onClick={() => {
+                            onTogglePin()
+                            onClose()
+                        }}
+                    />
+                )}
                 <SheetRow
-                    icon={<Pencil className="w-[17px] h-[17px]" />}
+                    icon={<Pencil className={rowIcon} />}
                     label="Rename"
                     onClick={openRename}
                 />
-                <SheetRow
-                    icon={<Tag className="w-[17px] h-[17px]" />}
-                    label="Edit tags"
-                    onClick={openTags}
-                />
+                <SheetRow icon={<Tag className={rowIcon} />} label="Edit tags" onClick={openTags} />
+                {onCopyLink && (
+                    <SheetRow
+                        icon={
+                            isLinkCopied ? (
+                                <Check className={`${rowIcon} text-emerald-400`} />
+                            ) : (
+                                <Link2 className={rowIcon} />
+                            )
+                        }
+                        label={isLinkCopied ? 'Link copied' : 'Copy link'}
+                        onClick={() => onCopyLink(onClose)}
+                    />
+                )}
+                {onNewInRepo && (
+                    <SheetRow
+                        icon={<GitBranchPlus className={rowIcon} />}
+                        label="New session in this repo"
+                        onClick={() => {
+                            onClose()
+                            onNewInRepo()
+                        }}
+                    />
+                )}
                 {prLabel && (
                     <SheetRow
                         icon={<PrIcon />}
@@ -254,12 +327,60 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                         )}
                     </>
                 )}
+                {onInsights && (
+                    <SheetRow
+                        icon={<BarChart3 className={rowIcon} />}
+                        label="Session insights"
+                        onClick={() => {
+                            onClose()
+                            onInsights()
+                        }}
+                    />
+                )}
+                {onFeedback && (
+                    <SheetRow
+                        icon={<MessageSquare className={rowIcon} />}
+                        label="Give feedback"
+                        onClick={() => {
+                            onClose()
+                            onFeedback()
+                        }}
+                    />
+                )}
+                {onReport && (
+                    <SheetRow
+                        icon={<Flag className={rowIcon} />}
+                        label="Report session"
+                        onClick={() => {
+                            onClose()
+                            onReport()
+                        }}
+                    />
+                )}
+                {onStop && (
+                    <>
+                        <SheetRow
+                            icon={<Square className={rowIcon} />}
+                            label="Stop session"
+                            onClick={() => {
+                                void onStop().then((stopped) => {
+                                    if (stopped) onClose()
+                                })
+                            }}
+                        />
+                        {stopError && (
+                            <p role="alert" className="px-2.5 pb-1 text-[12px] text-[#E57373]">
+                                {stopError}
+                            </p>
+                        )}
+                    </>
+                )}
                 <SheetRow
                     icon={
                         isArchived ? (
-                            <ArchiveRestore className="w-[17px] h-[17px]" />
+                            <ArchiveRestore className={rowIcon} />
                         ) : (
-                            <Archive className="w-[17px] h-[17px]" />
+                            <Archive className={rowIcon} />
                         )
                     }
                     label={
@@ -272,6 +393,17 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                     confirm={confirmArchive}
                     onClick={handleArchive}
                 />
+                {onDelete && (
+                    <SheetRow
+                        icon={<Trash2 className={rowIcon} />}
+                        label="Delete"
+                        danger
+                        onClick={() => {
+                            onClose()
+                            onDelete()
+                        }}
+                    />
+                )}
             </div>
         )
     }

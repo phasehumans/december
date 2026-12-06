@@ -28,6 +28,7 @@ import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequ
 import { useMobileWorkspaceTabs } from '@/features/preview/hooks/useMobileWorkspaceTabs'
 import { useOpenWorkspaceOnRequest } from '@/features/preview/hooks/useOpenWorkspaceOnRequest'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
+import { useSessionMenu } from '@/features/preview/hooks/useSessionMenu'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
 import {
     offeredPushedBranch,
@@ -409,18 +410,21 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         showLowCreditsWarning && !isOutOfCredits ? (
             <div
                 data-testid="low-credits-line"
-                className="flex items-center justify-between gap-3 px-1.5 pb-1.5 text-[12px] text-[#8E8D8C] font-sans"
+                className="-mb-[18px] flex items-center justify-between gap-3 rounded-t-[17px] border border-[#262626] bg-[#171717] px-5 pt-[5px] pb-[23px] text-[12px] leading-4 font-medium text-[#7B7A79] font-sans"
             >
-                <span>Less than $0.10 left</span>
+                <span className="truncate">Less than $0.10 left</span>
                 <button
                     type="button"
                     onClick={() => navigate(`/settings/${getSlugForProfileTab('Billing')}`)}
-                    className="text-[#D6D5D4] hover:text-white transition-colors cursor-pointer outline-none"
+                    className="shrink-0 text-[#D6D5D4] hover:text-white transition-colors cursor-pointer outline-none"
                 >
                     Add credits
                 </button>
             </div>
         ) : null
+
+    // the rest of the desktop ⋯ menu, for the phone sheet
+    const mobileMenu = useSessionMenu(projectId)
 
     const mobileTitle = displayProjectName ? displayProjectName.toLowerCase() : 'new session'
 
@@ -433,7 +437,10 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     right={
                         <MobileIconButton
                             label="Session actions"
-                            onClick={() => setIsMobileActionsOpen(true)}
+                            onClick={() => {
+                                mobileMenu.onMenuOpen()
+                                setIsMobileActionsOpen(true)
+                            }}
                         >
                             <MoreHorizontal className="w-[18px] h-[18px]" />
                         </MobileIconButton>
@@ -478,8 +485,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     </div>
                 </div>
 
-                {/* Mobile Workspace Content Area */}
-                <div className="flex-1 min-h-0 overflow-hidden relative">
+                {/* Mobile Workspace Content Area: the tabs take the chat's background on a phone */}
+                <div className="flex-1 min-h-0 overflow-hidden relative [--ws-bg:#141414]">
                     {/* Chat Tab */}
                     <div
                         className={
@@ -608,7 +615,19 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     onToggleArchive={() => {
                         void handleToggleMobileArchive()
                     }}
+                    isPinned={mobileMenu.isPinned}
+                    onTogglePin={mobileMenu.sessionData ? mobileMenu.togglePin : undefined}
+                    isLinkCopied={mobileMenu.isLinkCopied}
+                    onCopyLink={mobileMenu.copyLink}
+                    onNewInRepo={mobileMenu.onNewInRepo}
+                    onInsights={() => mobileMenu.openDialog('insights')}
+                    onFeedback={() => mobileMenu.openDialog('feedback')}
+                    onReport={() => mobileMenu.openDialog('report')}
+                    onStop={mobileMenu.canStop ? mobileMenu.stopSession : undefined}
+                    stopError={mobileMenu.stopError}
+                    onDelete={mobileMenu.sessionData ? mobileMenu.openDelete : undefined}
                 />
+                {mobileMenu.modals}
             </div>
 
             <div className="hidden md:flex flex-col w-full h-full overflow-hidden relative bg-[#141414]">

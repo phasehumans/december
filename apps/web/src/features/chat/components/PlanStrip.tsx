@@ -9,7 +9,7 @@ import { cn } from '@/shared/lib/utils'
 /**
  * The agent's plan on top of the prompt box while it works: one segment per step (green
  * done, blue current, grey to do), "Plan 1 of 3" and the current step. It shares the box's
- * border: the strip has the round top, the box the round bottom. A click opens the steps
+ * look of the strip under the Home box, and its bottom edge tucks behind the box. A click opens the steps
  * above the row, a second click closes them.
  */
 export const PlanStrip: React.FC<{ progress: PlanProgress }> = ({ progress }) => {
@@ -18,19 +18,19 @@ export const PlanStrip: React.FC<{ progress: PlanProgress }> = ({ progress }) =>
     return (
         <div
             data-plan-strip
-            className="rounded-t-[12px] border border-b-0 border-[#313131] bg-[#1A1A1A] font-sans"
+            className="-mb-[18px] rounded-t-[17px] border border-[#262626] bg-[#171717] font-sans"
         >
             {open && (
                 <PlanChecklist
                     progress={progress}
-                    className="max-h-[40vh] overflow-y-auto chat-scrollbar px-3 pt-2.5 pb-1"
+                    className="max-h-[40vh] overflow-y-auto chat-scrollbar px-5 pt-2.5 pb-1"
                 />
             )}
             <button
                 type="button"
                 onClick={() => setOpen((value) => !value)}
                 aria-expanded={open}
-                className="flex w-full min-w-0 items-center gap-2 rounded-t-[12px] px-3 py-[7px] text-left text-[12px] text-[#8E8D8C] cursor-pointer hover:bg-[#1C1C1C] transition-colors"
+                className="flex w-full min-w-0 items-center gap-2 rounded-t-[17px] px-5 pt-[5px] pb-[23px] text-left text-[12px] leading-4 font-medium text-[#7B7A79] cursor-pointer hover:bg-[#1A1A1A] transition-colors"
             >
                 <span aria-hidden="true" className="flex max-w-[40%] shrink-0 gap-[3px]">
                     {progress.items.map((item, index) => (

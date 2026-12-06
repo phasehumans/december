@@ -100,12 +100,15 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
 
         if (!terminalRef.current) return
 
+        // the tab's background: the panel tone, or the chat's on a phone (--ws-bg)
+        const background =
+            getComputedStyle(terminalRef.current).getPropertyValue('--ws-bg').trim() || '#191919'
         const xterm = new Terminal({
             theme: {
-                background: '#191919',
+                background,
                 foreground: '#E4E4E7',
                 cursor: '#E4E4E7',
-                cursorAccent: '#191919',
+                cursorAccent: background,
                 selectionBackground: 'rgba(255, 255, 255, 0.18)',
                 black: '#18181B',
                 red: '#EF4444',
@@ -303,7 +306,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
         <div
             data-testid="terminal-workspace"
             data-status={shown}
-            className="flex-1 min-h-0 flex flex-col bg-[#191919] text-[#E4E4E7] font-sans w-full h-full select-none overflow-hidden"
+            className="flex-1 min-h-0 flex flex-col bg-[var(--ws-bg,#191919)] text-[#E4E4E7] font-sans w-full h-full select-none overflow-hidden"
         >
             {view === 'agent' ? (
                 <WorkspaceSubBar status={null} label="" leading={switcher} className="z-10">
@@ -355,7 +358,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
             {/* the shell stays mounted under the other views, so its text is kept */}
             <div
                 className={cn(
-                    'flex-1 min-h-0 relative bg-[#191919] overflow-hidden',
+                    'flex-1 min-h-0 relative bg-[var(--ws-bg,#191919)] overflow-hidden',
                     view === 'agent' && 'hidden'
                 )}
             >

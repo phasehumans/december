@@ -233,13 +233,6 @@ describe('the Changes tab', () => {
         expect(screen.getByTestId('diff-note').textContent).toBe('No newline at end of file')
     })
 
-    test('the tree joins single folders and has no dots or icons', () => {
-        useAppStore.setState({ gitDiff: `${NEW_FILE}${EDIT}` })
-        render(<ChangesWorkspace />)
-        expect(screen.getByRole('button', { name: 'apps/server/src/lib' })).not.toBeNull()
-        expect(document.querySelector('.bg-amber-600\\/80')).toBeNull()
-    })
-
     test('Open file asks the file tab for that file', () => {
         useAppStore.setState({ gitDiff: NEW_FILE })
         render(<ChangesWorkspace />)
@@ -281,7 +274,7 @@ describe('the Changes tab', () => {
         expect(screen.queryAllByTestId('new-edit-dot')).toHaveLength(0)
     })
 
-    test('on a phone there is no tree; the directory shows under the name', () => {
+    test('on a phone the directory shows under the name', () => {
         setPhone(true)
         useAppStore.setState({ gitDiff: NEW_FILE })
         render(<ChangesWorkspace />)
@@ -290,16 +283,10 @@ describe('the Changes tab', () => {
         expect(screen.getByText('apps/server/src/lib')).not.toBeNull()
     })
 
-    test('a narrow tab hides the tree behind the Files button', () => {
-        HTMLElement.prototype.getBoundingClientRect = function () {
-            return { width: 600, height: 500, top: 0, left: 0, right: 600, bottom: 500 } as DOMRect
-        }
+    test('there is no file tree, side panel or Files button', () => {
         useAppStore.setState({ gitDiff: NEW_FILE })
         render(<ChangesWorkspace />)
         expect(screen.queryByTestId('tree-file-apps/server/src/lib/rate-limit.ts')).toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'Files' }))
-        const list = screen.getByTestId('changes-files-list')
-        fireEvent.click(within(list).getByTestId('tree-file-apps/server/src/lib/rate-limit.ts'))
-        expect(screen.queryByTestId('changes-files-list')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Files' })).toBeNull()
     })
 })

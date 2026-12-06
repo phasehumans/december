@@ -183,7 +183,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         <div
             data-testid="workspace-panel"
             className={cn(
-                'flex-1 flex flex-col min-w-0 min-h-0 mt-1.5 mr-2 mb-2 rounded-xl border border-[#232323] bg-[#191919] relative overflow-hidden',
+                'flex-1 flex flex-col min-w-0 min-h-0 mt-1.5 mr-2 mb-2 rounded-xl border border-[#232323] bg-[var(--ws-bg,#191919)] relative overflow-hidden',
                 isChatCollapsed && 'ml-2'
             )}
         >

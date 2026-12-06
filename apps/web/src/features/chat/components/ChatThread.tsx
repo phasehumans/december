@@ -294,11 +294,12 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     ↓ New activity
                 </button>
             )}
-            {notice}
             <QueuedMessages sessionId={projectId} isWorking={isWorking} />
+            {/* a notice and the plan sit on the box like the strip under the Home box: their
+                bottom edge tucks behind its top */}
+            {notice}
             {showPlanStrip && plan && <PlanStrip progress={plan} />}
-            {/* with the strip on top, the box keeps its round corners at the bottom only */}
-            <div className={cn(showPlanStrip && '[&_[data-prompt-box]>div.group]:rounded-t-none')}>
+            <div>
                 <ChatPromptInput
                     value={editPrompt}
                     onChange={setEditPrompt}

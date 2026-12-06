@@ -11,13 +11,13 @@ export const WorkspaceEmptyState: React.FC<{
     art: ListArtKind
     title: string
     children?: React.ReactNode
-    /** the tab's own background, where it is not the panel tone #191919 */
+    /** the tab's own background, where it is not the workspace tone (--ws-bg) */
     className?: string
 }> = ({ art, title, children, className }) => (
     <div
         data-testid="workspace-empty-state"
         className={cn(
-            'flex flex-1 w-full h-full flex-col items-center justify-center bg-[#191919] px-6 py-10 text-center font-sans select-none',
+            'flex flex-1 w-full h-full flex-col items-center justify-center bg-[var(--ws-bg,#191919)] px-6 py-10 text-center font-sans select-none',
             className
         )}
     >

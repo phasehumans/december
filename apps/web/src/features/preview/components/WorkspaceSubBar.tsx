@@ -25,7 +25,7 @@ export const WorkspaceSubBar: React.FC<{
 }> = ({ status, label, leading, children, className }) => (
     <div
         className={cn(
-            'h-9 px-3.5 bg-[#191919] flex items-center gap-2.5 shrink-0 select-none font-sans',
+            'h-9 px-3.5 bg-[var(--ws-bg,#191919)] flex items-center gap-2.5 shrink-0 select-none font-sans',
             className
         )}
     >

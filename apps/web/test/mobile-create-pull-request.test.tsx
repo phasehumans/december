@@ -67,3 +67,52 @@ describe('session sheet: Create pull request', () => {
         expect(screen.queryByText('Create pull request')).toBeNull()
     })
 })
+
+// the phone sheet has the rows of the desktop ⋯ menu, in its order
+describe('session sheet: the same rows as the desktop menu', () => {
+    afterEach(() => {
+        cleanup()
+    })
+
+    test('pin, rename, tags, copy link, new in repo, insights, feedback, report, stop, archive, delete', () => {
+        sheet({
+            onTogglePin: () => {},
+            onCopyLink: () => {},
+            onNewInRepo: () => {},
+            onInsights: () => {},
+            onFeedback: () => {},
+            onReport: () => {},
+            onStop: async () => true,
+            onDelete: () => {},
+        })
+        const labels = Array.from(document.querySelectorAll('button'))
+            .map((button) => button.textContent?.trim())
+            .filter(Boolean)
+        const order = [
+            'Pin',
+            'Rename',
+            'Edit tags',
+            'Copy link',
+            'New session in this repo',
+            'Session insights',
+            'Give feedback',
+            'Report session',
+            'Stop session',
+            'Archive',
+            'Delete',
+        ]
+        const shown = order.map((label) => labels.indexOf(label))
+        expect(shown.every((index) => index >= 0)).toBe(true)
+        expect([...shown].sort((a, b) => a - b)).toEqual(shown)
+    })
+
+    test('a row closes the sheet and runs its action; no Stop while nothing runs', () => {
+        const onClose = mock(() => {})
+        const onReport = mock(() => {})
+        sheet({ onClose, onReport })
+        expect(screen.queryByText('Stop session')).toBeNull()
+        fireEvent.click(screen.getByText('Report session'))
+        expect(onClose).toHaveBeenCalledTimes(1)
+        expect(onReport).toHaveBeenCalledTimes(1)
+    })
+})

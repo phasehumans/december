@@ -18,8 +18,6 @@ import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-/** under this width the tree leaves the side and opens from the Files button (review C1-A) */
-const NARROW_TAB_PX = 760
 /** a file with more changed lines than this starts closed, with Load diff (C6-A) */
 const OPEN_LINES_MAX = 300
 
@@ -113,18 +111,6 @@ const DiffLineRow: React.FC<{ line: DiffLine }> = ({ line }) => {
     )
 }
 
-type FileStatus = 'A' | 'M' | 'D' | 'R'
-
-const statusOf = (file: ParsedFileDiff): FileStatus =>
-    file.action === 'created' ? 'A' : file.action === 'deleted' ? 'D' : file.renamedFrom ? 'R' : 'M'
-
-const STATUS_COLOUR: Record<FileStatus, string> = {
-    A: 'text-[#4ADE80]',
-    M: 'text-[#F59E0B]',
-    D: 'text-[#F87171]',
-    R: 'text-[#F59E0B]',
-}
-
 /** the small grey tag after a file name (C7-A); null for a plain edit */
 const tagOf = (file: ParsedFileDiff): string | null => {
     if (file.binary) return 'Binary'
@@ -138,48 +124,6 @@ const tagOf = (file: ParsedFileDiff): string | null => {
 const startsClosed = (file: ParsedFileDiff): boolean =>
     bulkyKindOf(file.filePath) !== null || file.additions + file.deletions > OPEN_LINES_MAX
 
-interface FileTreeNode {
-    name: string
-    path: string
-    isDir: boolean
-    children: Record<string, FileTreeNode>
-    file?: ParsedFileDiff
-}
-
-/** the tree of changed files; a folder with only one folder in it joins it (C9-A) */
-const buildFileTree = (files: ParsedFileDiff[]): FileTreeNode[] => {
-    const root: Record<string, FileTreeNode> = {}
-    for (const file of files) {
-        const parts = file.filePath.split('/').filter(Boolean)
-        let children = root
-        let path = ''
-        parts.forEach((part, index) => {
-            path = path ? `${path}/${part}` : part
-            if (index === parts.length - 1) {
-                children[part] = { name: part, path, isDir: false, children: {}, file }
-                return
-            }
-            if (!children[part]) children[part] = { name: part, path, isDir: true, children: {} }
-            children = children[part].children
-        })
-    }
-    const join = (node: FileTreeNode): FileTreeNode => {
-        if (!node.isDir) return node
-        let current = node
-        let name = node.name
-        for (;;) {
-            const kids = Object.values(current.children)
-            if (kids.length !== 1 || !kids[0]!.isDir) break
-            current = kids[0]!
-            name = `${name}/${current.name}`
-        }
-        const children: Record<string, FileTreeNode> = {}
-        for (const child of Object.values(current.children)) children[child.name] = join(child)
-        return { ...current, name, children }
-    }
-    return Object.values(root).map(join)
-}
-
 /** the white dot of a file changed in the turn December works on now (C11-A) */
 const NewEditDot: React.FC = () => (
     <span
@@ -189,92 +133,10 @@ const NewEditDot: React.FC = () => (
     />
 )
 
-const TreeItem: React.FC<{
-    node: FileTreeNode
-    selectedPath: string | null
-    onSelectFile: (path: string) => void
-    openFolders: Record<string, boolean>
-    onToggleFolder: (path: string) => void
-    turnPaths: Set<string>
-}> = ({ node, selectedPath, onSelectFile, openFolders, onToggleFolder, turnPaths }) => {
-    if (!node.isDir && node.file) {
-        const isSelected = selectedPath === node.path
-        const status = statusOf(node.file)
-        return (
-            <button
-                type="button"
-                onClick={() => onSelectFile(node.path)}
-                aria-current={isSelected ? 'true' : undefined}
-                data-testid={`tree-file-${node.path}`}
-                className={cn(
-                    'flex w-full items-center gap-1.5 px-1.5 py-1 rounded text-left cursor-pointer transition-colors select-none',
-                    isSelected
-                        ? 'bg-[#262626] text-white'
-                        : 'text-[#8E8D8C] hover:bg-white/5 hover:text-[#EDEDED]'
-                )}
-            >
-                <span className="min-w-0 flex-1 truncate text-[12px]">{node.name}</span>
-                {turnPaths.has(node.path) && <NewEditDot />}
-                <span
-                    className={cn(
-                        'text-[11px] font-mono font-bold shrink-0 ml-1',
-                        STATUS_COLOUR[status]
-                    )}
-                >
-                    {status}
-                </span>
-            </button>
-        )
-    }
-
-    const isOpen = openFolders[node.path] !== false
-    const children: FileTreeNode[] = Object.values(node.children)
-    return (
-        <div className="flex flex-col">
-            <button
-                type="button"
-                onClick={() => onToggleFolder(node.path)}
-                aria-expanded={isOpen}
-                className="flex w-full items-center gap-1.5 py-1 px-1.5 text-left text-[#C4C3C2] hover:text-white cursor-pointer select-none"
-            >
-                {isOpen ? (
-                    <ChevronDown className="w-3 h-3 text-[#8E8D8C] shrink-0" />
-                ) : (
-                    <ChevronRight className="w-3 h-3 text-[#8E8D8C] shrink-0" />
-                )}
-                <span className="truncate text-[12px]">{node.name}</span>
-            </button>
-            {isOpen && children.length > 0 && (
-                <div className="flex flex-col ml-2.5 pl-1 border-l border-white/[0.04] space-y-0.5">
-                    {children.map((child) => (
-                        <TreeItem
-                            key={child.path}
-                            node={child}
-                            selectedPath={selectedPath}
-                            onSelectFile={onSelectFile}
-                            openFolders={openFolders}
-                            onToggleFolder={onToggleFolder}
-                            turnPaths={turnPaths}
-                        />
-                    ))}
-                </div>
-            )}
-        </div>
-    )
-}
-
 /** a Changes request for one file's diff; a new id asks again for the same file */
 export interface ChangesFocus {
     path: string
     id: number
-}
-
-/** the folders above a file path in the tree, outermost first */
-const foldersOf = (filePath: string): string[] => {
-    const parts = filePath.split('/').filter(Boolean)
-    const folders: string[] = []
-    for (let i = 1; i < parts.length; i++) folders.push(parts.slice(0, i).join('/'))
-    return folders
 }
 
 /** the files the edits of the turn December works on now changed (after the last prompt) */
@@ -301,7 +163,7 @@ const ChangesSkeleton: React.FC = () => (
     <div
         data-testid="changes-skeleton"
         aria-label="Loading the changes"
-        className="flex flex-1 w-full h-full flex-col gap-3 bg-[#191919] p-4"
+        className="flex flex-1 w-full h-full flex-col gap-3 bg-[var(--ws-bg,#191919)] p-4"
     >
         <Skeleton className="h-[12px] w-[38%] rounded-[5px]" />
         <Skeleton className="h-[10px] w-[82%] rounded-[5px]" />
@@ -354,9 +216,8 @@ export const ChangesWorkspace: React.FC<{
     }, [activeProjectId, gitDiff, setGitDiff, setGitStatus, readAttempt])
 
     const fileDiffs = useWorkspaceFileDiffs()
-    const treeNodes = useMemo(() => buildFileTree(fileDiffs), [fileDiffs])
 
-    // the files the live turn changed get a blue dot until it ends
+    // the files the live turn changed get a white dot until it ends
     const turnPaths = useMemo(() => {
         if (!isGenerating || !messages) return EMPTY_PATHS
         const paths = new Set<string>()
@@ -367,30 +228,10 @@ export const ChangesWorkspace: React.FC<{
         return paths
     }, [isGenerating, messages, fileDiffs])
 
-    // the tab's width: under NARROW_TAB_PX the tree opens from the Files button
-    const rootRef = useRef<HTMLDivElement | null>(null)
-    const [isNarrow, setIsNarrow] = useState(false)
-    useEffect(() => {
-        const element = rootRef.current
-        if (!element || typeof ResizeObserver === 'undefined') return
-        const measure = () => {
-            const width = element.getBoundingClientRect().width
-            // an unmeasured tab (0) keeps the tree
-            setIsNarrow(width > 0 && width < NARROW_TAB_PX)
-        }
-        measure()
-        const observer = new ResizeObserver(measure)
-        observer.observe(element)
-        return () => observer.disconnect()
-    }, [fileDiffs.length])
-    const showSideTree = !isPhone && !isNarrow
-    const [isFilesOpen, setIsFilesOpen] = useState(false)
-
     // a user's open or close wins; until then a file follows startsClosed
     const [expandedFiles, setExpandedFiles] = useState<Record<string, boolean>>({})
     const isExpanded = (file: ParsedFileDiff) => expandedFiles[file.filePath] ?? !startsClosed(file)
 
-    const [selectedPath, setSelectedPath] = useState<string | null>(null)
     const [copiedFile, setCopiedFile] = useState<string | null>(null)
     const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     useEffect(
@@ -399,23 +240,11 @@ export const ChangesWorkspace: React.FC<{
         },
         []
     )
-    const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
-    const toggleFolder = (folder: string) =>
-        setOpenFolders((prev) => ({ ...prev, [folder]: prev[folder] === false }))
-
     const fileRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
     const toggleFile = (file: ParsedFileDiff) => {
         const next = !isExpanded(file)
         setExpandedFiles((prev) => ({ ...prev, [file.filePath]: next }))
-        setSelectedPath(file.filePath)
-    }
-
-    const handleSelectFileFromTree = (path: string) => {
-        setSelectedPath(path)
-        setExpandedFiles((prev) => ({ ...prev, [path]: true }))
-        setIsFilesOpen(false)
-        fileRefs.current[path]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     }
 
     const handleCopy = (diff: string, filePath: string) => {
@@ -431,8 +260,7 @@ export const ChangesWorkspace: React.FC<{
             })
     }
 
-    // a file row in the chat asked for this file: open it, mark it in the tree, scroll to
-    // it. the request may come before the diff is read, so it waits for the file to show,
+    // a file row in the chat asked for this file: open it and scroll to it. the request may come before the diff is read, so it waits for the file to show,
     // and shows it again when the sandbox diff comes and replaces the list
     const withGitDiff = Boolean(gitDiff && gitDiff.trim().length > 0)
     const diffSettled = gitDiff !== null || !activeProjectId || readState !== 'loading'
@@ -458,13 +286,7 @@ export const ChangesWorkspace: React.FC<{
             return
         }
         appliedFocusRef.current = { id: focus.id, filePath: file.filePath, withGitDiff }
-        setSelectedPath(file.filePath)
         setExpandedFiles((prev) => ({ ...prev, [file.filePath]: true }))
-        setOpenFolders((prev) => {
-            const next = { ...prev }
-            for (const folder of foldersOf(file.filePath)) next[folder] = true
-            return next
-        })
         setScrollToPath(file.filePath)
     }, [focus, fileDiffs, withGitDiff, diffSettled, onFocusApplied])
 
@@ -511,31 +333,12 @@ export const ChangesWorkspace: React.FC<{
     }
     if (fileDiffs.length === 0) return <WorkspaceEmptyState art="changes" title="No changes yet" />
 
-    const tree = (
-        <div className="flex flex-col space-y-0.5 select-none text-xs">
-            {treeNodes.map((node) => (
-                <TreeItem
-                    key={node.path}
-                    node={node}
-                    selectedPath={selectedPath}
-                    onSelectFile={handleSelectFileFromTree}
-                    openFolders={openFolders}
-                    onToggleFolder={toggleFolder}
-                    turnPaths={turnPaths}
-                />
-            ))}
-        </div>
-    )
-
     return (
-        <div
-            ref={rootRef}
-            className="relative flex-1 flex flex-col bg-[#191919] text-[#EDEDED] font-sans w-full h-full min-h-0 overflow-hidden"
-        >
-            {/* totals of all changed files, the Files list when narrow, one switch for all */}
+        <div className="relative flex-1 flex flex-col bg-[var(--ws-bg,#191919)] text-[#EDEDED] font-sans w-full h-full min-h-0 overflow-hidden">
+            {/* totals of all changed files, one switch for all */}
             <div
                 data-testid="changes-totals"
-                className="h-9 shrink-0 flex items-center gap-2.5 px-3.5 bg-[#191919] text-[12px] text-[#8E8D8C] select-none"
+                className="h-9 shrink-0 flex items-center gap-2.5 px-3.5 bg-[var(--ws-bg,#191919)] text-[12px] text-[#8E8D8C] select-none"
             >
                 <span className="font-medium text-[#EDEDEF]">
                     {fileDiffs.length} {fileDiffs.length === 1 ? 'file' : 'files'}
@@ -543,16 +346,6 @@ export const ChangesWorkspace: React.FC<{
                 <span className="font-mono text-[#4ADE80]">+{totals.additions}</span>
                 <span className="font-mono text-[#F87171]">-{totals.deletions}</span>
                 <span className="flex-1" />
-                {!isPhone && isNarrow && (
-                    <button
-                        type="button"
-                        onClick={() => setIsFilesOpen((value) => !value)}
-                        aria-expanded={isFilesOpen}
-                        className="rounded-[6px] bg-[#232323] px-2 py-0.5 text-[#D6D5D4] hover:text-white transition-colors cursor-pointer"
-                    >
-                        Files
-                    </button>
-                )}
                 <button
                     type="button"
                     onClick={() => setAllExpanded(!allExpanded)}
@@ -562,27 +355,8 @@ export const ChangesWorkspace: React.FC<{
                 </button>
             </div>
 
-            {isFilesOpen && !showSideTree && !isPhone && (
-                <>
-                    <div
-                        className="absolute inset-0 top-9 z-20"
-                        aria-hidden="true"
-                        onClick={() => setIsFilesOpen(false)}
-                    />
-                    <div
-                        data-testid="changes-files-list"
-                        onKeyDown={(event) => {
-                            if (event.key === 'Escape') setIsFilesOpen(false)
-                        }}
-                        className="absolute right-3 top-10 z-30 w-64 max-h-[60%] overflow-y-auto chat-scrollbar rounded-[10px] border border-[#2A2A2A] bg-[#1A1A1A] p-2 shadow-xl shadow-black/40"
-                    >
-                        {tree}
-                    </div>
-                </>
-            )}
-
             <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
-                <div className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 chat-scrollbar bg-[#191919]">
+                <div className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 chat-scrollbar bg-[var(--ws-bg,#191919)]">
                     {fileDiffs.map((file) => {
                         const expanded = isExpanded(file)
                         const isCopied = copiedFile === file.filePath
@@ -601,11 +375,11 @@ export const ChangesWorkspace: React.FC<{
                                 ref={(el) => {
                                     fileRefs.current[file.filePath] = el
                                 }}
-                                className="group w-full shrink-0 flex flex-col bg-[#191919]"
+                                className="group w-full shrink-0 flex flex-col bg-[var(--ws-bg,#191919)]"
                             >
                                 <div
                                     className={cn(
-                                        'w-full shrink-0 min-h-[38px] flex items-center gap-3 px-4 py-2.5 select-none bg-[#191919] border-b border-[#262626]'
+                                        'w-full shrink-0 min-h-[38px] flex items-center gap-3 px-4 py-2.5 select-none bg-[var(--ws-bg,#191919)] border-b border-[#262626]'
                                     )}
                                 >
                                     <button
@@ -626,7 +400,7 @@ export const ChangesWorkspace: React.FC<{
                                             )}
                                         >
                                             <span className="flex min-w-0 items-center gap-2">
-                                                <span className="font-semibold text-[13.5px] text-white truncate">
+                                                <span className="text-[13.5px] text-[#EDEDEF] truncate">
                                                     {file.fileName}
                                                 </span>
                                                 {tag && (
@@ -748,12 +522,6 @@ export const ChangesWorkspace: React.FC<{
                         )
                     })}
                 </div>
-
-                {showSideTree && (
-                    <div className="w-56 border-l border-[#262626] bg-[#191919] flex flex-col h-full shrink-0">
-                        <div className="flex-1 overflow-y-auto chat-scrollbar p-2.5">{tree}</div>
-                    </div>
-                )}
             </div>
         </div>
     )

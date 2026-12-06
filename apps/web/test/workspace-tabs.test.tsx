@@ -149,8 +149,8 @@ describe('Changes tab', () => {
         ).toBe('false')
         expect(
             screen
-                .getByTestId('tree-file-apps/server/test/auth.test.ts')
-                .getAttribute('aria-current')
+                .getByTestId('diff-file-apps/server/test/auth.test.ts')
+                .getAttribute('data-expanded')
         ).toBe('true')
         expect(scrolled).toEqual(['diff-file-apps/server/test/auth.test.ts'])
     })
@@ -165,8 +165,8 @@ describe('Changes tab', () => {
         })
         expect(
             screen
-                .getByTestId('tree-file-apps/server/test/auth.test.ts')
-                .getAttribute('aria-current')
+                .getByTestId('diff-file-apps/server/test/auth.test.ts')
+                .getAttribute('data-expanded')
         ).toBe('true')
         expect(scrolled).toEqual(['diff-file-apps/server/test/auth.test.ts'])
     })
@@ -287,8 +287,8 @@ describe('desktop workspace tabs', () => {
         expect(activeTabLabel()).toBe('Changes 2')
         expect(
             screen
-                .getByTestId('tree-file-apps/server/test/auth.test.ts')
-                .getAttribute('aria-current')
+                .getByTestId('diff-file-apps/server/test/auth.test.ts')
+                .getAttribute('data-expanded')
         ).toBe('true')
         expect(scrolled).toEqual(['diff-file-apps/server/test/auth.test.ts'])
     })

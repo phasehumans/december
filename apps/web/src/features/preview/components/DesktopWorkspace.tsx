@@ -240,7 +240,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     return (
         <div
             data-testid="desktop-workspace"
-            className="flex-1 flex flex-col w-full h-full min-h-0 bg-[#191919] text-[#EDEDEF] select-none font-sans overflow-hidden"
+            className="flex-1 flex flex-col w-full h-full min-h-0 bg-[var(--ws-bg,#191919)] text-[#EDEDEF] select-none font-sans overflow-hidden"
         >
             {!isStateScreen && (
                 <WorkspaceSubBar status={status} label={label} className="z-20">
@@ -378,7 +378,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 </WorkspaceSubBar>
             )}
 
-            <div className="flex-1 relative min-h-0 bg-[#191919] flex flex-col items-center justify-center overflow-auto p-4">
+            <div className="flex-1 relative min-h-0 bg-[var(--ws-bg,#191919)] flex flex-col items-center justify-center overflow-auto p-4">
                 {isPreview ? (
                     <iframe
                         ref={iframeRef}
@@ -488,7 +488,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
             {totalErrors > 0 && isDiagnosticsOpen && !isPreview && (
                 <div
                     data-testid="desktop-diagnostics-drawer"
-                    className="h-44 border-t border-[#262626] bg-[#191919] flex flex-col shrink-0"
+                    className="h-44 border-t border-[#262626] bg-[var(--ws-bg,#191919)] flex flex-col shrink-0"
                 >
                     <div className="h-9 px-3 flex items-center gap-3 text-[11.5px]">
                         <button

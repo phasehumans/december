@@ -80,7 +80,9 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
         // nothing is shown while the first read is on the way, so "No pull request yet"
         // does not flash before the pull request
         if (readState === 'loading') {
-            return <div className="flex-1 w-full h-full bg-[#191919]" aria-busy="true" />
+            return (
+                <div className="flex-1 w-full h-full bg-[var(--ws-bg,#191919)]" aria-busy="true" />
+            )
         }
         // the pull request drawing and one title (review D4-A); the button stays
         if (readState === 'error') {
@@ -172,7 +174,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
     return (
         <div
             data-testid="pull-request-view"
-            className="flex-1 flex flex-col bg-[#191919] text-[#EDEDEF] overflow-y-auto font-sans w-full h-full px-6 py-6"
+            className="flex-1 flex flex-col bg-[var(--ws-bg,#191919)] text-[#EDEDEF] overflow-y-auto font-sans w-full h-full px-6 py-6"
         >
             <div className="max-w-2xl w-full flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">

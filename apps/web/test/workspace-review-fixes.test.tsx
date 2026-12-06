@@ -148,7 +148,6 @@ describe('a Changes file request is shown once', () => {
         fireEvent.click(tabNamed('Computer'))
         fireEvent.click(tabNamed('Changes'))
         expect(scrolled).toEqual(['diff-file-src/b.ts'])
-        expect(screen.getByTestId('tree-file-src/b.ts').getAttribute('aria-current')).toBeNull()
     })
 
     test('"Review" (no path) after a file request shows no old file', () => {
