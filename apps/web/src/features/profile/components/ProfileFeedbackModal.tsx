@@ -7,9 +7,34 @@ import { Modal } from '@/shared/components/ui/Modal'
 interface ProfileFeedbackModalProps {
     isOpen: boolean
     onClose: () => void
+    /** report: "Report session", sent with the session. feedback is the default */
+    kind?: 'feedback' | 'report'
+    /** the session it is sent from (the workspace menu); a report needs one */
+    sessionId?: string | null
 }
 
-export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({ isOpen, onClose }) => {
+const COPY = {
+    feedback: {
+        title: 'Send feedback',
+        description: 'Tell us what went well or what to fix.',
+        placeholder: 'Your feedback...',
+        thanks: 'Your feedback helps us make December better.',
+    },
+    report: {
+        title: 'Report session',
+        description: 'Tell us what went wrong. We get the session with your report.',
+        placeholder: 'What went wrong...',
+        thanks: 'We will look at this session.',
+    },
+} as const
+
+export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
+    isOpen,
+    onClose,
+    kind = 'feedback',
+    sessionId,
+}) => {
+    const copy = COPY[kind]
     const [feedback, setFeedback] = useState('')
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [showThankYou, setShowThankYou] = useState(false)
@@ -31,7 +56,12 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({ isOp
 
         setIsSubmitting(true)
         try {
-            await profileAPI.submitFeedback({ rating: null, feedback: feedback.trim() })
+            await profileAPI.submitFeedback({
+                rating: null,
+                feedback: feedback.trim(),
+                kind: kind === 'report' ? 'report' : 'feedback',
+                ...(sessionId ? { sessionId } : {}),
+            })
         } catch {
             setIsSubmitting(false)
             return
@@ -63,12 +93,8 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({ isOp
         <Modal
             isOpen={isOpen}
             onClose={handleClose}
-            title={showThankYou ? 'Thank you' : 'Send feedback'}
-            description={
-                showThankYou
-                    ? 'Your feedback helps us make December better.'
-                    : 'Tell us what went well or what to fix.'
-            }
+            title={showThankYou ? 'Thank you' : copy.title}
+            description={showThankYou ? copy.thanks : copy.description}
             variant="premium"
             showLogo={false}
             sheetOnPhone
@@ -90,12 +116,16 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({ isOp
                         maxLength={5000}
                         onChange={(e) => setFeedback(e.target.value)}
                         className="w-full bg-white/[0.03] border border-[#2B2A27] hover:border-[#383736] rounded-lg p-3.5 text-[13px] text-white outline-none resize-none h-[110px] transition-[border-color,box-shadow] duration-200 placeholder:text-[#4A4948]"
-                        placeholder="Your feedback..."
+                        placeholder={copy.placeholder}
                         disabled={isSubmitting}
                     />
 
                     <div className="flex items-center justify-between mt-1 gap-4">
-                        <div className="text-[13px] text-[#7B7A79]">
+                        <div
+                            className={
+                                kind === 'report' ? 'invisible' : 'text-[13px] text-[#7B7A79]'
+                            }
+                        >
                             Want to report an issue or request a feature?{' '}
                             <a
                                 href="https://github.com/phasehumans/december/issues/new/choose"

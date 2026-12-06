@@ -16,6 +16,8 @@ import { AppError } from '../../shared/appError'
 import { smartSearchFiltersSchema } from './session.schema'
 
 import type {
+    BrowserStep,
+    TerminalStatus,
     BuildSmartSearchPrompt,
     DecidePromptRoute,
     HeldRunParts,
@@ -561,3 +563,45 @@ export const parseWorkspaceFileRead = (data: ParseWorkspaceFileRead): WorkspaceF
         size,
     }
 }
+
+/** the terminal status a client sees when it opens the terminal, from the saved state */
+export const toTerminalStatus = (session: {
+    vmId: string | null
+    sandboxStatus: string | null
+}): TerminalStatus => {
+    if (!session.vmId) return 'none'
+    switch (session.sandboxStatus) {
+        case 'RUNNING':
+            return 'ready'
+        case 'STARTING':
+            return 'starting'
+        case 'PAUSED':
+            return 'paused'
+        default:
+            return 'none'
+    }
+}
+
+const BROWSER_STEP_LIMIT = 10
+
+/** the saved browser steps (JSON lines from Redis), unreadable ones left out */
+export const parseBrowserSteps = (rows: string[]): BrowserStep[] =>
+    rows
+        .map((row) => {
+            try {
+                return JSON.parse(row) as Partial<BrowserStep>
+            } catch {
+                // Intentionally swallowed: a broken row is left out
+                return null
+            }
+        })
+        .filter((step): step is Partial<BrowserStep> => Boolean(step?.id))
+        .map((step) => ({
+            id: String(step.id),
+            action: String(step.action ?? ''),
+            label: String(step.label ?? ''),
+            url: String(step.url ?? ''),
+            title: String(step.title ?? ''),
+            at: Number(step.at) || 0,
+        }))
+        .slice(-BROWSER_STEP_LIMIT)

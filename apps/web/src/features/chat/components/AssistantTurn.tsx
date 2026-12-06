@@ -1,7 +1,6 @@
 import React from 'react'
 
 import { SwitchToCreditsButton } from './ChatMessage'
-import { CopyButton } from './CopyButton'
 import { InteractiveQuestionCard } from './InteractiveQuestionCard'
 import { ReplyMarkdown } from './ReplyMarkdown'
 import {
@@ -22,7 +21,6 @@ import { parseToolInput, summarizeFileChanges } from '@/features/chat/lib/toolSt
 import {
     buildTurnItems,
     layoutFinishedTurn,
-    replyText,
     turnDurationMs,
     type TurnItem,
 } from '@/features/chat/lib/turnItems'
@@ -54,7 +52,7 @@ const ErrorCard: React.FC<{
     action?: 'switch_to_credits'
     onRetry?: () => void
 }> = ({ error, action, onRetry }) => (
-    <div className="rounded-[10px] border border-[#5B2A2A] bg-[#1C1414] px-3 py-[9px] text-[12.5px] leading-relaxed text-[#F1B4B4] font-sans">
+    <div className="rounded-[10px] border border-[#5B2A2A] bg-[#1C1414] px-3 py-[9px] text-[13.5px] leading-relaxed text-[#F1B4B4] font-sans">
         <div className="flex items-center gap-2.5">
             <span className="min-w-0 flex-1 whitespace-pre-wrap break-words select-text">
                 {error}
@@ -110,7 +108,7 @@ const TurnOverview: React.FC<{
     const offer = Boolean(isLastFinisher && sessionId && pushedBranch)
     if (summary.files === 0 && !offer) return null
     return (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] border border-[#2A2928] px-2.5 py-[7px] text-[12.5px] text-[#D6D5D4] font-sans whitespace-nowrap">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] border border-[#2A2928] px-2.5 py-[7px] text-[13.5px] text-[#D6D5D4] font-sans whitespace-nowrap">
             {summary.files > 0 && (
                 <>
                     <span>
@@ -194,7 +192,7 @@ const ItemRows: React.FC<{
                 case 'text':
                     return (
                         <div key={item.key} className="my-1">
-                            <ReplyMarkdown content={item.content} />
+                            <ReplyMarkdown content={item.content} streaming={newest} />
                         </div>
                     )
                 case 'compaction':
@@ -233,7 +231,7 @@ const WorkedRow: React.FC<{
                 type="button"
                 onClick={() => setOpen((value) => !value)}
                 aria-expanded={open}
-                className="flex w-full min-w-0 items-center gap-[7px] py-[1px] text-left text-[12.5px] leading-[1.6] text-[#8E8D8C] hover:text-[#C4C3C2] cursor-pointer whitespace-nowrap font-sans"
+                className="flex w-full min-w-0 items-center gap-[7px] py-[1px] text-left text-[13.5px] leading-[1.6] text-[#8E8D8C] hover:text-[#C4C3C2] cursor-pointer whitespace-nowrap font-sans"
             >
                 <Chevron open={open} />
                 <span className="truncate">
@@ -274,7 +272,6 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
     }
 
     const layout = layoutFinishedTurn(items)
-    const reply = replyText(layout.reply)
     return (
         <div data-turn="done" className="flex w-full min-w-0 flex-col gap-1 pl-1 font-sans">
             {layout.stepCount > 0 ? (
@@ -289,9 +286,8 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
             )}
             <ItemRows items={layout.questions} live={false} sessionId={sessionId} />
             {layout.reply.length > 0 && (
-                <div className="group/copy flex min-w-0 flex-col">
+                <div className="flex min-w-0 flex-col">
                     <ItemRows items={layout.reply} live={false} sessionId={sessionId} />
-                    {reply && <CopyButton text={reply} className="-ml-1.5 self-start" />}
                 </div>
             )}
             <TurnOverview messages={messages} finishesPlan={finishesPlan} sessionId={sessionId} />

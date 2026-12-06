@@ -34,7 +34,7 @@ const BreathingStar: React.FC<{ warn: boolean; still: boolean; slow: boolean }> 
     return (
         <span
             aria-hidden="true"
-            className="inline-block w-3 shrink-0 text-center font-mono text-[14px] leading-none"
+            className="inline-block w-3 shrink-0 text-center font-mono text-[15px] leading-none"
             style={{ color: warn ? WARN : STAR }}
         >
             {moving ? STAR_FRAMES[frame] : '✱'}
@@ -104,7 +104,7 @@ export const LiveLine: React.FC<LiveLineProps> = ({
 
     return (
         <div data-live-line className="min-w-0 font-sans" role="status" aria-live="polite">
-            <div className="flex min-w-0 items-center gap-2 text-[12.5px] leading-[1.6]">
+            <div className="flex min-w-0 items-center gap-2 text-[13.5px] leading-[1.6]">
                 <BreathingStar warn={view.warn || view.still} still={view.still} slow={view.slow} />
                 {view.still ? (
                     <span className="min-w-0 truncate text-[#D6D5D4]">{view.sentence}</span>
@@ -124,7 +124,7 @@ export const LiveLine: React.FC<LiveLineProps> = ({
                     <span className="shrink-0 truncate text-[#5E5D5C]">· {view.reason}</span>
                 )}
                 {view.meta && (
-                    <span className="shrink-0 font-mono text-[11.5px] text-[#5E5D5C]">
+                    <span className="shrink-0 font-mono text-[12.5px] text-[#5E5D5C]">
                         {view.meta}
                     </span>
                 )}
@@ -132,7 +132,7 @@ export const LiveLine: React.FC<LiveLineProps> = ({
             {view.thought && (
                 <div
                     className={cn(
-                        'truncate pl-5 text-[12.5px] leading-[1.6] text-[#8E8D8C]',
+                        'truncate pl-5 text-[13.5px] leading-[1.6] text-[#8E8D8C]',
                         'select-text'
                     )}
                     title={view.thought}

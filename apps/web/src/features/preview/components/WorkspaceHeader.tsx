@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft } from 'lucide-react'
 import React, { useState } from 'react'
 
 import { WorkspaceHeaderActions } from './WorkspaceHeaderActions'
@@ -16,7 +15,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     onToggleSidebar,
     isPreviewCollapsed,
     onTogglePreview,
-    onBack,
     projectName,
     projectId,
     versions,
@@ -112,24 +110,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     }
 
     return (
-        <header className="h-11 flex items-center justify-between px-3.5 bg-[#141414] border-b border-[#222225] shrink-0 z-[45] gap-3 w-full">
+        <header className="h-11 flex items-center justify-between pl-3.5 pr-2 bg-[#141414] shrink-0 z-[45] gap-3 w-full">
             <div className="flex items-center gap-2 min-w-0">
-                {onBack && (
-                    <Tooltip content="Back to home" position="bottom" align="start">
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                onBack()
-                            }}
-                            className="p-1 rounded-md text-[#91908F] hover:text-white hover:bg-white/5 transition-colors shrink-0 outline-none cursor-pointer"
-                        >
-                            <ArrowLeft className="w-3.5 h-3.5" />
-                        </button>
-                    </Tooltip>
-                )}
-
                 {isEditingTitle ? (
                     <input
                         type="text"
@@ -142,7 +124,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                             if (e.key === 'Escape') setIsEditingTitle(false)
                         }}
                         onBlur={handleSaveTitle}
-                        className="text-[13px] font-normal text-white bg-[#141414] border border-[#87B2F4] rounded-md px-2 py-0.5 outline-none ring-2 ring-[#87B2F4]/30 max-w-[280px] sm:max-w-[400px] shadow-sm selection:bg-[#87B2F4] selection:text-black"
+                        className="text-[13px] font-normal text-white bg-[#141414] border border-[#3A3A3D] rounded-md px-2 py-0.5 outline-none max-w-[280px] sm:max-w-[400px] selection:bg-[#3A3A3D] selection:text-white"
                     />
                 ) : (
                     <Tooltip content="Double-click to rename" position="bottom" align="start">
@@ -190,6 +172,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 onTogglePreview={onTogglePreview}
                 onStartRename={startEditingTitle}
                 onOpenTagsModal={() => setIsTagModalOpen(true)}
+                part={isPreviewCollapsed ? undefined : 'menu'}
             />
 
             {/* Session Tag Management Modal */}

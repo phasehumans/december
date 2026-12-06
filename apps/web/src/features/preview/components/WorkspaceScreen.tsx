@@ -1,20 +1,22 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquare, MoreHorizontal } from 'lucide-react'
+import { MoreHorizontal } from 'lucide-react'
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { ChangesWorkspace } from './ChangesWorkspace'
 import { DesktopWorkspace } from './DesktopWorkspace'
 import { MobileSessionActionsSheet } from './MobileSessionActionsSheet'
-import { PlanChecklistPanel } from './PlanChecklistPanel'
+import { PullRequestsWorkspace } from './PullRequestsWorkspace'
+import { TerminalWorkspace } from './TerminalWorkspace'
 import { WorkspaceHeader } from './WorkspaceHeader'
-import { PlanIcon } from './WorkspaceHeaderViewTabs'
+import { WorkspaceHeaderActions } from './WorkspaceHeaderActions'
 import { WorkspaceScreenMainContent } from './WorkspaceScreenMainContent'
 
 import type { MobileWorkspaceTab } from '@/features/preview/hooks/useMobileWorkspaceTabs'
 import type { WorkspaceScreenProps } from '@/features/preview/types'
 
 import { useAppStore } from '@/app/store'
+import { getSlugForProfileTab } from '@/app/types'
 import { OutOfCreditsModal } from '@/features/billing/components/OutOfCreditsModal'
 import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
 import { isBlockedByCredits, isLowOnCredits } from '@/features/billing/lib/creditsBlock'
@@ -25,6 +27,7 @@ import { MobileIconButton, MobileTopBar } from '@/features/navigation/components
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useMobileWorkspaceTabs } from '@/features/preview/hooks/useMobileWorkspaceTabs'
 import { useOpenWorkspaceOnRequest } from '@/features/preview/hooks/useOpenWorkspaceOnRequest'
+import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
 import {
     offeredPushedBranch,
@@ -33,42 +36,14 @@ import {
 } from '@/features/preview/lib/pullRequestState'
 import { sessionAPI } from '@/features/sessions/api/session'
 
-const ChangesTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
-    <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        className={className}
-    >
-        <rect x="2" y="2" width="12" height="12" rx="2" />
-        <path d="M5.5 5.5h5" strokeLinecap="round" />
-        <path d="M8 3v5" strokeLinecap="round" />
-        <path d="M5.5 10.5h5" strokeLinecap="round" />
-    </svg>
-)
-
-const DesktopTabIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
-    <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        className={className}
-    >
-        <rect x="2" y="3" width="12" height="9" rx="1.5" />
-        <path d="M4 5h2" strokeLinecap="round" />
-        <path d="M10 9.5l3.2 3.2m-2.2 0h2.2v-2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-)
-
-const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string; icon: React.ReactNode }> =
-    {
-        chat: { label: 'Chat', icon: <MessageSquare className="w-3.5 h-3.5" /> },
-        changes: { label: 'Changes', icon: <ChangesTabIcon /> },
-        plan: { label: 'Plan', icon: <PlanIcon /> },
-        desktop: { label: 'Desktop', icon: <DesktopTabIcon /> },
-    }
+// M1: text only, like the desktop tabs; the pull request tab is named after its number
+const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string }> = {
+    chat: { label: 'Chat' },
+    changes: { label: 'Changes' },
+    desktop: { label: 'Computer' },
+    shell: { label: 'Terminal' },
+    pull_requests: { label: 'PR' },
+}
 
 export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     onBack,
@@ -219,7 +194,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         const handleMouseMove = (moveEvent: MouseEvent) => {
             moveEvent.preventDefault()
             const deltaX = moveEvent.clientX - startX
-            const maxAllowedWidth = Math.floor(window.innerWidth * 0.45)
+            const maxAllowedWidth = Math.floor(window.innerWidth * 0.55)
             const newWidth = Math.min(Math.max(startWidth + deltaX, 260), maxAllowedWidth)
             setChatWidth(newWidth)
         }
@@ -255,6 +230,19 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             }
         },
         [setActiveTab, setMobileActiveTab, onOpenFile]
+    )
+
+    const machine = useSessionMachine(projectId)
+    const resumeMachine = machine.resume
+    const handleResume = React.useCallback(() => void resumeMachine(), [resumeMachine])
+
+    // "Ask the agent to fix": the errors go in the prompt box, and the phone shows the chat
+    const handleAskAgent = React.useCallback(
+        (text: string) => {
+            setEditPrompt(text)
+            setMobileActiveTab('chat')
+        },
+        [setEditPrompt, setMobileActiveTab]
     )
 
     const [isMobileUpdatingTag, setIsMobileUpdatingTag] = React.useState(false)
@@ -306,6 +294,15 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const realPullRequest = realPullRequestOf(storedPullRequest, currentSession)
     const mobilePrUrl = realPullRequest?.url ?? null
     const mobilePrLabel = mobilePrUrl ? `#${realPullRequest?.number}` : null
+    // PH1-B: the PR tab is there while the session has a pull request; else Chat shows
+    const shownMobileTabs = mobileTabs.filter(
+        ({ id }) => id !== 'pull_requests' || Boolean(realPullRequest)
+    )
+    const shownMobileTab: MobileWorkspaceTab = shownMobileTabs.some(
+        ({ id }) => id === mobileActiveTab
+    )
+        ? mobileActiveTab
+        : 'chat'
 
     const handleOpenMobilePullRequest = () => {
         if (mobilePrUrl) window.open(mobilePrUrl, '_blank', 'noopener,noreferrer')
@@ -407,6 +404,24 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         }
     }
 
+    // CY2-B: low credits is one grey line over the prompt box, with a way to add credits
+    const lowCreditsNotice =
+        showLowCreditsWarning && !isOutOfCredits ? (
+            <div
+                data-testid="low-credits-line"
+                className="flex items-center justify-between gap-3 px-1.5 pb-1.5 text-[12px] text-[#8E8D8C] font-sans"
+            >
+                <span>Less than $0.10 left</span>
+                <button
+                    type="button"
+                    onClick={() => navigate(`/settings/${getSlugForProfileTab('Billing')}`)}
+                    className="text-[#D6D5D4] hover:text-white transition-colors cursor-pointer outline-none"
+                >
+                    Add credits
+                </button>
+            </div>
+        ) : null
+
     const mobileTitle = displayProjectName ? displayProjectName.toLowerCase() : 'new session'
 
     return (
@@ -415,7 +430,6 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             <div className="md:hidden flex h-full min-h-0 flex-col bg-[#141414]">
                 <MobileTopBar
                     title={mobileTitle}
-                    className="border-b border-[#222225]"
                     right={
                         <MobileIconButton
                             label="Session actions"
@@ -427,11 +441,15 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                 />
 
                 {/* Mobile Tabs Bar directly below Header */}
-                <div className="shrink-0 bg-[#141414] border-b border-[#222225] px-3 py-1.5 z-30">
+                <div className="shrink-0 bg-[#141414] px-3 py-1.5 z-30">
                     <div className="flex items-center gap-1 overflow-x-auto no-scrollbar justify-start">
-                        {mobileTabs.map(({ id, count }) => {
-                            const tab = { id, ...MOBILE_WORKSPACE_TABS[id] }
-                            const isActive = mobileActiveTab === tab.id
+                        {shownMobileTabs.map(({ id, count }) => {
+                            const label =
+                                id === 'pull_requests' && realPullRequest?.number
+                                    ? `PR #${realPullRequest.number}`
+                                    : MOBILE_WORKSPACE_TABS[id].label
+                            const tab = { id, label }
+                            const isActive = shownMobileTab === tab.id
                             return (
                                 <button
                                     key={tab.id}
@@ -443,15 +461,6 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                             : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
                                     }`}
                                 >
-                                    <span
-                                        className={`transition-colors flex items-center justify-center shrink-0 ${
-                                            isActive
-                                                ? 'text-white'
-                                                : 'text-[#91908F] group-hover:text-[#EDEDED]'
-                                        }`}
-                                    >
-                                        {tab.icon}
-                                    </span>
                                     <span className="truncate">{tab.label}</span>
                                     {count && (
                                         <span
@@ -474,10 +483,11 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     {/* Chat Tab */}
                     <div
                         className={
-                            mobileActiveTab === 'chat' ? 'h-full min-h-0' : 'hidden h-full min-h-0'
+                            shownMobileTab === 'chat' ? 'h-full min-h-0' : 'hidden h-full min-h-0'
                         }
                     >
                         <ChatSidebar
+                            notice={lowCreditsNotice}
                             mode="mobile"
                             messages={messages}
                             onPromptSubmit={(prompt, options) => {
@@ -505,7 +515,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     </div>
 
                     {/* Changes Tab */}
-                    {mobileActiveTab === 'changes' && (
+                    {shownMobileTab === 'changes' && (
                         <div className="h-full min-h-0 flex flex-col">
                             <PanelErrorBoundary resetKey={projectId}>
                                 <ChangesWorkspace
@@ -516,17 +526,10 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                         </div>
                     )}
 
-                    {/* Plan Tab */}
-                    {mobileActiveTab === 'plan' && (
-                        <div className="h-full min-h-0 flex flex-col">
-                            <PlanChecklistPanel />
-                        </div>
-                    )}
-
                     {/* Desktop Tab */}
                     <div
                         className={
-                            mobileActiveTab === 'desktop'
+                            shownMobileTab === 'desktop'
                                 ? 'h-full min-h-0 flex flex-col'
                                 : 'hidden h-full min-h-0 flex flex-col'
                         }
@@ -547,10 +550,39 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                     }
                                     projectType={projectType}
                                     projectId={projectId}
+                                    isVisible={shownMobileTab === 'desktop'}
+                                    machineStatus={machine.status}
+                                    onResume={handleResume}
+                                    isResuming={machine.isResuming}
+                                    onAskAgent={handleAskAgent}
                                 />
                             </PanelErrorBoundary>
                         </div>
                     </div>
+
+                    {shownMobileTab === 'shell' && (
+                        <div className="h-full min-h-0 flex flex-col">
+                            <PanelErrorBoundary resetKey={projectId}>
+                                <TerminalWorkspace
+                                    previewSessionId={previewSession?.previewId || projectId}
+                                    machineStatus={machine.status}
+                                    onResume={handleResume}
+                                    isResuming={machine.isResuming}
+                                />
+                            </PanelErrorBoundary>
+                        </div>
+                    )}
+
+                    {shownMobileTab === 'pull_requests' && (
+                        <div className="h-full min-h-0 flex flex-col">
+                            <PanelErrorBoundary resetKey={projectId}>
+                                <PullRequestsWorkspace
+                                    sessionId={previewSession?.previewId || projectId || undefined}
+                                    branch={currentSession?.prBranch}
+                                />
+                            </PanelErrorBoundary>
+                        </div>
+                    )}
                 </div>
 
                 <MobileSessionActionsSheet
@@ -580,25 +612,29 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             </div>
 
             <div className="hidden md:flex flex-col w-full h-full overflow-hidden relative bg-[#141414]">
-                {/* Main Top Header spanning 100% full width */}
-                <WorkspaceHeader
-                    onBack={handleTriggerExit}
-                    projectName={displayProjectName}
-                    projectId={projectId}
-                    versions={versions}
-                    activeVersionId={activeVersionId}
-                    isVersionLoading={isVersionLoading}
-                    onSelectVersion={onSelectVersion}
-                    isSidebarCollapsed={isChatSidebarCollapsed}
-                    onToggleSidebar={() => setIsChatSidebarCollapsed(!isChatSidebarCollapsed)}
-                    isPreviewCollapsed={isPreviewPanelCollapsed}
-                    onTogglePreview={() => setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)}
-                    sessionTag={sessionTag}
-                />
-
-                {/* Content Split Area below Main Top Header */}
+                {/* chat column (title, tag, ⋯ on top) | workspace column (tabs on top) */}
                 <div className="flex-1 flex w-full min-h-0 overflow-hidden relative">
                     <ChatSidebar
+                        notice={lowCreditsNotice}
+                        header={
+                            <WorkspaceHeader
+                                projectName={displayProjectName}
+                                projectId={projectId}
+                                versions={versions}
+                                activeVersionId={activeVersionId}
+                                isVersionLoading={isVersionLoading}
+                                onSelectVersion={onSelectVersion}
+                                isSidebarCollapsed={isChatSidebarCollapsed}
+                                onToggleSidebar={() =>
+                                    setIsChatSidebarCollapsed(!isChatSidebarCollapsed)
+                                }
+                                isPreviewCollapsed={isPreviewPanelCollapsed}
+                                onTogglePreview={() =>
+                                    setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)
+                                }
+                                sessionTag={sessionTag}
+                            />
+                        }
                         messages={messages}
                         onPromptSubmit={(prompt, options) => {
                             if (isOutOfCredits) return
@@ -629,12 +665,14 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
 
                     {/* Resizer Handle */}
                     {!isChatSidebarCollapsed && !isPreviewPanelCollapsed && (
+                        // P1-B: the gap before the workspace panel is the handle; X1: grey
                         <div
                             onMouseDown={handleResizeMouseDown}
-                            className="w-[1px] hover:w-1 bg-[#222225] hover:bg-[#3B82F6] active:bg-[#3B82F6] transition-all cursor-col-resize h-full flex items-center justify-center shrink-0 z-30 group select-none"
+                            data-testid="chat-resizer"
+                            className="w-2 cursor-col-resize h-full flex items-center justify-center shrink-0 z-30 group select-none"
                             title="Drag to resize chat panel"
                         >
-                            <div className="w-[1.5px] h-8 rounded-full bg-[#363539] group-hover:bg-white group-active:bg-white transition-colors" />
+                            <div className="w-[2px] h-8 rounded-full bg-transparent group-hover:bg-[#5A5A5E] group-active:bg-[#5A5A5E] transition-colors" />
                         </div>
                     )}
 
@@ -648,9 +686,15 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             <WorkspaceScreenMainContent
                                 activeTab={activeTab}
                                 setActiveTab={setActiveTab}
-                                isChatSidebarCollapsed={isChatSidebarCollapsed}
-                                onToggleSidebar={() =>
-                                    setIsChatSidebarCollapsed(!isChatSidebarCollapsed)
+                                headerActions={
+                                    <WorkspaceHeaderActions
+                                        projectId={projectId}
+                                        isPreviewCollapsed={isPreviewPanelCollapsed}
+                                        onTogglePreview={() =>
+                                            setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)
+                                        }
+                                        part="status"
+                                    />
                                 }
                                 isPreviewCollapsed={isPreviewPanelCollapsed}
                                 onTogglePreview={() =>
@@ -679,19 +723,14 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                 }
                                 projectType={projectType}
                                 onRefresh={handleRefreshPreview}
+                                onAskAgent={handleAskAgent}
+                                isChatCollapsed={isChatSidebarCollapsed}
                             />
                         </PanelErrorBoundary>
                     )}
                 </div>
             </div>
 
-            {/* low credits warning toast */}
-            {showLowCreditsWarning && !isOutOfCredits && (
-                <div className="absolute top-6 left-1/2 -translate-x-1/2 z-50 bg-amber-500/10 border border-amber-500/20 text-amber-500 px-4 py-2 rounded-xl text-sm font-medium shadow-xl flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                    Low Credits! You have less than $0.10 remaining.
-                </div>
-            )}
             {/* out of credits upgrade card overlay */}
             <OutOfCreditsModal
                 isOpen={isOutOfCredits}

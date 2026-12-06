@@ -2,18 +2,21 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, test, describe, mock, afterEach, beforeEach } from 'bun:test'
 import React from 'react'
-import { MemoryRouter } from 'react-router-dom'
-
-import { useAppStore } from '../src/app/store'
-import { WorkspaceHeaderActions } from '../src/features/preview/components/WorkspaceHeaderActions'
-import { WorkspaceHeaderViewTabs } from '../src/features/preview/components/WorkspaceHeaderViewTabs'
-import { sessionAPI } from '../src/features/sessions/api/session'
 
 if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
+// react-dom checks for the input event once, when it loads: load it after the dom is up,
+// or a typed value never reaches a textarea's onChange
 const { render, screen, fireEvent, cleanup, waitFor } = await import('@testing-library/react')
+const { MemoryRouter } = await import('react-router-dom')
+const { useAppStore } = await import('../src/app/store')
+const { WorkspaceHeaderActions } =
+    await import('../src/features/preview/components/WorkspaceHeaderActions')
+const { WorkspaceHeaderViewTabs } =
+    await import('../src/features/preview/components/WorkspaceHeaderViewTabs')
+const { sessionAPI } = await import('../src/features/sessions/api/session')
 
 describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integration', () => {
     let queryClient: QueryClient
@@ -164,6 +167,30 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         expect(screen.queryByText('Create pull request')).toBeNull()
     })
 
+    test('B1-B: the workspace header leaves the PR to the PR tab', async () => {
+        sessionAPI.getSession = mock(async () => ({
+            ...baseSession,
+            id: 'session-status-part',
+            title: 'feature-awesome',
+            prNumber: 7,
+        }))
+        render(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter>
+                    <WorkspaceHeaderActions
+                        projectId="session-status-part"
+                        projectName="feature-awesome"
+                        part="status"
+                        onTogglePreview={() => {}}
+                    />
+                </MemoryRouter>
+            </QueryClientProvider>
+        )
+        expect(await screen.findByLabelText('Hide workspace')).not.toBeNull()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(screen.queryByTitle('Pull request #7')).toBeNull()
+    })
+
     test('a pull request with no known link shows the number and opens nothing', async () => {
         sessionAPI.getSession = mock(async () => ({
             ...baseSession,
@@ -213,7 +240,7 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         expect(screen.queryByRole('button', { name: 'Create pull request' })).toBeNull()
     })
 
-    test('a refused Create pull request shows the error in its title', async () => {
+    test('a refused Create pull request shows the error in its tooltip', async () => {
         sessionAPI.getSession = mock(async () => ({
             ...baseSession,
             id: 'session-refused',
@@ -230,9 +257,8 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
 
         const button = await screen.findByRole('button', { name: 'Create pull request' })
         fireEvent.click(button)
-        await waitFor(() =>
-            expect(button.getAttribute('title')).toBe('Connect GitHub to open the pull request.')
-        )
+        await waitFor(() => expect(button.getAttribute('data-error')).toBe('true'))
+        expect(screen.getByText('Connect GitHub to open the pull request.')).not.toBeNull()
     })
 
     test('no Create pull request without a pushed branch', async () => {
@@ -306,46 +332,145 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         expect(screen.getByText('PR #401')).not.toBeNull()
     })
 
-    test('WorkspaceHeaderActions 3 dots menu opens and shows actions without Session insights', async () => {
-        sessionAPI.getSession = mock(async () => ({
-            id: 'session-insights-test',
-            title: 'Test App',
-            type: 'WEB' as const,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            projectId: 'proj-1',
-            projectName: 'Test App',
-            lastMessage: 'hello',
-        }))
+    const sessionRow = (extra: Record<string, unknown> = {}) => ({
+        id: 'session-menu-test',
+        title: 'Test App',
+        type: 'WEB' as const,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        projectId: 'proj-1',
+        projectName: 'Test App',
+        lastMessage: 'hello',
+        ...extra,
+    })
 
+    const openMenu = async () => {
         render(
             <QueryClientProvider client={queryClient}>
                 <MemoryRouter>
-                    <WorkspaceHeaderActions
-                        projectId="session-insights-test"
-                        projectName="Test App"
-                    />
+                    <WorkspaceHeaderActions projectId="session-menu-test" projectName="Test App" />
                 </MemoryRouter>
             </QueryClientProvider>
         )
-
-        // Open 3 dots menu
-        const moreButtons = screen.getAllByRole('button')
-        const threeDotsButton =
-            moreButtons.find(
+        // the menu waits for the session, so the session rows show
+        await waitFor(() =>
+            expect(queryClient.getQueryData(['session', 'session-menu-test'])).toBeTruthy()
+        )
+        const threeDots = screen
+            .getAllByRole('button')
+            .find(
                 (btn) =>
-                    btn.getAttribute('aria-label')?.includes('More') ||
-                    btn.innerHTML.includes('lucide-more-horizontal')
-            ) || moreButtons[moreButtons.length - 1]
-        fireEvent.click(threeDotsButton)
+                    btn.innerHTML.includes('lucide-ellipsis') ||
+                    btn.innerHTML.includes('more-horizontal')
+            )
+        fireEvent.click(threeDots ?? screen.getAllByRole('button').at(-1)!)
+    }
 
-        // Menu items should show Rename, Tags and Archive, and no Download ZIP (removed)
-        expect(await screen.findByRole('button', { name: /Rename/i })).not.toBeNull()
-        expect(await screen.findByRole('button', { name: /Tags/i })).not.toBeNull()
-        expect(await screen.findByRole('button', { name: /Archive/i })).not.toBeNull()
-        expect(screen.queryByRole('button', { name: /Download ZIP/i })).toBeNull()
+    const itemLabels = () => screen.getAllByRole('menuitem').map((item) => item.textContent)
 
-        // Session insights should not be in the menu
-        expect(screen.queryByRole('button', { name: /Session insights/i })).toBeNull()
+    test('the 3 dots menu: every row, in its groups, and no Stop when nothing runs', async () => {
+        sessionAPI.getSession = mock(async () => sessionRow())
+        await openMenu()
+
+        await waitFor(() => expect(itemLabels()).toContain('Delete'))
+        expect(itemLabels()).toEqual([
+            'Pin',
+            'Rename',
+            'Edit tags',
+            'Copy link',
+            'Session insights',
+            'Give feedback',
+            'Report session',
+            'Archive',
+            'Delete',
+        ])
+        expect(screen.queryByText('Download ZIP')).toBeNull()
+    })
+
+    test('a pinned session shows Unpin; a repo session shows New session in this repo', async () => {
+        sessionAPI.getSession = mock(async () =>
+            sessionRow({
+                pinnedAt: new Date().toISOString(),
+                githubRepoOwner: 'acme',
+                githubRepoName: 'app',
+            })
+        )
+        await openMenu()
+
+        await waitFor(() => expect(itemLabels()).toContain('Unpin'))
+        expect(itemLabels()).toContain('New session in this repo')
+        expect(itemLabels()).not.toContain('Pin')
+    })
+
+    test('Stop session shows while the sandbox runs and calls the stop endpoint', async () => {
+        sessionAPI.getSession = mock(async () =>
+            sessionRow({ vmStatus: 'RUNNING', sandboxStatus: 'RUNNING' })
+        )
+        const { sandboxAPI } = await import('../src/features/profile/api/sandbox')
+        const originalStop = sandboxAPI.stop
+        const stopped: string[] = []
+        sandboxAPI.stop = mock(async (sessionId: string) => {
+            stopped.push(sessionId)
+            return { sessionId, vmStatus: 'STOPPED', sandboxStatus: 'PAUSED' }
+        })
+        try {
+            await openMenu()
+            const stop = await screen.findByRole('menuitem', { name: 'Stop session' })
+            fireEvent.click(stop)
+            await waitFor(() => expect(stopped).toEqual(['session-menu-test']))
+        } finally {
+            sandboxAPI.stop = originalStop
+        }
+    })
+
+    test('Copy link copies the session url', async () => {
+        sessionAPI.getSession = mock(async () => sessionRow())
+        const copied: string[] = []
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: async (text: string) => void copied.push(text) },
+        })
+        await openMenu()
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }))
+        await waitFor(() =>
+            expect(copied).toEqual([`${window.location.origin}/sessions/session-menu-test`])
+        )
+        expect(await screen.findByRole('menuitem', { name: 'Link copied' })).not.toBeNull()
+    })
+
+    test('Report session sends a report with the session', async () => {
+        sessionAPI.getSession = mock(async () => sessionRow())
+        const { profileAPI } = await import('../src/features/profile/api/profile')
+        const originalSubmit = profileAPI.submitFeedback
+        const sent: unknown[] = []
+        profileAPI.submitFeedback = mock(async (data: unknown) => {
+            sent.push(data)
+            return { message: 'ok' }
+        })
+        try {
+            await openMenu()
+            fireEvent.click(await screen.findByRole('menuitem', { name: 'Report session' }))
+            const box = await screen.findByPlaceholderText('What went wrong...')
+            fireEvent.change(box, { target: { value: 'it got stuck' } })
+            // Submit turns on once the typed text is in state
+            await waitFor(() =>
+                expect(
+                    (screen.getByRole('button', { name: 'Submit' }) as HTMLButtonElement).disabled
+                ).toBe(false)
+            )
+            fireEvent.submit(box.closest('form')!)
+            await waitFor(() =>
+                expect(sent).toEqual([
+                    {
+                        rating: null,
+                        feedback: 'it got stuck',
+                        kind: 'report',
+                        sessionId: 'session-menu-test',
+                    },
+                ])
+            )
+        } finally {
+            profileAPI.submitFeedback = originalSubmit
+        }
     })
 })

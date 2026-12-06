@@ -1,21 +1,13 @@
-import {
-    GitPullRequest,
-    GitBranch,
-    ExternalLink,
-    CheckCircle2,
-    AlertCircle,
-    Clock,
-    FileText,
-    ArrowRight,
-    GitCommit,
-} from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
+
+import { WorkspaceEmptyState } from './WorkspaceEmptyState'
 
 import { useAppStore } from '@/app/store'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { pushedBranchOf, toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
 import { GIT_HOST_LABELS, webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { cn } from '@/shared/lib/utils'
 
 export interface PullRequestsWorkspaceProps {
@@ -88,60 +80,48 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
         // nothing is shown while the first read is on the way, so "No pull request yet"
         // does not flash before the pull request
         if (readState === 'loading') {
-            return <div className="flex-1 w-full h-full bg-[#141414]" aria-busy="true" />
+            return <div className="flex-1 w-full h-full bg-[#191919]" aria-busy="true" />
         }
-        const failed = readState === 'error'
+        // the pull request drawing and one title (review D4-A); the button stays
+        if (readState === 'error') {
+            return (
+                <WorkspaceEmptyState art="loadError" title="Could not load the pull request">
+                    <button
+                        type="button"
+                        onClick={() => setAttempt((n) => n + 1)}
+                        className={listActionButtonClass}
+                    >
+                        Retry
+                    </button>
+                </WorkspaceEmptyState>
+            )
+        }
         return (
-            <div className="flex-1 flex flex-col items-center justify-center bg-[#141414] text-[#8E8D8C] select-none p-6 font-sans w-full h-full">
-                <div className="flex flex-col items-center gap-3 max-w-sm text-center">
-                    <div className="w-10 h-10 rounded-xl bg-[#1E1E20] border border-[#2A2A2D] flex items-center justify-center text-[#A1A1AA]">
-                        <GitPullRequest className="w-4 h-4 text-[#8E8D8C]" />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                        <span className="text-[14px] font-semibold text-[#EDEDEF]">
-                            {failed ? 'Could not load the pull request' : 'No pull request yet'}
-                        </span>
-                        {!failed && (pushedBranch || branch) && (
-                            <span className="text-[12px] text-[#8E8D8C]">
-                                The changes are on the branch{' '}
-                                <code className="text-[#A1A1AA] bg-[#202022] px-1 py-0.5 rounded">
-                                    {pushedBranch || branch}
-                                </code>
-                                .
-                            </span>
-                        )}
-                    </div>
-                    {!failed && pushedBranch && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => void createPullRequest.create()}
-                                disabled={createPullRequest.isPending}
-                                aria-busy={createPullRequest.isPending}
-                                className="px-3 py-1.5 rounded-lg bg-[#252528] hover:bg-[#2F2F33] text-xs font-medium text-white transition-colors border border-[#3A3A3D] disabled:opacity-60 disabled:cursor-default"
-                            >
-                                {createPullRequest.isPending
-                                    ? 'Creating pull request...'
-                                    : 'Create pull request'}
-                            </button>
-                            {createPullRequest.error && (
-                                <span role="alert" className="text-[12px] text-rose-300">
-                                    {createPullRequest.error}
-                                </span>
-                            )}
-                        </>
-                    )}
-                    {failed && (
+            <WorkspaceEmptyState art="pullRequests" title="No pull request yet">
+                {pushedBranch && (
+                    <>
                         <button
                             type="button"
-                            onClick={() => setAttempt((n) => n + 1)}
-                            className="px-3 py-1.5 rounded-lg bg-[#252528] hover:bg-[#2F2F33] text-xs font-medium text-white transition-colors border border-[#3A3A3D]"
+                            onClick={() => void createPullRequest.create()}
+                            disabled={createPullRequest.isPending}
+                            aria-busy={createPullRequest.isPending}
+                            className={cn(
+                                listActionButtonClass,
+                                'disabled:opacity-60 disabled:cursor-default'
+                            )}
                         >
-                            Retry
+                            {createPullRequest.isPending
+                                ? 'Creating pull request…'
+                                : 'Create pull request'}
                         </button>
-                    )}
-                </div>
-            </div>
+                        {createPullRequest.error && (
+                            <span role="alert" className="text-[12px] text-rose-300">
+                                {createPullRequest.error}
+                            </span>
+                        )}
+                    </>
+                )}
+            </WorkspaceEmptyState>
         )
     }
 
@@ -177,139 +157,90 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
     const isOpen = !isMerged && !isClosed && !isDraft
     const stateLabel = isMerged ? 'Merged' : isClosed ? 'Closed' : isDraft ? 'Draft' : 'Open'
 
+    // R2: no made-up title; the number stands in when the host gave none
+    const shownTitle = title || (prNumber ? `Pull request #${prNumber}` : 'Pull request')
+    const checksLabel =
+        ciStatus === 'passing'
+            ? 'Passed'
+            : ciStatus === 'pending'
+              ? 'Running'
+              : ciStatus === 'failed'
+                ? 'Failed'
+                : null
+
+    // R1-B: flat like the other tabs: title, one grey line, one list box, one button
     return (
-        <div className="flex-1 flex flex-col bg-[#141414] text-[#EDEDEF] overflow-y-auto font-sans w-full h-full p-6">
-            <div className="max-w-4xl w-full mx-auto flex flex-col gap-6">
-                {/* Header Card */}
-                <div className="flex flex-col gap-4 p-5 rounded-xl bg-[#1A1A1C] border border-[#2A2A2D]">
-                    <div className="flex items-start justify-between gap-4">
-                        <div className="flex flex-col gap-2">
-                            <div className="flex items-center gap-2.5">
+        <div
+            data-testid="pull-request-view"
+            className="flex-1 flex flex-col bg-[#191919] text-[#EDEDEF] overflow-y-auto font-sans w-full h-full px-6 py-6"
+        >
+            <div className="max-w-2xl w-full flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                    <h1 className="text-[16px] font-semibold text-white tracking-tight">
+                        {shownTitle}
+                    </h1>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#8E8D8C]">
+                        <span
+                            className={cn(
+                                'font-medium',
+                                isOpen && 'text-[#4ADE80]',
+                                isMerged && 'text-[#C084FC]',
+                                isClosed && 'text-[#F87171]'
+                            )}
+                        >
+                            {stateLabel}
+                        </span>
+                        {title && prNumber && <span>#{prNumber}</span>}
+                        {headRef && <span className="font-mono text-[12px]">{headRef}</span>}
+                        {headRef && baseRef && <span>into</span>}
+                        {baseRef && <span className="font-mono text-[12px]">{baseRef}</span>}
+                    </div>
+                </div>
+
+                {(hasLineCounts || changedFiles !== undefined || checksLabel) && (
+                    <div className="rounded-[10px] border border-[#262626] divide-y divide-[#262626] text-[13px]">
+                        {(hasLineCounts || changedFiles !== undefined) && (
+                            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                                <span className="text-[#D6D5D4]">
+                                    {changedFiles !== undefined
+                                        ? `${changedFiles} ${changedFiles === 1 ? 'file changed' : 'files changed'}`
+                                        : 'Changes'}
+                                </span>
+                                {hasLineCounts && (
+                                    <span className="flex items-center gap-2 font-mono text-[12px]">
+                                        <span className="text-[#4ADE80]">+{additions}</span>
+                                        <span className="text-[#F87171]">-{deletions}</span>
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                        {checksLabel && (
+                            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                                <span className="text-[#D6D5D4]">Checks</span>
                                 <span
                                     className={cn(
-                                        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider',
-                                        isOpen &&
-                                            'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-                                        isMerged &&
-                                            'bg-purple-500/10 text-purple-400 border border-purple-500/20',
-                                        isClosed &&
-                                            'bg-rose-500/10 text-rose-400 border border-rose-500/20',
-                                        isDraft &&
-                                            'bg-[#262626] text-[#8F8E8D] border border-[#3A3A3D]'
+                                        ciStatus === 'passing' && 'text-[#4ADE80]',
+                                        ciStatus === 'pending' && 'text-[#8E8D8C]',
+                                        ciStatus === 'failed' && 'text-[#F87171]'
                                     )}
                                 >
-                                    <GitPullRequest className="w-3.5 h-3.5" />
-                                    {stateLabel}
+                                    {checksLabel}
                                 </span>
-                                {prNumber && (
-                                    <span className="text-sm font-semibold text-[#8E8D8C]">
-                                        #{prNumber}
-                                    </span>
-                                )}
-                            </div>
-                            <h1 className="text-lg font-semibold text-white tracking-tight">
-                                {title || 'Autonomous Task Changes'}
-                            </h1>
-                        </div>
-
-                        {url && (
-                            <a
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#252528] hover:bg-[#2F2F33] text-xs font-medium text-white transition-colors border border-[#3A3A3D]"
-                            >
-                                <span>View on {hostLabel}</span>
-                                <ExternalLink className="w-3.5 h-3.5 text-[#8E8D8C]" />
-                            </a>
-                        )}
-                    </div>
-
-                    {/* Branch metadata */}
-                    <div className="flex items-center gap-2 pt-2 border-t border-[#2A2A2D] text-xs font-mono text-[#A1A1AA]">
-                        {headRef && (
-                            <>
-                                <div className="flex items-center gap-1.5 bg-[#202022] px-2 py-1 rounded border border-[#2E2E31] text-[#E4E4E7]">
-                                    <GitBranch className="w-3.5 h-3.5 text-[#8E8D8C]" />
-                                    <span>{headRef}</span>
-                                </div>
-                                {baseRef && <ArrowRight className="w-3.5 h-3.5 text-[#6E6E73]" />}
-                            </>
-                        )}
-                        {baseRef && (
-                            <div className="flex items-center gap-1.5 bg-[#202022] px-2 py-1 rounded border border-[#2E2E31] text-[#A1A1AA]">
-                                <GitCommit className="w-3.5 h-3.5 text-[#8E8D8C]" />
-                                <span>{baseRef}</span>
                             </div>
                         )}
                     </div>
-                </div>
+                )}
 
-                {/* Diff Summary & CI Status Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Diff Summary Card: only when something about the diff is known */}
-                    {(hasLineCounts || changedFiles !== undefined) && (
-                        <div className="p-4 rounded-xl bg-[#1A1A1C] border border-[#2A2A2D] flex flex-col gap-3">
-                            <div className="flex items-center gap-2 text-xs font-semibold text-[#8E8D8C] uppercase tracking-wider">
-                                <FileText className="w-3.5 h-3.5" />
-                                <span>Diff Summary</span>
-                            </div>
-                            <div className="flex items-center gap-4 text-sm font-medium">
-                                {hasLineCounts && (
-                                    <>
-                                        <div className="flex items-center gap-1 text-emerald-400">
-                                            <span>+{additions}</span>
-                                        </div>
-                                        <div className="flex items-center gap-1 text-rose-400">
-                                            <span>-{deletions}</span>
-                                        </div>
-                                    </>
-                                )}
-                                {changedFiles !== undefined && (
-                                    <span className="text-xs text-[#8E8D8C]">
-                                        {changedFiles}{' '}
-                                        {changedFiles === 1 ? 'file changed' : 'files changed'}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* CI Status Card: only when the checks are known */}
-                    {ciStatus && (
-                        <div className="p-4 rounded-xl bg-[#1A1A1C] border border-[#2A2A2D] flex flex-col gap-3">
-                            <div className="flex items-center gap-2 text-xs font-semibold text-[#8E8D8C] uppercase tracking-wider">
-                                <span>Continuous Integration</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                {ciStatus === 'passing' && (
-                                    <>
-                                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                                        <span className="text-xs font-medium text-emerald-300">
-                                            All checks passed
-                                        </span>
-                                    </>
-                                )}
-                                {ciStatus === 'pending' && (
-                                    <>
-                                        <Clock className="w-4 h-4 text-amber-400 animate-spin" />
-                                        <span className="text-xs font-medium text-amber-300">
-                                            Checks running
-                                        </span>
-                                    </>
-                                )}
-                                {ciStatus === 'failed' && (
-                                    <>
-                                        <AlertCircle className="w-4 h-4 text-rose-400" />
-                                        <span className="text-xs font-medium text-rose-300">
-                                            Checks failed
-                                        </span>
-                                    </>
-                                )}
-                            </div>
-                        </div>
-                    )}
-                </div>
+                {url && (
+                    <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn(listActionButtonClass, 'self-start')}
+                    >
+                        View on {hostLabel}
+                    </a>
+                )}
             </div>
         </div>
     )

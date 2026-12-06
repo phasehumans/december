@@ -26,7 +26,7 @@ export const FileWorkspace: React.FC<FileWorkspaceProps> = ({ sessionId, path })
     const shown = lines.length > MAX_LINES ? lines.slice(0, MAX_LINES) : lines
 
     return (
-        <div data-testid="file-workspace" className="flex-1 min-h-0 flex flex-col bg-[#141414]">
+        <div data-testid="file-workspace" className="flex-1 min-h-0 flex flex-col bg-[#191919]">
             <div className="h-9 shrink-0 flex items-center px-4 border-b border-[#242323]">
                 <span className="truncate font-mono text-[12px] text-[#8F8E8D]" title={path}>
                     {path}
@@ -56,7 +56,7 @@ export const FileWorkspace: React.FC<FileWorkspaceProps> = ({ sessionId, path })
                     <div className="flex min-w-max py-2 font-mono text-[12.5px] leading-[1.65]">
                         <pre
                             aria-hidden="true"
-                            className="sticky left-0 shrink-0 select-none bg-[#141414] pl-3 pr-3 text-right text-[12px] text-[#6B7280]"
+                            className="sticky left-0 shrink-0 select-none bg-[#191919] pl-3 pr-3 text-right text-[12px] text-[#6B7280]"
                         >
                             {shown.map((_, index) => index + 1).join('\n')}
                         </pre>

@@ -37,6 +37,9 @@ import {
     submitQuestionAnswerBodySchema,
     getPendingQuestionParamsSchema,
     getSessionDesktopViewportParamsSchema,
+    resumeSessionParamsSchema,
+    browserStepsParamsSchema,
+    browserStepParamsSchema,
 } from './session.schema'
 import { sessionService } from './session.service'
 import { decodePullRequestCursor } from './session.utils'
@@ -521,6 +524,33 @@ export const getSessionDesktopViewport = asyncHandler(async (req: Request, res: 
     return sendSuccess(res, 'session desktop viewport fetched successfully', result)
 })
 
+export const resumeSession = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = resumeSessionParamsSchema.parse(req.params)
+
+    const result = await sessionService.resumeSession({ userId, sessionId: id })
+    return sendSuccess(res, 'session resuming', result)
+})
+
+export const getBrowserSteps = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = browserStepsParamsSchema.parse(req.params)
+
+    const result = await sessionService.getBrowserSteps({ userId, sessionId: id })
+    return sendSuccess(res, 'browser steps fetched successfully', result)
+})
+
+export const getBrowserStepShot = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id, stepId } = browserStepParamsSchema.parse(req.params)
+
+    const result = await sessionService.getBrowserStepShot({ userId, sessionId: id, stepId })
+    return sendSuccess(res, 'browser step fetched successfully', result)
+})
+
 export const sessionController = {
     getSessions,
     createSession,
@@ -554,4 +584,7 @@ export const sessionController = {
     submitQuestionAnswer,
     getPendingQuestion,
     getSessionDesktopViewport,
+    resumeSession,
+    getBrowserSteps,
+    getBrowserStepShot,
 }

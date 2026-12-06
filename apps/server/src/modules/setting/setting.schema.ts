@@ -66,6 +66,10 @@ export const FEEDBACK_MAX_LENGTH = 5000
 export const submitFeedbackSchema = z
     .object({
         rating: z.enum(['sad', 'neutral', 'happy']).nullable(),
+        // report: something went wrong in a session. a page from before kinds sends none
+        kind: z.enum(['feedback', 'report']).default('feedback'),
+        // the session it was sent from. a report needs one
+        sessionId: z.string().uuid().optional(),
         feedback: z
             .string({ message: 'feedback is required' })
             .trim()
@@ -73,6 +77,10 @@ export const submitFeedbackSchema = z
             .max(FEEDBACK_MAX_LENGTH, `feedback must be at most ${FEEDBACK_MAX_LENGTH} characters`),
     })
     .strict()
+    .refine((value) => value.kind !== 'report' || Boolean(value.sessionId), {
+        message: 'a report needs a session',
+        path: ['sessionId'],
+    })
 
 // "Set as default" in the prompt box (#632): plan first. a web page from before the "open
 // pull request" switch was removed still sends defaultOpenPullRequest: it is taken and not

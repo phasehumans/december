@@ -98,7 +98,7 @@ describe('archive confirmation', () => {
         renderHeader(false)
 
         openMoreMenu()
-        fireEvent.click(await screen.findByRole('button', { name: /Archive/ }))
+        fireEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }))
 
         expect(await screen.findByText('Archive session')).toBeTruthy()
         expect(archive).not.toHaveBeenCalled()
@@ -113,7 +113,7 @@ describe('archive confirmation', () => {
         renderHeader(true)
 
         openMoreMenu()
-        fireEvent.click(await screen.findByRole('button', { name: /Unarchive/ }))
+        fireEvent.click(await screen.findByRole('menuitem', { name: /Unarchive/ }))
 
         await waitFor(() => expect(unarchive).toHaveBeenCalledWith('sess-archive'))
         expect(screen.queryByText('Archive session')).toBeNull()

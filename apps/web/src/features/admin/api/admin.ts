@@ -142,7 +142,16 @@ export interface AdminUserDetails {
     } | null
     feedback: {
         total: number
-        items: Array<{ id: string; rating: string | null; feedback: string; createdAt: string }>
+        items: Array<{
+            id: string
+            rating: string | null
+            feedback: string
+            /** report: sent from Report session in a workspace. older servers send none */
+            kind?: 'feedback' | 'report'
+            /** the session it was sent from */
+            sessionId?: string | null
+            createdAt: string
+        }>
     }
     adminHistory: Array<{
         id: string

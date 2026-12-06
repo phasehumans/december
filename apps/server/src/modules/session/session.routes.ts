@@ -22,6 +22,14 @@ const stopLimiter = createRateLimiter({
     prefix: 'rl:session-stop:',
 })
 
+// each resume wakes a paused computer; the same cap as a stop
+const resumeLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    limit: env.RATE_LIMIT_SESSION_STOP,
+    message: 'Too many resumes. Try again in a minute.',
+    prefix: 'rl:session-resume:',
+})
+
 // each one asks the git host to open a pull request; cap it per user
 const createPullRequestLimiter = createRateLimiter({
     windowMs: 60 * 1000,
@@ -65,7 +73,10 @@ sessionRouter.post(
 sessionRouter.get('/:id/preview-port', sessionController.getSessionPreviewPort)
 sessionRouter.post('/:id/preview-activity', sessionController.recordPreviewActivity)
 sessionRouter.post('/:id/stop', stopLimiter, sessionController.stopSession)
+sessionRouter.post('/:id/resume', resumeLimiter, sessionController.resumeSession)
 sessionRouter.get('/:id/desktop-viewport', sessionController.getSessionDesktopViewport)
+sessionRouter.get('/:id/browser-steps', sessionController.getBrowserSteps)
+sessionRouter.get('/:id/browser-steps/:stepId', sessionController.getBrowserStepShot)
 sessionRouter.post('/:id/question-answer', sessionController.submitQuestionAnswer)
 sessionRouter.get('/:id/pending-question', sessionController.getPendingQuestion)
 sessionRouter.post('/:id/disconnect', sessionController.disconnectSession)

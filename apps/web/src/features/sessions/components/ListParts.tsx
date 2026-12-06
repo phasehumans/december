@@ -167,6 +167,14 @@ export type ListArtKind =
     | 'memory'
     | 'skills'
     | 'mcps'
+    | 'changes'
+    | 'terminal'
+    | 'browser'
+    | 'starting'
+    | 'paused'
+    | 'terminalPaused'
+    | 'commands'
+    | 'processes'
 
 const circlePath = (cx: number, cy: number, r: number) =>
     `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
@@ -343,6 +351,59 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
             'M56 87h36',
         ],
         dots: [circlePath(36, 25, 3.4), circlePath(36, 56, 3.4), circlePath(36, 87, 3.4)],
+    },
+    // the workspace (review D1-B): no changes yet, a page with its last lines not written yet
+    changes: {
+        lines: [roundRectPath(28, 6, 72, 98, 8), 'M42 28h44', 'M42 44h30'],
+        dashed: ['M42 62h40', 'M42 78h24'],
+    },
+    // the workspace (D2-A): no sandbox for the terminal, a window with a prompt
+    terminal: {
+        lines: [roundRectPath(10, 18, 108, 76, 10), 'M10 36h108', 'M28 54l10 8-10 8'],
+        dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
+        dashed: ['M46 72h22'],
+    },
+    // the workspace (D3-A): nothing open on the computer, a browser window and a pointer
+    browser: {
+        lines: [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112', 'M58 46v30l8-8 7 14 6-3-7-14h11Z'],
+        dots: [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)],
+    },
+    // the computer is starting (D2): the browser window with its lines not drawn yet
+    starting: {
+        lines: [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112'],
+        dots: [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)],
+        dashed: ['M24 50h56', 'M24 64h80', 'M24 78h40'],
+    },
+    // the computer is paused (D3): the browser window with a pause mark
+    paused: {
+        lines: [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112', 'M55 48v32', 'M73 48v32'],
+        dots: [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)],
+    },
+    // the terminal of a paused computer (D5): the prompt and a pause mark
+    terminalPaused: {
+        lines: [
+            roundRectPath(10, 18, 108, 76, 10),
+            'M10 36h108',
+            'M28 54l10 8-10 8',
+            'M84 50v28',
+            'M100 50v28',
+        ],
+        dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
+    },
+    // the agent ran no commands yet (D6): a terminal window with its lines not written
+    commands: {
+        lines: [roundRectPath(10, 18, 108, 76, 10), 'M10 36h108'],
+        dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
+        dashed: ['M24 52h60', 'M24 66h44', 'M24 80h70'],
+    },
+    // nothing runs on the computer (D7): an empty rack, dashed
+    processes: {
+        lines: [],
+        dashed: [
+            roundRectPath(22, 12, 84, 26, 6),
+            roundRectPath(22, 43, 84, 26, 6),
+            roundRectPath(22, 74, 84, 26, 6),
+        ],
     },
     // the list could not load: a cloud with a line through it
     loadError: {

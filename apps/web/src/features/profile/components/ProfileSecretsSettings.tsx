@@ -184,7 +184,7 @@ export const ProfileSecretsSettings: React.FC = () => {
         >
             <ErrorAlert message={error} onClear={() => setError(null)} />
 
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
                     <SearchInput
                         value={searchQuery}

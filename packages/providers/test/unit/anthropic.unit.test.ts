@@ -204,7 +204,8 @@ describe('Anthropic Provider Adapter (Unit)', () => {
 
         const chunks: any[] = []
         for await (const chunk of stream) {
-            chunks.push(chunk)
+            // heartbeats only keep the stream timer alive: tested on their own
+            if (chunk.type !== 'heartbeat') chunks.push(chunk)
         }
 
         expect(chunks).toEqual([

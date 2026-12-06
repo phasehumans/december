@@ -1,12 +1,11 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { expect, test, describe, spyOn, afterEach, beforeEach, mock } from 'bun:test'
+import { expect, test, describe, spyOn, afterEach, beforeEach } from 'bun:test'
 import React from 'react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { PromptInput } from '../src/features/home/components/PromptInput'
 import { MENTION_PROVIDERS } from '../src/features/home/hooks/usePromptInputController'
-import { WorkspaceHeader } from '../src/features/preview/components/WorkspaceHeader'
 import { profileAPI } from '../src/features/profile/api/profile'
 import { secretsAPI } from '../src/features/profile/api/secrets'
 import { sessionAPI } from '../src/features/sessions/api/session'
@@ -283,44 +282,5 @@ describe('PromptFooter & PromptInput: Mention Dropdown & Back Navigation', () =>
         const secretItem = screen.getByText('OPENAI_API_KEY')
         fireEvent.click(secretItem)
         expect(promptValue).toBe('@secret:OPENAI_API_KEY ')
-    })
-
-    test('Workspace header back button calls onBack directly without exit confirmation modal', async () => {
-        let backClicked = false
-        const onBack = () => {
-            backClicked = true
-        }
-
-        sessionAPI.getSession = mock(async () => ({
-            id: 'session-123',
-            title: 'Test Session',
-            type: 'WEB' as const,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            projectId: null,
-            projectName: null,
-            lastMessage: 'hello',
-            prNumber: null,
-            prState: null,
-        }))
-
-        const { container } = render(
-            <QueryClientProvider client={queryClient}>
-                <MemoryRouter>
-                    <WorkspaceHeader
-                        projectId="session-123"
-                        projectName="Test Session"
-                        onBack={onBack}
-                    />
-                </MemoryRouter>
-            </QueryClientProvider>
-        )
-
-        const backBtn = container.querySelector('header button')
-        expect(backBtn).not.toBeNull()
-        fireEvent.click(backBtn!)
-
-        expect(backClicked).toBe(true)
-        expect(screen.queryByText('Are you sure you want to exit the current project?')).toBeNull()
     })
 })

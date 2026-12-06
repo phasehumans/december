@@ -27,3 +27,8 @@ export const checkQuerySchema = z.object({
 export const reviewBodySchema = z.object({
     url: z.string().trim().url('url must be a pull request link').max(500),
 })
+
+export const taskParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+    pid: z.coerce.number().int().min(2, 'Invalid process id').max(4_194_304, 'Invalid process id'),
+})

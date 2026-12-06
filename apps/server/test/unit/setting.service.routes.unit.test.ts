@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
 import { createUnsubscribeToken } from '../../src/modules/admin/admin.utils'
 import { notificationService } from '../../src/modules/notification/notification.service'
+import { sessionService } from '../../src/modules/session/session.service'
 import { settingRepository } from '../../src/modules/setting/setting.repository'
+import { submitFeedbackSchema } from '../../src/modules/setting/setting.schema'
 import { settingService } from '../../src/modules/setting/setting.service'
 import { AppError } from '../../src/shared/appError'
 import { appCache } from '../../src/shared/cache'
@@ -320,7 +322,12 @@ describe('setting service: feedback', () => {
         })
         expect(
             await status(
-                settingService.submitFeedback({ userId: 'u1', rating: null, feedback: 'hi' })
+                settingService.submitFeedback({
+                    userId: 'u1',
+                    rating: null,
+                    feedback: 'hi',
+                    kind: 'feedback',
+                })
             )
         ).toBe(404)
         expect(saved).toBe(false)
@@ -337,6 +344,7 @@ describe('setting service: feedback', () => {
         await settingService.submitFeedback({
             userId: 'u1',
             rating: 'sad',
+            kind: 'feedback',
             feedback: `first line\n\nsecond   line ${'x'.repeat(400)}`,
         })
 
@@ -360,11 +368,88 @@ describe('setting service: feedback', () => {
         }
         try {
             expect(
-                await settingService.submitFeedback({ userId: 'u1', rating: null, feedback: 'hi' })
+                await settingService.submitFeedback({
+                    userId: 'u1',
+                    rating: null,
+                    feedback: 'hi',
+                    kind: 'feedback',
+                })
             ).toEqual({ id: 'f1' })
         } finally {
             console.error = originalError
         }
+    })
+})
+
+describe('setting service: session report', () => {
+    it("a report of a session that is not the user's is a 404, and nothing is saved", async () => {
+        let saved = false
+        mock('findUserByIdForExistCheck', async () => ({ id: 'u1', email: 'a@example.com' }))
+        mock('createFeedback', async () => {
+            saved = true
+        })
+        const originalOwns = sessionService.ownsSession
+        sessionService.ownsSession = (async () => false) as any
+        try {
+            expect(
+                await status(
+                    settingService.submitFeedback({
+                        userId: 'u1',
+                        rating: null,
+                        feedback: 'it got stuck',
+                        kind: 'report',
+                        sessionId: 's-other',
+                    })
+                )
+            ).toBe(404)
+            expect(saved).toBe(false)
+        } finally {
+            sessionService.ownsSession = originalOwns
+        }
+    })
+
+    it('saves the kind and the session, and names the session to the admins', async () => {
+        const rows: any[] = []
+        const notes: Array<{ title: string; message: string }> = []
+        mock('findUserByIdForExistCheck', async () => ({ id: 'u1', email: 'a@example.com' }))
+        mock('createFeedback', async (row: any) => {
+            rows.push(row)
+            return { id: 'f1' }
+        })
+        notificationService.sendNotificationToAdmins = (async (note: any) => {
+            notes.push(note)
+        }) as any
+        const originalOwns = sessionService.ownsSession
+        sessionService.ownsSession = (async () => true) as any
+        try {
+            await settingService.submitFeedback({
+                userId: 'u1',
+                rating: null,
+                feedback: 'it got stuck',
+                kind: 'report',
+                sessionId: 's1',
+            })
+        } finally {
+            sessionService.ownsSession = originalOwns
+        }
+        expect(rows).toEqual([
+            {
+                userId: 'u1',
+                rating: null,
+                feedback: 'it got stuck',
+                kind: 'report',
+                sessionId: 's1',
+            },
+        ])
+        expect(notes[0].title).toBe('Session report')
+        expect(notes[0].message).toBe('a@example.com (session s1): it got stuck')
+    })
+
+    it('the schema takes a report only with a session', () => {
+        expect(
+            submitFeedbackSchema.safeParse({ rating: null, kind: 'report', feedback: 'x' }).success
+        ).toBe(false)
+        expect(submitFeedbackSchema.parse({ rating: null, feedback: 'x' }).kind).toBe('feedback')
     })
 })
 

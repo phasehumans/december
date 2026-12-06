@@ -148,7 +148,10 @@ const SecretRow: React.FC<SecretRowActions & { secret: SecretSummary; usedIn: st
     )
 }
 
-/** the list box of secrets: a header band, then the rows, or one line when there are none */
+/**
+ * the list box of secrets: a header band, then the rows. an empty list is the drawing alone,
+ * with no header band, like the empty API keys box
+ */
 export const SecretsList: React.FC<
     SecretRowActions & {
         secrets: SecretSummary[]
@@ -172,15 +175,17 @@ export const SecretsList: React.FC<
     ...actions
 }) => (
     <div className={listBoxClass}>
-        <div className={`hidden md:block ${listHeaderClass}`}>
-            <div className={SECRETS_GRID}>
-                <div className="col-span-3">Name</div>
-                <div className="col-span-2">Use in</div>
-                <div className="col-span-3">Note</div>
-                <div className="col-span-2">Updated</div>
-                <div className="col-span-2" />
+        {(isLoading || (!loadError && secrets.length > 0)) && (
+            <div className={`hidden md:block ${listHeaderClass}`}>
+                <div className={SECRETS_GRID}>
+                    <div className="col-span-3">Name</div>
+                    <div className="col-span-2">Use in</div>
+                    <div className="col-span-3">Note</div>
+                    <div className="col-span-2">Updated</div>
+                    <div className="col-span-2" />
+                </div>
             </div>
-        </div>
+        )}
 
         {isLoading ? (
             <ProfileSecretsSkeleton />

@@ -1,143 +1,84 @@
-import { ChevronDown, ChevronRight, Copy, Check } from 'lucide-react'
-import React, { useState, useMemo, useRef, useEffect } from 'react'
+import { Check, ChevronDown, ChevronRight, Copy, ExternalLink } from 'lucide-react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 
+import { WorkspaceEmptyState } from './WorkspaceEmptyState'
+
+import type { MessageBlock } from '@/features/chat/types'
 import type { ParsedFileDiff, DiffLine } from '@/features/preview/utils/diffParser'
 
 import { useAppStore } from '@/app/store'
+import { fileChangeOf, stepFailed } from '@/features/chat/lib/toolSteps'
 import { useWorkspaceFileDiffs } from '@/features/preview/hooks/useWorkspaceCounts'
-import { findFileDiff } from '@/features/preview/utils/diffParser'
+import { requestWorkspaceFile } from '@/features/preview/lib/workspaceTabRequest'
+import { bulkyKindOf, findFileDiff } from '@/features/preview/utils/diffParser'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { listActionButtonClass } from '@/features/sessions/components/ListParts'
+import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-// High-fidelity file type icons matching the UI reference screenshot
-const ReactAtomIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
-    <svg
-        viewBox="-11.5 -10.23174 23 20.46348"
-        className={cn('text-[#38BDF8] shrink-0', className)}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.2"
-    >
-        <circle cx="0" cy="0" r="2.05" fill="currentColor" stroke="none" />
-        <g stroke="currentColor">
-            <ellipse rx="11" ry="4.2" />
-            <ellipse rx="11" ry="4.2" transform="rotate(60)" />
-            <ellipse rx="11" ry="4.2" transform="rotate(120)" />
-        </g>
-    </svg>
-)
+/** under this width the tree leaves the side and opens from the Files button (review C1-A) */
+const NARROW_TAB_PX = 760
+/** a file with more changed lines than this starts closed, with Load diff (C6-A) */
+const OPEN_LINES_MAX = 300
 
-const PythonSnakeIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
-    <svg viewBox="0 0 16 16" className={cn('shrink-0', className)} fill="none">
-        <path
-            d="M7.9 1.5C4.7 1.5 4.8 2.9 4.8 2.9l.01 1.4h3.2v.5H3.6S1.5 4.6 1.5 7.8c0 3.2 1.8 3.1 1.8 3.1h1.1v-1.5s-.1-1.8 1.8-1.8h3.1s1.7.03 1.7-1.7V4.4s.2-2.9-3.1-2.9zm-1.7 1a.6.6 0 1 1 0 1.2.6.6 0 0 1 0-1.2z"
-            fill="#387EB8"
-        />
-        <path
-            d="M8.1 14.5c3.2 0 3.1-1.4 3.1-1.4l-.01-1.4H8v-.5h4.4s2.1.2 2.1-3c0-3.2-1.8-3.1-1.8-3.1h-1.1v1.5s.1 1.8-1.8 1.8H6.7s-1.7-.03-1.7 1.7v1.5s-.2 2.9 3.1 2.9zm1.7-1a.6.6 0 1 1 0-1.2.6.6 0 0 1 0 1.2z"
-            fill="#FFE052"
-        />
-    </svg>
-)
+// quiet code colours (C4-B): no red or green, so the row tint alone says added or deleted
+const TOKEN_RE =
+    /(<\/?[A-Za-z0-9_]+|=>|[A-Za-z0-9_$]+(?=\()|'[^']*'|"[^"]*"|`[^`]*`|\b(?:import|from|export|const|let|var|return|function|def|class|type|interface|if|else|switch|case|default|async|await|new|throw|try|catch|for|while)\b|\b(?:true|false|null|undefined)\b|\b\d+\b|[A-Za-z0-9_$]+|\s+|[^\s\w])/g
+const KEYWORD_RE =
+    /^(import|from|export|const|let|var|return|function|def|class|type|interface|if|else|switch|case|default|async|await|new|throw|try|catch|for|while)$/
 
-const TsBadgeIcon: React.FC = () => (
-    <span className="px-1 py-[0.5px] rounded bg-[#1D3B66] text-[#60A5FA] text-[9px] font-mono font-bold leading-none select-none shrink-0">
-        TS
-    </span>
-)
-
-// Syntax token and diff badge tokenizer
-function renderDiffSyntaxLine(
-    content: string,
-    isDeleted: boolean,
-    isAdded: boolean
-): React.ReactNode {
-    return renderCodeTokens(content, isDeleted, isAdded)
+const colourOf = (token: string): string | null => {
+    if (/^<\/?[A-Za-z0-9_]+$/.test(token)) return 'text-[#87B2F4]'
+    if (KEYWORD_RE.test(token) || /^(true|false|null|undefined)$/.test(token)) {
+        return 'text-[#C4A7E7]'
+    }
+    if (/^('[^']*'|"[^"]*"|`[^`]*`|\d+)$/.test(token)) return 'text-[#E8C08A]'
+    return null
 }
 
-function renderCodeTokens(text: string, isDeleted: boolean, isAdded: boolean): React.ReactNode {
-    const tokenRegex =
-        /(<\/?[A-Za-z0-9_]+|=>|[A-Za-z0-9_$]+(?=\()|[A-Za-z0-9_$]+(?==)|'[^']*'|"[^"]*"|`[^`]*`|\b(?:import|from|export|const|let|var|return|function|def|class|type|interface|if|else|switch|case|default|true|false|null|undefined)\b|[=><!~?:&|+\-*/%]+|\b\d+\b|[A-Za-z0-9_$]+|[^\s\w]+|\s+)/g
-    const matches = text.match(tokenRegex) || [text]
-
-    return matches.map((token, idx) => {
-        if (/^<\/?[A-Za-z0-9_]+$/.test(token)) {
-            return (
-                <span key={idx} className="text-[#34D399] font-medium">
-                    {token}
-                </span>
-            )
-        }
-        if (
-            /^(import|from|export|const|let|var|return|function|def|class|type|interface)$/.test(
-                token
-            )
-        ) {
-            return (
-                <span key={idx} className="text-[#F87171] font-normal">
-                    {token}
-                </span>
-            )
-        }
-        if (/^(true|false|null|undefined)$/.test(token)) {
-            return (
-                <span key={idx} className="text-[#FBBF24]">
-                    {token}
-                </span>
-            )
-        }
-        if (/^('[^']*'|"[^"]*"|`[^`]*`)$/.test(token)) {
-            return (
-                <span key={idx} className="text-[#38BDF8]">
-                    {token}
-                </span>
-            )
-        }
-        if (/^[A-Za-z0-9_$]+(?=\()$/.test(token)) {
-            return (
-                <span key={idx} className="text-[#60A5FA]">
-                    {token}
-                </span>
-            )
-        }
-        if (/^[A-Za-z0-9_$]+(?==)$/.test(token)) {
-            return (
-                <span key={idx} className="text-[#93C5FD]">
-                    {token}
-                </span>
-            )
-        }
-        if (isDeleted) {
-            return (
-                <span key={idx} className="text-[#FDA4AF]">
-                    {token}
-                </span>
-            )
-        }
-        if (isAdded) {
-            return (
-                <span key={idx} className="text-[#86EFAC]">
-                    {token}
-                </span>
-            )
-        }
-        return (
-            <span key={idx} className="text-[#EDEDED]">
-                {token}
-            </span>
-        )
-    })
+const CodeTokens: React.FC<{ text: string }> = ({ text }) => {
+    const tokens = text.match(TOKEN_RE) || [text]
+    return (
+        <>
+            {tokens.map((token, index) => {
+                // a name right before "(" is a call
+                const next = tokens[index + 1]
+                const colour =
+                    colourOf(token) ??
+                    (next === '(' && /^[A-Za-z_$][\w$]*$/.test(token) ? 'text-[#87B2F4]' : null)
+                return colour ? (
+                    <span key={index} className={colour}>
+                        {token}
+                    </span>
+                ) : (
+                    <React.Fragment key={index}>{token}</React.Fragment>
+                )
+            })}
+        </>
+    )
 }
 
-// Diff Line Row with Gutter
-const DiffLineRenderer: React.FC<{ line: DiffLine; lineIdx: number }> = ({ line }) => {
-    // the line range of a hunk, between hunks so a jump in line numbers shows
+/** one line of a diff: old and new line numbers (C5-A), then the code */
+const DiffLineRow: React.FC<{ line: DiffLine }> = ({ line }) => {
     if (line.type === 'hunk') {
+        // the line range, and the function git names after it (C10-A)
         return (
             <div
                 data-testid="diff-hunk"
-                className="w-full font-mono text-[11.5px] leading-[1.9] text-[#7A8AA6] bg-[#1A1F28] pl-[55px] pr-3 whitespace-pre select-text"
+                className="w-full font-mono text-[11.5px] leading-[1.9] text-[#8E8D8C] bg-[#1F1F1F] pl-[87px] pr-3 whitespace-pre select-text"
+            >
+                {line.content}
+                {line.section && <span className="text-[#B9B8B6]"> {line.section}</span>}
+            </div>
+        )
+    }
+    if (line.type === 'note') {
+        return (
+            <div
+                data-testid="diff-note"
+                className="w-full font-sans text-[11.5px] leading-[1.9] text-[#8E8D8C] bg-[#1F1F1F] pl-[87px] pr-3 select-none"
             >
                 {line.content}
             </div>
@@ -146,119 +87,107 @@ const DiffLineRenderer: React.FC<{ line: DiffLine; lineIdx: number }> = ({ line 
 
     const isAdded = line.type === 'added'
     const isDeleted = line.type === 'deleted'
-    const isContext = line.type === 'context'
-
-    const lineNumber = isDeleted ? line.oldLine : line.newLine || line.oldLine || ''
-
     return (
         <div
             className={cn(
-                'w-full flex items-stretch font-mono text-[12.5px] leading-[1.65] select-text transition-colors',
-                isDeleted && 'bg-[#382222]',
-                isAdded && 'bg-[#1D3027]',
-                isContext && 'bg-[#1F1F1F]'
+                'w-full flex items-stretch font-mono text-[12.5px] leading-[1.65] text-[#E6E4E3] select-text',
+                isDeleted ? 'bg-[#382222]' : isAdded ? 'bg-[#1D3027]' : 'bg-[#1F1F1F]'
             )}
         >
-            {/* Left colored stripe indicator */}
             <div
                 className={cn(
                     'w-[3px] shrink-0',
-                    isAdded && 'bg-[#10B981]',
-                    isDeleted && 'bg-[#EF4444]',
-                    isContext && 'bg-transparent'
+                    isAdded ? 'bg-[#4ADE80]' : isDeleted ? 'bg-[#F87171]' : 'bg-transparent'
                 )}
             />
-
-            {/* Gutter Line Number */}
-            <div className="w-10 shrink-0 select-none text-right pr-3 text-[#6B7280] text-[12px] font-mono py-[1px]">
-                {lineNumber}
+            <div className="w-[42px] shrink-0 select-none text-right pr-2 text-[#6B7280] text-[12px] py-[1px]">
+                {isAdded ? '' : line.oldLine}
             </div>
-
-            {/* Code Line Content */}
-            <div className="flex-1 px-3 py-[1px] whitespace-pre font-mono">
-                {renderDiffSyntaxLine(line.content, isDeleted, isAdded)}
+            <div className="w-[42px] shrink-0 select-none text-right pr-2 text-[#6B7280] text-[12px] py-[1px]">
+                {isDeleted ? '' : line.newLine}
+            </div>
+            <div className="flex-1 px-3 py-[1px] whitespace-pre">
+                <CodeTokens text={line.content} />
             </div>
         </div>
     )
 }
 
-// Dynamic file icon selector based on file extension
-const DynamicFileIcon: React.FC<{ fileName: string }> = ({ fileName }) => {
-    if (fileName.endsWith('.tsx') || fileName.endsWith('.jsx')) {
-        return <ReactAtomIcon />
-    }
-    if (fileName.endsWith('.ts') || fileName.endsWith('.js')) {
-        return <TsBadgeIcon />
-    }
-    if (fileName.endsWith('.py')) {
-        return <PythonSnakeIcon />
-    }
-    if (fileName.endsWith('.json')) {
-        return <span className="text-[#FBBF24] font-mono text-[10px] font-bold">{`{ }`}</span>
-    }
-    if (fileName.endsWith('.css') || fileName.endsWith('.scss')) {
-        return <span className="text-[#38BDF8] font-mono text-[11px] font-bold">#</span>
-    }
-    return <span className="text-[#9CA3AF] font-mono text-[10px]">📄</span>
+type FileStatus = 'A' | 'M' | 'D' | 'R'
+
+const statusOf = (file: ParsedFileDiff): FileStatus =>
+    file.action === 'created' ? 'A' : file.action === 'deleted' ? 'D' : file.renamedFrom ? 'R' : 'M'
+
+const STATUS_COLOUR: Record<FileStatus, string> = {
+    A: 'text-[#4ADE80]',
+    M: 'text-[#F59E0B]',
+    D: 'text-[#F87171]',
+    R: 'text-[#F59E0B]',
 }
+
+/** the small grey tag after a file name (C7-A); null for a plain edit */
+const tagOf = (file: ParsedFileDiff): string | null => {
+    if (file.binary) return 'Binary'
+    if (file.renamedFrom) return 'Renamed'
+    if (file.action === 'created') return 'New'
+    if (file.action === 'deleted') return 'Deleted'
+    return bulkyKindOf(file.filePath)
+}
+
+/** lockfiles, built files and big diffs start closed (C6-A) */
+const startsClosed = (file: ParsedFileDiff): boolean =>
+    bulkyKindOf(file.filePath) !== null || file.additions + file.deletions > OPEN_LINES_MAX
 
 interface FileTreeNode {
     name: string
     path: string
     isDir: boolean
-    status?: 'M' | 'A' | 'D'
-    statusColor?: string
     children: Record<string, FileTreeNode>
     file?: ParsedFileDiff
 }
 
-function buildFileTreeFromDiffs(files: ParsedFileDiff[]): FileTreeNode[] {
-    const rootChildren: Record<string, FileTreeNode> = {}
-
+/** the tree of changed files; a folder with only one folder in it joins it (C9-A) */
+const buildFileTree = (files: ParsedFileDiff[]): FileTreeNode[] => {
+    const root: Record<string, FileTreeNode> = {}
     for (const file of files) {
         const parts = file.filePath.split('/').filter(Boolean)
-        let curChildren = rootChildren
-        let curPath = ''
-
-        for (let i = 0; i < parts.length; i++) {
-            const part = parts[i]
-            curPath = curPath ? `${curPath}/${part}` : part
-            const isLast = i === parts.length - 1
-
-            if (isLast) {
-                const status =
-                    file.action === 'created' ? 'A' : file.action === 'deleted' ? 'D' : 'M'
-                const statusColor =
-                    file.action === 'created'
-                        ? 'text-[#10B981]'
-                        : file.action === 'deleted'
-                          ? 'text-[#EF4444]'
-                          : 'text-[#F59E0B]'
-                curChildren[part] = {
-                    name: part,
-                    path: curPath,
-                    isDir: false,
-                    status,
-                    statusColor,
-                    children: {},
-                    file,
-                }
-            } else {
-                if (!curChildren[part]) {
-                    curChildren[part] = {
-                        name: part,
-                        path: curPath,
-                        isDir: true,
-                        children: {},
-                    }
-                }
-                curChildren = curChildren[part].children
+        let children = root
+        let path = ''
+        parts.forEach((part, index) => {
+            path = path ? `${path}/${part}` : part
+            if (index === parts.length - 1) {
+                children[part] = { name: part, path, isDir: false, children: {}, file }
+                return
             }
-        }
+            if (!children[part]) children[part] = { name: part, path, isDir: true, children: {} }
+            children = children[part].children
+        })
     }
-
-    return Object.values(rootChildren)
+    const join = (node: FileTreeNode): FileTreeNode => {
+        if (!node.isDir) return node
+        let current = node
+        let name = node.name
+        for (;;) {
+            const kids = Object.values(current.children)
+            if (kids.length !== 1 || !kids[0]!.isDir) break
+            current = kids[0]!
+            name = `${name}/${current.name}`
+        }
+        const children: Record<string, FileTreeNode> = {}
+        for (const child of Object.values(current.children)) children[child.name] = join(child)
+        return { ...current, name, children }
+    }
+    return Object.values(root).map(join)
 }
+
+/** the white dot of a file changed in the turn December works on now (C11-A) */
+const NewEditDot: React.FC = () => (
+    <span
+        data-testid="new-edit-dot"
+        aria-label="Changed in this turn"
+        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#EDEDEF]"
+    />
+)
 
 const TreeItem: React.FC<{
     node: FileTreeNode
@@ -266,45 +195,47 @@ const TreeItem: React.FC<{
     onSelectFile: (path: string) => void
     openFolders: Record<string, boolean>
     onToggleFolder: (path: string) => void
-}> = ({ node, selectedPath, onSelectFile, openFolders, onToggleFolder }) => {
-    if (!node.isDir) {
+    turnPaths: Set<string>
+}> = ({ node, selectedPath, onSelectFile, openFolders, onToggleFolder, turnPaths }) => {
+    if (!node.isDir && node.file) {
         const isSelected = selectedPath === node.path
+        const status = statusOf(node.file)
         return (
-            <div
+            <button
+                type="button"
                 onClick={() => onSelectFile(node.path)}
                 aria-current={isSelected ? 'true' : undefined}
                 data-testid={`tree-file-${node.path}`}
                 className={cn(
-                    'flex items-center justify-between px-1.5 py-1 rounded cursor-pointer transition-colors select-none',
+                    'flex w-full items-center gap-1.5 px-1.5 py-1 rounded text-left cursor-pointer transition-colors select-none',
                     isSelected
-                        ? 'bg-[#1E1E22] text-white'
+                        ? 'bg-[#262626] text-white'
                         : 'text-[#8E8D8C] hover:bg-white/5 hover:text-[#EDEDED]'
                 )}
             >
-                <div className="flex items-center gap-1.5 min-w-0">
-                    <DynamicFileIcon fileName={node.name} />
-                    <span className="truncate text-[12px]">{node.name}</span>
-                </div>
+                <span className="min-w-0 flex-1 truncate text-[12px]">{node.name}</span>
+                {turnPaths.has(node.path) && <NewEditDot />}
                 <span
                     className={cn(
-                        'text-[11px] font-mono font-bold shrink-0 ml-1.5',
-                        node.statusColor
+                        'text-[11px] font-mono font-bold shrink-0 ml-1',
+                        STATUS_COLOUR[status]
                     )}
                 >
-                    {node.status}
+                    {status}
                 </span>
-            </div>
+            </button>
         )
     }
 
     const isOpen = openFolders[node.path] !== false
-    const childEntries: FileTreeNode[] = Object.values(node.children)
-
+    const children: FileTreeNode[] = Object.values(node.children)
     return (
         <div className="flex flex-col">
-            <div
+            <button
+                type="button"
                 onClick={() => onToggleFolder(node.path)}
-                className="flex items-center gap-1.5 py-1 px-1.5 text-[#C4C3C2] hover:text-white cursor-pointer select-none"
+                aria-expanded={isOpen}
+                className="flex w-full items-center gap-1.5 py-1 px-1.5 text-left text-[#C4C3C2] hover:text-white cursor-pointer select-none"
             >
                 {isOpen ? (
                     <ChevronDown className="w-3 h-3 text-[#8E8D8C] shrink-0" />
@@ -312,12 +243,10 @@ const TreeItem: React.FC<{
                     <ChevronRight className="w-3 h-3 text-[#8E8D8C] shrink-0" />
                 )}
                 <span className="truncate text-[12px]">{node.name}</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-600/80 ml-auto shrink-0" />
-            </div>
-
-            {isOpen && childEntries.length > 0 && (
+            </button>
+            {isOpen && children.length > 0 && (
                 <div className="flex flex-col ml-2.5 pl-1 border-l border-white/[0.04] space-y-0.5">
-                    {childEntries.map((child) => (
+                    {children.map((child) => (
                         <TreeItem
                             key={child.path}
                             node={child}
@@ -325,6 +254,7 @@ const TreeItem: React.FC<{
                             onSelectFile={onSelectFile}
                             openFolders={openFolders}
                             onToggleFolder={onToggleFolder}
+                            turnPaths={turnPaths}
                         />
                     ))}
                 </div>
@@ -347,6 +277,43 @@ const foldersOf = (filePath: string): string[] => {
     return folders
 }
 
+/** the files the edits of the turn December works on now changed (after the last prompt) */
+const turnChangedPaths = (messages: { role: string; blocks?: MessageBlock[] }[]): string[] => {
+    const paths: string[] = []
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const message = messages[i]!
+        if (message.role === 'user') break
+        for (const block of message.blocks ?? []) {
+            if (block.type === 'command' && (block.status !== 'success' || stepFailed(block))) {
+                continue
+            }
+            const change = fileChangeOf(block)
+            if (change) paths.push(change.path)
+        }
+    }
+    return paths
+}
+
+const EMPTY_PATHS = new Set<string>()
+
+/** grey rows while the sandbox diff is read (C12-A) */
+const ChangesSkeleton: React.FC = () => (
+    <div
+        data-testid="changes-skeleton"
+        aria-label="Loading the changes"
+        className="flex flex-1 w-full h-full flex-col gap-3 bg-[#191919] p-4"
+    >
+        <Skeleton className="h-[12px] w-[38%] rounded-[5px]" />
+        <Skeleton className="h-[10px] w-[82%] rounded-[5px]" />
+        <Skeleton className="h-[10px] w-[64%] rounded-[5px]" />
+        <Skeleton className="mt-3 h-[12px] w-[30%] rounded-[5px]" />
+        <Skeleton className="h-[10px] w-[74%] rounded-[5px]" />
+    </div>
+)
+
+const iconButtonClass =
+    'p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer'
+
 export const ChangesWorkspace: React.FC<{
     focus?: ChangesFocus | null
     /** the request is done (shown on the final diff, or its file is not there): drop it */
@@ -356,95 +323,119 @@ export const ChangesWorkspace: React.FC<{
     const activeProjectId = useAppStore((state) => state.activeProjectId)
     const setGitDiff = useAppStore((state) => state.setGitDiff)
     const setGitStatus = useAppStore((state) => state.setGitStatus)
-    // the read of the sandbox diff came back (with or without a diff)
-    const [diffRead, setDiffRead] = useState(false)
+    const isGenerating = useAppStore((state) => state.isGenerating)
+    const messages = useAppStore((state) => (state.isGenerating ? state.messages : null))
+    const isPhone = useIsPhone()
+
+    // the read of the sandbox diff: loading, done (with or without a diff), or failed
+    const [readState, setReadState] = useState<'loading' | 'done' | 'error'>('loading')
+    const [readAttempt, setReadAttempt] = useState(0)
 
     useEffect(() => {
         if (!activeProjectId || gitDiff !== null) return
         let isMounted = true
+        setReadState('loading')
         sessionAPI
             .getSessionDiff(activeProjectId)
             .then((res) => {
                 if (!isMounted) return
                 if (res?.gitDiff) setGitDiff(res.gitDiff)
                 if (res?.gitStatus) setGitStatus(res.gitStatus)
-                setDiffRead(true)
+                setReadState('done')
             })
-            .catch(() => {
-                // Intentionally swallowed: Session diff fetch fallback, the chat's edits show
-                if (isMounted) setDiffRead(true)
+            .catch((error: unknown) => {
+                // shown as "Could not read the changes" with Try again (D5-A)
+                console.warn('[changes] could not read the session diff', error)
+                if (isMounted) setReadState('error')
             })
         return () => {
             isMounted = false
         }
-    }, [activeProjectId, gitDiff, setGitDiff, setGitStatus])
+    }, [activeProjectId, gitDiff, setGitDiff, setGitStatus, readAttempt])
 
     const fileDiffs = useWorkspaceFileDiffs()
-    const dynamicTreeNodes = useMemo(() => buildFileTreeFromDiffs(fileDiffs), [fileDiffs])
+    const treeNodes = useMemo(() => buildFileTree(fileDiffs), [fileDiffs])
 
-    // Accordions expansion state: default collapsed or matching user selection
+    // the files the live turn changed get a blue dot until it ends
+    const turnPaths = useMemo(() => {
+        if (!isGenerating || !messages) return EMPTY_PATHS
+        const paths = new Set<string>()
+        for (const path of turnChangedPaths(messages)) {
+            const file = findFileDiff(fileDiffs, path)
+            if (file) paths.add(file.filePath)
+        }
+        return paths
+    }, [isGenerating, messages, fileDiffs])
+
+    // the tab's width: under NARROW_TAB_PX the tree opens from the Files button
+    const rootRef = useRef<HTMLDivElement | null>(null)
+    const [isNarrow, setIsNarrow] = useState(false)
+    useEffect(() => {
+        const element = rootRef.current
+        if (!element || typeof ResizeObserver === 'undefined') return
+        const measure = () => {
+            const width = element.getBoundingClientRect().width
+            // an unmeasured tab (0) keeps the tree
+            setIsNarrow(width > 0 && width < NARROW_TAB_PX)
+        }
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(element)
+        return () => observer.disconnect()
+    }, [fileDiffs.length])
+    const showSideTree = !isPhone && !isNarrow
+    const [isFilesOpen, setIsFilesOpen] = useState(false)
+
+    // a user's open or close wins; until then a file follows startsClosed
     const [expandedFiles, setExpandedFiles] = useState<Record<string, boolean>>({})
+    const isExpanded = (file: ParsedFileDiff) => expandedFiles[file.filePath] ?? !startsClosed(file)
 
     const [selectedPath, setSelectedPath] = useState<string | null>(null)
-    const [searchQuery, setSearchQuery] = useState('')
     const [copiedFile, setCopiedFile] = useState<string | null>(null)
-
-    // Collapsible folders state in tree
+    const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+    useEffect(
+        () => () => {
+            if (copiedTimer.current) clearTimeout(copiedTimer.current)
+        },
+        []
+    )
     const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
-
-    const toggleFolder = (folderKey: string) => {
-        setOpenFolders((prev) => ({
-            ...prev,
-            [folderKey]: prev[folderKey] === false ? true : false,
-        }))
-    }
+    const toggleFolder = (folder: string) =>
+        setOpenFolders((prev) => ({ ...prev, [folder]: prev[folder] === false }))
 
     const fileRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
-    const toggleFile = (path: string) => {
-        setExpandedFiles((prev) => ({
-            ...prev,
-            [path]: prev[path] === false ? true : false,
-        }))
-        setSelectedPath(path)
+    const toggleFile = (file: ParsedFileDiff) => {
+        const next = !isExpanded(file)
+        setExpandedFiles((prev) => ({ ...prev, [file.filePath]: next }))
+        setSelectedPath(file.filePath)
     }
 
     const handleSelectFileFromTree = (path: string) => {
         setSelectedPath(path)
-        setExpandedFiles((prev) => ({
-            ...prev,
-            [path]: true,
-        }))
-        const element = fileRefs.current[path]
-        if (element) {
-            element.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }
+        setExpandedFiles((prev) => ({ ...prev, [path]: true }))
+        setIsFilesOpen(false)
+        fileRefs.current[path]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     }
 
-    const handleCopy = (e: React.MouseEvent, diff: string, filePath: string) => {
-        e.stopPropagation()
-        navigator.clipboard.writeText(diff).then(() => {
-            setCopiedFile(filePath)
-            setTimeout(() => setCopiedFile(null), 2000)
-        })
+    const handleCopy = (diff: string, filePath: string) => {
+        void navigator.clipboard
+            ?.writeText(diff)
+            .then(() => {
+                setCopiedFile(filePath)
+                if (copiedTimer.current) clearTimeout(copiedTimer.current)
+                copiedTimer.current = setTimeout(() => setCopiedFile(null), 2000)
+            })
+            .catch((error: unknown) => {
+                console.warn('[changes] could not copy the diff', error)
+            })
     }
-
-    const filteredDiffs = useMemo(() => {
-        if (!searchQuery.trim()) return fileDiffs
-        const q = searchQuery.toLowerCase()
-        return fileDiffs.filter(
-            (f) =>
-                f.fileName.toLowerCase().includes(q) ||
-                f.directory.toLowerCase().includes(q) ||
-                f.filePath.toLowerCase().includes(q)
-        )
-    }, [fileDiffs, searchQuery])
 
     // a file row in the chat asked for this file: open it, mark it in the tree, scroll to
     // it. the request may come before the diff is read, so it waits for the file to show,
     // and shows it again when the sandbox diff comes and replaces the list
     const withGitDiff = Boolean(gitDiff && gitDiff.trim().length > 0)
-    const diffSettled = gitDiff !== null || !activeProjectId || diffRead
+    const diffSettled = gitDiff !== null || !activeProjectId || readState !== 'loading'
     const appliedFocusRef = useRef<{ id: number; filePath: string; withGitDiff: boolean } | null>(
         null
     )
@@ -467,7 +458,6 @@ export const ChangesWorkspace: React.FC<{
             return
         }
         appliedFocusRef.current = { id: focus.id, filePath: file.filePath, withGitDiff }
-        setSearchQuery('')
         setSelectedPath(file.filePath)
         setExpandedFiles((prev) => ({ ...prev, [file.filePath]: true }))
         setOpenFolders((prev) => {
@@ -484,7 +474,7 @@ export const ChangesWorkspace: React.FC<{
         if (!element) return
         setScrollToPath(null)
         element.scrollIntoView?.({ block: 'start' })
-    }, [scrollToPath, filteredDiffs])
+    }, [scrollToPath, fileDiffs])
 
     const totals = useMemo(
         () =>
@@ -497,40 +487,55 @@ export const ChangesWorkspace: React.FC<{
             ),
         [fileDiffs]
     )
-    const allExpanded = fileDiffs.every((file) => expandedFiles[file.filePath] !== false)
+    const allExpanded = fileDiffs.every((file) => isExpanded(file))
     const setAllExpanded = (expanded: boolean) => {
         setExpandedFiles(
             Object.fromEntries(fileDiffs.map((file) => [file.filePath, expanded] as const))
         )
     }
 
-    if (fileDiffs.length === 0) {
+    const waitingForDiff = Boolean(activeProjectId) && gitDiff === null
+    if (waitingForDiff && readState === 'loading') return <ChangesSkeleton />
+    if (waitingForDiff && readState === 'error') {
         return (
-            <div className="flex-1 flex flex-col items-center justify-center bg-[#141414] text-[#8E8D8C] select-none p-6 font-sans w-full h-full">
-                <div className="flex flex-col items-center gap-3 max-w-sm text-center">
-                    <div className="w-10 h-10 rounded-xl bg-[#1E1E20] border border-[#2A2A2D] flex items-center justify-center text-[#A1A1AA]">
-                        <ReactAtomIcon className="w-5 h-5 text-[#8E8D8C]" />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                        <span className="text-[14px] font-medium text-[#EDEDEF]">
-                            Nothing to compare
-                        </span>
-                        <span className="text-[12.5px] text-[#8E8D8C]">
-                            Nothing to show right now. Modified files and diffs will appear here as
-                            changes are made.
-                        </span>
-                    </div>
-                </div>
-            </div>
+            <WorkspaceEmptyState art="loadError" title="Could not read the changes">
+                <button
+                    type="button"
+                    onClick={() => setReadAttempt((value) => value + 1)}
+                    className={listActionButtonClass}
+                >
+                    Try again
+                </button>
+            </WorkspaceEmptyState>
         )
     }
+    if (fileDiffs.length === 0) return <WorkspaceEmptyState art="changes" title="No changes yet" />
+
+    const tree = (
+        <div className="flex flex-col space-y-0.5 select-none text-xs">
+            {treeNodes.map((node) => (
+                <TreeItem
+                    key={node.path}
+                    node={node}
+                    selectedPath={selectedPath}
+                    onSelectFile={handleSelectFileFromTree}
+                    openFolders={openFolders}
+                    onToggleFolder={toggleFolder}
+                    turnPaths={turnPaths}
+                />
+            ))}
+        </div>
+    )
 
     return (
-        <div className="flex-1 flex flex-col bg-[#191919] text-[#EDEDED] font-sans w-full h-full min-h-0 overflow-hidden">
-            {/* totals of all changed files, and one switch to close or open them all */}
+        <div
+            ref={rootRef}
+            className="relative flex-1 flex flex-col bg-[#191919] text-[#EDEDED] font-sans w-full h-full min-h-0 overflow-hidden"
+        >
+            {/* totals of all changed files, the Files list when narrow, one switch for all */}
             <div
                 data-testid="changes-totals"
-                className="h-9 shrink-0 flex items-center gap-2.5 px-3.5 bg-[#141414] border-b border-[#222225] text-[12px] text-[#8E8D8C] select-none"
+                className="h-9 shrink-0 flex items-center gap-2.5 px-3.5 bg-[#191919] text-[12px] text-[#8E8D8C] select-none"
             >
                 <span className="font-medium text-[#EDEDEF]">
                     {fileDiffs.length} {fileDiffs.length === 1 ? 'file' : 'files'}
@@ -538,6 +543,16 @@ export const ChangesWorkspace: React.FC<{
                 <span className="font-mono text-[#4ADE80]">+{totals.additions}</span>
                 <span className="font-mono text-[#F87171]">-{totals.deletions}</span>
                 <span className="flex-1" />
+                {!isPhone && isNarrow && (
+                    <button
+                        type="button"
+                        onClick={() => setIsFilesOpen((value) => !value)}
+                        aria-expanded={isFilesOpen}
+                        className="rounded-[6px] bg-[#232323] px-2 py-0.5 text-[#D6D5D4] hover:text-white transition-colors cursor-pointer"
+                    >
+                        Files
+                    </button>
+                )}
                 <button
                     type="button"
                     onClick={() => setAllExpanded(!allExpanded)}
@@ -546,147 +561,199 @@ export const ChangesWorkspace: React.FC<{
                     {allExpanded ? 'Collapse all' : 'Expand all'}
                 </button>
             </div>
+
+            {isFilesOpen && !showSideTree && !isPhone && (
+                <>
+                    <div
+                        className="absolute inset-0 top-9 z-20"
+                        aria-hidden="true"
+                        onClick={() => setIsFilesOpen(false)}
+                    />
+                    <div
+                        data-testid="changes-files-list"
+                        onKeyDown={(event) => {
+                            if (event.key === 'Escape') setIsFilesOpen(false)
+                        }}
+                        className="absolute right-3 top-10 z-30 w-64 max-h-[60%] overflow-y-auto chat-scrollbar rounded-[10px] border border-[#2A2A2A] bg-[#1A1A1A] p-2 shadow-xl shadow-black/40"
+                    >
+                        {tree}
+                    </div>
+                </>
+            )}
+
             <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
-                {/* Left Main Diff Accordions Area: Seamless unrounded continuous list */}
-                <div className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 chat-scrollbar p-0 space-y-0 bg-[#191919]">
-                    {filteredDiffs.length === 0 ? (
-                        <div className="flex-1 flex flex-col items-center justify-center bg-[#141414] text-[#8E8D8C] select-none p-6 font-sans w-full h-full">
-                            <div className="flex flex-col items-center gap-1.5 max-w-xs text-center">
-                                <span className="text-[13.5px] font-medium text-[#EDEDEF]">
-                                    Nothing to show
-                                </span>
-                                <span className="text-[12px] text-[#8E8D8C]">
-                                    No modified files matching your filter.
-                                </span>
-                            </div>
-                        </div>
-                    ) : (
-                        filteredDiffs.map((file) => {
-                            const isExpanded = expandedFiles[file.filePath] !== false
-                            const isCopied = copiedFile === file.filePath
-
-                            return (
+                <div className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 chat-scrollbar bg-[#191919]">
+                    {fileDiffs.map((file) => {
+                        const expanded = isExpanded(file)
+                        const isCopied = copiedFile === file.filePath
+                        const tag = tagOf(file)
+                        const hasDirectory = Boolean(file.directory && file.directory !== '.')
+                        const changedLines = file.additions + file.deletions
+                        const heldBack =
+                            !expanded &&
+                            expandedFiles[file.filePath] === undefined &&
+                            startsClosed(file)
+                        return (
+                            <div
+                                key={file.filePath}
+                                data-testid={`diff-file-${file.filePath}`}
+                                data-expanded={expanded ? 'true' : 'false'}
+                                ref={(el) => {
+                                    fileRefs.current[file.filePath] = el
+                                }}
+                                className="group w-full shrink-0 flex flex-col bg-[#191919]"
+                            >
                                 <div
-                                    key={file.filePath}
-                                    data-testid={`diff-file-${file.filePath}`}
-                                    data-expanded={isExpanded ? 'true' : 'false'}
-                                    ref={(el) => {
-                                        fileRefs.current[file.filePath] = el
-                                    }}
-                                    className="w-full shrink-0 flex flex-col rounded-none overflow-hidden bg-[#191919]"
+                                    className={cn(
+                                        'w-full shrink-0 min-h-[38px] flex items-center gap-3 px-4 py-2.5 select-none bg-[#191919] border-b border-[#262626]'
+                                    )}
                                 >
-                                    {/* File Accordion Header */}
-                                    <div
-                                        onClick={() => toggleFile(file.filePath)}
-                                        className={cn(
-                                            'w-full shrink-0 min-h-[38px] flex items-center justify-between gap-3 px-4 py-2.5 cursor-pointer select-none bg-[#191919]',
-                                            isExpanded && 'border-b border-[#262626]'
-                                        )}
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleFile(file)}
+                                        aria-expanded={expanded}
+                                        className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
                                     >
-                                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                                            {isExpanded ? (
-                                                <ChevronDown className="w-4 h-4 text-[#EDEDED] shrink-0" />
-                                            ) : (
-                                                <ChevronRight className="w-4 h-4 text-[#8E8D8C] shrink-0" />
+                                        {expanded ? (
+                                            <ChevronDown className="w-4 h-4 text-[#EDEDED] shrink-0" />
+                                        ) : (
+                                            <ChevronRight className="w-4 h-4 text-[#8E8D8C] shrink-0" />
+                                        )}
+                                        <span
+                                            className={cn(
+                                                'flex min-w-0 flex-1',
+                                                isPhone ? 'flex-col gap-0.5' : 'items-center gap-3'
                                             )}
-
-                                            <span className="font-semibold text-[13.5px] text-white truncate">
-                                                {file.fileName}
+                                        >
+                                            <span className="flex min-w-0 items-center gap-2">
+                                                <span className="font-semibold text-[13.5px] text-white truncate">
+                                                    {file.fileName}
+                                                </span>
+                                                {tag && (
+                                                    <span className="shrink-0 rounded-[4px] bg-[#262626] px-1.5 py-[1px] text-[10.5px] font-medium text-[#C4C3C2]">
+                                                        {tag}
+                                                    </span>
+                                                )}
+                                                {turnPaths.has(file.filePath) && <NewEditDot />}
                                             </span>
-                                            {file.directory && file.directory !== '.' && (
+                                            {hasDirectory && (
                                                 <span className="text-[13px] text-[#8E8D8C] truncate">
                                                     {file.directory}
                                                 </span>
                                             )}
-                                        </div>
+                                        </span>
+                                    </button>
 
-                                        <div className="flex items-center gap-3 shrink-0">
-                                            {/* Copy Button */}
-                                            <Tooltip
-                                                content={isCopied ? 'Copied!' : 'Copy diff'}
-                                                position="top"
-                                            >
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) =>
-                                                        handleCopy(e, file.diff, file.filePath)
-                                                    }
-                                                    className="p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                    <div className="flex items-center gap-3 shrink-0">
+                                        {/* on hover: copy the diff, open the file (C8-A) */}
+                                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
+                                            {file.diff && (
+                                                <Tooltip
+                                                    content={isCopied ? 'Copied' : 'Copy diff'}
+                                                    position="top"
                                                 >
-                                                    {isCopied ? (
-                                                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                                    ) : (
-                                                        <Copy className="w-3.5 h-3.5" />
-                                                    )}
-                                                </button>
-                                            </Tooltip>
-
-                                            {/* Stats Badges */}
-                                            {file.action === 'created' ? (
-                                                <span className="text-[#10B981] font-mono text-[13px] font-medium">
-                                                    +{file.additions} Added
-                                                </span>
-                                            ) : file.action === 'deleted' ? (
-                                                <span className="text-[#EF4444] font-mono text-[13px] font-medium">
-                                                    -{file.deletions} Deleted
-                                                </span>
-                                            ) : (
-                                                <div className="flex items-center gap-1 font-mono text-[13px] font-medium">
-                                                    <span className="text-[#10B981]">
-                                                        +{file.additions}
-                                                    </span>
-                                                    <span className="text-[#EF4444]">
-                                                        -{file.deletions}
-                                                    </span>
-                                                </div>
+                                                    <button
+                                                        type="button"
+                                                        aria-label={
+                                                            isCopied ? 'Copied' : 'Copy diff'
+                                                        }
+                                                        onClick={() =>
+                                                            handleCopy(file.diff, file.filePath)
+                                                        }
+                                                        className={iconButtonClass}
+                                                    >
+                                                        {isCopied ? (
+                                                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                                        ) : (
+                                                            <Copy className="w-3.5 h-3.5" />
+                                                        )}
+                                                    </button>
+                                                </Tooltip>
+                                            )}
+                                            {file.action !== 'deleted' && (
+                                                <Tooltip content="Open file" position="top">
+                                                    <button
+                                                        type="button"
+                                                        aria-label="Open file"
+                                                        onClick={() =>
+                                                            requestWorkspaceFile(file.filePath)
+                                                        }
+                                                        className={iconButtonClass}
+                                                    >
+                                                        <ExternalLink className="w-3.5 h-3.5" />
+                                                    </button>
+                                                </Tooltip>
                                             )}
                                         </div>
+                                        {changedLines > 0 && (
+                                            <span className="flex items-center gap-1 font-mono text-[13px] font-medium">
+                                                {file.additions > 0 && (
+                                                    <span className="text-[#4ADE80]">
+                                                        +{file.additions}
+                                                    </span>
+                                                )}
+                                                {file.deletions > 0 && (
+                                                    <span className="text-[#F87171]">
+                                                        -{file.deletions}
+                                                    </span>
+                                                )}
+                                            </span>
+                                        )}
                                     </div>
+                                </div>
 
-                                    {/* Expanded Diff Viewer */}
-                                    {isExpanded && (
-                                        <div className="w-full shrink-0 flex flex-col bg-[#1F1F1F] font-mono">
-                                            {/* Diff Lines Content */}
-                                            <div className="overflow-x-auto chat-scrollbar py-0.5 bg-[#1F1F1F] w-full">
+                                {heldBack && (
+                                    <div className="flex items-center gap-1.5 border-b border-[#262626] py-2 pl-11 pr-4 text-[12px] text-[#8E8D8C]">
+                                        <span>
+                                            {changedLines.toLocaleString()} changed{' '}
+                                            {changedLines === 1 ? 'line' : 'lines'}.
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setExpandedFiles((prev) => ({
+                                                    ...prev,
+                                                    [file.filePath]: true,
+                                                }))
+                                            }
+                                            className="text-[#D6D5D4] hover:text-white cursor-pointer"
+                                        >
+                                            Load diff
+                                        </button>
+                                    </div>
+                                )}
+
+                                {expanded && (
+                                    <div className="w-full shrink-0 flex flex-col bg-[#1F1F1F] border-b border-[#262626]">
+                                        {file.lines.length === 0 ? (
+                                            <div className="py-2 pl-11 pr-4 text-[12px] text-[#8E8D8C] font-sans">
+                                                {file.binary
+                                                    ? 'Binary file, not shown.'
+                                                    : file.renamedFrom
+                                                      ? `Renamed from ${file.renamedFrom}, no changes inside.`
+                                                      : 'No lines changed.'}
+                                            </div>
+                                        ) : (
+                                            <div className="overflow-x-auto chat-scrollbar py-0.5 w-full">
                                                 <div className="min-w-full w-max flex flex-col">
-                                                    {file.lines.map((line, idx) => (
-                                                        <DiffLineRenderer
-                                                            key={idx}
-                                                            line={line}
-                                                            lineIdx={idx}
-                                                        />
+                                                    {file.lines.map((line, index) => (
+                                                        <DiffLineRow key={index} line={line} />
                                                     ))}
                                                 </div>
                                             </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )
-                        })
-                    )}
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )
+                    })}
                 </div>
 
-                {/* Right Side Files Explorer Sidebar: Dynamically built from actual fileDiffs */}
-                <div className="w-56 border-l border-[#222225] bg-[#141414] flex flex-col h-full shrink-0">
-                    <div className="flex-1 overflow-y-auto chat-scrollbar p-2.5 space-y-0.5 select-none text-xs">
-                        {dynamicTreeNodes.length === 0 ? (
-                            <div className="py-4 text-center text-[#8E8D8C] text-[12px]">
-                                No changes
-                            </div>
-                        ) : (
-                            dynamicTreeNodes.map((child) => (
-                                <TreeItem
-                                    key={child.path}
-                                    node={child}
-                                    selectedPath={selectedPath}
-                                    onSelectFile={handleSelectFileFromTree}
-                                    openFolders={openFolders}
-                                    onToggleFolder={toggleFolder}
-                                />
-                            ))
-                        )}
+                {showSideTree && (
+                    <div className="w-56 border-l border-[#262626] bg-[#191919] flex flex-col h-full shrink-0">
+                        <div className="flex-1 overflow-y-auto chat-scrollbar p-2.5">{tree}</div>
                     </div>
-                </div>
+                )}
             </div>
         </div>
     )

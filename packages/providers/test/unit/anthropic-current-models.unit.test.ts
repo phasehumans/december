@@ -41,7 +41,11 @@ describe('Anthropic provider on current Claude models', () => {
             temperature: 0.7,
         })
         expect(payload.model).toBe('claude-sonnet-5-5')
-        expect(payload.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+        expect(payload.thinking).toEqual({
+            type: 'adaptive',
+            display: 'summarized',
+            block_binding: { prefix_mismatch_behavior: 'drop_block' },
+        })
         expect(payload.output_config).toEqual({ effort: 'medium' })
         expect(payload.temperature).toBeUndefined()
         expect(payload.max_tokens).toBe(64000)
@@ -49,7 +53,11 @@ describe('Anthropic provider on current Claude models', () => {
 
     it('never turns thinking off on a model that cannot: off runs at low effort', async () => {
         const { payload } = await ask({ model: 'claude-opus-5-5', thinkingLevel: 'off' })
-        expect(payload.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+        expect(payload.thinking).toEqual({
+            type: 'adaptive',
+            display: 'summarized',
+            block_binding: { prefix_mismatch_behavior: 'drop_block' },
+        })
         expect(payload.output_config).toEqual({ effort: 'low' })
     })
 
@@ -205,5 +213,85 @@ describe('Anthropic provider replays the exact content of an answer', () => {
         expect(assistant.role).toBe('assistant')
         const withoutCache = assistant.content.map(({ cache_control: _c, ...block }: any) => block)
         expect(withoutCache).toEqual(expectedBlocks)
+    })
+
+    it('asks anthropic to drop stale thinking blocks, with the beta header and the old betas kept', async () => {
+        const options: any[] = []
+        const client: any = {
+            _options: {
+                defaultHeaders: { 'anthropic-beta': 'claude-code-20250219,oauth-2024-06-20' },
+            },
+            messages: {
+                create: async (_payload: any, requestOptions: any) => {
+                    options.push(requestOptions)
+                    return (async function* () {})()
+                },
+            },
+        }
+        const provider = anthropicProvider(undefined, undefined, client)
+        await drain(
+            provider.stream([{ role: 'user', content: 'hi' }], undefined, 'system', {
+                model: 'claude-opus-5-5',
+            })
+        )
+        expect(options[0].headers['anthropic-beta']).toBe(
+            'claude-code-20250219,oauth-2024-06-20,thinking-binding-controls-2026-08-01'
+        )
+    })
+
+    it('never sends the thinking binding to an anthropic-compatible api', async () => {
+        const calls: any[] = []
+        const options: any[] = []
+        const client: any = {
+            messages: {
+                create: async (payload: any, requestOptions: any) => {
+                    calls.push(payload)
+                    options.push(requestOptions)
+                    return (async function* () {})()
+                },
+            },
+        }
+        const provider = anthropicProvider('https://api.kimi.com/coding', 'key', {}, client)
+        await drain(
+            provider.stream([{ role: 'user', content: 'hi' }], undefined, 'system', {
+                model: 'claude-opus-5-5',
+            })
+        )
+        expect(calls[0].thinking.block_binding).toBeUndefined()
+        expect(options[0].headers).toBeUndefined()
+    })
+
+    it('no thinking binding on an older model with a thinking budget', async () => {
+        const { payload } = await ask({ model: 'claude-sonnet-4-5', thinkingLevel: 'high' })
+        expect(payload.thinking.type).toBe('enabled')
+        expect(payload.thinking.block_binding).toBeUndefined()
+    })
+
+    it('sends a heartbeat for events with nothing to show, so a slow answer does not time out', async () => {
+        const { chunks } = await ask({ model: 'claude-opus-5-5' }, [
+            { type: 'message_start', message: { usage: { input_tokens: 10 } } },
+            {
+                type: 'content_block_start',
+                index: 0,
+                content_block: { type: 'thinking', thinking: '' },
+            },
+            {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'thinking_delta', thinking: 'hm' },
+            },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'ok' } },
+        ])
+        const types = chunks.map((c: any) => c.type)
+        expect(types.slice(0, 6)).toEqual([
+            'heartbeat',
+            'heartbeat',
+            'thinking_delta',
+            'heartbeat',
+            'heartbeat',
+            'text',
+        ])
     })
 })

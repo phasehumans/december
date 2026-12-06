@@ -2,8 +2,6 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { expect, test, describe, mock, afterEach, spyOn } from 'bun:test'
 import React from 'react'
 
-import { useAppStore } from '../src/app/store'
-import { PlanChecklistPanel } from '../src/features/preview/components/PlanChecklistPanel'
 import { pullRequestUrlOf } from '../src/features/pullrequests/lib/pullRequests'
 import { SessionListRow } from '../src/features/sessions/components/SessionListRow'
 import { openExternal, repoOfSession } from '../src/features/sessions/lib/sessionLinks'
@@ -77,15 +75,6 @@ describe('links to other sites', () => {
             '_blank',
             'noopener,noreferrer'
         )
-    })
-})
-
-describe('the plan tab', () => {
-    test('shows "No plan yet" and no made-up steps when the agent wrote no plan', async () => {
-        useAppStore.setState({ messages: [] })
-        render(<PlanChecklistPanel />)
-        expect(screen.getByText('No plan yet')).not.toBeNull()
-        expect(screen.queryByText('Reproduce & Understand')).toBeNull()
     })
 })
 

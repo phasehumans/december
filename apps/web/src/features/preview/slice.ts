@@ -4,6 +4,7 @@ import {
     GeneratedProjectFile,
     PreviewSessionStatus,
     BrowserViewportData,
+    PreviewPorts,
 } from '@/features/preview/types'
 import { mapStoredFilesToGeneratedFiles } from '@/features/preview/utils'
 
@@ -16,6 +17,8 @@ export interface PreviewSlice {
     gitStatus: string | null
     pullRequest: any | null
     desktopViewport: BrowserViewportData | null
+    /** the ports the session's app listens on, from /preview-port and the live event */
+    previewPorts: PreviewPorts | null
     setGeneratedFiles: (files: Record<string, GeneratedProjectFile>) => void
     setActiveGeneratedFilePath: (path: string | null) => void
     setPreviewSession: (session: PreviewSessionStatus | null) => void
@@ -24,6 +27,7 @@ export interface PreviewSlice {
     setGitStatus: (gitStatus: string | null) => void
     setPullRequest: (pullRequest: any | null) => void
     setDesktopViewport: (desktopViewport: BrowserViewportData | null) => void
+    setPreviewPorts: (previewPorts: PreviewPorts | null) => void
     replaceGeneratedOutput: (files: Record<string, string>, preferredPath?: string | null) => void
     resetGeneratedOutput: () => void
     startGeneratedFile: (data: { path: string; purpose: string; generator: string }) => void
@@ -41,6 +45,7 @@ export const createPreviewSlice: StateCreator<PreviewSlice> = (set, get) => ({
     gitStatus: null,
     pullRequest: null,
     desktopViewport: null,
+    previewPorts: null,
     setGeneratedFiles: (generatedFiles) => set({ generatedFiles }),
     setActiveGeneratedFilePath: (activeGeneratedFilePath) => set({ activeGeneratedFilePath }),
     setPreviewSession: (previewSession) => set({ previewSession }),
@@ -49,6 +54,7 @@ export const createPreviewSlice: StateCreator<PreviewSlice> = (set, get) => ({
     setGitStatus: (gitStatus) => set({ gitStatus }),
     setPullRequest: (pullRequest) => set({ pullRequest }),
     setDesktopViewport: (desktopViewport) => set({ desktopViewport }),
+    setPreviewPorts: (previewPorts) => set({ previewPorts }),
     replaceGeneratedOutput: (files, preferredPath) => {
         const paths = Object.keys(files)
         const nextActivePath =
@@ -66,6 +72,7 @@ export const createPreviewSlice: StateCreator<PreviewSlice> = (set, get) => ({
         get().setGitStatus(null)
         get().setPullRequest(null)
         get().setDesktopViewport(null)
+        get().setPreviewPorts(null)
     },
     startGeneratedFile: (data) => {
         get().setGeneratedFiles({

@@ -1,13 +1,11 @@
-import { Maximize2, Minimize2 } from 'lucide-react'
 import React from 'react'
 
 import { ChangesWorkspace } from './ChangesWorkspace'
 import { DesktopWorkspace } from './DesktopWorkspace'
 import { FileWorkspace } from './FileWorkspace'
-import { PlanChecklistPanel } from './PlanChecklistPanel'
 import { PullRequestsWorkspace } from './PullRequestsWorkspace'
 import { TerminalWorkspace } from './TerminalWorkspace'
-import { FileTabIcon, WorkspaceHeaderViewTabs } from './WorkspaceHeaderViewTabs'
+import { WorkspaceHeaderViewTabs } from './WorkspaceHeaderViewTabs'
 
 import type { ChangesFocus } from './ChangesWorkspace'
 import type { WorkspaceTabId } from './WorkspaceHeaderViewTabs'
@@ -15,6 +13,7 @@ import type { GeneratedProjectFile, PreviewSessionStatus } from '@/features/prev
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
 
 import { useAppStore } from '@/app/store'
+import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
 import {
     clearWorkspaceTabRequest,
@@ -23,12 +22,12 @@ import {
     peekWorkspaceFilePath,
     peekWorkspaceTabRequest,
 } from '@/features/preview/lib/workspaceTabRequest'
-import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { readIsPhone } from '@/shared/lib/useIsPhone'
+import { cn } from '@/shared/lib/utils'
 
 interface WorkspaceScreenMainContentProps {
-    isChatSidebarCollapsed: boolean
-    onToggleSidebar: () => void
+    /** the right end of the workspace header: PR and archive marks, the panel toggle */
+    headerActions?: React.ReactNode
     isPreviewCollapsed?: boolean
     onTogglePreview?: () => void
     onOpenInNewTab: () => void
@@ -51,11 +50,14 @@ interface WorkspaceScreenMainContentProps {
     previewSessionError?: string | null
     projectType?: 'generated' | 'github' | 'zip'
     onRefresh?: () => void
+    /** puts text in the session's prompt box (the Computer's "Ask the agent to fix") */
+    onAskAgent?: (text: string) => void
+    /** the chat column is closed: the panel keeps a gap on its left too */
+    isChatCollapsed?: boolean
 }
 
 export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProps> = ({
-    isChatSidebarCollapsed,
-    onToggleSidebar,
+    headerActions,
     onBack,
     generatedFiles,
     activeGeneratedFilePath,
@@ -68,13 +70,9 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     previewSession,
     previewSessionError,
     projectType,
+    onAskAgent,
+    isChatCollapsed = false,
 }) => {
-    const [openTabs, setOpenTabs] = React.useState<WorkspaceTabId[]>([
-        'plan',
-        'changes',
-        'desktop',
-        'shell',
-    ])
     const [activeTab, setActiveTab] = React.useState<WorkspaceTabId>('changes')
     const initialMountRef = React.useRef(true)
     const prevFilePathRef = React.useRef<string | null>(activeGeneratedFilePath || null)
@@ -91,10 +89,9 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     const workspaceCounts = useWorkspaceCounts()
     const tabCounts = React.useMemo(
         () => ({
-            ...(workspaceCounts.plan ? { plan: workspaceCounts.plan } : {}),
             ...(workspaceCounts.changes > 0 ? { changes: String(workspaceCounts.changes) } : {}),
         }),
-        [workspaceCounts.plan, workspaceCounts.changes]
+        [workspaceCounts.changes]
     )
     const fileTab = React.useMemo(
         () =>
@@ -102,7 +99,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                 ? {
                       id: 'file' as const,
                       label: openFilePath.split('/').pop() || openFilePath,
-                      icon: <FileTabIcon />,
                   }
                 : undefined,
         [openFilePath]
@@ -113,28 +109,25 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         return [
             {
                 id: 'pull_requests' as const,
-                label: pullRequest.prNumber ? `PR #${pullRequest.prNumber}` : 'Pull requests',
-                icon: (
-                    <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.3"
-                        className="w-3.5 h-3.5 text-[#8E8D8C]"
-                    >
-                        <circle cx="5" cy="4" r="1.5" />
-                        <circle cx="5" cy="12" r="1.5" />
-                        <circle cx="11" cy="6" r="1.5" />
-                        <path
-                            d="M5 5.5v5M11 7.5v1.5a3 3 0 0 1-3 3H6.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                        />
-                    </svg>
-                ),
+                label: pullRequest.prNumber ? `PR #${pullRequest.prNumber}` : 'PR',
             },
         ]
     }, [pullRequest])
+
+    // a fixed set: Changes, Computer, Terminal, the PR when the session has one, and the
+    // file /open shows
+    const openTabs = React.useMemo<WorkspaceTabId[]>(
+        () => [
+            'changes',
+            'desktop',
+            'shell',
+            ...(pullRequest ? (['pull_requests'] as const) : []),
+            ...(openFilePath ? (['file'] as const) : []),
+        ],
+        [pullRequest, openFilePath]
+    )
+    // a tab that left the set (the PR, a closed file) gives way to Changes
+    const shownTab: WorkspaceTabId = openTabs.includes(activeTab) ? activeTab : 'changes'
 
     React.useEffect(() => {
         if (initialMountRef.current) {
@@ -147,35 +140,26 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         }
     }, [activeGeneratedFilePath])
 
-    const handleCloseTab = (tabId: WorkspaceTabId) => {
-        if (openTabs.length <= 1) return
-        if (tabId === 'file') setOpenFilePath(null)
-        const nextTabs = openTabs.filter((id) => id !== tabId)
-        setOpenTabs(nextTabs)
-        if (activeTab === tabId) {
-            const closingIndex = openTabs.indexOf(tabId)
-            const fallbackTab = nextTabs[closingIndex] || nextTabs[closingIndex - 1] || nextTabs[0]
-            setActiveTab(fallbackTab)
-        }
+    // only the file tab closes
+    const handleCloseFile = () => {
+        setOpenFilePath(null)
+        if (activeTab === 'file') setActiveTab('changes')
     }
 
-    const handleAddTab = (tabId: WorkspaceTabId) => {
-        if (!openTabs.includes(tabId)) {
-            setOpenTabs((prev) => [...prev, tabId])
-        }
-        setActiveTab(tabId)
-    }
+    const machine = useSessionMachine(projectId)
+    const resumeMachine = machine.resume
+    const handleResume = React.useCallback(() => void resumeMachine(), [resumeMachine])
 
     // a pull request row, a chat row or the /diff command asked for a tab. the pull request
     // tab waits until the session's pull request is loaded. on a phone the phone tabs show
-    // Changes and Plan, so they take those requests
+    // Changes, so they take those requests
     const hasPullRequest = Boolean(pullRequest)
     React.useEffect(() => {
         const applyRequest = () => {
             const requested = peekWorkspaceTabRequest()
             if (!requested) return
             if (requested === 'pull_requests' && !hasPullRequest) return
-            if ((requested === 'changes' || requested === 'plan') && readIsPhone()) return
+            if (requested === 'changes' && readIsPhone()) return
             if (requested === 'file') {
                 const path = peekWorkspaceFilePath()
                 if (!path) return
@@ -188,7 +172,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                 setChangesFocus(path ? { path, id: focusIdRef.current } : null)
             }
             clearWorkspaceTabRequest()
-            setOpenTabs((prev) => (prev.includes(requested) ? prev : [...prev, requested]))
             setActiveTab(requested)
         }
         applyRequest()
@@ -196,41 +179,32 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     }, [hasPullRequest])
 
     return (
-        <div className="flex-1 flex flex-col h-full bg-[#141414] relative overflow-hidden min-h-0">
-            <div className="h-10 flex items-center justify-between px-3 bg-[#141414] shrink-0 z-[40]">
+        // P1-B: the workspace is a rounded panel on the page, apart from the chat
+        <div
+            data-testid="workspace-panel"
+            className={cn(
+                'flex-1 flex flex-col min-w-0 min-h-0 mt-1.5 mr-2 mb-2 rounded-xl border border-[#232323] bg-[#191919] relative overflow-hidden',
+                isChatCollapsed && 'ml-2'
+            )}
+        >
+            <div className="h-8 flex items-center justify-between gap-3 pl-1.5 pr-1 shrink-0 z-[40]">
                 <WorkspaceHeaderViewTabs
                     openTabs={openTabs}
-                    activeTab={activeTab}
+                    activeTab={shownTab}
                     setActiveTab={setActiveTab}
-                    onCloseTab={handleCloseTab}
-                    onAddTab={handleAddTab}
-                    onReorderTabs={setOpenTabs}
+                    onCloseFile={handleCloseFile}
                     onBack={onBack}
                     availablePrs={availablePrs}
                     fileTab={fileTab}
                     counts={tabCounts}
                 />
 
-                <Tooltip
-                    content={isChatSidebarCollapsed ? 'Show chat' : 'Expand workspace (hide chat)'}
-                    position="bottom"
-                    align="end"
-                >
-                    <button
-                        type="button"
-                        onClick={onToggleSidebar}
-                        className="p-1.5 text-[#91908F] hover:text-white rounded-lg hover:bg-white/5 transition-colors cursor-pointer outline-none"
-                    >
-                        {isChatSidebarCollapsed ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-                    </button>
-                </Tooltip>
+                {headerActions}
             </div>
 
             <div
                 className={
-                    activeTab === 'desktop'
-                        ? 'flex-1 min-h-0 flex flex-col w-full h-full'
-                        : 'hidden'
+                    shownTab === 'desktop' ? 'flex-1 min-h-0 flex flex-col w-full h-full' : 'hidden'
                 }
             >
                 <DesktopWorkspace
@@ -243,34 +217,40 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     previewSessionError={previewSessionError}
                     projectType={projectType}
                     projectId={projectId}
+                    isVisible={shownTab === 'desktop'}
+                    machineStatus={machine.status}
+                    onResume={handleResume}
+                    isResuming={machine.isResuming}
+                    onAskAgent={onAskAgent}
                 />
             </div>
 
-            {activeTab === 'changes' && (
+            {shownTab === 'changes' && (
                 <ChangesWorkspace focus={changesFocus} onFocusApplied={handleFocusApplied} />
             )}
 
             <div
                 className={
-                    activeTab === 'shell' ? 'flex-1 min-h-0 flex flex-col w-full h-full' : 'hidden'
+                    shownTab === 'shell' ? 'flex-1 min-h-0 flex flex-col w-full h-full' : 'hidden'
                 }
             >
                 <TerminalWorkspace
                     previewSessionId={previewSession?.previewId || projectId}
                     generatedFiles={generatedFiles}
+                    machineStatus={machine.status}
+                    onResume={handleResume}
+                    isResuming={machine.isResuming}
                 />
             </div>
 
-            {activeTab === 'pull_requests' && (
+            {shownTab === 'pull_requests' && (
                 <PullRequestsWorkspace
                     sessionId={previewSession?.previewId || projectId || undefined}
                     branch={sessionBranch}
                 />
             )}
 
-            {activeTab === 'plan' && <PlanChecklistPanel />}
-
-            {activeTab === 'file' && openFilePath && (
+            {shownTab === 'file' && openFilePath && (
                 <FileWorkspace
                     sessionId={previewSession?.previewId || projectId || undefined}
                     path={openFilePath}

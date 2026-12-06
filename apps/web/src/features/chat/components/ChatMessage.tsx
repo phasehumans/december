@@ -1,15 +1,13 @@
 import React from 'react'
 
-import { CopyButton } from './CopyButton'
-
 import type { ChatMessageProps } from '@/features/chat/types'
 
 import { useModelSelection } from '@/features/home/model-selection'
 
-/** a message of the user: the bubble, the files sent with it, and Copy on hover */
+/** a message of the user: the bubble and the files sent with it */
 const ChatMessageComponent: React.FC<ChatMessageProps> = ({ content, attachments }) => (
-    <div className="group/copy flex w-full flex-col items-end gap-1 font-sans">
-        <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[13.5px] leading-relaxed text-[#EDEDED] selection:bg-blue-500/20 shadow-sm max-w-[95%] break-words whitespace-pre-wrap border-none">
+    <div className="flex w-full flex-col items-end gap-1 font-sans">
+        <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[14.5px] leading-relaxed text-[#EDEDED] selection:bg-blue-500/20 shadow-sm max-w-[95%] break-words whitespace-pre-wrap border-none">
             {content}
         </div>
         {attachments && attachments.length > 0 && (
@@ -25,7 +23,6 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ content, attachments
                 ))}
             </div>
         )}
-        {content.trim() && <CopyButton text={content} className="-mt-0.5" />}
     </div>
 )
 

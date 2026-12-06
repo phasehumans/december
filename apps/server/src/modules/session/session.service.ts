@@ -75,6 +75,8 @@ import {
     toGitHostName,
     parseWorkspaceFileRead,
     READ_WORKSPACE_FILE_SCRIPT,
+    parseBrowserSteps,
+    toTerminalStatus,
 } from './session.utils'
 
 import type {
@@ -135,6 +137,13 @@ import type {
     RunningSandbox,
     GetSessionDesktopViewport,
     SessionDesktopViewportResult,
+    ResumeSession,
+    ResumeSessionResult,
+    GetTerminalStatus,
+    TerminalStatus,
+    GetBrowserSteps,
+    GetBrowserStepShot,
+    BrowserStep,
     ResolveTurnConfig,
     TurnConfig,
     GetUserRunDefaults,
@@ -2363,6 +2372,95 @@ const getSessionDesktopViewport = async (
     return { viewport }
 }
 
+/**
+ * The Resume button of the Computer and Terminal tabs: wakes a paused computer without a
+ * prompt. The worker resumes it the way a run does (slot limit, secrets of today).
+ */
+const resumeSession = async (data: ResumeSession): Promise<ResumeSessionResult> => {
+    const { userId, sessionId } = data
+    const session = await sessionRepository.findSessionRunState(sessionId, userId)
+    if (!session) throw new AppError('Session not found', 404)
+    if (!session.vmId) throw new AppError('This session has no machine.', 409)
+
+    if (session.sandboxStatus === 'RUNNING') return { sessionId, sandboxStatus: 'RUNNING' }
+    if (session.sandboxStatus === 'STARTING') return { sessionId, sandboxStatus: 'STARTING' }
+    if (session.sandboxStatus !== 'PAUSED') {
+        throw new AppError('There is nothing to resume. Send a message to start the computer.', 409)
+    }
+
+    // one resume at a time: a second click while the first one runs does nothing
+    if (!(await claimOnce(`session_resume:${sessionId}`, 20))) {
+        return { sessionId, sandboxStatus: 'STARTING' }
+    }
+
+    let secrets: Array<{ key: string; value: string }> = []
+    try {
+        secrets = await secretsService.getAllDecryptedSecrets({ userId, sessionId })
+    } catch (error) {
+        // the computer still wakes; its secrets file keeps the values of the last run
+        console.warn('[Session] could not read the secrets for a resume', error)
+    }
+
+    try {
+        await enqueueJob('sandbox_control', {
+            taskType: 'sandbox_control',
+            action: 'resume',
+            sessionId,
+            userId,
+            sandboxId: session.vmId,
+            secrets,
+        })
+    } catch (error) {
+        console.error('[Session] could not queue the resume:', error)
+        throw new AppError('could not resume the computer. try again', 503)
+    }
+    return { sessionId, sandboxStatus: 'STARTING' }
+}
+
+/** what the terminal can do now; the socket sends it when a terminal opens */
+const getTerminalStatus = async (data: GetTerminalStatus): Promise<TerminalStatus> => {
+    const { userId, sessionId } = data
+    const session = await sessionRepository.findSessionRunState(sessionId, userId)
+    if (!session) return 'none'
+    return toTerminalStatus(session)
+}
+
+/** the last steps of the agent's browser, newest last, without their pictures */
+const getBrowserSteps = async (data: GetBrowserSteps): Promise<{ steps: BrowserStep[] }> => {
+    const { userId, sessionId } = data
+    const session = await sessionRepository.findSessionById(sessionId, userId)
+    if (!session) throw new AppError('Session not found', 404)
+
+    const redis = getSessionRedis()
+    if (!redis) return { steps: [] }
+    try {
+        const rows = await redis.lrange(`session_browser_steps:${sessionId}`, 0, -1)
+        return { steps: parseBrowserSteps(rows) }
+    } catch {
+        // Intentionally swallowed: Redis offline, the strip is empty
+        return { steps: [] }
+    }
+}
+
+/** the picture of one browser step */
+const getBrowserStepShot = async (data: GetBrowserStepShot): Promise<{ screenshot: string }> => {
+    const { userId, sessionId, stepId } = data
+    const session = await sessionRepository.findSessionById(sessionId, userId)
+    if (!session) throw new AppError('Session not found', 404)
+
+    const redis = getSessionRedis()
+    let screenshot: string | null = null
+    if (redis) {
+        try {
+            screenshot = await redis.get(`session_browser_step_shot:${sessionId}:${stepId}`)
+        } catch {
+            // Intentionally swallowed: Redis offline, answered as not found
+        }
+    }
+    if (!screenshot) throw new AppError('That picture is gone.', 404)
+    return { screenshot }
+}
+
 // a small call on December credits: Claude Haiku 5.5
 const SMART_SEARCH_MODEL = WALLET_HELPER_MODEL
 const SMART_SEARCH_CACHE_SECONDS = 10 * 60
@@ -2514,4 +2612,8 @@ export const sessionService = {
     stopSession,
     getRunningSandboxes,
     getSessionDesktopViewport,
+    resumeSession,
+    getTerminalStatus,
+    getBrowserSteps,
+    getBrowserStepShot,
 }

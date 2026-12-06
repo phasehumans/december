@@ -165,4 +165,69 @@ describe('RemotePlatformAdapter Browser Automation Bridge (Ticket #591 - Seam 1)
         // Close should not throw
         await adapter.browser.close!()
     })
+    it('keeps each step for the step strip, with a short label (CV-B)', async () => {
+        const lists = new Map<string, string[]>()
+        const keys = new Map<string, string>()
+        const published: Array<{ channel: string; message: string }> = []
+        const mockRedis = {
+            publish: async (channel: string, message: string) => {
+                published.push({ channel, message })
+                return 1
+            },
+            set: async (key: string, value: string) => {
+                keys.set(key, value)
+                return 'OK'
+            },
+            rpush: async (key: string, value: string) => {
+                const list = lists.get(key) ?? []
+                list.push(value)
+                lists.set(key, list)
+                return list.length
+            },
+            expire: async () => 1,
+        }
+        const adapter = new RemotePlatformAdapter('mock-vm-browser-4', {
+            sessionId: 'sess-browser-104',
+            redisClient: mockRedis,
+        })
+        const installs: string[] = []
+        adapter.bash.exec = mock(async (cmd: string) => {
+            if (cmd.includes('base64 -d >')) {
+                installs.push(cmd)
+                return { exitCode: 0, output: '' }
+            }
+            return {
+                exitCode: 0,
+                output: `DECEMBER_BROWSER_RESULT:${JSON.stringify({
+                    success: true,
+                    action: 'click',
+                    url: 'http://localhost:3000/login',
+                    title: 'Login',
+                    targetLabel: 'Sign in',
+                    screenshotBase64: 'data:image/jpeg;base64,abc',
+                })}`,
+            }
+        }) as any
+
+        await adapter.browser.action!({ action: 'click', selector: 'button#go' })
+
+        // the daemon and the runner are both written once
+        expect(installs.some((cmd) => cmd.includes('december-browser-daemon.mjs'))).toBe(true)
+        expect(installs.some((cmd) => cmd.includes('december-browser-runner.mjs'))).toBe(true)
+
+        const event = JSON.parse(published[0]!.message)
+        expect(event.label).toBe('Clicked Sign in')
+        expect(typeof event.stepId).toBe('string')
+        const steps = lists.get('session_browser_steps:sess-browser-104')!
+        expect(JSON.parse(steps[0]!)).toMatchObject({
+            id: event.stepId,
+            action: 'click',
+            label: 'Clicked Sign in',
+            url: 'http://localhost:3000/login',
+            title: 'Login',
+        })
+        expect(keys.get(`session_browser_step_shot:sess-browser-104:${event.stepId}`)).toBe(
+            'data:image/jpeg;base64,abc'
+        )
+    })
 })

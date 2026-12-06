@@ -313,3 +313,16 @@ export const getSessionMessagesQuerySchema = z.object({
         z.number().int().min(1).max(100).default(50)
     ),
 })
+
+export const resumeSessionParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
+export const browserStepsParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
+export const browserStepParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+    stepId: z.string().regex(/^[a-z0-9-]{1,40}$/, 'Invalid step id'),
+})

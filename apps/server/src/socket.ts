@@ -14,6 +14,7 @@ import { sessionService } from './modules/session/session.service'
 import { mergeHeldRun, toPromptWithMentions } from './modules/session/session.utils'
 import { usageService } from './modules/usage/usage.service'
 import { AppError } from './shared/appError'
+import { WORKER_STREAM_PATTERNS, toSocketDelivery } from './shared/socket-delivery'
 import { allowedOrigins, billingUrl, isLocalOrigin } from './shared/urls'
 
 import type { TokenPayload } from './modules/auth/auth.types'
@@ -69,6 +70,7 @@ export function initSocket(httpServer: any) {
     redisSubClient.psubscribe(
         'session_events:*',
         'session_terminal_data:*',
+        ...WORKER_STREAM_PATTERNS,
         'user_notifications:*',
         (err, count) => {
             if (err) console.error('Failed to psubscribe:', err)
@@ -123,6 +125,9 @@ export function initSocket(httpServer: any) {
         } else if (pattern === 'session_terminal_data:*') {
             const sessionId = channel.replace('session_terminal_data:', '')
             io.to(`session_terminal:${sessionId}`).emit('TERMINAL_DATA', message)
+        } else if (WORKER_STREAM_PATTERNS.includes(pattern)) {
+            const delivery = toSocketDelivery(pattern, channel, message)
+            if (delivery) io.to(delivery.to).emit(delivery.event, delivery.payload)
         } else if (pattern === 'user_notifications:*') {
             // new inbox notification: every open tab of that user refreshes its badge
             const userId = channel.replace('user_notifications:', '')
@@ -203,14 +208,16 @@ export function initSocket(httpServer: any) {
                     socket.data.terminalSessions = new Set<string>()
                 }
                 socket.data.terminalSessions.add(sId)
-                await pubClient
-                    .publish(
-                        `session_terminal_attach:${sId}`,
-                        JSON.stringify({ userId: socket.data.userId })
-                    )
-                    .catch(() => {
-                        // Intentionally swallowed: Redis publish fallback
+                // the saved state first, so the bar never says ready before the shell is (B2)
+                const status = await sessionService
+                    .getTerminalStatus({ userId: socket.data.userId, sessionId: sId })
+                    .catch((error: unknown) => {
+                        console.error('[Socket] could not read the terminal status', error)
+                        return 'none' as const
                     })
+                socket.emit('TERMINAL_STATUS', { sessionId: sId, status })
+                await publishViewer(`session_terminal_attach:${sId}`, socket)
+                keepViewersFresh(socket)
             }
         })
 
@@ -222,15 +229,37 @@ export function initSocket(httpServer: any) {
                 if (socket.data.terminalSessions) {
                     socket.data.terminalSessions.delete(sId)
                 }
-                await pubClient
-                    .publish(
-                        `session_terminal_detach:${sId}`,
-                        JSON.stringify({ userId: socket.data.userId })
-                    )
-                    .catch(() => {
-                        // Intentionally swallowed: Redis publish fallback
-                    })
+                await publishViewer(`session_terminal_detach:${sId}`, socket)
             }
+        })
+
+        // the Computer tab (CV-B): frames of the agent's browser while the tab is open
+        socket.on('join_session_screen', async (data: { sessionId: string } | string) => {
+            const sId = typeof data === 'string' ? data : data?.sessionId
+            if (!sId || !(await canUseSession(socket, sId))) return
+            socket.join(`session_screen:${sId}`)
+            if (!socket.data.screenSessions) socket.data.screenSessions = new Set<string>()
+            socket.data.screenSessions.add(sId)
+            const status = await sessionService
+                .getTerminalStatus({ userId: socket.data.userId, sessionId: sId })
+                .catch((error: unknown) => {
+                    console.error('[Socket] could not read the computer status', error)
+                    return 'none' as const
+                })
+            // a computer that does not run has no browser to show; the worker says when frames flow
+            if (status !== 'ready') {
+                socket.emit('SCREEN_STATUS', { sessionId: sId, status: 'idle' })
+            }
+            await publishViewer(`session_screen_attach:${sId}`, socket)
+            keepViewersFresh(socket)
+        })
+
+        socket.on('leave_session_screen', async (data: { sessionId: string } | string) => {
+            const sId = typeof data === 'string' ? data : data?.sessionId
+            if (!sId || !socket.data.screenSessions?.has(sId)) return
+            socket.leave(`session_screen:${sId}`)
+            socket.data.screenSessions.delete(sId)
+            await publishViewer(`session_screen_detach:${sId}`, socket)
         })
 
         socket.on('TERMINAL_INPUT', async (data: { sessionId: string; data: string }) => {
@@ -316,19 +345,18 @@ export function initSocket(httpServer: any) {
         socket.on('disconnect', async () => {
             console.log(`[Socket] User disconnected: ${socket.data.userId} (socket: ${socket.id})`)
             // AFK background execution: do NOT terminate or pause background tasks on client disconnect
-            if (socket.data.terminalSessions && socket.data.terminalSessions.size > 0) {
-                for (const sId of socket.data.terminalSessions) {
-                    await pubClient
-                        .publish(
-                            `session_terminal_detach:${sId}`,
-                            JSON.stringify({ userId: socket.data.userId })
-                        )
-                        .catch(() => {
-                            // Intentionally swallowed: Redis publish fallback on disconnect
-                        })
-                }
-                socket.data.terminalSessions.clear()
+            if (socket.data.viewerRefresh) {
+                clearInterval(socket.data.viewerRefresh)
+                delete socket.data.viewerRefresh
             }
+            for (const sId of socket.data.terminalSessions ?? []) {
+                await publishViewer(`session_terminal_detach:${sId}`, socket)
+            }
+            socket.data.terminalSessions?.clear()
+            for (const sId of socket.data.screenSessions ?? []) {
+                await publishViewer(`session_screen_detach:${sId}`, socket)
+            }
+            socket.data.screenSessions?.clear()
         })
 
         // custom application-level heartbeat
@@ -655,6 +683,35 @@ export function initSocket(httpServer: any) {
     })
 
     return io
+}
+
+/** tells the workers a socket opened or closed a terminal or screen */
+async function publishViewer(
+    channel: string,
+    socket: { id: string; data: { userId?: string } },
+    refresh = false
+): Promise<void> {
+    // a refresh only says the viewer is still there: no replay, no new shell
+    const payload = { userId: socket.data.userId, socketId: socket.id, ...(refresh && { refresh }) }
+    await pubClient.publish(channel, JSON.stringify(payload)).catch(() => {
+        // Intentionally swallowed: Redis publish fallback
+    })
+}
+
+// the workers forget a viewer they have not heard of for 60 seconds (a server that died)
+const VIEWER_REFRESH_MS = 30_000
+
+/** sends the open terminals and screens of a socket again every 30 seconds */
+function keepViewersFresh(socket: Socket): void {
+    if (socket.data.viewerRefresh) return
+    socket.data.viewerRefresh = setInterval(() => {
+        for (const sId of socket.data.terminalSessions ?? []) {
+            void publishViewer(`session_terminal_attach:${sId}`, socket, true)
+        }
+        for (const sId of socket.data.screenSessions ?? []) {
+            void publishViewer(`session_screen_attach:${sId}`, socket, true)
+        }
+    }, VIEWER_REFRESH_MS)
 }
 
 /**

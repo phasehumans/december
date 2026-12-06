@@ -10,6 +10,7 @@ if (!globalThis.document) {
 
 const { render, renderHook, screen, cleanup, fireEvent, act, within } =
     await import('@testing-library/react')
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { useAppStore } = await import('../src/app/store')
 const { ChangesWorkspace } = await import('../src/features/preview/components/ChangesWorkspace')
 const { WorkspaceScreenMainContent } =
@@ -123,11 +124,11 @@ describe('Changes tab', () => {
         expect(screen.getByRole('button', { name: 'Collapse all' })).not.toBeNull()
     })
 
-    test('a thin @@ row with the line range between hunks', () => {
+    test('a thin @@ row with the line range and the function git names after it', () => {
         useAppStore.setState({ gitDiff: GIT_DIFF })
         render(<ChangesWorkspace />)
         const hunks = screen.getAllByTestId('diff-hunk').map((row) => row.textContent)
-        expect(hunks).toEqual(['@@ -8,3 +8,4 @@', '@@ -14,1 +15,2 @@', '@@ -0,0 +1,2 @@'])
+        expect(hunks).toEqual(['@@ -8,3 +8,4 @@ import x', '@@ -14,1 +15,2 @@', '@@ -0,0 +1,2 @@'])
     })
 
     test('a request with a path opens that file, marks it in the tree and scrolls to it', () => {
@@ -156,7 +157,7 @@ describe('Changes tab', () => {
 
     test('a request that comes before the diff waits for the file to show', () => {
         render(<ChangesWorkspace focus={{ path: 'auth.test.ts', id: 1 }} />)
-        expect(screen.getByText('Nothing to compare')).not.toBeNull()
+        expect(screen.getByText('No changes yet')).not.toBeNull()
         expect(scrolled).toEqual([])
 
         act(() => {
@@ -186,15 +187,15 @@ describe('Changes tab', () => {
 
 const renderMainContent = () =>
     render(
-        <WorkspaceScreenMainContent
-            isChatSidebarCollapsed={false}
-            onToggleSidebar={() => {}}
-            onOpenInNewTab={() => {}}
-            isGenerating={false}
-            iframeRef={React.createRef<HTMLIFrameElement>()}
-            onIframeMessage={() => {}}
-            showStructureOnly={false}
-        />
+        <QueryClientProvider client={new QueryClient()}>
+            <WorkspaceScreenMainContent
+                onOpenInNewTab={() => {}}
+                isGenerating={false}
+                iframeRef={React.createRef<HTMLIFrameElement>()}
+                onIframeMessage={() => {}}
+                showStructureOnly={false}
+            />
+        </QueryClientProvider>
     )
 
 // a tab's label and its count, without the hidden "Close" tooltip text
@@ -209,25 +210,58 @@ const tabNamed = (label: string) =>
     screen.getAllByRole('tab').find((tab) => tab.querySelector('.truncate')?.textContent === label)!
 
 describe('desktop workspace tabs', () => {
-    test('Plan, Changes, Desktop, Shell; no Tests tab; Changes active; no counts when empty', () => {
+    test('Changes, Computer, Terminal; no Plan or Tests tab; Changes active; no counts when empty', () => {
         renderMainContent()
-        expect(tabLabels()).toEqual(['Plan', 'Changes', 'Desktop', 'Shell'])
+        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal'])
         expect(activeTabLabel()).toBe('Changes')
-        expect(screen.queryByTestId('tab-count-plan')).toBeNull()
         expect(screen.queryByTestId('tab-count-changes')).toBeNull()
     })
 
-    test('the + menu has no Tests', () => {
+    test('a fixed set: no + button, no New tab, Files or Processes, and no tab closes', () => {
         renderMainContent()
-        const plus = screen
-            .getAllByRole('button')
-            .find((button) => button.innerHTML.includes('lucide-plus'))
-        fireEvent.click(plus!)
-        expect(screen.queryByText('Tests')).toBeNull()
-        expect(screen.getAllByText('Plan').length).toBeGreaterThan(1)
+        expect(screen.queryByRole('button', { name: 'New tab' })).toBeNull()
+        expect(screen.queryByText('Files')).toBeNull()
+        expect(screen.queryByText('Processes')).toBeNull()
+        expect(screen.queryByRole('button', { name: /close/i })).toBeNull()
     })
 
-    test('quiet counts: Plan done/total and the number of changed files', () => {
+    test('the PR tab shows only while the session has a pull request', () => {
+        renderMainContent()
+        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal'])
+        act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
+        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal', 'PR #12'])
+        act(() => useAppStore.setState({ pullRequest: null }))
+        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal'])
+    })
+
+    test('a pull request with no number is the PR tab', () => {
+        useAppStore.setState({ pullRequest: { state: 'open', title: 'x' } })
+        renderMainContent()
+        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal', 'PR'])
+    })
+
+    test('P1-B: the workspace is a rounded panel with a gap on the left only when the chat is closed', () => {
+        const first = renderMainContent()
+        const panel = screen.getByTestId('workspace-panel')
+        expect(panel.className).toContain('rounded-xl')
+        expect(panel.className).not.toContain('ml-2')
+        first.unmount()
+        render(
+            <QueryClientProvider client={new QueryClient()}>
+                <WorkspaceScreenMainContent
+                    onOpenInNewTab={() => {}}
+                    isGenerating={false}
+                    iframeRef={React.createRef<HTMLIFrameElement>()}
+                    onIframeMessage={() => {}}
+                    showStructureOnly={false}
+                    isChatCollapsed
+                />
+            </QueryClientProvider>
+        )
+        expect(screen.getByTestId('workspace-panel').className).toContain('ml-2')
+    })
+
+    test('quiet count: the number of changed files, and none for a plan', () => {
         useAppStore.setState({
             gitDiff: GIT_DIFF,
             messages: [
@@ -239,27 +273,15 @@ describe('desktop workspace tabs', () => {
             ],
         })
         renderMainContent()
-        expect(screen.getByTestId('tab-count-plan').textContent).toBe('1/3')
+        expect(screen.queryByTestId('tab-count-plan')).toBeNull()
         expect(screen.getByTestId('tab-count-changes').textContent).toBe('2')
-    })
-
-    test("requestWorkspaceTab('plan') opens the Plan tab, even when it was closed", () => {
-        useAppStore.setState({ messages: [planMessage([['Add limiter', 'in_progress']])] })
-        renderMainContent()
-        fireEvent.click(within(tabNamed('Plan')).getByRole('button'))
-        expect(tabLabels().some((label) => label.startsWith('Plan'))).toBe(false)
-
-        act(() => requestWorkspaceTab('plan'))
-        expect(activeTabLabel()).toBe('Plan 0/1')
-        expect(screen.getByText('Add limiter')).not.toBeNull()
-        expect(peekWorkspaceTabRequest()).toBeNull()
     })
 
     test('a Changes request with a path switches to Changes at that file', () => {
         useAppStore.setState({ gitDiff: GIT_DIFF })
         renderMainContent()
-        fireEvent.click(tabNamed('Desktop'))
-        expect(activeTabLabel()).toBe('Desktop')
+        fireEvent.click(tabNamed('Computer'))
+        expect(activeTabLabel()).toBe('Computer')
 
         act(() => requestWorkspaceChanges('apps/server/test/auth.test.ts'))
         expect(activeTabLabel()).toBe('Changes 2')
@@ -272,28 +294,30 @@ describe('desktop workspace tabs', () => {
     })
 
     test('a request made before the workspace opens is taken on mount', () => {
-        requestWorkspaceTab('plan')
+        requestWorkspaceTab('shell')
         renderMainContent()
-        expect(activeTabLabel()).toBe('Plan')
-        expect(screen.getByText('No plan yet')).not.toBeNull()
+        expect(activeTabLabel()).toBe('Terminal')
     })
 
-    test('on a phone the desktop workspace leaves Changes and Plan requests to the phone tabs', () => {
+    test('on a phone the desktop workspace leaves Changes requests to the phone tabs', () => {
         setPhone(true)
         renderMainContent()
-        act(() => requestWorkspaceTab('plan'))
-        expect(activeTabLabel()).toBe('Changes')
-        expect(peekWorkspaceTabRequest()).toBe('plan')
+        fireEvent.click(tabNamed('Computer'))
+        act(() => requestWorkspaceChanges())
+        expect(activeTabLabel()).toBe('Computer')
+        expect(peekWorkspaceTabRequest()).toBe('changes')
     })
 })
 
 describe('phone tabs', () => {
-    test('Chat, Changes, Desktop; Plan only once a plan exists, with counts', () => {
+    test('Chat, Changes, Computer, Terminal, PR, with the Changes count; no More, no Plan tab', () => {
         const { result, rerender } = renderHook(() => useMobileWorkspaceTabs())
         expect(result.current.tabs).toEqual([
             { id: 'chat', count: null },
             { id: 'changes', count: null },
             { id: 'desktop', count: null },
+            { id: 'shell', count: null },
+            { id: 'pull_requests', count: null },
         ])
 
         act(() => {
@@ -312,8 +336,9 @@ describe('phone tabs', () => {
         expect(result.current.tabs).toEqual([
             { id: 'chat', count: null },
             { id: 'changes', count: '2' },
-            { id: 'plan', count: '2/3' },
             { id: 'desktop', count: null },
+            { id: 'shell', count: null },
+            { id: 'pull_requests', count: null },
         ])
     })
 
@@ -331,20 +356,11 @@ describe('phone tabs', () => {
         expect(peekWorkspaceTabRequest()).toBeNull()
     })
 
-    test('on a phone a Plan request switches to Plan', () => {
-        setPhone(true)
-        useAppStore.setState({ messages: [planMessage([['Add limiter', 'in_progress']])] })
-        const { result } = renderHook(() => useMobileWorkspaceTabs())
-        act(() => requestWorkspaceTab('plan'))
-        expect(result.current.activeTab).toBe('plan')
-        expect(result.current.tabs.map((tab) => tab.id)).toContain('plan')
-    })
-
     test('on a desktop the phone tabs leave the requests alone', () => {
         const { result } = renderHook(() => useMobileWorkspaceTabs())
-        act(() => requestWorkspaceTab('plan'))
+        act(() => requestWorkspaceChanges())
         expect(result.current.activeTab).toBe('chat')
-        expect(peekWorkspaceTabRequest()).toBe('plan')
+        expect(peekWorkspaceTabRequest()).toBe('changes')
     })
 
     test('other requests (pull requests, shell) are not the phone tabs', () => {

@@ -1,0 +1,61 @@
+import React from 'react'
+
+import type { PlanProgress } from '@/features/chat/lib/agentPlan'
+
+import { cn } from '@/shared/lib/utils'
+
+/** the round mark of one step: filled with a check when done, a white ring when current */
+const StepMark: React.FC<{ state: 'done' | 'current' | 'pending' }> = ({ state }) => (
+    <span
+        aria-hidden="true"
+        className={cn(
+            'w-[12px] h-[12px] rounded-full shrink-0 flex items-center justify-center border-[1.5px]',
+            state === 'done' && 'bg-[#3A3A3D] border-[#3A3A3D]',
+            state === 'current' && 'border-[#EDEDEF]',
+            state === 'pending' && 'border-[#4A4A4D]'
+        )}
+    >
+        {state === 'done' && (
+            <svg viewBox="0 0 8 8" className="w-[7px] h-[7px]" fill="none">
+                <path
+                    d="M1.2 4.2l1.8 1.7L6.8 2"
+                    stroke="#D6D5D4"
+                    strokeWidth="1.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                />
+            </svg>
+        )}
+    </span>
+)
+
+/**
+ * The agent's plan as a short checklist in the chat: under a "Planned" row and in the plan
+ * strip on top of the prompt box. Done steps are grey, the current one white.
+ */
+export const PlanChecklist: React.FC<{ progress: PlanProgress; className?: string }> = ({
+    progress,
+    className,
+}) => (
+    <ol data-plan-checklist className={cn('flex flex-col gap-[3px] font-sans', className)}>
+        {progress.items.map((item, index) => {
+            const state =
+                item.status === 'done' ? 'done' : item === progress.current ? 'current' : 'pending'
+            return (
+                <li
+                    key={`${index}-${item.text}`}
+                    data-state={state}
+                    className={cn(
+                        'flex items-center gap-2 text-[13px] leading-[1.6]',
+                        state === 'done' && 'text-[#8E8D8C]',
+                        state === 'current' && 'text-[#EDEDEF]',
+                        state === 'pending' && 'text-[#B7B6B5]'
+                    )}
+                >
+                    <StepMark state={state} />
+                    <span className="min-w-0 break-words">{item.text}</span>
+                </li>
+            )
+        })}
+    </ol>
+)

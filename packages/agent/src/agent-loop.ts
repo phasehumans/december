@@ -101,6 +101,24 @@ export function isSimpleConversationalTurn(messages: AgentMessage[]): boolean {
     )
 }
 
+/**
+ * After a failed turn, hides its user message so the next turn does not answer it
+ * again. Only when nothing answered it yet: a thinking block is signed with everything
+ * before it, so hiding a message that an answer or tool result follows breaks every
+ * later request in the session.
+ */
+export function hideUnansweredUserMessage(messages: AgentMessage[]): void {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const m = messages[i]
+        if (!m || m.isUI) continue
+        if (m.role === 'assistant' || m.role === 'tool') return
+        if (m.role === 'user') {
+            m.isUI = true
+            return
+        }
+    }
+}
+
 export function getModelStreamTimeouts(
     modelName?: string,
     thinkingLevel?: string
@@ -122,8 +140,10 @@ export function getModelStreamTimeouts(
             thinkingLevel !== 'low') ||
         supportsModelThinking(modelName)
 
+    // a reasoning model can think for a long time before its first word, and between
+    // two summary lines of its thinking
     return isReasoningModel
-        ? { firstTokenTimeoutMs: 30000, interTokenTimeoutMs: 15000 }
+        ? { firstTokenTimeoutMs: 90000, interTokenTimeoutMs: 60000 }
         : { firstTokenTimeoutMs: 20000, interTokenTimeoutMs: 15000 }
 }
 
@@ -346,13 +366,7 @@ export async function* runAgentLoop(
         } catch (e: any) {
             console.error('Agent Loop Error:', e)
             const errMsg = formatError(e)
-            for (let i = agent.messages.length - 1; i >= 0; i--) {
-                const m = agent.messages[i]
-                if (m && m.role === 'user' && !m.isUI) {
-                    m.isUI = true
-                    break
-                }
-            }
+            hideUnansweredUserMessage(agent.messages)
             await agent.saveContext().catch(() => {
                 // Intentionally swallowed: Context save error fallback on error
             })
@@ -568,8 +582,11 @@ async function* withStreamTimeout<T>(
             const result = await Promise.race([nextPromise, timeoutPromise])
             if (timer) clearTimeout(timer)
             if (!result.done) {
+                const value = (result as IteratorYieldResult<T>).value
+                // a heartbeat only starts the timer again: the first-token wait goes on
+                if ((value as { type?: string } | undefined)?.type === 'heartbeat') continue
                 isFirstChunk = false
-                yield (result as IteratorYieldResult<T>).value
+                yield value
             } else {
                 break
             }
@@ -1043,13 +1060,7 @@ async function streamAssistantResponse(
         if (signal.aborted || (error.name === 'AbortError' && errorMsg === 'Aborted')) {
             eventQueue.push({ type: 'AgentInterrupt' })
             if (!assistantMessage) {
-                for (let i = agent.messages.length - 1; i >= 0; i--) {
-                    const m = agent.messages[i]
-                    if (m && m.role === 'user' && !m.isUI) {
-                        m.isUI = true
-                        break
-                    }
-                }
+                hideUnansweredUserMessage(agent.messages)
             }
             agent.addMessage({
                 role: 'assistant',
@@ -1164,13 +1175,7 @@ async function streamAssistantResponse(
         })
 
         if (!assistantMessage) {
-            for (let i = agent.messages.length - 1; i >= 0; i--) {
-                const m = agent.messages[i]
-                if (m && m.role === 'user' && !m.isUI) {
-                    m.isUI = true
-                    break
-                }
-            }
+            hideUnansweredUserMessage(agent.messages)
         }
 
         agent.addMessage({

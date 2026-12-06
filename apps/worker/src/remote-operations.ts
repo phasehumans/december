@@ -1,6 +1,12 @@
 import { PlatformAdapter } from '@december/agent'
 
-import { BROWSER_RUNNER_SCRIPT } from './browser-runner-script'
+import {
+    BROWSER_DAEMON_PATH,
+    BROWSER_DAEMON_SCRIPT,
+    BROWSER_RUNNER_PATH,
+    BROWSER_RUNNER_SCRIPT,
+} from './browser-runner-script'
+import { browserStepLabel, recordBrowserStep } from './browser-steps'
 import { subscribeWhenReady } from './redis-subscriber'
 import { executeCommand } from './runtime'
 import { shellQuote } from './shell-quote'
@@ -405,10 +411,16 @@ export class RemotePlatformAdapter implements PlatformAdapter {
     private async ensureBrowserRunner(): Promise<void> {
         if (this.browserRunnerInstalled) return
         try {
-            const base64Script = Buffer.from(BROWSER_RUNNER_SCRIPT).toString('base64')
-            await this.bash.exec(
-                `echo ${shellQuote(base64Script)} | base64 -d > /tmp/december-browser-runner.mjs && chmod +x /tmp/december-browser-runner.mjs`
-            )
+            // the runner starts the daemon (one kept browser per sandbox) on its first step
+            for (const [path, script] of [
+                [BROWSER_DAEMON_PATH, BROWSER_DAEMON_SCRIPT],
+                [BROWSER_RUNNER_PATH, BROWSER_RUNNER_SCRIPT],
+            ] as const) {
+                const base64Script = Buffer.from(script).toString('base64')
+                await this.bash.exec(
+                    `echo ${shellQuote(base64Script)} | base64 -d > ${path} && chmod +x ${path}`
+                )
+            }
             this.browserRunnerInstalled = true
         } catch {
             // Intentionally swallowed: Browser runner deployment fallback
@@ -429,17 +441,39 @@ export class RemotePlatformAdapter implements PlatformAdapter {
         return null
     }
 
-    private async publishBrowserViewportUpdate(result: any, fallbackUrl?: string): Promise<void> {
+    private async publishBrowserViewportUpdate(
+        result: any,
+        fallbackUrl?: string,
+        selector?: string
+    ): Promise<void> {
         const sessionId = this.options?.sessionId
         const redis = this.options?.redisClient
         if (!sessionId || !redis) return
 
+        const action = result.action || 'navigate'
+        const url = result.url || fallbackUrl || 'http://localhost:3000'
+        const label = browserStepLabel({
+            action,
+            url,
+            selector,
+            targetLabel: result.targetLabel,
+        })
+        // the step strip of the Computer tab: the step, and its picture in its own key
+        const step = await recordBrowserStep({
+            redis,
+            sessionId,
+            step: { action, label, url, title: result.title || '', at: Date.now() },
+            screenshot: result.screenshotBase64 || undefined,
+        })
+
         const viewportEvent = {
             type: 'BrowserViewportUpdate',
             sessionId,
-            url: result.url || fallbackUrl || 'http://localhost:3000',
+            stepId: step?.id ?? null,
+            label,
+            url,
             title: result.title || '',
-            action: result.action || 'navigate',
+            action,
             screenshot: result.screenshotBase64 || '',
             screenshotPath: result.screenshotPath || '',
             consoleErrors: result.consoleErrors || [],
@@ -469,7 +503,7 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             await this.ensureBrowserRunner()
             const payload = JSON.stringify({ action: 'navigate', url })
             const { output } = await this.bash.exec(
-                `node /tmp/december-browser-runner.mjs ${shellQuote(payload)}`
+                `node ${BROWSER_RUNNER_PATH} ${shellQuote(payload)}`
             )
 
             const parsed = this.parseBrowserResult(output)
@@ -495,7 +529,7 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             await this.ensureBrowserRunner()
             const payload = JSON.stringify(params)
             const { output } = await this.bash.exec(
-                `node /tmp/december-browser-runner.mjs ${shellQuote(payload)}`
+                `node ${BROWSER_RUNNER_PATH} ${shellQuote(payload)}`
             )
 
             const parsed = this.parseBrowserResult(output)
@@ -514,7 +548,7 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                 params.action === 'click' ||
                 params.action === 'type'
             ) {
-                await this.publishBrowserViewportUpdate(result, params.url)
+                await this.publishBrowserViewportUpdate(result, params.url, params.selector)
             }
 
             return {

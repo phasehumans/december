@@ -43,7 +43,11 @@ describe('Anthropic request on Claude 5.5: every level reaches the API as effort
                 const payload = await requestFor({ model, thinkingLevel: level })
                 expect(payload.model).toBe(model)
                 expect(payload.output_config).toEqual({ effort: level })
-                expect(payload.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+                expect(payload.thinking).toEqual({
+                    type: 'adaptive',
+                    display: 'summarized',
+                    block_binding: { prefix_mismatch_behavior: 'drop_block' },
+                })
             })
         }
     }
@@ -107,7 +111,11 @@ describe('Anthropic request on a model with fewer levels: the level is fitted', 
         for (const level of ['low', 'medium', 'high', 'max']) {
             const payload = await requestFor({ model: 'claude-opus-4-6', thinkingLevel: level })
             expect(payload.output_config).toEqual({ effort: level })
-            expect(payload.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+            expect(payload.thinking).toEqual({
+                type: 'adaptive',
+                display: 'summarized',
+                block_binding: { prefix_mismatch_behavior: 'drop_block' },
+            })
         }
     })
 

@@ -3,8 +3,11 @@ import type { Message } from '@/features/chat/types'
 import { stepFailed } from '@/features/chat/lib/toolSteps'
 
 export interface DiffLine {
-    type: 'added' | 'deleted' | 'context' | 'hunk'
+    /** note: git's "No newline at end of file", shown as a small grey line */
+    type: 'added' | 'deleted' | 'context' | 'hunk' | 'note'
     content: string
+    /** on a hunk: the function or heading git names after the line range */
+    section?: string
     oldLine?: number
     newLine?: number
     highlightRanges?: Array<{ start: number; end: number }>
@@ -20,6 +23,10 @@ export interface ParsedFileDiff {
     additions: number
     deletions: number
     lines: DiffLine[]
+    /** git says the file is binary: there are no lines to show */
+    binary?: boolean
+    /** the path before a rename */
+    renamedFrom?: string
 }
 
 export interface TreeNode {
@@ -69,7 +76,10 @@ export function extractDiffStats(diffText: string): { additions: number; deletio
 }
 
 export function parseDiffLines(diffText: string): DiffLine[] {
+    if (!diffText) return []
     const rawLines = diffText.split(/\r?\n/)
+    // the newline that ends the diff is no line of the file
+    if (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') rawLines.pop()
     const result: DiffLine[] = []
 
     let oldLineNum = 1
@@ -77,13 +87,21 @@ export function parseDiffLines(diffText: string): DiffLine[] {
 
     for (const line of rawLines) {
         if (line.startsWith('@@')) {
-            const match = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
+            const match = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/)
             if (match) {
                 oldLineNum = parseInt(match[1], 10)
                 newLineNum = parseInt(match[2], 10)
-                // the line range only, without the function name git puts after it
-                result.push({ type: 'hunk', content: match[0] })
+                // the line range, and apart from it the function name git puts after it
+                const section = match[3]?.trim()
+                result.push({
+                    type: 'hunk',
+                    content: line.slice(0, line.length - (match[3]?.length ?? 0)),
+                    ...(section ? { section } : {}),
+                })
             }
+        } else if (line.startsWith('\\ ')) {
+            // "\ No newline at end of file": about the line above, not a line of the file
+            result.push({ type: 'note', content: line.slice(2) })
         } else if (line.startsWith('---') || line.startsWith('+++')) {
             // skip header
         } else if (line.startsWith('+')) {
@@ -187,10 +205,23 @@ export function parseUnifiedGitDiff(rawDiff: string): ParsedFileDiff[] {
 
         const { directory, fileName, repoName } = splitFilePath(cleanPath)
 
-        // Find start of diff hunks or headers
+        // the hunks; a binary file or a rename with no edits has none, and its git header
+        // lines are no code to show
         const lines = section.split('\n')
         const hunkIndex = lines.findIndex((l) => l.startsWith('@@'))
-        const diffText = hunkIndex !== -1 ? lines.slice(hunkIndex).join('\n') : section
+        const diffText = hunkIndex !== -1 ? lines.slice(hunkIndex).join('\n') : ''
+        const header = hunkIndex !== -1 ? lines.slice(0, hunkIndex) : lines
+        const binary = header.some(
+            (l) => /^Binary files .* differ$/.test(l) || l.startsWith('GIT binary patch')
+        )
+        const renameLine = header.find((l) => l.startsWith('rename from '))
+        const renamedFrom = renameLine
+            ? renameLine
+                  .slice('rename from '.length)
+                  .replace(/^\/?workspace\//, '')
+                  .replace(/^\.\//, '')
+                  .replace(/^\/+/, '')
+            : undefined
 
         const { additions, deletions } = extractDiffStats(diffText)
 
@@ -204,10 +235,48 @@ export function parseUnifiedGitDiff(rawDiff: string): ParsedFileDiff[] {
             additions,
             deletions,
             lines: parseDiffLines(diffText),
+            ...(binary ? { binary } : {}),
+            ...(renamedFrom ? { renamedFrom } : {}),
         })
     }
 
     return result
+}
+
+const LOCKFILES = new Set([
+    'bun.lock',
+    'bun.lockb',
+    'package-lock.json',
+    'npm-shrinkwrap.json',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+    'cargo.lock',
+    'poetry.lock',
+    'pipfile.lock',
+    'uv.lock',
+    'gemfile.lock',
+    'composer.lock',
+    'go.sum',
+    'flake.lock',
+])
+
+/**
+ * A file the Changes tab keeps closed until asked (review C6-A): a lockfile, or a file a
+ * build writes. Null for a file a person writes.
+ */
+export function bulkyKindOf(filePath: string): 'Lockfile' | 'Generated' | null {
+    const path = filePath.replace(/\\/g, '/').toLowerCase()
+    const name = path.split('/').pop() ?? path
+    if (LOCKFILES.has(name)) return 'Lockfile'
+    if (
+        /\.min\.(js|css)$/.test(name) ||
+        name.endsWith('.map') ||
+        /\.generated\.[a-z]+$/.test(name) ||
+        /(^|\/)(dist|build|out|coverage|\.next)\//.test(path)
+    ) {
+        return 'Generated'
+    }
+    return null
 }
 
 export function extractSessionFileDiffs(

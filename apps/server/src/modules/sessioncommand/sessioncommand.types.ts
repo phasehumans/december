@@ -61,4 +61,22 @@ export type SandboxTask = {
     /** seconds since the process started */
     elapsedSeconds: number
     command: string
+    /** the TCP ports this process listens on */
+    ports: number[]
+}
+
+export type StopSessionTask = SessionRef & {
+    pid: number
+}
+
+export type RunInSandbox = {
+    session: {
+        id: string
+        vmId: string | null
+        sandboxStatus: string | null
+    }
+    command: string
+    timeoutMs?: number
+    /** false: a paused machine is not woken (lists the web polls); the default wakes it */
+    allowPaused?: boolean
 }

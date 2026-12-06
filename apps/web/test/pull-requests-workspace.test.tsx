@@ -120,7 +120,17 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         expect(githubLink.getAttribute('target')).toBe('_blank')
 
         // CI status
-        expect(screen.getByText(/all checks passed/i)).not.toBeNull()
+        expect(screen.getByText('Checks')).not.toBeNull()
+        expect(screen.getByText('Passed')).not.toBeNull()
+    })
+
+    test('R2: no saved title reads as the number, never a made-up title', () => {
+        useAppStore.setState({ pullRequest: { prNumber: 5, state: 'open', title: '' } })
+        render(<PullRequestsWorkspace sessionId="sess-test-5" />)
+        expect(screen.getByText('Pull request #5')).not.toBeNull()
+        expect(screen.queryByText(/Autonomous Task Changes/)).toBeNull()
+        // the number is in the title, not twice
+        expect(screen.queryByText('#5')).toBeNull()
     })
 
     test('fetches PR data on mount when pullRequest store is null', async () => {
@@ -159,10 +169,12 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         expect(screen.queryByText(/december\/sess-no-pr/)).toBeNull()
     })
 
-    test('names the saved branch of the session before a pull request', async () => {
+    test('before a pull request: the drawing and one title, no branch sentence', async () => {
         render(<PullRequestsWorkspace sessionId="sess-no-pr" branch="feat/ai-sess-no-pr" />)
 
-        expect(await screen.findByText('feat/ai-sess-no-pr')).not.toBeNull()
+        expect(await screen.findByText('No pull request yet')).not.toBeNull()
+        expect(screen.getByTestId('workspace-empty-state')).not.toBeNull()
+        expect(screen.queryByText('feat/ai-sess-no-pr')).toBeNull()
     })
 
     test('a run that pushed only a branch shows no pull request and no checks', async () => {
@@ -410,7 +422,6 @@ describe('Create pull request on a pushed branch', () => {
         }))
         render(<PullRequestsWorkspace sessionId="sess-reload" />)
         expect(await screen.findByRole('button', { name: 'Create pull request' })).not.toBeNull()
-        expect(screen.getByText('feat/after-reload')).not.toBeNull()
     })
 
     test('a click opens the pull request through the server and shows it', async () => {
@@ -428,7 +439,7 @@ describe('Create pull request on a pushed branch', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Create pull request' }))
         expect(create).toHaveBeenCalledWith('sess-cart')
         // the button waits while the host opens it
-        const pending = await screen.findByRole('button', { name: 'Creating pull request...' })
+        const pending = await screen.findByRole('button', { name: 'Creating pull request…' })
         expect((pending as HTMLButtonElement).disabled).toBe(true)
 
         await act(async () => {

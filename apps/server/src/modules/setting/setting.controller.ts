@@ -215,9 +215,15 @@ const submitFeedback = asyncHandler(async (req: Request, res: Response) => {
     }
 
     const parseData = submitFeedbackSchema.parse(req.body)
-    const { rating, feedback } = parseData
+    const { rating, feedback, kind, sessionId } = parseData
 
-    const result = await settingService.submitFeedback({ userId, rating, feedback })
+    const result = await settingService.submitFeedback({
+        userId,
+        rating,
+        feedback,
+        kind,
+        sessionId,
+    })
     return sendSuccess(res, 'feedback submitted successfully', result)
 })
 

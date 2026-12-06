@@ -89,21 +89,93 @@ export const parseCodeSearchOutput = (stdout: string): CodeSearchMatch[] =>
             preview: (match[3] ?? '').trim().slice(0, 300),
         }))
 
-export const TASKS_COMMAND = 'ps -eo pid=,etimes=,args= --sort=start_time'
+/** the line between the process list and the listening ports in the /tasks output */
+export const TASKS_PORTS_MARKER = '__DECEMBER_PORTS__'
+
+/** the processes, oldest first, then the TCP ports they listen on */
+export const TASKS_COMMAND = `ps -eo pid=,etimes=,args= --sort=start_time; echo ${TASKS_PORTS_MARKER}; ss -ltnpH 2>/dev/null || true`
 
 // processes of the machine itself, not started by the agent or the terminal
 const SYSTEM_PROCESS =
     /^(\[|\/sbin\/init|\/usr\/bin\/envd|envd|ps |sudo |\/bin\/sh -c ps |sh -c ps |systemd|tini)/
 
-/** the processes the agent or the terminal started, oldest first */
-export const parseTasksOutput = (stdout: string): SandboxTask[] =>
-    stdout
-        .split('\n')
+/** pid to listening ports, from `ss -ltnpH` lines such as `LISTEN 0 511 *:3000 *:* users:(("node",pid=340,fd=19))` */
+export const parseListeningPorts = (stdout: string): Map<number, number[]> => {
+    const ports = new Map<number, number[]>()
+    for (const line of stdout.split('\n')) {
+        const fields = line.trim().split(/\s+/)
+        const local = fields[3]
+        const port = Number(local?.match(/:(\d+)$/)?.[1])
+        if (!Number.isInteger(port) || port <= 0) continue
+        for (const match of line.matchAll(/pid=(\d+)/g)) {
+            const pid = Number(match[1])
+            const list = ports.get(pid) ?? []
+            if (!list.includes(port)) list.push(port)
+            ports.set(pid, list)
+        }
+    }
+    for (const list of ports.values()) list.sort((a, b) => a - b)
+    return ports
+}
+
+/** the processes the agent or the terminal started, oldest first, with their ports */
+export const parseTasksOutput = (stdout: string): SandboxTask[] => {
+    // the marker alone on a line: the shell that runs the command has it in its own line too
+    const lines = stdout.split('\n')
+    const markerAt = lines.findIndex((line) => line.trim() === TASKS_PORTS_MARKER)
+    const processLines = markerAt === -1 ? lines : lines.slice(0, markerAt)
+    const ports =
+        markerAt === -1
+            ? new Map<number, number[]>()
+            : parseListeningPorts(lines.slice(markerAt + 1).join('\n'))
+    return processLines
         .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
         .filter((match): match is RegExpMatchArray => Boolean(match))
         .map((match) => ({
             pid: Number(match[1]),
             elapsedSeconds: Number(match[2]),
             command: (match[3] ?? '').slice(0, 500),
+            ports: [] as number[],
         }))
-        .filter((task) => task.pid !== 1 && !SYSTEM_PROCESS.test(task.command))
+        .filter(
+            (task) =>
+                task.pid !== 1 &&
+                !SYSTEM_PROCESS.test(task.command) &&
+                // the shell that runs this very command
+                !task.command.includes(TASKS_PORTS_MARKER)
+        )
+        .map((task) => ({ ...task, ports: ports.get(task.pid) ?? [] }))
+}
+
+/** stops a process and its children: TERM first, KILL after about 3 seconds */
+export const buildStopTaskCommand = (pid: number): string => {
+    const id = String(Math.trunc(pid))
+    return [
+        `pkill -TERM -P ${id} 2>/dev/null; kill -TERM ${id} 2>/dev/null`,
+        `for i in 1 2 3 4 5 6; do kill -0 ${id} 2>/dev/null || exit 0; sleep 0.5; done`,
+        `pkill -KILL -P ${id} 2>/dev/null; kill -KILL ${id} 2>/dev/null; true`,
+    ].join('; ')
+}
+
+export const FILE_LIST_LIMIT = 5000
+
+/** the files of /workspace: git's list (tracked and new, not ignored), else find */
+export const FILES_COMMAND = [
+    `(git -c core.quotepath=off ls-files --cached --others --exclude-standard 2>/dev/null`,
+    `|| find . -type f -not -path './.git/*' -not -path '*/node_modules/*' 2>/dev/null)`,
+    `| head -n ${FILE_LIST_LIMIT + 1}`,
+].join(' ')
+
+/** sorted paths relative to /workspace, at most FILE_LIST_LIMIT */
+export const parseFilesOutput = (stdout: string): { files: string[]; truncated: boolean } => {
+    const paths = Array.from(
+        new Set(
+            stdout
+                .split('\n')
+                .map((line) => line.trim().replace(/^\.\//, ''))
+                .filter((line) => line.length > 0 && !line.startsWith('../'))
+        )
+    )
+    const truncated = paths.length > FILE_LIST_LIMIT
+    return { files: paths.slice(0, FILE_LIST_LIMIT).sort(), truncated }
+}

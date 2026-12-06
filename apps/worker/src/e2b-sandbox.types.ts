@@ -108,6 +108,18 @@ export interface AcquireSessionSandboxInput {
     secrets?: Array<{ key: string; value: string }>
 }
 
+/** the Resume button: wakes a paused sandbox without a prompt */
+export interface WakeSandboxInput {
+    sessionId: string
+    userId?: string
+    secrets?: Array<{ key: string; value: string }>
+}
+
+export type WakeSandboxResult = {
+    status: 'RUNNING' | 'GONE' | 'SKIPPED'
+    sandboxId?: string
+}
+
 export interface ExtendSandboxTimeoutInput {
     sessionId: string
     sandboxId?: string

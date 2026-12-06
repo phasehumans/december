@@ -610,4 +610,80 @@ describe('stop and running sandboxes', () => {
             expect(await prisma.session.count({ where: { id: session.id } })).toBe(1)
         })
     })
+    // the Resume button of the Computer and Terminal tabs (computer and terminal review)
+    describe('POST /session/:id/resume', () => {
+        const pausedSession = (title: string, sandboxStatus: string, vmId: string | null) =>
+            prisma.session.create({
+                data: {
+                    userId: owner.userId,
+                    title,
+                    vmId,
+                    vmStatus: 'STOPPED',
+                    sandboxStatus: sandboxStatus as any,
+                },
+            })
+
+        it('queues a resume of a paused computer, once while it starts', async () => {
+            const session = await pausedSession('resume', 'PAUSED', `vm-resume-${stamp}`)
+
+            const res = await as(owner.token).post(`/session/${session.id}/resume`)
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({ sessionId: session.id, sandboxStatus: 'STARTING' })
+            expect(queued).toHaveLength(1)
+            expect(queued[0]?.name).toBe('sandbox_control')
+            expect(queued[0]?.data).toMatchObject({
+                taskType: 'sandbox_control',
+                action: 'resume',
+                sessionId: session.id,
+                userId: owner.userId,
+                sandboxId: `vm-resume-${stamp}`,
+            })
+            expect(Array.isArray(queued[0]?.data.secrets)).toBe(true)
+
+            // a second click while it starts queues nothing more
+            const again = await as(owner.token).post(`/session/${session.id}/resume`)
+            expect(again.status).toBe(200)
+            expect(again.body.data.sandboxStatus).toBe('STARTING')
+            expect(queued).toHaveLength(1)
+        })
+
+        it('answers at once for a computer that runs or starts', async () => {
+            const running = await pausedSession('resume-running', 'RUNNING', `vm-run-${stamp}`)
+            const res = await as(owner.token).post(`/session/${running.id}/resume`)
+            expect(res.body.data.sandboxStatus).toBe('RUNNING')
+            const starting = await pausedSession('resume-start', 'STARTING', `vm-st-${stamp}`)
+            const res2 = await as(owner.token).post(`/session/${starting.id}/resume`)
+            expect(res2.body.data.sandboxStatus).toBe('STARTING')
+            expect(queued).toEqual([])
+        })
+
+        it('refuses when there is nothing to resume, and for another user', async () => {
+            const none = await pausedSession('resume-none', 'STOPPED', null)
+            expect((await as(owner.token).post(`/session/${none.id}/resume`)).status).toBe(409)
+            const stopped = await pausedSession('resume-stopped', 'STOPPED', `vm-x-${stamp}`)
+            expect((await as(owner.token).post(`/session/${stopped.id}/resume`)).status).toBe(409)
+            const paused = await pausedSession('resume-theirs', 'PAUSED', `vm-y-${stamp}`)
+            expect((await as(stranger.token).post(`/session/${paused.id}/resume`)).status).toBe(404)
+            expect(queued).toEqual([])
+        })
+    })
+
+    describe('GET /session/:id/browser-steps', () => {
+        it('gives the steps of the owner only, and 404 for a picture that is gone', async () => {
+            const session = await workingSession('steps')
+            const res = await as(owner.token).get(`/session/${session.id}/browser-steps`)
+            expect(res.status).toBe(200)
+            expect(Array.isArray(res.body.data.steps)).toBe(true)
+
+            const theirs = await as(stranger.token).get(`/session/${session.id}/browser-steps`)
+            expect(theirs.status).toBe(404)
+
+            const gone = await as(owner.token).get(
+                `/session/${session.id}/browser-steps/abc123def456`
+            )
+            expect(gone.status).toBe(404)
+            const bad = await as(owner.token).get(`/session/${session.id}/browser-steps/..%2Fx`)
+            expect(bad.status).toBe(400)
+        })
+    })
 })

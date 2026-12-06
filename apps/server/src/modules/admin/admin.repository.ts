@@ -453,7 +453,14 @@ const findUserDetails = async (userId: string) => {
         }),
         prisma.feedback.findMany({
             where: { userId },
-            select: { id: true, rating: true, feedback: true, createdAt: true },
+            select: {
+                id: true,
+                rating: true,
+                feedback: true,
+                kind: true,
+                sessionId: true,
+                createdAt: true,
+            },
             orderBy: { createdAt: 'desc' },
             take: 50,
         }),

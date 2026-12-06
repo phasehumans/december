@@ -10,6 +10,7 @@ import {
     rewindBodySchema,
     sessionIdParamsSchema,
     sideQuestionBodySchema,
+    taskParamsSchema,
 } from './sessioncommand.schema'
 import { sessionCommandService } from './sessioncommand.service'
 
@@ -99,6 +100,20 @@ const listTasks = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'tasks fetched successfully', result)
 })
 
+const stopTask = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { id, pid } = taskParamsSchema.parse(req.params)
+    const result = await sessionCommandService.stopTask({ userId, sessionId: id, pid })
+    return sendSuccess(res, 'process stopped', result)
+})
+
+const listFiles = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { id } = sessionIdParamsSchema.parse(req.params)
+    const result = await sessionCommandService.listFiles({ userId, sessionId: id })
+    return sendSuccess(res, 'files fetched successfully', result)
+})
+
 const getUsage = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUser(req)
     const { id } = sessionIdParamsSchema.parse(req.params)
@@ -131,6 +146,8 @@ export const sessionCommandController = {
     generateTitle,
     searchCode,
     listTasks,
+    stopTask,
+    listFiles,
     getUsage,
     getCheck,
     startReview,

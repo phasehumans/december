@@ -188,16 +188,9 @@ describe('a finished turn', () => {
         expect(pre.querySelector('code')).toBeNull()
     })
 
-    test('Copy under the reply copies the reply text', async () => {
-        const writeText = mock(async (_text: string) => {})
-        Object.defineProperty(navigator, 'clipboard', {
-            value: { writeText },
-            configurable: true,
-        })
+    test('the reply has no Copy button', () => {
         renderTurn()
-        fireEvent.click(screen.getByText('Copy'))
-        await waitFor(() => expect(screen.getByText('Copied')).not.toBeNull())
-        expect(writeText.mock.calls[0]![0]).toContain('Added the limit:')
+        expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
     })
 
     test('without message times the row says "Worked" with its steps', () => {
@@ -234,7 +227,7 @@ describe('a finished turn', () => {
         await waitFor(() => expect(screen.queryByText('Create pull request')).toBeNull())
     })
 
-    test('update_plan rows open the Plan tab, compaction and stop are dividers', () => {
+    test('update_plan rows open their steps in the chat, compaction and stop are dividers', () => {
         const turn: Message = {
             id: 'a2',
             role: 'assistant',
@@ -254,8 +247,13 @@ describe('a finished turn', () => {
         expect(screen.getByText('· 3 steps')).not.toBeNull()
         expect(screen.getByText('Updated plan')).not.toBeNull()
         expect(screen.getByText('· 1 of 3')).not.toBeNull()
+        expect(document.querySelector('[data-plan-checklist]')).toBeNull()
         fireEvent.click(screen.getByText('Updated plan'))
-        expect(peekWorkspaceTabRequest()).toBe('plan')
+        const steps = document.querySelector('[data-plan-checklist]')!
+        expect(
+            Array.from(steps.querySelectorAll('li')).map((li) => li.getAttribute('data-state'))
+        ).toEqual(['done', 'current', 'pending'])
+        expect(peekWorkspaceTabRequest()).toBeNull()
         expect(screen.queryByText('Earlier work on the limiter.')).toBeNull()
         fireEvent.click(screen.getByText('Context compacted'))
         expect(screen.getByText('Earlier work on the limiter.')).not.toBeNull()
@@ -310,8 +308,10 @@ describe('the chat while December works', () => {
         const strip = document.querySelector('[data-plan-strip]')!
         expect(strip.textContent).toContain('Plan 1 of 3')
         expect(strip.textContent).toContain('Step 2')
-        fireEvent.click(strip)
-        expect(peekWorkspaceTabRequest()).toBe('plan')
+        // a click opens the steps in the strip, no workspace tab
+        fireEvent.click(within(strip as HTMLElement).getByRole('button'))
+        expect(strip.querySelectorAll('[data-plan-checklist] li').length).toBe(3)
+        expect(peekWorkspaceTabRequest()).toBeNull()
         // no braille spinner
         expect(document.body.textContent).not.toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/)
     })
@@ -446,9 +446,18 @@ describe('chat details', () => {
         expect(screen.queryByText('old session message')).toBeNull()
     })
 
-    test('a user message has Copy on hover', () => {
+    test('a user message has no Copy button', () => {
         renderThread({ messages: [user('u1', 'hello there')] })
         expect(screen.getByText('hello there')).not.toBeNull()
-        expect(screen.getByText('Copy')).not.toBeNull()
+        expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+    })
+})
+
+describe('the line over the prompt box (CY2-B)', () => {
+    test('a notice shows above the prompt box, not as a toast over the header', () => {
+        renderThread({ notice: <div data-testid="low-credits-line">Less than $0.10 left</div> })
+        const line = screen.getByTestId('low-credits-line')
+        expect(line.textContent).toBe('Less than $0.10 left')
+        expect(screen.queryByText(/Low Credits!/)).toBeNull()
     })
 })

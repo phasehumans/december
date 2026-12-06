@@ -324,21 +324,33 @@ const completeOnboarding = async (data: CompleteOnboarding) => {
 }
 
 const submitFeedback = async (data: SubmitFeedback) => {
-    const { userId, rating, feedback } = data
+    const { userId, rating, feedback, kind, sessionId } = data
     const existingUser = await settingRepository.findUserByIdForExistCheck(userId)
 
     if (!existingUser) {
         throw new AppError('user not found', 404)
     }
+    // only a session of this user is named on the row
+    if (sessionId && !(await sessionService.ownsSession({ userId, sessionId }))) {
+        throw new AppError('Session not found', 404)
+    }
 
-    const created = await settingRepository.createFeedback(userId, rating, feedback)
+    const created = await settingRepository.createFeedback({
+        userId,
+        rating,
+        feedback,
+        kind,
+        sessionId: sessionId ?? null,
+    })
 
     // A2: the admins see it in their December inbox (no email)
     try {
         const text = feedback.replace(/\s+/g, ' ').trim()
+        const title = kind === 'report' ? 'Session report' : 'Feedback'
+        const session = sessionId ? ` (session ${sessionId})` : ''
         await notificationService.sendNotificationToAdmins({
-            title: rating ? `Feedback (${rating})` : 'Feedback',
-            message: `${existingUser.email}: ${text.length > 200 ? `${text.slice(0, 199)}…` : text}`,
+            title: rating ? `${title} (${rating})` : title,
+            message: `${existingUser.email}${session}: ${text.length > 200 ? `${text.slice(0, 199)}…` : text}`,
             type: 'INFO',
             link: `${getAdminPath()}#users`,
         })

@@ -231,4 +231,126 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
 
         await TerminalBridgeService.stop()
     })
+    it('sends the old output only to the socket that opens the terminal (B4)', async () => {
+        E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+        await E2BSandboxService.provisionSandbox({ sessionId: 'term-replay' })
+        await TerminalBridgeService.handleTerminalAttach({
+            sessionId: 'term-replay',
+            socketId: 'a',
+        })
+        mockSandbox.pty._onData?.(Buffer.from('hello\r\n'))
+
+        publishedEvents = []
+        await TerminalBridgeService.handleTerminalAttach({
+            sessionId: 'term-replay',
+            socketId: 'b',
+        })
+        const replays = publishedEvents.filter(
+            (e) => e.channel === 'session_terminal_replay:term-replay'
+        )
+        expect(replays).toHaveLength(1)
+        expect(JSON.parse(replays[0]!.message)).toEqual({ socketId: 'b', data: 'hello\r\n' })
+        // the room does not get the old output again
+        expect(publishedEvents.some((e) => e.channel === 'session_terminal_data:term-replay')).toBe(
+            false
+        )
+    })
+
+    it('says when the shell is ready, and a refresh replays nothing (B2)', async () => {
+        E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+        await E2BSandboxService.provisionSandbox({ sessionId: 'term-status' })
+        publishedEvents = []
+        await TerminalBridgeService.handleTerminalAttach({
+            sessionId: 'term-status',
+            socketId: 'a',
+        })
+        const statuses = publishedEvents
+            .filter((e) => e.channel === 'session_terminal_status:term-status')
+            .map((e) => JSON.parse(e.message).status)
+        expect(statuses).toContain('starting')
+        expect(statuses[statuses.length - 1]).toBe('ready')
+        // the shell has no time limit (the E2B default is 60 s)
+        expect((mockSandbox.pty.create as any).mock.calls[0][0].timeoutMs).toBe(0)
+
+        mockSandbox.pty._onData?.(Buffer.from('old'))
+        publishedEvents = []
+        await TerminalBridgeService.handleTerminalAttach({
+            sessionId: 'term-status',
+            socketId: 'a',
+            refresh: true,
+        })
+        expect(publishedEvents).toEqual([])
+    })
+
+    it('a worker that does not hold the terminal ignores it (B3)', async () => {
+        const store = new Map<string, string>([['terminal_owner:term-other', 'another-worker']])
+        TerminalBridgeService.setMockRedisPublisher({
+            publish: async (channel: string, message: string) => {
+                publishedEvents.push({ channel, message })
+                return 1
+            },
+            set: async (key: string, value: string, ...args: any[]) => {
+                if (args.includes('NX') && store.has(key)) return null
+                store.set(key, value)
+                return 'OK'
+            },
+            get: async (key: string) => store.get(key) ?? null,
+            expire: async () => 1,
+        })
+        E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+        await E2BSandboxService.provisionSandbox({ sessionId: 'term-other' })
+        publishedEvents = []
+
+        await TerminalBridgeService.handleTerminalAttach({ sessionId: 'term-other', socketId: 'a' })
+        await TerminalBridgeService.handleTerminalInput({ sessionId: 'term-other', data: 'ls\r' })
+
+        expect(mockSandbox.pty.create).not.toHaveBeenCalled()
+        expect(mockSandbox.pty.sendInput).not.toHaveBeenCalled()
+        expect(TerminalBridgeService.getPtySession('term-other')).toBeUndefined()
+    })
+
+    it('makes the shell on a sandbox another worker started (B3)', async () => {
+        E2BSandboxService.setMockClient({ connectById: async () => mockSandbox })
+        const { prisma } = await import('@december/database')
+        const user = await prisma.user.create({
+            data: { email: `term-remote-${Date.now()}@example.com`, name: 'Term' },
+        })
+        const session = await prisma.session.create({
+            data: { userId: user.id, title: 't', vmId: 'vm-remote-1', sandboxStatus: 'RUNNING' },
+        })
+        try {
+            await TerminalBridgeService.handleTerminalAttach({
+                sessionId: session.id,
+                socketId: 'a',
+            })
+            expect(mockSandbox.pty.create).toHaveBeenCalled()
+            expect(TerminalBridgeService.getPtySession(session.id)?.pid).toBe(4321)
+
+            // paused: no connection, the bar says paused
+            await TerminalBridgeService.destroyPtySession({ sessionId: session.id })
+            await prisma.session.update({
+                where: { id: session.id },
+                data: { sandboxStatus: 'PAUSED' },
+            })
+            publishedEvents = []
+            await TerminalBridgeService.handleTerminalAttach({
+                sessionId: session.id,
+                socketId: 'a',
+            })
+            const last = publishedEvents.filter(
+                (e) => e.channel === `session_terminal_status:${session.id}`
+            )
+            expect(JSON.parse(last[last.length - 1]!.message).status).toBe('paused')
+        } finally {
+            await prisma.session.delete({ where: { id: session.id } })
+            await prisma.user.delete({ where: { id: user.id } })
+        }
+    })
+
+    it('drops keys past 64 KB while the shell starts', async () => {
+        const big = 'x'.repeat(40 * 1024)
+        await TerminalBridgeService.handleTerminalInput({ sessionId: 'term-cap', data: big })
+        await TerminalBridgeService.handleTerminalInput({ sessionId: 'term-cap', data: big })
+        expect(TerminalBridgeService.getPtySession('term-cap')?.inputQueue).toEqual([big])
+    })
 })

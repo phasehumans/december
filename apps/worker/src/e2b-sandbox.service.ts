@@ -66,6 +66,8 @@ import type {
     HandleDisconnectInput,
     EphemeralTaskInput,
     EphemeralTaskResult,
+    WakeSandboxInput,
+    WakeSandboxResult,
 } from './e2b-sandbox.types'
 import type { SteeringItem } from './run-steering'
 import type { AgentMessage } from '@december/shared'
@@ -106,6 +108,9 @@ const lastKeepAliveAt = new Map<string, number>()
 // Active sandboxes cache in worker memory
 const activeSandboxes = new Map<string, any>()
 
+// handles to sandboxes another worker started, for the terminal and the screen (B3)
+const remoteSandboxes = new Map<string, { vmId: string; sandbox: any }>()
+
 // Active platform adapters tracking for graceful detach
 const activeAdapters = new Set<RemotePlatformAdapter>()
 
@@ -119,6 +124,7 @@ const setMockClient = (mock: any) => {
 const resetMockClient = () => {
     mockClientOverride = null
     activeSandboxes.clear()
+    remoteSandboxes.clear()
     activeAdapters.clear()
     TerminalBridgeService.resetForTesting()
 }
@@ -549,7 +555,7 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
         activeSandboxes.delete(sessionId)
         if (sandboxId) activeSandboxes.delete(sandboxId)
         if (sandbox?.sandboxId) activeSandboxes.delete(sandbox.sandboxId)
-        void TerminalBridgeService.destroyPtySession({ sessionId })
+        void TerminalBridgeService.destroyPtySession({ sessionId, status: 'paused' })
 
         await prisma.session
             .update({
@@ -566,6 +572,11 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
                 type: 'AgentStatus',
                 message: 'Sandbox paused. It resumes on the next prompt.',
             },
+        })
+        // the Computer and Terminal tabs show Paused with a Resume button
+        await emitSessionEvent({
+            sessionId,
+            event: { type: 'SandboxStatus', sandboxStatus: 'PAUSED' },
         })
 
         return true
@@ -706,6 +717,85 @@ const acquireSessionSandbox = async (
     }
 
     return provisionSandbox({ sessionId, userId, secrets })
+}
+
+/**
+ * The Resume button of the Computer and Terminal tabs: wakes the paused sandbox of a
+ * session, under the same slot limit and with the same secrets as a run. A sandbox that
+ * is gone is not replaced here (a new one needs the clone of a run): the session is
+ * marked stopped, and the next prompt starts a new sandbox.
+ */
+const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> => {
+    const { sessionId, userId, secrets } = data
+    const state = await readSandboxState(sessionId)
+    const vmId = state?.vmId
+    if (!vmId || state?.sandboxStatus === 'STOPPED' || !state?.sandboxStatus) {
+        return { status: 'SKIPPED' }
+    }
+    if (state.sandboxStatus === 'RUNNING' && getActiveSandbox(sessionId)) {
+        return { status: 'RUNNING', sandboxId: vmId }
+    }
+
+    if (userId) {
+        const { toPause } = await reserveSandboxSlot({ userId, sessionId })
+        for (const victim of toPause) {
+            await pauseSandbox({ sessionId: victim.sessionId, sandboxId: victim.vmId ?? undefined })
+        }
+    }
+
+    try {
+        let sandbox: any = null
+        if (mockClientOverride && typeof mockClientOverride.resume === 'function') {
+            sandbox = await mockClientOverride.resume({ sessionId, snapshotId: vmId })
+        } else if (process.env.E2B_API_KEY && !vmId.startsWith('mock-')) {
+            // connect resumes a paused sandbox with its files and memory
+            sandbox = await Sandbox.connect(vmId, {
+                apiKey: process.env.E2B_API_KEY,
+                timeoutMs: SANDBOX_TIMEOUT_MS,
+            })
+        }
+        if (!sandbox) return { status: 'SKIPPED' }
+
+        const sandboxId = sandbox.sandboxId || vmId
+        activeSandboxes.set(sessionId, sandbox)
+        activeSandboxes.set(sandboxId, sandbox)
+        remoteSandboxes.delete(sessionId)
+        await applySecretsToSandbox({ sandbox, secrets })
+        await prisma.session
+            .update({
+                where: { id: sessionId },
+                data: {
+                    vmId: sandboxId,
+                    vmStatus: 'STOPPED',
+                    sandboxStatus: 'RUNNING',
+                    sandboxStartedAt: new Date(),
+                    vmLastActivityAt: new Date(),
+                },
+            })
+            .catch(() => {
+                // Intentionally swallowed: the session may be gone
+            })
+        void TerminalBridgeService.onSandboxReady({ sessionId, sandbox })
+        await emitSessionEvent({
+            sessionId,
+            event: { type: 'SandboxStatus', sandboxStatus: 'RUNNING' },
+        })
+        return { status: 'RUNNING', sandboxId }
+    } catch (error) {
+        // killed, or past E2B's paused retention: the next prompt starts a new sandbox
+        console.error(`[E2BSandboxService] could not wake the sandbox of ${sessionId}:`, error)
+        await prisma.session
+            .update({ where: { id: sessionId }, data: { sandboxStatus: 'STOPPED' } })
+            .catch(() => {
+                // Intentionally swallowed: the session may be gone
+            })
+        await TerminalBridgeService.publishStatus(sessionId, 'none')
+        await emitSessionEvent({
+            sessionId,
+            event: { type: 'SandboxStatus', sandboxStatus: 'STOPPED' },
+        })
+        return { status: 'GONE' }
+    }
 }
 
 /**
@@ -1381,6 +1471,67 @@ const getActiveSandbox = (sessionId: string) => {
     return activeSandboxes.get(sessionId) || activeSandboxes.get(sessionId.replace(/^session-/, ''))
 }
 
+/** the saved state of a session's sandbox, or null when the session is gone */
+const readSandboxState = async (
+    sessionId: string
+): Promise<{ vmId: string | null; sandboxStatus: string | null } | null> => {
+    try {
+        return await prisma.session.findUnique({
+            where: { id: sessionId },
+            select: { vmId: true, sandboxStatus: true },
+        })
+    } catch (error) {
+        console.warn(
+            `[E2BSandboxService] could not read the sandbox state of ${sessionId}:`,
+            (error as Error)?.message || error
+        )
+        return null
+    }
+}
+
+/**
+ * A handle to a session's running sandbox on any worker: the one in memory, or a
+ * connection by its id. Never wakes a paused sandbox (connect would): a look at the
+ * terminal or the screen does not start a computer.
+ */
+const getSessionSandbox = async (data: { sessionId: string }): Promise<any | null> => {
+    const { sessionId } = data
+    const local = getActiveSandbox(sessionId)
+    if (local) return local
+
+    const state = await readSandboxState(sessionId)
+    const vmId = state?.vmId
+    if (!vmId || state?.sandboxStatus !== 'RUNNING' || vmId.startsWith('mock-')) {
+        remoteSandboxes.delete(sessionId)
+        return null
+    }
+    const cached = remoteSandboxes.get(sessionId)
+    if (cached && cached.vmId === vmId) return cached.sandbox
+
+    try {
+        let sandbox: any = null
+        if (mockClientOverride && typeof mockClientOverride.connectById === 'function') {
+            sandbox = await mockClientOverride.connectById(vmId)
+        } else if (process.env.E2B_API_KEY) {
+            sandbox = await Sandbox.connect(vmId, { apiKey: process.env.E2B_API_KEY })
+        }
+        if (!sandbox) return null
+        remoteSandboxes.set(sessionId, { vmId, sandbox })
+        return sandbox
+    } catch (error) {
+        console.warn(
+            `[E2BSandboxService] could not connect to the sandbox of ${sessionId}:`,
+            (error as Error)?.message || error
+        )
+        return null
+    }
+}
+
+/** forgets a connection made by getSessionSandbox (the sandbox paused or stopped) */
+const forgetSessionSandbox = (sessionId: string) => {
+    remoteSandboxes.delete(sessionId)
+}
+
 const detachAllActiveAdapters = async (): Promise<void> => {
     console.log(`[SANDBOX SERVICE] Detaching ${activeAdapters.size} active platform adapter(s)...`)
     for (const adapter of activeAdapters) {
@@ -1403,6 +1554,7 @@ export const E2BSandboxService = {
     pauseSandbox,
     resumeSandbox,
     acquireSessionSandbox,
+    wakeSandbox,
     keepSandboxAlive,
     extendSandboxTimeout,
     handleDisconnect,
@@ -1410,6 +1562,9 @@ export const E2BSandboxService = {
     executeCommand,
     getPreviewUrl,
     getActiveSandbox,
+    getSessionSandbox,
+    forgetSessionSandbox,
+    readSandboxState,
     runAgentSession,
     runEphemeralTask,
     detachAllActiveAdapters,

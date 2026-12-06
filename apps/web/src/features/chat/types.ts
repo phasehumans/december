@@ -1,4 +1,5 @@
 import type { PromptInputSubmitOptions } from '@/features/home/types'
+import type { ReactNode } from 'react'
 
 export type MessageBlock =
     | {
@@ -79,6 +80,8 @@ export interface ChatPromptInputProps {
 }
 
 export interface ChatSidebarProps {
+    /** one grey line over the prompt box (low credits) */
+    notice?: ReactNode
     messages: Message[]
     onPromptSubmit: (prompt: string, options?: PromptInputSubmitOptions) => void
     onBack: () => void
@@ -102,6 +105,8 @@ export interface ChatSidebarProps {
     customWidth?: number
     isDragging?: boolean
     isPreviewCollapsed?: boolean
+    /** the bar on top of the desktop chat column: title, tag and the ⋯ menu */
+    header?: ReactNode
     onTogglePreview?: () => void
     activeVersionId?: string | null
     sessionTag?: string | null

@@ -54,7 +54,7 @@ describe('session sheet: Create pull request', () => {
             isCreatingPullRequest: true,
             createPullRequestError: 'Connect GitHub to open the pull request.',
         })
-        fireEvent.click(screen.getByText('Creating pull request...'))
+        fireEvent.click(screen.getByText('Creating pull request…'))
         expect(create).toHaveBeenCalledTimes(0)
         expect(screen.getByRole('alert').textContent).toBe(
             'Connect GitHub to open the pull request.'

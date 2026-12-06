@@ -158,6 +158,7 @@ const envSchema = z
         RATE_LIMIT_DEVICE_POLL: intOrDefault(180, 1), // 15m, cli sign-in polling
         RATE_LIMIT_MODEL_COMMAND: intOrDefault(20, 1), // per minute, /model in a session
         RATE_LIMIT_KEY_CHECK: intOrDefault(10, 1), // 15m, checking an own api key
+        RATE_LIMIT_MACHINE_COMMAND: intOrDefault(60, 1), // per minute, files and processes of a computer
         RATE_LIMIT_RAZORPAY_WEBHOOK: intOrDefault(120, 1), // per minute
         RATE_LIMIT_BILLING_ORDER: intOrDefault(15, 1), // per minute, new top-up orders
         RATE_LIMIT_BILLING_VERIFY: intOrDefault(30, 1), // per minute, payment checks

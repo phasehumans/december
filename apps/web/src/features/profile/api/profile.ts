@@ -305,7 +305,14 @@ const getGithubConnectUrl = () => {
     return `https://github.com/apps/${appName}/installations/new?state=${encodeURIComponent(redirectPath)}`
 }
 
-const submitFeedback = (data: { rating: 'sad' | 'neutral' | 'happy' | null; feedback: string }) => {
+const submitFeedback = (data: {
+    rating: 'sad' | 'neutral' | 'happy' | null
+    feedback: string
+    /** report: something went wrong in a session. needs sessionId */
+    kind?: 'feedback' | 'report'
+    /** the session it is sent from */
+    sessionId?: string
+}) => {
     return apiRequest<{ message: string }>('/setting/feedback', {
         method: 'POST',
         body: JSON.stringify(data),

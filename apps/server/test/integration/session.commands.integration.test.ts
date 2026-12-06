@@ -306,8 +306,84 @@ describe('Session commands (#632)', () => {
             ].join('\n')
             const res = await as(ownerToken).get(`/${session.id}/tasks`)
             expect(res.body.data.tasks).toEqual([
-                { pid: 340, elapsedSeconds: 120, command: 'node server.js' },
+                { pid: 340, elapsedSeconds: 120, command: 'node server.js', ports: [] },
             ])
+        })
+
+        it('/tasks gives the ports each process listens on', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = [
+                '  340     120 npm run dev',
+                '  341     119 node vite.js',
+                '__DECEMBER_PORTS__',
+                'LISTEN 0 511 *:5173 *:* users:(("node",pid=341,fd=19))',
+            ].join('\n')
+            const res = await as(ownerToken).get(`/${session.id}/tasks`)
+            expect(res.body.data.tasks).toEqual([
+                { pid: 340, elapsedSeconds: 120, command: 'npm run dev', ports: [] },
+                { pid: 341, elapsedSeconds: 119, command: 'node vite.js', ports: [5173] },
+            ])
+        })
+
+        it('does not wake a paused machine to list its processes', async () => {
+            const session = await makeSession(1, { vmId: 'sbx-paused', sandboxStatus: 'PAUSED' })
+            const res = await as(ownerToken).get(`/${session.id}/tasks`)
+            expect(res.status).toBe(409)
+            expect(sandboxCommands).toHaveLength(0)
+        })
+    })
+
+    describe('Processes tab: stop', () => {
+        it('stops a process of the list, and its children', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = '  340     120 node server.js'
+            const res = await as(ownerToken).post(`/${session.id}/tasks/340/stop`)
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({ stopped: true })
+            expect(sandboxCommands).toHaveLength(2)
+            expect(sandboxCommands[1]?.command).toContain('kill -TERM 340')
+        })
+
+        it('refuses a process that is not in the list, like the machine itself', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = '    1     900 /sbin/init\n  340     120 node server.js'
+            const res = await as(ownerToken).post(`/${session.id}/tasks/12/stop`)
+            expect(res.status).toBe(404)
+            expect(sandboxCommands).toHaveLength(1)
+            const bad = await as(ownerToken).post(`/${session.id}/tasks/1/stop`)
+            expect(bad.status).toBe(400)
+            const word = await as(ownerToken).post(`/${session.id}/tasks/abc/stop`)
+            expect(word.status).toBe(400)
+        })
+
+        it('keeps the stop to the owner', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = '  340     120 node server.js'
+            const res = await as(otherToken).post(`/${session.id}/tasks/340/stop`)
+            expect(res.status).toBe(404)
+            expect(sandboxCommands).toHaveLength(0)
+        })
+    })
+
+    describe('Files tab', () => {
+        it('lists the files of the machine, sorted', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = 'src/b.ts\nREADME.md\nsrc/a.ts\n'
+            const res = await as(ownerToken).get(`/${session.id}/files`)
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({
+                files: ['README.md', 'src/a.ts', 'src/b.ts'],
+                truncated: false,
+            })
+            expect(sandboxCommands[0]?.command).toContain('git -c core.quotepath=off ls-files')
+        })
+
+        it('needs a running machine and the owner', async () => {
+            const none = await makeSession(1)
+            expect((await as(ownerToken).get(`/${none.id}/files`)).status).toBe(409)
+            const session = await makeSession(1, machine)
+            expect((await as(otherToken).get(`/${session.id}/files`)).status).toBe(404)
+            expect(sandboxCommands).toHaveLength(0)
         })
 
         it('needs a machine', async () => {

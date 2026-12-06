@@ -1,19 +1,24 @@
 import { describe, expect, it } from 'bun:test'
 
 import { Agent } from '../../src/agent'
-import { getModelStreamTimeouts, getModelStreamTimeoutMs, runAgentLoop } from '../../src/agent-loop'
+import {
+    getModelStreamTimeouts,
+    getModelStreamTimeoutMs,
+    hideUnansweredUserMessage,
+    runAgentLoop,
+} from '../../src/agent-loop'
 
 import type { LLMProvider } from '@december/providers'
 
 describe('Stream Timeouts and Empty Responses (Unit)', () => {
-    it('getModelStreamTimeouts returns 30s firstTokenTimeout for reasoning models', () => {
+    it('getModelStreamTimeouts returns 90s firstTokenTimeout and 60s gap for reasoning models', () => {
         const reasoningTimeouts = getModelStreamTimeouts('gemini-2.5-pro')
-        expect(reasoningTimeouts.firstTokenTimeoutMs).toBe(30000)
-        expect(reasoningTimeouts.interTokenTimeoutMs).toBe(15000)
+        expect(reasoningTimeouts.firstTokenTimeoutMs).toBe(90000)
+        expect(reasoningTimeouts.interTokenTimeoutMs).toBe(60000)
 
         const flashThinkingTimeouts = getModelStreamTimeouts('gemini-3.8-flash', 'high')
-        expect(flashThinkingTimeouts.firstTokenTimeoutMs).toBe(30000)
-        expect(flashThinkingTimeouts.interTokenTimeoutMs).toBe(15000)
+        expect(flashThinkingTimeouts.firstTokenTimeoutMs).toBe(90000)
+        expect(flashThinkingTimeouts.interTokenTimeoutMs).toBe(60000)
     })
 
     it('getModelStreamTimeouts returns 20s firstTokenTimeout for non-reasoning models', () => {
@@ -23,7 +28,7 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
     })
 
     it('getModelStreamTimeoutMs returns firstTokenTimeoutMs for backward compatibility', () => {
-        expect(getModelStreamTimeoutMs('gemini-2.5-pro')).toBe(30000)
+        expect(getModelStreamTimeoutMs('gemini-2.5-pro')).toBe(90000)
         expect(getModelStreamTimeoutMs('gpt-4o', 'off')).toBe(20000)
     })
 
@@ -51,6 +56,102 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
         expect(errorEvent).toBeDefined()
         expect(errorEvent.error).toContain(
             'The model completed the request without returning any content or tool calls'
+        )
+    })
+
+    it('heartbeats keep a slow first answer alive and never reach the chat', async () => {
+        const realSetTimeout = globalThis.setTimeout
+        // every stream timer fires after 5 ms, the real wait between heartbeats is 2 ms
+        ;(globalThis as any).setTimeout = (fn: () => void, ms?: number) =>
+            realSetTimeout(fn, ms && ms >= 15000 ? 5 : ms)
+        try {
+            const slowLLM: LLMProvider = {
+                id: 'anthropic',
+                stream: async function* () {
+                    for (let i = 0; i < 6; i++) {
+                        await new Promise((r) => realSetTimeout(r, 2))
+                        yield { type: 'heartbeat' } as any
+                    }
+                    yield { type: 'text', text: 'done' }
+                },
+            }
+            const agent = new Agent({
+                systemPrompt: 'You are an agent',
+                llm: slowLLM,
+                tools: [],
+                operations: {} as any,
+            })
+            const events: any[] = []
+            for await (const event of runAgentLoop(agent, 'hello')) events.push(event)
+
+            expect(events.find((e) => e.type === 'AgentError')).toBeUndefined()
+            const chunks = events.filter((e) => e.type === 'StreamChunk').map((e) => e.content)
+            expect(chunks).toEqual(['done'])
+        } finally {
+            globalThis.setTimeout = realSetTimeout
+        }
+    })
+
+    it('hides the user message of a failed turn when nothing answered it', () => {
+        const messages: any[] = [
+            { role: 'user', content: 'first' },
+            { role: 'assistant', content: 'answer' },
+            { role: 'user', content: 'second' },
+            { role: 'assistant', content: 'error', isUI: true },
+        ]
+        hideUnansweredUserMessage(messages)
+        expect(messages[2].isUI).toBe(true)
+        expect(messages[0].isUI).toBeUndefined()
+    })
+
+    it('keeps the user message when the failed turn already has answers and tool results', () => {
+        // a thinking block in the answer is signed with the user message before it:
+        // hiding that message makes every later request fail
+        const messages: any[] = [
+            { role: 'user', content: 'make it in react' },
+            { role: 'assistant', content: '', toolCalls: [{ id: 't1', name: 'read', input: {} }] },
+            { role: 'tool', content: 'file text', toolCallId: 't1' },
+            { role: 'assistant', content: 'timed out', isUI: true },
+        ]
+        hideUnansweredUserMessage(messages)
+        expect(messages.some((m) => m.role !== 'assistant' && m.isUI)).toBe(false)
+    })
+
+    it('a timeout after a tool call leaves the history the model saw unchanged', async () => {
+        let calls = 0
+        const llm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* () {
+                calls++
+                if (calls === 1) {
+                    yield {
+                        type: 'tool_call',
+                        toolCall: { id: 't1', name: 'echo', input: { text: 'hi' } },
+                    } as any
+                    return
+                }
+                throw new Error('Request to Anthropic timed out after 90s without response.')
+            },
+        }
+        const agent = new Agent({
+            systemPrompt: 'You are an agent',
+            llm,
+            tools: [
+                {
+                    name: 'echo',
+                    description: 'echo',
+                    inputSchema: { type: 'object', properties: {} },
+                    execute: async () => ({ output: 'hi' }),
+                } as any,
+            ],
+            operations: {} as any,
+        })
+        for await (const _ of runAgentLoop(agent, 'make it in react')) {
+            // consume stream
+        }
+        const sent = agent.convertToLlm(agent.messages)
+        expect(sent.some((m: any) => m.role === 'user' && m.content === 'make it in react')).toBe(
+            true
         )
     })
 })

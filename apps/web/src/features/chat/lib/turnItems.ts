@@ -245,10 +245,3 @@ export const turnDurationMs = (
     const ms = Date.parse(end) - Date.parse(promptCreatedAt)
     return Number.isFinite(ms) && ms >= 0 ? ms : null
 }
-
-/** the text of a turn's reply, for Copy */
-export const replyText = (reply: TurnItem[]): string =>
-    reply
-        .map((item) => (item.kind === 'text' ? item.content.trim() : ''))
-        .filter(Boolean)
-        .join('\n\n')

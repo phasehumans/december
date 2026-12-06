@@ -97,6 +97,30 @@ export function buildAnthropicRequestOptions(modelOptions?: Record<string, any>)
     }
 }
 
+/** lets a request say what to do with a thinking block whose earlier history changed */
+export const THINKING_BINDING_BETA = 'thinking-binding-controls-2026-08-01'
+
+/** only anthropic's own api takes the thinking binding setting; compatible apis may reject it */
+export function isAnthropicApi(baseURL?: string): boolean {
+    if (!baseURL) return true
+    try {
+        return new URL(baseURL).hostname === 'api.anthropic.com'
+    } catch {
+        // Intentionally swallowed: a base url that does not parse is not anthropic's api
+        return false
+    }
+}
+
+/** the anthropic-beta header with one more beta, keeping the ones already there */
+export function withAnthropicBeta(existing: string | undefined, beta: string): string {
+    const betas = (existing || '')
+        .split(',')
+        .map((b) => b.trim())
+        .filter(Boolean)
+    if (!betas.includes(beta)) betas.push(beta)
+    return betas.join(',')
+}
+
 /** a refusal ends the answer: it is an error for the run, never retried as a blank */
 export class AnthropicRefusalError extends Error {
     constructor() {
@@ -169,6 +193,15 @@ export function anthropicProvider(
                 ...(defaultHeaders || {}),
             },
         })
+
+    // a thinking block is signed with everything before it. when that history changes
+    // (an old tool output trimmed, a failed turn hidden), anthropic drops the stale
+    // blocks with this setting, where it would otherwise reject the whole request
+    const bindsThinking = isAnthropicApi(resolvedBaseURL)
+    const thinkingBetaHeader = withAnthropicBeta(
+        (client as any)._options?.defaultHeaders?.['anthropic-beta'],
+        THINKING_BINDING_BETA
+    )
 
     return createProvider(
         {
@@ -264,6 +297,14 @@ export function anthropicProvider(
                   ]
                 : undefined
 
+            const dropStaleThinking = bindsThinking && request.thinking?.type === 'adaptive'
+            const thinking = dropStaleThinking
+                ? {
+                      ...request.thinking,
+                      block_binding: { prefix_mismatch_behavior: 'drop_block' },
+                  }
+                : request.thinking
+
             const stream = await client.messages.create(
                 {
                     model: resolvedModel,
@@ -275,10 +316,15 @@ export function anthropicProvider(
                     ...(request.temperature !== undefined
                         ? { temperature: request.temperature }
                         : {}),
-                    ...(request.thinking ? { thinking: request.thinking as any } : {}),
+                    ...(thinking ? { thinking: thinking as any } : {}),
                     ...(request.output_config ? { output_config: request.output_config } : {}),
                 } as any,
-                { signal }
+                {
+                    signal,
+                    ...(dropStaleThinking
+                        ? { headers: { 'anthropic-beta': thinkingBetaHeader } }
+                        : {}),
+                }
             )
 
             const activeToolCalls = new Map<number, string>()
@@ -294,6 +340,17 @@ export function anthropicProvider(
 
             for await (const event of stream as any) {
                 trackAnswerBlock({ event, blocks, toolJson })
+                // message_start, a thinking block opening, a block closing: nothing to
+                // show yet, but the request is alive, so the stream timer starts again
+                if (
+                    event.type !== 'content_block_delta' &&
+                    !(
+                        event.type === 'content_block_start' &&
+                        event.content_block?.type === 'tool_use'
+                    )
+                ) {
+                    yield { type: 'heartbeat' }
+                }
                 if (event.type === 'message_delta' && event.delta?.stop_reason) {
                     stopReason = event.delta.stop_reason
                 }

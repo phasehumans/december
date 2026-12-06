@@ -82,7 +82,9 @@ describe('socket session ownership', () => {
             `session_terminal_input:${sessionId}`,
             `session_terminal_resize:${sessionId}`,
             `session_terminal_attach:${sessionId}`,
-            `session_terminal_detach:${sessionId}`
+            `session_terminal_detach:${sessionId}`,
+            `session_screen_attach:${sessionId}`,
+            `session_screen_detach:${sessionId}`
         )
 
         ownerSocket = await open(owner.token)
@@ -181,8 +183,10 @@ describe('socket session ownership', () => {
 
         expect(on(input)).toEqual(['ls\n'])
         expect(on(resize).map((message) => JSON.parse(message))).toEqual([{ cols: 120, rows: 30 }])
-        expect(on(attach).map((message) => JSON.parse(message))).toEqual([{ userId: owner.userId }])
-        expect(on(detach).map((message) => JSON.parse(message))).toEqual([{ userId: owner.userId }])
+        // the socket id says who gets the old output (B4)
+        const viewer = { userId: owner.userId, socketId: ownerSocket.id }
+        expect(on(attach).map((message) => JSON.parse(message))).toEqual([viewer])
+        expect(on(detach).map((message) => JSON.parse(message))).toEqual([viewer])
     })
 
     it('terminal output of a session goes only to its owner', async () => {
@@ -199,6 +203,97 @@ describe('socket session ownership', () => {
         expect(await ownerData).toBe('secret output')
         await settle(strangerSocket)
         expect(strangerData).toEqual([])
+    })
+
+    it('opening a terminal says its status from the saved state first (B2)', async () => {
+        const status = once<{ sessionId: string; status: string }>(ownerSocket, 'TERMINAL_STATUS')
+        ownerSocket.emit('join_session_terminal', { sessionId })
+        // the session has no machine
+        expect(await status).toEqual({ sessionId, status: 'none' })
+
+        await prisma.session.update({
+            where: { id: sessionId },
+            data: { vmId: `vm-socket-${stamp}`, sandboxStatus: 'PAUSED' },
+        })
+        const paused = once<{ status: string }>(ownerSocket, 'TERMINAL_STATUS')
+        ownerSocket.emit('join_session_terminal', { sessionId })
+        expect((await paused).status).toBe('paused')
+
+        // the worker's status goes to the terminal room
+        const ready = once<{ status: string }>(ownerSocket, 'TERMINAL_STATUS')
+        await publisher.publish(
+            `session_terminal_status:${sessionId}`,
+            JSON.stringify({ status: 'ready' })
+        )
+        expect((await ready).status).toBe('ready')
+        await prisma.session.update({
+            where: { id: sessionId },
+            data: { vmId: null, sandboxStatus: null },
+        })
+    })
+
+    it('the old output of a terminal goes only to the socket that opened it (B4)', async () => {
+        const second = await open(owner.token)
+        try {
+            const secondData: unknown[] = []
+            second.on('TERMINAL_DATA', (data) => secondData.push(data))
+            ownerSocket.emit('join_session_terminal', { sessionId })
+            second.emit('join_session_terminal', { sessionId })
+            await settle(ownerSocket)
+            await settle(second)
+
+            const ownerData = once<string>(ownerSocket, 'TERMINAL_DATA')
+            await publisher.publish(
+                `session_terminal_replay:${sessionId}`,
+                JSON.stringify({ socketId: ownerSocket.id, data: 'old output' })
+            )
+            expect(await ownerData).toBe('old output')
+            await settle(second)
+            expect(secondData).toEqual([])
+        } finally {
+            second.disconnect()
+        }
+    })
+
+    it('screen frames reach only the owner who opened the Computer tab (CV-B)', async () => {
+        const attach = `session_screen_attach:${sessionId}`
+        const detach = `session_screen_detach:${sessionId}`
+        const strangerFrames: unknown[] = []
+        strangerSocket.on('SCREEN_FRAME', (frame) => strangerFrames.push(frame))
+
+        strangerSocket.emit('join_session_screen', { sessionId })
+        await settle(strangerSocket)
+        expect(on(attach)).toEqual([])
+
+        // no running computer: idle at once
+        const idle = once<{ status: string }>(ownerSocket, 'SCREEN_STATUS')
+        ownerSocket.emit('join_session_screen', { sessionId })
+        expect((await idle).status).toBe('idle')
+        await waitFor(() => on(attach).length > 0)
+        expect(JSON.parse(on(attach)[0]!)).toEqual({
+            userId: owner.userId,
+            socketId: ownerSocket.id,
+        })
+
+        const frame = once<{ data: string; width: number }>(ownerSocket, 'SCREEN_FRAME')
+        await publisher.publish(
+            `session_screen_frame:${sessionId}`,
+            JSON.stringify({ data: 'jpegdata', width: 1024, height: 640, at: 1 })
+        )
+        expect(await frame).toEqual({
+            sessionId,
+            data: 'jpegdata',
+            width: 1024,
+            height: 640,
+            at: 1,
+        } as any)
+        await settle(strangerSocket)
+        expect(strangerFrames).toEqual([])
+
+        strangerSocket.emit('leave_session_screen', { sessionId })
+        ownerSocket.emit('leave_session_screen', { sessionId })
+        await waitFor(() => on(detach).length > 0)
+        expect(on(detach)).toHaveLength(1)
     })
 
     it('a signed-out sign-in or a deleted account cannot open a socket', async () => {

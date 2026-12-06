@@ -42,6 +42,7 @@ const parseTime = (value?: string): number | null => {
 }
 
 export const ChatThread: React.FC<ChatSidebarProps> = ({
+    notice,
     messages,
     onPromptSubmit,
     isGenerating,
@@ -56,6 +57,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     customWidth,
     isDragging,
     isPreviewCollapsed,
+    header,
 }) => {
     const scrollContainerRef = React.useRef<HTMLDivElement | null>(null)
     const contentRef = React.useRef<HTMLDivElement | null>(null)
@@ -100,7 +102,6 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         const content = contentRef.current
         if (!container || !content) return
 
-        let frameId: number | null = null
         // the observer also calls once when it starts: only growth is new content
         let lastHeight = content.getBoundingClientRect().height
 
@@ -113,19 +114,15 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                 if (grew && isGeneratingRef.current) setHasNewActivity(true)
                 return
             }
-            if (frameId !== null) return
-            frameId = requestAnimationFrame(() => {
-                frameId = null
-                container.scrollTop = container.scrollHeight
-            })
+            // the observer runs after layout and before paint: scrolling here keeps the new
+            // line and the scroll in one frame. With a scroll on the next frame, the live line
+            // at the end dropped out of view for one frame on every chunk.
+            container.scrollTop = container.scrollHeight
         }
 
         const observer = new ResizeObserver(onContentResize)
         observer.observe(content)
-        return () => {
-            if (frameId !== null) cancelAnimationFrame(frameId)
-            observer.disconnect()
-        }
+        return () => observer.disconnect()
     }, [shouldAutoScroll])
 
     const jumpToLatest = () => {
@@ -297,6 +294,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     ↓ New activity
                 </button>
             )}
+            {notice}
             <QueuedMessages sessionId={projectId} isWorking={isWorking} />
             {showPlanStrip && plan && <PlanStrip progress={plan} />}
             {/* with the strip on top, the box keeps its round corners at the bottom only */}
@@ -347,12 +345,13 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
             )}
             style={
                 !isCollapsed && !isPreviewCollapsed && customWidth
-                    ? { width: `${customWidth}px`, maxWidth: '45%' }
+                    ? { width: `${customWidth}px`, maxWidth: '55%' }
                     : !isCollapsed && !isPreviewCollapsed
-                      ? { width: '35%', maxWidth: '45%' }
+                      ? { width: '45%', maxWidth: '55%' }
                       : undefined
             }
         >
+            {header}
             <div className="flex-1 flex flex-col overflow-hidden w-full relative">
                 <div
                     ref={scrollContainerRef}

@@ -869,6 +869,15 @@ const runOverSocket = async (
             }
 
             if (streamEvent.type === 'PreviewPortDetected') {
+                // the Computer tab's ports, also when no preview session is open (B1)
+                if (sessionId && sessionId === useAppStore.getState().activeProjectId) {
+                    useAppStore.getState().setPreviewPorts({
+                        sessionId,
+                        port: streamEvent.data?.port ?? null,
+                        ports: Array.isArray(streamEvent.data?.ports) ? streamEvent.data.ports : [],
+                        previewUrl: streamEvent.data?.previewUrl ?? null,
+                    })
+                }
                 if (streamEvent.data?.previewUrl) {
                     const currentSession = useAppStore.getState().previewSession
                     if (currentSession) {

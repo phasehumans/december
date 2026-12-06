@@ -109,15 +109,25 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
         })),
     setExpandCommands: (expandCommands) => set({ expandCommands }),
     toggleExpandCommands: () => set((state) => ({ expandCommands: !state.expandCommands })),
-    setGenerationPhase: (generationPhase) => set({ generationPhase }),
+    // the stream calls these on every chunk: an unchanged value must not wake every subscriber
+    setGenerationPhase: (generationPhase) =>
+        set((state) => (state.generationPhase === generationPhase ? state : { generationPhase })),
     setActiveOperation: (activeOperation) => set({ activeOperation }),
     setIsGenerating: (isGenerating) => set({ isGenerating }),
     setCurrentGenerationFilePaths: (currentGenerationFilePaths) =>
         set({ currentGenerationFilePaths }),
     updateAssistantMessage: (messageId, updater) =>
-        set((state) => ({
-            messages: state.messages.map((msg) => (msg.id === messageId ? updater(msg) : msg)),
-        })),
+        set((state) => {
+            let changed = false
+            const messages = state.messages.map((msg) => {
+                if (msg.id !== messageId) return msg
+                const next = updater(msg)
+                if (next !== msg) changed = true
+                return next
+            })
+            // an update that changes nothing keeps the list, so the chat does not render again
+            return changed ? { messages } : state
+        }),
     setAssistantStatus: (messageId, status) => {
         get().updateAssistantMessage(messageId, (message) => {
             // a new turn of the run leaves the thoughts of the last one closed
@@ -126,6 +136,10 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
                     ? closeThinking(message.blocks)
                     : message.blocks
             const finished = status === 'done' || status === 'error'
+            // every stream chunk sets the status again: the same one is no change
+            if (message.status === status && blocks === message.blocks && !finished) {
+                return message
+            }
             return {
                 ...message,
                 status,

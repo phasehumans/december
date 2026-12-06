@@ -37,6 +37,8 @@ export type BackendSession = {
     createdBy?: string | null
     createdByName?: string | null
     vmStatus?: 'PROVISIONING' | 'RUNNING' | 'STOPPED' | 'PAUSED' | 'FAILED' | string | null
+    /** GET /session/:id only: the sandbox (Computer) state */
+    sandboxStatus?: 'STARTING' | 'RUNNING' | 'PAUSED' | 'STOPPED' | string | null
     status?: string | null
     /** GET /session/:id only: the session's run config and its + menu switches */
     config?: {

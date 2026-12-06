@@ -80,7 +80,6 @@ export interface WorkspaceHeaderProps {
     isPreviewCollapsed?: boolean
     onTogglePreview?: () => void
     onOpenNewTab: () => void
-    onBack?: () => void
     projectName?: string | null
     projectId?: string | null
     versions?: BackendProjectVersionSummary[]
@@ -114,6 +113,14 @@ export interface PreviewWindowProps {
     onToggleSidebar: () => void
 }
 
+/** the ports of the session's app (GET /session/:id/preview-port, PreviewPortDetected) */
+export interface PreviewPorts {
+    sessionId: string
+    port: number | null
+    ports: number[]
+    previewUrl: string | null
+}
+
 export interface BrowserViewportData {
     url?: string
     title?: string
@@ -123,4 +130,8 @@ export interface BrowserViewportData {
     consoleErrors?: string[]
     networkErrors?: string[]
     timestamp?: number
+    /** the browser step this picture belongs to (GET /session/:id/browser-steps) */
+    stepId?: string
+    /** the step in a few words: "Opened /login" */
+    label?: string
 }

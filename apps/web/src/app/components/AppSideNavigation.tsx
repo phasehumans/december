@@ -18,6 +18,7 @@ interface AppSideNavigationProps {
     onOpenAuth: () => void
     onSignOut?: () => void
     onHomeClick?: () => void
+    /** a session is open: the sidebar starts closed there, and opens again on leaving */
     isWorkspaceScreen?: boolean
 }
 
@@ -38,6 +39,7 @@ export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(isWorkspaceScreen)
     const prevIsWorkspaceRef = useRef(isWorkspaceScreen)
 
+    // entering a session closes the sidebar; leaving it opens the sidebar again
     useEffect(() => {
         if (isWorkspaceScreen && !prevIsWorkspaceRef.current) {
             setIsSidebarCollapsed(true)

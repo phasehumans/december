@@ -20,14 +20,17 @@ import {
     COMMAND_MODEL,
     COMPACT_SYSTEM_PROMPT,
     SIDE_QUESTION_SYSTEM_PROMPT,
+    FILES_COMMAND,
     TASKS_COMMAND,
     TITLE_SYSTEM_PROMPT,
     buildCodeSearchCommand,
+    buildStopTaskCommand,
     buildTranscript,
     cleanTitle,
     estimateTokens,
     messageText,
     parseCodeSearchOutput,
+    parseFilesOutput,
     parseTasksOutput,
 } from './sessioncommand.utils'
 
@@ -38,9 +41,11 @@ import type {
     GetCheck,
     RewindSession,
     RunCommandPrompt,
+    RunInSandbox,
     SearchSessionCode,
     SessionRef,
     StartReview,
+    StopSessionTask,
 } from './sessioncommand.types'
 
 type CommandSession = NonNullable<Awaited<ReturnType<typeof sessionCommandRepository.findSession>>>
@@ -69,15 +74,21 @@ const clearListCache = async (userId: string) => {
 }
 
 /** runs a command in the session machine; the machine must exist (running or paused) */
-const runInSandbox = async (
-    session: CommandSession,
-    command: string,
-    timeoutMs = env.SESSION_COMMAND_TIMEOUT_MS
-) => {
+const runInSandbox = async (data: RunInSandbox) => {
+    const {
+        session,
+        command,
+        timeoutMs = env.SESSION_COMMAND_TIMEOUT_MS,
+        allowPaused = true,
+    } = data
     const hasMachine =
         session.vmId && (session.sandboxStatus === 'RUNNING' || session.sandboxStatus === 'PAUSED')
-    if (!hasMachine) {
+    if (!hasMachine || !session.vmId) {
         throw new AppError('This session has no machine. Send a message to start one.', 409)
+    }
+    // connecting to a paused machine wakes it: a list the web reads on its own must not
+    if (!allowPaused && session.sandboxStatus !== 'RUNNING') {
+        throw new AppError('The computer is paused. Resume it to see this.', 409)
     }
     return executeSandboxCommand({
         sandboxId: session.vmId,
@@ -269,7 +280,11 @@ const rewindSession = async (data: RewindSession) => {
     let filesRestored = false
     let filesNote: string | null = null
     try {
-        const result = await runInSandbox(session, buildRestoreCommand(sequence), 120_000)
+        const result = await runInSandbox({
+            session,
+            command: buildRestoreCommand(sequence),
+            timeoutMs: 120_000,
+        })
         filesRestored = result.stdout.includes('RESTORED')
         if (!filesRestored)
             filesNote = 'No file snapshot for that message. Only the chat went back.'
@@ -333,15 +348,46 @@ const generateTitle = async (data: SessionRef) => {
 const searchCode = async (data: SearchSessionCode) => {
     const { query } = data
     const session = await loadSession(data)
-    const result = await runInSandbox(session, buildCodeSearchCommand(query))
+    const result = await runInSandbox({ session, command: buildCodeSearchCommand(query) })
     return { matches: parseCodeSearchOutput(result.stdout) }
 }
 
-/** /tasks: what runs on the session machine */
+/** /tasks and the Processes tab: what runs on the session machine, with its ports */
 const listTasks = async (data: SessionRef) => {
     const session = await loadSession(data)
-    const result = await runInSandbox(session, TASKS_COMMAND)
+    const result = await runInSandbox({ session, command: TASKS_COMMAND, allowPaused: false })
     return { tasks: parseTasksOutput(result.stdout) }
+}
+
+/**
+ * The Stop button of the Processes tab. Only a process of the current list can be
+ * stopped: never one of the machine itself.
+ */
+const stopTask = async (data: StopSessionTask) => {
+    const { pid } = data
+    const session = await loadSession(data)
+    const listed = await runInSandbox({ session, command: TASKS_COMMAND, allowPaused: false })
+    const task = parseTasksOutput(listed.stdout).find((item) => item.pid === pid)
+    if (!task) throw new AppError('That process is not running.', 404)
+    await runInSandbox({
+        session,
+        command: buildStopTaskCommand(pid),
+        timeoutMs: 15_000,
+        allowPaused: false,
+    })
+    return { stopped: true }
+}
+
+/** the Files tab: the files of the session machine */
+const listFiles = async (data: SessionRef) => {
+    const session = await loadSession(data)
+    const result = await runInSandbox({
+        session,
+        command: FILES_COMMAND,
+        timeoutMs: 30_000,
+        allowPaused: false,
+    })
+    return parseFilesOutput(result.stdout)
 }
 
 /** /usage in a session: tokens and cost of this session */
@@ -440,6 +486,8 @@ export const sessionCommandService = {
     generateTitle,
     searchCode,
     listTasks,
+    stopTask,
+    listFiles,
     getUsage,
     getCheck,
     startReview,

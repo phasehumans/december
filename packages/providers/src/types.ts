@@ -39,6 +39,8 @@ export type ProviderStreamChunk =
     | { type: 'text'; text: string }
     | { type: 'thinking_delta'; text: string }
     | { type: 'thought_signature'; signature: string }
+    /** the provider sent an event with nothing to show: the request is still alive */
+    | { type: 'heartbeat' }
     /** the whole answer as content blocks, once at the end, for an exact replay */
     | { type: 'provider_blocks'; provider: string; blocks: unknown[] }
     | { type: 'tool_call'; toolCall: ToolCall }

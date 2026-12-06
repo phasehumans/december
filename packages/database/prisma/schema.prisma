@@ -833,6 +833,11 @@ model Feedback {
   userId    String
   rating    String?
   feedback  String
+  // feedback: a note from the user. report: something went wrong in a session
+  kind      String   @default("feedback")
+  // the session it was sent from (the workspace menu). no relation: it stays when the
+  // session is deleted
+  sessionId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

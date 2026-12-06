@@ -12,27 +12,36 @@ const DOT_COLOURS: Record<SubBarStatus, string> = {
 }
 
 /**
- * The one bar over the Desktop and Shell tabs: a status dot, one grey label, and the
- * tab's own controls on the right.
+ * The one bar over the Computer and Terminal tabs: a status dot, one grey label, and the
+ * tab's own controls on the right. `leading` goes before the dot (the Agent | Shell switch);
+ * a null status has no dot.
  */
 export const WorkspaceSubBar: React.FC<{
-    status: SubBarStatus
+    status: SubBarStatus | null
     label: string
+    leading?: React.ReactNode
     children?: React.ReactNode
     className?: string
-}> = ({ status, label, children, className }) => (
+}> = ({ status, label, leading, children, className }) => (
     <div
         className={cn(
-            'h-9 px-3.5 bg-[#141414] border-b border-[#222225] flex items-center gap-2.5 shrink-0 select-none font-sans',
+            'h-9 px-3.5 bg-[#191919] flex items-center gap-2.5 shrink-0 select-none font-sans',
             className
         )}
     >
-        <span
-            data-testid="sub-bar-dot"
-            data-status={status}
-            className={cn('w-1.5 h-1.5 rounded-full shrink-0', DOT_COLOURS[status])}
-        />
-        <span className="text-[12px] text-[#8E8D8C] whitespace-nowrap">{label}</span>
+        {leading}
+        {status && (
+            <span
+                data-testid="sub-bar-dot"
+                data-status={status}
+                className={cn('w-1.5 h-1.5 rounded-full shrink-0', DOT_COLOURS[status])}
+            />
+        )}
+        {label && (
+            <span className="min-w-0 truncate text-[12px] text-[#8E8D8C] whitespace-nowrap">
+                {label}
+            </span>
+        )}
         {children}
     </div>
 )

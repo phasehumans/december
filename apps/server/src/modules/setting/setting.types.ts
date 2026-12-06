@@ -88,6 +88,8 @@ export type SubmitFeedback = {
     userId: string
     rating: 'sad' | 'neutral' | 'happy' | null
     feedback: string
+    kind: 'feedback' | 'report'
+    sessionId?: string
 }
 
 export type GetPullRequestSettings = {

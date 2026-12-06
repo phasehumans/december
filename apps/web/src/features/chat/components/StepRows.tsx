@@ -1,5 +1,7 @@
 import React from 'react'
 
+import { PlanChecklist } from './PlanChecklist'
+
 import type { PlanItem } from '@/features/chat/lib/agentPlan'
 import type { MessageBlock } from '@/features/chat/types'
 
@@ -18,10 +20,7 @@ import {
     type CommandBlock,
     type FileChange,
 } from '@/features/chat/lib/toolSteps'
-import {
-    requestWorkspaceChanges,
-    requestWorkspaceTab,
-} from '@/features/preview/lib/workspaceTabRequest'
+import { requestWorkspaceChanges } from '@/features/preview/lib/workspaceTabRequest'
 import { cn } from '@/shared/lib/utils'
 
 /**
@@ -48,13 +47,13 @@ const StepDot: React.FC<{ state: StepState }> = ({ state }) => (
 )
 
 const ROW =
-    'flex w-full min-w-0 items-center gap-[7px] py-[1px] text-left text-[12.5px] leading-[1.6] text-[#8E8D8C] font-sans whitespace-nowrap'
+    'flex w-full min-w-0 items-center gap-[7px] py-[1px] text-left text-[13.5px] leading-[1.6] text-[#8E8D8C] font-sans whitespace-nowrap'
 
 export const Chevron: React.FC<{ open: boolean }> = ({ open }) => (
     <span
         aria-hidden="true"
         className={cn(
-            'inline-block w-[6px] shrink-0 text-[11px] leading-none text-[#5E5D5C] transition-transform duration-150 motion-reduce:transition-none',
+            'inline-block w-[6px] shrink-0 text-[12px] leading-none text-[#5E5D5C] transition-transform duration-150 motion-reduce:transition-none',
             open && 'rotate-90'
         )}
     >
@@ -92,14 +91,14 @@ const StepRow: React.FC<StepRowProps> = ({
                 <span
                     className={cn(
                         'min-w-0 truncate text-[#D6D5D4]',
-                        mono && 'font-mono text-[12px]'
+                        mono && 'font-mono text-[13px]'
                     )}
                 >
                     {target}
                 </span>
             )}
             {counts && (
-                <span className="flex shrink-0 items-center gap-[6px] font-mono text-[12px] font-medium">
+                <span className="flex shrink-0 items-center gap-[6px] font-mono text-[13px] font-medium">
                     {counts.showAdded && <span className="text-[#4ADE80]">+{counts.added}</span>}
                     {counts.showRemoved && (
                         <span className="text-[#F87171]">-{counts.removed}</span>
@@ -130,7 +129,7 @@ const StepRow: React.FC<StepRowProps> = ({
 
 /** the output of a command, opened by a click on its row, never by itself */
 const OutputBox: React.FC<{ output: string }> = ({ output }) => (
-    <pre className="my-1 ml-[13px] max-h-56 overflow-auto rounded-[8px] border border-[#222225] bg-[#101010] px-2.5 py-2 font-mono text-[11.5px] leading-[1.55] text-[#A1A09F] whitespace-pre-wrap break-words select-text">
+    <pre className="my-1 ml-[13px] max-h-56 overflow-auto rounded-[8px] border border-[#222225] bg-[#101010] px-2.5 py-2 font-mono text-[12.5px] leading-[1.55] text-[#A1A09F] whitespace-pre-wrap break-words select-text">
         {output.trim()}
     </pre>
 )
@@ -270,8 +269,12 @@ const ExploreChild: React.FC<{ block: CommandBlock }> = ({ block }) => {
 export const ExploreStepRow: React.FC<{ blocks: CommandBlock[]; active: boolean }> = React.memo(
     ({ blocks, active }) => {
         const [toggled, setToggled] = React.useState<boolean | null>(null)
+        // a row that opened in the live turn stays open until the turn ends: closing it when
+        // the next step came pulled the whole chat down by its lines while it streamed
+        const [wasActive, setWasActive] = React.useState(active)
+        if (active && !wasActive) setWasActive(true)
         // the user's click wins; until then the row follows the turn
-        const open = toggled ?? active
+        const open = toggled ?? (active || wasActive)
 
         if (blocks.length === 1) return <ExploreChild block={blocks[0]!} />
 
@@ -318,22 +321,32 @@ export const ExploreStepRow: React.FC<{ blocks: CommandBlock[]; active: boolean 
 )
 ExploreStepRow.displayName = 'ExploreStepRow'
 
-/** update_plan: "Planned · 3 steps", later "Updated plan · 2 of 3"; opens the Plan tab */
+/** update_plan: "Planned · 3 steps", later "Updated plan · 2 of 3"; a click opens its steps */
 export const PlanStepRow: React.FC<{ block: CommandBlock; items: PlanItem[]; first: boolean }> =
     React.memo(({ block, items, first }) => {
+        const [open, setOpen] = React.useState(false)
         const progress = planProgress(items)
         const total = progress?.total ?? items.length
         return (
-            <StepRow
-                state={stateOf(block)}
-                verb={first ? 'Planned' : 'Updated plan'}
-                target={
-                    first
-                        ? `· ${plural(total, 'step', 'steps')}`
-                        : `· ${progress?.done ?? 0} of ${total}`
-                }
-                onClick={() => requestWorkspaceTab('plan')}
-            />
+            <div className="min-w-0">
+                <StepRow
+                    state={stateOf(block)}
+                    verb={first ? 'Planned' : 'Updated plan'}
+                    target={
+                        first
+                            ? `· ${plural(total, 'step', 'steps')}`
+                            : `· ${progress?.done ?? 0} of ${total}`
+                    }
+                    onClick={progress ? () => setOpen((value) => !value) : undefined}
+                    expanded={open}
+                />
+                {open && progress && (
+                    <PlanChecklist
+                        progress={progress}
+                        className="my-[2px] ml-[2px] border-l border-[#2A2A2D] pl-3"
+                    />
+                )}
+            </div>
         )
     })
 PlanStepRow.displayName = 'PlanStepRow'
@@ -362,7 +375,7 @@ export const ThoughtRow: React.FC<{ content: string; durationMs?: number }> = Re
                     <span>{label}</span>
                 </button>
                 {open && text && (
-                    <div className="my-1 ml-[2px] border-l border-[#2A2A2D] pl-3 text-[12.5px] leading-relaxed text-[#8E8D8C] whitespace-pre-wrap break-words select-text">
+                    <div className="my-1 ml-[2px] border-l border-[#2A2A2D] pl-3 text-[13.5px] leading-relaxed text-[#8E8D8C] whitespace-pre-wrap break-words select-text">
                         {text}
                     </div>
                 )}
@@ -380,7 +393,7 @@ export const NoticeDivider: React.FC<{ label: string; detail?: string }> = React
         const line = 'h-px flex-1 bg-[#2A2A2D]'
         return (
             <div className="my-1 min-w-0">
-                <div className="flex items-center gap-2.5 text-[11.5px] text-[#8E8D8C]">
+                <div className="flex items-center gap-2.5 text-[12.5px] text-[#8E8D8C]">
                     <span className={line} />
                     {text ? (
                         <button
@@ -397,7 +410,7 @@ export const NoticeDivider: React.FC<{ label: string; detail?: string }> = React
                     <span className={line} />
                 </div>
                 {open && text && (
-                    <div className="mt-1.5 text-[12.5px] leading-relaxed text-[#8E8D8C] whitespace-pre-wrap break-words select-text">
+                    <div className="mt-1.5 text-[13.5px] leading-relaxed text-[#8E8D8C] whitespace-pre-wrap break-words select-text">
                         {text}
                     </div>
                 )}

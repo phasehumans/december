@@ -608,6 +608,46 @@ export interface SessionDesktopViewportResult {
     } | null
 }
 
+/** the Resume button of the Computer and Terminal tabs: wakes a paused computer */
+export type ResumeSession = {
+    userId: string
+    sessionId: string
+}
+
+export type ResumeSessionResult = {
+    sessionId: string
+    sandboxStatus: 'STARTING' | 'RUNNING'
+}
+
+/** what the terminal can do now, from the saved sandbox state */
+export type TerminalStatus = 'none' | 'starting' | 'paused' | 'ready'
+
+export type GetTerminalStatus = {
+    userId: string
+    sessionId: string
+}
+
+export type GetBrowserSteps = {
+    userId: string
+    sessionId: string
+}
+
+export type GetBrowserStepShot = {
+    userId: string
+    sessionId: string
+    stepId: string
+}
+
+/** one step of the agent's browser, newest last (the worker writes them) */
+export type BrowserStep = {
+    id: string
+    action: string
+    label: string
+    url: string
+    title: string
+    at: number
+}
+
 /** one event of a run, relayed from the worker by socket.ts (#636) */
 export type HandleRunEvent = {
     sessionId: string

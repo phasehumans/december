@@ -230,14 +230,14 @@ async function markOnboardingCompleted(id: string) {
     })
 }
 
-async function createFeedback(userId: string, rating: string | null, feedback: string) {
-    return prisma.feedback.create({
-        data: {
-            userId,
-            rating,
-            feedback,
-        },
-    })
+async function createFeedback(data: {
+    userId: string
+    rating: string | null
+    feedback: string
+    kind: string
+    sessionId: string | null
+}) {
+    return prisma.feedback.create({ data })
 }
 
 async function disableProductUpdates(id: string) {

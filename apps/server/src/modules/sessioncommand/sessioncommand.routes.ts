@@ -14,6 +14,15 @@ const modelCommandLimiter = createRateLimiter({
     prefix: 'rl:session-command-model:',
 })
 
+// the Files and Processes tabs run a command in the machine on each call; the web polls
+// the process list every few seconds while the tab is open
+const machineCommandLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    limit: env.RATE_LIMIT_MACHINE_COMMAND,
+    message: 'Too many requests to the computer. Try again in a minute.',
+    prefix: 'rl:session-command-machine:',
+})
+
 // the slash commands of a session (#632 section 3). mounted on /session before the
 // session router, so "check" and "review" are not read as a session id
 const sessionCommandRouter = Router()
@@ -35,7 +44,13 @@ sessionCommandRouter.post('/:id/rewind', sessionCommandController.rewindSession)
 sessionCommandRouter.post('/:id/btw', modelCommandLimiter, sessionCommandController.askSideQuestion)
 sessionCommandRouter.post('/:id/title', modelCommandLimiter, sessionCommandController.generateTitle)
 sessionCommandRouter.get('/:id/code-search', sessionCommandController.searchCode)
-sessionCommandRouter.get('/:id/tasks', sessionCommandController.listTasks)
+sessionCommandRouter.get('/:id/tasks', machineCommandLimiter, sessionCommandController.listTasks)
+sessionCommandRouter.post(
+    '/:id/tasks/:pid/stop',
+    machineCommandLimiter,
+    sessionCommandController.stopTask
+)
+sessionCommandRouter.get('/:id/files', machineCommandLimiter, sessionCommandController.listFiles)
 sessionCommandRouter.get('/:id/usage', sessionCommandController.getUsage)
 
 export default sessionCommandRouter

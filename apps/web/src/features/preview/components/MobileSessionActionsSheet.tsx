@@ -240,7 +240,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                             icon={<PrIcon />}
                             label={
                                 isCreatingPullRequest
-                                    ? 'Creating pull request...'
+                                    ? 'Creating pull request…'
                                     : 'Create pull request'
                             }
                             onClick={() => {

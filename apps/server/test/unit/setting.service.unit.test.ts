@@ -311,6 +311,7 @@ describe('Setting Service - Unit Tests', () => {
                     userId: 'u1',
                     rating: 'happy',
                     feedback: 'Loving the app!',
+                    kind: 'feedback',
                 })
                 expect(fbCreated).toBe(true)
                 expect(res).toEqual({ id: 'f1' })

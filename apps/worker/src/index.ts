@@ -22,6 +22,7 @@ import {
 import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steering'
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
 import { IdleSandboxSweeper } from './sandbox-limits'
+import { ScreenRelayService } from './screen-relay.service'
 import {
     checkRunSpend,
     clearStaleHeldRun,
@@ -91,7 +92,24 @@ export const worker = new Worker(
                     .catch(() => {
                         // Intentionally swallowed: the session may be gone
                     })
+                if (sessionId) {
+                    await TerminalBridgeService.destroyPtySession({ sessionId, status: 'none' })
+                    await E2BSandboxService.emitSessionEvent({
+                        sessionId,
+                        event: { type: 'SandboxStatus', sandboxStatus: 'STOPPED' },
+                    })
+                }
                 return { status: 'STOPPED' }
+            }
+            // the Resume button of the Computer and Terminal tabs
+            if (action === 'resume') {
+                if (!sessionId) return { status: 'SKIPPED', reason: 'no session' }
+                const woken = await E2BSandboxService.wakeSandbox({
+                    sessionId,
+                    userId,
+                    secrets: Array.isArray(secrets) ? secrets : undefined,
+                })
+                return { status: woken.status }
             }
             // the pause that follows a stop (#637) must not pause the sandbox under an agent
             // that is still going to run: a prompt sent after the stop holds the session
@@ -576,6 +594,10 @@ if (process.env.NODE_ENV !== 'test') {
     TerminalBridgeService.start().catch((err) => {
         console.error('[WORKER ENGINE] Failed to start TerminalBridgeService:', err)
     })
+    // the live Computer tab: frames of the agent's browser while someone looks
+    ScreenRelayService.start().catch((err) => {
+        console.error('[WORKER ENGINE] Failed to start ScreenRelayService:', err)
+    })
 }
 
 const shutdownGracefully = async () => {
@@ -585,6 +607,7 @@ const shutdownGracefully = async () => {
         idleSandboxSweeper.stop()
         await heartbeat?.stop()
         await TerminalBridgeService.stop()
+        await ScreenRelayService.stop()
         await E2BSandboxService.detachAllActiveAdapters()
         await worker.close()
         await redisConnection.quit()

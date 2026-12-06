@@ -370,7 +370,9 @@ const Card: React.FC<{ user: AdminUserDetails }> = ({ user }) => {
                                     </span>
                                     <Muted>
                                         {shortDate(item.createdAt)}
+                                        {item.kind === 'report' ? ' · session report' : ''}
                                         {item.rating ? ` · ${item.rating}` : ''}
+                                        {item.sessionId ? ` · session ${item.sessionId}` : ''}
                                     </Muted>
                                 </div>
                             ))}

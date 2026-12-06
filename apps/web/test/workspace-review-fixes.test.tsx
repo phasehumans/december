@@ -124,15 +124,15 @@ describe('a closed workspace panel opens for a chat request (desktop)', () => {
 
 const renderMainContent = () =>
     render(
-        <WorkspaceScreenMainContent
-            isChatSidebarCollapsed={false}
-            onToggleSidebar={() => {}}
-            onOpenInNewTab={() => {}}
-            isGenerating={false}
-            iframeRef={React.createRef<HTMLIFrameElement>()}
-            onIframeMessage={() => {}}
-            showStructureOnly={false}
-        />
+        <QueryClientProvider client={new QueryClient()}>
+            <WorkspaceScreenMainContent
+                onOpenInNewTab={() => {}}
+                isGenerating={false}
+                iframeRef={React.createRef<HTMLIFrameElement>()}
+                onIframeMessage={() => {}}
+                showStructureOnly={false}
+            />
+        </QueryClientProvider>
     )
 
 const tabNamed = (label: string) =>
@@ -145,7 +145,7 @@ describe('a Changes file request is shown once', () => {
         act(() => requestWorkspaceChanges('src/b.ts'))
         expect(scrolled).toEqual(['diff-file-src/b.ts'])
 
-        fireEvent.click(tabNamed('Desktop'))
+        fireEvent.click(tabNamed('Computer'))
         fireEvent.click(tabNamed('Changes'))
         expect(scrolled).toEqual(['diff-file-src/b.ts'])
         expect(screen.getByTestId('tree-file-src/b.ts').getAttribute('aria-current')).toBeNull()
@@ -155,7 +155,7 @@ describe('a Changes file request is shown once', () => {
         useAppStore.setState({ gitDiff: GIT_DIFF })
         renderMainContent()
         act(() => requestWorkspaceChanges('src/b.ts'))
-        fireEvent.click(tabNamed('Desktop'))
+        fireEvent.click(tabNamed('Computer'))
         act(() => requestWorkspaceChanges())
         expect(scrolled).toEqual(['diff-file-src/b.ts'])
     })
@@ -176,7 +176,7 @@ describe('a Changes file request is shown once', () => {
         expect(result.current.activeTab).toBe('changes')
     })
 
-    test('a file shown before the sandbox diff came is shown again on the diff, then dropped', async () => {
+    test('a file asked for while the sandbox diff is read is shown on the diff, then dropped', async () => {
         let answer: (value: { gitDiff: string; gitStatus: string }) => void = () => {}
         sessionAPI.getSessionDiff = mock(
             () => new Promise<{ gitDiff: string; gitStatus: string }>((r) => (answer = r))
@@ -201,15 +201,16 @@ describe('a Changes file request is shown once', () => {
         })
         const applied = mock((_id: number) => {})
         render(<ChangesWorkspace focus={{ path: 'src/b.ts', id: 1 }} onFocusApplied={applied} />)
-        expect(scrolled).toEqual(['diff-file-src/b.ts'])
-        // the sandbox diff is still on the way: the request stays
+        // the sandbox diff is still on the way: grey rows, and the request stays
+        expect(screen.getByTestId('changes-skeleton')).not.toBeNull()
+        expect(scrolled).toEqual([])
         expect(applied).not.toHaveBeenCalled()
 
         await act(async () => {
             answer({ gitDiff: GIT_DIFF, gitStatus: '' })
         })
         await waitFor(() => expect(applied).toHaveBeenCalledWith(1))
-        expect(scrolled).toEqual(['diff-file-src/b.ts', 'diff-file-src/b.ts'])
+        expect(scrolled).toEqual(['diff-file-src/b.ts'])
     })
 })
 
