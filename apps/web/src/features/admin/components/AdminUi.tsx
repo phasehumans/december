@@ -147,7 +147,7 @@ export const AdminDialog: React.FC<{
                     // it still scrolls (wheel, touch, keys); only the wide bar is hidden
                     '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
                     'rounded-t-2xl border-b-0 max-h-[92dvh] pb-[env(safe-area-inset-bottom)]',
-                    'md:rounded-xl md:border-b md:max-h-[88vh] md:pb-0',
+                    'md:rounded-xl md:border-b md:max-h-[calc(88vh/var(--zoom))] md:pb-0',
                     className
                 )}
                 onClick={(e) => e.stopPropagation()}

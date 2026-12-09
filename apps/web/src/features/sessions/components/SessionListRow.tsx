@@ -20,6 +20,7 @@ import {
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -94,9 +95,9 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
     useMenuKeys(isMenuOpen && !isPhone, desktopMenuRef, desktopTriggerRef, onCloseMenu)
 
     const openMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
-        const rect = e.currentTarget.getBoundingClientRect()
+        const rect = cssRect(e.currentTarget)
         setMenuDirection(
-            window.innerHeight - rect.bottom < MENU_ROOM && rect.top > MENU_ROOM ? 'up' : 'down'
+            viewportSize().height - rect.bottom < MENU_ROOM && rect.top > MENU_ROOM ? 'up' : 'down'
         )
         setMenuPoint(null)
         onToggleMenu(session.id, e)
@@ -107,12 +108,15 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         // the menu key of a keyboard gives no pointer position: the browser menu stays
         if (e.clientX === 0 && e.clientY === 0) return
         e.preventDefault()
-        const row = e.currentTarget.getBoundingClientRect()
-        const x = Math.max(8, Math.min(e.clientX, window.innerWidth - SESSION_MENU_WIDTH - 8))
-        const up = window.innerHeight - e.clientY < MENU_ROOM && e.clientY > MENU_ROOM
+        const row = cssRect(e.currentTarget)
+        const viewport = viewportSize()
+        const pointerX = toCssPx(e.clientX)
+        const pointerY = toCssPx(e.clientY)
+        const x = Math.max(8, Math.min(pointerX, viewport.width - SESSION_MENU_WIDTH - 8))
+        const up = viewport.height - pointerY < MENU_ROOM && pointerY > MENU_ROOM
         setMenuPoint({
             left: x - row.left,
-            ...(up ? { bottom: row.bottom - e.clientY } : { top: e.clientY - row.top }),
+            ...(up ? { bottom: row.bottom - pointerY } : { top: pointerY - row.top }),
         })
         if (!isMenuOpen) onToggleMenu(session.id, e)
     }

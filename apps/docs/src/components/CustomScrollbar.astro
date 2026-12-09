@@ -128,8 +128,17 @@
       currentActiveIndex = newIndex;
     }
 
+    // How far the page scrolls, in the screen pixels that scrollY uses. On wide screens the page
+    // is zoomed (html { zoom } in global.css) and scrollHeight stays in CSS pixels, so it is
+    // multiplied by the zoom first
+    function maxScroll() {
+      const root = document.documentElement;
+      const zoom = root.offsetWidth ? root.getBoundingClientRect().width / root.offsetWidth : 1;
+      return root.scrollHeight * zoom - window.innerHeight;
+    }
+
     function updateState() {
-      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const docHeight = maxScroll();
       if (docHeight <= 0) {
         setActiveTick(0);
         return;
@@ -141,7 +150,7 @@
     }
 
     function scrollToTick(tickIndex: number, smooth = true) {
-      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const docHeight = maxScroll();
       if (docHeight <= 0) return;
       const progress = tickIndex / (ticks.length - 1);
       window.scrollTo({

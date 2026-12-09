@@ -14,6 +14,7 @@ import type { GeneratedProjectFile } from '@/features/preview/types'
 
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { API_BASE_URL } from '@/shared/api/client'
+import { pageZoom } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 export interface TerminalWorkspaceProps {
@@ -128,7 +129,8 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                 brightWhite: '#FFFFFF',
             },
             fontFamily: '"JetBrains Mono", "Cascadia Code", "Fira Code", monospace',
-            fontSize: 13,
+            // the host undoes the page zoom (see below), so the font carries it instead
+            fontSize: Math.round(13 * pageZoom()),
             lineHeight: 1.4,
             cursorBlink: true,
             cursorStyle: 'bar',
@@ -365,7 +367,9 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                 {hasShell && (
                     <div
                         className={cn(
-                            'absolute inset-0 px-3 py-2 overflow-hidden transition-opacity',
+                            // xterm maps the mouse with its own cell sizes, which a zoomed page
+                            // throws off: the host is drawn at zoom 1 on wide screens too
+                            'absolute inset-0 px-3 py-2 overflow-hidden transition-opacity [zoom:calc(1/var(--zoom))]',
                             shown === 'lost' && 'opacity-45',
                             coverShell && 'invisible'
                         )}

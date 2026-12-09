@@ -389,7 +389,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 {/* centered in the area right of the desktop sidebar */}
                 <div
                     className={cn(
-                        'fixed inset-0 flex items-start justify-center p-4 pt-[12vh] pointer-events-none transition-[left] duration-300',
+                        'fixed inset-0 flex items-start justify-center p-4 pt-[calc(12vh/var(--zoom))] pointer-events-none transition-[left] duration-300',
                         isSidebarCollapsed ? 'md:left-[56px]' : 'md:left-[200px]'
                     )}
                 >

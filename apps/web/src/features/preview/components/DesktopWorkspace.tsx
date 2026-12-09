@@ -436,7 +436,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                                     }
                                     src={shownPicture}
                                     alt="The agent's browser"
-                                    className="max-w-full h-auto max-h-[calc(100vh-220px)] object-contain block select-none"
+                                    className="max-w-full h-auto max-h-[calc(100vh/var(--zoom)-220px)] object-contain block select-none"
                                 />
                             ) : (
                                 <div className="w-[480px] max-w-full aspect-[16/10] bg-[#1A1A1A] motion-safe:animate-pulse" />

@@ -15,13 +15,51 @@
     --color-brand-light: rgba(135, 178, 244, 0.15);
     --color-accent-green: #10b981;
 
-    --font-sans:
-        'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    /* section headings and big numbers on the landing page: square dots, like the dither art */
+    --font-pixel: 'Geist Pixel Square', 'Geist', sans-serif;
+}
+
+@font-face {
+    font-family: 'Geist Pixel Square';
+    src: url('/fonts/GeistPixel-Square.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* Big screens: the whole page is drawn a step larger, as if the browser zoom were set higher, so
+   the 1152px column does not sit small in an empty screen. Phones and laptops stay at 1. Inside
+   the zoomed page 100vw and 100dvh are the zoom times the window: divide them by var(--zoom).
+   Scripts that write measured sizes (SectionDivider, CustomScrollbar) divide by the zoom too. */
+:root {
+    --zoom: 1;
+}
+@media (min-width: 1700px) {
+    :root {
+        --zoom: 1.125;
+    }
+}
+@media (min-width: 2100px) {
+    :root {
+        --zoom: 1.25;
+    }
+}
+@media (min-width: 2500px) {
+    :root {
+        --zoom: 1.375;
+    }
+}
+@media (min-width: 3400px) {
+    :root {
+        --zoom: 1.75;
+    }
 }
 
 @layer base {
     html {
+        zoom: var(--zoom);
         scroll-behavior: smooth;
         color-scheme: light;
         background-color: #ffffff;

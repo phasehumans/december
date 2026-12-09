@@ -30,7 +30,7 @@ const markClass = 'hidden min-[1192px]:block absolute top-1/2 size-3.5 -translat
 ---
 
 <div data-divider data-edge={edge} class={`${rootClass} ${visibilityClass} h-px pointer-events-none`} aria-hidden="true">
-  <div class="absolute top-0 left-[calc(50%-50vw)] w-screen border-t border-[#cbd5e1]"></div>
+  <div class="absolute top-0 left-[calc(50%-50vw/var(--zoom))] w-[calc(100vw/var(--zoom))] border-t border-[#cbd5e1]"></div>
   {[`${markClass} -left-[0.5px] -translate-x-1/2`, `${markClass} -right-[0.5px] translate-x-1/2`].map((cls) => (
     <svg class={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round">
       <line x1="12" y1="3" x2="12" y2="21" />
@@ -74,8 +74,12 @@ const markClass = 'hidden min-[1192px]:block absolute top-1/2 size-3.5 -translat
       if (!dividers[i].dataset.edge) pushed += move;
       return move;
     });
+    // The moves are screen-grid moves; a margin inside the zoomed page (html { zoom } on wide
+    // screens) is multiplied by the zoom, so it is written divided by it
+    const root = document.documentElement;
+    const zoom = root.offsetWidth ? root.getBoundingClientRect().width / root.offsetWidth : 1;
     dividers.forEach((divider, i) => {
-      const move = moves[i];
+      const move = Number((moves[i] / zoom).toFixed(4));
       if (move !== 0) {
         if (divider.dataset.edge === 'bottom') divider.style.marginBottom = `${-move}px`;
         else divider.style.marginTop = `${move}px`;

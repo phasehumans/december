@@ -1,6 +1,7 @@
 import React from 'react'
 import { createPortal } from 'react-dom'
 
+import { cssRect } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 export interface TooltipProps {
@@ -36,7 +37,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
     const handleMouseEnter = () => {
         if (!usePortal) return
         if (triggerRef.current) {
-            const rect = triggerRef.current.getBoundingClientRect()
+            const rect = cssRect(triggerRef.current)
             let top = 0
             let left = 0
             let transform = ''

@@ -19,6 +19,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
   canonicalUrl="https://trydecember.com"
   structuredData={[landingFaqJsonLd]}
   showFooterRider
+  pixelFont
   hideHeader={false}
   hideFooter={false}
 >
@@ -36,7 +37,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
              the bottom edge. So the hero reads as a framed box (navbar line, side rails, divider) between
              two bands of the same height, and the demo below starts after the fold. On phones and tablets the hero
              keeps its natural height, so there is no empty space around it. -->
-        <div class="flex lg:min-h-[calc(100svh-6rem)] flex-col justify-center pt-8 pb-6 sm:pt-10 sm:pb-8 lg:pb-24">
+        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-8 pb-6 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center max-w-3xl mx-auto flex flex-col items-center">
           <!-- Release Changelog Badge with Signature Corner Brackets (hidden on mobile) -->
@@ -64,16 +65,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
             <span class="block sm:inline">december<span class="hidden sm:inline">,</span></span>
             <span class="block sm:inline">a better</span>
           </span>
-          <span class="inline-flex items-baseline justify-center">
-            <span
-              id="hero-flip-container"
-              class="font-medium relative inline-grid overflow-hidden py-1 text-center select-none align-baseline"
-              aria-label="coding agent."
-            >
-              <!-- Step 0: coding agent. (black) -->
-              <span class="hero-flip-word col-start-1 row-start-1 justify-self-center w-max whitespace-nowrap transition-all duration-300 ease-out opacity-100 translate-y-0 text-[#090a0f]" data-index="0">coding agent.</span>
-            </span>
-          </span>
+          <span class="block">coding agent.</span>
         </h1>
 
         <!-- Subtitle -->
@@ -87,7 +79,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
           <div class="sm:hidden mb-3">
             <a
               href={`${appUrl}/signup`}
-              class="group w-full h-10 flex items-center justify-center gap-1.5 bg-[#090a0f] text-white hover:bg-[#27272a] text-xs font-mono font-medium px-4 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] shadow-xs"
+              class="group w-full h-10 flex items-center justify-center gap-1.5 bg-[#090a0f] text-white hover:bg-[#27272a] text-[13.5px] font-sans font-medium px-4 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] shadow-xs"
             >
               <span>Get Started</span>
               <svg class="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -102,7 +94,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
           <InstallCommand />
           <a
             href={`${appUrl}/signup`}
-            class="group hidden sm:inline-flex h-10 shrink-0 items-center justify-center gap-1.5 bg-[#090a0f] text-white hover:bg-[#27272a] text-xs font-mono font-medium px-4 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] whitespace-nowrap shadow-xs"
+            class="group hidden sm:inline-flex h-10 shrink-0 items-center justify-center gap-1.5 bg-[#090a0f] text-white hover:bg-[#27272a] text-[13.5px] font-sans font-medium px-4 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] whitespace-nowrap shadow-xs"
           >
             <span>Get Started</span>
             <svg class="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -116,7 +108,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
 
       <!-- USE MODELS FROM Strip (Full Length) -->
       <div data-dither-hole="children" class="mt-8 sm:mt-10 py-1 flex items-center justify-center gap-x-1.5 sm:gap-x-2.5 flex-nowrap overflow-hidden w-full px-1">
-        <span class="font-mono text-[10px] sm:text-xs text-[#64748b] font-medium tracking-wider shrink-0 mr-0.5 sm:mr-1">USE MODELS FROM</span>
+        <span class="font-mono text-[12.5px] text-[#64748b] font-medium shrink-0 mr-0.5 sm:mr-1">Use models from</span>
             <!-- OpenAI (mobile+) -->
             <span title="OpenAI" class="inline-flex items-center shrink-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="#10a37f">
@@ -221,7 +213,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
           <!-- and 35+ more providers (catalog has 49) -->
           <a
             href="/docs/integrations"
-            class="font-mono text-[10px] sm:text-xs text-[#64748b] hover:text-[#090a0f] transition-colors whitespace-nowrap shrink-0 ml-0.5 sm:ml-1"
+            class="font-mono text-[12.5px] text-[#64748b] hover:text-[#090a0f] transition-colors whitespace-nowrap shrink-0 ml-0.5 sm:ml-1"
           >
             <span class="sm:hidden">and 35+ more</span><span class="hidden sm:inline">and 35+ more providers</span>
           </a>
@@ -235,10 +227,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
     <!-- Demo Section (below the fold, seen on scroll) -->
     <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 pt-0 pb-8 sm:pt-8 lg:py-12">
       <div class="hidden sm:block w-full mb-8">
-        <h2 class="text-xl sm:text-2xl font-medium tracking-tight text-[#090a0f] leading-snug">
+        <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
           See December ship a real change.
         </h2>
-        <div class="mt-3 space-y-2 text-sm sm:text-[15px] text-[#52525b] leading-relaxed">
+        <div class="mt-3 space-y-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
           <p>
             You describe the task in one prompt. December plans the change, edits the files, and runs your tests until they pass.
           </p>
@@ -283,10 +275,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
     <!-- Features Section -->
     <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
       <div class="w-full mb-6 sm:mb-8">
-        <h2 class="text-xl sm:text-2xl font-medium tracking-tight text-[#090a0f] leading-snug">
+        <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
           Everything you need to write, test, and ship code.
         </h2>
-        <div class="mt-3 space-y-2 text-sm sm:text-[15px] text-[#52525b] leading-relaxed">
+        <div class="mt-3 space-y-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
           <p>
             December works inside your repo. It plans changes across many files, edits the code, and runs your commands and tests to check each fix. Use the Claude Code or Codex plan you already pay for, or your own API keys. Run it in your terminal, or start a sandbox in December Cloud to see a live preview of your app.
           </p>
@@ -304,10 +296,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
               <span class="text-[#cbd5e1]">/</span>
               <span>Models</span>
             </div>
-            <h4 class="text-sm font-semibold text-[#090a0f] mb-1.5">
+            <h4 class="text-[15px] sm:text-[16.5px] font-medium text-[#090a0f] mb-1.5">
               No new subscription
             </h4>
-            <p class="text-sm text-[#64748b] leading-relaxed">
+            <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
               Use a Claude, ChatGPT, GitHub Copilot, or Gemini plan you already pay for. Or use your own keys for OpenAI, Anthropic, Gemini, DeepSeek, or OpenRouter.
             </p>
           </div>
@@ -339,10 +331,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
               <span class="text-[#cbd5e1]">/</span>
               <span>Sandboxes</span>
             </div>
-            <h4 class="text-sm font-semibold text-[#090a0f] mb-1.5">
+            <h4 class="text-[15px] sm:text-[16.5px] font-medium text-[#090a0f] mb-1.5">
               Keeps working with your laptop closed
             </h4>
-            <p class="text-sm text-[#64748b] leading-relaxed">
+            <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
               December Cloud runs your task in a sandbox, with nothing to set up. Close your laptop, then come back to a live preview of your app.
             </p>
           </div>
@@ -374,10 +366,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
               <span class="text-[#cbd5e1]">/</span>
               <span>Subagents</span>
             </div>
-            <h4 class="text-sm font-semibold text-[#090a0f] mb-1.5">
+            <h4 class="text-[15px] sm:text-[16.5px] font-medium text-[#090a0f] mb-1.5">
               Big tasks finish faster
             </h4>
-            <p class="text-sm text-[#64748b] leading-relaxed">
+            <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
               December gives side tasks to subagents, like reading docs, chasing a bug, or running tests. They work at the same time, so the main task keeps moving.
             </p>
           </div>
@@ -407,10 +399,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
               <span class="text-[#cbd5e1]">/</span>
               <span>Skills</span>
             </div>
-            <h4 class="text-sm font-semibold text-[#090a0f] mb-1.5">
+            <h4 class="text-[15px] sm:text-[16.5px] font-medium text-[#090a0f] mb-1.5">
               Works the way you work
             </h4>
-            <p class="text-sm text-[#64748b] leading-relaxed">
+            <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
               Skills teach December your conventions and workflows. MCP servers connect it to the tools you already use, like databases, browsers, and APIs.
             </p>
           </div>
@@ -439,10 +431,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
     <!-- Benchmarks & Adoption Section -->
     <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
       <div class="w-full mb-6 sm:mb-8">
-        <h2 class="text-xl sm:text-2xl font-medium tracking-tight text-[#090a0f] leading-snug">
+        <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
           Built in public. Used every day.
         </h2>
-        <p class="mt-2 text-sm sm:text-[15px] text-[#52525b] leading-relaxed">
+        <p class="mt-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
           Every line of the agent is on GitHub, and thousands of developers install it from npm each week.
         </p>
       </div>
@@ -458,28 +450,28 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
                   <span class="text-[#cbd5e1]">/</span>
                   <span>Adoption</span>
                 </div>
-                <span class="font-mono text-[10px] uppercase tracking-wider text-[#87b2f4] font-medium">npm registry</span>
+                <span class="font-mono text-xs text-[#87b2f4] font-medium">npm registry</span>
               </div>
-              <h4 class="text-sm font-semibold text-[#090a0f]">Adoption</h4>
-              <p class="mt-1.5 text-xs sm:text-[13px] text-[#52525b] leading-relaxed">
-                Thousands of developers use December in their own projects.
+              <h4 class="text-[15px] sm:text-[16.5px] font-medium text-[#090a0f]">Used by thousands of developers</h4>
+              <p class="mt-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
+                Installed from npm every week and used in real projects.
               </p>
 
               <div class="grid grid-cols-2 gap-3 sm:gap-4 mt-3">
                 <div>
-                  <div class="text-2xl sm:text-3xl font-mono font-semibold text-[#87b2f4] tracking-tight">
+                  <div class="font-pixel text-[32px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
                     12k+
                   </div>
-                  <p class="font-mono text-[10px] uppercase tracking-wider text-[#64748b] mt-0.5">
-                    TOTAL DOWNLOADS
+                  <p class="font-mono text-[12.5px] text-[#64748b] mt-1.5">
+                    Total downloads
                   </p>
                 </div>
                 <div>
-                  <div class="text-2xl sm:text-3xl font-mono font-semibold text-[#87b2f4] tracking-tight">
+                  <div class="font-pixel text-[32px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
                     1.5k+
                   </div>
-                  <p class="font-mono text-[10px] uppercase tracking-wider text-[#64748b] mt-0.5">
-                    WEEKLY DOWNLOADS
+                  <p class="font-mono text-[12.5px] text-[#64748b] mt-1.5">
+                    Weekly downloads
                   </p>
                 </div>
               </div>
@@ -498,13 +490,13 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
                   <span class="text-[#cbd5e1]">/</span>
                   <span>Community</span>
                 </div>
-                <span class="font-mono text-[10px] uppercase tracking-wider text-[#87b2f4] font-medium">MIT license</span>
+                <span class="font-mono text-xs text-[#87b2f4] font-medium">MIT license</span>
               </div>
-              <h4 class="text-sm font-semibold text-[#090a0f]">Open source</h4>
-              <p class="mt-1.5 text-xs sm:text-[13px] text-[#52525b] leading-relaxed">
+              <h4 class="text-[15px] sm:text-[16.5px] font-medium text-[#090a0f]">Open source</h4>
+              <p class="mt-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
                 All the code is on GitHub under the MIT license. Read how December works before you trust it with your repo.
               </p>
-              <ul class="mt-3 space-y-1.5 text-xs sm:text-[13px] text-[#52525b] leading-relaxed">
+              <ul class="mt-3 space-y-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
                 <li class="flex items-center gap-2"><svg class="w-3 h-3 shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Read the agent loop and every tool definition.</span></li>
                 <li class="flex items-center gap-2"><svg class="w-3 h-3 shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Fork it and change it to fit how you work.</span></li>
                 <li class="flex items-center gap-2"><svg class="w-3 h-3 shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Open an issue or send a pull request.</span></li>
@@ -534,24 +526,24 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
                 <span class="text-[#cbd5e1]">/</span>
                 <span>Benchmarks</span>
               </div>
-              <span class="font-mono text-[10px] uppercase tracking-wider text-[#87b2f4] font-medium">Evaluation</span>
+              <span class="font-mono text-xs text-[#87b2f4] font-medium">Evaluation</span>
             </div>
 
             <div class="flex items-baseline justify-between gap-2">
               <div>
-                <h4 class="text-sm font-semibold text-[#090a0f]">TerminalBench</h4>
+                <h4 class="text-[15px] sm:text-[16.5px] font-medium text-[#090a0f]">TerminalBench</h4>
               </div>
               <div class="text-right">
-                <div class="text-2xl sm:text-3xl font-mono font-semibold text-[#87b2f4] tracking-tight">
+                <div class="font-pixel text-[32px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
                   #42
                 </div>
-                <span class="block font-mono text-[9px] uppercase tracking-wider text-[#87b2f4] font-semibold -mt-0.5">
-                  GLOBAL RANK
+                <span class="block font-mono text-[12.5px] text-[#87b2f4] font-medium mt-1">
+                  Global rank
                 </span>
               </div>
             </div>
 
-            <p class="mt-2 text-sm text-[#52525b] leading-relaxed">
+            <p class="mt-2 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
               Evaluated on TerminalBench across real-world shell navigation, runtime setup, command execution, and automated diagnostics.
             </p>
           </div>
@@ -699,10 +691,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
     <!-- Environments Section -->
     <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
       <div class="w-full mb-6 sm:mb-8">
-        <h2 class="text-xl sm:text-2xl font-medium tracking-tight text-[#090a0f] leading-snug">
+        <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
           Use December Agent everywhere you work
         </h2>
-        <p class="mt-2 text-sm sm:text-[15px] text-[#52525b] leading-relaxed">
+        <p class="mt-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
           A unified workspace for agents across every surface.
         </p>
       </div>
@@ -716,7 +708,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
               <span class="text-[#cbd5e1]">/</span>
               <span>Terminal</span>
             </div>
-            <p class="mb-4 sm:mb-5 text-sm text-[#64748b] leading-relaxed">
+            <p class="mb-4 sm:mb-5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
               Run agents in any terminal or script. Install with npm, then run december in your repo.
             </p>
 
@@ -736,7 +728,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
               <span class="text-[#cbd5e1]">/</span>
               <span>Web</span>
             </div>
-            <p class="mb-4 sm:mb-5 text-sm text-[#64748b] leading-relaxed">
+            <p class="mb-4 sm:mb-5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
               Kick off agents in the cloud from your browser, your phone, or a GitHub issue.
             </p>
 
@@ -755,10 +747,10 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
     <!-- FAQ Section -->
     <section id="faq" class="relative px-6 sm:px-8 md:px-10 lg:px-12 pt-8 lg:pt-12 pb-8 sm:pb-10">
       <div class="w-full mb-6 sm:mb-8">
-        <h2 class="text-xl sm:text-2xl font-medium tracking-tight text-[#090a0f] leading-snug">
-          Frequently Asked Questions
+        <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
+          Frequently asked questions
         </h2>
-        <p class="mt-2 text-sm sm:text-[15px] text-[#52525b] leading-relaxed">
+        <p class="mt-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
           Quick answers before you try it.
         </p>
       </div>
@@ -777,7 +769,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
                   <span class="text-[#cbd5e1]">/</span>
                   <span>{entry.label}</span>
                 </div>
-                <h4 class="text-sm sm:text-[15px] font-normal text-[#090a0f] leading-snug">
+                <h4 class="text-[15px] sm:text-base font-normal text-[#090a0f] leading-snug">
                   {entry.question}
                 </h4>
               </div>
@@ -785,7 +777,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
                 <span class="faq-icon font-bold leading-none">+</span>
               </span>
             </button>
-            <div class="faq-content hidden px-4 pb-4 sm:px-5 sm:pb-5 pt-0 text-sm text-[#52525b] leading-relaxed">
+            <div class="faq-content hidden px-4 pb-4 sm:px-5 sm:pb-5 pt-0 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
               {entry.answer.map((paragraph, j) => (
                 <p class={j > 0 ? 'mt-2' : undefined} set:html={faqParagraphHtml(paragraph)} />
               ))}
@@ -797,8 +789,8 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
 
     <!-- Minimal Action Bar Above Footer (No divider, seamless on bg-white) -->
     <section class="px-6 sm:px-8 md:px-10 lg:px-12 pt-8 sm:pt-10 pb-10 sm:pb-20 text-center">
-      <div class="max-w-md mx-auto flex flex-col items-center">
-        <h3 class="text-xl sm:text-2xl font-medium tracking-tight text-[#090a0f]">
+      <div class="max-w-2xl mx-auto flex flex-col items-center">
+        <h3 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
           Start building with December
         </h3>
 
@@ -807,7 +799,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
           <!-- Button 1: Try in Web -->
           <a
             href={`${appUrl}/signup`}
-            class="w-full sm:w-auto inline-flex items-center justify-center bg-[#090a0f] text-white hover:bg-[#27272a] text-xs font-mono font-medium px-4 h-9 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] whitespace-nowrap shadow-xs"
+            class="w-full sm:w-auto inline-flex items-center justify-center bg-[#090a0f] text-white hover:bg-[#27272a] text-[13.5px] font-sans font-medium px-4 h-9 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] whitespace-nowrap shadow-xs"
           >
             <span>Try in Web</span>
           </a>
@@ -816,7 +808,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
           <button
             id="bottom-install-cli-btn"
             type="button"
-            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-[#f8fafc] text-[#090a0f] border border-[#e2e8f0] hover:border-[#87b2f4] text-xs font-mono font-medium px-4 h-9 rounded-none transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
+            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-[#f8fafc] text-[#090a0f] border border-[#e2e8f0] hover:border-[#87b2f4] text-[13.5px] font-sans font-medium px-4 h-9 rounded-none transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
           >
             <svg id="bottom-install-cli-icon" class="w-3.5 h-3.5 text-[#64748b] pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -888,118 +880,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
       };
     }
 
-    // 3. Hero Word Flip Animation (matching apps/web/src/features/home/components/HomeHero.tsx)
-    const flipContainer = document.getElementById('hero-flip-container');
-    if (flipContainer) {
-      if ((window as any).__heroFlipTimers) {
-        ((window as any).__heroFlipTimers as number[]).forEach(clearTimeout);
-      }
-      (window as any).__heroFlipTimers = [];
-
-      // Only "coding agent." is in the HTML so search engines read one clean H1. The other
-      // words are added here. Class names stay literal so Tailwind generates them.
-      const FLIP_STEPS = [
-        { text: 'planning agent.', colorClass: 'text-[#0066f5]' },
-        { text: 'building agent.', colorClass: 'text-[#0066f5]' },
-        { text: 'debugging agent.', colorClass: 'text-[#0066f5]' },
-        { text: 'shipping agent.', colorClass: 'text-[#0066f5]' },
-        { text: 'coding agent.', colorClass: 'text-[#090a0f]' },
-      ];
-      const baseWord = flipContainer.querySelector<HTMLElement>('.hero-flip-word[data-index="0"]');
-      if (baseWord && flipContainer.querySelectorAll('.hero-flip-word').length === 1) {
-        FLIP_STEPS.forEach((step, i) => {
-          const el = baseWord.cloneNode(false) as HTMLElement;
-          el.textContent = step.text;
-          el.dataset.index = String(i + 1);
-          el.setAttribute('aria-hidden', 'true');
-          el.classList.remove('opacity-100', 'translate-y-0', 'text-[#090a0f]');
-          el.classList.add('opacity-0', 'translate-y-4', 'pointer-events-none', step.colorClass);
-          flipContainer.appendChild(el);
-        });
-      }
-
-      const words = Array.from(flipContainer.querySelectorAll<HTMLElement>('.hero-flip-word'));
-      if (words.length >= 2) {
-        let isAnimating = false;
-
-        const clearTimers = () => {
-          if ((window as any).__heroFlipTimers) {
-            ((window as any).__heroFlipTimers as number[]).forEach(clearTimeout);
-            (window as any).__heroFlipTimers = [];
-          }
-        };
-
-        const setStep = (stepIndex: number) => {
-          words.forEach((w, idx) => {
-            if (idx === stepIndex) {
-              w.classList.remove('opacity-0', 'translate-y-4', '-translate-y-4', 'pointer-events-none');
-              w.classList.add('opacity-100', 'translate-y-0');
-            } else if (idx < stepIndex) {
-              w.classList.remove('opacity-100', 'translate-y-0', 'translate-y-4');
-              w.classList.add('opacity-0', '-translate-y-4', 'pointer-events-none');
-            } else {
-              w.classList.remove('opacity-100', 'translate-y-0', '-translate-y-4');
-              w.classList.add('opacity-0', 'translate-y-4', 'pointer-events-none');
-            }
-          });
-        };
-
-        const runCycle = () => {
-          if (isAnimating) return;
-          isAnimating = true;
-          clearTimers();
-
-          // Instantly reset: word 0 active, others below without transition
-          words.forEach((w, idx) => {
-            w.classList.add('transition-none');
-            if (idx === 0) {
-              w.classList.remove('opacity-0', 'translate-y-4', '-translate-y-4', 'pointer-events-none');
-              w.classList.add('opacity-100', 'translate-y-0');
-            } else {
-              w.classList.remove('opacity-100', 'translate-y-0', '-translate-y-4');
-              w.classList.add('opacity-0', 'translate-y-4', 'pointer-events-none');
-            }
-          });
-
-          // Force reflow so transition-none applies instantly before animating
-          void flipContainer.offsetHeight;
-
-          // Re-enable smooth CSS transitions
-          words.forEach((w) => w.classList.remove('transition-none'));
-
-          // Explicit cadence (300ms transition + 300ms readability rest per phrase)
-          const timers: number[] = [
-            window.setTimeout(() => setStep(1), 30),     // planning agent.
-            window.setTimeout(() => setStep(2), 630),    // building agent.
-            window.setTimeout(() => setStep(3), 1230),   // debugging agent.
-            window.setTimeout(() => setStep(4), 1830),   // shipping agent.
-            window.setTimeout(() => setStep(5), 2430),   // coding agent. (landing phrase)
-            window.setTimeout(() => {
-              isAnimating = false;
-              // Option A: Stop permanently on coding agent. Do not schedule auto-loop.
-            }, 2800),
-          ];
-
-          (window as any).__heroFlipTimers = timers;
-        };
-
-        // 1.5-second entrance delay on arrival so user reads the headline first before flipping
-        (window as any).__heroFlipTimers.push(window.setTimeout(runCycle, 1500));
-
-        // Hover trigger: trigger cycle immediately when hovering headline if resting
-        const parentH1 = flipContainer.closest('h1');
-        if (parentH1) {
-          parentH1.addEventListener('mouseenter', () => {
-            if (!isAnimating) {
-              clearTimers();
-              runCycle();
-            }
-          });
-        }
-      }
-    }
-
-    // 4. Minimal Action Bar: Install CLI Button
+    // 3. Minimal Action Bar: Install CLI Button
     const bottomInstallCliBtn = document.getElementById('bottom-install-cli-btn');
     const bottomInstallCliIcon = document.getElementById('bottom-install-cli-icon');
     const bottomInstallCliLabel = document.getElementById('bottom-install-cli-label');
@@ -1037,13 +918,5 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
 
   // Page lifecycle: initialize cleanly on astro:page-load (fires once on initial load, and once on client navigation)
   document.addEventListener('astro:page-load', initPageScripts);
-
-  // Clear any active animation timers before page swaps
-  document.addEventListener('astro:before-swap', () => {
-    if ((window as any).__heroFlipTimers) {
-      ((window as any).__heroFlipTimers as number[]).forEach(clearTimeout);
-      (window as any).__heroFlipTimers = [];
-    }
-  });
 </script>
 

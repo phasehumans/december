@@ -21,6 +21,7 @@ import { filtersLabel, shortRepoName } from '@/features/sessions/lib/sessionsVie
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { cn } from '@/shared/lib/utils'
@@ -400,11 +401,12 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
         // placed like the inbox popover: the left edge of the menu sits at the left edge of
         // the ⋯, so a part is over the sidebar and the rest is over the page. it opens
         // below the ⋯, and moves up when the window is too short
-        const rect = button.getBoundingClientRect()
+        const rect = cssRect(button)
+        const viewport = viewportSize()
         setRowMenu(null)
         setViewMenu({
-            top: Math.max(10, Math.min(rect.bottom + 6, window.innerHeight - VIEW_MENU_ROOM - 10)),
-            left: Math.max(10, Math.min(rect.left, window.innerWidth - MENU_WIDTH - 10)),
+            top: Math.max(10, Math.min(rect.bottom + 6, viewport.height - VIEW_MENU_ROOM - 10)),
+            left: Math.max(10, Math.min(rect.left, viewport.width - MENU_WIDTH - 10)),
         })
     }
 
@@ -414,8 +416,9 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
             return
         }
         rowTriggerRef.current = button
-        const rect = button.getBoundingClientRect()
-        const up = window.innerHeight - rect.bottom < ROW_MENU_ROOM && rect.top > ROW_MENU_ROOM
+        const rect = cssRect(button)
+        const viewport = viewportSize()
+        const up = viewport.height - rect.bottom < ROW_MENU_ROOM && rect.top > ROW_MENU_ROOM
         setViewMenu(null)
         setRowMenu({
             session,
@@ -423,8 +426,8 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
             place: {
                 // like the sort and filter menu of the header: the left edge at the ⋯, so the
                 // menu opens out of the sidebar over the page, kept inside the window
-                left: Math.max(8, Math.min(rect.left, window.innerWidth - SESSION_MENU_WIDTH - 8)),
-                ...(up ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
+                left: Math.max(8, Math.min(rect.left, viewport.width - SESSION_MENU_WIDTH - 8)),
+                ...(up ? { bottom: viewport.height - rect.top + 6 } : { top: rect.bottom + 6 }),
             },
         })
     }
@@ -433,24 +436,27 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     const openRowMenuAt = (
         session: BackendSession,
         index: number,
-        x: number,
-        y: number,
+        clientX: number,
+        clientY: number,
         button: HTMLButtonElement
     ) => {
         // the menu key of a keyboard gives no pointer position: open at the ⋯ instead
-        if (x === 0 && y === 0) {
+        if (clientX === 0 && clientY === 0) {
             if (rowMenu?.session.id !== session.id) openRowMenu(session, index, button)
             return
         }
         rowTriggerRef.current = button
-        const up = window.innerHeight - y < ROW_MENU_ROOM && y > ROW_MENU_ROOM
+        const x = toCssPx(clientX)
+        const y = toCssPx(clientY)
+        const viewport = viewportSize()
+        const up = viewport.height - y < ROW_MENU_ROOM && y > ROW_MENU_ROOM
         setViewMenu(null)
         setRowMenu({
             session,
             index,
             place: {
-                left: Math.max(8, Math.min(x, window.innerWidth - SESSION_MENU_WIDTH - 8)),
-                ...(up ? { bottom: window.innerHeight - y } : { top: y }),
+                left: Math.max(8, Math.min(x, viewport.width - SESSION_MENU_WIDTH - 8)),
+                ...(up ? { bottom: viewport.height - y } : { top: y }),
             },
         })
     }

@@ -39,6 +39,7 @@ import {
     SoonTag,
 } from '@/features/home/components/PromptMenus'
 import { TOGGLE_VOICE_EVENT } from '@/shared/lib/appEvents'
+import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { useVoiceToText } from '@/shared/lib/useVoiceToText'
 import { cn } from '@/shared/lib/utils'
@@ -381,8 +382,8 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                             type="button"
                             onClick={(e) => {
                                 if (!isPlusMenuOpen) {
-                                    const rect = e.currentTarget.getBoundingClientRect()
-                                    const spaceBelow = window.innerHeight - rect.bottom
+                                    const rect = cssRect(e.currentTarget)
+                                    const spaceBelow = viewportSize().height - rect.bottom
                                     // the room the menu needs under the button, from its rows
                                     const menuHeight = plusItems.length * 32 + 24
                                     if (spaceBelow < menuHeight && rect.top > spaceBelow) {

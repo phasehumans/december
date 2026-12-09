@@ -36,6 +36,7 @@ import {
     toStoredPullRequest,
 } from '@/features/preview/lib/pullRequestState'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 
 // M1: text only, like the desktop tabs; the pull request tab is named after its number
 const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string }> = {
@@ -186,16 +187,18 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         e.preventDefault()
         e.stopPropagation()
         setIsResizingChat(true)
-        const startX = e.clientX
+        // all in CSS pixels: the page is zoomed on wide screens, and the width is written
+        // into a style
+        const startX = toCssPx(e.clientX)
         const resizer = e.currentTarget as HTMLElement
         const chatElement = resizer.previousElementSibling as HTMLElement
-        const measuredWidth = chatElement ? chatElement.getBoundingClientRect().width : 380
+        const measuredWidth = chatElement ? cssRect(chatElement).width : 380
         const startWidth = chatWidthRef.current ?? measuredWidth
 
         const handleMouseMove = (moveEvent: MouseEvent) => {
             moveEvent.preventDefault()
-            const deltaX = moveEvent.clientX - startX
-            const maxAllowedWidth = Math.floor(window.innerWidth * 0.55)
+            const deltaX = toCssPx(moveEvent.clientX) - startX
+            const maxAllowedWidth = Math.floor(viewportSize().width * 0.55)
             const newWidth = Math.min(Math.max(startWidth + deltaX, 260), maxAllowedWidth)
             setChatWidth(newWidth)
         }

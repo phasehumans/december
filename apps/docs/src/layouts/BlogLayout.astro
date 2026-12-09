@@ -27,11 +27,13 @@ const currentSlug = frontmatter?.currentSlug ?? Astro.props.currentSlug ?? '';
   hideFooter={true}
 >
   <!-- Same column, size and colours as /me: no site header or footer, a back link to the post list, no links to other posts -->
-  <div class="min-h-dvh w-full flex flex-col items-center px-6 py-8 sm:py-16">
+  <div class="min-h-[calc(100dvh/var(--zoom))] w-full flex flex-col items-center px-6 py-8 sm:py-16">
     <article class="w-full max-w-[520px] min-w-0 flex flex-col">
       <!-- Back to the post list: grey, black on hover, the arrow moves left a little -->
       <a
         href="/me#blog"
+        target="_blank"
+        rel="noopener noreferrer"
         class="group self-start inline-flex items-center gap-1.5 -ml-0.5 py-1 font-mono text-xs text-[#64748b] hover:text-[#090a0f] transition-colors"
       >
         <svg class="w-3 h-3 transition-transform duration-150 group-hover:-translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

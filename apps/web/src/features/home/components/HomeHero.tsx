@@ -66,7 +66,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                 className="absolute top-0 inset-x-0 z-50 bg-transparent"
             />
 
-            <div className="flex flex-col items-center justify-start pt-[19vh] md:pt-[26vh] h-full flex-1 gap-6 animate-in fade-in duration-500 max-w-4xl mx-auto px-4 w-full shrink-0 relative">
+            <div className="flex flex-col items-center justify-start pt-[19vh] md:pt-[calc(26vh/var(--zoom))] h-full flex-1 gap-6 animate-in fade-in duration-500 max-w-4xl mx-auto px-4 w-full shrink-0 relative">
                 {/* hidden original logo to preserve exact vertical layout flow */}
                 <div
                     className="flex flex-col items-center gap-3 text-center relative -left-[8px] opacity-0 pointer-events-none select-none"

@@ -275,6 +275,32 @@ button:focus-visible,
     background-color: rgba(234, 184, 57, 0.6) !important;
 }
 
+/* Big screens: the whole app is drawn a step larger, as if the browser zoom were set higher.
+   Phones and laptops stay at 1. Inside the zoomed page 100vh and 100vw are the zoom times the
+   window, so a full-height box uses calc(100dvh / var(--zoom)). Code that writes measured
+   positions into a style reads them through shared/lib/pageZoom. */
+:root {
+    --zoom: 1;
+}
+@media (min-width: 1800px) {
+    :root {
+        --zoom: 1.1;
+    }
+}
+@media (min-width: 2200px) {
+    :root {
+        --zoom: 1.2;
+    }
+}
+@media (min-width: 3200px) {
+    :root {
+        --zoom: 1.5;
+    }
+}
+html {
+    zoom: var(--zoom);
+}
+
 html,
 body,
 #root {

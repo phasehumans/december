@@ -103,6 +103,8 @@ describe('apps/docs page content & layout tests', () => {
             expect(headerHtml).toContain('<nav class="flex items-center')
             expect(headerHtml).toContain('href="/docs"')
             expect(headerHtml).toContain('href="/me"')
+            // /me always opens in a new tab
+            expect(headerHtml).toMatch(/<a[^>]*href="\/me"[^>]*target="_blank"/)
             expect(headerHtml).not.toContain('href="/blog"')
             expect(headerHtml).not.toContain('https://x.com/phasehumans')
             expect(headerHtml).not.toContain('https://github.com/phasehumans')

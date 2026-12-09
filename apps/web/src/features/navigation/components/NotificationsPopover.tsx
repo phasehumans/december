@@ -14,6 +14,7 @@ import {
 } from '@/features/notification/lib/notificationLinks'
 import { ListArt } from '@/features/sessions/components/ListParts'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
 interface NotificationsPopoverProps {
@@ -57,12 +58,13 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
             const anchor = anchorRef.current
             if (!anchor) return
 
-            const rect = anchor.getBoundingClientRect()
-            const popoverWidth = Math.min(260, window.innerWidth - 20)
-            const left = Math.max(10, Math.min(rect.left, window.innerWidth - popoverWidth - 10))
+            const rect = cssRect(anchor)
+            const viewport = viewportSize()
+            const popoverWidth = Math.min(260, viewport.width - 20)
+            const left = Math.max(10, Math.min(rect.left, viewport.width - popoverWidth - 10))
 
             setPosition({
-                bottom: window.innerHeight - rect.top + 12,
+                bottom: viewport.height - rect.top + 12,
                 left,
                 width: popoverWidth,
             })

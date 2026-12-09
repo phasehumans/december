@@ -12,6 +12,7 @@ import { ListArt, type ListArtKind } from '@/features/sessions/components/ListPa
 import { Modal, ModalSheetContext } from '@/shared/components/ui/Modal'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { cssRect } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 // shared parts for the Connections page. every style here is copied from an existing
@@ -485,8 +486,9 @@ export function ChoiceGroup<T extends string>({
         const box = boxRef.current
         const chosen = box?.querySelector<HTMLElement>('[aria-checked="true"]')
         if (!box || !chosen) return
-        const boxRect = box.getBoundingClientRect()
-        const chosenRect = chosen.getBoundingClientRect()
+        // scrollLeft is in CSS pixels, so the rects are too
+        const boxRect = cssRect(box)
+        const chosenRect = cssRect(chosen)
         if (chosenRect.right > boxRect.right) box.scrollLeft += chosenRect.right - boxRect.right
         else if (chosenRect.left < boxRect.left) box.scrollLeft -= boxRect.left - chosenRect.left
     }, [value])

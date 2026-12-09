@@ -29,6 +29,7 @@ import { repoKey, useConnectedRepos } from '@/features/profile/hooks/useConnecte
 import { usePreferences } from '@/features/profile/lib/preferences'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { Icons } from '@/shared/components/ui/Icons'
+import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 
 // the balance a session needs to start on credits (the server's default
 // MIN_SESSION_START_BALANCE_IN_CENTS); under it, a saved key is the better start
@@ -673,8 +674,8 @@ export const usePromptInputController = ({
         const isAnyDropdownOpen =
             isAtTriggered || isReposTriggered || isSessionsTriggered || isSecretsTriggered
         if (isAnyDropdownOpen && textareaRef.current) {
-            const rect = textareaRef.current.getBoundingClientRect()
-            const spaceBelow = window.innerHeight - rect.bottom
+            const rect = cssRect(textareaRef.current)
+            const spaceBelow = viewportSize().height - rect.bottom
             if (spaceBelow < 320 && rect.top > spaceBelow) {
                 setDropdownPosition('top')
             } else {

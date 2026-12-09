@@ -1,6 +1,7 @@
 import { Check, ChevronRight } from 'lucide-react'
 import React from 'react'
 
+import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 export interface CascadeItem {
@@ -90,8 +91,8 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
         const root = rootRef.current
         if (row && root) {
             setSideTop(row.offsetTop - 4)
-            const rect = root.getBoundingClientRect()
-            setIsSideBelow(rect.right + SIDE_WIDTH + 14 > window.innerWidth)
+            const rect = cssRect(root)
+            setIsSideBelow(rect.right + SIDE_WIDTH + 14 > viewportSize().width)
         }
         setOpenId(id)
     }, [])
@@ -159,9 +160,9 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
         if (!openId || !root || !side) return
 
         const fit = () => {
-            const windowHeight = window.innerHeight
+            const windowHeight = viewportSize().height
             // read from the layout, so the opening zoom of the menu does not change it
-            const parentTop = root.offsetParent?.getBoundingClientRect().top ?? 0
+            const parentTop = root.offsetParent ? cssRect(root.offsetParent).top : 0
             const rootTop = parentTop + root.offsetTop
 
             if (isSideBelow) {

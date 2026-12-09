@@ -8,6 +8,7 @@ import { getSlashGroupLabel } from './slashModel'
 import type { SlashMenuState } from './useSlashMenu'
 
 import { Modal } from '@/shared/components/ui/Modal'
+import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 interface SlashMenuProps {
@@ -42,13 +43,13 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
         const update = () => {
             const box = anchorRef.current?.closest('[data-prompt-box]')
             if (!box) return
-            const rect = box.getBoundingClientRect()
+            const rect = cssRect(box)
             const viewport = window.visualViewport
             const next = getSlashMenuPlacement({
                 boxTop: rect.top,
                 boxBottom: rect.bottom,
-                viewportTop: viewport?.offsetTop ?? 0,
-                viewportHeight: viewport?.height ?? window.innerHeight,
+                viewportTop: toCssPx(viewport?.offsetTop ?? 0),
+                viewportHeight: viewport ? toCssPx(viewport.height) : viewportSize().height,
                 // the 'auto' default reads as a plain string, so the type is named again
                 placement: placement as 'auto' | 'top',
             })

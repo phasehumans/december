@@ -207,7 +207,7 @@ const Sidebar: React.FC<
     return (
         <div
             className={cn(
-                'hidden md:flex flex-col h-screen bg-sidebar border-r border-white/5 pt-0 pb-0 z-[60] font-sans transition-all duration-300',
+                'hidden md:flex flex-col h-screen min-[1800px]:h-full bg-sidebar border-r border-white/5 pt-0 pb-0 z-[60] font-sans transition-all duration-300',
                 isCollapsed ? 'w-[56px] items-center' : 'w-[200px]'
             )}
         >

@@ -147,10 +147,18 @@
     let glowY = 0;
     let glowAmount = 0;
 
+    // Rects and pointer positions are screen pixels; on wide screens the page is zoomed
+    // (html { zoom } in global.css), so they are turned into the CSS pixels of the canvas grid
+    const pageZoom = () => {
+      const root = document.documentElement;
+      return root.offsetWidth ? root.getBoundingClientRect().width / root.offsetWidth : 1;
+    };
+
     const layout = () => {
+      const zoom = pageZoom();
       const sectionRect = section.getBoundingClientRect();
-      const width = sectionRect.width;
-      const height = sectionRect.height;
+      const width = sectionRect.width / zoom;
+      const height = sectionRect.height / zoom;
 
       cols = Math.ceil(width / PIXEL);
       const rows = Math.ceil(height / PIXEL);
@@ -162,10 +170,10 @@
 
       const canvasRect = canvas.getBoundingClientRect();
       const toLocal = (r: DOMRect) => ({
-        left: r.left - canvasRect.left,
-        right: r.right - canvasRect.left,
-        top: r.top - canvasRect.top,
-        bottom: r.bottom - canvasRect.top,
+        left: (r.left - canvasRect.left) / zoom,
+        right: (r.right - canvasRect.left) / zoom,
+        top: (r.top - canvasRect.top) / zoom,
+        bottom: (r.bottom - canvasRect.top) / zoom,
       });
 
       const sourceEl = section.querySelector<HTMLElement>('[data-dither-source]');
@@ -310,14 +318,15 @@
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
       const rect = canvas.getBoundingClientRect();
-      pointerX = e.clientX - rect.left;
-      pointerY = e.clientY - rect.top;
+      const zoom = pageZoom();
+      pointerX = (e.clientX - rect.left) / zoom;
+      pointerY = (e.clientY - rect.top) / zoom;
       if (!pointerIn) {
         // Start the trail at the pointer, not at the last place it left
         glowX = pointerX;
         glowY = pointerY;
       }
-      pointerIn = pointerY >= 0 && pointerY <= rect.height;
+      pointerIn = pointerY >= 0 && pointerY <= rect.height / zoom;
     };
     const onPointerLeave = () => {
       pointerIn = false;

@@ -22,6 +22,7 @@ import {
 import { useByokList } from '@/features/profile/hooks/useByokData'
 import { useBottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
+import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 interface ModelControlProps {
@@ -577,8 +578,8 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                 aria-expanded={isMenuOpen}
                 onClick={(event) => {
                     if (!isMenuOpen) {
-                        const rect = event.currentTarget.getBoundingClientRect()
-                        const spaceBelow = window.innerHeight - rect.bottom
+                        const rect = cssRect(event.currentTarget)
+                        const spaceBelow = viewportSize().height - rect.bottom
                         setMenuPlacement(
                             spaceBelow < 250 && rect.top > spaceBelow ? 'top' : 'bottom'
                         )

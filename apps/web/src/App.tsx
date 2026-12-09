@@ -164,7 +164,7 @@ const App: React.FC = () => {
     return (
         <>
             {showOpeningLoader && <LogoLoader />}
-            <div className="flex w-full h-dvh bg-background text-textMain overflow-hidden font-sans">
+            <div className="flex w-full h-dvh min-[1800px]:h-full bg-background text-textMain overflow-hidden font-sans">
                 <AppSideNavigation
                     showSidebar={showSidebar}
                     currentView={view}

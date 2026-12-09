@@ -7,6 +7,7 @@ interface Props {
 }
 
 const { activePath = '/' } = Astro.props;
+const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localhost:3000' : 'https://app.trydecember.com');
 ---
 
 <header class="relative top-auto z-20 w-full bg-white sm:bg-transparent transition-colors">
@@ -17,8 +18,8 @@ const { activePath = '/' } = Astro.props;
       <span class="text-[#64748b]">{version}</span>
     </a>
 
-    <!-- Nav Items (Right): docs and blog on all sizes -->
-    <div class="flex items-center gap-2 sm:gap-5 font-mono text-xs sm:text-sm shrink-0">
+    <!-- Nav Items (Right): docs and blog on all sizes, sign in from sm up -->
+    <div class="flex items-center gap-3.5 sm:gap-5 font-mono text-xs sm:text-sm shrink-0">
       <nav class="flex items-center gap-3.5 sm:gap-4 font-mono text-xs sm:text-sm" aria-label="Main navigation">
         <a 
           href="/docs" 
@@ -30,7 +31,9 @@ const { activePath = '/' } = Astro.props;
         </a>
 
         <a 
-          href="/me" 
+          href="/me"
+          target="_blank"
+          rel="noopener noreferrer"
           class={`transition-colors py-1 ${
             activePath.startsWith('/blog') ? 'text-[#87b2f4]' : 'text-[#475569]'
           }`}
@@ -38,6 +41,13 @@ const { activePath = '/' } = Astro.props;
           blog
         </a>
       </nav>
+
+      <a
+        href={`${appUrl}/login`}
+        class="hidden sm:inline-flex h-7 items-center px-2.5 border border-[#090a0f] bg-[#090a0f] text-white hover:bg-[#27272a] transition-colors whitespace-nowrap"
+      >
+        sign in
+      </a>
     </div>
     <SectionDivider edge="bottom" hideOnMobile />
   </div>

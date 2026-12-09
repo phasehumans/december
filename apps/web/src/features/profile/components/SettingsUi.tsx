@@ -10,6 +10,7 @@ export { blueButtonClass, outlineButtonClass } from './settingsStyles'
 
 import { isConnectionsDemoActive } from '@/features/connections/lib/connectionsDemo'
 import { ListArt, type ListArtKind } from '@/features/sessions/components/ListParts'
+import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 // shared parts for the settings pages. the pages are connected to the server. a few parts
@@ -146,15 +147,16 @@ export function SettingsSelect<T extends string>({
 
     // place the menu under the button, or above it when the space below is short
     const place = React.useCallback(() => {
-        const rect = triggerRef.current?.getBoundingClientRect()
-        if (!rect) return
+        if (!triggerRef.current) return
+        const rect = cssRect(triggerRef.current)
+        const viewport = viewportSize()
         const menuHeight = Math.min(280, items.length * 32 + 8)
-        const below = window.innerHeight - rect.bottom
+        const below = viewport.height - rect.bottom
         const openUp = below < menuHeight + 12 && rect.top > below
         setPosition({
             left: rect.left,
             minWidth: rect.width,
-            ...(openUp ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
+            ...(openUp ? { bottom: viewport.height - rect.top + 4 } : { top: rect.bottom + 4 }),
         })
     }, [items.length])
 
