@@ -1,5 +1,5 @@
 import { execSync } from 'child_process'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 
 import { beforeAll, describe, expect, it } from 'bun:test'
@@ -46,9 +46,9 @@ describe('apps/docs static build verification', () => {
         // CLI install command
         expect(indexHtml).toContain('npm install -g @trydecember/cli')
 
-        // Links to app.trydecember.com for Web Workspace and Login
+        // Links to app.trydecember.com: the sign up buttons (the navbar has no sign in)
         expect(indexHtml).toContain('https://app.trydecember.com')
-        expect(indexHtml).toContain('https://app.trydecember.com/login')
+        expect(indexHtml).toContain('https://app.trydecember.com/signup')
 
         // Instant authenticated redirect script for trydecember.com root
         expect(indexHtml).toContain('december_logged_in=1')
@@ -77,5 +77,26 @@ describe('apps/docs static build verification', () => {
         expect(sitemapXml).toContain('https://trydecember.com/docs')
         expect(sitemapXml).toContain('https://trydecember.com/privacy')
         expect(sitemapXml).toContain('https://trydecember.com/terms')
+    })
+
+    it('generates an rss feed of every blog post, newest first', () => {
+        const rssXml = readFileSync(join(distDir, 'rss.xml'), 'utf-8')
+        expect(rssXml).toContain('<rss version="2.0"')
+        expect(rssXml).toContain('<atom:link href="https://trydecember.com/rss.xml" rel="self"')
+        const postCount = readdirSync(join(import.meta.dir, '../src/pages/blog')).filter((file) =>
+            file.endsWith('.mdx')
+        ).length
+        expect(rssXml.match(/<item>/g)?.length).toBe(postCount)
+        expect(rssXml).toContain('<link>https://trydecember.com/blog/sent-folder</link>')
+        // Newest first: the May post comes after the November post
+        expect(rssXml.indexOf('/blog/sent-folder</link>')).toBeLessThan(
+            rssXml.indexOf('/blog/context-rot</link>')
+        )
+        expect(rssXml).not.toContain('Invalid Date')
+
+        // Pages point feed readers at it, and /me links to it beside the blog heading
+        const meHtml = readFileSync(join(distDir, 'me/index.html'), 'utf-8')
+        expect(meHtml).toContain('type="application/rss+xml"')
+        expect(meHtml).toContain('href="/rss.xml"')
     })
 })

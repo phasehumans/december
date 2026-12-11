@@ -91,12 +91,16 @@ describe('Profile Settings Notifications Tab Placement', () => {
         expect(screen.getByText('test@example.com')).toBeDefined()
         expect(screen.getByRole('button', { name: 'Edit name' })).toBeDefined()
         expect(screen.queryByText('Username')).toBeNull()
-        // an account with no password is offered to set one
-        expect(screen.getByRole('heading', { name: 'Password' })).toBeDefined()
+        // an account with no password is offered to set one. the row is in the Profile box:
+        // there is no Password section
+        expect(screen.queryByRole('heading', { name: 'Password' })).toBeNull()
+        expect(screen.getByText('Password')).toBeDefined()
         expect(screen.getByRole('button', { name: 'Set password' })).toBeDefined()
 
         // each button says its action and does not repeat the row label
-        expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toBeDefined()
+        // one beside the Devices heading (desktop), one in the "All devices" row (phones)
+        expect(screen.getAllByRole('button', { name: 'Sign out everywhere' }).length).toBe(2)
+        expect(screen.getByText('All devices')).toBeDefined()
         expect(screen.getByRole('button', { name: 'Delete account' })).toBeDefined()
 
         // Notification options (Project activity should not be present)

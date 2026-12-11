@@ -32,6 +32,6 @@
         "@types/bun": "latest",
         "typescript": "^5.0.0"
     },
-    "author": "Chaitanya Sonawane",
+    "author": "Chetan Sonawane",
     "license": "MIT"
 }

@@ -25,7 +25,7 @@ export const updateNameSchema = z
 export const changePasswordSchema = z
     .object({
         currentPassword: z.string().max(256, 'current password is incorrect').optional(),
-        newPassword: passwordSchema('new password'),
+        newPassword: passwordSchema('New password'),
     })
     .strict()
 

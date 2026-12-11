@@ -17,6 +17,7 @@ const { ProfileSecretsSettings } =
     await import('../src/features/profile/components/ProfileSecretsSettings')
 const { ChatPromptInput } = await import('../src/features/chat/components/ChatPromptInput')
 const { setSkeletonPreview } = await import('../src/shared/lib/skeletonPreview')
+const { formatListDate } = await import('../src/shared/lib/format')
 
 import type {
     BulkCreateSecretsInput,
@@ -207,7 +208,10 @@ describe('secrets settings page', () => {
             expect(within(all).getByText('All')).not.toBeNull()
             expect(within(all).getByText('Main api')).not.toBeNull()
             expect(within(all).getByText('All repositories · Main api')).not.toBeNull()
-            expect(within(all).getAllByText('Nov 25, 2026').length).toBeGreaterThan(0)
+            // "Nov 25" in 2026, "Nov 25, 2026" after it
+            expect(
+                within(all).getAllByText(formatListDate('2026-11-25T12:00:00.000Z')).length
+            ).toBeGreaterThan(0)
 
             // the repository shows with the letter case of the repository list
             await waitFor(() =>
@@ -295,8 +299,11 @@ describe('secrets settings page', () => {
             expect(await screen.findByText('2 of 2')).not.toBeNull()
 
             typeInto(screen.getByRole('textbox', { name: 'Search secrets' }), 'KEY_1')
-            // KEY_1 and KEY_10 to KEY_15: 7 rows, one page
-            expect(await screen.findByText('1 of 1')).not.toBeNull()
+            // KEY_1 and KEY_10 to KEY_15: 7 rows. they fit in one page, so the pager goes
+            await waitFor(() => expect(screen.queryByText('2 of 2')).toBeNull())
+            expect(screen.queryByText('1 of 1')).toBeNull()
+            expect((await screen.findAllByText('$KEY_1')).length).toBeGreaterThan(0)
+            expect(screen.getAllByText('$KEY_15').length).toBeGreaterThan(0)
         })
     })
 

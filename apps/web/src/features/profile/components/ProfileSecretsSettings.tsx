@@ -14,7 +14,7 @@ import {
     type BulkAddSecretsInput,
 } from './SecretDialogs'
 import { SecretsList } from './SecretsList'
-import { blueButtonClass, outlineButtonClass } from './settingsStyles'
+import { blueButtonClass, toolbarOutlineButtonClass } from './settingsStyles'
 import { SettingsPage } from './SettingsUi'
 
 import { SearchInput, matchesQuery } from '@/features/connections/components/ConnectionsUi'
@@ -199,7 +199,7 @@ export const ProfileSecretsSettings: React.FC = () => {
                         <button
                             type="button"
                             onClick={() => setIsBulkOpen(true)}
-                            className={`${outlineButtonClass} hidden md:block`}
+                            className={`${toolbarOutlineButtonClass} hidden md:block`}
                         >
                             Bulk add
                         </button>

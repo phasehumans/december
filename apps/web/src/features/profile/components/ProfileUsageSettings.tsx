@@ -26,6 +26,14 @@ const usageEventLabel = (row: UsageEvent): string | null => {
     return calls > 1 ? `AI search (${calls} searches)` : 'AI search'
 }
 
+/**
+ * The name of the model of a row: the name the server found in the model list December
+ * ships ("Claude Sonnet 5.5"). A model the list does not have shows its id with no provider
+ * in front ("my-model" for "openrouter/my-model").
+ */
+export const usageModelName = (row: Pick<UsageEvent, 'model' | 'modelLabel'>): string =>
+    row.modelLabel || row.model.split('/').pop() || row.model || '-'
+
 const RANGES = ['1d', '7d', '30d', '90d'].map((range) => ({ value: range, label: range }))
 
 const HOUR_MS = 60 * 60 * 1000
@@ -67,31 +75,16 @@ export const ProfileUsageSettings: React.FC = () => {
         })
     }
 
-    // Own-key runs are paid by the user's provider, so they show no December charge
-    const formatRowCost = (row: { costInCents: number; billingSource?: 'CREDITS' | 'OWN_KEY' }) =>
-        row.billingSource === 'OWN_KEY' ? 'your key' : `$${(row.costInCents / 100).toFixed(2)}`
-
-    const formatModelName = (model: string) => {
-        if (!model) return '-'
-        const lower = model.toLowerCase()
-        if (lower.includes('claude-sonnet')) return 'Claude Sonnet'
-        if (lower.includes('claude-opus')) return 'Claude Opus'
-        if (lower.includes('claude-haiku')) return 'Claude Haiku'
-        if (lower.includes('gpt-4o')) return 'GPT-4o'
-        if (lower.includes('gpt-4-turbo') || lower.includes('gpt-4t')) return 'GPT-4 Turbo'
-        if (lower.includes('gpt-4')) return 'GPT-4'
-        if (lower.includes('gpt-3.5') || lower.includes('gpt-35')) return 'GPT-3.5 Turbo'
-        if (lower.includes('gemini-2.5-flash')) return 'Gemini 2.5 Flash'
-        if (lower.includes('gemini-2.5-pro')) return 'Gemini 2.5 Pro'
-        if (lower.includes('gemini-2') || lower.includes('gemini')) return 'Gemini'
-        if (lower.includes('dall-e-3') || lower.includes('dalle3')) return 'DALL-E 3'
-        if (lower.includes('dall-e-2') || lower.includes('dalle2')) return 'DALL-E 2'
-
-        return model
-            .split('-')
-            .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-            .join(' ')
-    }
+    // Own-key runs are paid by the user's provider, so they show no December charge: the
+    // words are grey and not in the number font, so they do not read as an amount
+    const rowCost = (row: UsageEvent) =>
+        row.billingSource === 'OWN_KEY' ? (
+            <span className="font-sans font-normal text-[#7B7A79]">Your key</span>
+        ) : (
+            <span className="font-mono font-medium text-[#D6D5C9]">
+                ${(row.costInCents / 100).toFixed(2)}
+            </span>
+        )
 
     // a new range starts at its first page
     const handleRangeChange = (range: string) => {
@@ -148,32 +141,15 @@ export const ProfileUsageSettings: React.FC = () => {
     return (
         <SettingsPage title="Usage" subtitle={PAGE_SUBTITLES.usage}>
             <div className="flex flex-col gap-4">
-                {/* controls row */}
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2 flex-wrap">
-                        {/* quick filters: the same two-part switch as "Send with" on Account */}
-                        <ChoiceGroup
-                            label="Period"
-                            options={RANGES}
-                            value={timeRange}
-                            onChange={handleRangeChange}
-                        />
-                    </div>
-
-                    {/* total spent in place of download button */}
-                    {isLoading ? (
-                        <div className="flex items-center gap-1.5 text-[13px] text-[#9A9998]">
-                            <span>Total spent:</span>
-                            <Skeleton className="h-4 w-12 bg-white/[0.06] rounded" />
-                        </div>
-                    ) : (
-                        <div className="text-[13px] text-[#9A9998]">
-                            Total spent:{' '}
-                            <span className="text-[#D6D5C9] font-medium">
-                                ${(totals.costInCents / 100).toFixed(2)}
-                            </span>
-                        </div>
-                    )}
+                {/* the period. the sum of the period is the first number under it */}
+                <div className="flex items-center gap-2 flex-wrap">
+                    {/* quick filters: the same two-part switch as "Send with" on Account */}
+                    <ChoiceGroup
+                        label="Period"
+                        options={RANGES}
+                        value={timeRange}
+                        onChange={handleRangeChange}
+                    />
                 </div>
 
                 {!isLoading && !error && history && (
@@ -193,20 +169,20 @@ export const ProfileUsageSettings: React.FC = () => {
                 {isLoading ? (
                     <div className={listBoxClass}>
                         <div className={listHeaderClass}>
-                            <div className="flex md:hidden items-center justify-between">
-                                <span>Project / Date</span>
+                            <div className="flex lg:hidden items-center justify-between">
+                                <span>Session / Date</span>
                                 <span>Tokens / Cost</span>
                             </div>
-                            <div className="hidden md:grid grid-cols-[130px_200px_1fr_100px_70px] items-center">
+                            <div className="hidden lg:grid grid-cols-[130px_200px_1fr_100px_70px] items-center">
                                 <div>Date</div>
-                                <div>Project</div>
+                                <div>Session</div>
                                 <div>Model</div>
                                 <div>Tokens</div>
                                 <div className="text-right">Cost</div>
                             </div>
                         </div>
                         {/* Mobile skeletons (< md) */}
-                        <div className="flex md:hidden flex-col divide-y divide-[#2A2A2A]">
+                        <div className="flex lg:hidden flex-col divide-y divide-[#2A2A2A]">
                             {Array.from({ length: 5 }).map((_, i) => (
                                 <div key={i} className="p-3.5 flex flex-col gap-2">
                                     <div className="flex items-center justify-between">
@@ -218,7 +194,7 @@ export const ProfileUsageSettings: React.FC = () => {
                             ))}
                         </div>
                         {/* Desktop skeletons (>= md) */}
-                        <div className="hidden md:flex flex-col divide-y divide-[#2A2A2A]">
+                        <div className="hidden lg:flex flex-col divide-y divide-[#2A2A2A]">
                             {Array.from({ length: 6 }).map((_, i) => (
                                 <div
                                     key={i}
@@ -255,15 +231,15 @@ export const ProfileUsageSettings: React.FC = () => {
                         {/* Table Header: the same band as the Secrets list */}
                         <div className={listHeaderClass}>
                             {/* Mobile Header (< md) */}
-                            <div className="flex md:hidden items-center justify-between">
-                                <span>Project / Date</span>
+                            <div className="flex lg:hidden items-center justify-between">
+                                <span>Session / Date</span>
                                 <span>Tokens / Cost</span>
                             </div>
 
                             {/* Desktop Header (>= md) */}
-                            <div className="hidden md:grid grid-cols-[130px_200px_1fr_100px_70px] items-center">
+                            <div className="hidden lg:grid grid-cols-[130px_200px_1fr_100px_70px] items-center">
                                 <div>Date</div>
-                                <div>Project</div>
+                                <div>Session</div>
                                 <div>Model</div>
                                 <div>Tokens</div>
                                 <div className="text-right">Cost</div>
@@ -278,16 +254,14 @@ export const ProfileUsageSettings: React.FC = () => {
                                 {paginatedEvents.map((row) => (
                                     <div key={row.id} className="flex flex-col">
                                         {/* Mobile row (< md) */}
-                                        <div className="md:hidden p-3.5 flex flex-col gap-1.5 text-[13px]">
+                                        <div className="lg:hidden p-3.5 flex flex-col gap-1.5 text-[13px]">
                                             <div className="flex items-center justify-between gap-2">
                                                 <span className="font-medium text-[#D6D5C9] truncate">
                                                     {row.session?.title ||
                                                         usageEventLabel(row) ||
                                                         'Workspace event'}
                                                 </span>
-                                                <span className="font-mono font-medium text-[#D6D5C9] shrink-0">
-                                                    {formatRowCost(row)}
-                                                </span>
+                                                <span className="shrink-0">{rowCost(row)}</span>
                                             </div>
                                             <div className="flex items-center justify-between gap-2 font-sans text-[11.5px] text-[#7B7A79]">
                                                 <div className="flex items-center gap-1.5 min-w-0">
@@ -296,7 +270,7 @@ export const ProfileUsageSettings: React.FC = () => {
                                                     </span>
                                                     <span>•</span>
                                                     <span className="truncate">
-                                                        {formatModelName(row.model)}
+                                                        {usageModelName(row)}
                                                     </span>
                                                 </div>
                                                 <span className="font-mono text-[#7B7A79] shrink-0">
@@ -306,7 +280,7 @@ export const ProfileUsageSettings: React.FC = () => {
                                         </div>
 
                                         {/* Desktop row (>= md) */}
-                                        <div className="hidden md:grid grid-cols-[130px_200px_1fr_100px_70px] items-center px-4 py-3 text-[13px]">
+                                        <div className="hidden lg:grid grid-cols-[130px_200px_1fr_100px_70px] items-center px-4 py-3 text-[13px]">
                                             <div className="font-sans text-[13px] text-[#7B7A79]">
                                                 {formatRowDate(row.createdAt)}
                                             </div>
@@ -314,16 +288,12 @@ export const ProfileUsageSettings: React.FC = () => {
                                                 {row.session?.title || usageEventLabel(row) || '-'}
                                             </div>
                                             <div className="text-[#7B7A79] truncate pr-2">
-                                                {formatModelName(row.model)}
+                                                {usageModelName(row)}
                                             </div>
                                             <div className="text-[#D6D5C9] font-mono text-[12px]">
                                                 {row.totalTokens.toLocaleString()}
                                             </div>
-                                            <div className="text-right">
-                                                <span className="text-[#D6D5C9] font-mono font-medium">
-                                                    {formatRowCost(row)}
-                                                </span>
-                                            </div>
+                                            <div className="text-right">{rowCost(row)}</div>
                                         </div>
                                     </div>
                                 ))}
@@ -342,7 +312,7 @@ export const ProfileUsageSettings: React.FC = () => {
                         setLimit(next)
                         setOffset(0)
                     }}
-                    className="mt-5"
+                    className="-mt-1"
                 />
             </div>
         </SettingsPage>

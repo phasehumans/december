@@ -126,7 +126,8 @@ describe('usage page: totals', () => {
         expect(tile('Spent')).toBe('Spent$43.21')
         expect(tile('Tokens')).toBe('Tokens1.23M')
         expect(tile('Sessions')).toBe('Sessions7')
-        expect(view.container.textContent).toContain('Total spent: $43.21')
+        // one place for the sum: no "Total spent" line beside the period
+        expect(view.container.textContent).not.toContain('Total spent')
         expect(view.container.textContent).not.toContain('$1.00')
     })
 
@@ -144,8 +145,8 @@ describe('usage page: totals', () => {
         const view = renderUsage()
         await view.findAllByText('run k1')
 
-        expect(view.container.textContent).toContain('your key')
-        expect(view.container.textContent).toContain('Total spent: $0.00')
+        expect(view.container.textContent).toContain('Your key')
+        expect(view.container.textContent).toContain('Spent$0.00')
         expect(view.container.textContent).not.toContain('$0.10')
     })
 })
@@ -347,7 +348,7 @@ describe('usage page: pages', () => {
         expect(lastCall().get('offset')).toBe('10')
         expect(view.getByText('2 of 3')).toBeTruthy()
         // the totals stay: they are for the range, not for the page
-        expect(view.container.textContent).toContain('Total spent: $2.50')
+        expect(view.container.textContent).toContain('Spent$2.50')
 
         fireEvent.click(view.getByRole('button', { name: 'Next page' }))
         await view.findAllByText('run p20-1')

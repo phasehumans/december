@@ -15,7 +15,13 @@ import type { AuthModalAuthStepProps } from '@/features/auth/types'
 
 import { getWebUrl } from '@/shared/config/env'
 
-const legalLinkClass = 'text-white hover:text-[#EDEDED] transition-colors'
+const legalLinkClass =
+    'text-[#a3a3a3] hover:text-white underline-offset-2 hover:underline transition-colors'
+
+// on a phone the keyboard would cover the GitHub and Google buttons, so only a mouse
+// or trackpad starts with the cursor in the email box
+const startsInEmail = () =>
+    typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches
 
 export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
     authMode,
@@ -36,6 +42,13 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
 }) => {
     const isSignup = authMode === 'signup'
     const [showPassword, setShowPassword] = React.useState(false)
+    const emailRef = React.useRef<HTMLInputElement>(null)
+
+    React.useEffect(() => {
+        if (startsInEmail()) {
+            emailRef.current?.focus()
+        }
+    }, [])
 
     return (
         <div className="flex flex-col">
@@ -83,14 +96,15 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                 <div className="flex-1 border-t border-[#262626]"></div>
             </div>
 
-            <form onSubmit={onSubmit} className="flex flex-col gap-2.5">
+            <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2.5">
                 <input
+                    ref={emailRef}
                     id="auth-email"
                     aria-label="Email address"
                     type="email"
                     required
                     autoComplete="email"
-                    placeholder="you@example.com"
+                    placeholder="chetan@trydecember.com"
                     value={email}
                     onChange={(event) => onEmailChange(event.target.value)}
                     disabled={isAuthPending}

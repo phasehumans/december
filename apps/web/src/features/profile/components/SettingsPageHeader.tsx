@@ -4,8 +4,11 @@ import {
     pageSubtitleClass,
     pageTitleClass,
     sectionDescriptionClass,
+    sectionSpaceClass,
     sectionTitleClass,
 } from './settingsStyles'
+
+import { cn } from '@/shared/lib/utils'
 
 /**
  * The heading of a settings subpage: the page name and one grey line under it, in the
@@ -15,7 +18,7 @@ export const SettingsPageHeader: React.FC<{
     title: string
     subtitle: React.ReactNode
 }> = ({ title, subtitle }) => (
-    <div className="flex flex-col mb-5 md:mb-6">
+    <div className={cn('flex flex-col', sectionSpaceClass)}>
         <h1 className={pageTitleClass}>{title}</h1>
         <p className={pageSubtitleClass}>{subtitle}</p>
     </div>

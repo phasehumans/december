@@ -34,7 +34,10 @@ import { ImportSetupModal } from './ImportSetupModal'
 
 import type { ConnectionsSkill, SkillRunner } from '../types'
 
-import { outlineButtonClass } from '@/features/profile/components/settingsStyles'
+import {
+    outlineButtonClass,
+    toolbarOutlineButtonClass,
+} from '@/features/profile/components/settingsStyles'
 import { cn } from '@/shared/lib/utils'
 
 // the same rules as the server
@@ -71,11 +74,13 @@ const SkillsList: React.FC = () => {
 
     const visible = skills
     const filtered = visible.filter((skill) => matchesQuery(query, skill.name, skill.description))
-    const importButton = (
+    // desktop only. beside the search box it is as tall as the box; in the empty list it is
+    // the small button, the same as the one next to it
+    const importButton = (inToolbar: boolean) => (
         <button
             type="button"
             onClick={() => setIsImportOpen(true)}
-            className={`${outlineButtonClass} hidden md:block`}
+            className={`${inToolbar ? toolbarOutlineButtonClass : outlineButtonClass} hidden md:block`}
         >
             Import
         </button>
@@ -87,7 +92,7 @@ const SkillsList: React.FC = () => {
                 <div className="flex items-center gap-2">
                     <SearchInput value={query} onChange={setQuery} placeholder="Search skills" />
                     <span className="hidden md:block flex-1" />
-                    {importButton}
+                    {importButton(true)}
                     <PrimaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
                         New skill
                     </PrimaryButton>
@@ -113,7 +118,7 @@ const SkillsList: React.FC = () => {
                                 <SecondaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
                                     New skill
                                 </SecondaryButton>
-                                {importButton}
+                                {importButton(false)}
                             </div>
                         }
                     >

@@ -13,7 +13,7 @@ This page helps you start your first December session. You can use December in y
 
 ### Install the CLI
 
-1. Install the CLI with npm:
+1. Install the CLI with npm. You need Node.js 18 or later:
 
 <InstallCommand class="my-5 max-w-[540px]" />
 
@@ -28,7 +28,7 @@ december
 
 December needs a model to work. Run `/login` and pick one of these options:
 
-- Link a plan: Use a plan you already pay for. December supports Claude, ChatGPT, GitHub Copilot, and Gemini plans.
+- Link a plan: Use a plan you already pay for. December supports Claude, ChatGPT, GitHub Copilot, Gemini, and Amazon Q Developer plans.
 - Sign in with December: Use the credits in your December Cloud account.
 - Use your own keys: Add API keys for OpenAI, Anthropic, Gemini, OpenRouter, or DeepSeek.
 
@@ -39,6 +39,7 @@ After you connect a model, type what you want December to do. For example: "fix 
 December Cloud runs your project in a sandbox. You do not need to install anything.
 
 1. Go to [app.trydecember.com](https://app.trydecember.com) and sign in.
-2. Describe what you want to build, or connect a GitHub repository.
-3. December starts a sandbox, writes the code, and starts your app.
-4. Use the preview to test your app in the browser. The preview also shows console logs.
+2. Add credits in **Settings > Billing**, or add your own API key in **Settings > API keys**. A new account starts with no credits.
+3. Describe what you want to build, or connect a GitHub repository.
+4. December starts a sandbox, writes the code, and starts your app.
+5. Use the preview to test your app in the browser. The preview also shows console errors and network errors.

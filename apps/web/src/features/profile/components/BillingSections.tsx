@@ -50,7 +50,9 @@ const LimitRow: React.FC<{
 
     return (
         <SettingsRow label={label}>
+            {/* a limit that is off has a dim amount: it still takes a new number */}
             <div
+                className={cents === null ? 'opacity-50' : undefined}
                 onBlur={saveAmount}
                 onKeyDown={(event) => {
                     if (event.key === 'Enter') saveAmount()

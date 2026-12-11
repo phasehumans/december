@@ -1599,7 +1599,7 @@
 
 ### Bug Fixes
 
-- _(chaitanya)_ Fix cli renderer err" (#201)
+- _(chetan)_ Fix cli renderer err" (#201)
 - _(agent)_ Congif overrides
 - Comprehensive session persistence and TUI UX fixes
 - Comprehensive session persistence and TUI UX fixes (#203)
@@ -1928,7 +1928,7 @@
 ### Bug Fixes
 
 - Profile endpoints
-- _(ui)_ Ui #15 from phasehumans/chaitanya/ui-redesign
+- _(ui)_ Ui #15 from phasehumans/chetan/ui-redesign
 - Auth module and err handling
 - Types and messages
 - _(module)_ Fix modules and setup code-gen(#16)

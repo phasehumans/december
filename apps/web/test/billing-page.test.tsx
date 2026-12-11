@@ -641,16 +641,17 @@ describe('billing page: phones', () => {
         setPhone(true)
         const view = renderBilling()
         await waitFor(() => expect(historyRows(view.container)).toHaveLength(5))
-        const phoneRow = historyRows(view.container)[0]!.querySelector('.md\\:hidden')
+        const phoneRow = historyRows(view.container)[0]!.querySelector('.lg\\:hidden')
         expect(phoneRow).toBeTruthy()
         expect(phoneRow?.className).not.toContain('grid')
         // the date and the status are on the second line of the phone row
         expect(phoneRow?.textContent).toContain('Paid')
-        // the desktop grid of the row and of the header is hidden under md: no row shows twice
+        // the desktop grid of the row and of the header is hidden under lg (1024px), so a
+        // tablet gets the phone rows and no row shows twice
         expect(view.container.querySelectorAll('[class*="grid-cols-[120px"]')).toHaveLength(6)
         for (const grid of view.container.querySelectorAll('[class*="grid-cols-[120px"]')) {
             expect(grid.className.split(' ')).toContain('hidden')
-            expect(grid.className.split(' ')).toContain('md:grid')
+            expect(grid.className.split(' ')).toContain('lg:grid')
             expect(grid.className.split(' ')).not.toContain('grid')
         }
     })
@@ -663,11 +664,11 @@ describe('billing page: phones', () => {
         expect(show.closest('.hidden.md\\:flex')).toBeTruthy()
     })
 
-    test('a one-page history has no pager on phones', async () => {
+    test('a history of 10 rows or fewer has no pager and no "Show"', async () => {
         const view = renderBilling()
         await waitFor(() => expect(historyRows(view.container)).toHaveLength(5))
-        const pager = view.getByText('1 of 1').closest('div.items-center.justify-between')
-        expect(pager?.className).toContain('hidden md:flex')
+        expect(view.queryByText('1 of 1')).toBeNull()
+        expect(view.queryByRole('button', { name: 'Rows per page' })).toBeNull()
     })
 
     test('Pay is a full-width button in the phone sheet, with Razorpay under it', async () => {

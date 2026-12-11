@@ -24,7 +24,9 @@ import {
     PAGE_SUBTITLES,
     pageSubtitleClass,
     pageTitleClass,
+    sectionSpaceClass,
 } from '@/features/profile/components/settingsStyles'
+import { cn } from '@/shared/lib/utils'
 
 /** the accounts (GitHub, GitLab) are on the Repositories page (U7-A) */
 const REPOSITORIES_PATH = '/settings/repositories'
@@ -117,10 +119,10 @@ export const ConnectionsPage: React.FC = () => {
                 }
             />
 
-            <div className="relative z-10 mx-auto max-w-[900px] px-4 sm:px-6 pb-8 pt-4 md:p-16 flex flex-col">
+            <div className="relative z-10 mx-auto max-w-[900px] px-4 sm:px-6 pb-8 pt-4 md:px-6 md:py-16 lg:px-16 flex flex-col">
                 {!isDetail && (
                     <>
-                        <div className="flex flex-col min-w-0 mb-5 md:mb-6">
+                        <div className={cn('flex flex-col min-w-0', sectionSpaceClass)}>
                             <h1 className={pageTitleClass}>Connections</h1>
                             <p className={pageSubtitleClass}>{PAGE_SUBTITLES.connections}</p>
                         </div>

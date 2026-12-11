@@ -134,8 +134,10 @@ export const ProfilePullRequestSettings: React.FC = () => {
                 <SettingsRow
                     label="Branch name starts with"
                     hint={prefixError ?? errorFor('branchPrefix')}
+                    stackOnPhone
                 >
                     <div
+                        className="w-full md:w-auto"
                         onBlur={commitPrefix}
                         onKeyDown={(event) => {
                             if (event.key === 'Enter') (event.target as HTMLElement).blur()
@@ -149,6 +151,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
                                 setPrefixError(null)
                             }}
                             mono
+                            fillOnPhone
                         />
                     </div>
                 </SettingsRow>
@@ -168,12 +171,13 @@ export const ProfilePullRequestSettings: React.FC = () => {
                         onChange={(value) => set({ prAuthor: value })}
                     />
                 </SettingsRow>
-                <SettingsRow label="Commit author" hint={errorFor('commitAuthor')}>
+                <SettingsRow label="Commit author" hint={errorFor('commitAuthor')} stackOnPhone>
                     <ChoiceGroup
                         label="Commit author"
                         options={COMMIT_AUTHOR}
                         value={settings.commitAuthor}
                         onChange={(value) => set({ commitAuthor: value })}
+                        fill
                     />
                 </SettingsRow>
             </SettingsSection>
@@ -182,13 +186,18 @@ export const ProfilePullRequestSettings: React.FC = () => {
                 title="Replies"
                 description="How December answers comments and failed checks."
             >
-                <SettingsRow label="Answer review comments" hint={errorFor('reviewReplies')}>
+                <SettingsRow
+                    label="Answer review comments"
+                    hint={errorFor('reviewReplies')}
+                    stackOnPhone
+                >
                     <ChoiceGroup
                         label="Answer review comments"
                         options={REPLIES}
                         value={settings.reviewReplies}
                         disabled={isPaused}
                         onChange={(value) => set({ reviewReplies: value })}
+                        fill
                     />
                 </SettingsRow>
                 <SettingsRow
@@ -205,13 +214,18 @@ export const ProfilePullRequestSettings: React.FC = () => {
             </SettingsSection>
 
             <SettingsSection title="Review" description="Which pull requests December reviews.">
-                <SettingsRow label="Review pull requests" hint={errorFor('autoReview')}>
+                <SettingsRow
+                    label="Review pull requests"
+                    hint={errorFor('autoReview')}
+                    stackOnPhone
+                >
                     <ChoiceGroup
                         label="Review pull requests"
                         options={REVIEW}
                         value={settings.autoReview}
                         disabled={isPaused}
                         onChange={(value) => set({ autoReview: value })}
+                        fill
                     />
                 </SettingsRow>
             </SettingsSection>

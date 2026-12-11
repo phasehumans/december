@@ -106,12 +106,12 @@ describe('useCliStore activeMessages handling', () => {
     })
 
     it('extracts skill invocation command from [Skill Invocation: /...] prompt header for resume', () => {
-        const legacySkillContent = `[Skill Invocation: /ask-matt] (Skill Directory: /home/chaitanya/.agents/skills/ask-matt)\n\nPlease follow the procedures from skill 'ask-matt':\n\n# Ask Matt`
+        const legacySkillContent = `[Skill Invocation: /ask-matt] (Skill Directory: /home/chetan/.agents/skills/ask-matt)\n\nPlease follow the procedures from skill 'ask-matt':\n\n# Ask Matt`
         const match = legacySkillContent.match(/^\[Skill Invocation: (\/[^\]]+)\]/)
         expect(match).toBeTruthy()
         expect(match?.[1]).toBe('/ask-matt')
 
-        const legacySkillWithArgs = `[Skill Invocation: /tdd auth-service] (Skill Directory: /home/chaitanya/.agents/skills/tdd)\n\nPlease follow the procedures from skill 'tdd':\n\n# TDD`
+        const legacySkillWithArgs = `[Skill Invocation: /tdd auth-service] (Skill Directory: /home/chetan/.agents/skills/tdd)\n\nPlease follow the procedures from skill 'tdd':\n\n# TDD`
         const matchWithArgs = legacySkillWithArgs.match(/^\[Skill Invocation: (\/[^\]]+)\]/)
         expect(matchWithArgs).toBeTruthy()
         expect(matchWithArgs?.[1]).toBe('/tdd auth-service')

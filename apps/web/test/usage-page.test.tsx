@@ -105,7 +105,8 @@ describe('usage page: rows', () => {
         expect(lastCall().get('offset')).toBe('0')
         // $0.12345 shows as $0.12 on the desktop and the phone row
         expect(view.getAllByText('$0.12').length).toBe(6)
-        expect(view.getAllByText('GPT-4o').length).toBeGreaterThan(0)
+        // a row the server sent no model name for shows the model id
+        expect(view.getAllByText('gpt-4o').length).toBeGreaterThan(0)
     })
 
     test('a daily AI search row says how many searches it has', async () => {
@@ -116,10 +117,22 @@ describe('usage page: rows', () => {
         await waitFor(() => expect(view.getAllByText('AI search (3 searches)').length).toBe(2))
     })
 
-    test('a run on the user key says "your key" in place of a cost', async () => {
+    test('a run on the user key says "Your key" in place of a cost', async () => {
         historyReply = rangeOf(1, () => event('k1', { billingSource: 'OWN_KEY' }))
         const view = renderUsage()
-        await waitFor(() => expect(view.getAllByText('your key').length).toBe(2))
+        await waitFor(() => expect(view.getAllByText('Your key').length).toBe(2))
+    })
+
+    test('a row shows the model name of the server, or the id with no provider', async () => {
+        historyReply = rangeOf(2, (i) =>
+            i === 0
+                ? event('m1', { model: 'claude-sonnet-5-5', modelLabel: 'Claude Sonnet 5.5' })
+                : event('m2', { model: 'openrouter/my-own-model', modelLabel: null })
+        )
+        const view = renderUsage()
+        // each row is in the page two times: the phone row and the desktop row
+        await waitFor(() => expect(view.getAllByText('Claude Sonnet 5.5').length).toBe(2))
+        expect(view.getAllByText('my-own-model').length).toBe(2)
     })
 
     test('says so when usage does not load', async () => {
@@ -201,11 +214,17 @@ describe('usage page: page size and pager', () => {
         ).toBe(true)
     })
 
-    test('phones: "Show" is for wide screens, and a one-page list has no pager', async () => {
+    test('a list of 10 rows or fewer has no pager and no "Show"', async () => {
         const view = renderUsage()
         await view.findAllByText('run e1')
-        const pager = view.getByText('1 of 1').closest('div.items-center.justify-between')
-        expect(pager?.className).toContain('hidden md:flex')
+        expect(view.queryByText('1 of 1')).toBeNull()
+        expect(view.queryByRole('button', { name: 'Rows per page' })).toBeNull()
+    })
+
+    test('phones: "Show" is for wide screens', async () => {
+        historyReply = rangeOf(11)
+        const view = renderUsage()
+        await view.findByText('1 of 2')
         expect(
             view.getByRole('button', { name: 'Rows per page' }).closest('.hidden.md\\:flex')
         ).toBeTruthy()
@@ -224,7 +243,7 @@ describe('usage page: page size and pager', () => {
         historyReply = rangeOf(1, () => event('m1', { model: 'some-very-long-model-name-v2' }))
         const view = renderUsage()
         await view.findAllByText('run m1')
-        const model = view.getAllByText('Some Very Long Model Name V2')[0]!
+        const model = view.getAllByText('some-very-long-model-name-v2')[0]!
         expect(model.className).toContain('truncate')
         expect(model.parentElement?.className).toContain('min-w-0')
     })

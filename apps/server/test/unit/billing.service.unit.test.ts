@@ -439,8 +439,20 @@ describe('Billing Service - Unit Tests', () => {
             const pEnd = new Date('2026-01-02T00:00:00.000Z')
 
             billingRepository.findManyUsageEvents = (async () => [
-                { id: 'ev-1', periodStart: pStart, periodEnd: pEnd, costInCents: 50 },
-                { id: 'ev-2', periodStart: pStart, periodEnd: pEnd, costInCents: 30 },
+                {
+                    id: 'ev-1',
+                    model: 'claude-sonnet-5-5',
+                    periodStart: pStart,
+                    periodEnd: pEnd,
+                    costInCents: 50,
+                },
+                {
+                    id: 'ev-2',
+                    model: 'my-own-model',
+                    periodStart: pStart,
+                    periodEnd: pEnd,
+                    costInCents: 30,
+                },
             ]) as any
 
             billingRepository.countUsageEvents = (async () => 2) as any
@@ -453,6 +465,9 @@ describe('Billing Service - Unit Tests', () => {
                 })
 
                 expect(res.events.length).toBe(2)
+                // the name comes from the bundled model list. an id it does not have has none
+                expect(res.events[0]?.modelLabel).toBe('Claude Sonnet 5.5')
+                expect(res.events[1]?.modelLabel).toBeNull()
                 expect(res.total).toBe(2)
                 expect(res.totals.costInCents).toBe(80)
                 expect('periods' in res).toBe(false)

@@ -102,7 +102,7 @@ export const globalRateLimiter = createRateLimiter({
 export const authRateLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
     limit: env.RATE_LIMIT_AUTH ?? (isDevelopment ? 100 : 30),
-    message: 'Too many authentication attempts, please try again after 15 minutes',
+    message: 'Too many sign-in attempts. Try again in 15 minutes.',
     prefix: 'rl:auth:',
 })
 

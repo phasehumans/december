@@ -24,7 +24,7 @@ export const AuthModalForgotEmailStep: React.FC<AuthModalForgotEmailStepProps> =
             </p>
         </div>
 
-        <form onSubmit={onSubmit} className="flex flex-col gap-2.5">
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2.5">
             <input
                 id="forgot-email"
                 aria-label="Email address"
@@ -32,7 +32,7 @@ export const AuthModalForgotEmailStep: React.FC<AuthModalForgotEmailStepProps> =
                 required
                 autoFocus
                 autoComplete="email"
-                placeholder="you@example.com"
+                placeholder="chetan@trydecember.com"
                 value={email}
                 onChange={(event) => onEmailChange(event.target.value)}
                 disabled={isPending}

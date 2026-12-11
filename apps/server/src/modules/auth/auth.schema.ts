@@ -5,27 +5,28 @@ import { z } from 'zod'
 const referralCodeSchema = z.string().trim().min(1).max(64).optional().catch(undefined)
 
 const emailSchema = z
-    .string({ message: 'email is required' })
+    .string({ message: 'Enter your email address.' })
     .trim()
     .toLowerCase()
-    .email('please enter a valid email address')
+    .email('Enter a valid email address.')
 
 const otpSchema = z
-    .string({ message: 'code is required' })
-    .regex(/^\d{6}$/, 'code must be exactly 6 digits')
+    .string({ message: 'Enter the 6-digit code.' })
+    .regex(/^\d{6}$/, 'Enter the 6-digit code.')
 
 // bcrypt reads only the first 72 bytes, so a longer password is refused instead of cut short
+// field is a sentence start: 'Password', 'New password'
 export const passwordSchema = (field: string) =>
     z
-        .string({ message: `${field} is required` })
-        .min(8, `${field} must be at least 8 characters`)
+        .string({ message: `Enter a ${field.toLowerCase()}.` })
+        .min(8, `${field} needs at least 8 characters.`)
         .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, {
-            message: `${field} is too long`,
+            message: `${field} is too long.`,
         })
 
 export const signupSchema = z.object({
     email: emailSchema,
-    password: passwordSchema('password'),
+    password: passwordSchema('Password'),
 })
 
 export const verifySignupSchema = z.object({
@@ -38,9 +39,9 @@ export const verifySignupSchema = z.object({
 export const loginSchema = z.object({
     email: emailSchema,
     password: z
-        .string({ message: 'password is required' })
-        .min(1, 'password is required')
-        .max(256, 'invalid email or password'),
+        .string({ message: 'Enter your password.' })
+        .min(1, 'Enter your password.')
+        .max(256, 'Wrong email or password.'),
 })
 
 export const forgotPasswordRequestSchema = z.object({
@@ -55,7 +56,7 @@ export const forgotPasswordVerifySchema = z.object({
 export const resetPasswordSchema = z.object({
     email: emailSchema,
     otp: otpSchema,
-    newPassword: passwordSchema('new password'),
+    newPassword: passwordSchema('New password'),
 })
 
 export const googleAuthSchema = z
@@ -65,13 +66,13 @@ export const googleAuthSchema = z
         referralCode: referralCodeSchema,
     })
     .refine((data) => data.code || data.credential, {
-        message: 'either code or credential must be provided',
+        message: 'Google sign-in failed. Try again.',
     })
 
 export const githubAuthSchema = z.object({
     code: z
-        .string({ message: 'authorization code is required' })
-        .min(1, 'authorization code is required'),
+        .string({ message: 'GitHub sign-in failed. Try again.' })
+        .min(1, 'GitHub sign-in failed. Try again.'),
     referralCode: referralCodeSchema,
 })
 

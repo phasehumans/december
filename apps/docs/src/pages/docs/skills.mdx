@@ -93,10 +93,10 @@ If a repository has skills, you can copy them to your account.
 
 1. Open **Settings > Connections > Skills** and select **Import**. On a phone, select **New skill**, then **Import from a repository**.
 2. Pick the repository.
-3. Select the skills and MCP servers that you want.
+3. Select the skills, MCP servers, and rule files that you want. Rule files are not selected at the start.
 4. Select **Import**.
 
-December reads the skills in `.december/skills`, `.agents/skills`, `.agent/skills`, and `.claude/skills`. December reads the MCP servers in `.december/mcp.json`. The dialog also lists the rules files of the repository, such as `AGENTS.md`. December does not import them, because a session reads them from the repository.
+December reads the skills in `.december/skills`, `.agents/skills`, `.agent/skills`, and `.claude/skills`. December reads the MCP servers in `.december/mcp.json`. The dialog also lists the rule files at the root of the repository, such as `AGENTS.md`. If you select a rule file, December saves it as a rule of your account. Then the rule applies to every session of your account.
 
 ## Write a project skill
 
@@ -123,11 +123,11 @@ When you change the database schema:
 4. Run the integration tests.
 ````
 
-3. Exit December and start it again. `/db-migrate` now shows in the slash command menu.
+3. Exit December and start it again. `/skill:db-migrate` now shows in the slash command menu. You can also type `/db-migrate`.
 
 ### Frontmatter fields
 
 - `name` (required): The skill name. December uses it as the slash command.
 - `description` (required): What the skill does. December shows it in `/plugin` and `december plugin info`.
 - `argument-hint`: The arguments that the skill expects, for example `[migration-name]`.
-- `allowed-tools`: The tools that the skill can use, for example `bash`.
+- `allowed-tools`: A list of the tools that the skill can use, for example `[bash, read_file]`. December ignores a value that is not a list.

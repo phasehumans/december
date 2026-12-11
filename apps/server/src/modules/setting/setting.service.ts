@@ -165,13 +165,13 @@ const changePassword = async (data: ChangePassword) => {
 
     if (user.password) {
         if (!currentPassword) {
-            throw new AppError('current password is required', 400)
+            throw new AppError('Enter your current password.', 400)
         }
         if (!(await bcrypt.compare(currentPassword, user.password))) {
-            throw new AppError('current password is incorrect', 401)
+            throw new AppError('Current password is wrong.', 401)
         }
         if (await bcrypt.compare(newPassword, user.password)) {
-            throw new AppError('new password must be different from current password', 400)
+            throw new AppError('New password must be different from the current one.', 400)
         }
     }
 

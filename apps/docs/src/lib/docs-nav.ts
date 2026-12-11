@@ -46,8 +46,8 @@ export const docCategories: DocsNavCategory[] = [
             },
             {
                 slug: 'artifacts',
-                label: 'Session Artifacts & Plans',
-                desc: 'Structured implementation plans, review walkthroughs, and approval flows.',
+                label: 'Session Artifacts & Planning',
+                desc: 'Get a plan from December and approve it before December changes your code.',
             },
             {
                 slug: 'previews',
@@ -96,7 +96,7 @@ export const docCategories: DocsNavCategory[] = [
             },
             {
                 slug: 'configuration',
-                label: 'Configuration & Rules',
+                label: 'Configuration & Project Rules',
                 desc: 'Customize defaults and use AGENTS.md to enforce team coding rules.',
             },
         ],

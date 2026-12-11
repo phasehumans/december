@@ -3,7 +3,7 @@ import React from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAppStore } from '@/app/store'
-import { toProjectSlug, type ViewState } from '@/app/types'
+import { getViewForPath, toProjectSlug, type ViewState } from '@/app/types'
 import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
 import { generationAPI, getSharedSocket } from '@/features/generation/api/generation'
 import { sessionAPI } from '@/features/sessions/api/session'
@@ -159,7 +159,10 @@ export const useSessionController = (
             }
 
             lastAutoFixSignatureRef.current = null
-            navigate(`/sessions/${toProjectSlug(projectName)}`, { replace: true })
+            // a session opened from another page gets its own history entry, so a back
+            // swipe returns to that page; already on a session link, the url is only renamed
+            const isOnSessionPath = getViewForPath(window.location.pathname) === 'project'
+            navigate(`/sessions/${toProjectSlug(projectName)}`, { replace: isOnSessionPath })
         },
         [
             navigate,

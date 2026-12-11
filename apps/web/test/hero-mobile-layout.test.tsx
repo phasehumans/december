@@ -58,7 +58,8 @@ describe('Hero Page Mobile & Desktop Layout Standards', () => {
         const heroContentContainer = container.querySelector('.pt-\\[19vh\\]')
         expect(heroContentContainer).not.toBeNull()
         expect(heroContentContainer?.className).toContain('justify-start')
-        expect(heroContentContainer?.className).toContain('md:pt-[26vh]')
+        // the desktop padding is divided by the wide-screen zoom, so it stays 26% of the window
+        expect(heroContentContainer?.className).toContain('md:pt-[calc(26vh/var(--zoom))]')
 
         // Verify the spacer is NOT hidden on mobile (must preserve flow so prompt doesn't jump)
         const spacer = container.querySelector('.opacity-0.pointer-events-none')

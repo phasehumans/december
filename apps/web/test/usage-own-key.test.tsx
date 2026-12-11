@@ -59,7 +59,7 @@ afterEach(() => {
 })
 
 describe('usage page and own-key runs', () => {
-    test('own-key runs show "your key" and are left out of the December total', async () => {
+    test('own-key runs show "Your key" and are left out of the December total', async () => {
         profileAPI.getProfile = (async () => ({ id: 'user-1' })) as any
         billingAPI.getOverview = (async () => ({ creditBalance: 0 })) as any
         // The server leaves the own-key estimate out of the cost and keeps its tokens. The
@@ -77,8 +77,10 @@ describe('usage page and own-key runs', () => {
         const { container } = renderUsage()
         await waitFor(() => expect(container.textContent).toContain('run a'))
 
-        expect(container.textContent).toContain('your key')
+        expect(container.textContent).toContain('Your key')
         expect(container.textContent).not.toContain('$0.42')
-        expect(container.textContent).toContain('Total spent: $0.00')
+        // the sum is the "Spent" number. the page has no second "Total spent" line
+        expect(container.textContent).toContain('Spent$0.00')
+        expect(container.textContent).not.toContain('Total spent')
     })
 })

@@ -184,3 +184,6 @@ export const describeUserAgent = (
 
 /** a deleted account is purged for good this long after the delete (ACCOUNT_PURGE_AFTER_DAYS) */
 export const ACCOUNT_PURGE_AFTER_MS = env.ACCOUNT_PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000
+
+// the email of a deleted account is held until the purge, so say when it frees up
+export const DELETED_ACCOUNT_MESSAGE = `This account was deleted. Its email can be used again ${env.ACCOUNT_PURGE_AFTER_DAYS} days after the delete.`

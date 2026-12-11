@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'bun:test'
 
 import { buildModelMetadata, FLAG } from '../../../../scripts/sync-model-metadata'
-import { getModelDetails } from '../../src/model-metadata'
+import { findMetadataModelName, getModelDetails } from '../../src/model-metadata'
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'models-dev-fixture-'))
 const write = (rel: string, body: string) => {
@@ -77,5 +77,20 @@ describe('getModelDetails (bundled models.dev data)', () => {
     it('returns nothing for unknown models and providers', () => {
         expect(getModelDetails('groq', 'no-such-model')).toBeUndefined()
         expect(getModelDetails('no-such-provider', 'x')).toBeUndefined()
+    })
+})
+
+describe('findMetadataModelName', () => {
+    it('gives the name of an id with no provider, with or without a provider prefix', () => {
+        expect(findMetadataModelName('claude-sonnet-5-5')).toBe('Claude Sonnet 5.5')
+        expect(findMetadataModelName('anthropic/claude-sonnet-5-5')).toBe('Claude Sonnet 5.5')
+        expect(findMetadataModelName('CLAUDE-SONNET-5-5')).toBe('Claude Sonnet 5.5')
+        // an alias id has no "(latest)" at the end of its name
+        expect(findMetadataModelName('claude-sonnet-4-5')).toBe('Claude Sonnet 4.5')
+    })
+
+    it('gives nothing for an id no provider lists', () => {
+        expect(findMetadataModelName('no-such-model')).toBeUndefined()
+        expect(findMetadataModelName('')).toBeUndefined()
     })
 })

@@ -41,12 +41,13 @@ export const AccountNotificationsSection: React.FC<AccountNotificationsSectionPr
             title="Notifications"
             description="What December tells you about, and where."
         >
-            <SettingsRow label="Notify me about">
+            <SettingsRow label="Notify me about" stackOnPhone>
                 <ChoiceGroup
                     label="Notify me about"
                     options={LEVELS}
                     value={level}
                     onChange={(value) => onNotificationChange({ notifyLevel: value })}
+                    fill
                 />
             </SettingsRow>
             {showPush && (

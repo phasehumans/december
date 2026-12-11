@@ -8,6 +8,20 @@ export const formatCredit = (cents: number): string =>
     cents % 100 === 0 ? `$${cents / 100}` : formatUsd(cents)
 
 /**
+ * The date of a list row (Secrets, API keys, Billing history): "Dec 6" for a date in the
+ * current year, "Dec 6, 2025" for an older one. '' when the text is not a date.
+ */
+export const formatListDate = (iso: string, now: Date = new Date()): string => {
+    const date = new Date(iso)
+    if (Number.isNaN(date.getTime())) return ''
+    return date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+    })
+}
+
+/**
  * A count of tokens. Short for a menu row: "1.2M", "84k", "512". `precise` is for a page
  * of numbers (Usage): "1.23M", "84k", and the full count under ten thousand, "5,321".
  */

@@ -20,7 +20,7 @@ describe('Auth Service - Unit Tests', () => {
             try {
                 await expect(
                     authService.signup({ email: 'deleted@example.com', password: 'password-123' })
-                ).rejects.toThrow(new AppError('account has been deleted', 403))
+                ).rejects.toThrow(/^This account was deleted\./)
             } finally {
                 authRepository.findUserByEmail = originalFind
             }
@@ -38,7 +38,7 @@ describe('Auth Service - Unit Tests', () => {
                 await expect(
                     authService.signup({ email: 'recent@example.com', password: 'password-123' })
                 ).rejects.toThrow(
-                    new AppError('please wait a few seconds before requesting a new code', 429)
+                    new AppError('Wait a few seconds before you request a new code.', 429)
                 )
             } finally {
                 authRepository.findUserByEmail = originalFind
@@ -54,7 +54,9 @@ describe('Auth Service - Unit Tests', () => {
             try {
                 await expect(
                     authService.verifySignup({ email: 'unknown@example.com', otp: '123456' })
-                ).rejects.toThrow(new AppError('invalid or expired code, request a new one', 401))
+                ).rejects.toThrow(
+                    new AppError('This code is wrong or expired. Request a new one.', 401)
+                )
             } finally {
                 authRepository.findUserByEmail = originalFind
             }
@@ -73,7 +75,7 @@ describe('Auth Service - Unit Tests', () => {
             try {
                 await expect(
                     authService.verifySignup({ email: 'deleted@example.com', otp: '123456' })
-                ).rejects.toThrow(new AppError('account has been deleted', 403))
+                ).rejects.toThrow(/^This account was deleted\./)
             } finally {
                 authRepository.findUserByEmail = originalFind
             }
@@ -124,7 +126,7 @@ describe('Auth Service - Unit Tests', () => {
                             email: 'otp@example.com',
                             otp: '123456',
                         })
-                    ).rejects.toThrow(new AppError('too many attempts, request a new code', 429))
+                    ).rejects.toThrow(new AppError('Too many wrong codes. Request a new one.', 429))
                     expect(compared).toBe(false)
                 }
             )
@@ -142,7 +144,7 @@ describe('Auth Service - Unit Tests', () => {
                             email: 'otp@example.com',
                             otp: '123456',
                         })
-                    ).rejects.toThrow(new AppError('too many attempts, request a new code', 429))
+                    ).rejects.toThrow(new AppError('Too many wrong codes. Request a new one.', 429))
                 }
             )
         })
@@ -159,7 +161,7 @@ describe('Auth Service - Unit Tests', () => {
                             email: 'otp@example.com',
                             otp: '123456',
                         })
-                    ).rejects.toThrow(new AppError('invalid code', 401))
+                    ).rejects.toThrow(new AppError('Wrong code. Try again.', 401))
                 }
             )
         })
@@ -178,7 +180,7 @@ describe('Auth Service - Unit Tests', () => {
                 await expect(
                     authService.signup({ email: 'race@example.com', password: 'password-123' })
                 ).rejects.toThrow(
-                    new AppError('please wait a few seconds before requesting a new code', 429)
+                    new AppError('Wait a few seconds before you request a new code.', 429)
                 )
             } finally {
                 authRepository.findUserByEmail = originalFind
@@ -205,7 +207,7 @@ describe('Auth Service - Unit Tests', () => {
                 await expect(
                     authService.signup({ email: 'taken@example.com', password: 'password-123' })
                 ).rejects.toThrow(
-                    new AppError('an account with this email already exists, log in instead', 409)
+                    new AppError('An account with this email already exists. Log in instead.', 409)
                 )
                 expect(updated).toBe(false)
             } finally {
@@ -227,7 +229,9 @@ describe('Auth Service - Unit Tests', () => {
             try {
                 await expect(
                     authService.verifySignup({ email: 'taken@example.com', otp: '123456' })
-                ).rejects.toThrow(new AppError('invalid or expired code, request a new one', 401))
+                ).rejects.toThrow(
+                    new AppError('This code is wrong or expired. Request a new one.', 401)
+                )
             } finally {
                 authRepository.findUserByEmail = originalFind
             }
@@ -251,7 +255,7 @@ describe('Auth Service - Unit Tests', () => {
             await withUser(null, async () => {
                 await expect(
                     authService.login({ email: 'login@example.com', password: 'wrong-password' })
-                ).rejects.toThrow(new AppError('invalid email or password', 401))
+                ).rejects.toThrow(new AppError('Wrong email or password.', 401))
             })
             await withUser(
                 { id: 'u', email: 'login@example.com', emailVerified: true, password },
@@ -261,7 +265,7 @@ describe('Auth Service - Unit Tests', () => {
                             email: 'login@example.com',
                             password: 'wrong-password',
                         })
-                    ).rejects.toThrow(new AppError('invalid email or password', 401))
+                    ).rejects.toThrow(new AppError('Wrong email or password.', 401))
                 }
             )
         })
@@ -289,7 +293,7 @@ describe('Auth Service - Unit Tests', () => {
                         })
                     ).rejects.toThrow(
                         new AppError(
-                            'please verify your email: sign up again to get a new code',
+                            'Verify your email first: sign up again to get a new code.',
                             403
                         )
                     )
@@ -305,14 +309,14 @@ describe('Auth Service - Unit Tests', () => {
                     for (let i = 0; i < 10; i++) {
                         await expect(
                             authService.login({ email: 'login@example.com', password: 'nope-nope' })
-                        ).rejects.toThrow(new AppError('invalid email or password', 401))
+                        ).rejects.toThrow(new AppError('Wrong email or password.', 401))
                     }
                     await expect(
                         authService.login({
                             email: 'login@example.com',
                             password: 'right-password',
                         })
-                    ).rejects.toThrow(/too many wrong passwords/)
+                    ).rejects.toThrow(/Too many wrong passwords/)
                 }
             )
         })

@@ -1,3 +1,9 @@
 {
-    "0.4.18": "Link Amazon Q, GitLab Duo, and Cursor Pro plans"
+    "0.4.15": "A live terminal and git changes in December Cloud",
+    "0.4.16": "A new terminal UI, /rewind, and a print mode for scripts",
+    "0.4.18": "A custom base URL for your own keys, and smoother streaming",
+    "0.4.19": "A GitHub App that turns an issue into a pull request",
+    "0.4.20": "Plugins, and a new chat screen in the terminal",
+    "0.4.21": "A notice when December needs you, and model details in /model",
+    "0.4.22": "Use your own keys in December Cloud"
 }

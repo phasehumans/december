@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { ApiError } from '../src/shared/api/client'
 import { apiErrorMessage } from '../src/shared/lib/apiErrorMessage'
-import { formatCredit, formatTokenCount, formatUsd } from '../src/shared/lib/format'
+import { formatCredit, formatListDate, formatTokenCount, formatUsd } from '../src/shared/lib/format'
 
 // review D10: one helper for each format, in place of the copies in the components
 describe('shared formats', () => {
@@ -42,5 +42,22 @@ describe('apiErrorMessage', () => {
     test('the first field error, as a sentence', () => {
         const error = new ApiError('Validation failed', 400, { email: ['enter a valid email'] })
         expect(apiErrorMessage(error, 'Failed.')).toBe('Enter a valid email')
+    })
+})
+
+describe('formatListDate', () => {
+    const now = new Date('2026-12-09T12:00:00')
+
+    test('a date of this year has no year', () => {
+        expect(formatListDate('2026-12-06T10:00:00', now)).toBe('Dec 6')
+        expect(formatListDate('2026-01-02T10:00:00', now)).toBe('Jan 2')
+    })
+
+    test('an older date keeps its year', () => {
+        expect(formatListDate('2025-12-06T10:00:00', now)).toBe('Dec 6, 2025')
+    })
+
+    test('text that is not a date gives nothing', () => {
+        expect(formatListDate('not a date', now)).toBe('')
     })
 })

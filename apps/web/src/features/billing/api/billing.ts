@@ -97,6 +97,8 @@ export interface VerifyRazorpayPaymentResponse {
 export interface UsageEvent {
     id: string
     model: string
+    /** the name of the model from the model list the server ships. null: show the id */
+    modelLabel?: string | null
     inputTokens: number
     outputTokens: number
     totalTokens: number

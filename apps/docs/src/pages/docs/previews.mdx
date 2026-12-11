@@ -13,7 +13,7 @@ In December Cloud, your project runs in a sandbox. The sandbox is a cloud machin
 
 - Automatic preview: When your app starts a dev server, December finds the port and shows a preview of the app. December checks common dev server ports first, for example 5173 (Vite) and 3000 (Next.js).
 - Database ports stay hidden: December does not show a preview for database ports such as 5432 (PostgreSQL) or 6379 (Redis).
-- Logs: The preview shows console logs, so you can find errors while you test.
+- Errors: When December opens your app in its browser, the **Computer** tab shows the console errors and the network errors.
 
 ## Sandbox limits
 
@@ -25,6 +25,6 @@ Open **Settings > Sandbox** to see and control your sandboxes.
 
 - Running now: The list shows each sandbox that runs, with its repository, its run time, and its cost so far. Select **Stop** to pause a sandbox.
 - Stop when idle for: December pauses a sandbox when nothing happens in it for this time. Pick 10 minutes, 30 minutes, or 1 hour. The default is 10 minutes.
-- Archive sessions after: December archives a session when nothing changes in it for this time. Pick 7 days, 30 days, or Never. Pinned sessions and sessions with a running sandbox stay.
+- Archive after: December archives a session when nothing changes in it for this time. Pick 7 days, 30 days, or Never. Pinned sessions and sessions with a running sandbox stay.
 
 A paused sandbox starts again when you send a message in its session.

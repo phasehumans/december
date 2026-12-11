@@ -15,7 +15,7 @@ For December Cloud, see [Slash commands in December Cloud](#slash-commands-in-de
 
 Opens the login menu. Pick one option:
 
-- Link a plan: Use a Claude, ChatGPT, GitHub Copilot, or Gemini plan that you already pay for.
+- Link a plan: Use a Claude, ChatGPT, GitHub Copilot, Gemini, or Amazon Q Developer plan that you already pay for.
 - Sign in with December: Use your December Cloud account and its credits.
 - Use your own keys: Add an API key for OpenAI, Anthropic, Gemini, Groq, OpenRouter, DeepSeek, or another provider.
 
@@ -28,7 +28,7 @@ Opens the model menu. The menu shows the models from the provider you connected.
 - Anthropic: `claude-opus-5`, `claude-sonnet-5`, `claude-fable-5-1`
 - OpenAI: `gpt-5.6-sol`, `gpt-5.6-terra`
 - Google Gemini: `gemini-3.8-flash`, `gemini-2.5-pro`
-- DeepSeek: `deepseek-v4-pro`, `deepseek-reasoner`
+- DeepSeek: `deepseek-v4-pro`, `deepseek-flash`
 
 If you have not connected a model, December tells you to run `/login` first. To change the provider, type `/switch`.
 
@@ -53,7 +53,7 @@ Type `/effort` to open the menu, or type `/effort deep` to set the level directl
 
 Opens the plugin view. Use it to install, turn on or off, and remove plugins, skills, and MCP servers. It also manages marketplaces. See [Plugins & Marketplaces](/docs/plugins).
 
-In the **Installed** tab, press `f` to show only skills.
+In the **Installed** tab, press `f` to show all items, plugins only, skills only, or MCP servers only.
 
 To run a skill, type `/` and the skill name: `/<skill-name>`. You can add a task after the name.
 
@@ -116,9 +116,9 @@ A rule can be:
 - A command: `bun test`
 - A command prefix that ends in `*`: `bun test*`
 - A tool and a file: `edit_file: src/index.ts`
-- A tool name: `web_fetch`. A rule with only `bash` blocks all commands as a deny rule. As an allow rule, December ignores it.
+- A tool name: `web_search`. A rule with only `bash` blocks all commands as a deny rule. As an allow rule, December ignores it.
 
-Project rules are in `.december/settings.json`. Global rules are in `~/.december/config.json`. When you select **Always allow** in a permission prompt, December saves the exact command or file as a project rule.
+Project rules are in `.december/settings.json`. Global rules are in `~/.december/config.json`. When you select the **Yes, always allow** option in a permission prompt, December saves the exact command or file as a project rule.
 
 In `/permissions`, press `a` to add a project rule, `g` to add a global rule, `d` to remove the selected rule, and `m` to switch between always-proceed and always-ask.
 
@@ -147,7 +147,7 @@ Opens `~/.december/keybindings.json`. If the file does not exist, December makes
 }
 ```
 
-December applies the changes when you save the file. When you move an action to a new key, its old key stops working in the prompt. `/help` shows the keys that are in use. You cannot change `ctrl+c` and `esc`.
+December applies the changes when you save the file. When you move an action to a new key, its old key stops working in the prompt. `/help` shows the keys that are in use. You cannot change `ctrl+c` and `esc`. You also cannot use `ctrl+h`, `ctrl+i`, `ctrl+j`, `ctrl+m`, or `ctrl+[` as a key.
 
 ## Other commands
 
@@ -174,7 +174,6 @@ December applies the changes when you save the file. When you move an action to 
 | `/tasks`              | Show background tasks.                                             |
 | `/update`             | Update the CLI, then press Enter or run `/restart` to use it.      |
 | `/usage`              | Show your token usage for this session and your usage history.     |
-| `/voice`              | Speak a prompt with your microphone (uses Deepgram).               |
 
 ## Slash commands in December Cloud
 
@@ -207,9 +206,8 @@ December Cloud has slash commands too. Type `/` in the prompt box to see them. S
 | `/skills`                          | List your skills. Pick one to add it to the prompt.                                 |
 | `/learn [lesson]`                  | Save a lesson from the conversation. Session only.                                  |
 | `/permissions [rule]`              | Show the tools that you blocked. With a rule, block a tool. Session only.           |
-| `/mcp`, `/memory`                  | Open the page in **Settings > Connections**.                                        |
+| `/mcp`, `/memory`, `/plugin`       | Open the page in **Settings > Connections**.                                        |
 | `/github`                          | Open **Settings > Repositories**.                                                   |
-| `/plugin`                          | Open the page in **Settings > Connections**. This page is not ready yet.            |
 | `/settings`                        | Open the settings.                                                                  |
 | `/login`                           | Open **Settings > API keys**, where you add your own keys.                          |
 | `/keybindings`                     | Show the keyboard shortcuts.                                                        |
@@ -250,6 +248,7 @@ Click **+** at the left of the prompt box. The first row opens a file picker. Ea
 - Secrets: Mention a stored secret in the prompt.
 - Commands: Run a slash command.
 - Skills: Add a skill to the prompt. See [Skills in December Cloud](/docs/skills#skills-in-december-cloud).
+- Plugins: Turn a plugin off or on for this session.
 - MCPs: Turn an MCP server off or on for this session. See [MCP servers in December Cloud](/docs/mcp#mcp-servers-in-december-cloud).
 
 To use the keyboard, press the up and down arrows to move in the menu. Press the right arrow to move into a list, and press `Enter` to pick a row. Press the left arrow or `Esc` to go back.
@@ -286,7 +285,7 @@ A new session starts on **Claude Sonnet 5.5** at **Medium**, on December credits
 
 In a session, the **+** menu has the same items, but not **Repositories**: a session keeps the repository it started with. A change to **Plugins** or **MCPs** applies from your next message. If you mention a session with **Sessions** or `@session`, December gets its title, repository, branch and last reply.
 
-December pushes the work of each run to a branch. December opens a pull request only when you ask for one, for example with "open a pull request" in a message. If a run pushed the branch and the session has no pull request, select **Create pull request** in the **Pull requests** tab of the session.
+December pushes the work of each run to a branch. December opens a pull request only when you ask for one, for example with "open a pull request" in a message. If a run pushed the branch and the session has no pull request, select **Create pull request** in the session header or in the **PR** tab.
 
 ## Session titles
 

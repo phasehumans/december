@@ -40,6 +40,8 @@ describe('apps/docs link integrity verification', () => {
         '/docs/slash-commands',
         '/docs/memory',
         '/docs/skills',
+        '/docs/plugins',
+        '/docs/hooks',
         '/docs/prompting',
         '/docs/configuration',
         '/docs/mcp',
@@ -61,6 +63,7 @@ describe('apps/docs link integrity verification', () => {
         // Generated at build time by endpoints in src/pages/*.ts
         '/llms.txt',
         '/sitemap.xml',
+        '/rss.xml',
     ])
 
     const files = getAllSourceFiles(srcDir)

@@ -10,6 +10,7 @@ import {
     listEmptyClass,
     outlineButtonClass,
     textLinkClass,
+    toolbarOutlineButtonClass,
 } from './settingsStyles'
 
 import { ListBox } from '@/features/connections/components/ConnectionsUi'
@@ -357,7 +358,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                                     <button
                                         type="button"
                                         onClick={onConnectGithub}
-                                        className={`${outlineButtonClass} flex-1 sm:flex-initial`}
+                                        className={`${toolbarOutlineButtonClass} flex-1 sm:flex-initial`}
                                     >
                                         Add from GitHub
                                     </button>

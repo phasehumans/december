@@ -1,0 +1,35 @@
+---
+import { BUTTONDOWN_USERNAME, buttondownSubscribeUrl } from '../lib/newsletter';
+---
+
+{BUTTONDOWN_USERNAME && (
+  <!-- Under each post: email sign-up through Buttondown (its confirm page opens in a new tab), and the rss feed -->
+  <section class="mt-12 sm:mt-14 pt-6 border-t border-[#e2e8f0]" aria-labelledby="blog-subscribe">
+    <div class="flex items-baseline justify-between gap-4">
+      <h2 id="blog-subscribe" class="font-mono text-[11px] sm:text-xs text-[#64748b] select-none">get new posts by email</h2>
+      <a href="/rss.xml" class="font-mono text-[11px] sm:text-xs text-[#64748b] hover:text-[#090a0f] transition-colors">rss</a>
+    </div>
+    <form
+      action={buttondownSubscribeUrl(BUTTONDOWN_USERNAME)}
+      method="post"
+      target="_blank"
+      class="mt-3 flex items-stretch gap-2"
+    >
+      <input type="hidden" name="embed" value="1" />
+      <label for="blog-subscribe-email" class="sr-only">Email</label>
+      <input
+        id="blog-subscribe-email"
+        type="email"
+        name="email"
+        required
+        autocomplete="email"
+        placeholder="you@example.com"
+        class="min-w-0 flex-1 rounded-[4px] border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-[13px] text-[#090a0f] placeholder:text-[#94a3b8] outline-none focus:border-[#94a3b8] transition-colors"
+      />
+      <button
+        type="submit"
+        class="shrink-0 rounded-[4px] bg-[#090a0f] px-3 py-1.5 font-mono text-xs text-white hover:bg-[#1e293b] transition-colors cursor-pointer"
+      >subscribe</button>
+    </form>
+  </section>
+)}

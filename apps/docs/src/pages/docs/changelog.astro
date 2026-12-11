@@ -41,7 +41,11 @@ import { releases } from '../../lib/changelog';
       <!-- Releases List -->
       <div class="min-w-0 max-w-full">
         {releases.map((release) => (
-          <section class="border-b border-[#e2e8f0] pb-10 mb-10 last:border-b-0 last:pb-0">
+          // The id lets a link open one release: /docs/changelog#v0.4.22 ("Recently shipped" on the landing page)
+          <section
+            id={release.isUnreleased ? undefined : `v${release.version}`}
+            class="scroll-mt-6 border-b border-[#e2e8f0] pb-10 mb-10 last:border-b-0 last:pb-0"
+          >
             <div class="flex flex-wrap items-baseline gap-3 mb-6">
               <h2 class="text-xl sm:text-2xl font-medium text-[#090a0f] tracking-tight">
                 {release.isUnreleased ? 'Upcoming Release' : `v${release.version}`}

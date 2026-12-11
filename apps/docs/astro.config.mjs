@@ -26,6 +26,23 @@ const shellPromptTransformer = {
     },
 }
 
+// Blog posts: links to other sites open in a new tab so the reader keeps the post open.
+// Links to our own pages (relative or trydecember.com) stay in the same tab. Docs pages are not changed.
+const blogExternalLinksNewTab = () => (tree, file) => {
+    if (!String(file.path ?? '').includes('/pages/blog/')) return
+    const visit = (node) => {
+        if (node.type === 'element' && node.tagName === 'a') {
+            const href = String(node.properties?.href ?? '')
+            if (/^https?:\/\//.test(href) && !/^https?:\/\/(www\.)?trydecember\.com(\/|$)/.test(href)) {
+                node.properties.target = '_blank'
+                node.properties.rel = ['noopener', 'noreferrer']
+            }
+        }
+        for (const child of node.children ?? []) visit(child)
+    }
+    visit(tree)
+}
+
 export default defineConfig({
     site: 'https://trydecember.com',
     output: 'static',
@@ -42,6 +59,7 @@ export default defineConfig({
         '/settings/usage': 'https://app.trydecember.com/settings/usage',
         '/twitter': 'https://x.com/phasehumans',
         '/x': 'https://x.com/phasehumans',
+        '/linkedin': 'https://www.linkedin.com/in/phasehumans/',
         '/youtube': 'https://www.youtube.com/@phasehumans',
         '/yt': 'https://www.youtube.com/@phasehumans',
         '/changelog': '/docs/changelog',
@@ -53,6 +71,7 @@ export default defineConfig({
     },
     integrations: [mdx()],
     markdown: {
+        rehypePlugins: [blogExternalLinksNewTab],
         shikiConfig: {
             theme: 'github-light',
             transformers: [shellPromptTransformer],

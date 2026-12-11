@@ -132,14 +132,15 @@ export const Switch: React.FC<{
                 onChange(!checked)
             }}
             className={cn(
-                'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:cursor-not-allowed disabled:opacity-40',
-                checked ? 'bg-[#87B2F4]' : 'bg-[#100E12] border-[#383736]'
+                'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+                // off: a grey track with a light knob, so it does not disappear in a dark box
+                checked ? 'bg-[#87B2F4]' : 'bg-[#333231]'
             )}
         >
             <span
                 className={cn(
                     'pointer-events-none inline-block h-4 w-4 transform rounded-full shadow ring-0 transition duration-200 ease-in-out',
-                    checked ? 'translate-x-4 bg-[#100E12]' : 'translate-x-0 bg-[#383736]'
+                    checked ? 'translate-x-4 bg-[#100E12]' : 'translate-x-0 bg-[#A3A2A0]'
                 )}
             />
         </button>
@@ -305,8 +306,12 @@ export const SecondaryButton: React.FC<{
         }}
         disabled={disabled}
         className={cn(
-            'rounded-lg border border-[#282828] bg-[#202020] hover:bg-[#282828] font-medium text-[#D6D5C9] hover:text-white transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-default disabled:hover:bg-[#202020]',
-            small ? 'px-2.5 py-1 text-[12px]' : 'px-3.5 py-1.5 text-[12.5px]',
+            // the outline button of the settings rows (outlineButtonClass): one look for every
+            // small button, 28px tall on desktop
+            'rounded-lg border border-[#383736] hover:bg-[#242323] font-medium text-[#D6D5C9] transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent',
+            small
+                ? 'px-2.5 py-1 text-[12px] md:px-3 md:text-[12.5px] md:leading-[18px]'
+                : 'px-3.5 py-1.5 text-[12.5px] md:px-3 md:py-1 md:leading-[18px]',
             className
         )}
     >

@@ -477,7 +477,7 @@ describe('sandbox settings page (#637)', () => {
             // the saved values are read again
             await waitFor(() => expect(sandboxAPI.getSettings).toHaveBeenCalledTimes(2))
             // the other row has no error
-            const archiveRow = screen.getByText('Archive sessions after').parentElement!
+            const archiveRow = screen.getByText('Archive after').parentElement!
             expect(within(archiveRow).queryByText(/must be/)).toBeNull()
         })
 
@@ -588,7 +588,7 @@ describe('sandbox settings page (#637)', () => {
         test('the limit rows can put the choices under the label', async () => {
             wrap(<ProfileSandboxSettings />)
 
-            const group = await screen.findByRole('radiogroup', { name: 'Archive sessions after' })
+            const group = await screen.findByRole('radiogroup', { name: 'Archive after' })
             // SettingsRow wraps, and the choice group scrolls inside itself when it must
             const row = group.parentElement?.parentElement as HTMLElement
             expect(row.className).toContain('flex-wrap')

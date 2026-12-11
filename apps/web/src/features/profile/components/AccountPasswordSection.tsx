@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
-import { SettingsRow, SettingsSection, outlineButtonClass } from './SettingsUi'
+import { SettingsRow, outlineButtonClass } from './SettingsUi'
 
 import {
     FormError,
@@ -15,11 +15,11 @@ const errorMessage = (error: unknown) =>
     error instanceof Error && error.message ? error.message : 'Could not save the password'
 
 /**
- * Password, a section of the Account page: log in with email and password. An account made
- * with GitHub or Google sets its first password here without a current one. Saving signs out
- * every other device.
+ * Password, the second row of the Profile box on the Account page: log in with email and
+ * password. An account made with GitHub or Google sets its first password here without a
+ * current one. Saving signs out every other device.
  */
-export const AccountPasswordSection: React.FC<{ hasPassword: boolean }> = ({ hasPassword }) => {
+export const AccountPasswordRow: React.FC<{ hasPassword: boolean }> = ({ hasPassword }) => {
     const queryClient = useQueryClient()
     const [isOpen, setIsOpen] = React.useState(false)
     const [currentPassword, setCurrentPassword] = React.useState('')
@@ -68,16 +68,14 @@ export const AccountPasswordSection: React.FC<{ hasPassword: boolean }> = ({ has
 
     return (
         <>
-            <SettingsSection title="Password" description="Log in with your email and a password.">
-                <SettingsRow
-                    label="Password"
-                    hint={save.isSuccess ? 'Saved. Other devices were signed out.' : undefined}
-                >
-                    <button type="button" onClick={open} className={outlineButtonClass}>
-                        {hasPassword ? 'Change' : 'Set password'}
-                    </button>
-                </SettingsRow>
-            </SettingsSection>
+            <SettingsRow
+                label="Password"
+                hint={save.isSuccess ? 'Saved. Other devices were signed out.' : undefined}
+            >
+                <button type="button" onClick={open} className={outlineButtonClass}>
+                    {hasPassword ? 'Change' : 'Set password'}
+                </button>
+            </SettingsRow>
 
             <Modal
                 isOpen={isOpen}

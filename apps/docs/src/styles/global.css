@@ -168,16 +168,16 @@
     letter-spacing: -0.01em;
 }
 
-/* Blog posts: the /me text style (13-14px, near-black), plain essay subheadings, links as a light blue highlight */
+/* Blog posts: near-black text one step above the /me lists (14px phones, 15px desktop), semibold subheadings, links as a light blue highlight */
 .docs-prose.blog-prose {
     color: #090a0f;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.75;
 }
 
 @media (min-width: 640px) {
     .docs-prose.blog-prose {
-        font-size: 14px;
+        font-size: 15px;
     }
 }
 
@@ -188,7 +188,7 @@
 
 .docs-prose.blog-prose h2 {
     font-size: 1em;
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: 0;
     margin-top: 1.75rem;
 }

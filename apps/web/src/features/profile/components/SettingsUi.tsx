@@ -4,9 +4,14 @@ import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 
 import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
-import { sectionBoxClass } from './settingsStyles'
+import { sectionBoxClass, sectionGapClass } from './settingsStyles'
 
-export { blueButtonClass, outlineButtonClass } from './settingsStyles'
+export {
+    blueButtonClass,
+    dangerOutlineButtonClass,
+    outlineButtonClass,
+    toolbarOutlineButtonClass,
+} from './settingsStyles'
 
 import { isConnectionsDemoActive } from '@/features/connections/lib/connectionsDemo'
 import { ListArt, type ListArtKind } from '@/features/sessions/components/ListParts'
@@ -71,30 +76,59 @@ export const SettingsPage: React.FC<{
 }> = ({ title, subtitle, className, children }) => (
     <div className={cn('flex flex-col w-full max-w-[772px] text-[#D6D5C9]', className)}>
         <SettingsPageHeader title={title} subtitle={subtitle} />
-        <div className="flex flex-col gap-5">{children}</div>
+        <div className={cn('flex flex-col', sectionGapClass)}>{children}</div>
     </div>
 )
 
 /**
  * label on the left, control on the right. a long label wraps and a short control (a switch,
- * a button) stays on its line; only a wide control drops under the label
+ * a button) stays on its line.
+ * `stackOnPhone` is for a wide control (a choice with long words, a text field) that does not
+ * fit beside its label on a phone: the control goes under the label and fills the box. give
+ * the control itself its phone width (ChoiceGroup `fill`, SettingsInput `fillOnPhone`)
  */
 export const SettingsRow: React.FC<{
     label: React.ReactNode
     hint?: React.ReactNode
+    stackOnPhone?: boolean
     children?: React.ReactNode
-}> = ({ label, hint, children }) => (
-    <div className="flex items-center justify-between gap-x-3 gap-y-2 min-h-8 flex-wrap">
-        <div className="flex flex-col flex-1 basis-0 min-w-[6.5rem]">
+}> = ({ label, hint, stackOnPhone, children }) => (
+    <div
+        className={cn(
+            'flex gap-x-3 gap-y-2 min-h-8',
+            stackOnPhone
+                ? 'flex-col items-stretch md:flex-row md:items-center md:justify-between md:flex-wrap'
+                : 'items-center justify-between flex-wrap'
+        )}
+    >
+        <div
+            className={cn(
+                'flex flex-col',
+                stackOnPhone
+                    ? 'md:flex-1 md:basis-0 md:min-w-[6.5rem]'
+                    : 'flex-1 basis-0 min-w-[6.5rem]'
+            )}
+        >
             <span className="text-[14px] text-[#D6D5C9]">{label}</span>
             {hint && <span className="text-[13px] text-[#7B7A79]">{hint}</span>}
         </div>
-        {children && <div className="flex items-center gap-2 shrink-0 max-w-full">{children}</div>}
+        {children && (
+            <div
+                className={cn(
+                    'flex items-center gap-2 max-w-full',
+                    stackOnPhone ? 'md:shrink-0' : 'shrink-0'
+                )}
+            >
+                {children}
+            </div>
+        )}
     </div>
 )
 
+// a text field inside a section box: the same dark well and edge as the choice control
+// beside it, so it reads as something to type in
 const fieldClass =
-    'bg-white/[0.03] border border-[#2B2A27] rounded-lg text-[13px] text-white focus:outline-none placeholder:text-[#4A4948]'
+    'bg-[#1a1a1a] border border-[#333231] rounded-lg text-[13px] text-white focus:outline-none focus:border-[#5A5A5A] transition-colors placeholder:text-[#4A4948]'
 
 interface SelectOption<T extends string> {
     value: T
@@ -347,8 +381,26 @@ export const SettingsInput: React.FC<{
     type?: 'text' | 'time'
     className?: string
     placeholder?: string
-}> = ({ label, value, onChange, mono, prefix, type = 'text', className, placeholder }) => (
-    <div className={cn('relative w-[170px] max-w-full', className)}>
+    /** phones: the field fills its row (a SettingsRow with stackOnPhone) */
+    fillOnPhone?: boolean
+}> = ({
+    label,
+    value,
+    onChange,
+    mono,
+    prefix,
+    type = 'text',
+    className,
+    placeholder,
+    fillOnPhone,
+}) => (
+    <div
+        className={cn(
+            'relative max-w-full',
+            fillOnPhone ? 'w-full md:w-[170px]' : 'w-[170px]',
+            className
+        )}
+    >
         {prefix && (
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-[#7B7A79]">
                 {prefix}

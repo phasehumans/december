@@ -1,7 +1,7 @@
 # Architecture & Comparative Systems Engineering: Terminal Coding Agents (Pi vs. OpenCode vs. December)
 
 **Author:** Deep Research & Core Systems Engineering Team  
-**Target Systems:** Pi (`/home/chaitanya/code/pi`), OpenCode (`/home/chaitanya/code/december/opencode`), December (`/home/chaitanya/code/december`)  
+**Target Systems:** Pi (`/home/chetan/code/pi`), OpenCode (`/home/chetan/code/december/opencode`), December (`/home/chetan/code/december`)  
 **Status:** Canonical Systems Research Whitepaper & Engineering Blueprint  
 **Date:** September 2026
 
@@ -94,7 +94,7 @@ The system prompt and context assembly pipeline dictates how the model understan
 
 Pi decouples tool logic from the central agent prompt by enforcing a **modular contribution pattern**. Rather than hardcoding tool instructions inside a monolithic prompt string, every tool exports a contribution schema:
 
-Primary Source: [`packages/coding-agent/src/core/tools/edit.ts`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/tools/edit.ts#L43-L51)
+Primary Source: [`packages/coding-agent/src/core/tools/edit.ts`](file:///home/chetan/code/pi/packages/coding-agent/src/core/tools/edit.ts#L43-L51)
 
 ```typescript
 export const editToolSystemPromptContribution = {
@@ -109,7 +109,7 @@ export const editToolSystemPromptContribution = {
 } as const
 ```
 
-In [`packages/coding-agent/src/core/system-prompt.ts`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/system-prompt.ts#L80-L126), the system prompt builder aggregates tool snippets and conditionally generates behavioral guidelines depending on which tools are actually active:
+In [`packages/coding-agent/src/core/system-prompt.ts`](file:///home/chetan/code/pi/packages/coding-agent/src/core/system-prompt.ts#L80-L126), the system prompt builder aggregates tool snippets and conditionally generates behavioral guidelines depending on which tools are actually active:
 
 ```typescript
 // Build tools list based on selected tools.
@@ -151,7 +151,7 @@ This guarantees that:
 
 OpenCode takes an alternative, model-specialized approach. Rather than relying on a universal generic prompt, OpenCode recognizes that different frontier models exhibit vastly different reasoning behaviors, instruction adherence failures, and tool calling quirks.
 
-In [`packages/opencode/src/session/system.ts`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/system.ts#L27-L49), OpenCode dispatches dedicated, hand-tuned system prompts according to model ID:
+In [`packages/opencode/src/session/system.ts`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/system.ts#L27-L49), OpenCode dispatches dedicated, hand-tuned system prompts according to model ID:
 
 ```typescript
 export function provider(model: Provider.Model) {
@@ -196,7 +196,7 @@ A critical flaw in naive coding agents is assuming that project instructions res
 
 #### Pi's Ancestor Climbing & Shadow Worktree Handling
 
-In [`packages/coding-agent/src/core/resource-loader.ts`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/resource-loader.ts#L71-L157), Pi implements an upward directory climbing loop:
+In [`packages/coding-agent/src/core/resource-loader.ts`](file:///home/chetan/code/pi/packages/coding-agent/src/core/resource-loader.ts#L71-L157), Pi implements an upward directory climbing loop:
 
 ```typescript
 function loadContextFileFromDir(dir: string): { path: string; content: string } | null {
@@ -240,14 +240,14 @@ export function loadProjectContextFiles(options: { cwd: string; agentDir: string
 }
 ```
 
-Pi also detects **shadowed worktree files** ([`resource-loader.ts:L101-117`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/resource-loader.ts#L101-L117)). When working inside a linked git worktree created via `git worktree add`, the ancestor path passes through the parent repo, which could duplicate the root `AGENTS.md`. Pi canonicalizes git paths (`gitdir:` vs `commondir:`) and suppresses shadowed copies.
+Pi also detects **shadowed worktree files** ([`resource-loader.ts:L101-117`](file:///home/chetan/code/pi/packages/coding-agent/src/core/resource-loader.ts#L101-L117)). When working inside a linked git worktree created via `git worktree add`, the ancestor path passes through the parent repo, which could duplicate the root `AGENTS.md`. Pi canonicalizes git paths (`gitdir:` vs `commondir:`) and suppresses shadowed copies.
 
 #### OpenCode's Just-In-Time Instruction Resolution
 
 OpenCode separates instructions into two layers:
 
-1. **System Paths (`systemPaths`)**: [`packages/opencode/src/session/instruction.ts:L110-153`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/instruction.ts#L110-L153) uses `fs.findUp("AGENTS.md", ctx.directory, ctx.worktree)` to discover the nearest root/global rules.
-2. **Just-In-Time Read Resolution (`Instruction.resolve`)**: [`packages/opencode/src/session/instruction.ts:L179-215`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/instruction.ts#L179-L215). When the agent executes a `read` tool call on any file in a nested package, OpenCode walks upward from that specific file to the worktree root, loads any localized `AGENTS.md` or `CLAUDE.md`, and dynamically injects it into the tool response:
+1. **System Paths (`systemPaths`)**: [`packages/opencode/src/session/instruction.ts:L110-153`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/instruction.ts#L110-L153) uses `fs.findUp("AGENTS.md", ctx.directory, ctx.worktree)` to discover the nearest root/global rules.
+2. **Just-In-Time Read Resolution (`Instruction.resolve`)**: [`packages/opencode/src/session/instruction.ts:L179-215`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/instruction.ts#L179-L215). When the agent executes a `read` tool call on any file in a nested package, OpenCode walks upward from that specific file to the worktree root, loads any localized `AGENTS.md` or `CLAUDE.md`, and dynamically injects it into the tool response:
 
 ```typescript
 // Walk upward from the file being read and attach nearby instruction files once per message.
@@ -268,7 +268,7 @@ while (current.startsWith(root) && current !== root) {
 
 #### December's Current Limitation:
 
-December currently executes a flat static discovery in [`packages/agent/src/harness/agent-harness.ts:L140-163`](file:///home/chaitanya/code/december/packages/agent/src/harness/agent-harness.ts#L140-L163):
+December currently executes a flat static discovery in [`packages/agent/src/harness/agent-harness.ts:L140-163`](file:///home/chetan/code/december/packages/agent/src/harness/agent-harness.ts#L140-L163):
 
 ```typescript
 const candidateFiles = [
@@ -333,7 +333,7 @@ Pi represents state-of-the-art software surgery. Instead of forcing the LLM to m
 
 #### 1. Schema & Model Resilience
 
-In [`packages/coding-agent/src/core/tools/edit.ts`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/tools/edit.ts#L21-L41):
+In [`packages/coding-agent/src/core/tools/edit.ts`](file:///home/chetan/code/pi/packages/coding-agent/src/core/tools/edit.ts#L21-L41):
 
 ```typescript
 const replaceEditSchema = Type.Object({
@@ -353,7 +353,7 @@ const editSchema = Type.Object({
 })
 ```
 
-Because models like Claude 3.7 or GLM-5 often serialize JSON inside function arguments differently, Pi provides argument sanitation in [`prepareEditArguments`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/tools/edit.ts#L103-L134):
+Because models like Claude 3.7 or GLM-5 often serialize JSON inside function arguments differently, Pi provides argument sanitation in [`prepareEditArguments`](file:///home/chetan/code/pi/packages/coding-agent/src/core/tools/edit.ts#L103-L134):
 
 - Parses `args.edits` if delivered as a stringified JSON string.
 - Wraps single-object `{ oldText, newText }` payloads into a single-element array.
@@ -361,7 +361,7 @@ Because models like Claude 3.7 or GLM-5 often serialize JSON inside function arg
 
 #### 2. Per-File Concurrency Queue
 
-To prevent race conditions during rapid or parallel tool execution, Pi guards all file writes with [`withFileMutationQueue`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/tools/file-mutation-queue.ts#L32-L62):
+To prevent race conditions during rapid or parallel tool execution, Pi guards all file writes with [`withFileMutationQueue`](file:///home/chetan/code/pi/packages/coding-agent/src/core/tools/file-mutation-queue.ts#L32-L62):
 
 ```typescript
 export async function withFileMutationQueue<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
@@ -383,7 +383,7 @@ This guarantees that concurrent operations targeting the same file (even via sym
 
 #### 3. Fuzzy Unicode, Quote & Dash Normalization
 
-LLMs frequently convert ASCII straight quotes into typographical curly quotes, or em-dashes into hyphens, or normalize non-breaking spaces. Pi handles this via [`normalizeForFuzzyMatch`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/tools/edit-diff.ts#L34-L55):
+LLMs frequently convert ASCII straight quotes into typographical curly quotes, or em-dashes into hyphens, or normalize non-breaking spaces. Pi handles this via [`normalizeForFuzzyMatch`](file:///home/chetan/code/pi/packages/coding-agent/src/core/tools/edit-diff.ts#L34-L55):
 
 ```typescript
 export function normalizeForFuzzyMatch(text: string): string {
@@ -408,7 +408,7 @@ export function normalizeForFuzzyMatch(text: string): string {
 
 #### 4. Byte-Exact Line Preservation
 
-If fuzzy matching is required, naive implementations overwrite the entire file with normalized text, destroying intentional trailing spaces, tabs, or Unicode characters across untouched code. Pi solves this in [`applyReplacementsPreservingUnchangedLines`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/tools/edit-diff.ts#L132-L173):
+If fuzzy matching is required, naive implementations overwrite the entire file with normalized text, destroying intentional trailing spaces, tabs, or Unicode characters across untouched code. Pi solves this in [`applyReplacementsPreservingUnchangedLines`](file:///home/chetan/code/pi/packages/coding-agent/src/core/tools/edit-diff.ts#L132-L173):
 
 - Matches offsets in normalized space.
 - Calculates exact line spans touched by the replacements.
@@ -417,7 +417,7 @@ If fuzzy matching is required, naive implementations overwrite the entire file w
 
 #### 5. Overlap Detection
 
-In [`applyEditsToNormalizedContent`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/tools/edit-diff.ts#L341-L350), Pi sorts all matches by offset and verifies:
+In [`applyEditsToNormalizedContent`](file:///home/chetan/code/pi/packages/coding-agent/src/core/tools/edit-diff.ts#L341-L350), Pi sorts all matches by offset and verifies:
 
 ```typescript
 matchedEdits.sort((a, b) => a.matchIndex - b.matchIndex)
@@ -434,7 +434,7 @@ for (let i = 1; i < matchedEdits.length; i++) {
 
 ### 3.2 OpenCode's 9-Tier Replacer Cascade & Instant LSP Feedback
 
-OpenCode tackles editing through an exhaustive 9-tier heuristic fallback cascade in [`packages/opencode/src/tool/edit.ts`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/tool/edit.ts#L694-L722):
+OpenCode tackles editing through an exhaustive 9-tier heuristic fallback cascade in [`packages/opencode/src/tool/edit.ts`](file:///home/chetan/code/december/opencode/packages/opencode/src/tool/edit.ts#L694-L722):
 
 ```typescript
 for (const replacer of [
@@ -462,18 +462,18 @@ for (const replacer of [
 
 #### The Levenshtein Block-Anchor Replacer (Tier 3)
 
-In [`BlockAnchorReplacer`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/tool/edit.ts#L288-L425), when code blocks are >= 3 lines long:
+In [`BlockAnchorReplacer`](file:///home/chetan/code/december/opencode/packages/opencode/src/tool/edit.ts#L288-L425), when code blocks are >= 3 lines long:
 
 1. It anchors on the first line (`searchLines[0].trim()`) and the last line (`searchLines[n-1].trim()`).
 2. Scans for candidate blocks in the file where first and last lines match and line count delta is <= 25% of block size.
 3. Computes Levenshtein similarity on all interior lines:
    $$\text{similarity} = 1 - \frac{\text{Levenshtein}(line_{orig}, line_{search})}{\max(\text{len}_{orig}, \text{len}_{search})}$$
-4. If single candidate: requires $\text{similarity} \ge 0.65$ ([`SINGLE_CANDIDATE_SIMILARITY_THRESHOLD`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/tool/edit.ts#L220)).
+4. If single candidate: requires $\text{similarity} \ge 0.65$ ([`SINGLE_CANDIDATE_SIMILARITY_THRESHOLD`](file:///home/chetan/code/december/opencode/packages/opencode/src/tool/edit.ts#L220)).
 5. If multiple candidates: requires $\text{similarity} \ge 0.65$ and selects the highest scoring block candidate.
 
 #### Disproportionate Match Guard
 
-A dangerous failure mode in fuzzy replacers occurs when a 2-line `oldString` matches a 500-line block because the first and last lines happen to be closing braces `}`. OpenCode guards against this in [`isDisproportionateMatch`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/tool/edit.ts#L731-L737):
+A dangerous failure mode in fuzzy replacers occurs when a 2-line `oldString` matches a 500-line block because the first and last lines happen to be closing braces `}`. OpenCode guards against this in [`isDisproportionateMatch`](file:///home/chetan/code/december/opencode/packages/opencode/src/tool/edit.ts#L731-L737):
 
 ```typescript
 function isDisproportionateMatch(search: string, oldString: string) {
@@ -489,7 +489,7 @@ function isDisproportionateMatch(search: string, oldString: string) {
 
 #### Instant LSP Diagnostic Feedback
 
-Immediately after applying the edit, writing to disk, and auto-formatting, OpenCode interacts with the local Language Server Protocol daemon ([`packages/opencode/src/tool/edit.ts:L196-202`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/tool/edit.ts#L196-L202)):
+Immediately after applying the edit, writing to disk, and auto-formatting, OpenCode interacts with the local Language Server Protocol daemon ([`packages/opencode/src/tool/edit.ts:L196-202`](file:///home/chetan/code/december/opencode/packages/opencode/src/tool/edit.ts#L196-L202)):
 
 ```typescript
 let output = 'Edit applied successfully.'
@@ -506,7 +506,7 @@ If the edit introduced a compiler syntax error, missing import, or TypeScript ty
 
 December's editing infrastructure is split between two rudimentary tools:
 
-1. [`packages/tools/src/edit.ts`](file:///home/chaitanya/code/december/packages/tools/src/edit.ts#L12-L59):
+1. [`packages/tools/src/edit.ts`](file:///home/chetan/code/december/packages/tools/src/edit.ts#L12-L59):
     - Only accepts single replacement `{ path, targetContent, replacementContent }`.
     - Uses `content.includes(targetContent)` followed by `content.replace(targetContent, replacementContent)`, which blindly replaces only the first occurrence without checking for duplicate occurrences or ambiguity.
     - If fallback whitespace-trimmed matching succeeds, it executes:
@@ -517,7 +517,7 @@ December's editing infrastructure is split between two rudimentary tools:
         ```
         This forces Unix `\n` line endings onto CRLF Windows files, corrupts UTF-8 BOM headers, and does zero Unicode/quote/dash normalization.
     - Has no file mutation mutex (concurrent tool execution corrupts files).
-2. [`packages/tools/src/edit_diff.ts`](file:///home/chaitanya/code/december/packages/tools/src/edit_diff.ts#L14-L51):
+2. [`packages/tools/src/edit_diff.ts`](file:///home/chetan/code/december/packages/tools/src/edit_diff.ts#L14-L51):
     - Relies on unified diff strings (`--- a/... +++ b/... @@ ... @@`). LLMs consistently miscount hunk line numbers and header offsets, causing frequent patch rejection errors.
 
 ---
@@ -563,21 +563,21 @@ Agent sessions that exceed 50+ turns inevitably encounter context window limits.
 
 ### 4.1 OpenCode's Two-Tier Compaction Engine
 
-OpenCode's compaction implementation in [`packages/opencode/src/session/compaction.ts`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/compaction.ts) is arguably the most cost-effective compaction system in production.
+OpenCode's compaction implementation in [`packages/opencode/src/session/compaction.ts`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/compaction.ts) is arguably the most cost-effective compaction system in production.
 
 #### Tier 1: Zero-LLM Tool Result Pruning (`prune`)
 
 Instead of invoking an expensive LLM summarization call every time the context expands, OpenCode recognizes that **old tool outputs** (e.g. huge `git diff`, `find`, or `read_file` dumps from 10 turns ago) represent 80–90% of token consumption, but are rarely needed verbatim by the model.
 
-In [`packages/opencode/src/session/compaction.ts:L273-317`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/compaction.ts#L273-L317):
+In [`packages/opencode/src/session/compaction.ts:L273-317`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/compaction.ts#L273-L317):
 
 - Scans backwards from the most recent turn.
 - Preserves the last 2 user turns untouched (`turns < 2`).
 - Accumulates token counts of completed tool parts.
-- Protects the most recent 40,000 tokens ([`PRUNE_PROTECT = 40_000`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/compaction.ts#L29)).
-- Exempts critical tools like `skill` ([`PRUNE_PROTECTED_TOOLS`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/compaction.ts#L31)).
-- If total prunable tokens exceed [`PRUNE_MINIMUM = 20_000`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/compaction.ts#L28), marks the part with `part.state.time.compacted = Date.now()`.
-- During message serialization ([`serialize:L76-78`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/compaction.ts#L76-L78)), pruned tool outputs are replaced with a single static string:
+- Protects the most recent 40,000 tokens ([`PRUNE_PROTECT = 40_000`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/compaction.ts#L29)).
+- Exempts critical tools like `skill` ([`PRUNE_PROTECTED_TOOLS`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/compaction.ts#L31)).
+- If total prunable tokens exceed [`PRUNE_MINIMUM = 20_000`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/compaction.ts#L28), marks the part with `part.state.time.compacted = Date.now()`.
+- During message serialization ([`serialize:L76-78`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/compaction.ts#L76-L78)), pruned tool outputs are replaced with a single static string:
     ```
     [Old tool result content cleared]
     ```
@@ -585,7 +585,7 @@ In [`packages/opencode/src/session/compaction.ts:L273-317`](file:///home/chaitan
 
 #### Tier 2: LLM Conversation Summarization (`processCompaction`)
 
-When tool pruning is insufficient and the conversation overflows the model's usable budget ([`packages/opencode/src/session/compaction.ts:L319-480`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/session/compaction.ts#L319-L480)):
+When tool pruning is insufficient and the conversation overflows the model's usable budget ([`packages/opencode/src/session/compaction.ts:L319-480`](file:///home/chetan/code/december/opencode/packages/opencode/src/session/compaction.ts#L319-L480)):
 
 - Allocates a recent conversation tail budget via `preserveRecentBudget`:
   $$\text{budget} = \min(15000, \max(2000, \lfloor \text{usable} \times 0.25 \rfloor))$$
@@ -595,18 +595,18 @@ When tool pruning is insufficient and the conversation overflows the model's usa
 
 ### 4.2 Pi's Structured Checkpoint Compaction
 
-Pi's compaction engine in [`packages/coding-agent/src/core/compaction/compaction.ts`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/compaction/compaction.ts) and [`utils.ts`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/compaction/utils.ts) focuses on **state reconstruction**.
+Pi's compaction engine in [`packages/coding-agent/src/core/compaction/compaction.ts`](file:///home/chetan/code/pi/packages/coding-agent/src/core/compaction/compaction.ts) and [`utils.ts`](file:///home/chetan/code/pi/packages/coding-agent/src/core/compaction/utils.ts) focuses on **state reconstruction**.
 
 When an agent's history is summarized into pure natural language, the model frequently forgets which files it previously inspected or altered, leading to redundant `read` tool calls or repeated regressions.
 
-Pi solves this by extracting deterministic metadata from tool calls ([`utils.ts:L29-67`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/compaction/utils.ts#L29-L67)):
+Pi solves this by extracting deterministic metadata from tool calls ([`utils.ts:L29-67`](file:///home/chetan/code/pi/packages/coding-agent/src/core/compaction/utils.ts#L29-L67)):
 
 1. Traverses all tool calls in the summarized window:
     - Tracks every `read(path)` -> `fileOps.read`
     - Tracks every `write(path)` -> `fileOps.written`
     - Tracks every `edit(path)` -> `fileOps.edited`
 2. Partitions paths into `readFiles` (read-only) and `modifiedFiles` (edited or written).
-3. Injects structured XML sections directly into the summary ([`utils.ts:L72-82`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/compaction/utils.ts#L72-L82)):
+3. Injects structured XML sections directly into the summary ([`utils.ts:L72-82`](file:///home/chetan/code/pi/packages/coding-agent/src/core/compaction/utils.ts#L72-L82)):
 
     ```xml
     <read-files>
@@ -619,7 +619,7 @@ Pi solves this by extracting deterministic metadata from tool calls ([`utils.ts:
     </modified-files>
     ```
 
-4. Stores these details in `CompactionEntry.details` ([`compaction.ts:L34-61`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/compaction/compaction.ts#L34-L61)). When subsequent compactions occur in the same session, Pi inherits the previous compaction's file lists, preventing loss of filesystem awareness across dozens of compactions.
+4. Stores these details in `CompactionEntry.details` ([`compaction.ts:L34-61`](file:///home/chetan/code/pi/packages/coding-agent/src/core/compaction/compaction.ts#L34-L61)). When subsequent compactions occur in the same session, Pi inherits the previous compaction's file lists, preventing loss of filesystem awareness across dozens of compactions.
 
 ### 4.3 Prompt Caching Mechanics: 3-Point Cache Controls vs. Context Epochs
 
@@ -646,7 +646,7 @@ Modern frontier models (Anthropic Claude 3.5/3.7, DeepSeek V3, Qwen 2.5) offer p
 
 #### Pi's 3-Point Placement Architecture
 
-In [`packages/ai/src/api/anthropic-messages.ts`](file:///home/chaitanya/code/pi/packages/ai/src/api/anthropic-messages.ts#L1064-L1119, #L1373-L1390):
+In [`packages/ai/src/api/anthropic-messages.ts`](file:///home/chetan/code/pi/packages/ai/src/api/anthropic-messages.ts#L1064-L1119, #L1373-L1390):
 
 1. **Breakpoint 1 (System Prompt)**:
     ```typescript
@@ -670,7 +670,7 @@ In [`packages/ai/src/api/anthropic-messages.ts`](file:///home/chaitanya/code/pi/
     ;(lastBlock as any).cache_control = cacheControl
     ```
 
-Pi applies this identical 3-point strategy across OpenAI-compatible providers in [`packages/ai/src/api/openai-completions.ts:L1077-1081`](file:///home/chaitanya/code/pi/packages/ai/src/api/openai-completions.ts#L1077-L1081):
+Pi applies this identical 3-point strategy across OpenAI-compatible providers in [`packages/ai/src/api/openai-completions.ts:L1077-1081`](file:///home/chetan/code/pi/packages/ai/src/api/openai-completions.ts#L1077-L1081):
 
 ```typescript
 addCacheControlToSystemPrompt(messages, cacheControl)
@@ -680,7 +680,7 @@ addCacheControlToLastConversationMessage(messages, cacheControl)
 
 #### OpenCode's Auto Cache Policy & Breakpoint Cap
 
-In [`packages/llm/src/cache-policy.ts`](file:///home/chaitanya/code/december/opencode/packages/llm/src/cache-policy.ts#L18-L37):
+In [`packages/llm/src/cache-policy.ts`](file:///home/chetan/code/december/opencode/packages/llm/src/cache-policy.ts#L18-L37):
 
 ```typescript
 const AUTO: CachePolicyObject = {
@@ -690,7 +690,7 @@ const AUTO: CachePolicyObject = {
 }
 ```
 
-OpenCode enforces the strict Anthropic 4-breakpoint cap in [`packages/llm/src/protocols/anthropic-messages.ts:L238-251`](file:///home/chaitanya/code/december/opencode/packages/llm/src/protocols/anthropic-messages.ts#L238-L251) using a countdown semaphore:
+OpenCode enforces the strict Anthropic 4-breakpoint cap in [`packages/llm/src/protocols/anthropic-messages.ts:L238-251`](file:///home/chetan/code/december/opencode/packages/llm/src/protocols/anthropic-messages.ts#L238-L251) using a countdown semaphore:
 
 ```typescript
 const ANTHROPIC_BREAKPOINT_CAP = 4
@@ -709,7 +709,7 @@ If an extension or tool attempts to inject a 5th breakpoint, OpenCode silently d
 
 #### December's Current Defect:
 
-December has **zero** explicit cache control breakpoints in its API payloads. While December attempts to keep its system prompt prefix static in [`packages/agent/src/harness/agent-harness.ts:L84-86`](file:///home/chaitanya/code/december/packages/agent/src/harness/agent-harness.ts#L84-L86), it appends dynamic timestamps (`new Date().toISOString().split('T')[0]`) directly into the system prompt string. This destroys intra-day KV cache sharing across midnight boundaries and leaves Anthropic caching completely unassisted.
+December has **zero** explicit cache control breakpoints in its API payloads. While December attempts to keep its system prompt prefix static in [`packages/agent/src/harness/agent-harness.ts:L84-86`](file:///home/chetan/code/december/packages/agent/src/harness/agent-harness.ts#L84-L86), it appends dynamic timestamps (`new Date().toISOString().split('T')[0]`) directly into the system prompt string. This destroys intra-day KV cache sharing across midnight boundaries and leaves Anthropic caching completely unassisted.
 
 ---
 
@@ -742,11 +742,11 @@ How an agent writes to the terminal screen and interacts with subprocesses deter
 
 ### 5.1 Pi's Zero-Framework ANSI Differential Renderer & DEC Mode 2026
 
-Pi implements its own high-performance TUI engine in [`packages/tui/src/tui-main-screen.ts`](file:///home/chaitanya/code/pi/packages/tui/src/tui-main-screen.ts). It deliberately rejects React, Ink, and Blessed in favor of a pure differential ANSI terminal driver.
+Pi implements its own high-performance TUI engine in [`packages/tui/src/tui-main-screen.ts`](file:///home/chetan/code/pi/packages/tui/src/tui-main-screen.ts). It deliberately rejects React, Ink, and Blessed in favor of a pure differential ANSI terminal driver.
 
 #### Synchronized Output (DEC Mode 2026)
 
-Terminal flicker occurs when the terminal emulator paints a frame while the application is halfway through writing ANSI cursor movement escape sequences. Pi wraps all rendering in **DEC Mode 2026 Synchronized Output** ([`packages/tui/src/tui-main-screen.ts:L460, L567`](file:///home/chaitanya/code/pi/packages/tui/src/tui-main-screen.ts#L460)):
+Terminal flicker occurs when the terminal emulator paints a frame while the application is halfway through writing ANSI cursor movement escape sequences. Pi wraps all rendering in **DEC Mode 2026 Synchronized Output** ([`packages/tui/src/tui-main-screen.ts:L460, L567`](file:///home/chetan/code/pi/packages/tui/src/tui-main-screen.ts#L460)):
 
 ```typescript
 output.append("\x1b[?2026h"); // Begin synchronized output (atomic frame buffer)
@@ -758,7 +758,7 @@ Modern terminal emulators (iTerm2, Alacritty, Ghostty, Kitty, WezTerm, Windows T
 
 #### Differential Line Slicing
 
-In [`packages/tui/src/tui-main-screen.ts:L449-546`](file:///home/chaitanya/code/pi/packages/tui/src/tui-main-screen.ts#L449-L546):
+In [`packages/tui/src/tui-main-screen.ts:L449-546`](file:///home/chetan/code/pi/packages/tui/src/tui-main-screen.ts#L449-L546):
 
 1. Pi compares `previousLines` with `newLines` to find `firstChanged` and `lastChanged`.
 2. If only a single line changed (e.g. an animated spinner or token streaming word), Pi emits relative cursor positioning codes (`\x1b[<N>A` to move up, `\x1b[<N>B` to move down).
@@ -768,9 +768,9 @@ In [`packages/tui/src/tui-main-screen.ts:L449-546`](file:///home/chaitanya/code/
 
 ### 5.2 OpenCode's OpenTUI + SolidJS vs. December's React 19 + Ink 7
 
-OpenCode utilizes **OpenTUI** combined with **SolidJS** (`@opentui/solid`, [`packages/tui/package.json:L55-57`](file:///home/chaitanya/code/december/opencode/packages/tui/package.json#L55-L57)). Because SolidJS uses fine-grained reactive primitives (Signals), when a new token streams in, only the specific text node's terminal cell coordinates update. There is no component tree re-rendering, no virtual DOM creation, and no array diffing.
+OpenCode utilizes **OpenTUI** combined with **SolidJS** (`@opentui/solid`, [`packages/tui/package.json:L55-57`](file:///home/chetan/code/december/opencode/packages/tui/package.json#L55-L57)). Because SolidJS uses fine-grained reactive primitives (Signals), when a new token streams in, only the specific text node's terminal cell coordinates update. There is no component tree re-rendering, no virtual DOM creation, and no array diffing.
 
-In contrast, December uses **React 19** + **Ink 7** ([`packages/tui/package.json:L29-35`](file:///home/chaitanya/code/december/packages/tui/package.json#L29-L35)). Ink reconstructs a virtual terminal DOM tree, executes React reconciliation on every token chunk, recalculates Yoga flexbox layouts, and flushes whole ANSI screen buffers. This causes noticeable CPU utilization, garbage collection spikes, and terminal cursor jumping under high-throughput streaming (e.g. Claude 3.7 streaming at 100 tokens/second).
+In contrast, December uses **React 19** + **Ink 7** ([`packages/tui/package.json:L29-35`](file:///home/chetan/code/december/packages/tui/package.json#L29-L35)). Ink reconstructs a virtual terminal DOM tree, executes React reconciliation on every token chunk, recalculates Yoga flexbox layouts, and flushes whole ANSI screen buffers. This causes noticeable CPU utilization, garbage collection spikes, and terminal cursor jumping under high-throughput streaming (e.g. Claude 3.7 streaming at 100 tokens/second).
 
 ### 5.3 Shell Execution: PTY Emulation vs. Process Group Isolation vs. December's Stdin Bug
 
@@ -778,11 +778,11 @@ Subprocess execution is fraught with subtle Unix/POSIX traps.
 
 #### OpenCode: Full Pseudoterminal (`node-pty`)
 
-OpenCode integrates `node-pty` in [`packages/core/src/pty/pty.ts`](file:///home/chaitanya/code/december/opencode/packages/core/src/pty/pty.ts#L1-L26). This allocates a real master/slave pseudoterminal pair. Interactive terminal commands (`npm init`, `git log`, `htop`, colored linters) believe they are connected to a genuine TTY. OpenCode provides full window resize propagation (`resize(cols, rows)`), ANSI pass-through, and interactive keyboard input forwarding.
+OpenCode integrates `node-pty` in [`packages/core/src/pty/pty.ts`](file:///home/chetan/code/december/opencode/packages/core/src/pty/pty.ts#L1-L26). This allocates a real master/slave pseudoterminal pair. Interactive terminal commands (`npm init`, `git log`, `htop`, colored linters) believe they are connected to a genuine TTY. OpenCode provides full window resize propagation (`resize(cols, rows)`), ANSI pass-through, and interactive keyboard input forwarding.
 
 #### Pi: Process Group Tracking & `killProcessTree`
 
-Pi manages shell tasks with surgical process group detachment in [`packages/coding-agent/src/core/tools/bash.ts`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/tools/bash.ts#L94-L105):
+Pi manages shell tasks with surgical process group detachment in [`packages/coding-agent/src/core/tools/bash.ts`](file:///home/chetan/code/pi/packages/coding-agent/src/core/tools/bash.ts#L94-L105):
 
 ```typescript
 const child = spawn(
@@ -800,7 +800,7 @@ const child = spawn(
 
 Notice that unless input is explicitly piped, `stdin` is set to `"ignore"`, rather than closing the pipe.
 
-When aborting or timing out, killing a parent shell does not kill child processes spawned by it (e.g. `npm test` spawning `vitest` or `node`). Pi solves this with cross-platform tree killing in [`packages/coding-agent/src/utils/shell.ts:L216-246`](file:///home/chaitanya/code/pi/packages/coding-agent/src/utils/shell.ts#L216-L246):
+When aborting or timing out, killing a parent shell does not kill child processes spawned by it (e.g. `npm test` spawning `vitest` or `node`). Pi solves this with cross-platform tree killing in [`packages/coding-agent/src/utils/shell.ts:L216-246`](file:///home/chetan/code/pi/packages/coding-agent/src/utils/shell.ts#L216-L246):
 
 ```typescript
 export function killProcessTree(pid: number): void {
@@ -826,7 +826,7 @@ export function killProcessTree(pid: number): void {
 
 #### December's Immediate Stdin Closure Bug
 
-December suffers from a critical bug in [`apps/cli/src/local-operations.ts:L42-47`](file:///home/chaitanya/code/december/apps/cli/src/local-operations.ts#L42-L47):
+December suffers from a critical bug in [`apps/cli/src/local-operations.ts:L42-47`](file:///home/chetan/code/december/apps/cli/src/local-operations.ts#L42-L47):
 
 ```typescript
 const child = spawn(command, {
@@ -886,10 +886,10 @@ What happens when an agent makes a disastrous code modification or the user want
 
 ### 6.1 Pi's Append-Only JSONL DAG Session Tree
 
-In [`packages/coding-agent/src/core/session-manager.ts`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/session-manager.ts), Pi records every action as an immutable DAG entry:
+In [`packages/coding-agent/src/core/session-manager.ts`](file:///home/chetan/code/pi/packages/coding-agent/src/core/session-manager.ts), Pi records every action as an immutable DAG entry:
 
-- Every entry has `{ id, parentId, timestamp }` ([`L46-51`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/session-manager.ts#L46-L51)).
-- To reconstruct the active conversation context for any given leaf (`leafId`), Pi starts at the leaf and walks upward via `parentId` pointers until reaching root, then reverses the list ([`L352-360`](file:///home/chaitanya/code/pi/packages/coding-agent/src/core/session-manager.ts#L352-L360)):
+- Every entry has `{ id, parentId, timestamp }` ([`L46-51`](file:///home/chetan/code/pi/packages/coding-agent/src/core/session-manager.ts#L46-L51)).
+- To reconstruct the active conversation context for any given leaf (`leafId`), Pi starts at the leaf and walks upward via `parentId` pointers until reaching root, then reverses the list ([`L352-360`](file:///home/chetan/code/pi/packages/coding-agent/src/core/session-manager.ts#L352-L360)):
     ```typescript
     const path: SessionEntry[] = []
     let current: SessionEntry | undefined = leaf
@@ -903,11 +903,11 @@ In [`packages/coding-agent/src/core/session-manager.ts`](file:///home/chaitanya/
 
 ### 6.2 OpenCode's Shadow Git Snapshotting
 
-OpenCode provides true filesystem rollback safety through **Shadow Git Snapshotting** in [`packages/opencode/src/snapshot/index.ts`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/snapshot/index.ts).
+OpenCode provides true filesystem rollback safety through **Shadow Git Snapshotting** in [`packages/opencode/src/snapshot/index.ts`](file:///home/chetan/code/december/opencode/packages/opencode/src/snapshot/index.ts).
 
 #### Architecture:
 
-- OpenCode creates a private Git directory in `.opencode/data/snapshot/<project-id>/<hash>` ([`L71`](file:///home/chaitanya/code/december/opencode/packages/opencode/src/snapshot/index.ts#L71)), completely isolated from the user's `.git`.
+- OpenCode creates a private Git directory in `.opencode/data/snapshot/<project-id>/<hash>` ([`L71`](file:///home/chetan/code/december/opencode/packages/opencode/src/snapshot/index.ts#L71)), completely isolated from the user's `.git`.
 - It sets `--git-dir = snapshot_gitdir` and `--work-tree = project_worktree`.
 - **`track()`**: Before and after tool execution, OpenCode runs `git add -A` and writes a shadow tree commit.
 - **`restore(snapshot)`**: Reverts the workspace to any prior snapshot commit.
@@ -916,7 +916,7 @@ OpenCode provides true filesystem rollback safety through **Shadow Git Snapshott
 
 #### December's Defect:
 
-December's `FileSessionRepository` in [`apps/cli/src/file-session-repository.ts`](file:///home/chaitanya/code/december/apps/cli/src/file-session-repository.ts#L23-L60) only records flat messages. There is no branching DAG, no undo mechanism, and zero filesystem rollback capability. If December damages a file, the user must manually recover it via `git checkout`.
+December's `FileSessionRepository` in [`apps/cli/src/file-session-repository.ts`](file:///home/chetan/code/december/apps/cli/src/file-session-repository.ts#L23-L60) only records flat messages. There is no branching DAG, no undo mechanism, and zero filesystem rollback capability. If December damages a file, the user must manually recover it via `git checkout`.
 
 ---
 

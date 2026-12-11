@@ -13,7 +13,7 @@ export const landingFaq: FaqEntry[] = [
         label: 'Comparison',
         question: 'How is December different from Claude Code or Codex?',
         answer: [
-            "Those tools are built around one company's models. December works with any model, and it can also run on a Claude, ChatGPT, GitHub Copilot, or Gemini plan you already pay for.",
+            "Those tools are built around one company's models. December works with any model, with your own keys or a plan you already pay for.",
             'It is fully open source under the MIT license, and it can run in cloud sandboxes with live previews, not just in your terminal.',
         ],
     },
@@ -22,7 +22,7 @@ export const landingFaq: FaqEntry[] = [
         question: 'Is December free?',
         answer: [
             'Yes. The CLI is free and open source. With your own API keys, you only pay your model provider, with no markup.',
-            'December Cloud is optional. It uses December credits.',
+            'December Cloud is optional. It uses December credits or your own API keys.',
         ],
     },
     {
@@ -39,6 +39,15 @@ export const landingFaq: FaqEntry[] = [
         answer: [
             'Only to the model provider you pick. December runs on your machine, and with your own keys, requests go straight from your machine to your provider.',
             "Nothing goes through December's servers unless you sign in with December Cloud.",
+        ],
+    },
+    {
+        // the privacy page says the same: "We Do Not Train On Your Code"
+        label: 'Training',
+        question: 'Does December train on my code?',
+        answer: [
+            'No. December does not use your code, your prompts, or your repositories to train models.',
+            'With your own keys or your own plan, the terms of your model provider apply to the requests.',
         ],
     },
 ]

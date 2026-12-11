@@ -37,7 +37,10 @@ import { ImportSetupModal } from './ImportSetupModal'
 import type { ApiPlugin } from '../api/plugins'
 import type { ConnectionsMcp, McpAuth, McpTransport } from '../types'
 
-import { outlineButtonClass } from '@/features/profile/components/settingsStyles'
+import {
+    outlineButtonClass,
+    toolbarOutlineButtonClass,
+} from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
 
@@ -125,11 +128,13 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
         matchesQuery(query, row.name, row.pluginName)
     )
     const hasAny = mcps.length > 0 || fromPlugins.length > 0
-    const importButton = (
+    // desktop only. beside the search box it is as tall as the box; in the empty list it is
+    // the small button, the same as the one next to it
+    const importButton = (inToolbar: boolean) => (
         <button
             type="button"
             onClick={onImport}
-            className={`${outlineButtonClass} hidden md:block`}
+            className={`${inToolbar ? toolbarOutlineButtonClass : outlineButtonClass} hidden md:block`}
         >
             Import
         </button>
@@ -141,7 +146,7 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                 <div className="flex items-center gap-2">
                     <SearchInput value={query} onChange={setQuery} placeholder="Search MCPs" />
                     <span className="hidden md:block flex-1" />
-                    {importButton}
+                    {importButton(true)}
                     <PrimaryButton onClick={() => openAdd()}>Add MCP</PrimaryButton>
                 </div>
             )}
@@ -163,7 +168,7 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                         action={
                             <div className="flex items-center gap-2">
                                 <SecondaryButton onClick={() => openAdd()}>Add MCP</SecondaryButton>
-                                {importButton}
+                                {importButton(false)}
                             </div>
                         }
                     >

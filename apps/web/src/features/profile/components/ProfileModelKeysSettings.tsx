@@ -27,26 +27,20 @@ import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokD
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Modal } from '@/shared/components/ui/Modal'
+import { formatListDate } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
 
 const errorText = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
-
-const formatDate = (value: string) =>
-    new Date(value).toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-    })
 
 // one line under the provider name: hint, model count, when it was checked and last used
 const credentialNote = (credential: ByokCredential) => {
     const parts = [
         credential.keyHint ? `••••${credential.keyHint}` : '••••',
         `${credential.models.length} ${credential.models.length === 1 ? 'model' : 'models'}`,
-        `checked ${formatDate(credential.verifiedAt)}`,
+        `checked ${formatListDate(credential.verifiedAt)}`,
     ]
-    if (credential.lastUsedAt) parts.push(`last used ${formatDate(credential.lastUsedAt)}`)
+    if (credential.lastUsedAt) parts.push(`last used ${formatListDate(credential.lastUsedAt)}`)
     return parts.join(' · ')
 }
 

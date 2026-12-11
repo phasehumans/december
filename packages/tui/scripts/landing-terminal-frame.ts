@@ -65,7 +65,8 @@ Object.assign(app.state, {
     userEmail: 'team@trydecember.com',
     activeModel: 'claude-sonnet-5-5',
     modelLabel: 'Claude Sonnet 5.5',
-    authMethod: 'subscription',
+    // An API key, not a plan: the landing page leads with your own keys
+    authMethod: 'byok',
     selectedProvider: 'anthropic',
     isAuthenticated: true,
     cwd: '~/code/december',

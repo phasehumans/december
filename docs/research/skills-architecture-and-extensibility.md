@@ -71,7 +71,7 @@ To establish an extensible, battle-tested standard for December, we analyze the 
 
 ### 2.1 Google Antigravity (`agy`) Customization Architecture
 
-Antigravity implements one of the most mature agent extensibility engines in production. Based on direct inspection of `/home/chaitanya/.gemini/antigravity-cli/builtin/skills/agy-customizations/` and real-world plugin skills such as Ponytail (`/home/chaitanya/.gemini/config/plugins/ponytail/skills/ponytail/SKILL.md`):
+Antigravity implements one of the most mature agent extensibility engines in production. Based on direct inspection of `/home/chetan/.gemini/antigravity-cli/builtin/skills/agy-customizations/` and real-world plugin skills such as Ponytail (`/home/chetan/.gemini/config/plugins/ponytail/skills/ponytail/SKILL.md`):
 
 #### 1. Directory Anatomy
 
@@ -1095,11 +1095,11 @@ The migration from legacy `.december/skills.md` to the modern extensible skills 
 ## 11. Primary References & Citations
 
 1. **Google Antigravity Customization System Specification**:
-    - Manifest & Rules Standard: `/home/chaitanya/.gemini/antigravity-cli/builtin/skills/agy-customizations/SKILL.md`
-    - Workspace Skills Runbook Specification: `/home/chaitanya/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/skills.md`
-    - Plugins & Extension Bundles: `/home/chaitanya/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/plugins.md`
-    - JSON Manifest Declarations (`skills.json`): `/home/chaitanya/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/json_configs.md`
-    - Real-World Production Skill Implementation: `/home/chaitanya/.gemini/config/plugins/ponytail/skills/ponytail/SKILL.md`
+    - Manifest & Rules Standard: `/home/chetan/.gemini/antigravity-cli/builtin/skills/agy-customizations/SKILL.md`
+    - Workspace Skills Runbook Specification: `/home/chetan/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/skills.md`
+    - Plugins & Extension Bundles: `/home/chetan/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/plugins.md`
+    - JSON Manifest Declarations (`skills.json`): `/home/chetan/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/json_configs.md`
+    - Real-World Production Skill Implementation: `/home/chetan/.gemini/config/plugins/ponytail/skills/ponytail/SKILL.md`
 2. **December Agent Core**:
     - Harness Implementation: `packages/agent/src/harness/agent-harness.ts`
     - Token Context Decomposition: `packages/shared/src/utils/token-decomposition.ts`

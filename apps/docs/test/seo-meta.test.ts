@@ -1,5 +1,5 @@
 import { execSync } from 'child_process'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 
 import { beforeAll, describe, expect, it } from 'bun:test'
@@ -45,6 +45,30 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
         'blog/self-improving-agents/index.html',
     ]
 
+    it('gives every built page its own canonical address', () => {
+        const found: string[] = []
+        const walk = (dir: string, rel: string) => {
+            for (const name of readdirSync(dir)) {
+                const full = join(dir, name)
+                if (statSync(full).isDirectory()) walk(full, `${rel}/${name}`)
+                else if (name === 'index.html') found.push(rel)
+            }
+        }
+        walk(distDir, '')
+
+        let checked = 0
+        for (const rel of found) {
+            const html = readFileSync(join(distDir, rel, 'index.html'), 'utf-8')
+            // a redirect page has no content of its own
+            if (html.includes('http-equiv="refresh"')) continue
+            const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)
+            expect(canonical, `no canonical address on ${rel || '/'}`).not.toBeNull()
+            expect(canonical![1]).toBe(`https://trydecember.com${rel}`)
+            checked++
+        }
+        expect(checked).toBeGreaterThan(30)
+    })
+
     for (const page of [...allPages, ...blogPages]) {
         describe(`page: ${page}`, () => {
             const getHtml = (): string => {
@@ -60,11 +84,15 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
                 expect(html).toContain('name="viewport"')
             })
 
-            it('contains title and meta description with December branding', () => {
+            it('contains title and meta description with December branding (blog posts: the author)', () => {
                 const html = getHtml()
 
                 expect(html).toContain('<title>')
-                expect(html).toMatch(/<title>.*December.*<\/title>/)
+                if (page.startsWith('blog/')) {
+                    expect(html).toMatch(/<title>.* \| chetan sonawane<\/title>/)
+                } else {
+                    expect(html).toMatch(/<title>.*December.*<\/title>/)
+                }
 
                 expect(html).toContain('<meta name="description" content="')
                 const descMatch = html.match(/<meta name="description" content="([^"]+)"/)
@@ -77,7 +105,12 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
 
                 const canonicalMatch = html.match(/<link rel="canonical" href="([^"]+)"/)
                 expect(canonicalMatch).not.toBeNull()
-                expect(canonicalMatch![1].startsWith('https://trydecember.com')).toBe(true)
+                // each page names its own address. Until 11 Dec 2026 every docs page named the
+                // home page, so a search engine could drop it as a copy of the home page
+                const ownPath =
+                    page === 'index.html' ? '' : `/${page.replace(/\/index\.html$/, '')}`
+                expect(canonicalMatch![1]).toBe(`https://trydecember.com${ownPath}`)
+                expect(html).toContain(`<meta property="og:url" content="${canonicalMatch![1]}">`)
             })
 
             it('contains complete Open Graph and Twitter Card tags', () => {
@@ -91,14 +124,13 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
                     '<meta property="og:image" content="https://trydecember.com/og.png">'
                 )
 
+                // X reads these tags by "name", not by "property"
+                expect(html).toContain('<meta name="twitter:card" content="summary_large_image">')
+                expect(html).toContain('<meta name="twitter:url"')
+                expect(html).toContain('<meta name="twitter:title"')
+                expect(html).toContain('<meta name="twitter:description"')
                 expect(html).toContain(
-                    '<meta property="twitter:card" content="summary_large_image">'
-                )
-                expect(html).toContain('<meta property="twitter:url"')
-                expect(html).toContain('<meta property="twitter:title"')
-                expect(html).toContain('<meta property="twitter:description"')
-                expect(html).toContain(
-                    '<meta property="twitter:image" content="https://trydecember.com/og.png">'
+                    '<meta name="twitter:image" content="https://trydecember.com/og.png">'
                 )
             })
 
@@ -117,10 +149,20 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
 
                 expect(html).toContain('December')
                 expect(html).toContain(version)
-                expect(html).toContain('blog')
+                expect(html).toContain('changelog')
                 expect(html).toContain('docs')
                 expect(html).not.toContain('[login]')
             })
         })
     }
+
+    // every page names /og.png as its share image (the Open Graph test above)
+    it('serves the share image as a 1200 x 630 PNG', () => {
+        const image = readFileSync(join(distDir, 'og.png'))
+
+        // PNG signature, then the IHDR chunk: the width and the height as 4-byte numbers
+        expect(image.subarray(1, 4).toString('latin1')).toBe('PNG')
+        expect(image.readUInt32BE(16)).toBe(1200)
+        expect(image.readUInt32BE(20)).toBe(630)
+    })
 })

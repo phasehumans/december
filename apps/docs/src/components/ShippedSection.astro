@@ -1,0 +1,76 @@
+---
+// "Recently shipped": the five newest releases that have a hand-written headline
+// (data/release-headlines.json), each with its date from CHANGELOG.md and a link to its part
+// of the changelog page. A release with no headline is not in the list.
+// With no headline at all, the section and the divider after it are not drawn.
+// On a phone a row is the day, the month and the line: no box, no year and no version.
+import SectionDivider from './SectionDivider.astro';
+import { firstReleaseDate, recentHeadlines, releaseCount } from '../lib/changelog';
+
+const ROWS = 5;
+const rows = recentHeadlines.slice(0, ROWS);
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// "2026-11-24" to "24 Nov 2026". The parts come from the text, so no time zone can shift the day
+const shortDate = (iso: string) => {
+  const [year, month, day] = iso.split('-').map(Number);
+  return `${day} ${SHORT_MONTHS[month - 1]} ${year}`;
+};
+
+// "2026-11-24" to "24 Nov", for a phone
+const dayAndMonth = (iso: string) => {
+  const [, month, day] = iso.split('-').map(Number);
+  return `${day} ${SHORT_MONTHS[month - 1]}`;
+};
+
+// "2026-06-14" to "June 2026"
+const monthAndYear = (iso: string) => {
+  const [year, month] = iso.split('-').map(Number);
+  return `${LONG_MONTHS[month - 1]} ${year}`;
+};
+---
+
+{rows.length > 0 && (
+  <Fragment>
+    <section id="shipped" class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
+      <div class="w-full mb-6 sm:mb-8">
+        <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
+          Recently shipped
+        </h2>
+        {firstReleaseDate && (
+          <p class="mt-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
+            {releaseCount} releases since {monthAndYear(firstReleaseDate)}.
+          </p>
+        )}
+      </div>
+
+      <div class="sm:border sm:border-[#e2e8f0] sm:bg-white">
+        {rows.map((row) => (
+          <a
+            href={`/docs/changelog#v${row.version}`}
+            class="group grid grid-cols-[3.25rem_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)_auto] items-baseline sm:items-center gap-x-3 sm:gap-x-[18px] py-[7px] sm:px-5 sm:py-[17px] sm:border-t sm:border-[#f1f5f9] sm:first:border-t-0 sm:hover:bg-[#f8fafc] transition-colors"
+          >
+            <time datetime={row.date} class="font-mono text-xs sm:text-[12.5px] text-[#64748b]">
+              <span class="sm:hidden">{dayAndMonth(row.date)}</span>
+              <span class="hidden sm:inline">{shortDate(row.date)}</span>
+            </time>
+            <span class="text-[14.5px] max-sm:leading-snug sm:text-[15.5px] text-[#090a0f]">{row.headline}</span>
+            <span class="hidden sm:inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#87b2f4] group-hover:text-[#0066f5] transition-colors">
+              v{row.version}
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+            </span>
+          </a>
+        ))}
+      </div>
+
+      <a href="/docs/changelog" class="mt-3.5 inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
+        All releases
+        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+      </a>
+    </section>
+
+    <SectionDivider hideOnMobile />
+  </Fragment>
+)}

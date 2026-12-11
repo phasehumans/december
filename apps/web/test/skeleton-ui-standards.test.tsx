@@ -123,13 +123,13 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         expect(container.textContent).toContain('Updated')
 
         // Skeletons only for secret rows
-        const desktopRows = container.querySelectorAll('.hidden.md\\:grid.grid-cols-12')
+        const desktopRows = container.querySelectorAll('.hidden.lg\\:grid.grid-cols-12')
         expect(desktopRows.length).toBeGreaterThanOrEqual(4)
-        const mobileRows = container.querySelectorAll('.md\\:hidden')
+        const mobileRows = container.querySelectorAll('.lg\\:hidden')
         expect(mobileRows.length).toBeGreaterThanOrEqual(4)
     })
 
-    test('ProfileSettingsSkeleton renders Usage tab with real header, description, filter buttons, Total spent label, table header, and skeleton rows only', () => {
+    test('ProfileSettingsSkeleton renders Usage tab with real header, description, filter buttons, table header, and skeleton rows only', () => {
         const { container } = render(<ProfileSettingsSkeleton activeTab="Usage" />)
 
         // Real header and description
@@ -143,18 +143,18 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         expect(container.textContent).toContain('30d')
         expect(container.textContent).toContain('90d')
 
-        // Total spent label
-        expect(container.textContent).toContain('Total spent:')
+        // the sum is a number of the page, not a line beside the period
+        expect(container.textContent).not.toContain('Total spent')
 
         // Real table header
         expect(container.textContent).toContain('Date')
-        expect(container.textContent).toContain('Project')
+        expect(container.textContent).toContain('Session')
         expect(container.textContent).toContain('Model')
         expect(container.textContent).toContain('Tokens')
         expect(container.textContent).toContain('Cost')
 
         // Skeletons only for rows
-        const desktopRows = container.querySelectorAll('.hidden.md\\:flex, .hidden.md\\:grid')
+        const desktopRows = container.querySelectorAll('.hidden.lg\\:flex, .hidden.lg\\:grid')
         expect(desktopRows.length).toBeGreaterThanOrEqual(1)
     })
 
@@ -323,11 +323,11 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         expect(container.textContent).toContain('Note')
         expect(container.textContent).toContain('Updated')
 
-        const desktopRows = container.querySelectorAll('.hidden.md\\:grid.grid-cols-12')
+        const desktopRows = container.querySelectorAll('.hidden.lg\\:grid.grid-cols-12')
         expect(desktopRows.length).toBeGreaterThanOrEqual(4)
     })
 
-    test('ProfileUsageSettings in preview mode shows real Usage header, description, filter buttons, Total spent label, table header, and skeleton rows', () => {
+    test('ProfileUsageSettings in preview mode shows real Usage header, description, filter buttons, table header, and skeleton rows', () => {
         setSkeletonPreview(true)
         const queryClient = new QueryClient({
             defaultOptions: { queries: { retry: false } },
@@ -348,14 +348,14 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         expect(container.textContent).toContain('7d')
         expect(container.textContent).toContain('30d')
         expect(container.textContent).toContain('90d')
-        expect(container.textContent).toContain('Total spent:')
+        expect(container.textContent).not.toContain('Total spent')
         expect(container.textContent).toContain('Date')
-        expect(container.textContent).toContain('Project')
+        expect(container.textContent).toContain('Session')
         expect(container.textContent).toContain('Model')
         expect(container.textContent).toContain('Tokens')
         expect(container.textContent).toContain('Cost')
 
-        const desktopRows = container.querySelectorAll('.hidden.md\\:flex, .hidden.md\\:grid')
+        const desktopRows = container.querySelectorAll('.hidden.lg\\:flex, .hidden.lg\\:grid')
         expect(desktopRows.length).toBeGreaterThanOrEqual(1)
     })
 })

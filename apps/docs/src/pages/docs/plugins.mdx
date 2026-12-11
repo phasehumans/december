@@ -9,7 +9,7 @@ This page helps you use `/plugin` to manage everything that adds abilities to De
 
 ## Overview
 
-A plugin is a folder that adds skills, MCP servers, or rules to December. A marketplace is a list of plugins that you can install.
+A plugin is a folder that adds skills and MCP servers to December. A marketplace is a list of plugins that you can install.
 
 Type `/plugin` in a session to open the plugin view. The view has three tabs:
 
@@ -24,11 +24,11 @@ Press `←` and `→` or Tab to change tabs. Press `/` to search. Press Esc to c
 1. Type `/plugin` and press `←` to open **Discover**.
 2. Select a plugin and press Enter.
 3. Select where to install it:
-    - **User**: `~/.december/plugins/<name>`. The plugin works in all your projects.
-    - **Project**: `.december/plugins/<name>`. Commit the folder to share the plugin with your team.
+    - **For you**: `~/.december/plugins/<name>`. The plugin works in all your projects.
+    - **This project**: `.december/plugins/<name>`. Commit the folder to share the plugin with your team.
 4. Press Enter to install.
 
-If a plugin needs an environment variable, the install screen shows its name. Set the variable before you start December.
+If a plugin needs an environment variable that is not set, the install screen shows its name. Set the variable before you start December.
 
 To install a plugin that is not in a marketplace, press `i` in **Discover**. Type a folder path, a git url, or `owner/repo` for a GitHub repository. A repository of skills with no `plugin.json` installs as a plugin too.
 
@@ -43,9 +43,9 @@ The **Installed** tab shows plugins, skills, and MCP servers. It groups them by 
 - Press `f` to show all items, plugins only, skills only, or MCP servers only.
 - Press `d` to uninstall a plugin or remove an MCP server.
 
-Each row shows a status dot and, on the right, the kind of item and one fact about it, for example `plugin · 2 skills · 1 mcp` or `skill · ~60 tok`. The token count is about how many tokens the skill description adds to each turn. The dot is green when the item is on, gray when it is off, red when a server failed, and yellow when an update is available.
+Each row shows `✓` when the item is on and `○` when it is off. On the right, the row shows the kind of item and one fact about it, for example `plugin · 2 skills · 1 mcp` or `skill · ~60 tok`. The token count is about how many tokens the skill description adds to each turn. If an item that is on does not load, the row shows `failed to load` in red. If an update is available, the row shows `update`.
 
-The details screen shows where a plugin comes from, its scope, its folder, and its skills and MCP servers. Turn off the plugin to turn off all of them. Under the Skills or MCP filter, they show as separate rows with `via <plugin>`.
+The details screen shows where a plugin comes from, its scope, its folder, and its skills and MCP servers. Turn off the plugin to turn off all of them. Under the Skills or MCP filter, they show as separate rows with the name of the plugin at the end.
 
 December does not delete skill folders. To remove a skill, turn it off or delete its folder.
 
@@ -63,10 +63,10 @@ A project choice applies to that project only.
 
 ## Update a plugin
 
-If a marketplace has a newer version of a plugin, the plugin row shows **update available**.
+If a marketplace has a newer version of a plugin, the plugin row shows `update`.
 
 1. Select the plugin in **Installed** and press Enter.
-2. Select **Update** and press Enter.
+2. Select the update action and press Enter. The action shows as **Update**, or with the new version, for example **Update to v1.2.0**.
 
 December gets the plugin again from its marketplace or source. If the update fails, December keeps the old version.
 
@@ -126,7 +126,6 @@ my-plugin/
   plugin.json           name, description, version
   skills/<name>/SKILL.md
   mcp.json              { "mcpServers": { ... } }
-  rules/*.md
 ```
 
 All parts other than `plugin.json` are optional. In `mcp.json`, use `${DECEMBER_PLUGIN_ROOT}` for the path of the installed plugin folder.

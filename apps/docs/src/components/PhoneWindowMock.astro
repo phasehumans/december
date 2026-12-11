@@ -1,0 +1,70 @@
+---
+// Phone Window Mock
+// December Cloud on a phone, for the "everywhere you work" card on the landing page.
+//
+// The phone bodies and their status bars are HTML. Each screen is a real screenshot of the session
+// screen of the web app at phone size (390 px wide, the top 640 px, saved at 2x), from real runs:
+//   - public/illustrations/phone-session.webp: the Chat tab while the agent works on a task that
+//     was started from this screen.
+//   - public/illustrations/phone-changes.webp: the Changes tab of a session after the agent added
+//     rate limiting to a login route: the route file and the new middleware.
+// Take them again after a change to the session screen.
+//
+// The phones are laid out at real size on a 760 x 475 stage, which is then scaled down to the panel
+// width. They sit as the windows of the Terminal and Web cards do: the same space on the left and at
+// the top, and the panel cuts them at the right and at the bottom. Each phone is at 84%: at this
+// size the changed lines of the route file (the red line and the green line) are above the cut.
+// Place it inside a panel that has the Tailwind `@container` class and a 16:10 shape.
+// The scale is 100cqw / 760px: tan(atan2()) turns that length ratio into a plain number.
+
+// 414 px wide at 84% is 348 px. The second phone starts 32 px after the first and goes past the panel.
+const phones = [
+  { left: 74, src: '/illustrations/phone-session.webp' },
+  { left: 454, src: '/illustrations/phone-changes.webp' },
+];
+---
+
+<!-- data-nosnippet: search results must not quote the text of this picture -->
+<div class="absolute inset-0 overflow-hidden" role="img" aria-label="December Cloud on a phone: a session while the agent works, and the changes of a session" data-nosnippet>
+  <div
+    class="absolute left-0 top-0 w-[760px] h-[475px] origin-top-left select-none font-sans leading-normal"
+    style="transform: scale(tan(atan2(100cqw, 760px)))"
+  >
+    {phones.map((phone) => (
+      <div
+        class="absolute top-[61px] w-[414px] origin-top-left scale-[0.84] rounded-[58px] border border-[#3a3a3a] bg-[#0a0a0a] p-[12px] shadow-[0_20px_60px_rgba(15,23,42,0.25)]"
+        style={`left: ${phone.left}px`}
+      >
+        <div class="overflow-hidden rounded-[46px] bg-[#141414]">
+          <!-- Status bar: time, camera, signal and battery -->
+          <div class="relative flex items-center justify-between h-[46px] pl-[34px] pr-[30px] text-white">
+            <span class="text-[15px] font-semibold tracking-[-0.01em]">9:41</span>
+            <span class="absolute left-1/2 top-[11px] -translate-x-1/2 w-[92px] h-[26px] rounded-full bg-black"></span>
+            <span class="flex items-center gap-[6px]">
+              <svg class="w-[18px] h-[12px]" viewBox="0 0 18 12" fill="currentColor" aria-hidden="true">
+                <rect x="0" y="8" width="3" height="4" rx="0.8" /><rect x="5" y="5.5" width="3" height="6.5" rx="0.8" /><rect x="10" y="3" width="3" height="9" rx="0.8" /><rect x="15" y="0" width="3" height="12" rx="0.8" />
+              </svg>
+              <svg class="w-[26px] h-[12px]" viewBox="0 0 26 12" fill="none" aria-hidden="true">
+                <rect x="0.5" y="0.5" width="22" height="11" rx="3.2" stroke="currentColor" opacity="0.45" />
+                <rect x="2" y="2" width="19" height="8" rx="2" fill="currentColor" />
+                <rect x="24" y="4" width="2" height="4" rx="1" fill="currentColor" opacity="0.45" />
+              </svg>
+            </span>
+          </div>
+
+          <!-- The session screen at phone size, a real screenshot -->
+          <img
+            src={phone.src}
+            width="390"
+            height="640"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            draggable="false"
+            class="block w-[390px] h-[640px] max-w-none"
+          />
+        </div>
+      </div>
+    ))}
+  </div>
+</div>

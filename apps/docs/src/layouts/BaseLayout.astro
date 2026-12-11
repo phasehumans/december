@@ -8,7 +8,10 @@ import '../styles/global.css';
 interface Props {
   title?: string;
   description?: string;
+  /** The address of the page for search engines. Default: the page's own address */
   canonicalUrl?: string;
+  /** Keep the page out of search results (the 404 page) */
+  noindex?: boolean;
   activePath?: string;
   hideHeader?: boolean;
   hideFooter?: boolean;
@@ -25,7 +28,8 @@ interface Props {
 const {
   title = 'December | A Better Coding Agent',
   description = 'December is an open-source coding agent. It reads your code, writes changes, and runs your tests, in your terminal or in December Cloud. Use a plan you already pay for, December credits, or your own API keys.',
-  canonicalUrl = 'https://trydecember.com',
+  canonicalUrl,
+  noindex = false,
   activePath = '/',
   hideHeader = false,
   hideFooter = false,
@@ -34,6 +38,10 @@ const {
   pixelFont = false,
   structuredData = [],
 } = Astro.props;
+
+// A page that gives no canonicalUrl names its own address, not the home page: with the home
+// page as the canonical address, a search engine drops the page as a copy of the home page.
+const canonical = canonicalUrl ?? `https://trydecember.com${Astro.url.pathname.replace(/\/+$/, '')}`;
 
 const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localhost:3000' : 'https://app.trydecember.com');
 ---
@@ -52,21 +60,26 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
     <title>{title}</title>
     <meta name="title" content={title} />
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonicalUrl} />
+    <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
+    <link rel="alternate" type="application/rss+xml" title="chetan sonawane" href="/rss.xml" />
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:url" content={canonical} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:image" content="https://trydecember.com/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:site_name" content="December" />
 
     <!-- Twitter -->
-    <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content={canonicalUrl} />
-    <meta property="twitter:title" content={title} />
-    <meta property="twitter:description" content={description} />
-    <meta property="twitter:image" content="https://trydecember.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content={canonical} />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content="https://trydecember.com/og.png" />
 
     <!-- LLM and AI Crawling Discovery (https://llmstxt.org/) -->
     <link rel="help" type="text/plain" href="/llms.txt" title="LLM documentation index" />
@@ -78,8 +91,8 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
         {
           "@type": "Person",
           "@id": "https://trydecember.com/me#person",
-          "name": "Chaitanya Sonawane",
-          "alternateName": ["Chetan Sonawane", "phasehumans"],
+          "name": "Chetan Sonawane",
+          "alternateName": ["phasehumans"],
           "jobTitle": "Software Engineer",
           "worksFor": {
             "@id": "https://trydecember.com/#organization"
@@ -92,7 +105,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
             "https://www.linkedin.com/in/phasehumans/",
             "https://www.npmjs.com/~phasehumans"
           ],
-          "description": "Chaitanya Sonawane | software engineer @trydecember"
+          "description": "Chetan Sonawane | software engineer @trydecember"
         },
         {
           "@type": "Organization",
@@ -160,10 +173,13 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
           "applicationCategory": "DeveloperApplication",
           "operatingSystem": "macOS, Linux, Windows",
           "author": {
-            "@id": "https://trydecember.com/me#person"
+            "@id": "https://trydecember.com/#organization"
           },
           "creator": {
-            "@id": "https://trydecember.com/me#person"
+            "@id": "https://trydecember.com/#organization"
+          },
+          "publisher": {
+            "@id": "https://trydecember.com/#organization"
           },
           "offers": {
             "@type": "Offer",

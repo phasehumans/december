@@ -23,7 +23,7 @@ Each run uses the December account of the person who installed the app:
 - If they have no credits left and they saved an API key, December uses the key that they used last, with the default model of that key.
 - If they have no credits and no key, December replies with a link to add credits.
 
-Only collaborators on the repository can start a run. December adds an eyes reaction to the comment when it starts.
+Only the owners, members, and collaborators of the repository can start a run. December adds an eyes reaction to the comment when it starts.
 
 ## Commands
 
@@ -52,7 +52,7 @@ These settings control how December opens a pull request from any session:
 
 December pushes the work of each run to a branch. December opens a pull request only when you ask for one, for example with "open a pull request" in a message. You can ask at the start or later in the session.
 
-If a run pushed the branch and the session has no pull request, open the **Pull requests** tab of the session and select **Create pull request**. On a phone, the button is in the session menu. December opens the pull request with the settings above. It does not start a run.
+If a run pushed the branch and the session has no pull request, select **Create pull request** in the session header or in the **PR** tab. On a phone, the button is in the session menu. December opens the pull request with the settings above. It does not start a run.
 
 When a pull request merges, December archives its session.
 

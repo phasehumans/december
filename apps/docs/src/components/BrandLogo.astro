@@ -1,0 +1,33 @@
+---
+// One logo from the brand logo data of the web app (LogoArt), drawn the way the Connections page
+// draws it, in its brand colour. The page is white, so a dark mark needs no lighter colour here.
+import type { LogoArt } from '../lib/landing-tools';
+
+interface Props {
+  art: LogoArt;
+  class?: string;
+}
+
+const { art, class: className = '' } = Astro.props;
+---
+
+{art.kind === 'path' && (
+  <svg viewBox="0 0 24 24" aria-hidden="true" class={className}>
+    <path fill={art.hex} d={art.d} />
+  </svg>
+)}
+{art.kind === 'paths' && (
+  <svg viewBox={art.viewBox} fill="none" aria-hidden="true" class={className}>
+    {art.paths.map((path) => <path fill={path.fill} d={path.d} />)}
+  </svg>
+)}
+{art.kind === 'strokes' && (
+  <svg viewBox={art.viewBox} fill="none" aria-hidden="true" class={className}>
+    {art.strokes.map((d) => (
+      <path d={d} stroke={art.hex} stroke-width={art.strokeWidth} stroke-linecap="round" />
+    ))}
+  </svg>
+)}
+{art.kind === 'image' && (
+  <img src={art.src} alt="" aria-hidden="true" class={`${className} rounded-[3px]`} />
+)}

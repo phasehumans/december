@@ -6,7 +6,7 @@ const SUBJECT = 'quick ask'
 
 const BODY = `hey {name},
 
-i'm chaitanya, one of the engineers behind december (https://trydecember.com).
+i'm chetan, one of the engineers behind december (https://trydecember.com).
 
 saw you signed up recently and wanted to say hi. we just released v0.3.27 with support for sarvam ai, upstage, and agentrouter, which brings us to 35 byok providers so people can plug in whatever model they like.
 
@@ -21,7 +21,7 @@ we are keeping everything open source, so if you like what we are doing, leaving
 https://github.com/phasehumans/december
 
 thanks for giving it a shot,
-chaitanya`
+chetan`
 
 const run = async () => {
     const args = process.argv.slice(2)

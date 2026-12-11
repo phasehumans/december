@@ -9,7 +9,7 @@ This page tells you how December saves your files at each turn and how you undo 
 
 ## Automatic Restore Points
 
-When you send a prompt, December saves a snapshot of your project files before it starts work. Each snapshot belongs to one turn.
+When you send a prompt, December saves a snapshot of your project files before it starts work. December does not save snapshots in your home folder, at the top of the file system, or in a folder with more than 20,000 files that git does not ignore. Each snapshot belongs to one turn.
 
 - Separate history: December keeps snapshots in a separate git repository in `.december/snapshots`. Your own git history and branches do not change.
 - Ignored files stay out: Snapshots skip the files in your `.gitignore`. They also skip `node_modules`, `dist`, `.git`, and `.december`.

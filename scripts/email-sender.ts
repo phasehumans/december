@@ -242,7 +242,7 @@ export const sendCampaign = async (options: CampaignOptions): Promise<void> => {
     const allUsers = parseUsersFile(usersPath)
 
     const recipients: UserRecipient[] =
-        test && testEmail ? [{ name: 'chaitanya', email: testEmail }] : allUsers
+        test && testEmail ? [{ name: 'chetan', email: testEmail }] : allUsers
 
     if (recipients.length === 0) {
         console.log('no recipients found.')
@@ -255,7 +255,7 @@ export const sendCampaign = async (options: CampaignOptions): Promise<void> => {
         options.from ||
         (sender === 'team@trydecember.com'
             ? 'December <team@trydecember.com>'
-            : `chaitanya <${sender}>`)
+            : `chetan <${sender}>`)
     const replyToAddress = options.replyTo || options.from || sender
 
     if (dryRun) {

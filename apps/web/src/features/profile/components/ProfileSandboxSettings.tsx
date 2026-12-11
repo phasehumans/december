@@ -308,9 +308,9 @@ export const ProfileSandboxSettings: React.FC = () => {
                         }}
                     />
                 </SettingsRow>
-                <SettingsRow label="Archive sessions after" hint={errorFor('archiveAfterDays')}>
+                <SettingsRow label="Archive after" hint={errorFor('archiveAfterDays')}>
                     <ChoiceGroup
-                        label="Archive sessions after"
+                        label="Archive after"
                         options={ARCHIVE}
                         value={archiveValue}
                         onChange={(value) => {

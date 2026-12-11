@@ -14,7 +14,7 @@
     "module": "src/index.ts",
     "type": "module",
     "private": false,
-    "author": "Chaitanya Sonawane",
+    "author": "Chetan Sonawane",
     "license": "MIT",
     "keywords": [
         "december",

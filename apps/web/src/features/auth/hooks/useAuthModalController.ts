@@ -6,6 +6,13 @@ import type { AuthMode, AuthStep } from '@/features/auth/types'
 
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 
+// the forms turn off the browser's own checks (its white bubble does not fit the dark
+// page), so these give the same answers in our red line. the server checks again.
+const MIN_PASSWORD_LENGTH = 8
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const INVALID_EMAIL = 'Enter a valid email address.'
+const SHORT_PASSWORD = `Password needs at least ${MIN_PASSWORD_LENGTH} characters.`
+
 interface UseAuthModalControllerArgs {
     isOpen: boolean
     initialMode: AuthMode
@@ -88,8 +95,16 @@ export const useAuthModalController = ({
 
     const handleAuthSubmit = (event: React.FormEvent) => {
         event.preventDefault()
-        setErrorMessage(null)
         setNotice(null)
+        if (!EMAIL_PATTERN.test(email.trim())) {
+            setErrorMessage(INVALID_EMAIL)
+            return
+        }
+        if (authMode === 'signup' && password.length < MIN_PASSWORD_LENGTH) {
+            setErrorMessage(SHORT_PASSWORD)
+            return
+        }
+        setErrorMessage(null)
         if (authMode === 'signup') {
             signupMutation.mutate({ email, password })
         } else {
@@ -115,12 +130,20 @@ export const useAuthModalController = ({
 
     const handleForgotEmailSubmit = (event: React.FormEvent) => {
         event.preventDefault()
+        if (!EMAIL_PATTERN.test(email.trim())) {
+            setErrorMessage(INVALID_EMAIL)
+            return
+        }
         setErrorMessage(null)
         resetRequestMutation.mutate({ email })
     }
 
     const handleResetSubmit = (event: React.FormEvent) => {
         event.preventDefault()
+        if (newPassword.length < MIN_PASSWORD_LENGTH) {
+            setErrorMessage(SHORT_PASSWORD)
+            return
+        }
         if (newPassword !== confirmPassword) {
             setErrorMessage('Passwords do not match.')
             return

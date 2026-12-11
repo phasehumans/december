@@ -24,6 +24,7 @@ import {
     TOKEN_GRACE_PERIOD_MS,
     describeUserAgent,
     ACCOUNT_PURGE_AFTER_MS,
+    DELETED_ACCOUNT_MESSAGE,
     sessionTtlMs,
 } from './auth.utils'
 
@@ -168,12 +169,12 @@ const checkOtp = async (data: CheckOtp) => {
     const { user, otp, consume } = data
 
     if (!user.otpHash || !user.otpExpiresAt) {
-        throw new AppError('invalid or expired code, request a new one', 401)
+        throw new AppError('This code is wrong or expired. Request a new one.', 401)
     }
 
     if (user.otpExpiresAt < new Date()) {
         await authRepository.updateUser(user.id, expiredOtp)
-        throw new AppError('code expired, request a new one', 401)
+        throw new AppError('This code expired. Request a new one.', 401)
     }
 
     const hasAttemptLeft = await authRepository.claimOtpAttempt(
@@ -182,7 +183,7 @@ const checkOtp = async (data: CheckOtp) => {
         OTP_MAX_ATTEMPTS
     )
     if (!hasAttemptLeft) {
-        throw new AppError('too many attempts, request a new code', 429)
+        throw new AppError('Too many wrong codes. Request a new one.', 429)
     }
 
     const isValid = await bcrypt.compare(otp, user.otpHash)
@@ -194,9 +195,9 @@ const checkOtp = async (data: CheckOtp) => {
             OTP_MAX_ATTEMPTS
         )
         if (isExhausted) {
-            throw new AppError('too many attempts, request a new code', 429)
+            throw new AppError('Too many wrong codes. Request a new one.', 429)
         }
-        throw new AppError('invalid code', 401)
+        throw new AppError('Wrong code. Try again.', 401)
     }
 
     if (!consume) return
@@ -204,7 +205,7 @@ const checkOtp = async (data: CheckOtp) => {
     // a code cleared by a lockout or used by another request cannot be used
     const isConsumed = await authRepository.consumeOtp(user.id, user.otpHash)
     if (!isConsumed) {
-        throw new AppError('invalid or expired code, request a new one', 401)
+        throw new AppError('This code is wrong or expired. Request a new one.', 401)
     }
 }
 
@@ -237,15 +238,15 @@ const signup = async (data: Signup) => {
     const existingUser = await authRepository.findUserByEmail(email)
 
     if (existingUser && (existingUser.deletedAt || existingUser.isDeleted)) {
-        throw new AppError('account has been deleted', 403)
+        throw new AppError(DELETED_ACCOUNT_MESSAGE, 403)
     }
 
     if (existingUser?.emailVerified) {
-        throw new AppError('an account with this email already exists, log in instead', 409)
+        throw new AppError('An account with this email already exists. Log in instead.', 409)
     }
 
     if (existingUser && isInResendWait(existingUser.otpExpiresAt)) {
-        throw new AppError('please wait a few seconds before requesting a new code', 429)
+        throw new AppError('Wait a few seconds before you request a new code.', 429)
     }
 
     const passwordHash = await bcrypt.hash(password, env.BCRYPT_SALT_ROUNDS)
@@ -265,7 +266,7 @@ const signup = async (data: Signup) => {
         } catch (error: any) {
             // two sign-ups for a new email at once: the other one made the row and sent a code
             if (error?.code === 'P2002') {
-                throw new AppError('please wait a few seconds before requesting a new code', 429)
+                throw new AppError('Wait a few seconds before you request a new code.', 429)
             }
             throw error
         }
@@ -282,12 +283,12 @@ const verifySignup = async (data: VerifySignup) => {
     const user = await authRepository.findUserByEmail(email)
 
     if (user && (user.deletedAt || user.isDeleted)) {
-        throw new AppError('account has been deleted', 403)
+        throw new AppError(DELETED_ACCOUNT_MESSAGE, 403)
     }
 
     // a verified account has no sign-up code: a reset code cannot sign in here
     if (!user || user.emailVerified) {
-        throw new AppError('invalid or expired code, request a new one', 401)
+        throw new AppError('This code is wrong or expired. Request a new one.', 401)
     }
 
     await checkOtp({ user, otp, consume: true })
@@ -316,7 +317,7 @@ const login = async (data: Login) => {
 
     if (await loginAttempts.isLocked(email)) {
         throw new AppError(
-            'too many wrong passwords, try again in 15 minutes or reset your password',
+            'Too many wrong passwords. Try again in 15 minutes or reset your password.',
             429
         )
     }
@@ -327,17 +328,17 @@ const login = async (data: Login) => {
         // the same work as a real check, so the answer time does not tell if the email exists
         await bcrypt.compare(password, DUMMY_PASSWORD_HASH)
         await loginAttempts.recordFail(email)
-        throw new AppError('invalid email or password', 401)
+        throw new AppError('Wrong email or password.', 401)
     }
 
     // sign up says this too, so it tells nothing new
     if (user.deletedAt || user.isDeleted) {
-        throw new AppError('account has been deleted', 403)
+        throw new AppError(DELETED_ACCOUNT_MESSAGE, 403)
     }
 
     if (!user.password) {
         throw new AppError(
-            'this account has no password yet. continue with github or google, or use forgot password to set one',
+            'This account has no password yet. Continue with GitHub or Google, or use Forgot password to set one.',
             401
         )
     }
@@ -346,11 +347,11 @@ const login = async (data: Login) => {
 
     if (!isMatch) {
         await loginAttempts.recordFail(email)
-        throw new AppError('invalid email or password', 401)
+        throw new AppError('Wrong email or password.', 401)
     }
 
     if (!user.emailVerified) {
-        throw new AppError('please verify your email: sign up again to get a new code', 403)
+        throw new AppError('Verify your email first: sign up again to get a new code.', 403)
     }
 
     await loginAttempts.clear(email)
@@ -379,7 +380,7 @@ const requestPasswordReset = async (data: RequestPasswordReset) => {
     }
 
     if (isInResendWait(user.otpExpiresAt)) {
-        throw new AppError('please wait a few seconds before requesting a new code', 429)
+        throw new AppError('Wait a few seconds before you request a new code.', 429)
     }
 
     const { otp, fields } = await newOtpFields()
@@ -391,7 +392,7 @@ const requestPasswordReset = async (data: RequestPasswordReset) => {
 const findResetUser = async (email: string) => {
     const user = await authRepository.findUserByEmail(email)
     if (!user || user.deletedAt || user.isDeleted || !user.emailVerified) {
-        throw new AppError('invalid or expired code, request a new one', 401)
+        throw new AppError('This code is wrong or expired. Request a new one.', 401)
     }
     return user
 }
@@ -439,7 +440,7 @@ const google = async (data: Google) => {
 
         await sendWelcomeNotice(user.id)
     } else if (user.deletedAt || user.isDeleted) {
-        throw new AppError('account has been deleted', 403)
+        throw new AppError(DELETED_ACCOUNT_MESSAGE, 403)
     } else if (!user.googleId) {
         // a row with no verified email is an email sign-up that was started and not
         // finished: this is still a new account, so the invite code attaches (review C8)
@@ -459,7 +460,7 @@ const google = async (data: Google) => {
             })
         }
     } else if (user.googleId !== sub) {
-        throw new AppError('google id mismatch', 400)
+        throw new AppError('This email is linked to a different Google account.', 400)
     }
 
     const { accessToken } = await issueSession({
@@ -502,7 +503,7 @@ const github = async (data: Github) => {
 
         await sendWelcomeNotice(user.id)
     } else if (user.deletedAt || user.isDeleted) {
-        throw new AppError('account has been deleted', 403)
+        throw new AppError(DELETED_ACCOUNT_MESSAGE, 403)
     } else if (!user.githubId) {
         user = await authRepository.updateUser(user.id, {
             githubId: sub,
@@ -520,7 +521,7 @@ const github = async (data: Github) => {
             })
         }
     } else if (user.githubId !== sub) {
-        throw new AppError('github id mismatch', 400)
+        throw new AppError('This email is linked to a different GitHub account.', 400)
     } else if (ghUsername && user.githubUsername !== ghUsername) {
         user = await authRepository.updateUser(user.id, {
             githubUsername: ghUsername,
@@ -828,7 +829,7 @@ const pollDeviceToken = async (data: PollDeviceToken) => {
         // the account was deleted after it approved this code: no sign-in for the CLI
         if (user.deletedAt || user.isDeleted) {
             await authRepository.deleteDeviceCode(codeRecord.id)
-            throw new AppError('account has been deleted', 403)
+            throw new AppError(DELETED_ACCOUNT_MESSAGE, 403)
         }
 
         const { accessToken } = await issueSession({

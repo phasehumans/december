@@ -24,6 +24,7 @@ import { useBillingOverview, useBillingTransactions } from '@/features/billing/h
 import { profileAPI } from '@/features/profile/api/profile'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { downloadBlob } from '@/shared/lib/downloadBlob'
+import { formatListDate } from '@/shared/lib/format'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { cn } from '@/shared/lib/utils'
 
@@ -62,20 +63,14 @@ const statusOf = (tx: BillingTransaction) =>
         ? STATUS.FAILED
         : { ...STATUS.SUCCESS, label: tx.kind === 'payment' ? 'Paid' : 'Added' }
 
-const formatDay = (iso: string) =>
-    new Date(iso).toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-    })
-
-// one grid for the header band and the rows on desktop. no plain "grid": with "hidden" in
+// one grid for the header band and the rows on desktop (1024px and wider: a narrower
+// page has no room for five columns and uses the phone rows). no plain "grid": with "hidden" in
 // the same cn() call, tailwind-merge would keep only one of the two
-const historyGridClass = 'hidden md:grid grid-cols-[120px_1fr_80px_100px_64px] gap-3 items-center'
+const historyGridClass = 'hidden lg:grid grid-cols-[120px_1fr_80px_100px_64px] gap-3 items-center'
 
 const HistoryHeader: React.FC = () => (
     <div className={listHeaderClass}>
-        <div className="flex md:hidden items-center justify-between">
+        <div className="flex lg:hidden items-center justify-between">
             <span>Details / Date</span>
             <span>Amount</span>
         </div>
@@ -126,7 +121,7 @@ const BillingHistory: React.FC = () => {
             type="button"
             onClick={() => void handleDownloadReceipt(tx)}
             disabled={receiptLoadingId === tx.id}
-            aria-label={`Download the receipt of ${formatDay(tx.createdAt)}`}
+            aria-label={`Download the receipt of ${formatListDate(tx.createdAt)}`}
             className={textLinkClass}
         >
             PDF
@@ -149,7 +144,7 @@ const BillingHistory: React.FC = () => {
                     <div className={listRowsClass}>
                         {items.map((tx) => {
                             const status = statusOf(tx)
-                            const day = formatDay(tx.createdAt)
+                            const day = formatListDate(tx.createdAt)
                             const amountClass =
                                 tx.status === 'FAILED'
                                     ? 'text-[#7B7A79] line-through'
@@ -161,7 +156,7 @@ const BillingHistory: React.FC = () => {
                                     className="px-3.5 md:px-4 py-3 text-[13px]"
                                 >
                                     {/* phones: details and amount, then date, status and PDF */}
-                                    <div className="md:hidden flex flex-col gap-1 min-w-0">
+                                    <div className="lg:hidden flex flex-col gap-1 min-w-0">
                                         <div className="flex items-center justify-between gap-3">
                                             <span className={listRowTitleClass}>
                                                 {detailsOf(tx)}
@@ -208,7 +203,7 @@ const BillingHistory: React.FC = () => {
                                             {formatChange(tx.amountInCents)}
                                         </div>
                                         <div className="text-right text-[#7B7A79]">
-                                            {tx.hasReceipt ? receiptButton(tx) : '-'}
+                                            {tx.hasReceipt ? receiptButton(tx) : null}
                                         </div>
                                     </div>
                                 </div>
@@ -226,7 +221,6 @@ const BillingHistory: React.FC = () => {
                     setLimit(next)
                     setOffset(0)
                 }}
-                className="mt-2"
             />
             <ErrorAlert message={receiptError} onClear={() => setReceiptError(null)} />
         </SettingsSection>

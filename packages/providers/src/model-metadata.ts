@@ -77,3 +77,22 @@ export function findMetadataContextWindow(model: string): number | undefined {
     }
     return largest || undefined
 }
+
+/**
+ * The name models.dev gives for this id when the provider is unknown (a usage row keeps only
+ * the model id): "Claude Sonnet 5.5" for `claude-sonnet-5-5` or `anthropic/claude-sonnet-5-5`.
+ * undefined for an id no provider lists.
+ */
+export function findMetadataModelName(model: string): string | undefined {
+    if (!model) return undefined
+    const id = model.toLowerCase().trim()
+    const ids = [id, id.replace(/^models\//, ''), id.split('/').pop() || id]
+    for (const candidate of ids) {
+        for (const entries of Object.values(PROVIDERS)) {
+            const name = entries[candidate]?.[0]
+            // models.dev marks an alias id with "(latest)": a usage row does not need it
+            if (name) return name.replace(/\s*\(latest\)$/i, '')
+        }
+    }
+    return undefined
+}

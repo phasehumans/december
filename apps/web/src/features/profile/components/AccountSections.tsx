@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
 import { ProfileDeleteAccountModal } from './ProfileDeleteAccountModal'
-import { SettingsRow, SettingsSection, outlineButtonClass } from './SettingsUi'
+import {
+    SettingsRow,
+    SettingsSection,
+    dangerOutlineButtonClass,
+    outlineButtonClass,
+} from './SettingsUi'
 
 import { profileAPI } from '@/features/profile/api/profile'
 import { sessionAPI } from '@/features/sessions/api/session'
@@ -52,7 +57,21 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
 
     return (
         <>
-            <SettingsSection title="Devices" description="Where your account is signed in.">
+            <SettingsSection
+                title="Devices"
+                description="Where your account is signed in."
+                // desktop: beside the heading, like "New rule" on the Memory tab. a phone has
+                // no room there, so it gets the "All devices" row at the end of the box
+                action={
+                    <button
+                        type="button"
+                        onClick={onOpenSignOutAllSessionsModal}
+                        className={`${outlineButtonClass} hidden md:block`}
+                    >
+                        Sign out everywhere
+                    </button>
+                }
+            >
                 {(sessions ?? []).map((session) => (
                     <SettingsRow
                         key={session.id}
@@ -79,14 +98,16 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
                         </button>
                     </SettingsRow>
                 ))}
-                <div className="flex justify-end">
-                    <button
-                        type="button"
-                        onClick={onOpenSignOutAllSessionsModal}
-                        className={outlineButtonClass}
-                    >
-                        Sign out everywhere
-                    </button>
+                <div className="md:hidden">
+                    <SettingsRow label="All devices">
+                        <button
+                            type="button"
+                            onClick={onOpenSignOutAllSessionsModal}
+                            className={outlineButtonClass}
+                        >
+                            Sign out everywhere
+                        </button>
+                    </SettingsRow>
                 </div>
             </SettingsSection>
 
@@ -105,7 +126,7 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
                             deleteSessions.reset()
                             setConfirmDeleteSessions(true)
                         }}
-                        className={outlineButtonClass}
+                        className={dangerOutlineButtonClass}
                     >
                         Delete
                     </button>
@@ -115,7 +136,7 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
                         type="button"
                         onClick={onOpenDeleteAccountModal}
                         aria-label="Delete account"
-                        className={outlineButtonClass}
+                        className={dangerOutlineButtonClass}
                     >
                         Delete
                     </button>

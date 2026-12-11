@@ -1,3 +1,5 @@
+import { findMetadataModelName } from '@december/providers'
+
 import { razorpay } from '../../config/razorpay'
 import { AppError } from '../../shared/appError'
 import { buildPdf } from '../../shared/pdf'
@@ -304,7 +306,11 @@ const getCreditsHistory = async (data: CreditsHistory) => {
     ])
 
     return {
-        events,
+        // the name of the model from the bundled model list: the page shows it, not the id
+        events: events.map((event) => ({
+            ...event,
+            modelLabel: findMetadataModelName(event.model) ?? null,
+        })),
         total,
         limit,
         offset,

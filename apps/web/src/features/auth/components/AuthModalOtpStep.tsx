@@ -48,7 +48,7 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
                             onPaste={index === 0 ? onPaste : undefined}
                             disabled={isPending}
                             autoFocus={index === 0}
-                            className="w-10 h-11 text-center font-mono text-lg font-medium bg-[#141414] border border-[#2A2A2A] rounded-md text-white caret-[#87b2f4] outline-none focus:border-[#87b2f4] transition-all"
+                            className="w-10 h-11 text-center font-mono text-lg font-medium bg-[#141414] border border-[#2A2A2A] rounded-md text-white caret-white outline-none focus:border-[#525252] transition-all"
                         />
                     ))}
                 </div>

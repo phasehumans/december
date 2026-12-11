@@ -1,0 +1,203 @@
+---
+// GitHub Window Mock
+// A GitHub issue in a web browser, for the "everywhere you work" card on the landing page.
+//
+// It shows what the December GitHub App does on an issue (docs/github-app, apps/worker/src/github-run.ts):
+// a person writes `@trydecember <task>` in a comment, December adds an eyes reaction, opens a pull request
+// that closes the issue, and replies "December opened #656. Session". The pull request has the title of
+// the issue, as in the app. The repository is the December repo and the person is its owner
+// (public/illustrations/github-avatar.webp is the GitHub picture of that account). The issue is an example.
+//
+// All of it is HTML in the colours and sizes of GitHub's dark theme, so it stays sharp at each size.
+// The page is shown after a short scroll: the bar at the top is the one GitHub pins to the page.
+//
+// The window is laid out at real size on a 760 x 475 stage, which is then scaled down to the panel width.
+// It has the place and the size of the window in the Web card. The page inside it is at 80%, as with
+// the zoom of a browser, so that the comment, the pull request and the reply are all in the picture.
+// Place it inside a panel that has the Tailwind `@container` class and a 16:10 shape.
+// The scale is 100cqw / 760px: tan(atan2()) turns that length ratio into a plain number.
+
+import MockLogo from './MockLogo.astro';
+
+const icon = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+
+// GitHub's own icons (Octicons, 16 px grid), drawn with fill
+const octicon = {
+  mark: 'M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z',
+  issueOpened: 'M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z',
+  pullRequest: 'M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z',
+  kebab: 'M8 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM1.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm13 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
+};
+
+const repo = 'phasehumans/december';
+const person = 'phasehumans';
+const avatar = '/illustrations/github-avatar.webp';
+const issueTitle = 'Add rate limiting to login';
+const issueNumber = 655;
+const pullNumber = 656;
+
+// GitHub's dark theme
+const fg = 'text-[#f0f6fc]';
+const muted = 'text-[#9198a1]';
+const accent = 'text-[#4493f8]';
+const border = 'border-[#3d444d]';
+const label = `inline-flex items-center h-[20px] px-[7px] rounded-full border ${border} text-[12px] font-medium ${muted}`;
+---
+
+<!-- data-nosnippet: search results must not quote the text of this picture -->
+<div class="absolute inset-0 overflow-hidden" role="img" aria-label="A GitHub issue: a comment asks December for a change, and December replies with a pull request" data-nosnippet>
+  <div
+    class="absolute left-0 top-0 w-[760px] h-[475px] origin-top-left select-none leading-normal"
+    style="transform: scale(tan(atan2(100cqw, 760px)))"
+  >
+    <div class="absolute left-[74px] top-[61px] w-[1100px] h-[620px] flex flex-col overflow-hidden rounded-[12px] border border-[#3a3a3a] bg-[#0d1117] shadow-[0_20px_60px_rgba(15,23,42,0.25)]">
+      <!-- Tab strip -->
+      <div class="flex items-end h-[40px] shrink-0 bg-[#0e0e0e] pl-[16px] font-sans">
+        <span class="self-center flex gap-[8px]">
+          <span class="w-[12px] h-[12px] rounded-full bg-[#ff5f57]"></span>
+          <span class="w-[12px] h-[12px] rounded-full bg-[#febc2e]"></span>
+          <span class="w-[12px] h-[12px] rounded-full bg-[#28c840]"></span>
+        </span>
+        <div class="ml-[22px] flex items-center gap-[8px] w-[230px] h-[32px] px-[12px] rounded-t-[9px] bg-[#232323] text-[12px] text-[#e5e5e5]">
+          <svg class="w-[15px] h-[15px] shrink-0 text-white" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.mark} /></svg>
+          <span class="truncate">{issueTitle} · Issue #{issueNumber} · {repo}</span>
+          <span class="ml-auto text-[#8a8a8a] text-[14px]">&times;</span>
+        </div>
+        <span class="self-center ml-[12px] text-[16px] text-[#8a8a8a]">+</span>
+      </div>
+
+      <!-- Address bar -->
+      <div class="flex items-center gap-[14px] h-[40px] shrink-0 bg-[#232323] px-[14px] text-[#9a9a9a] border-b border-black/40 font-sans">
+        <svg class="w-[16px] h-[16px]" viewBox="0 0 24 24" set:html={`<path d="M19 12H5M12 19l-7-7 7-7" ${icon} />`} />
+        <svg class="w-[16px] h-[16px] opacity-40" viewBox="0 0 24 24" set:html={`<path d="M5 12h14M12 5l7 7-7 7" ${icon} />`} />
+        <svg class="w-[16px] h-[16px]" viewBox="0 0 24 24" set:html={`<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" ${icon} />`} />
+        <div class="flex-1 flex items-center gap-[8px] h-[28px] rounded-full bg-[#171717] px-[14px] text-[13px] text-[#d4d4d4]">
+          <svg class="w-[13px] h-[13px] text-[#9a9a9a]" viewBox="0 0 24 24" set:html={`<rect x="5" y="11" width="14" height="10" rx="2" ${icon} /><path d="M8 11V7a4 4 0 0 1 8 0v4" ${icon} />`} />
+          github.com/{repo}/issues/{issueNumber}
+        </div>
+      </div>
+
+      <!-- The GitHub page at 80% zoom, in the font stack of github.com -->
+      <div class="relative flex-1 min-h-0 overflow-hidden bg-[#0d1117]">
+      <div class={`absolute left-0 top-0 w-[1375px] origin-top-left scale-[0.8] flex flex-col text-[14px] leading-[1.5] ${fg}`} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+        <!-- The bar GitHub pins to the top after a scroll: state, title, number -->
+        <div class={`flex items-center gap-[10px] h-[56px] shrink-0 px-[32px] border-b ${border}`}>
+          <span class="inline-flex items-center gap-[5px] h-[28px] px-[10px] rounded-full bg-[#238636] text-[13px] font-medium text-white">
+            <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.issueOpened} /></svg>
+            Open
+          </span>
+          <span class="font-semibold">{issueTitle}</span>
+          <span class={muted}>#{issueNumber}</span>
+        </div>
+
+        <div class="flex gap-[24px] px-[32px] pt-[16px]">
+          <!-- Timeline -->
+          <div class="relative w-[716px] shrink-0">
+            <!-- the line that joins the items -->
+            <span class="absolute left-[72px] top-0 h-[600px] w-[2px] bg-[#3d444d]"></span>
+
+            <!-- The comment that starts the run -->
+            <div class="relative flex gap-[16px]">
+              <img src={avatar} width="40" height="40" alt="" loading="lazy" decoding="async" draggable="false" class="w-[40px] h-[40px] shrink-0 rounded-full bg-[#151b23]" />
+              <div class={`flex-1 min-w-0 rounded-[6px] border ${border} bg-[#0d1117]`}>
+                <div class={`flex items-center gap-[6px] h-[40px] px-[16px] rounded-t-[6px] border-b ${border} bg-[#151b23]`}>
+                  <span class="font-semibold">{person}</span>
+                  <span class={muted}>commented 6 minutes ago</span>
+                  <span class="ml-auto flex items-center gap-[10px]">
+                    <span class={label}>Owner</span>
+                    <svg class={`w-[16px] h-[16px] ${muted}`} viewBox="0 0 16 16" fill="currentColor"><path d={octicon.kebab} /></svg>
+                  </span>
+                </div>
+                <div class="px-[16px] pt-[14px] pb-[12px]">
+                  <p><span class="font-semibold">@trydecember</span> add this, 5 tries per minute for each IP</p>
+                  <!-- December adds the eyes reaction when the run starts -->
+                  <span class={`mt-[12px] inline-flex items-center gap-[5px] h-[26px] px-[9px] rounded-full border ${border} text-[12px] ${muted}`}>
+                    <span class="text-[14px] leading-none">👀</span>1
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- The pull request, linked to the issue -->
+            <div class="relative flex items-start gap-[12px] mt-[16px] ml-[57px]">
+              <span class={`flex items-center justify-center w-[32px] h-[32px] shrink-0 rounded-full bg-[#212830] border-2 border-[#0d1117] ${muted}`}>
+                <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.pullRequest} /></svg>
+              </span>
+              <div class="min-w-0 pt-[5px]">
+                <p class={`flex items-center gap-[6px] ${muted}`}>
+                  <span class={`flex items-center justify-center w-[20px] h-[20px] rounded-[5px] border ${border} bg-[#0b0b0c]`}><MockLogo class="w-[13px] h-[13px] text-white" strokeWidth={1.4} /></span>
+                  <span class={`font-semibold ${fg}`}>trydecember</span>
+                  <span class={label}>bot</span>
+                  <span>linked a pull request that will close this issue</span>
+                  <span>2 minutes ago</span>
+                </p>
+                <p class="flex items-center gap-[8px] mt-[10px]">
+                  <svg class="w-[16px] h-[16px] text-[#3fb950]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.pullRequest} /></svg>
+                  <span class="font-semibold">{issueTitle}</span>
+                  <span class={muted}>#{pullNumber}</span>
+                </p>
+              </div>
+            </div>
+
+            <!-- The reply of the December GitHub App -->
+            <div class="relative flex gap-[16px] mt-[16px]">
+              <span class={`flex items-center justify-center w-[40px] h-[40px] shrink-0 rounded-[6px] border ${border} bg-[#0b0b0c]`}>
+                <MockLogo class="w-[26px] h-[26px] text-white" strokeWidth={1.2} />
+              </span>
+              <div class={`flex-1 min-w-0 rounded-[6px] border ${border} bg-[#0d1117]`}>
+                <div class={`flex items-center gap-[6px] h-[40px] px-[16px] rounded-t-[6px] border-b ${border} bg-[#151b23]`}>
+                  <span class="font-semibold">trydecember</span>
+                  <span class={label}>bot</span>
+                  <span class={muted}>commented 2 minutes ago</span>
+                  <svg class={`ml-auto w-[16px] h-[16px] ${muted}`} viewBox="0 0 16 16" fill="currentColor"><path d={octicon.kebab} /></svg>
+                </div>
+                <p class="px-[16px] py-[14px]">December opened <span class={accent}>#{pullNumber}</span>. <span class={accent}>Session</span></p>
+              </div>
+            </div>
+
+            <!-- The comment box of the reader, cut by the window -->
+            <div class="relative flex gap-[16px] mt-[36px]">
+              <img src={avatar} width="40" height="40" alt="" loading="lazy" decoding="async" draggable="false" class="w-[40px] h-[40px] shrink-0 rounded-full bg-[#151b23]" />
+              <div class="flex-1 min-w-0 bg-[#0d1117]">
+                <p class="font-semibold text-[16px] mb-[8px]">Add a comment</p>
+                <div class={`h-[140px] rounded-[6px] border ${border} bg-[#0d1117]`}>
+                  <div class={`flex items-center gap-[18px] h-[40px] px-[16px] rounded-t-[6px] border-b ${border} bg-[#151b23] text-[14px]`}>
+                    <span class="font-semibold">Write</span>
+                    <span class={muted}>Preview</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Side column -->
+          <div class="w-[296px] shrink-0 text-[12px]">
+            <div class={`pb-[16px] border-b border-[#3d444db3]`}>
+              <p class={`font-semibold ${muted}`}>Assignees</p>
+              <p class="mt-[8px]">No one assigned</p>
+            </div>
+            <div class={`py-[16px] border-b border-[#3d444db3]`}>
+              <p class={`font-semibold ${muted}`}>Labels</p>
+              <span class="mt-[8px] inline-flex items-center h-[20px] px-[8px] rounded-full border border-[#388bfd66] bg-[#388bfd1a] text-[12px] font-medium text-[#79c0ff] whitespace-nowrap">ready-for-agent</span>
+            </div>
+            <div class={`py-[16px] border-b border-[#3d444db3]`}>
+              <p class={`font-semibold ${muted}`}>Development</p>
+              <p class="mt-[8px] flex items-center gap-[6px]">
+                <svg class="w-[16px] h-[16px] shrink-0 text-[#3fb950]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.pullRequest} /></svg>
+                <span class="truncate font-semibold">{issueTitle}</span>
+              </p>
+            </div>
+            <div class="py-[16px]">
+              <p class={`font-semibold ${muted}`}>Participants</p>
+              <span class="mt-[8px] flex gap-[6px]">
+                <img src={avatar} width="26" height="26" alt="" loading="lazy" decoding="async" draggable="false" class="w-[26px] h-[26px] rounded-full bg-[#151b23]" />
+                <span class={`flex items-center justify-center w-[26px] h-[26px] rounded-[5px] border ${border} bg-[#0b0b0c]`}><MockLogo class="w-[17px] h-[17px] text-white" strokeWidth={1.3} /></span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+  </div>
+</div>

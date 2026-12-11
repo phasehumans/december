@@ -4,6 +4,7 @@ import { authPrimaryButtonClass } from './authModalStyles'
 import { AuthPageShell } from './AuthPageShell'
 
 import { authAPI } from '@/features/auth/api/auth'
+import { GITHUB_FAILED, getAuthErrorMessage } from '@/features/auth/authErrors'
 import { githubOAuth } from '@/features/auth/githubOAuth'
 import { LogoLoader } from '@/shared/components/ui/LogoLoader'
 import { getApiBaseUrl } from '@/shared/config/env'
@@ -49,17 +50,17 @@ export const GithubCallback = () => {
         }
 
         if (error || errorDescription) {
-            fail(errorDescription || error || 'GitHub authorization was cancelled or failed.')
+            fail(error === 'access_denied' ? 'GitHub sign-in was cancelled.' : GITHUB_FAILED)
             return
         }
 
         if (!code) {
-            fail('No authorization code found in URL.')
+            fail(GITHUB_FAILED)
             return
         }
 
         if (!isStateValid) {
-            fail('This GitHub sign-in link is not valid or has expired. Please try again.')
+            fail('This GitHub sign-in link is not valid or has expired. Try again.')
             return
         }
 
@@ -70,8 +71,8 @@ export const GithubCallback = () => {
                 clearPersistedQueryCache()
                 setStatus('success')
                 window.location.href = returnPath
-            } catch (err: any) {
-                fail(err?.message || 'Failed to authenticate with GitHub.')
+            } catch (err) {
+                fail(getAuthErrorMessage(err))
             }
         }
 

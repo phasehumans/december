@@ -361,12 +361,14 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                 <div className="flex flex-col md:flex-row w-full h-full bg-[#141414] rounded-none md:rounded-lg border-0 md:border md:border-[#242323] overflow-hidden no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                     {/* Desktop sidebar: visible only on md: and up */}
                     <div className="hidden md:flex w-[220px] shrink-0 border-r border-[#242323] flex-col py-4 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
-                        <div className="px-4 mb-6">
+                        {/* the same paddings as the list under it, so the arrow sits over the
+                            icons and the word over the labels */}
+                        <div className="px-3 mb-6">
                             <button
                                 onClick={onBack}
-                                className="flex items-center text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#191919] px-2 py-1 -ml-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer"
+                                className="flex items-center gap-3 text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#191919] px-3 py-1 rounded-lg text-[13px] font-medium transition-colors cursor-pointer"
                             >
-                                <ChevronLeft className="w-4 h-4 mr-2" />
+                                <ChevronLeft className={navIconClass} />
                                 Back
                             </button>
                         </div>
@@ -475,8 +477,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                             </div>
 
                             {/* Desktop Content Render: always visible on md: and up */}
-                            <div className="hidden md:flex flex-1 justify-center px-6 md:px-16 pt-8 md:pt-16 pb-6 md:pb-8 relative z-10 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
-                                <div className="flex flex-col items-end gap-2 absolute top-8 md:top-16 right-6 md:right-16">
+                            <div className="hidden md:flex flex-1 justify-center px-6 lg:px-16 pt-8 md:pt-16 pb-6 md:pb-8 relative z-10 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
+                                <div className="flex flex-col items-end gap-2 absolute top-8 md:top-16 right-6 lg:right-16">
                                     {profileErrorMessage && (
                                         <ErrorAlert
                                             message={profileErrorMessage}

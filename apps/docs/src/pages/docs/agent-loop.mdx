@@ -15,7 +15,7 @@ December is told to work in four steps: inspect the code, plan the change, edit 
   <div class="flex flex-col items-center max-w-xl mx-auto">
     <div class="w-full p-4 sm:p-5 border border-[#e2e8f0] bg-white">
       <div class="font-mono text-xs text-[#64748b] mb-1">01</div>
-      <h4 class="text-base font-medium text-[#090a0f] tracking-tight">Inspect</h4>
+      <h3 class="!m-0 !text-base !font-medium !tracking-tight text-[#090a0f]">Inspect</h3>
       <p class="mt-1 text-sm text-[#52525b]">Find and read the files that matter.</p>
     </div>
 
@@ -29,7 +29,7 @@ December is told to work in four steps: inspect the code, plan the change, edit 
 
     <div class="w-full p-4 sm:p-5 border border-[#e2e8f0] bg-white">
       <div class="font-mono text-xs text-[#64748b] mb-1">02</div>
-      <h4 class="text-base font-medium text-[#090a0f] tracking-tight">Plan</h4>
+      <h3 class="!m-0 !text-base !font-medium !tracking-tight text-[#090a0f]">Plan</h3>
       <p class="mt-1 text-sm text-[#52525b]">Decide which files to change.</p>
     </div>
 
@@ -43,7 +43,7 @@ December is told to work in four steps: inspect the code, plan the change, edit 
 
     <div class="w-full p-4 sm:p-5 border border-[#e2e8f0] bg-white">
       <div class="font-mono text-xs text-[#64748b] mb-1">03</div>
-      <h4 class="text-base font-medium text-[#090a0f] tracking-tight">Execute</h4>
+      <h3 class="!m-0 !text-base !font-medium !tracking-tight text-[#090a0f]">Execute</h3>
       <p class="mt-1 text-sm text-[#52525b]">Edit the files and run commands.</p>
     </div>
 
@@ -57,7 +57,7 @@ December is told to work in four steps: inspect the code, plan the change, edit 
 
     <div class="w-full p-4 sm:p-5 border border-[#e2e8f0] bg-white">
       <div class="font-mono text-xs text-[#64748b] mb-1">04</div>
-      <h4 class="text-base font-medium text-[#090a0f] tracking-tight">Verify</h4>
+      <h3 class="!m-0 !text-base !font-medium !tracking-tight text-[#090a0f]">Verify</h3>
       <p class="mt-1 text-sm text-[#52525b]">Run the tests or build, and fix what fails.</p>
     </div>
 
@@ -81,7 +81,7 @@ The loop stops when the model answers without a tool call. The loop also stops a
 
 December reads your code before it changes it. In the CLI, December uses `read_file` to read a file. It uses `bash` to run search commands, such as `grep`.
 
-In December Cloud, December also has `grep_search` to search file contents, `find_files` to find files by name, and `list_dir` to list a folder.
+December Cloud uses the same tools. The read-only command `december ask` also has `grep_search` to search file contents, `find_files` to find files by name, and `list_dir` to list a folder.
 
 December runs read-only tool calls at the same time, so the inspect step is fast. December also reads your project rules when a session starts. See [Project Rules & /learn](/docs/memory).
 

@@ -29,8 +29,13 @@ import { RulesSection } from './RulesTab'
 import type { ApiMemory } from '../api/memory'
 
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
-import { listEmptyClass, outlineButtonClass } from '@/features/profile/components/settingsStyles'
+import {
+    listEmptyClass,
+    outlineButtonClass,
+    sectionGapClass,
+} from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 /** where a memory came from: the session that saved it, or the user */
@@ -69,8 +74,18 @@ export const MemoryTab: React.FC = () => {
     )
     const isFull = memories.length >= MEMORIES_PER_USER_MAX
 
+    const isPhone = useIsPhone()
+    const memorySwitch = (
+        <Switch
+            checked={enabled}
+            disabled={isLoading || loadFailed}
+            label="Use memory in cloud sessions"
+            onChange={(on) => run(setEnabled(on), 'Could not change memory')}
+        />
+    )
+
     return (
-        <div className="flex flex-col gap-6">
+        <div className={cn('flex flex-col', sectionGapClass)}>
             {/* one search for both sections (Q3) */}
             <div className="flex items-center gap-2">
                 <SearchInput
@@ -96,15 +111,14 @@ export const MemoryTab: React.FC = () => {
                     }
                     action={
                         <div className="flex items-center gap-2 shrink-0">
-                            <span className="hidden md:inline text-[12.5px] text-[#9A9998] whitespace-nowrap">
-                                Use in cloud sessions
-                            </span>
-                            <Switch
-                                checked={enabled}
-                                disabled={isLoading || loadFailed}
-                                label="Use memory in cloud sessions"
-                                onChange={(on) => run(setEnabled(on), 'Could not change memory')}
-                            />
+                            {!isPhone && (
+                                <>
+                                    <span className="text-[12.5px] text-[#9A9998] whitespace-nowrap">
+                                        Use in cloud sessions
+                                    </span>
+                                    {memorySwitch}
+                                </>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => openAdd()}
@@ -126,6 +140,14 @@ export const MemoryTab: React.FC = () => {
                         </div>
                     }
                 />
+                {/* phones: no room for the words beside the heading, and a switch with no
+                    words says nothing. it gets its own line */}
+                {isPhone && (
+                    <div className="flex items-center justify-between gap-3 mb-2.5 text-[13px] text-[#9A9998]">
+                        <span>Use in cloud sessions</span>
+                        {memorySwitch}
+                    </div>
+                )}
                 <div className="flex flex-col gap-2.5">
                     <FormError>{actionError}</FormError>
                     <ListBox

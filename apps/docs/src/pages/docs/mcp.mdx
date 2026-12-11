@@ -84,7 +84,7 @@ Both files use the standard `mcpServers` format:
 
 ## Manage servers in a session (`/mcp`)
 
-Type `/mcp` to open the MCP view. The view shows each server, its status, and its tools. Each row shows where the server comes from: `project`, `user`, or `via <plugin>`.
+Type `/mcp` to open the MCP view. The view shows each server, its status, and its tools. Each row shows where the server comes from: `project`, `user`, or the name of the plugin.
 
 - Press Space to start or stop the selected server for this session.
 - Press Enter to see the details and tools of a server.
@@ -100,7 +100,7 @@ The status bar shows the number of MCP servers, for example `· 2 MCP`.
 
 ## MCP servers in December Cloud
 
-In December Cloud, your MCP servers are in **Settings > Connections > MCPs**. December Cloud connects to a server by its URL. It does not start a server from a command.
+In December Cloud, your MCP servers are in **Settings > Connections > MCPs**. On this tab, you add a server by its URL. You cannot add a server that starts from a command. A plugin can add such a server, and December Cloud runs it in the sandbox.
 
 To add a server:
 
@@ -112,7 +112,7 @@ To add a server:
 
 A session connects to each server that is on. After a session uses a server, the page shows its status and its tools. Use the switch on a tool to turn that tool off.
 
-To turn a server off for one session, click **+** in the prompt box before you start the session. Select **MCPs** and use the switch of the server.
+To turn a server off for one session, click **+** in the prompt box. Select **MCPs** and use the switch of the server. In an open session, the change applies from the next message.
 
 To copy the MCP servers of a repository to your account, select **Import** on the MCPs tab. See [Import skills from a repository](/docs/skills#import-skills-from-a-repository).
 

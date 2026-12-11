@@ -2,8 +2,8 @@ import { useGoogleLogin } from '@react-oauth/google'
 import { useMutation } from '@tanstack/react-query'
 
 import { authAPI } from '@/features/auth/api/auth'
+import { GOOGLE_FAILED, getAuthErrorMessage } from '@/features/auth/authErrors'
 import { githubOAuth } from '@/features/auth/githubOAuth'
-import { ApiError } from '@/shared/api/client'
 import { getGithubClientId } from '@/shared/config/env'
 
 type UseAuthMutationsOptions = {
@@ -17,49 +17,6 @@ type UseAuthMutationsOptions = {
     setErrorMessage: (message: string | null) => void
 }
 
-const getErrorMessage = (error: unknown) => {
-    // check for apierror with zod validation details (fielderrors object)
-    if (
-        error &&
-        typeof error === 'object' &&
-        'details' in error &&
-        error.details &&
-        typeof error.details === 'object'
-    ) {
-        const details = error.details as Record<string, string[]>
-        const messages: string[] = []
-        for (const field of Object.keys(details)) {
-            const fieldErrors = details[field]
-            if (Array.isArray(fieldErrors)) {
-                messages.push(...fieldErrors)
-            }
-        }
-        if (messages.length > 0) {
-            return messages.join('. ')
-        }
-    }
-
-    if (error instanceof ApiError) {
-        if (error.status === 429) {
-            // The server says why: too many wrong codes, resend wait, or the rate limit.
-            return error.message || 'Too many requests. Please wait a moment and try again.'
-        }
-        return error.message
-    }
-
-    if (error instanceof Error) {
-        if (error.message.toLowerCase() === 'validation failed') {
-            return 'Something went wrong. Please try again.'
-        }
-        if (error.message.toLowerCase().includes('rate limit')) {
-            return 'Too many requests. Please wait a moment and try again.'
-        }
-        return error.message
-    }
-
-    return 'Something went wrong. Please try again.'
-}
-
 export const useAuthMutations = ({
     onCodeSent,
     onAuthSuccess,
@@ -69,7 +26,7 @@ export const useAuthMutations = ({
     setErrorMessage,
 }: UseAuthMutationsOptions) => {
     const onError = (error: unknown) => {
-        setErrorMessage(getErrorMessage(error))
+        setErrorMessage(getAuthErrorMessage(error))
     }
     const succeedWith = (next: () => void) => () => {
         setErrorMessage(null)
@@ -119,7 +76,7 @@ export const useAuthMutations = ({
             onAuthSuccess()
         },
         onError: (error) => {
-            setErrorMessage(getErrorMessage(error))
+            setErrorMessage(getAuthErrorMessage(error))
         },
     })
 
@@ -130,7 +87,7 @@ export const useAuthMutations = ({
             onAuthSuccess()
         },
         onError: (error) => {
-            setErrorMessage(getErrorMessage(error))
+            setErrorMessage(getAuthErrorMessage(error))
         },
     })
 
@@ -141,11 +98,11 @@ export const useAuthMutations = ({
         },
         onError: (errorResponse) => {
             console.error('Google OAuth error:', errorResponse)
-            if (errorResponse?.error_description) {
-                setErrorMessage(errorResponse.error_description)
-            } else {
-                setErrorMessage('Google Login Failed')
-            }
+            setErrorMessage(
+                errorResponse?.error === 'access_denied'
+                    ? 'Google sign-in was cancelled.'
+                    : GOOGLE_FAILED
+            )
         },
         onNonOAuthError: (nonOAuthError) => {
             if (nonOAuthError.type === 'popup_closed') {

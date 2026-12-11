@@ -47,8 +47,8 @@ import BaseLayout from '../layouts/BaseLayout.astro';
             December operates in two modes:
           </p>
           <ul>
-            <li><strong>Local Mode (CLI):</strong> December runs directly on your computer. Your files, folders, git history, and environment variables stay on your machine. Nothing is uploaded to December servers.</li>
-            <li><strong>Cloud Mode:</strong> When you use cloud workspaces, your project runs inside an isolated, private sandbox. Only files needed for your active task are transferred over an encrypted connection.</li>
+            <li><strong>Local Mode (CLI):</strong> December runs on your computer. Your files stay on your machine. The agent sends your prompts and the code that it reads to your model provider. If you sign in with December and use December credits, these requests go through December servers.</li>
+            <li><strong>Cloud Mode:</strong> December Cloud copies your repository into a private sandbox over an encrypted connection.</li>
           </ul>
         </section>
 
@@ -56,10 +56,10 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <h2>Information We Collect</h2>
           <p>We only collect the minimum information required to run the service:</p>
           <ul>
-            <li><strong>Account details:</strong> Your name, email, and account ID when you sign in with GitHub or Google.</li>
+            <li><strong>Account details:</strong> Your name, your email address, and your account ID. You sign in with GitHub, with Google, or with an email address and a password. December keeps a hash of your password, not the password.</li>
             <li><strong>API keys (BYOK):</strong> If you bring your own API keys, they are encrypted and used solely to route prompts to your chosen AI provider.</li>
             <li><strong>Session history:</strong> Prompts, tool execution steps, and diffs so you can review your history in the web dashboard.</li>
-            <li><strong>Anonymous telemetry:</strong> Basic CLI speed and crash diagnostics. We never capture code, file contents, passwords, or personal paths. You can turn telemetry off anytime in settings.</li>
+            <li><strong>CLI:</strong> The CLI sends no usage data and no crash reports to December. It reads the npm registry to find a new version.</li>
           </ul>
         </section>
 
@@ -86,14 +86,14 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         <section>
           <h2>Your API Keys Are Private</h2>
           <p>
-            Your AI provider keys (Anthropic, OpenAI, Google, DeepSeek) are stored encrypted. They are never shared between accounts, never logged in readable text, and never accessible to staff.
+            Your AI provider keys (for example Anthropic, OpenAI, Google, and DeepSeek) are stored encrypted. They are never shared between accounts, never logged in readable text, and never accessible to staff.
           </p>
         </section>
 
         <section>
           <h2>Private Cloud Sandboxes</h2>
           <p>
-            Cloud tasks run inside dedicated Linux containers. Sandboxes are never shared between users. When your task ends or times out, the sandbox is completely wiped.
+            Each cloud session runs in its own sandbox. December does not share a sandbox between users. When a sandbox has no activity, December pauses it and keeps its files. December deletes the sandbox when you delete the session or your account.
           </p>
         </section>
 
@@ -105,6 +105,13 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         </section>
 
         <section>
+          <h2>Blog Email Updates</h2>
+          <p>
+            If you subscribe to the blog, Buttondown keeps your email address and sends you new posts. We use this address only for blog emails. Each email has a link to unsubscribe.
+          </p>
+        </section>
+
+        <section>
           <h2>Deleting Your Data</h2>
           <p>You can delete your data at any time:</p>
           <ul>
@@ -112,7 +119,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
             <li>When you delete your account, December removes your API keys, secrets, and MCP servers immediately and stops your sandboxes.</li>
             <li>After 90 days, December permanently deletes your account, sessions, and usage data. You can then sign up again with the same email.</li>
             <li>December keeps payment records because the law requires them. These records do not link to your account.</li>
-            <li>Old temporary cloud logs are automatically deleted after 30 days.</li>
+            <li>December deletes a cloud session when nothing changes in it for 30 days. This includes its messages and its files.</li>
           </ul>
         </section>
 

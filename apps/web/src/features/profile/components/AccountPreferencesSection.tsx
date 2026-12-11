@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
 import { SettingsSectionHeading } from './SettingsPageHeader'
-import { sectionBoxClass } from './settingsStyles'
+import { outlineButtonClass, sectionBoxClass } from './settingsStyles'
+import { SettingsRow } from './SettingsUi'
 
 import { ChoiceGroup, Switch } from '@/features/connections/components/ConnectionsUi'
 import { ShortcutRows } from '@/features/home/slash/shortcuts'
@@ -10,9 +11,6 @@ import { profileAPI, type Profile } from '@/features/profile/api/profile'
 import { usePreferences, type Preferences, type SendKey } from '@/features/profile/lib/preferences'
 import { Modal } from '@/shared/components/ui/Modal'
 import { playFinishSound } from '@/shared/lib/finishSound'
-
-const rowClass = 'flex items-center justify-between gap-3 min-h-8'
-const labelClass = 'text-[14px] text-[#D6D5C9]'
 
 const SEND_KEY_OPTIONS: { value: SendKey; label: string }[] = [
     { value: 'enter', label: 'Enter' },
@@ -58,17 +56,18 @@ export const AccountPreferencesSection: React.FC = () => {
                 description="How December behaves for you."
             />
             <div className={sectionBoxClass}>
-                <div className={rowClass}>
-                    <span className={labelClass}>Send with</span>
-                    <ChoiceGroup
-                        label="Send with"
-                        options={SEND_KEY_OPTIONS}
-                        value={sendKey}
-                        onChange={(value) => savePreference('sendKey', value)}
-                    />
+                {/* a phone has no Ctrl key: the two keyboard rows are for desktop */}
+                <div className="hidden md:block">
+                    <SettingsRow label="Send with">
+                        <ChoiceGroup
+                            label="Send with"
+                            options={SEND_KEY_OPTIONS}
+                            value={sendKey}
+                            onChange={(value) => savePreference('sendKey', value)}
+                        />
+                    </SettingsRow>
                 </div>
-                <div className={`${rowClass} flex-wrap`}>
-                    <span className={labelClass}>New messages while December works</span>
+                <SettingsRow label="New messages while December works" stackOnPhone>
                     <ChoiceGroup
                         label="New messages while December works"
                         options={[
@@ -77,10 +76,10 @@ export const AccountPreferencesSection: React.FC = () => {
                         ]}
                         value={whileWorking}
                         onChange={(value) => savePreference('messageWhileWorking', value)}
+                        fill
                     />
-                </div>
-                <div className={rowClass}>
-                    <span className={labelClass}>Sound when a session finishes</span>
+                </SettingsRow>
+                <SettingsRow label="Sound when a session finishes">
                     <Switch
                         label="Sound when a session finishes"
                         checked={soundOnFinish}
@@ -90,16 +89,17 @@ export const AccountPreferencesSection: React.FC = () => {
                             if (value) playFinishSound()
                         }}
                     />
-                </div>
-                <div className={rowClass}>
-                    <span className={labelClass}>Keyboard shortcuts</span>
-                    <button
-                        type="button"
-                        onClick={() => setShortcutsOpen(true)}
-                        className="shrink-0 px-4 py-1.5 rounded-lg border border-[#383736] text-[13px] text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer"
-                    >
-                        View
-                    </button>
+                </SettingsRow>
+                <div className="hidden md:block">
+                    <SettingsRow label="Keyboard shortcuts">
+                        <button
+                            type="button"
+                            onClick={() => setShortcutsOpen(true)}
+                            className={outlineButtonClass}
+                        >
+                            View
+                        </button>
+                    </SettingsRow>
                 </div>
             </div>
 
@@ -107,6 +107,7 @@ export const AccountPreferencesSection: React.FC = () => {
                 isOpen={shortcutsOpen}
                 onClose={() => setShortcutsOpen(false)}
                 title="Keyboard shortcuts"
+                description="Keys for the prompt box and the app."
                 variant="premium"
                 showLogo={false}
                 sheetOnPhone

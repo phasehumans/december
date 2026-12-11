@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 
 import { useAppStore } from '@/app/store'
 import {
@@ -271,25 +271,63 @@ export const useAppController = () => {
         useAppStore.getState().setImportState({ status: 'idle', message: null })
     }, [])
 
-    const handleBackFromOutput = React.useCallback(() => {
+    // closes the open session and leaves the url as it is
+    const closeOpenSession = React.useCallback(() => {
         resetGenerationRefs()
-        if (activeProjectId) {
-            void previewAPI.stopPreview(activeProjectId).catch((err) => {
+        const state = useAppStore.getState()
+        if (state.activeProjectId) {
+            void previewAPI.stopPreview(state.activeProjectId).catch((err) => {
                 console.error('Failed to stop preview on exit:', err)
             })
         }
-        useAppStore.getState().setActiveProjectId(null)
-        useAppStore.getState().setActiveProjectName(null)
-        useAppStore.getState().setActiveProjectVersionId(null)
-        useAppStore.getState().setProjectVersions([])
-        useAppStore.getState().setMessages([])
-        useAppStore.getState().setGeneratedFiles({})
-        useAppStore.getState().setImportState({ status: 'idle', message: null })
-        useAppStore.getState().setPreviewSession(null)
-        useAppStore.getState().setProjectLoadError(null)
+        state.setActiveProjectId(null)
+        state.setActiveProjectName(null)
+        state.setActiveProjectVersionId(null)
+        state.setProjectVersions([])
+        state.setMessages([])
+        state.setGeneratedFiles({})
+        state.setImportState({ status: 'idle', message: null })
+        state.setPreviewSession(null)
+        state.setProjectLoadError(null)
+    }, [resetGenerationRefs])
 
+    const handleBackFromOutput = React.useCallback(() => {
+        closeOpenSession()
         navigate('/sessions')
-    }, [activeProjectId, navigate, resetGenerationRefs])
+    }, [closeOpenSession, navigate])
+
+    // the browser back and forward (a back swipe on a phone): when the page it lands on is
+    // not the open session, the session closes, so that page shows. a link to another
+    // session then opens it through the deep-link code below.
+    const navigationType = useNavigationType()
+    // a ref, so the effect runs once per history entry and not when the callback changes
+    const closeOpenSessionRef = React.useRef(closeOpenSession)
+    React.useEffect(() => {
+        closeOpenSessionRef.current = closeOpenSession
+    }, [closeOpenSession])
+    React.useEffect(() => {
+        if (navigationType !== 'POP') return
+        const state = useAppStore.getState()
+        if (!state.activeProjectId) return
+        if (getViewForPath(location.pathname) === 'project') {
+            const slug = location.pathname.split('/').filter(Boolean).pop() ?? ''
+            const namesOpenSession =
+                slug === state.activeProjectId ||
+                slug === toProjectSlug(state.activeProjectName || '')
+            if (namesOpenSession) return
+        }
+        closeOpenSessionRef.current()
+    }, [location.key, location.pathname, navigationType])
+
+    // a new session started on home gets its own history entry once it has an id, so a
+    // back swipe from it returns to home
+    const prevActiveProjectIdRef = React.useRef(activeProjectId)
+    React.useEffect(() => {
+        const prev = prevActiveProjectIdRef.current
+        prevActiveProjectIdRef.current = activeProjectId
+        if (!activeProjectId || prev || window.location.pathname !== '/') return
+        navigate(getPathForView('project', { projectSlug: activeProjectId }))
+    }, [activeProjectId, navigate])
 
     // a session link that did not match any session of this user: the path it was for, so
     // the page shows "Session not found" until the path changes

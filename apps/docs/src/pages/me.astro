@@ -4,6 +4,16 @@ import { loadBlogPosts } from '../lib/blog-posts';
 
 const blogPosts = await loadBlogPosts();
 
+const education = [
+  {
+    school: 'r. c. patel institute of technology',
+    degree: 'b.tech in ai & ml',
+    period: 'aug 2023 - may 2027',
+    // Shorter dates for phones so the school name fits on one line
+    mobilePeriod: '2023 - 2027',
+  },
+];
+
 const work = [
   {
     company: 'aakar foundry',
@@ -33,16 +43,22 @@ const projects: Array<{
   },
   {
     name: 'spacetime',
-    summary: 'evals, benchmarks and rl environments',
+    summary: 'evals & benchmark for coding agents',
     label: 'github',
     href: 'https://github.com/phasehumans/spacetime',
+  },
+  {
+    name: 'campuslab',
+    summary: 'competitive programming platform',
+    label: 'github',
+    href: 'https://github.com/phasehumans/campuslab',
   },
 ];
 ---
 
 <BaseLayout
-  title="Chaitanya Sonawane"
-  description="Chaitanya Sonawane | software engineer @trydecember. GitHub: @phasehumans, X: @phasehumans, YouTube: @phasehumans."
+  title="Chetan Sonawane"
+  description="Chetan Sonawane | software engineer @trydecember. GitHub: @phasehumans, X: @phasehumans, YouTube: @phasehumans."
   canonicalUrl="https://trydecember.com/me"
   hideHeader={true}
   hideFooter={true}
@@ -52,8 +68,8 @@ const projects: Array<{
   <script type="application/ld+json" is:inline set:html={JSON.stringify({
     "@context": "https://schema.org",
     "@type": "Person",
-    "name": "Chaitanya Sonawane",
-    "alternateName": ["Chetan Sonawane", "phasehumans"],
+    "name": "Chetan Sonawane",
+    "alternateName": ["phasehumans"],
     "jobTitle": "Software Engineer",
     "alumniOf": {
       "@type": "CollegeOrUniversity",
@@ -69,18 +85,19 @@ const projects: Array<{
       "https://github.com/phasehumans",
       "https://x.com/phasehumans",
       "https://www.youtube.com/@phasehumans",
-      "https://www.linkedin.com/in/phasehumans/"
+      "https://www.linkedin.com/in/phasehumans/",
+      "https://codeforces.com/profile/phasehumans"
     ],
-    "description": "Chaitanya Sonawane | software engineer @trydecember"
+    "description": "Chetan Sonawane | software engineer @trydecember"
   })} />
 
   <div class="min-h-[calc(100dvh/var(--zoom))] w-full flex flex-col items-center justify-center px-6 py-8 sm:py-16">
     <div class="w-full max-w-[520px] flex flex-col">
-    <!-- Intro: name and icons, centered -->
-    <div class="flex flex-col items-center text-center select-none">
+    <!-- Intro: name and icons on the left, lined up with the lists below -->
+    <div class="flex flex-col items-start text-left select-none">
       <!-- Name -->
       <h1 class="text-sm sm:text-base font-medium text-[#090a0f] tracking-tight">
-        Chaitanya Sonawane
+        Chetan Sonawane
       </h1>
 
       <!-- Role & Organization -->
@@ -89,7 +106,8 @@ const projects: Array<{
       </p>
 
       <!-- Social, Developer & Contact Icons (Subtle Muted Colors) -->
-      <nav class="mt-3.5 relative flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 w-full">
+      <!-- -ml-0.5 cancels the icons' own padding so the first icon lines up with the name -->
+      <nav class="mt-3.5 -ml-0.5 relative flex flex-wrap items-center justify-start gap-2.5 sm:gap-3 w-full">
         <!-- GitHub -->
         <a
           href="https://github.com/phasehumans"
@@ -134,6 +152,21 @@ const projects: Array<{
           </svg>
         </a>
 
+        <!-- Codeforces: the three bars, grey like the other icons -->
+        <a
+          href="https://codeforces.com/profile/phasehumans"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="group text-[#475569] hover:text-[#090a0f] opacity-75 hover:opacity-100 hover:scale-105 transition-all duration-150 p-0.5"
+          aria-label="Codeforces"
+        >
+          <svg class="h-3 w-auto" viewBox="4.5 3 15 18" fill="currentColor">
+            <rect x="4.5" y="11" width="3.5" height="10" rx="1.25"></rect>
+            <rect x="10.25" y="3" width="3.5" height="18" rx="1.25"></rect>
+            <rect x="16" y="7" width="3.5" height="14" rx="1.25"></rect>
+          </svg>
+        </a>
+
         <!-- Email -->
         <!--email_off-->
         <div class="relative flex items-center me-email-container">
@@ -167,8 +200,31 @@ const projects: Array<{
       </nav>
     </div>
 
+    <!-- Section: Education -->
+    <section class="mt-10 sm:mt-14" aria-labelledby="me-education">
+      <h2 id="me-education" class="flex items-center gap-2 font-mono text-xs select-none">
+        <span class="text-[#090a0f] font-medium tracking-wider text-[13px] sm:text-sm">education</span>
+      </h2>
+      <ul class="mt-4 space-y-2.5">
+        {education.map((entry) => (
+          <li>
+            <div class="flex items-baseline justify-between gap-4">
+              <span class="min-w-0 text-[13px] sm:text-sm">
+                <span class="font-medium text-[#090a0f]">{entry.school}</span>
+                <span class="hidden sm:inline font-mono text-xs text-[#64748b]"> / {entry.degree}</span>
+              </span>
+              <span class="font-mono text-[11px] sm:text-xs text-[#64748b] shrink-0">
+                <span class="sm:hidden">{entry.mobilePeriod}</span>
+                <span class="hidden sm:inline">{entry.period}</span>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+
     <!-- Section: Work -->
-    <section class="mt-10 sm:mt-14" aria-labelledby="me-work">
+    <section class="mt-8 sm:mt-10" aria-labelledby="me-work">
       <h2 id="me-work" class="flex items-center gap-2 font-mono text-xs select-none">
         <span class="text-[#090a0f] font-medium tracking-wider text-[13px] sm:text-sm">work</span>
       </h2>
@@ -224,11 +280,14 @@ const projects: Array<{
       </ul>
     </section>
 
-    <!-- Section: Blog. Newest first. The title link stretches over the whole row; long titles wrap on phones and cut off with "..." on sm+ -->
+    <!-- Section: Blog. Newest first, date on the right like the work dates. The title link stretches over the whole row; long titles wrap on phones and cut off with "..." on sm+ -->
     <section id="blog" class="mt-8 sm:mt-10 scroll-mt-8" aria-labelledby="me-blog">
-      <h2 id="me-blog" class="flex items-center gap-2 font-mono text-xs select-none">
-        <span class="text-[#090a0f] font-medium tracking-wider text-[13px] sm:text-sm">blog</span>
-      </h2>
+      <div class="flex items-baseline justify-between gap-4">
+        <h2 id="me-blog" class="flex items-center gap-2 font-mono text-xs select-none">
+          <span class="text-[#090a0f] font-medium tracking-wider text-[13px] sm:text-sm">blog</span>
+        </h2>
+        <a href="/rss.xml" class="font-mono text-[11px] sm:text-xs text-[#64748b] hover:text-[#090a0f] transition-colors">rss</a>
+      </div>
       <ul class="mt-4 space-y-3 sm:space-y-2.5">
         {blogPosts.map((post) => (
           <li class="group relative flex items-baseline">
@@ -237,6 +296,10 @@ const projects: Array<{
               title={post.title.toLowerCase()}
               class="min-w-0 sm:truncate font-medium text-[13px] sm:text-sm text-[#090a0f] after:absolute after:inset-0 after:content-['']"
             >{post.title.toLowerCase()}</a>
+            <time
+              datetime={new Date(post.timestamp).toISOString().slice(0, 10)}
+              class="ml-auto pl-4 font-mono text-[11px] sm:text-xs text-[#64748b] shrink-0"
+            >{post.shortDate}</time>
           </li>
         ))}
       </ul>

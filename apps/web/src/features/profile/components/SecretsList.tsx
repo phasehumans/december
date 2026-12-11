@@ -17,6 +17,7 @@ import type { ListArtKind } from '@/features/sessions/components/ListParts'
 
 import { MoreMenu } from '@/features/connections/components/ConnectionsUi'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { formatListDate } from '@/shared/lib/format'
 
 /** the columns of the desktop list: name, use in, note, updated, actions */
 export const SECRETS_GRID = 'grid grid-cols-12 items-center gap-x-2'
@@ -24,11 +25,7 @@ export const SECRETS_GRID = 'grid grid-cols-12 items-center gap-x-2'
 const iconButtonClass =
     'p-1 rounded text-[#7B7A79] hover:text-[#D6D5C9] hover:bg-[#2A2A2A] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default'
 
-export const formatSecretDate = (iso: string) => {
-    const date = new Date(iso)
-    if (Number.isNaN(date.getTime())) return ''
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-}
+export const formatSecretDate = (iso: string) => formatListDate(iso)
 
 export interface SecretRowActions {
     /** the plain value of each shown row, by row id */
@@ -70,7 +67,7 @@ const SecretRow: React.FC<SecretRowActions & { secret: SecretSummary; usedIn: st
     return (
         <div data-secret-row={secret.id}>
             {/* phones: the name with where it is used and its note, the date and a ⋯ menu */}
-            <div className="md:hidden flex items-center gap-3 px-3.5 py-3 text-[13px]">
+            <div className="lg:hidden flex items-center gap-3 px-3.5 py-3 text-[13px]">
                 <div className="flex flex-col min-w-0 flex-1">
                     {nameOrValue}
                     <span className={listRowNoteClass}>
@@ -93,15 +90,16 @@ const SecretRow: React.FC<SecretRowActions & { secret: SecretSummary; usedIn: st
                 />
             </div>
 
-            {/* desktop: one grid row, the actions show on hover and on keyboard focus */}
-            <div className={`group hidden md:grid ${SECRETS_GRID} px-4 py-3 text-[13px]`}>
+            {/* desktop (1024px and wider): one grid row. the actions show all the time, in
+                grey, like the API keys rows */}
+            <div className={`hidden lg:grid ${SECRETS_GRID} px-4 py-3 text-[13px]`}>
                 <div className="col-span-3 flex min-w-0">{nameOrValue}</div>
                 <div data-use-in="" className="col-span-2 text-[#7B7A79] truncate">
                     {usedIn ?? 'All'}
                 </div>
                 <div className="col-span-3 text-[#7B7A79] truncate">{secret.note || ''}</div>
                 <div className="col-span-2 text-[12px] text-[#7B7A79] truncate">{date}</div>
-                <div className="col-span-2 flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150">
+                <div className="col-span-2 flex items-center justify-end gap-1">
                     <Tooltip position="top" content={isRevealed ? 'Hide value' : 'Show value'}>
                         <button
                             type="button"
@@ -176,7 +174,7 @@ export const SecretsList: React.FC<
 }) => (
     <div className={listBoxClass}>
         {(isLoading || (!loadError && secrets.length > 0)) && (
-            <div className={`hidden md:block ${listHeaderClass}`}>
+            <div className={`hidden lg:block ${listHeaderClass}`}>
                 <div className={SECRETS_GRID}>
                     <div className="col-span-3">Name</div>
                     <div className="col-span-2">Use in</div>

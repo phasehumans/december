@@ -26,7 +26,7 @@ export const AuthModalResetStep: React.FC<AuthModalResetStepProps> = ({
             </p>
         </div>
 
-        <form onSubmit={onSubmit} className="flex flex-col gap-2.5">
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2.5">
             <input
                 id="reset-new-password"
                 aria-label="New password"

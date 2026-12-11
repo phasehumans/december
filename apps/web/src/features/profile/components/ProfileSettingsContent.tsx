@@ -1,11 +1,17 @@
 import React from 'react'
 
 import { AccountNotificationsSection } from './AccountNotificationsSection'
-import { AccountPasswordSection } from './AccountPasswordSection'
+import { AccountPasswordRow } from './AccountPasswordSection'
 import { AccountPreferencesSection } from './AccountPreferencesSection'
 import { AccountSections } from './AccountSections'
 import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
-import { PAGE_SUBTITLES, sectionBoxClass } from './settingsStyles'
+import {
+    PAGE_SUBTITLES,
+    outlineButtonClass,
+    sectionBoxClass,
+    sectionGapClass,
+    sectionSpaceClass,
+} from './settingsStyles'
 
 import type { Profile } from '../types'
 import type { UpdateNotificationInput } from '@/features/profile/api/profile'
@@ -23,9 +29,6 @@ interface ProfileSettingsContentProps {
     onOpenDeleteAccountModal: () => void
 }
 
-const outlineButtonClass =
-    'shrink-0 px-4 py-1.5 rounded-lg border border-[#383736] text-[13px] text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer'
-
 /** the letter avatar, the same one as the name row in the phone menu sheet (N21-A) */
 const LetterAvatar: React.FC<{ name: string; className?: string }> = ({ name, className }) => (
     <span
@@ -39,30 +42,37 @@ const LetterAvatar: React.FC<{ name: string; className?: string }> = ({ name, cl
     </span>
 )
 
-/** who is signed in: the letter avatar, the name and email, and Edit. on desktop and phones */
+/**
+ * who is signed in, and how: the letter avatar, the name and email with Edit, then the
+ * password row. one box, on desktop and phones
+ */
 const ProfileSection: React.FC<{
     name: string
     email?: string | null
+    hasPassword: boolean
     onEdit: () => void
-}> = ({ name, email, onEdit }) => (
+}> = ({ name, email, hasPassword, onEdit }) => (
     <div className="flex flex-col">
-        <SettingsSectionHeading title="Profile" description="Your name and email." />
-        <div className={cn(sectionBoxClass, 'flex-row items-center gap-3')}>
-            <LetterAvatar name={name} className="w-9 h-9 text-[14px]" />
-            <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                <span className="text-[14px] font-medium text-[#EDEDED] truncate">{name}</span>
-                <span className="text-[13px] text-[#7B7A79] truncate">
-                    {email || 'No email set'}
-                </span>
+        <SettingsSectionHeading title="Profile" description="Your name, email and password." />
+        <div className={cn(sectionBoxClass, 'gap-3')}>
+            <div className="flex items-center gap-3">
+                <LetterAvatar name={name} className="w-9 h-9 text-[14px]" />
+                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                    <span className="text-[14px] font-medium text-[#EDEDED] truncate">{name}</span>
+                    <span className="text-[13px] text-[#7B7A79] truncate">
+                        {email || 'No email set'}
+                    </span>
+                </div>
+                <button
+                    type="button"
+                    onClick={onEdit}
+                    aria-label="Edit name"
+                    className={outlineButtonClass}
+                >
+                    Edit
+                </button>
             </div>
-            <button
-                type="button"
-                onClick={onEdit}
-                aria-label="Edit name"
-                className={outlineButtonClass}
-            >
-                Edit
-            </button>
+            <AccountPasswordRow hasPassword={hasPassword} />
         </div>
     </div>
 )
@@ -84,13 +94,16 @@ const PhoneAccountSettings: React.FC<ProfileSettingsContentProps> = (props) => {
     const name = profile?.name || resolvedName || 'Account'
 
     return (
-        <div className="flex flex-col gap-5 w-full text-[#D6D5C9]">
+        <div className={cn('flex flex-col w-full text-[#D6D5C9]', sectionGapClass)}>
             <div className="flex flex-col">
                 <SettingsPageHeader title="Account" subtitle={PAGE_SUBTITLES.account} />
-                <ProfileSection name={name} email={profile?.email} onEdit={onOpenNameModal} />
+                <ProfileSection
+                    name={name}
+                    email={profile?.email}
+                    hasPassword={Boolean(profile?.hasPassword)}
+                    onEdit={onOpenNameModal}
+                />
             </div>
-
-            <AccountPasswordSection hasPassword={Boolean(profile?.hasPassword)} />
 
             <AccountPreferencesSection />
 
@@ -126,23 +139,24 @@ export const ProfileSettingsContent: React.FC<ProfileSettingsContentProps> = (pr
         <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9]">
             {/* account: who is signed in */}
             <SettingsPageHeader title="Account" subtitle={PAGE_SUBTITLES.account} />
-            <div className="mb-5">
-                <ProfileSection name={name} email={profile?.email} onEdit={onOpenNameModal} />
+            <div className={sectionSpaceClass}>
+                <ProfileSection
+                    name={name}
+                    email={profile?.email}
+                    hasPassword={Boolean(profile?.hasPassword)}
+                    onEdit={onOpenNameModal}
+                />
             </div>
 
-            <div className="mb-5">
-                <AccountPasswordSection hasPassword={Boolean(profile?.hasPassword)} />
-            </div>
-
-            <div className="mb-5">
+            <div className={sectionSpaceClass}>
                 <AccountPreferencesSection />
             </div>
 
-            <div className="mb-5">
+            <div className={sectionSpaceClass}>
                 <AccountNotificationsSection onNotificationChange={onNotificationChange} />
             </div>
 
-            <div className="flex flex-col gap-5">
+            <div className={cn('flex flex-col', sectionGapClass)}>
                 <AccountSections
                     onSignOut={onSignOut}
                     onOpenSignOutAllSessionsModal={onOpenSignOutAllSessionsModal}

@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { OAuth2Client } from 'google-auth-library'
 
+import { logger } from '../../config/logger'
 import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
@@ -24,6 +25,11 @@ import {
 import { authService } from './auth.service'
 
 import type { Request, Response } from 'express'
+
+// what a person sees when a Google or GitHub sign-in fails for a reason they cannot fix.
+// the cause goes to the log, not to the page
+const GOOGLE_FAILED = 'Google sign-in failed. Try again.'
+const GITHUB_FAILED = 'GitHub sign-in failed. Try again.'
 
 const clientInfo = (req: Request) => ({
     userAgent: req.get('user-agent') || 'unknown',
@@ -82,7 +88,7 @@ const google = asyncHandler(async (req: Request, res: Response) => {
     const { code, credential } = parseData
 
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-        throw new AppError('google auth is not configured on server', 500)
+        throw new AppError('Google sign-in is not set up on this server.', 500)
     }
 
     let id_token: string | undefined = credential
@@ -99,30 +105,36 @@ const google = asyncHandler(async (req: Request, res: Response) => {
             })
             id_token = tokenResponse.data?.id_token
         } catch (error: any) {
-            const errorMsg =
-                error?.response?.data?.error_description ||
-                error.message ||
-                'google authentication failed'
-            throw new AppError(errorMsg.toLowerCase(), 400)
+            logger.warn(
+                { cause: error?.response?.data?.error_description || error?.message },
+                'google token exchange failed'
+            )
+            throw new AppError(GOOGLE_FAILED, 400)
         }
     }
 
-    if (!id_token) throw new AppError('google id token not found', 400)
+    if (!id_token) throw new AppError(GOOGLE_FAILED, 400)
 
     const client = new OAuth2Client(env.GOOGLE_CLIENT_ID)
-    const ticket = await client.verifyIdToken({
-        idToken: id_token,
-        audience: env.GOOGLE_CLIENT_ID,
-    })
+    let ticket
+    try {
+        ticket = await client.verifyIdToken({
+            idToken: id_token,
+            audience: env.GOOGLE_CLIENT_ID,
+        })
+    } catch (error: any) {
+        logger.warn({ cause: error?.message }, 'google id token check failed')
+        throw new AppError(GOOGLE_FAILED, 400)
+    }
 
     const payload = ticket.getPayload()
 
-    if (!payload) throw new AppError('invalid token payload', 400)
+    if (!payload) throw new AppError(GOOGLE_FAILED, 400)
 
     const { email, name, sub, email_verified } = payload
 
-    if (!email || !name || !sub) throw new AppError('google fields required', 400)
-    if (!email_verified) throw new AppError('email not verified', 400)
+    if (!email || !name || !sub) throw new AppError(GOOGLE_FAILED, 400)
+    if (!email_verified) throw new AppError('Your Google email is not verified.', 400)
 
     const userAgent = req.get('user-agent') || 'unknown'
     const ipAddress = req.ip || req.socket.remoteAddress || 'unknown'
@@ -145,7 +157,7 @@ const github = asyncHandler(async (req: Request, res: Response) => {
     const { code } = parseData
 
     if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
-        throw new AppError('github auth is not configured on server', 500)
+        throw new AppError('GitHub sign-in is not set up on this server.', 500)
     }
 
     let tokenResponse
@@ -164,21 +176,24 @@ const github = asyncHandler(async (req: Request, res: Response) => {
             }
         )
     } catch (error: any) {
-        const errorMsg =
-            error?.response?.data?.error_description ||
-            error.message ||
-            'github authentication failed'
-        throw new AppError(errorMsg.toLowerCase(), 400)
+        logger.warn(
+            { cause: error?.response?.data?.error_description || error?.message },
+            'github token exchange failed'
+        )
+        throw new AppError(GITHUB_FAILED, 400)
     }
 
     if (tokenResponse.data?.error) {
-        const errorDesc = tokenResponse.data.error_description || tokenResponse.data.error
-        throw new AppError(`github oauth error: ${errorDesc}`, 400)
+        logger.warn(
+            { cause: tokenResponse.data.error_description || tokenResponse.data.error },
+            'github token exchange failed'
+        )
+        throw new AppError(GITHUB_FAILED, 400)
     }
 
     const { access_token } = tokenResponse.data
 
-    if (!access_token) throw new AppError('github access token not found', 400)
+    if (!access_token) throw new AppError(GITHUB_FAILED, 400)
 
     let userResponse
     try {
@@ -188,7 +203,7 @@ const github = asyncHandler(async (req: Request, res: Response) => {
             },
         })
     } catch (error: any) {
-        throw new AppError('failed to fetch github user profile', 400)
+        throw new AppError(GITHUB_FAILED, 400)
     }
 
     let emailsResponse
@@ -199,20 +214,20 @@ const github = asyncHandler(async (req: Request, res: Response) => {
             },
         })
     } catch (error: any) {
-        throw new AppError('failed to fetch github user emails', 400)
+        throw new AppError(GITHUB_FAILED, 400)
     }
 
     if (!Array.isArray(emailsResponse.data)) {
-        throw new AppError('failed to fetch github user emails', 400)
+        throw new AppError(GITHUB_FAILED, 400)
     }
 
     const primaryEmailObj = emailsResponse.data.find((e: any) => e.primary)
     if (!primaryEmailObj) {
-        throw new AppError('no primary email found in github account', 400)
+        throw new AppError('Your GitHub account has no primary email.', 400)
     }
 
     if (!primaryEmailObj.verified) {
-        throw new AppError('github primary email is not verified', 400)
+        throw new AppError('Verify your primary email on GitHub first.', 400)
     }
 
     const email = primaryEmailObj.email

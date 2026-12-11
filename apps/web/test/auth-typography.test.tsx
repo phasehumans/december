@@ -23,13 +23,13 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
         const html = readFileSync(join(__dirname, '../src/index.html'), 'utf-8')
         expect(html).toContain('family=Geist+Mono')
         expect(html).toContain('family=Geist:')
-        expect(html).toContain('family=Inter:')
+        expect(html).not.toContain('family=Inter')
     })
 
-    it('index.css configures Geist as primary sans and display font', () => {
+    it('index.css configures Geist as primary sans and Geist Mono as mono', () => {
         const css = readFileSync(join(__dirname, '../src/index.css'), 'utf-8')
         expect(css).toContain("--font-sans:\n        'Geist'")
-        expect(css).toContain("--font-display: 'Geist'")
+        expect(css).not.toContain('Inter')
         expect(css).toContain("--font-mono: 'Geist Mono'")
     })
 
@@ -67,11 +67,12 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
         expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
         expect(container.querySelector('button[type="submit"]')?.textContent).toBe('Sign up')
 
-        // white links with no underline (#629)
+        // grey legal links that underline only on hover, so Log in is the one bright link
         for (const name of ['Terms', 'Privacy Policy']) {
             const link = screen.getByRole('link', { name })
-            expect(link.className).toContain('text-white')
-            expect(link.className).not.toContain('underline')
+            expect(link.className).toContain('text-[#a3a3a3]')
+            expect(link.className).toContain('hover:underline')
+            expect(link.className.split(' ')).not.toContain('underline')
         }
 
         const loginLink = screen.getByRole('button', { name: 'Log in' })
@@ -178,7 +179,8 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
             expect(screen.queryByRole('heading')).toBeNull()
             expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
             const reason = screen.getByRole('alert')
-            expect(reason.textContent).toBe('GitHub OAuth failed')
+            // GitHub's own error text is not shown: a cancel gets a plain line
+            expect(reason.textContent).toBe('GitHub sign-in was cancelled.')
             expect(reason.className).toContain('text-red-400')
             expect(container.querySelector('svg')?.getAttribute('class')).toContain('w-[36px]')
 

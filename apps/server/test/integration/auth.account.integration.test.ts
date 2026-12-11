@@ -97,6 +97,6 @@ describe('Auth Account Management & Signout All Integration Tests', () => {
         const loginDeletedRes = await signInWithPassword(app, testEmail)
 
         expect(loginDeletedRes.status).toBe(403)
-        expect(loginDeletedRes.body.message).toBe('account has been deleted')
+        expect(loginDeletedRes.body.message).toMatch(/^This account was deleted\./)
     })
 })

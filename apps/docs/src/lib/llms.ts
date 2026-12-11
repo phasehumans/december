@@ -27,10 +27,10 @@ const SUMMARY =
 const KEY_FACTS = [
     'Install the CLI with `npm install -g @trydecember/cli` (Node.js 18 or later). Then run `december` in your project folder.',
     'Run one prompt without the interactive session: `december --print "fix the failing tests"`.',
-    'Connect a model with `/login`. You can link a plan you already pay for (Claude, ChatGPT, GitHub Copilot or Gemini), sign in with December and use December credits, or use your own API keys.',
+    'Connect a model with `/login`. You can link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, Gemini or Amazon Q Developer), sign in with December and use December credits, or use your own API keys.',
     'Your own keys work with many providers, for example Anthropic, OpenAI, Google Gemini, DeepSeek, Groq, Mistral and OpenRouter. Runs on your own keys use no December credits.',
     'December Cloud is at https://app.trydecember.com. Each session runs in a cloud Linux sandbox. Connect a GitHub repository, or describe the app you want to build.',
-    'December saves your files at each turn. Run `/rewind` to undo a change.',
+    'In a project folder, December saves your files at each turn. Run `/rewind` to undo a change.',
     'December reads the project rules in `AGENTS.md` in every session. Skills, hooks, plugins and MCP servers add more workflows and tools.',
     'The GitHub App starts December from a comment on a GitHub issue or pull request.',
 ]

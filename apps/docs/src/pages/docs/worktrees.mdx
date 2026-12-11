@@ -28,7 +28,7 @@ your uncommitted files stay         December runs tests here
                                     └── on exit: cleanup, keep, or merge
 ```
 
-1. Enter: December makes a worktree in `.december/worktrees/<name>` on a new branch, `worktree/<name>`. December copies your uncommitted changes and your `.env` files into it.
+1. Enter: December makes a worktree in `.december/worktrees/<name>` on a new branch, `worktree/<name>`. December copies your uncommitted changes to tracked files and your `.env` files into it. December does not copy new files that git does not track.
 2. Work: December edits files and runs commands in the worktree. Your working folder does not change.
 3. Exit: December leaves the worktree with one of three actions:
     - cleanup: Delete the worktree and its branch. December discards the changes.

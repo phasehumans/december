@@ -5,7 +5,7 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-export PATH="$PATH:/home/chaitanya/.bun/bin"
+export PATH="$PATH:$HOME/.bun/bin"
 
 echo "[test] Starting all Docker containers..."
 cd "$PROJECT_ROOT"

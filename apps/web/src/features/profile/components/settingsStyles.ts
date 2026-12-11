@@ -5,7 +5,8 @@
 // - a section heading inside a page is smaller than the page heading and larger than the
 //   row text (16px, rows are 14px)
 // - no divider lines. each section is a heading with one grey line, above a rounded box
-//   that holds its rows. the box is a step lighter than the page and kept compact
+//   that holds its rows. the box is a step lighter than the page and kept compact.
+//   sections are 28px apart (26px on phones), so a heading sits nearer to its own box
 // - the content column is as wide as the Connections column, so the heading sits at the
 //   same place on every subpage
 // - the Account page is the model. a list (secrets, keys, usage, history, apps) is a box
@@ -46,9 +47,23 @@ export const segmentClass = (selected: boolean) =>
     `px-2.5 py-1 text-[12px] font-medium rounded-md transition-all whitespace-nowrap cursor-pointer ${
         selected ? 'bg-[#282828] text-white shadow-sm' : 'text-[#8F8E8D] hover:text-[#D6D5C9]'
     }`
-/** the outline button of a row (Edit, View, Sign out) and the one blue button of a page */
-export const outlineButtonClass =
+/**
+ * the outline button inside a row, beside a section heading and in an empty list (Edit, View,
+ * Sign out, New rule). desktop: one small size, 28px tall. phones keep the larger size, for a finger
+ */
+const smallOutlineBase =
+    'shrink-0 px-4 py-1.5 md:px-3 md:py-1 rounded-lg border border-[#383736] text-[13px] md:text-[12.5px] md:leading-[18px] md:font-medium hover:bg-[#242323] transition-colors cursor-pointer'
+export const outlineButtonClass = `${smallOutlineBase} text-[#D6D5C9]`
+/** the outline button beside a search box (Bulk add, Import): as tall as the search box and the blue button */
+export const toolbarOutlineButtonClass =
     'shrink-0 px-4 py-1.5 rounded-lg border border-[#383736] text-[13px] text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer'
+/** the outline button of an action that deletes (Delete account): the same button with red text */
+export const dangerOutlineButtonClass = `${smallOutlineBase} text-[#F87171]`
+/** the space between the sections of a page, and under the page heading */
+export const sectionGapClass = 'gap-[26px] md:gap-7'
+export const sectionSpaceClass = 'mb-[26px] md:mb-7'
+/** the one space between a list box and its pager */
+export const pagerSpaceClass = 'mt-3'
 export const blueButtonClass =
     'shrink-0 px-4 py-1.5 rounded-lg bg-[#87B2F4] text-[#100E12] hover:bg-[#A3C7FF] text-[13px] font-medium transition-colors cursor-pointer'
 

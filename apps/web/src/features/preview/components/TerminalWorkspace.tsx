@@ -128,7 +128,8 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                 brightCyan: '#38BDF8',
                 brightWhite: '#FFFFFF',
             },
-            fontFamily: '"JetBrains Mono", "Cascadia Code", "Fira Code", monospace',
+            fontFamily:
+                '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
             // the host undoes the page zoom (see below), so the font carries it instead
             fontSize: Math.round(13 * pageZoom()),
             lineHeight: 1.4,

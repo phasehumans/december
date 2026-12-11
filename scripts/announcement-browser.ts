@@ -10,7 +10,7 @@ December now has eyes and hands.
 
 hey {name},
 
-i'm chaitanya from december (https://trydecember.com).
+i'm chetan from december (https://trydecember.com).
 
 we just released v0.4.5, our biggest update yet. december is now a computer-use agent right from your terminal.
 
@@ -26,7 +26,7 @@ $ npm install -g @trydecember/cli@latest
 try it out on your project and let me know what you think. just reply directly to this email!
 
 thanks,
-chaitanya
+chetan
 
 docs: https://trydecember.com/docs
 github: https://github.com/phasehumans/december`
@@ -65,7 +65,7 @@ const HTML = `<!DOCTYPE html>
               </p>
 
               <p style="font-size: 15px; line-height: 1.6; color: #334155; margin: 0 0 24px 0;">
-                I'm Chaitanya from <a href="https://trydecember.com" style="color: #2563eb; text-decoration: none; font-weight: 500;">December</a>. We just shipped v0.4.5, our biggest update yet. December is now a computer-use agent right from your terminal.
+                I'm Chetan from <a href="https://trydecember.com" style="color: #2563eb; text-decoration: none; font-weight: 500;">December</a>. We just shipped v0.4.5, our biggest update yet. December is now a computer-use agent right from your terminal.
               </p>
 
               <!-- Points with minimal, simple wording -->
@@ -119,7 +119,7 @@ const HTML = `<!DOCTYPE html>
                 Thanks,
               </p>
               <p style="font-size: 14px; line-height: 1.6; color: #090a0f; font-weight: 600; margin: 0;">
-                Chaitanya
+                Chetan
               </p>
             </td>
           </tr>
