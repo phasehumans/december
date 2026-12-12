@@ -1,0 +1,487 @@
+---
+// How It Works Mock
+// One picture for each step of the "From a task to a merged pull request" section on the landing page:
+//   plan    December Cloud: a task sent with plan first on, the plan, and the plan-first question
+//   code    December Cloud: the edits and commands in the chat, and the test output in the Terminal tab
+//   review  GitHub: the review that `@trydecember review` posts, with a comment on a line
+//   fix     GitHub: a failed check on a December pull request, the fix commit, the reply and the merge box
+//
+// The pictures are made like the "Use December everywhere you work" cards (WebWindowMock and
+// GithubWindowMock): the same browser frame (a tab, then back, forward, reload and the address), the
+// same window size and place (1100 wide, 74 from the left and 61 from the top of the stage), and the
+// page at real size, with GitHub at 80% as in the GitHub card. December's page is at 90%.
+//
+// Each page copies a screen December has today:
+//   - the rail, the session header with its branch, the chat's reply, the workspace tabs and the Agent
+//     view of the Terminal tab (apps/web/src/features/preview/components/AgentCommands.tsx)
+//   - the step rows: a 6px dot (grey done, blue live), a grey verb, the file name and +/- counts, mono
+//     only for commands (apps/web/src/features/chat/components/StepRows.tsx), and "Planned · 4 steps"
+//     with its checklist (PlanChecklist.tsx)
+//   - the question and answers of plan first (apps/worker/src/plan-first.ts), in a plain card: the
+//     app's card (InteractiveQuestionCard.tsx) has an uppercase title and a "Waiting for user input"
+//     pill, left out here on purpose (decided 12 Dec 2026)
+//   - on GitHub: a review that only comments, the line comment, the "Tests:" line, the commit subject of
+//     a check fix and the footer of each reply (apps/worker/src/github-run.ts)
+// The task, the repository, the people and the code are an example: a team task board.
+//
+// All of it is HTML on a 760 x 475 stage, which is then scaled down to the panel width, so it stays
+// sharp at each size. Place it inside a panel that has the Tailwind `@container` class and a 16:10
+// shape. The scale is 100cqw / 760px: tan(atan2()) turns that length ratio into a number.
+
+import MockLogo from './MockLogo.astro';
+
+interface Props {
+  step: 'plan' | 'code' | 'review' | 'fix';
+}
+
+const { step } = Astro.props;
+
+const repo = 'phasehumans/board';
+const avatar = '/illustrations/github-avatar.webp';
+const isApp = step === 'plan' || step === 'code';
+
+const labels: Record<Props['step'], string> = {
+  plan: 'December writes a plan for adding filters to a task board and asks you to approve it',
+  code: 'December edits four files, runs the tests and the linter, and the Terminal tab shows that 14 tests pass',
+  review: 'December reviews a pull request on GitHub and comments on a line with a time zone bug',
+  fix: 'A check fails on a December pull request, December pushes a fix, and all checks pass',
+};
+
+const tabs: Record<Props['step'], string> = {
+  plan: 'Add filters to the board',
+  code: 'Add filters to the board',
+  review: `Add due dates to cards by phasehumans · Pull Request #14 · ${repo}`,
+  fix: `Add filters to the board by trydecember · Pull Request #15 · ${repo}`,
+};
+
+const urls: Record<Props['step'], string> = {
+  plan: 'app.trydecember.com/sessions/0193c2f4-7a1e-7d52-b3a8-5f41c0e2d917',
+  code: 'app.trydecember.com/sessions/0193c2f4-7a1e-7d52-b3a8-5f41c0e2d917',
+  review: `github.com/${repo}/pull/14`,
+  fix: `github.com/${repo}/pull/15`,
+};
+
+// lucide icons (the web app's icon set), 24 px grid, drawn with strokes
+const stroke = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+const lucide = {
+  back: `<path d="M19 12H5M12 19l-7-7 7-7" ${stroke}/>`,
+  forward: `<path d="M5 12h14M12 5l7 7-7 7" ${stroke}/>`,
+  reloadPage: `<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" ${stroke}/>`,
+  lock: `<rect x="5" y="11" width="14" height="10" rx="2" ${stroke}/><path d="M8 11V7a4 4 0 0 1 8 0v4" ${stroke}/>`,
+  panel: `<rect x="3" y="3" width="18" height="18" rx="2" ${stroke}/><path d="M9 3v18" ${stroke}/>`,
+  panelRight: `<rect x="3" y="3" width="18" height="18" rx="2" ${stroke}/><path d="M15 3v18" ${stroke}/>`,
+  plus: `<path d="M5 12h14M12 5v14" ${stroke}/>`,
+  search: `<circle cx="11" cy="11" r="8" ${stroke}/><path d="m21 21-4.3-4.3" ${stroke}/>`,
+  grid: [6, 12, 18].flatMap((x) => [6, 12, 18].map((y) => `<circle cx="${x}" cy="${y}" r="1.3" fill="currentColor"/>`)).join(''),
+  folder: `<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" ${stroke}/>`,
+  pr: `<circle cx="18" cy="18" r="3" ${stroke}/><circle cx="6" cy="6" r="3" ${stroke}/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12" ${stroke}/>`,
+  settings: `<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" ${stroke}/><circle cx="12" cy="12" r="3" ${stroke}/>`,
+  reload: `<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" ${stroke}/><path d="M21 3v5h-5" ${stroke}/>`,
+    chevron: `<path d="m6 9 6 6 6-6" ${stroke}/>`,
+};
+
+// GitHub's own icons (Octicons, 16 px grid), drawn with fill
+const octicon = {
+  mark: 'M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z',
+  pullRequest: 'M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z',
+  check: 'M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z',
+  x: 'M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z',
+  commit: 'M11.93 8.5a4.002 4.002 0 0 1-7.86 0H.75a.75.75 0 0 1 0-1.5h3.32a4.002 4.002 0 0 1 7.86 0h3.32a.75.75 0 0 1 0 1.5Zm-1.43-.75a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z',
+  eye: 'M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14c-1.981 0-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2ZM1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5c1.473 0 2.825-.742 3.955-1.715 1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5c-1.473 0-2.825.742-3.955 1.715-1.124.967-1.954 2.096-2.366 2.717ZM8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10Z',
+  comment: 'M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z',
+  kebab: 'M8 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM1.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm13 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
+  triangleDown: 'm4.427 7.427 3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.396 7H4.604a.25.25 0 0 0-.177.427Z',
+};
+
+// the plan: the files the code step then changes
+const plan = [
+  'Keep the filters in the URL in filters.ts',
+  'Add a FilterBar: search, assignee, label, priority',
+  'Filter the tasks in board.ts before the sort',
+  'Add tests in filters.test.ts',
+];
+
+// the edits of the code step, the files of the plan: file name, + and - (a created file shows only +)
+const edits: [verb: string, name: string, added: number, removed: number | null][] = [
+  ['Created', 'filters.ts', 71, null],
+  ['Created', 'FilterBar.tsx', 94, null],
+  ['Edited', 'board.ts', 6, 2],
+  ['Created', 'filters.test.ts', 88, null],
+];
+
+// the commands in the Terminal tab, in the order December ran them; npm test is open, in vitest's format
+const commands: [command: string, output: string][] = [
+  ['npm install', ''],
+  ['npm test', `> board@0.4.0 test
+> vitest run
+
+ ✓ src/lib/filters.test.ts (9 tests) 14ms
+ ✓ src/lib/board.test.ts (5 tests) 6ms
+
+ Test Files  2 passed (2)
+      Tests  14 passed (14)
+   Duration  412ms`],
+  ['npm run lint', ''],
+];
+
+// GitHub's dark theme
+const gh = {
+  fg: 'text-[#f0f6fc]',
+  muted: 'text-[#9198a1]',
+  accent: 'text-[#4493f8]',
+  border: 'border-[#3d444d]',
+  head: 'bg-[#151b23]',
+  label: 'inline-flex items-center h-[20px] px-[7px] rounded-full border border-[#3d444d] text-[12px] font-medium text-[#9198a1]',
+  code: 'font-mono text-[12px] px-[5px] py-[2px] rounded-[6px] bg-[#656c7633] whitespace-nowrap',
+  branch: 'px-[6px] py-[1px] rounded-[6px] bg-[#388bfd26] font-mono text-[12px] text-[#4493f8]',
+};
+
+// the dot of a step row: grey when done, blue while it runs
+const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'bg-[#87B2F4]' : 'bg-[#5E5D5C]'}`;
+---
+
+<!-- data-nosnippet: search results must not quote the text of this picture -->
+<div class="absolute inset-0 overflow-hidden" role="img" aria-label={labels[step]} data-nosnippet>
+  <div
+    class="absolute left-0 top-0 w-[760px] h-[475px] origin-top-left select-none font-sans leading-normal"
+    style="transform: scale(tan(atan2(100cqw, 760px)))"
+  >
+    <div class={`absolute left-[74px] top-[61px] w-[1100px] h-[620px] flex flex-col overflow-hidden rounded-[12px] border border-[#3a3a3a] ${isApp ? 'bg-[#141414]' : 'bg-[#0d1117]'} shadow-[0_20px_60px_rgba(15,23,42,0.25)]`}>
+      <!-- Tab strip -->
+      <div class="flex items-end h-[40px] shrink-0 bg-[#0e0e0e] pl-[16px]">
+        <span class="self-center flex gap-[8px]">
+          <span class="w-[12px] h-[12px] rounded-full bg-[#ff5f57]"></span>
+          <span class="w-[12px] h-[12px] rounded-full bg-[#febc2e]"></span>
+          <span class="w-[12px] h-[12px] rounded-full bg-[#28c840]"></span>
+        </span>
+        <div class="ml-[22px] flex items-center gap-[8px] w-[230px] h-[32px] px-[12px] rounded-t-[9px] bg-[#232323] text-[12px] text-[#e5e5e5]">
+          {isApp ? (
+            <MockLogo class="w-[15px] h-[15px] shrink-0 text-white" strokeWidth={1.3} />
+          ) : (
+            <svg class="w-[15px] h-[15px] shrink-0 text-white" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.mark} /></svg>
+          )}
+          <span class="truncate">{tabs[step]}</span>
+          <span class="ml-auto text-[#8a8a8a] text-[14px]">&times;</span>
+        </div>
+        <span class="self-center ml-[12px] text-[16px] text-[#8a8a8a]">+</span>
+      </div>
+
+      <!-- Address bar -->
+      <div class="flex items-center gap-[14px] h-[40px] shrink-0 bg-[#232323] px-[14px] text-[#9a9a9a] border-b border-black/40">
+        <svg class="w-[16px] h-[16px]" viewBox="0 0 24 24" set:html={lucide.back} />
+        <svg class="w-[16px] h-[16px] opacity-40" viewBox="0 0 24 24" set:html={lucide.forward} />
+        <svg class="w-[16px] h-[16px]" viewBox="0 0 24 24" set:html={lucide.reloadPage} />
+        <div class="flex-1 flex items-center gap-[8px] h-[28px] rounded-full bg-[#171717] px-[14px] text-[13px] text-[#d4d4d4]">
+          <svg class="w-[13px] h-[13px] text-[#9a9a9a]" viewBox="0 0 24 24" set:html={lucide.lock} />
+          {urls[step]}
+        </div>
+      </div>
+
+      <!-- December's page at 90%, as with the zoom of a browser -->
+      {isApp && (
+        <div class="flex h-[600px] shrink-0 text-[#EDEDEF]" style="zoom: 0.9">
+          <!-- The rail -->
+          <div class="relative flex flex-col items-center w-[58px] shrink-0 pt-[14px] border-r border-[#222] text-[#a1a1a1]">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" set:html={lucide.panel} />
+            <span class="mt-[22px] flex items-center justify-center w-[22px] h-[22px] rounded-full bg-[#2a2a2a] text-[#d4d4d4]">
+              <svg class="w-[12px] h-[12px]" viewBox="0 0 24 24" set:html={lucide.plus} />
+            </span>
+            <svg class="mt-[20px] w-[18px] h-[18px]" viewBox="0 0 24 24" set:html={lucide.search} />
+            <svg class="mt-[20px] w-[18px] h-[18px]" viewBox="0 0 24 24" set:html={lucide.grid} />
+            <span class="mt-[11px] flex items-center justify-center w-[36px] h-[36px] rounded-[10px] bg-[#222] text-[#ededef]">
+              <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" set:html={lucide.folder} />
+            </span>
+            <svg class="mt-[11px] w-[18px] h-[18px]" viewBox="0 0 24 24" set:html={lucide.pr} />
+            <svg class="mt-[20px] w-[18px] h-[18px]" viewBox="0 0 24 24" set:html={lucide.settings} />
+          </div>
+
+          <!-- Chat -->
+          <div class={`relative ${step === 'plan' ? 'w-[490px]' : 'w-[330px]'} shrink-0 flex flex-col px-[12px] pt-[8px]`}>
+            <!-- Session header: title, branch, menu -->
+            <div class="flex items-center gap-[12px] h-[30px] pl-[10px] pr-[6px] text-[14px]">
+              <span class="truncate tracking-[-0.01em]">Add filters to the board</span>
+              <span class="shrink-0 px-[8px] py-[1px] rounded-[6px] bg-[#232323] font-mono text-[12.5px] text-[#a3a3a3]">main</span>
+              <span class="ml-auto shrink-0 text-[#a3a3a3] text-[16px] leading-none tracking-[1px]">···</span>
+            </div>
+
+            {step === 'plan' && (
+              <div class="flex flex-col pl-[10px] pr-[6px]">
+                <p class="mt-[10px] rounded-[14px] bg-[#1f1f1f] px-[16px] py-[10px] text-[15px] leading-[1.55]">
+                  Add assignee, label and priority filters to the board.
+                </p>
+                <p class="mt-[10px] flex items-center gap-[8px] text-[14px] leading-[1.6] text-[#8E8D8C]">
+                  <span class={dot()}></span>Explored <span class="text-[#D6D5D4]">6 files, 2 searches</span>
+                </p>
+                <p class="flex items-center gap-[8px] text-[14px] leading-[1.6] text-[#8E8D8C]">
+                  <span class={dot()}></span>Planned <span class="text-[#D6D5D4]">· 4 steps</span>
+                  <svg class="w-[13px] h-[13px] text-[#5E5D5C]" viewBox="0 0 24 24" set:html={lucide.chevron} />
+                </p>
+                <ol class="my-[3px] ml-[2px] pl-[13px] border-l border-[#2A2A2D] flex flex-col gap-[2px]">
+                  {plan.map((text) => (
+                    <li class="flex items-center gap-[9px] text-[14px] leading-[1.55] text-[#B7B6B5] whitespace-nowrap">
+                      <span class="w-[12px] h-[12px] rounded-full border-[1.5px] border-[#4A4A4D] shrink-0"></span>{text}
+                    </li>
+                  ))}
+                </ol>
+                <!-- The plan-first question: no file changes until it is answered -->
+                <div class="mt-[12px] px-[16px] pt-[14px] pb-[16px] rounded-[12px] border border-[#2A2A2D] bg-[#161618]">
+                  <p class="text-[14.5px] font-medium">Approve this plan?</p>
+                  <p class="mt-[2px] text-[13px] text-[#8E8D8C]">No files change until you answer.</p>
+                  <div class="mt-[12px] flex gap-[8px] text-[13.5px] font-medium">
+                    <span class="flex items-center h-[32px] px-[14px] rounded-[8px] bg-[#EDEDEF] text-[#141414]">Approve</span>
+                    <span class="flex items-center h-[32px] px-[14px] rounded-[8px] border border-[#333] text-[#d4d4d4]">Change the plan</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {step === 'code' && (
+              <div class="flex flex-col pl-[10px] pr-[6px] text-[14px]">
+                <p class="mt-[10px] flex items-center gap-[8px] leading-[1.6] text-[#8E8D8C]">
+                  <svg class="w-[11px] h-[11px] -rotate-90 text-[#5E5D5C]" viewBox="0 0 24 24" set:html={lucide.chevron} />Thought for 3s
+                </p>
+                <div class="flex flex-col leading-[1.6] text-[#8E8D8C] whitespace-nowrap">
+                  {edits.map(([verb, name, added, removed]) => (
+                    <p class="flex items-center gap-[8px] min-w-0">
+                      <span class={dot()}></span>
+                      <span>{verb}</span>
+                      <span class="text-[#D6D5D4]">{name}</span>
+                      <span class="flex gap-[6px] font-mono text-[13px] font-medium">
+                        <span class="text-[#4ADE80]">+{added}</span>
+                        {removed !== null && <span class="text-[#F87171]">-{removed}</span>}
+                      </span>
+                    </p>
+                  ))}
+                  {['npm test', 'npm run lint'].map((command) => (
+                    <p class="flex items-center gap-[8px]"><span class={dot()}></span>Ran <span class="font-mono text-[13.5px] text-[#D6D5D4]">{command}</span></p>
+                  ))}
+                </div>
+                <!-- The reply, in the chat's markdown: bold labels and inline code -->
+                <div class="mt-[12px] text-[15px] leading-[1.65] text-[#d4d4d4]">
+                  <p>The board has filters for assignee, label and priority.</p>
+                  <ul class="mt-[6px] flex flex-col gap-[4px]">
+                    <li class="flex gap-[10px]"><span class="text-[#8E8D8C]">•</span><span><span class="font-semibold text-[#EDEDEF]">Filters:</span> kept in the URL by <span class="font-mono text-[12.5px] px-[5px] py-[1px] rounded-[5px] bg-[#262626] text-[#ededef] whitespace-nowrap">filters.ts</span>.</span></li>
+                    <li class="flex gap-[10px]"><span class="text-[#8E8D8C]">•</span><span><span class="font-semibold text-[#EDEDEF]">Tests:</span> 14 pass, 9 of them new.</span></li>
+                  </ul>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <!-- The workspace panel: Changes, Computer, Terminal -->
+          <div class="flex-1 min-w-0 flex flex-col mt-[6px] mr-[6px] mb-[6px] rounded-[14px] border border-[#262626] bg-[#191919] overflow-hidden">
+            <div class="flex items-center gap-[2px] h-[44px] shrink-0 px-[8px] text-[14px] text-[#8E8D8C] whitespace-nowrap">
+              <span class={`px-[11px] py-[6px] rounded-[8px] ${step === 'plan' ? 'bg-[#262626] text-[#ededef]' : ''}`}>Changes{step === 'code' && <span class="ml-[6px] text-[#6b6b6b]">4</span>}</span>
+              <span class="px-[11px] py-[6px]">Computer</span>
+              <span class={`px-[11px] py-[6px] rounded-[8px] ${step === 'code' ? 'bg-[#262626] text-[#ededef]' : ''}`}>Terminal</span>
+              <svg class="ml-auto mr-[8px] w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" set:html={lucide.panelRight} />
+            </div>
+
+            {step === 'plan' && (
+              <p class="pt-[150px] text-center text-[13.5px] text-[#6b6b6b]">No changes yet</p>
+            )}
+
+            {step === 'code' && (
+              <>
+                <!-- The Terminal tab, Agent view: each command December ran; npm test is open (AgentCommands.tsx) -->
+                <div class="flex items-center gap-[10px] h-[36px] shrink-0 px-[14px] whitespace-nowrap">
+                  <span class="flex items-center p-[2px] rounded-[4px] bg-[#1E1E1E] text-[11px] font-medium">
+                    <span class="px-[8px] py-[2px] rounded-[4px] bg-[#2A2928] text-white">Agent</span>
+                    <span class="px-[8px] py-[2px] text-[#8E8D8C]">Shell</span>
+                  </span>
+                  <span class="ml-auto text-[12px] text-[#8E8D8C]">{commands.length} commands</span>
+                </div>
+                <div class="py-[6px] font-mono">
+                  {commands.map(([command, output]) => (
+                    <div class={output ? 'bg-[#202020]' : ''}>
+                      <p class="flex items-center gap-[10px] px-[14px] py-[6px] text-[12px] text-[#E4E4E7]">
+                        <span class="w-[6px] h-[6px] rounded-full bg-[#4ADE80] shrink-0"></span>{command}
+                      </p>
+                      {output && (
+                        <pre class="m-0 pl-[30px] pr-[14px] pb-[10px] font-mono text-[11.5px] leading-[1.55] text-[#8E8D8C] whitespace-pre">{output}</pre>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <!-- The GitHub page at 80%, as in the GitHub card, in the font stack of github.com -->
+      {!isApp && (
+        <div class="relative flex-1 min-h-0 overflow-hidden bg-[#0d1117]">
+          <div class={`absolute left-0 top-0 w-[1375px] origin-top-left scale-[0.8] flex flex-col text-[14px] leading-[1.5] ${gh.fg}`} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+            <!-- The bar GitHub pins to the top of a pull request after a scroll -->
+            <div class={`flex items-center gap-[12px] h-[56px] shrink-0 px-[32px] border-b ${gh.border} whitespace-nowrap`}>
+              <span class="inline-flex items-center gap-[5px] h-[30px] px-[11px] rounded-full bg-[#238636] text-[14px] font-medium text-white">
+                <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.pullRequest} /></svg>Open
+              </span>
+              <div>
+                <p class="leading-[1.3]"><span class="font-semibold">{step === 'review' ? 'Add due dates to cards' : 'Add filters to the board'}</span> <span class={gh.muted}>#{step === 'review' ? 14 : 15}</span></p>
+                <p class={`text-[12px] leading-[1.4] ${gh.muted}`}>
+                  <span class={`font-semibold ${gh.fg}`}>{step === 'review' ? 'phasehumans' : 'trydecember'}</span> wants to merge 2 commits into <span class={gh.branch}>main</span> from <span class={gh.branch}>{step === 'review' ? 'due-dates' : 'december/add-filters'}</span>
+                </p>
+              </div>
+            </div>
+
+            <div class="flex gap-[24px] px-[32px] pt-[12px]">
+              <!-- Timeline -->
+              <div class="relative w-[716px] shrink-0">
+                <span class="absolute left-[72px] top-0 h-[600px] w-[2px] bg-[#3d444d]"></span>
+
+                {step === 'review' && (
+                  <>
+                    <!-- The review: who and when, then the summary and its footer -->
+                    <div class="relative flex items-center gap-[8px] ml-[57px] whitespace-nowrap">
+                      <span class={`flex items-center justify-center w-[32px] h-[32px] shrink-0 rounded-full bg-[#212830] border-2 border-[#0d1117] ${gh.muted}`}>
+                        <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.eye} /></svg>
+                      </span>
+                      <span class={`flex items-center justify-center w-[20px] h-[20px] rounded-[5px] border ${gh.border} bg-[#0b0b0c]`}><MockLogo class="w-[13px] h-[13px] text-white" strokeWidth={1.4} /></span>
+                      <span class="font-semibold">trydecember</span><span class={gh.label}>bot</span>
+                      <span class={gh.muted}>reviewed 1 minute ago</span>
+                      <span class={`ml-auto flex items-center h-[28px] px-[12px] rounded-[6px] border ${gh.border} bg-[#212830] text-[12px] font-medium`}>View reviewed changes</span>
+                    </div>
+                    <div class={`relative ml-[56px] mt-[8px] rounded-[6px] border ${gh.border} bg-[#0d1117]`}>
+                      <div class={`flex items-center gap-[6px] h-[40px] px-[16px] rounded-t-[6px] border-b ${gh.border} ${gh.head} ${gh.muted}`}>
+                        <span class={`font-semibold ${gh.fg}`}>trydecember</span><span class={gh.label}>bot</span> left a comment
+                        <svg class="ml-auto w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.kebab} /></svg>
+                      </div>
+                      <div class="px-[16px] pt-[10px] pb-[10px]">
+                        <p>Two problems: a time zone bug in <span class={gh.code}>isOverdue</span>, and <span class={gh.code}>sortByDue</span> sorts the shared array.</p>
+                        <div class="my-[8px] h-[1px] bg-[#3d444d]"></div>
+                        <p class={gh.muted}>Asked by <span class={`font-semibold ${gh.fg}`}>@phasehumans</span>. <span class={gh.accent}>Session</span></p>
+                      </div>
+                    </div>
+                    <!-- The comment on a line -->
+                    <div class={`relative ml-[56px] mt-[10px] rounded-[6px] border ${gh.border} bg-[#0d1117] overflow-hidden`}>
+                      <p class={`flex items-center h-[36px] px-[16px] border-b ${gh.border} ${gh.head} font-mono text-[12px] ${gh.accent}`}>src/lib/dueDate.ts</p>
+                      <div class="font-mono text-[12px] leading-[22px]">
+                        {[
+                          ['4', '+', 'export function isOverdue(due: string, today = new Date()) {'],
+                          ['5', '+', '  return new Date(due) < today'],
+                        ].map(([line, sign, code]) => (
+                          <p class="flex bg-[#2ea04326]">
+                            <span class="w-[44px] shrink-0 bg-[#3fb9504d]"></span>
+                            <span class="w-[44px] shrink-0 text-right pr-[10px] text-[#9198a1] bg-[#3fb9504d]">{line}</span>
+                            <span class="w-[20px] shrink-0 text-center text-[#9198a1]">{sign}</span>
+                            <span class="whitespace-pre">{code}</span>
+                          </p>
+                        ))}
+                      </div>
+                      <div class={`flex gap-[12px] px-[16px] py-[12px] border-t ${gh.border}`}>
+                        <span class={`flex items-center justify-center w-[28px] h-[28px] shrink-0 rounded-[6px] border ${gh.border} bg-[#0b0b0c]`}>
+                          <MockLogo class="w-[17px] h-[17px] text-white" strokeWidth={1.3} />
+                        </span>
+                        <div class="min-w-0">
+                          <p class={`flex items-center gap-[6px] ${gh.muted}`}><span class={`font-semibold ${gh.fg}`}>trydecember</span><span class={gh.label}>bot</span>1 minute ago</p>
+                          <p class="mt-[4px]"><span class={gh.code}>new Date('2026-12-12')</span> is midnight in UTC, which is 7 pm on 11 December in New York. A card that is due today shows as overdue all day there. Compare the dates in local time.</p>
+                        </div>
+                      </div>
+                      <div class={`flex items-center gap-[12px] px-[16px] py-[10px] border-t ${gh.border} ${gh.head}`}>
+                        <img src={avatar} width="28" height="28" alt="" loading="lazy" decoding="async" draggable="false" class="w-[28px] h-[28px] rounded-full" />
+                        <span class={`flex-1 h-[32px] flex items-center px-[12px] rounded-[6px] border ${gh.border} bg-[#0d1117] ${gh.muted}`}>Reply...</span>
+                        <span class={`h-[32px] flex items-center px-[12px] rounded-[6px] border ${gh.border} bg-[#212830] text-[13px] font-medium whitespace-nowrap`}>Resolve conversation</span>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {step === 'fix' && (
+                  <>
+                    <!-- The two commits: the first fails the changelog check, the fix passes -->
+                    {[
+                      { subject: 'fix #12: Add filters to the board', sha: 'a41c9e2', ok: false },
+                      { subject: 'update #15: fix failed checks', sha: '7d03f1b', ok: true },
+                    ].map((commit) => (
+                      <div class="relative flex items-center gap-[10px] h-[28px] ml-[65px] whitespace-nowrap">
+                        <span class={`flex items-center justify-center w-[18px] h-[18px] bg-[#0d1117] ${gh.muted}`}>
+                          <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.commit} /></svg>
+                        </span>
+                        <span class={`flex items-center justify-center w-[20px] h-[20px] rounded-[5px] border ${gh.border} bg-[#0b0b0c]`}><MockLogo class="w-[12px] h-[12px] text-white" strokeWidth={1.4} /></span>
+                        <span class={`text-[13px] ${gh.muted}`}><span class={gh.fg}>{commit.subject}</span></span>
+                        <span class={`ml-auto flex items-center gap-[10px] font-mono text-[12px] ${gh.muted}`}>
+                          <svg class={`w-[16px] h-[16px] ${commit.ok ? 'text-[#3fb950]' : 'text-[#f85149]'}`} viewBox="0 0 16 16" fill="currentColor"><path d={commit.ok ? octicon.check : octicon.x} /></svg>
+                          {commit.sha}
+                        </span>
+                      </div>
+                    ))}
+                    <!-- The reply after the fix -->
+                    <div class="relative flex gap-[16px] mt-[10px]">
+                      <span class={`flex items-center justify-center w-[40px] h-[40px] shrink-0 rounded-[6px] border ${gh.border} bg-[#0b0b0c]`}>
+                        <MockLogo class="w-[26px] h-[26px] text-white" strokeWidth={1.2} />
+                      </span>
+                      <div class={`flex-1 min-w-0 rounded-[6px] border ${gh.border} bg-[#0d1117]`}>
+                        <div class={`flex items-center gap-[6px] h-[40px] px-[16px] rounded-t-[6px] border-b ${gh.border} ${gh.head} ${gh.muted} whitespace-nowrap`}>
+                          <span class={`font-semibold ${gh.fg}`}>trydecember</span><span class={gh.label}>bot</span> commented 1 minute ago
+                          <span class="ml-auto flex items-center gap-[10px]"><span class={gh.label}>Author</span><svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.kebab} /></svg></span>
+                        </div>
+                        <div class="px-[16px] pt-[10px] pb-[10px]">
+                          <p>The <span class={gh.code}>changelog</span> check failed because CHANGELOG.md had no new line. I added one.</p>
+                          <p class="mt-[8px]"><span class="font-semibold">Tests:</span> passed (<span class={gh.code}>npm test</span>)</p>
+                          <div class="my-[8px] h-[1px] bg-[#3d444d]"></div>
+                          <p class={gh.muted}>Started because checks failed. <span class={gh.accent}>Session</span></p>
+                        </div>
+                      </div>
+                    </div>
+                    <!-- The merge box -->
+                    <div class="relative flex gap-[16px] mt-[10px]">
+                      <span class="flex items-center justify-center w-[40px] h-[40px] shrink-0 rounded-[6px] bg-[#238636] text-white">
+                        <svg class="w-[20px] h-[20px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.pullRequest} /></svg>
+                      </span>
+                      <div class={`flex-1 min-w-0 rounded-[6px] border ${gh.border} bg-[#0d1117]`}>
+                        <div class={`flex items-center gap-[12px] px-[16px] py-[10px] border-b ${gh.border}`}>
+                          <span class="flex items-center justify-center w-[32px] h-[32px] rounded-full bg-[#238636] text-white shrink-0">
+                            <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.check} /></svg>
+                          </span>
+                          <div>
+                            <p class="font-semibold leading-[1.35]">All checks have passed</p>
+                            <p class={`text-[12px] leading-[1.4] ${gh.muted}`}>2 successful checks</p>
+                          </div>
+                          <span class={`ml-auto text-[13px] ${gh.accent}`}>Show all checks</span>
+                        </div>
+                        <div class="flex items-center gap-[12px] px-[16px] py-[10px] whitespace-nowrap">
+                          <span class="inline-flex h-[32px] rounded-[6px] bg-[#238636] text-[14px] font-semibold text-white">
+                            <span class="flex items-center px-[12px]">Merge pull request</span>
+                            <span class="flex items-center px-[8px] border-l border-black/25"><svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.triangleDown} /></svg></span>
+                          </span>
+                          <span class={`text-[13px] ${gh.muted}`}>You can also merge this with the command line.</span>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <!-- Sidebar -->
+              <div class="w-[296px] shrink-0 pt-[2px] text-[12px]">
+                <p class={`font-semibold ${gh.muted}`}>Reviewers</p>
+                <p class="mt-[8px] flex items-center gap-[6px]">
+                  {step === 'review' ? (
+                    <>
+                      <span class={`flex items-center justify-center w-[20px] h-[20px] rounded-[5px] border ${gh.border} bg-[#0b0b0c]`}><MockLogo class="w-[13px] h-[13px] text-white" strokeWidth={1.4} /></span>
+                      <span class="font-semibold">trydecember</span>
+                      <svg class={`ml-auto w-[16px] h-[16px] ${gh.muted}`} viewBox="0 0 16 16" fill="currentColor"><path d={octicon.comment} /></svg>
+                    </>
+                  ) : (
+                    <span class={gh.muted}>No reviews</span>
+                  )}
+                </p>
+                <div class={`my-[16px] h-[1px] bg-[#3d444d]`}></div>
+                <p class={`font-semibold ${gh.muted}`}>Assignees</p>
+                <p class="mt-[8px] flex items-center gap-[6px]">
+                  <img src={avatar} width="20" height="20" alt="" loading="lazy" decoding="async" draggable="false" class="w-[20px] h-[20px] rounded-full" />
+                  <span class="font-semibold">phasehumans</span>
+                </p>
+                <div class={`my-[16px] h-[1px] bg-[#3d444d]`}></div>
+                <p class={`font-semibold ${gh.muted}`}>Labels</p>
+                <p class="mt-[8px]"><span class="inline-flex items-center h-[22px] px-[9px] rounded-full bg-[#1f6feb33] border border-[#1f6feb66] text-[#9ecbff] font-medium">frontend</span></p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  </div>
+</div>

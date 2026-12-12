@@ -1,6 +1,14 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { releases } from '../../lib/changelog';
+import { recentHeadlines, releases } from '../../lib/changelog';
+
+// D8-A (12 Dec 2026): the page shows the newest 10 releases, then a link to the older ones on GitHub.
+// It keeps every release that "Recently shipped" on the landing page links to (#v0.4.x).
+const NEWEST = 10;
+const linked = new Set(recentHeadlines.slice(0, 5).map((row) => row.version));
+const lastLinked = releases.reduce((last, release, index) => (linked.has(release.version) ? index : last), -1);
+const shown = releases.slice(0, Math.max(NEWEST, lastLinked + 1));
+const olderCount = releases.filter((release) => !release.isUnreleased).length - shown.filter((release) => !release.isUnreleased).length;
 ---
 
 <BaseLayout
@@ -40,7 +48,7 @@ import { releases } from '../../lib/changelog';
 
       <!-- Releases List -->
       <div class="min-w-0 max-w-full">
-        {releases.map((release) => (
+        {shown.map((release) => (
           // The id lets a link open one release: /docs/changelog#v0.4.22 ("Recently shipped" on the landing page)
           <section
             id={release.isUnreleased ? undefined : `v${release.version}`}
@@ -105,6 +113,18 @@ import { releases } from '../../lib/changelog';
           </section>
         ))}
       </div>
+
+      {olderCount > 0 && (
+        <a
+          href="https://github.com/phasehumans/december/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="group mt-10 inline-flex items-center gap-2 p-3 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] font-mono text-xs text-[#090a0f] transition-all"
+        >
+          {olderCount} older versions on GitHub
+          <span class="text-[#94a3b8] group-hover:text-[#87b2f4] transition-colors">↗</span>
+        </a>
+      )}
 
       <!-- Navigation & Contact Footer -->
       <div class="mt-14 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-xs border-t border-[#e2e8f0] pt-8">

@@ -354,3 +354,60 @@
 .brand-glow {
     box-shadow: 0 0 35px -5px rgba(135, 178, 244, 0.35);
 }
+
+/* Logo rows that move on their own on phones: the tools list and the provider tiles of the
+   landing page (ToolsSection, ProviderLogos). A track holds its list two times and moves by
+   50%, so the loop has no join; the second row moves the other way. With reduced motion the
+   rows do not move: each is a row you scroll by hand, with one copy. */
+.logo-marquee-row {
+    -webkit-mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 24px,
+        #000 calc(100% - 24px),
+        transparent
+    );
+    mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 24px,
+        #000 calc(100% - 24px),
+        transparent
+    );
+}
+
+.logo-marquee-track {
+    animation: logo-marquee 70s linear infinite;
+}
+
+.logo-marquee-reverse {
+    animation-direction: reverse;
+}
+
+@keyframes logo-marquee {
+    from {
+        transform: translateX(0);
+    }
+    to {
+        transform: translateX(-50%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .logo-marquee-row {
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .logo-marquee-row::-webkit-scrollbar {
+        display: none;
+    }
+
+    .logo-marquee-track {
+        animation: none;
+    }
+
+    .logo-marquee-copy[aria-hidden='true'] {
+        display: none;
+    }
+}

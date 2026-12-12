@@ -1,0 +1,43 @@
+---
+// The logo of one provider that takes your own key, in its brand colours (lib/byok-providers.ts),
+// on a 24 x 24 box. The pricing tiles (ProviderLogos) and the moving row of the hero strip on
+// phones (ProviderMarquee) both draw their logos with it.
+//
+// A path with no colour of its own takes the colour of the logo, or the colour of the text
+// around it (currentColor) for a mark that is black in the brand.
+//
+// A gradient id must be unique on the page, and one logo can be on the page more than one time
+// (a tile, and two times in the moving row). idSuffix goes on the end of each gradient id of this
+// copy, and on each url(#...) that points to it. With no idSuffix the ids are the ids of the data.
+import type { ProviderLogo } from '../lib/byok-providers';
+
+interface Props {
+  logo: ProviderLogo;
+  class?: string;
+  idSuffix?: string;
+}
+
+const { logo, class: className, idSuffix } = Astro.props;
+const withSuffix = (id: string) => (idSuffix ? `${id}-${idSuffix}` : id);
+const fillOf = (fill: string | undefined) =>
+  fill && idSuffix ? fill.replace(/^url\(#([^)]+)\)$/, (_, id: string) => `url(#${withSuffix(id)})`) : fill;
+---
+
+<svg class={className} viewBox="0 0 24 24" fill={fillOf(logo.fill) ?? 'currentColor'} fill-rule="evenodd" aria-hidden="true">
+  {logo.gradients && (
+    <defs>
+      {logo.gradients.map((gradient) =>
+        gradient.kind === 'linear' ? (
+          <linearGradient id={withSuffix(gradient.id)} {...gradient.attrs}>
+            {gradient.stops.map((stop) => <stop offset={stop.offset} stop-color={stop.color} stop-opacity={stop.opacity} />)}
+          </linearGradient>
+        ) : (
+          <radialGradient id={withSuffix(gradient.id)} {...gradient.attrs}>
+            {gradient.stops.map((stop) => <stop offset={stop.offset} stop-color={stop.color} stop-opacity={stop.opacity} />)}
+          </radialGradient>
+        )
+      )}
+    </defs>
+  )}
+  {logo.paths.map((path) => <path d={path.d} fill={fillOf(path.fill)} fill-opacity={path.opacity} fill-rule={path.rule} />)}
+</svg>

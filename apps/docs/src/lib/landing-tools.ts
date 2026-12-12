@@ -9,13 +9,17 @@
 // The servers are well-known services that publish an MCP server. December starts a local server
 // with a command, and it adds a hosted server by its address and a key in a header. It has no
 // sign-in in a browser. So a service is in the list only when its own docs give one of these two
-// ways (read on 10 and 11 Dec 2026). `via` is that command or address, and `docs` is the page.
+// ways (read on 10, 11 and 12 Dec 2026). `via` is that command or address, and `docs` is the page.
 // Not in this list, because their servers need a sign-in in a browser or are no longer
 // maintained: Notion, Vercel, GitLab, PagerDuty, Asana, HubSpot, Webflow, Prisma, Auth0, Atlassian
 // (an admin must allow a token), Figma (the local server needs the desktop app), Snyk, CircleCI,
 // Elasticsearch, Salesforce, Snowflake, E2B and ElevenLabs.
 //
 // Some of these are on the page before December connects to them: see LATER.
+//
+// The servers of WIDE_SERVERS show only on wide screens (lg and up). They come last in the list,
+// so a phone (6 in a row) and a tablet (15 in a row) show the same full rows as before, and a
+// wide screen (20 in a row) gets one more full row.
 //
 // The logo of a server is the logo of the web app (`app`) when it has one. If not, it is a mark
 // from data/tool-logos.json (`mark`): Simple Icons 16.40.0 (CC0 license) and
@@ -37,6 +41,8 @@ export interface LandingTool {
     logo: LogoArt
     /** 'later': December does not connect to it today */
     kind: 'plugin' | 'server' | 'later'
+    /** true: the tile shows only on wide screens (lg and up) */
+    wideOnly: boolean
 }
 
 export interface LandingServer {
@@ -46,6 +52,8 @@ export interface LandingServer {
     /** the page of the service that gives `via` */
     docs: string
     logo: LogoArt
+    /** true: a server of WIDE_SERVERS, on the page only on wide screens */
+    wideOnly: boolean
 }
 
 // The marketplace names its plugins in lower case ("brave-search"). These are the brand names.
@@ -333,17 +341,151 @@ const SERVERS: Server[] = [
     },
 ]
 
-/** the servers that have a logo: a server with no logo is not on the page */
-export const landingServers: LandingServer[] = SERVERS.flatMap(
-    ({ title, via, docs, app, mark }) => {
+// 20 more servers for wide screens only (asked for on 12 Dec 2026), with the same rules as
+// SERVERS: each `via` and `docs` is from the docs of the service, read on 12 Dec 2026. Keep
+// this list at 20, so a wide screen shows full rows of 20.
+const WIDE_SERVERS: Server[] = [
+    {
+        title: 'DigitalOcean',
+        via: 'https://mcp.digitalocean.com/mcp',
+        docs: 'https://github.com/digitalocean-labs/mcp-digitalocean',
+        mark: 'digitalocean',
+    },
+    {
+        title: 'CockroachDB',
+        via: 'https://cockroachlabs.cloud/mcp',
+        docs: 'https://docs.cockroachlabs.com/docs/cockroachcloud/connect-to-the-cockroachdb-cloud-mcp-server',
+        mark: 'cockroachlabs',
+    },
+    {
+        title: 'Neo4j',
+        via: 'uvx mcp-neo4j-cypher@0.6.0 --transport stdio',
+        docs: 'https://github.com/neo4j-contrib/mcp-neo4j/tree/main/servers/mcp-neo4j-cypher',
+        mark: 'neo4j',
+    },
+    {
+        title: 'InfluxDB',
+        via: 'npx -y @influxdata/influxdb3-mcp-server@2.1.0',
+        docs: 'https://github.com/influxdata/influxdb3_mcp_server',
+        mark: 'influxdb',
+    },
+    {
+        title: 'Appwrite',
+        via: 'uvx mcp-server-appwrite',
+        docs: 'https://appwrite.io/docs/advanced/self-hosting/mcp',
+        mark: 'appwrite',
+    },
+    {
+        title: 'New Relic',
+        via: 'https://mcp.newrelic.com/mcp/',
+        docs: 'https://docs.newrelic.com/docs/agentic-ai/mcp/setup/',
+        mark: 'newrelic',
+    },
+    {
+        title: 'Dynatrace',
+        via: 'npx -y @dynatrace-oss/dynatrace-mcp-server@latest',
+        docs: 'https://github.com/dynatrace-oss/dynatrace-mcp',
+        mark: 'dynatrace',
+    },
+    {
+        title: 'Better Stack',
+        via: 'https://mcp.betterstack.com',
+        docs: 'https://betterstack.com/docs/getting-started/integrations/mcp/',
+        mark: 'betterstack',
+    },
+    {
+        title: 'Rollbar',
+        via: 'npx -y @rollbar/mcp-server@latest',
+        docs: 'https://github.com/rollbar/rollbar-mcp-server',
+        mark: 'rollbar',
+    },
+    {
+        title: 'Postman',
+        via: 'https://mcp.postman.com/minimal',
+        docs: 'https://github.com/postmanlabs/postman-mcp-server',
+        mark: 'postman',
+    },
+    {
+        title: 'Argo CD',
+        via: 'npx argocd-mcp@latest stdio',
+        docs: 'https://github.com/argoproj-labs/mcp-for-argocd',
+        mark: 'argo',
+    },
+    {
+        title: 'HashiCorp Vault',
+        via: 'docker run -i --rm -e VAULT_ADDR -e VAULT_TOKEN hashicorp/vault-mcp-server',
+        docs: 'https://github.com/hashicorp/vault-mcp-server',
+        mark: 'vault',
+    },
+    {
+        title: 'Weights & Biases',
+        via: 'https://mcp.withwandb.com/mcp',
+        docs: 'https://docs.coreweave.com/platform/mcp-server',
+        mark: 'weightsandbiases',
+    },
+    {
+        title: 'Replicate',
+        via: 'npx -y replicate-mcp',
+        docs: 'https://replicate.com/docs/reference/mcp',
+        mark: 'replicate',
+    },
+    {
+        title: 'Razorpay',
+        via: 'https://mcp.razorpay.com/mcp',
+        docs: 'https://github.com/razorpay/razorpay-mcp-server',
+        mark: 'razorpay',
+    },
+    {
+        title: 'Adyen',
+        via: 'npx -y @adyen/mcp --env=TEST',
+        docs: 'https://github.com/Adyen/adyen-mcp',
+        mark: 'adyen',
+    },
+    {
+        title: 'Mailgun',
+        via: 'npx -y @mailgun/mcp-server',
+        docs: 'https://github.com/mailgun/mailgun-mcp-server',
+        mark: 'mailgun',
+    },
+    {
+        title: 'Contentful',
+        via: 'npx -y @contentful/mcp-server',
+        docs: 'https://github.com/contentful/contentful-mcp-server',
+        mark: 'contentful',
+    },
+    {
+        title: 'Cloudinary',
+        via: 'npx -y --package @cloudinary/asset-management-mcp -- mcp start',
+        docs: 'https://cloudinary.com/documentation/cloudinary_llm_mcp',
+        mark: 'cloudinary',
+    },
+    {
+        title: 'Google Maps',
+        via: 'https://mapstools.googleapis.com/mcp',
+        docs: 'https://developers.google.com/maps/ai/grounding-lite',
+        mark: 'googlemaps',
+    },
+]
+
+const withLogo =
+    (wideOnly: boolean) =>
+    ({ title, via, docs, app, mark }: Server): LandingServer[] => {
         const logo = app
             ? BRAND_LOGOS[app]
             : mark && marks[mark]
               ? (marks[mark].art as LogoArt)
               : null
-        return logo ? [{ title, via, docs, logo }] : []
+        return logo ? [{ title, via, docs, logo, wideOnly }] : []
     }
-)
+
+/**
+ * the servers that have a logo: a server with no logo is not on the page. The servers of
+ * WIDE_SERVERS come last.
+ */
+export const landingServers: LandingServer[] = [
+    ...SERVERS.flatMap(withLogo(false)),
+    ...WIDE_SERVERS.flatMap(withLogo(true)),
+]
 
 interface Later {
     title: string
@@ -391,16 +533,30 @@ export const landingLater: { title: string; logo: LogoArt }[] = LATER.flatMap(
     }
 )
 
+const asServerTool = ({ title, logo, wideOnly }: LandingServer): LandingTool => ({
+    title,
+    logo,
+    kind: 'server',
+    wideOnly,
+})
+
 /**
  * The list of the page: the plugins that have a logo of their own, then the servers, then the
- * tools that December connects to later.
+ * tools that December connects to later. Last, the servers for wide screens only: they come
+ * after all the others, so hiding them on a smaller screen leaves the other rows as they are.
  */
 export const landingTools: LandingTool[] = [
     ...plugins.flatMap(({ title, logo, hasOwnLogo }) =>
-        hasOwnLogo && logo ? [{ title, logo, kind: 'plugin' as const }] : []
+        hasOwnLogo && logo ? [{ title, logo, kind: 'plugin' as const, wideOnly: false }] : []
     ),
-    ...landingServers.map(({ title, logo }) => ({ title, logo, kind: 'server' as const })),
-    ...landingLater.map(({ title, logo }) => ({ title, logo, kind: 'later' as const })),
+    ...landingServers.filter((server) => !server.wideOnly).map(asServerTool),
+    ...landingLater.map(({ title, logo }) => ({
+        title,
+        logo,
+        kind: 'later' as const,
+        wideOnly: false,
+    })),
+    ...landingServers.filter((server) => server.wideOnly).map(asServerTool),
 ]
 
 /** the number of plugins on the page */

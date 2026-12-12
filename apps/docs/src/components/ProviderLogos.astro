@@ -1,26 +1,49 @@
 ---
 // Pricing section: one tile with the logo of each provider that takes your own key
 // (lib/byok-providers.ts), under the price cards. Tiles only, by the owner's choice
-// (10 Dec 2026): no box around them, no label, no text and no names.
-// Wide screens show two rows of 21, tablets three rows of 14, phones six rows of 7.
-// The name of each provider is in the tooltip and in the text for screen readers.
+// (10 Dec 2026): no box around them, no label, no text and no names. Each logo is in its brand
+// colours (decided 12 Dec 2026), drawn by ProviderMark. A mark that is black in the brand takes
+// the dark text colour of the tile.
+// From sm up the tiles are a grid: tablets three rows of 14, wide screens whole rows of 20 like the tools
+// (the tiles after the last full row are hidden there, see wideRowsEnd).
+// Phones (below sm) show the logos in two rows that move on their own, in opposite directions,
+// like the tools list (asked for on 12 Dec 2026): the logo-marquee classes of global.css.
+// The name of each provider is in the text for screen readers and in the dark tooltip of the
+// tools grid (LogoTooltip), with "Your own key" under it. Anthropic says "Your own key or
+// credits": credits run the Claude models only (WALLET_MODELS in packages/shared).
 // A provider with no logo shows its first letter.
-import { byokProviders } from '../lib/byok-providers';
+// Each copy of a logo gives its gradients their own ids (idSuffix), so no id is on the page two
+// times.
+import { byokProviders, type ByokProvider } from '../lib/byok-providers';
+import LogoTooltip from './LogoTooltip.astro';
+import ProviderMark from './ProviderMark.astro';
+
+const detailOf = (provider: ByokProvider) =>
+  provider.id === 'anthropic' ? 'Your own key or credits' : 'Your own key';
+
+const half = Math.ceil(byokProviders.length / 2);
+// wide screens show whole rows of 20 only: the tiles after the last full row are hidden there
+// (asked for on 12 Dec 2026: "remove that extra 2 providers icon"); tablets and phones show all
+const wideRowsEnd = Math.floor(byokProviders.length / 20) * 20;
+const phoneRows = [byokProviders.slice(0, half), byokProviders.slice(half)];
 ---
 
 <ul
   aria-label="Providers that take your own key"
-  class="mt-3.5 sm:mt-4 grid grid-cols-7 sm:grid-cols-14 lg:grid-cols-21 gap-2 text-[#090a0f]"
+  class="mt-3.5 sm:mt-4 hidden sm:grid grid-cols-14 lg:grid-cols-20 gap-2 text-[#090a0f]"
+  data-logo-grid
 >
-  {byokProviders.map((provider) => (
+  {byokProviders.map((provider, index) => (
     <li
-      title={provider.name}
-      class="flex items-center justify-center aspect-square min-w-0 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] transition-colors"
+      data-tip-name={provider.name}
+      data-tip-detail={detailOf(provider)}
+      class:list={[
+        'flex items-center justify-center aspect-square min-w-0 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] transition-colors',
+        index >= wideRowsEnd && 'lg:hidden',
+      ]}
     >
       {provider.logo ? (
-        <svg class="size-[44%]" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
-          {provider.logo.map((path) => <path d={path.d} fill-opacity={path.opacity} />)}
-        </svg>
+        <ProviderMark logo={provider.logo} class="size-[44%]" />
       ) : (
         <span class="font-mono text-[13px] font-semibold leading-none text-[#475569]" aria-hidden="true">{provider.name[0]}</span>
       )}
@@ -28,3 +51,32 @@ import { byokProviders } from '../lib/byok-providers';
     </li>
   ))}
 </ul>
+
+<LogoTooltip />
+
+<div class="mt-4 sm:hidden -mx-6 grid gap-2 text-[#090a0f]" data-logo-marquee>
+  {phoneRows.map((row, rowIndex) => (
+    <div class="logo-marquee-row overflow-hidden">
+      <div class={`logo-marquee-track flex w-max ${rowIndex === 1 ? 'logo-marquee-reverse' : ''}`}>
+        {[0, 1].map((copy) => (
+          <ul
+            class="logo-marquee-copy flex shrink-0 gap-2 pr-2"
+            aria-label={copy === 0 ? 'Providers that take your own key' : undefined}
+            aria-hidden={copy === 1 ? 'true' : undefined}
+          >
+            {row.map((provider) => (
+              <li class="flex items-center justify-center shrink-0 size-11 border border-[#e2e8f0] bg-white">
+                {provider.logo ? (
+                  <ProviderMark logo={provider.logo} class="size-5" idSuffix={`pricing-${rowIndex}-${copy}`} />
+                ) : (
+                  <span class="font-mono text-[12px] font-semibold leading-none text-[#475569]" aria-hidden="true">{provider.name[0]}</span>
+                )}
+                {copy === 0 && <span class="sr-only">{provider.name}</span>}
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </div>
+  ))}
+</div>

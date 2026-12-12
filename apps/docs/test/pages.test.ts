@@ -1,5 +1,5 @@
 import { execSync } from 'child_process'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 
 import { beforeAll, describe, expect, it } from 'bun:test'
@@ -9,12 +9,13 @@ import { PROVIDER_MENU_ITEMS } from '../../../packages/tui/src/constants/provide
 import { POPULAR_PROVIDER_IDS } from '../../web/src/features/onboarding/providerKeys'
 import providerLogos from '../src/data/provider-logos.json'
 import toolLogos from '../src/data/tool-logos.json'
-import { byokProviders } from '../src/lib/byok-providers'
+import { byokProviders, type ProviderLogo } from '../src/lib/byok-providers'
 import {
     headlinesFor,
     latestHeadline,
     recentHeadlines,
     releaseCount,
+    releases,
     type ChangelogRelease,
 } from '../src/lib/changelog'
 import { formatCount, roundDownForText } from '../src/lib/count-format'
@@ -122,10 +123,31 @@ describe('apps/docs page content & layout tests', () => {
             const html = getLandingHtml()
 
             expect(html).toContain('/login')
-            expect(html).toContain('Skills teach December your conventions and workflows')
             // The floating "Start December in Web" popup was removed: it covered the footer race
             expect(html).not.toContain('december-cloud-nudge')
             expect(html).not.toContain('december_cloud_nudge_dismissed')
+        })
+
+        it('renders the how it works steps in the place of the feature cards, after the video (decided 12 Dec 2026)', () => {
+            const html = getLandingHtml()
+            const start = html.indexOf('id="how-it-works"')
+            expect(start).toBeGreaterThan(html.indexOf('id="hero-video-facade"'))
+            expect(start).toBeLessThan(html.indexOf('Built in public. Used every day.'))
+            const sectionHtml = html.slice(start, html.indexOf('</section>', start))
+
+            expect(html).not.toContain('Everything you need to write, test, and ship code.')
+            expect(sectionHtml).toContain('From a task to a merged pull request.')
+            // four steps in order, each with a picture and no link (the docs links were removed 12 Dec 2026)
+            const titles = [...sectionHtml.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(
+                (match) => match[1]
+            )
+            expect(titles).toEqual(['Plan', 'Code and test', 'Review', 'Fix and merge'])
+            expect(sectionHtml).not.toContain('Read the docs')
+            expect(sectionHtml).not.toContain('<a ')
+            expect(sectionHtml.match(/role="img"/g)?.length).toBe(4)
+            // the GitHub steps show the commands of the app: the review command and the commit subject of a check fix
+            expect(sectionHtml).toContain('@trydecember review')
+            expect(sectionHtml).toContain('fix failed checks')
         })
 
         it('renders docs and changelog in the header on all sizes and github and email icons in the single-line mobile footer', () => {
@@ -133,10 +155,14 @@ describe('apps/docs page content & layout tests', () => {
             const headerHtml = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
             const footerHtml = html.slice(html.indexOf('<footer'))
 
-            // Header: docs, changelog and the December GitHub repo visible on mobile
+            // Header: docs and the December GitHub repo visible on mobile, changelog from sm up
             expect(headerHtml).toContain('<nav class="flex items-center')
             expect(headerHtml).toContain('href="/docs"')
             expect(headerHtml).toMatch(/<a[^>]*href="\/docs\/changelog"[^>]*>\s*changelog\s*<\/a>/)
+            // phones show docs and the GitHub icon only (decided 12 Dec 2026)
+            expect(headerHtml).toMatch(
+                /<a[^>]*href="\/docs\/changelog"[^>]*class="hidden sm:inline /
+            )
             // The changelog is a docs page with the same navbar: it opens in the same tab
             expect(headerHtml).not.toMatch(/<a[^>]*href="\/docs\/changelog"[^>]*target="_blank"/)
             // The blog is listed on /me. The navbar has no link to it: the footer has ("built by")
@@ -238,10 +264,85 @@ describe('apps/docs page content & layout tests', () => {
         it('names 40+ providers in the models strip of the hero', () => {
             const html = getLandingHtml()
 
-            // wide screens name the total, phones show 5 logos and the same number
-            expect(html).toContain('all 40+ providers')
-            expect(html).toContain('40+ more')
+            // from sm up the strip names the total; phones show the moving row of logos and no text
+            // (decided 12 Dec 2026)
+            expect(html).toMatch(/class="[^"]*max-sm:hidden[^"]*"[^>]*>\s*all 40\+ providers\s*</)
+            expect(html).not.toContain('40+ more')
             expect(html).not.toContain('35+ more')
+        })
+
+        it('shows every provider that takes your own key in a moving row of the hero strip on phones', () => {
+            const html = getLandingHtml()
+            const stripStart = html.lastIndexOf('<div', html.indexOf('>Use models from<'))
+            const stripHtml = html.slice(stripStart, html.indexOf('all 40+ providers', stripStart))
+            const start = stripHtml.indexOf('data-provider-marquee')
+            const marqueeHtml = stripHtml.slice(
+                start,
+                stripHtml.indexOf('title="OpenAI" role="img"')
+            )
+
+            // one moving row, on phones only (sm:hidden): from sm up the static logos stay as they were
+            expect(html.match(/data-provider-marquee/g)?.length).toBe(1)
+            expect(stripHtml.slice(stripHtml.lastIndexOf('<div', start), start)).toContain(
+                'sm:hidden'
+            )
+            // the static logos do not show on phones: each one is hidden below sm
+            const staticLogos = [
+                ...stripHtml.matchAll(/<span title="[^"]*" role="img"[^>]*class="([^"]*)"/g),
+            ]
+            expect(staticLogos.length).toBeGreaterThan(0)
+            for (const [, className] of staticLogos) {
+                expect(className).toMatch(/^hidden (sm|md|lg):inline-flex /)
+            }
+
+            // the list two times for the loop: the second copy is for the eye only
+            const copies = marqueeHtml.split('<ul').slice(1)
+            expect(copies.length).toBe(2)
+            expect(copies[0].slice(0, copies[0].indexOf('>'))).not.toContain('aria-hidden')
+            expect(copies[1].slice(0, copies[1].indexOf('>'))).toContain('aria-hidden="true"')
+            for (const copy of copies) {
+                // every provider of the pricing tiles, in the same order, each one a logo
+                const names = [...copy.matchAll(/<li title="([^"]*)"/g)].map((match) => match[1])
+                expect(names).toEqual(byokProviders.map((provider) => asPageText(provider.name)))
+                expect(copy.match(/<li title="[^"]*"[^>]*>\s*<svg/g)?.length).toBe(
+                    byokProviders.length
+                )
+            }
+            // screen readers get each name one time, not two
+            for (const provider of byokProviders) {
+                const name = asPageText(provider.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                const srName = new RegExp(`<span class="sr-only"[^>]*>${name}</span>`)
+                expect(copies[0]).toMatch(srName)
+                expect(copies[1]).not.toMatch(srName)
+            }
+
+            // the logos are in their brand colours, like the pricing tiles: each copy has every
+            // colour and gradient of the data
+            for (const copy of copies) {
+                for (const provider of byokProviders) {
+                    for (const path of provider.logo?.paths ?? []) {
+                        if (path.fill && !path.fill.startsWith('url(')) {
+                            expect(copy).toContain(`fill="${path.fill}"`)
+                        }
+                    }
+                }
+            }
+            // a logo is on the page three times (a tile and two copies here): each gradient id is
+            // on the page one time, and each url(#...) points to a gradient of the page
+            const ids = [...html.matchAll(/<(?:linear|radial)Gradient[^>]* id="([^"]+)"/g)].map(
+                (match) => match[1]
+            )
+            const gradientCount = byokProviders.reduce(
+                (count, provider) => count + (provider.logo?.gradients?.length ?? 0),
+                0
+            )
+            expect(marqueeHtml.match(/<(?:linear|radial)Gradient/g)?.length ?? 0).toBe(
+                gradientCount * 2
+            )
+            expect(new Set(ids).size).toBe(ids.length)
+            for (const [, id] of html.matchAll(/url\(#([^)]+)\)/g)) {
+                expect(ids).toContain(id)
+            }
         })
 
         it('renders the adoption numbers: all downloads, the last 30 days, and the releases', () => {
@@ -250,9 +351,13 @@ describe('apps/docs page content & layout tests', () => {
             const cardHtml = html.slice(start, html.indexOf('MIT license', start))
             const stats = [
                 ...cardHtml.matchAll(
-                    /font-pixel[^>]*>\s*([^<]+?)\s*<\/div>\s*<p[^>]*>\s*([^<]+?)\s*<\/p>/g
+                    /font-pixel[^>]*>\s*([^<]+?)\s*<\/div>\s*<p[^>]*>([\s\S]*?)<\/p>/g
                 ),
-            ].map((match) => ({ value: match[1], label: match[2] }))
+            ].map((match) => {
+                // a phone label sits in a sm:hidden span: the wide label is the one in "hidden sm:inline"
+                const wide = match[2].match(/class="hidden sm:inline">([^<]+)</)
+                return { value: match[1], label: (wide ? wide[1] : match[2]).trim() }
+            })
 
             expect(start).toBeGreaterThan(-1)
             expect(stats.map((stat) => stat.label)).toEqual([
@@ -323,16 +428,66 @@ describe('apps/docs page content & layout tests', () => {
             expect(start).toBeGreaterThan(html.indexOf('id="tools"'))
             expect(start).toBeLessThan(html.indexOf('id="shipped"'))
             expect(start).toBeLessThan(html.indexOf('id="faq"'))
-            expect(sectionHtml).toContain('Free in your terminal. Pay as you go in the cloud.')
-            expect(sectionHtml).toContain('December sells no subscription.')
+            // heading picked on 12 Dec 2026 (was "Free in your terminal. Pay as you go in the cloud.", wrong: the cloud is $0 with your keys too)
+            expect(sectionHtml).toContain('$0 with your own keys.')
+            expect(sectionHtml).not.toContain('Pay as you go in the cloud')
+            // grey line picked on 12 Dec 2026 (SH-A): the heading covers the $0 plans, this line the credits
+            expect(sectionHtml).toContain('Or buy credits from $1. No subscription.')
+            expect(sectionHtml).not.toContain('December sells no subscription.')
             // the CLI, the cloud with your own keys, and the cloud with credits
-            expect(sectionHtml).toContain('<span>Terminal</span>')
-            expect(sectionHtml).toContain('<span>Cloud, your keys</span>')
-            expect(sectionHtml).toContain('<span>Cloud, credits</span>')
+            expect(sectionHtml).toContain(
+                '<span class="max-sm:font-sans max-sm:text-[15px]">Terminal</span>'
+            )
+            expect(sectionHtml).toContain(
+                '<span class="max-sm:font-sans max-sm:text-[15px]">Cloud, your keys</span>'
+            )
+            expect(sectionHtml).toContain(
+                '<span class="max-sm:font-sans max-sm:text-[15px]">Cloud, credits</span>'
+            )
             expect(sectionHtml.match(/>\s*\$0\s*</g)?.length).toBe(2)
             // $1 is the smallest credit payment
             expect(sectionHtml).toMatch(/>\s*From \$1\s*</)
-            expect(sectionHtml).toContain('A run on your own keys uses no credits.')
+            // three short points a card (decided 12 Dec 2026)
+            expect(sectionHtml).toContain('Uses no credits')
+            // phones: no box around a plan, the price on the right of the name; from sm up each plan is a card
+            const cards =
+                sectionHtml.match(/<div class="grid grid-cols-\[minmax\(0,1fr\)_auto\][^"]*"/g) ??
+                []
+            expect(cards.length).toBe(3)
+            for (const card of cards) {
+                expect(card).toContain(' sm:flex sm:flex-col ')
+                expect(card).toContain(' sm:border ')
+                expect(card).not.toMatch(/ hover:/)
+            }
+            expect(
+                sectionHtml.match(
+                    /class="hidden sm:inline [^"]*">(Open source|40\+ providers|No subscription)</g
+                )?.length
+            ).toBe(3)
+            // phones: one row a plan, the name, the caption and the tag on the left and the price on the
+            // right; the number and the three points show from sm up
+            expect(
+                sectionHtml.match(
+                    /<span class="hidden sm:inline text-\[#87b2f4\] font-semibold">0[123]</g
+                )?.length
+            ).toBe(3)
+            expect(sectionHtml.match(/<ul class="hidden sm:block col-span-2/g)?.length).toBe(3)
+            // PM-B (picked 12 Dec 2026): the plans sit in one thin box on phones, each tag under its caption
+            // and from lg up (DK-B, picked 12 Dec 2026) one box split into three columns by thin lines
+            expect(sectionHtml).toContain(
+                '<div class="grid grid-cols-1 lg:grid-cols-3 sm:gap-4 lg:gap-0 max-sm:border lg:border border-[#e2e8f0]">'
+            )
+            for (const card of cards) {
+                expect(card).toContain(' lg:border-y-0 lg:border-r-0 lg:first:border-l-0 ')
+            }
+            expect(
+                sectionHtml.match(
+                    /<span class="sm:hidden mt-1.5 font-mono text-\[11px\] text-\[#87b2f4\] font-medium">(Open source|40\+ providers|No subscription)</g
+                )?.length
+            ).toBe(3)
+            expect(
+                sectionHtml.match(/<li class="flex items-start gap-2"><svg class="w-3 h-3/g)?.length
+            ).toBe(9)
         })
 
         it('shows a logo tile for every provider that takes your own key in the pricing section, the best known first', () => {
@@ -356,11 +511,27 @@ describe('apps/docs page content & layout tests', () => {
             expect(sectionHtml).not.toContain('<span>Your own keys</span>')
             expect(sectionHtml).not.toContain(`${byokProviders.length} providers`)
             expect(sectionHtml).toContain('aria-label="Providers that take your own key"')
-            // one tile for each provider. Its name is in the tooltip and in the text for screen readers
-            expect(sectionHtml.match(/<li title="/g)?.length).toBe(byokProviders.length)
+            // one tile for each provider. Its name is in the text for screen readers and in the
+            // dark tooltip of the tools grid, with how the key works (asked for on 12 Dec 2026)
+            const gridStart = sectionHtml.indexOf('data-logo-grid')
+            const gridHtml = sectionHtml.slice(gridStart, sectionHtml.indexOf('</ul>', gridStart))
+            expect(gridHtml).not.toContain(' title="')
+            expect(sectionHtml).toContain('data-logo-tip')
+            expect(gridHtml.match(/<li data-tip-name="/g)?.length).toBe(byokProviders.length)
+            // wide screens show whole rows of 20 only: the tiles after the last full row are hidden there
+            const tiles = gridHtml.split('<li data-tip-name="').slice(1)
+            const wideRowsEnd = Math.floor(byokProviders.length / 20) * 20
+            tiles.forEach((tile, index) => {
+                const head = tile.slice(0, tile.indexOf('>'))
+                expect(head.includes('lg:hidden')).toBe(index >= wideRowsEnd)
+            })
             for (const provider of byokProviders) {
-                expect(sectionHtml).toContain(`<li title="${asPageText(provider.name)}"`)
-                expect(sectionHtml).toContain(
+                const detail =
+                    provider.id === 'anthropic' ? 'Your own key or credits' : 'Your own key'
+                expect(gridHtml).toContain(
+                    `<li data-tip-name="${asPageText(provider.name)}" data-tip-detail="${detail}"`
+                )
+                expect(gridHtml).toContain(
                     `<span class="sr-only">${asPageText(provider.name)}</span>`
                 )
             }
@@ -371,26 +542,105 @@ describe('apps/docs page content & layout tests', () => {
             expect(
                 byokProviders.filter((provider) => !provider.logo).map((provider) => provider.id)
             ).toEqual([])
-            expect(sectionHtml.match(/<li title="[^"]*"[^>]*>\s*<svg/g)?.length).toBe(
+            expect(gridHtml.match(/<li data-tip-name="[^"]*"[^>]*>\s*<svg/g)?.length).toBe(
                 byokProviders.length
             )
         })
 
-        it('keeps a provider logo only for a provider of the list, as plain path data', () => {
+        it('shows the providers on phones in two rows that move in opposite directions, like the tools', () => {
+            const html = getLandingHtml()
+            const start = html.indexOf('id="pricing"')
+            const sectionHtml = html.slice(start, html.indexOf('id="shipped"'))
+            const marqueeHtml = sectionHtml.slice(sectionHtml.indexOf('data-logo-marquee'))
+
+            expect(sectionHtml).toMatch(/class="[^"]*hidden sm:grid [^"]*"[^>]*data-logo-grid/)
+            expect(sectionHtml).toMatch(/class="[^"]*sm:hidden [^"]*"[^>]*data-logo-marquee/)
+            const copies = [
+                ...marqueeHtml.matchAll(
+                    /<ul class="logo-marquee-copy[^"]*"([^>]*)>([\s\S]*?)<\/ul>/g
+                ),
+            ]
+            expect(copies.length).toBe(4)
+            for (const [index, copy] of copies.entries()) {
+                expect(copy[1].includes('aria-hidden="true"')).toBe(index % 2 === 1)
+                expect(copy[2].match(/<li /g)?.length).toBe(byokProviders.length / 2)
+            }
+            const names = copies
+                .filter((copy) => !copy[1].includes('aria-hidden'))
+                .flatMap((copy) =>
+                    [...copy[2].matchAll(/<span class="sr-only"[^>]*>([^<]*)<\/span>/g)].map(
+                        (m) => m[1]
+                    )
+                )
+            expect(names).toEqual(byokProviders.map((provider) => asPageText(provider.name)))
+            expect(marqueeHtml.match(/logo-marquee-track [^"]*logo-marquee-reverse/g)?.length).toBe(
+                1
+            )
+            // no gradient id is on the page two times
+            const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
+            expect(ids.length).toBe(new Set(ids).size)
+        })
+
+        it('keeps a provider logo only for a provider of the list, as brand colours and plain path data', () => {
             const ids = new Set(byokProviders.map((provider) => provider.id))
-            const logos: Record<string, { d: string; opacity?: number }[]> = providerLogos
+            const logos = providerLogos as Record<string, ProviderLogo>
+            const colour = /^#[0-9A-F]{6}$/
+            const number = /^-?[0-9.]+%?$/
+            const gradientAttrs = 'x1 x2 y1 y2 cx cy r fx fy gradientUnits'.split(' ')
+            const gradientUnits = /^(userSpaceOnUse|objectBoundingBox)$/
+            let coloured = 0
 
             expect(Object.keys(logos).length).toBeGreaterThan(0)
-            for (const [id, paths] of Object.entries(logos)) {
+            for (const [id, logo] of Object.entries(logos)) {
                 expect(ids.has(id), `a logo for "${id}", which is not in the provider list`).toBe(
                     true
                 )
-                expect(paths.length).toBeGreaterThan(0)
-                for (const path of paths) {
+                expect(logo.paths.length).toBeGreaterThan(0)
+                if (logo.fill !== undefined) {
+                    expect(logo.fill).toMatch(colour)
+                }
+                // a gradient id is unique on the page: all the marks share one page
+                const gradientIds = new Set<string>()
+                for (const gradient of logo.gradients ?? []) {
+                    expect(
+                        gradient.id.startsWith(`provider-logo-${id.replace(/[^a-z0-9]+/g, '-')}-`)
+                    ).toBe(true)
+                    expect(['linear', 'radial']).toContain(gradient.kind)
+                    for (const [name, value] of Object.entries(gradient.attrs)) {
+                        expect(gradientAttrs).toContain(name)
+                        expect(value).toMatch(name === 'gradientUnits' ? gradientUnits : number)
+                    }
+                    for (const stop of gradient.stops) {
+                        expect(stop.color).toMatch(colour)
+                        if (stop.offset !== undefined) expect(stop.offset).toMatch(number)
+                    }
+                    gradientIds.add(gradient.id)
+                }
+                for (const path of logo.paths) {
                     // the page writes this text into an SVG path: only path commands and numbers
                     expect(path.d).toMatch(/^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.-]+$/)
+                    if (path.fill?.startsWith('url(')) {
+                        expect(gradientIds.has(path.fill.slice(5, -1)), `${id}: ${path.fill}`).toBe(
+                            true
+                        )
+                    } else if (path.fill !== undefined) {
+                        expect(path.fill).toMatch(colour)
+                    }
                 }
+                if (logo.fill || logo.paths.some((path) => path.fill)) coloured++
             }
+            // brand colours, not black and white (decided 12 Dec 2026): only a mark that is black in
+            // the brand takes the dark text colour of the tile. OpenRouter is dark too: its lime
+            // #C8FF00 is hard to see on a white tile (decided 12 Dec 2026)
+            expect(coloured).toBeGreaterThanOrEqual(Object.keys(logos).length - 9)
+            expect(logos.openrouter.fill).toBeUndefined()
+            expect(logos.openrouter.paths.some((path) => path.fill)).toBe(false)
+            for (const id of ['openai', 'anthropic', 'google', 'mistral', 'deepseek']) {
+                expect(logos[id].fill || logos[id].paths.some((path) => path.fill), id).toBeTruthy()
+            }
+            // OpenAI and Anthropic have the colours of the models strip of the hero
+            expect(logos.openai.fill).toBe('#10A37F')
+            expect(logos.anthropic.fill).toBe('#D97757')
         })
 
         it('renders the tools section between the places and the pricing: one list of logos and names, with no groups and no cards', () => {
@@ -398,6 +648,9 @@ describe('apps/docs page content & layout tests', () => {
             const start = html.indexOf('id="tools"')
             const end = html.indexOf('id="pricing"')
             const sectionHtml = html.slice(start, html.indexOf('</section>', start))
+            // the grid (sm and up); phones show the moving rows below it
+            const gridStart = sectionHtml.indexOf('data-logo-grid')
+            const gridHtml = sectionHtml.slice(gridStart, sectionHtml.indexOf('</ul>', gridStart))
 
             expect(start).toBeGreaterThan(html.indexOf('Use December everywhere you work'))
             expect(end).toBeGreaterThan(start)
@@ -407,13 +660,11 @@ describe('apps/docs page content & layout tests', () => {
             expect(landingTools.length).toBe(
                 pluginCount + landingServers.length + landingLater.length
             )
-            expect(sectionHtml.match(/<li /g)?.length).toBe(landingTools.length)
+            expect(gridHtml.match(/<li /g)?.length).toBe(landingTools.length)
             // a logo is a drawing, or a picture for a logo with many colours
-            expect(sectionHtml.match(/<li [^>]*>\s*<(?:svg|img) /g)?.length).toBe(
-                landingTools.length
-            )
+            expect(gridHtml.match(/<li [^>]*>\s*<(?:svg|img) /g)?.length).toBe(landingTools.length)
             for (const tool of landingTools) {
-                expect(sectionHtml).toContain(`>${asPageText(tool.title)}</span>`)
+                expect(gridHtml).toContain(`>${asPageText(tool.title)}</span>`)
             }
             const titles = landingTools.map((tool) => tool.title)
             expect(new Set(titles).size).toBe(titles.length)
@@ -437,30 +688,115 @@ describe('apps/docs page content & layout tests', () => {
                 expect(sectionHtml).not.toContain(`>${name}</span>`)
             }
 
-            // one list (decided 11 Dec 2026): no group labels, no description lines, no boxes
-            expect(sectionHtml.match(/<ul /g)?.length).toBe(1)
+            // one list (decided 11 Dec 2026): no group labels, no description lines. The grid is
+            // one list; the moving rows of phones are 2 rows of 2 copies
+            expect(sectionHtml.match(/<ul /g)?.length).toBe(1 + 2 * 2)
             expect(sectionHtml).not.toContain('aria-label="Plugins"')
             expect(sectionHtml).not.toContain(
                 asPageText(BUILT_IN_MARKETPLACE.plugins[0].description)
             )
-            expect(sectionHtml).not.toContain('bg-white')
             expect(sectionHtml).not.toContain('Add an MCP server by its address')
             // no lines between the columns (decided 11 Dec 2026)
             expect(sectionHtml).not.toContain('border-l')
-            // one link under the list: the docs page of the plugins (decided 11 Dec 2026)
-            expect(sectionHtml).toContain('href="/docs/plugins"')
-            expect(sectionHtml).not.toContain('href="/docs/mcp"')
+            // two links under the list: plugins and MCP servers (decided 12 Dec 2026, T7-A)
+            const linksHtml = sectionHtml.slice(sectionHtml.lastIndexOf('</ul>'))
+            expect(linksHtml.match(/<a href="/g)?.length).toBe(2)
+            expect(linksHtml.indexOf('href="/docs/plugins"')).toBeLessThan(
+                linksHtml.indexOf('href="/docs/mcp"')
+            )
 
-            // on a phone the list is a grid of logos: each name stays in the page for a screen reader
-            expect(sectionHtml.match(/<span class="sr-only sm:not-sr-only /g)?.length).toBe(
-                landingTools.length
+            // tiles like the provider logos of the pricing section (decided 12 Dec 2026):
+            // no visible names, each name in the text for a screen reader and in a dark tooltip
+            // with how the tool connects (T1-B), not in the slow tooltip of the browser
+            expect(gridHtml.match(/<span class="sr-only"[^>]*>/g)?.length).toBe(landingTools.length)
+            expect(gridHtml).not.toContain(' title="')
+            expect(sectionHtml).toContain('data-logo-tip')
+            // Astro writes "&" in an attribute as "&#38;" (Weights & Biases)
+            const attributesHtml = gridHtml.replaceAll('&#38;', '&amp;')
+            const labels = { plugin: 'Plugin', server: 'MCP server', later: 'Coming later' }
+            for (const tool of landingTools) {
+                expect(attributesHtml).toContain(
+                    `data-tip-name="${asPageText(tool.title)}" data-tip-detail="${labels[tool.kind]}"`
+                )
+            }
+            // the tools for later look like the others (T2-D): no mark, only the tooltip says it
+            expect(gridHtml).not.toContain('Soon')
+        })
+
+        it('shows all the tools on phones in two rows that move in opposite directions', () => {
+            const html = getLandingHtml()
+            const start = html.indexOf('id="tools"')
+            const sectionHtml = html.slice(start, html.indexOf('</section>', start))
+            const marqueeHtml = sectionHtml.slice(sectionHtml.indexOf('data-logo-marquee'))
+
+            // phones do not show the grid (decided 12 Dec 2026, T8-A)
+            expect(sectionHtml).toMatch(/class="hidden sm:grid [^"]*" data-logo-grid/)
+            expect(sectionHtml).toMatch(/class="sm:hidden [^"]*" data-logo-marquee/)
+
+            const copies = [
+                ...marqueeHtml.matchAll(
+                    /<ul class="logo-marquee-copy[^"]*"([^>]*)>([\s\S]*?)<\/ul>/g
+                ),
+            ]
+            expect(copies.length).toBe(4)
+            // each row: a copy with the names, then the same logos hidden from screen readers
+            const named = copies.filter((copy) => !copy[1].includes('aria-hidden'))
+            expect(named.length).toBe(2)
+            for (const [index, copy] of copies.entries()) {
+                expect(copy[1].includes('aria-hidden="true"')).toBe(index % 2 === 1)
+                expect(copy[2].match(/<li /g)?.length).toBe(landingTools.length / 2)
+            }
+            // the names of the two rows together are all the tools, once each
+            const names = named.flatMap((copy) =>
+                [...copy[2].matchAll(/<span class="sr-only"[^>]*>([^<]*)<\/span>/g)].map(
+                    (m) => m[1]
+                )
+            )
+            expect(names).toEqual(landingTools.map((tool) => asPageText(tool.title)))
+            // the second row moves the other way
+            expect(marqueeHtml.match(/logo-marquee-track [^"]*logo-marquee-reverse/g)?.length).toBe(
+                1
             )
         })
 
-        it('shows the tools for later last, and keeps them out of the list of servers that work', () => {
+        it('shows 60 tools at all widths and 20 more only on wide screens, so each row is full', () => {
+            const html = getLandingHtml()
+            const start = html.indexOf('id="tools"')
+            const sectionHtml = html.slice(start, html.indexOf('</section>', start))
+            const gridStart = sectionHtml.indexOf('data-logo-grid')
+            const tiles =
+                sectionHtml
+                    .slice(gridStart, sectionHtml.indexOf('</ul>', gridStart))
+                    .match(/<li [^>]*>/g) ?? []
+            const wideTiles = tiles.filter((tile) => /class="hidden lg:flex /.test(tile))
+
+            // 4 rows of 15 on tablets, 4 rows of 20 on wide screens (asked for on 12 Dec 2026);
+            // phones show the moving rows
+            expect(sectionHtml).toContain('hidden sm:grid grid-cols-15 lg:grid-cols-20')
+            expect(tiles.length).toBe(80)
+            expect(wideTiles.length).toBe(20)
+            expect(tiles.length - wideTiles.length).toBe(60)
+            // the tiles for wide screens come last, so a smaller screen keeps its full rows
+            expect(tiles.slice(-20)).toEqual(wideTiles)
+            for (const tile of tiles.slice(0, 60)) {
+                expect(tile).toContain('class="flex ')
+            }
+
+            expect(landingTools.length).toBe(80)
+            expect(landingTools.filter((tool) => tool.wideOnly).length).toBe(20)
+            expect(landingTools.slice(-20).every((tool) => tool.wideOnly)).toBe(true)
+            // a tool for wide screens only is a server that works, with its name for a screen reader
+            for (const tool of landingTools.slice(-20)) {
+                expect(tool.kind).toBe('server')
+                expect(sectionHtml).toContain(`>${asPageText(tool.title)}</span>`)
+            }
+        })
+
+        it('shows the tools for later last of the tools for all widths, and keeps them out of the list of servers that work', () => {
             // the owner asked for these logos before the product connects to the tools (11 Dec 2026)
             expect(landingLater.length).toBeGreaterThan(0)
-            expect(landingTools.slice(-landingLater.length).map((tool) => tool.title)).toEqual(
+            const allWidths = landingTools.filter((tool) => !tool.wideOnly)
+            expect(allWidths.slice(-landingLater.length).map((tool) => tool.title)).toEqual(
                 landingLater.map((tool) => tool.title)
             )
             const working = new Set(landingServers.map((server) => server.title))
@@ -629,7 +965,7 @@ describe('apps/docs page content & layout tests', () => {
             )
             // the privacy page makes the same promise
             const privacyHtml = readFileSync(join(distDir, 'privacy/index.html'), 'utf-8')
-            expect(privacyHtml).toContain('We Do Not Train On Your Code')
+            expect(privacyHtml).toContain('We do not train on your code')
         })
 
         it('names no plan on the landing page: the docs keep the list of plans', () => {
@@ -682,7 +1018,10 @@ describe('apps/docs page content & layout tests', () => {
         it('renders documentation directory grid linking to all sections', () => {
             const html = getDocsIndexHtml()
 
-            expect(html).toContain('Documentation Directory')
+            // D7-A (12 Dec 2026): "All pages" with no grey line, and no "(60s)" claim
+            expect(html).toContain('All pages')
+            expect(html).not.toContain('Documentation Directory')
+            expect(html).not.toContain('(60s)')
             expect(html).toContain('href="/docs/quickstart"')
             expect(html).toContain('href="/docs/architecture"')
             expect(html).toContain('href="/docs/agent-loop"')
@@ -698,21 +1037,22 @@ describe('apps/docs page content & layout tests', () => {
 
     describe('docs subpages (e.g. quickstart, architecture, cli)', () => {
         const subpages = [
-            { slug: 'quickstart', title: 'Getting Started' },
-            { slug: 'architecture', title: 'System Architecture' },
-            { slug: 'cli', title: 'CLI Reference' },
-            { slug: 'agent-loop', title: 'Agent Reasoning Loop' },
-            { slug: 'checkpoints', title: 'Git Checkpoints' },
-            { slug: 'worktrees', title: 'Git Worktrees' },
-            { slug: 'artifacts', title: 'Session Artifacts' },
-            { slug: 'previews', title: 'Live Sandboxed Previews' },
-            { slug: 'slash-commands', title: 'Slash Commands' },
-            { slug: 'memory', title: 'Project Rules &amp; /learn' },
-            { slug: 'prompting', title: 'Prompting Guide' },
-            { slug: 'mcp', title: 'Model Context Protocol' },
-            { slug: 'integrations', title: 'Model Providers' },
+            // D5-A (12 Dec 2026): short titles in sentence case, the same as the page list
+            { slug: 'quickstart', title: 'Quickstart' },
+            { slug: 'architecture', title: 'System architecture' },
+            { slug: 'cli', title: 'CLI reference' },
+            { slug: 'agent-loop', title: 'Agent loop' },
+            { slug: 'checkpoints', title: 'Git checkpoints' },
+            { slug: 'worktrees', title: 'Git worktrees' },
+            { slug: 'artifacts', title: 'Plans and artifacts' },
+            { slug: 'previews', title: 'Live previews' },
+            { slug: 'slash-commands', title: 'Slash commands' },
+            { slug: 'memory', title: 'Project rules and /learn' },
+            { slug: 'prompting', title: 'Prompting guide' },
+            { slug: 'mcp', title: 'MCP servers' },
+            { slug: 'integrations', title: 'Model providers and your own keys' },
             { slug: 'github-app', title: 'GitHub App' },
-            { slug: 'security', title: 'Security &amp; Isolation' },
+            { slug: 'security', title: 'Security' },
         ]
 
         for (const { slug, title } of subpages) {
@@ -735,12 +1075,117 @@ describe('apps/docs page content & layout tests', () => {
         }
     })
 
+    describe('docs round of 12 Dec 2026 (subpages review)', () => {
+        const docsDir = join(distDir, 'docs')
+        const subpageSlugs = readdirSync(docsDir).filter(
+            (name) => name !== 'changelog' && existsSync(join(docsDir, name, 'index.html'))
+        )
+
+        it('D1-A: every docs page has the page list at the left and a Pages row for phones, with the open page marked', () => {
+            expect(subpageSlugs.length).toBe(20)
+            for (const slug of subpageSlugs) {
+                const html = readFileSync(join(docsDir, slug, 'index.html'), 'utf-8')
+                expect(html).toContain('aria-label="Docs pages"')
+                expect(html).toContain('<details class="docs-pages')
+                // marked once in the list at the left and once in the Pages row
+                expect(html.split(`href="/docs/${slug}" aria-current="page"`).length - 1).toBe(2)
+            }
+            // the docs home has its own "All pages" grid instead
+            const home = readFileSync(join(docsDir, 'index.html'), 'utf-8')
+            expect(home).not.toContain('aria-label="Docs pages"')
+        })
+
+        it('D2-A + D4-A: no page repeats its grey line, and the install command is a plain code box', () => {
+            for (const slug of ['', ...subpageSlugs]) {
+                const html = readFileSync(join(docsDir, slug, 'index.html'), 'utf-8')
+                expect(html).not.toMatch(/<p>This page (helps|tells|lists)/)
+                expect(html).not.toContain('data-install-cmd')
+            }
+            const quickstart = readFileSync(join(docsDir, 'quickstart', 'index.html'), 'utf-8')
+            expect(quickstart).toMatch(
+                /<pre class="astro-code[^>]*data-language="bash"><code><span class="line cmd-line"><span[^>]*>npm<\/span><span[^>]*> install<\/span><span[^>]*> -g<\/span><span[^>]*> @trydecember\/cli<\/span>/
+            )
+        })
+
+        it('D6-A: tables stack on phones, and wide tables label each cell', () => {
+            const html = readFileSync(join(docsDir, 'cli', 'index.html'), 'utf-8')
+            // the script (minified in the page) sets the labels; the stacked rows are in the docs css
+            expect(html).toContain('"is-wide"')
+            expect(html).toContain('"data-label"')
+            const css = readdirSync(join(distDir, '_astro'))
+                .filter((name) => name.endsWith('.css'))
+                .map((name) => readFileSync(join(distDir, '_astro', name), 'utf-8'))
+                .join('')
+            expect(css).toContain('attr(data-label)')
+        })
+
+        it('D8-A: the changelog shows the newest 10 releases and links to the older ones on GitHub', () => {
+            const html = readFileSync(join(docsDir, 'changelog', 'index.html'), 'utf-8')
+            const shownCount = (html.match(/<section id="v/g) ?? []).length
+            expect(shownCount).toBeGreaterThanOrEqual(10)
+            expect(shownCount).toBeLessThan(releases.length)
+            const older = releases.filter((release) => !release.isUnreleased).length - shownCount
+            expect(html).toContain(`${older} older versions on GitHub`)
+            // every release that "Recently shipped" links to is still on the page
+            for (const row of recentHeadlines.slice(0, 5))
+                expect(html).toContain(`id="v${row.version}"`)
+        })
+
+        it('S2-A: footer links to our own pages open a new tab only from the landing page', () => {
+            const landing = readFileSync(join(distDir, 'index.html'), 'utf-8')
+            expect(landing).toContain('href="/privacy" target="_blank"')
+            for (const page of ['docs/quickstart', 'privacy', 'contact']) {
+                const html = readFileSync(join(distDir, page, 'index.html'), 'utf-8')
+                expect(html).toContain('href="/privacy"')
+                expect(html).not.toContain('href="/privacy" target="_blank"')
+                expect(html).not.toContain('href="/me" target="_blank"')
+            }
+        })
+
+        it('S3-A: the /me icons have a 32px tap area on phones', () => {
+            const html = readFileSync(join(distDir, 'me', 'index.html'), 'utf-8')
+            expect(
+                (
+                    html.match(
+                        /p-0\.5 max-sm:inline-flex max-sm:items-center max-sm:justify-center max-sm:size-8 max-sm:-my-1\.5/g
+                    ) ?? []
+                ).length
+            ).toBe(5)
+        })
+    })
+
     describe('legal pages (privacy & terms)', () => {
+        it('L3 (12 Dec 2026): privacy and terms say what the code does', () => {
+            const privacy = readFileSync(join(distDir, 'privacy/index.html'), 'utf-8')
+            // the CLI keeps keys on the computer, so "encrypted" is only said of December Cloud
+            expect(privacy).toContain('December Cloud stores your AI provider keys')
+            expect(privacy).not.toContain('never accessible to staff')
+            expect(privacy).not.toContain('profile picture')
+            for (const service of [
+                'AWS',
+                'E2B',
+                'Resend',
+                'Razorpay',
+                'Cloudflare',
+                'Langfuse',
+                'DuckDuckGo',
+                'Buttondown',
+            ]) {
+                expect(privacy).toContain(`<strong>${service}</strong>`)
+            }
+            expect(privacy).toContain(
+                'If you asked for free credits, December keeps your email address'
+            )
+            expect(privacy).toContain('December uses cookies only to keep you signed in.')
+            const terms = readFileSync(join(distDir, 'terms/index.html'), 'utf-8')
+            expect(terms).toContain('December credits pay for Anthropic (Claude) models only')
+        })
+
         it('privacy page renders policy sections and security contact', () => {
             const html = readFileSync(join(distDir, 'privacy/index.html'), 'utf-8')
-            expect(html).toContain('Blog Email Updates')
+            expect(html).toContain('Blog email updates')
 
-            expect(html).toContain('Privacy Policy')
+            expect(html).toContain('Privacy policy')
             expect(html).toContain('team@trydecember.com')
             expect(html).toContain('href="/terms"')
         })
@@ -748,10 +1193,37 @@ describe('apps/docs page content & layout tests', () => {
         it('terms page renders terms sections and contact information', () => {
             const html = readFileSync(join(distDir, 'terms/index.html'), 'utf-8')
 
-            expect(html).toContain('Terms of Service')
+            expect(html).toContain('Terms of service')
             expect(html).toContain('team@trydecember.com')
             expect(html).toContain('href="/privacy"')
         })
+
+        // L1-A, L2-A, L4-A (12 Dec 2026): a date line, sentence case headings, no "legal" crumb
+        // the date of the last change to the text: privacy and terms were checked against the code (L3)
+        const lastUpdated: Record<string, string> = {
+            privacy: '12 December 2026',
+            terms: '12 December 2026',
+            refund: '11 December 2026',
+        }
+        for (const page of ['privacy', 'terms', 'refund']) {
+            it(`${page} page has a last updated date, sentence case headings and a short breadcrumb`, () => {
+                const html = readFileSync(join(distDir, `${page}/index.html`), 'utf-8')
+                expect(html).toContain(`Last updated ${lastUpdated[page]}`)
+                expect(html).not.toContain('>legal<')
+                const headings = [...html.matchAll(/<h[12][^>]*>\s*([^<]+?)\s*<\/h[12]>/g)].map(
+                    (m) => m[1]
+                )
+                expect(headings.length).toBeGreaterThan(3)
+                for (const heading of headings) {
+                    // after the first word, only names keep a capital letter
+                    const words = heading.split(' ').slice(1)
+                    for (const word of words) {
+                        if (/^[A-Z]/.test(word))
+                            expect(['December', 'Google', 'API', 'AI']).toContain(word)
+                    }
+                }
+            })
+        }
     })
 
     describe('blog post pages (blog/*/index.html)', () => {

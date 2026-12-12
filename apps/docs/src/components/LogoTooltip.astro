@@ -1,0 +1,55 @@
+---
+// The small dark tooltip of a logo grid: the name of the tile on the first line and one grey
+// detail line under it (decided 12 Dec 2026 for the tools grid, then for the provider tiles).
+//
+// Put it in the same positioned element (relative) as the grid, with nothing positioned between
+// them. The grid is a list with data-logo-grid; each tile has data-tip-name and data-tip-detail.
+// The tooltip is placed with offsetLeft and offsetTop inside that element (the offset parent of
+// the tiles), so the zoom of wide screens (pageZoom) does not move it. Only for a mouse: a touch
+// on a tile does nothing. Screen readers get the names from the text of the tiles, so the
+// tooltip is hidden from them.
+---
+
+<div
+  class="pointer-events-none absolute z-10 hidden bg-[#090a0f] px-2.5 py-1.5 text-[13px] leading-[1.35] text-white whitespace-nowrap"
+  aria-hidden="true"
+  data-logo-tip
+>
+  <span class="block" data-logo-tip-name></span>
+  <span class="block text-[12px] text-[#a1a1aa]" data-logo-tip-detail></span>
+</div>
+
+<script>
+  const initLogoTips = () => {
+    document.querySelectorAll<HTMLElement>('[data-logo-tip]').forEach((tip) => {
+      const scope = tip.parentElement;
+      if (!scope || tip.dataset.ready) return;
+      const name = tip.querySelector<HTMLElement>('[data-logo-tip-name]');
+      const detail = tip.querySelector<HTMLElement>('[data-logo-tip-detail]');
+      if (!name || !detail) return;
+      tip.dataset.ready = 'true';
+
+      const hide = () => tip.classList.add('hidden');
+
+      scope.querySelectorAll<HTMLElement>('[data-logo-grid]').forEach((grid) => {
+        grid.addEventListener('pointerover', (event) => {
+          if (event.pointerType !== 'mouse') return;
+          const tile = (event.target as Element).closest<HTMLElement>('[data-tip-name]');
+          if (!tile) return;
+          name.textContent = tile.dataset.tipName ?? '';
+          detail.textContent = tile.dataset.tipDetail ?? '';
+          tip.classList.remove('hidden');
+          // centred on the tile, but never past the left or right edge of the grid
+          const left = tile.offsetLeft + tile.offsetWidth / 2 - tip.offsetWidth / 2;
+          const minLeft = grid.offsetLeft;
+          const maxLeft = grid.offsetLeft + grid.offsetWidth - tip.offsetWidth;
+          tip.style.left = `${Math.max(minLeft, Math.min(maxLeft, left))}px`;
+          tip.style.top = `${tile.offsetTop - tip.offsetHeight - 6}px`;
+        });
+        grid.addEventListener('pointerleave', hide);
+      });
+    });
+  };
+
+  document.addEventListener('astro:page-load', initLogoTips);
+</script>

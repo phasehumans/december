@@ -5,7 +5,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 ---
 
 <BaseLayout
-  title="Terms of Service | December"
+  title="Terms of service | December"
   description="Terms of Service for December software, CLI, and cloud execution."
   canonicalUrl="https://trydecember.com/terms"
   activePath="/terms"
@@ -21,8 +21,6 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       <div class="flex items-center flex-wrap gap-2">
         <a href="/" class="hover:text-[#090a0f] transition-colors">home</a>
         <span class="text-[#cbd5e1]">/</span>
-        <span class="text-[#64748b]">legal</span>
-        <span class="text-[#cbd5e1]">/</span>
         <span class="text-[#090a0f] font-medium">[terms]</span>
       </div>
     </nav>
@@ -32,8 +30,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       <!-- Document Header -->
       <header class="mb-8 max-w-3xl min-w-0">
         <h1 class="text-2xl sm:text-3xl font-medium tracking-tight text-[#090a0f] leading-snug">
-          Terms of Service
+          Terms of service
         </h1>
+        <p class="mt-1.5 font-mono text-xs text-[#64748b]">Last updated 12 December 2026</p>
         <p class="mt-2.5 text-sm sm:text-[15px] text-[#52525b] leading-relaxed">
           These Terms govern your use of the December CLI, web applications, and cloud workspaces. We believe in clear, fair rules without unnecessary legal jargon.
         </p>
@@ -42,21 +41,21 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       <!-- Markdown / Body Content -->
       <div class="docs-prose min-w-0 max-w-full text-[#52525b] text-sm sm:text-[15px] leading-relaxed">
         <section>
-          <h2>Acceptance of Terms</h2>
+          <h2>Acceptance of terms</h2>
           <p>
             By downloading, installing, or using December, you agree to these Terms. If you are using December on behalf of an organization or team, you confirm you have permission to agree to these Terms for your team.
           </p>
         </section>
 
         <section>
-          <h2>License & Usage</h2>
+          <h2>License & usage</h2>
           <p>
             You have the right to install and use December to write, build, test, and ship your software projects. Open-source components are subject to their respective open-source licenses.
           </p>
         </section>
 
         <section>
-          <h2>Your Code Belongs to You</h2>
+          <h2>Your code belongs to you</h2>
           <p>
             You own 100% of your source code, repositories, prompts, and all generated outputs:
           </p>
@@ -68,9 +67,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         </section>
 
         <section>
-          <h2>Billing, Credits & Your Own Keys</h2>
+          <h2>Billing, credits & your own keys</h2>
           <p>
-            December Cloud uses December credits or your own keys. You buy December credits in US dollars. Razorpay processes the payment and charges it in Indian rupees. December takes credits for each model call, based on the tokens that the call uses.
+            December Cloud uses December credits or your own keys. December credits pay for Anthropic (Claude) models only, in December Cloud and in the CLI. To use a model from another provider, add your own key. You buy December credits in US dollars. Razorpay processes the payment and charges it in Indian rupees. December takes credits for each model call, based on the tokens that the call uses.
           </p>
           <p>
             When you use your own API keys (December supports 42 providers, such as Anthropic, OpenAI, Google and DeepSeek), you pay your AI provider directly at standard token rates. December takes no credits for those model calls.
@@ -84,14 +83,14 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         </section>
 
         <section>
-          <h2>Cloud Sandboxes & Web Previews</h2>
+          <h2>Cloud sandboxes & web previews</h2>
           <p>
-            Cloud workspaces run inside private Linux containers with automatic web previews. You are responsible for any public preview URLs you create and for keeping secrets or API keys out of public links.
+            Cloud workspaces run in private Linux sandboxes from E2B, with automatic web previews. You are responsible for any public preview URLs you create and for keeping secrets or API keys out of public links.
           </p>
         </section>
 
         <section>
-          <h2>Acceptable Use</h2>
+          <h2>Acceptable use</h2>
           <p>You agree not to use December or its cloud sandboxes to:</p>
           <ul>
             <li>Create or distribute malware, viruses, or security exploits.</li>
@@ -102,14 +101,14 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         </section>
 
         <section>
-          <h2>Verify AI Outputs</h2>
+          <h2>Verify AI outputs</h2>
           <p>
             December is an AI pair-programming assistant. Like any AI tool, it can occasionally make mistakes or generate imperfect code. You are responsible for testing and reviewing all code changes before deploying them to production. December is provided as-is without warranties of any kind.
           </p>
         </section>
 
         <section>
-          <h2>Governing Law & Contact</h2>
+          <h2>Governing law & contact</h2>
           <p>
             These Terms are governed by the laws of India. If you have any questions about these Terms or custom agreements, email us at
             <!--email_off--><a href="mailto:team@trydecember.com">team@trydecember.com</a><!--/email_off-->.

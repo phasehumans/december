@@ -1,14 +1,42 @@
 ---
 // "Connect the tools you already use": one list of tools, as a plugin or as an MCP server.
-// Each cell is a logo in its brand colour and a name. No lines and no boxes.
-// On a phone the list is a grid of small logos only, ten in a row: the first logo is in line
-// with the text and the last is at the right edge. A screen reader reads the names at each width.
+// The list is a grid of square tiles, like the provider tiles under the price cards
+// (ProviderLogos.astro): a thin grey border, a white fill, a blue border on hover and the logo
+// in the middle at 44% of the tile. No names on the tiles: the name of each tool is in the
+// text for screen readers, and a small dark tooltip shows the name and how the tool connects
+// (Plugin, MCP server, or Coming later) when the pointer is on a tile (decided 12 Dec 2026, T1-B
+// on the review page 5PtsnDfWAi3gzgJVDn39AH).
+// The logos stay in their brand colours: some marks have more than one colour (Google Cloud,
+// Hugging Face, PostgreSQL), and one colour would lose their details.
+// Each row is full at each width. From sm up, 60 tools show in 4 rows of 15. 20 more tools
+// (wideOnly) come last and show only from lg up ("hidden lg:flex"), so wide screens show 80 tools
+// in 4 rows of 20.
+// Phones (below sm) do not show the grid: they show all 80 logos in two rows that move on
+// their own, in opposite directions (decided 12 Dec 2026, T8-A), like the "Use models from"
+// strip (ProviderMarquee.astro). The styles of the rows are the logo-marquee classes of
+// global.css, which the provider tiles of the pricing section use too.
+// The tooltip is LogoTooltip, the same as on the provider tiles.
 // The list and the logos come from lib/landing-tools.ts.
-// One link under the list opens the docs page of the plugins.
+// Two links under the list: the docs pages of the plugins and of MCP servers (T7-A).
 // The section draws the divider line after it, as ShippedSection does.
 import BrandLogo from './BrandLogo.astro';
+import LogoTooltip from './LogoTooltip.astro';
 import SectionDivider from './SectionDivider.astro';
-import { landingTools } from '../lib/landing-tools';
+import { landingTools, type LandingTool } from '../lib/landing-tools';
+
+const KIND_LABELS: Record<LandingTool['kind'], string> = {
+  plugin: 'Plugin',
+  server: 'MCP server',
+  later: 'Coming later',
+};
+
+const half = Math.ceil(landingTools.length / 2);
+const phoneRows = [landingTools.slice(0, half), landingTools.slice(half)];
+
+const links = [
+  { href: '/docs/plugins', label: 'Plugins' },
+  { href: '/docs/mcp', label: 'MCP servers' },
+];
 ---
 
 <section id="tools" class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
@@ -21,19 +49,56 @@ import { landingTools } from '../lib/landing-tools';
     </p>
   </div>
 
-  <ul class="grid grid-cols-[repeat(10,20px)] justify-between gap-y-4 sm:grid-cols-3 sm:justify-normal sm:gap-x-6 sm:gap-y-0 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+  <ul
+    aria-label="Tools you can connect"
+    class="hidden sm:grid grid-cols-15 lg:grid-cols-20 gap-2"
+    data-logo-grid
+  >
     {landingTools.map((tool) => (
-      <li class="flex items-center gap-2.5 min-w-0 sm:py-2.5">
-        <BrandLogo art={tool.logo} class="size-5 shrink-0" />
-        <span class="sr-only sm:not-sr-only sm:min-w-0 sm:text-[14px] sm:leading-tight sm:text-[#090a0f]">{tool.title}</span>
+      <li
+        data-tip-name={tool.title}
+        data-tip-detail={KIND_LABELS[tool.kind]}
+        class={`${tool.wideOnly ? 'hidden lg:flex' : 'flex'} items-center justify-center aspect-square min-w-0 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] transition-colors`}
+      >
+        <BrandLogo art={tool.logo} class="size-[44%]" />
+        <span class="sr-only">{tool.title}</span>
       </li>
     ))}
   </ul>
 
-  <a href="/docs/plugins" class="mt-4 sm:mt-5 inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
-    Plugins
-    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
-  </a>
+  <LogoTooltip />
+
+  <div class="sm:hidden -mx-6 grid gap-2" data-logo-marquee>
+    {phoneRows.map((row, rowIndex) => (
+      <div class="logo-marquee-row overflow-hidden">
+        <div class={`logo-marquee-track flex w-max ${rowIndex === 1 ? 'logo-marquee-reverse' : ''}`}>
+          {[0, 1].map((copy) => (
+            <ul
+              class="logo-marquee-copy flex shrink-0 gap-2 pr-2"
+              aria-label={copy === 0 ? 'Tools you can connect' : undefined}
+              aria-hidden={copy === 1 ? 'true' : undefined}
+            >
+              {row.map((tool) => (
+                <li class="flex items-center justify-center shrink-0 size-11 border border-[#e2e8f0] bg-white">
+                  <BrandLogo art={tool.logo} class="size-5" />
+                  {copy === 0 && <span class="sr-only">{tool.title}</span>}
+                </li>
+              ))}
+            </ul>
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+
+  <div class="mt-4 sm:mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
+    {links.map((link) => (
+      <a href={link.href} class="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
+        {link.label}
+        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+      </a>
+    ))}
+  </div>
 </section>
 
 <SectionDivider hideOnMobile />

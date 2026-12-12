@@ -3,7 +3,8 @@
 // (data/release-headlines.json), each with its date from CHANGELOG.md and a link to its part
 // of the changelog page. A release with no headline is not in the list.
 // With no headline at all, the section and the divider after it are not drawn.
-// On a phone a row is the day, the month and the line: no box, no year and no version.
+// A row is the line on the left, then the date and the version on the right.
+// On a phone a row is the line and the day and month on the right: no box, no year and no version.
 import SectionDivider from './SectionDivider.astro';
 import { firstReleaseDate, recentHeadlines, releaseCount } from '../lib/changelog';
 
@@ -50,13 +51,13 @@ const monthAndYear = (iso: string) => {
         {rows.map((row) => (
           <a
             href={`/docs/changelog#v${row.version}`}
-            class="group grid grid-cols-[3.25rem_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)_auto] items-baseline sm:items-center gap-x-3 sm:gap-x-[18px] py-[7px] sm:px-5 sm:py-[17px] sm:border-t sm:border-[#f1f5f9] sm:first:border-t-0 sm:hover:bg-[#f8fafc] transition-colors"
+            class="group grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto] items-baseline sm:items-center gap-x-3 sm:gap-x-[18px] py-[7px] sm:px-5 sm:py-[17px] sm:border-t sm:border-[#f1f5f9] sm:first:border-t-0 sm:hover:bg-[#f8fafc] transition-colors"
           >
-            <time datetime={row.date} class="font-mono text-xs sm:text-[12.5px] text-[#64748b]">
+            <span class="text-[14.5px] max-sm:leading-snug sm:text-[15.5px] text-[#090a0f]">{row.headline}</span>
+            <time datetime={row.date} class="font-mono text-xs sm:text-[12.5px] text-[#64748b] whitespace-nowrap">
               <span class="sm:hidden">{dayAndMonth(row.date)}</span>
               <span class="hidden sm:inline">{shortDate(row.date)}</span>
             </time>
-            <span class="text-[14.5px] max-sm:leading-snug sm:text-[15.5px] text-[#090a0f]">{row.headline}</span>
             <span class="hidden sm:inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#87b2f4] group-hover:text-[#0066f5] transition-colors">
               v{row.version}
               <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>

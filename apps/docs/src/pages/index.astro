@@ -9,7 +9,9 @@ import PhoneWindowMock from '../components/PhoneWindowMock.astro';
 import HeroDither from '../components/HeroDither.astro';
 import DitherPanel from '../components/DitherPanel.astro';
 import ToolsSection from '../components/ToolsSection.astro';
+import HowItWorksSection from '../components/HowItWorksSection.astro';
 import ProviderLogos from '../components/ProviderLogos.astro';
+import ProviderMarquee from '../components/ProviderMarquee.astro';
 import ShippedSection from '../components/ShippedSection.astro';
 import { latestHeadline, releaseCount } from '../lib/changelog';
 import { formatCount, npmStats, roundDownForText } from '../lib/npm-stats';
@@ -19,6 +21,7 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
 
 // Benchmarks card: sample numbers, marked on the card, until the first full run (issue #499).
 // The first agent is December. null shows a dash (no run for that agent on this model).
+// Phones (below sm) compare December and Claude Code only: agents after the first two are hidden there.
 // Where "View evaluation report" on the card goes: the README for now, the full report later
 const benchmarkReportUrl = 'https://github.com/phasehumans/december#readme';
 const benchmarkAgents = ['December', 'Claude Code', 'Terminus 2'];
@@ -30,10 +33,12 @@ const benchmarkRows: { name: string; scores: (number | null)[] }[] = [
 ];
 
 // Adoption card: downloads come from the npm registry when the site builds (lib/npm-stats.ts),
-// and the number of releases comes from CHANGELOG.md
+// and the number of releases comes from CHANGELOG.md. A phone column is about 71-95px wide, so
+// "Last 30 days" (90px in 12.5px mono) would run into the next column: phones show phoneLabel.
+// Below 360px the numbers are a step smaller (28px): "1.7k+" is 74px at 32px.
 const adoptionStats = [
   { value: formatCount(npmStats.total), label: 'Downloads' },
-  { value: formatCount(npmStats.lastMonth), label: 'Last 30 days' },
+  { value: formatCount(npmStats.lastMonth), label: 'Last 30 days', phoneLabel: '30 days' },
   { value: String(releaseCount), label: 'Releases' },
 ];
 
@@ -49,9 +54,9 @@ const pricingPlans = [
     price: '$0',
     caption: 'For the CLI',
     lines: [
-      'The CLI is free under the MIT license.',
-      'Use your own keys or a plan you already pay for.',
-      'You pay your model provider. December adds no fee.',
+      'Free and open source (MIT)',
+      'Your own keys or your plan',
+      'No December fee',
     ],
   },
   {
@@ -60,9 +65,9 @@ const pricingPlans = [
     price: '$0',
     caption: 'With your own API keys',
     lines: [
-      'A run on your own keys uses no credits.',
-      'The sandbox and the live preview are included.',
-      'December stores your keys encrypted.',
+      'Uses no credits',
+      'Sandbox and live preview included',
+      'Keys stored encrypted',
     ],
   },
   {
@@ -71,9 +76,9 @@ const pricingPlans = [
     price: 'From $1',
     caption: 'Buy credits when you need them',
     lines: [
-      'Run Claude Fable, Opus, Sonnet, and Haiku. No key is necessary.',
-      'You pay for the tokens that each run uses.',
-      'Set a spend limit for a session or for a day.',
+      'Claude models, no key needed',
+      'Pay only for the tokens you use',
+      'Spend limits per session or day',
     ],
   },
 ];
@@ -105,7 +110,7 @@ const pricingPlans = [
              keeps its natural height, so there is no empty space around it. -->
         <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-8 pb-6 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
-        <div data-dither-source class="text-center max-w-3xl mx-auto flex flex-col items-center">
+        <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
           <!-- Release Changelog Badge with Signature Corner Brackets (hidden on mobile).
                It shows only a hand-written headline (data/release-headlines.json), never a changelog line -->
           {latestHeadline && (
@@ -175,40 +180,43 @@ const pricingPlans = [
         </div>
       </div>
 
-      <!-- USE MODELS FROM Strip (Full Length). Phones: five logos and a short "40+ more", tighter
-           gaps below 375 px, and below 360 px the label on its own line, so nothing is cut off -->
-      <div data-dither-hole="children" class="mt-8 sm:mt-10 py-1 flex items-center justify-center gap-x-1.5 max-[374px]:gap-x-1 sm:gap-x-2.5 flex-nowrap max-[359px]:flex-wrap max-[359px]:gap-y-1.5 overflow-hidden w-full px-1">
-        <span class="font-mono text-[12.5px] text-[#64748b] font-medium shrink-0 mr-0.5 sm:mr-1 max-[359px]:basis-full max-[359px]:mr-0 max-[359px]:text-center">Use models from</span>
-            <!-- OpenAI (mobile+) -->
-            <span title="OpenAI" role="img" aria-label="OpenAI" class="inline-flex items-center shrink-0">
+      <!-- USE MODELS FROM Strip (Full Length). Phones: one row of all the providers that take your own key
+           (the 42 of the pricing tiles) in their colours, which moves to the left and loops for ever
+           (ProviderMarquee, 16 px logos with 16 px gaps). The label stays for screen readers only, and there is
+           no "40+" text. From sm up: label, the static logos below and "all 40+ providers" (no moving row) -->
+      <div data-dither-hole="children" class="mt-8 sm:mt-10 py-1 flex items-center justify-center gap-x-1.5 sm:gap-x-2.5 flex-nowrap overflow-hidden w-full px-1">
+        <span class="font-mono text-[12.5px] text-[#64748b] font-medium shrink-0 mr-0.5 sm:mr-1 max-sm:sr-only">Use models from</span>
+            <ProviderMarquee />
+            <!-- OpenAI (sm+) -->
+            <span title="OpenAI" role="img" aria-label="OpenAI" class="hidden sm:inline-flex items-center shrink-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="#10a37f">
                 <path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"></path>
               </svg>
             </span>
 
-            <!-- Anthropic (mobile+) -->
-            <span title="Anthropic" role="img" aria-label="Anthropic" class="inline-flex items-center shrink-0">
+            <!-- Anthropic (sm+) -->
+            <span title="Anthropic" role="img" aria-label="Anthropic" class="hidden sm:inline-flex items-center shrink-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="#d97757">
                 <path d="M13.827 3.52h3.603L24 20h-3.603l-6.57-16.48zm-7.258 0h3.767L16.906 20h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522zm4.132 9.959L8.453 7.687 6.205 13.48H10.7z"></path>
               </svg>
             </span>
 
-            <!-- Google Gemini (mobile+) -->
-            <span title="Google Gemini" role="img" aria-label="Google Gemini" class="inline-flex items-center shrink-0">
+            <!-- Google Gemini (sm+) -->
+            <span title="Google Gemini" role="img" aria-label="Google Gemini" class="hidden sm:inline-flex items-center shrink-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                 <path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="#3186FF"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#gemini-grad-0)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#gemini-grad-1)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#gemini-grad-2)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="gemini-grad-0" x1="7" x2="11" y1="15.5" y2="12"><stop stop-color="#08B962"></stop><stop offset="1" stop-color="#08B962" stop-opacity="0"></stop></linearGradient><linearGradient gradientUnits="userSpaceOnUse" id="gemini-grad-1" x1="8" x2="11.5" y1="5.5" y2="11"><stop stop-color="#F94543"></stop><stop offset="1" stop-color="#F94543" stop-opacity="0"></stop></linearGradient><linearGradient gradientUnits="userSpaceOnUse" id="gemini-grad-2" x1="3.5" x2="17.5" y1="13.5" y2="12"><stop stop-color="#FABC12"></stop><stop offset=".46" stop-color="#FABC12" stop-opacity="0"></stop></linearGradient></defs>
               </svg>
             </span>
 
-            <!-- DeepSeek (mobile+) -->
-            <span title="DeepSeek" role="img" aria-label="DeepSeek" class="inline-flex items-center shrink-0">
+            <!-- DeepSeek (sm+) -->
+            <span title="DeepSeek" role="img" aria-label="DeepSeek" class="hidden sm:inline-flex items-center shrink-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                 <path d="M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z" fill="#4D6BFE"></path>
               </svg>
             </span>
 
-            <!-- Mistral AI (mobile+) -->
-            <span title="Mistral AI" role="img" aria-label="Mistral AI" class="inline-flex items-center shrink-0">
+            <!-- Mistral AI (sm+) -->
+            <span title="Mistral AI" role="img" aria-label="Mistral AI" class="hidden sm:inline-flex items-center shrink-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                 <path d="M3.428 3.4h3.429v3.428H3.428V3.4zm13.714 0h3.43v3.428h-3.43V3.4z" fill="gold"></path><path d="M3.428 6.828h6.857v3.429H3.429V6.828zm10.286 0h6.857v3.429h-6.857V6.828z" fill="#FFAF00"></path><path d="M3.428 10.258h17.144v3.428H3.428v-3.428z" fill="#FF8205"></path><path d="M3.428 13.686h3.429v3.428H3.428v-3.428zm6.858 0h3.429v3.428h-3.429v-3.428zm6.856 0h3.43v3.428h-3.43v-3.428z" fill="#FA500F"></path><path d="M0 17.114h10.286v3.429H0v-3.429zm13.714 0H24v3.429H13.714v-3.429z" fill="#E10500"></path>
               </svg>
@@ -280,14 +288,14 @@ const pricingPlans = [
 
 
 
-          <!-- Wide screens name the total: 40+ providers take your own key (42 today). Phones show five logos
-               and "40+ more". The text has the look of the "Use models from" label: the same font, size, weight and colour.
-               Phones: 1px up so the lowercase text sits on the logos' centre line, and the same gap as between the logos -->
+          <!-- From sm up the strip names the total: 40+ providers take your own key (42 today). Phones show
+               the moving row of all of them, so this text is hidden there. It has the look of the "Use models from" label: the same
+               font, size, weight and colour -->
           <a
             href="#pricing"
-            class="relative max-sm:-top-px font-mono text-[12.5px] text-[#64748b] font-medium hover:text-[#090a0f] transition-colors whitespace-nowrap shrink-0 sm:ml-1"
+            class="relative max-sm:hidden font-mono text-[12.5px] text-[#64748b] font-medium hover:text-[#090a0f] transition-colors whitespace-nowrap shrink-0 sm:ml-1"
           >
-            <span class="sm:hidden">40+ more</span><span class="hidden sm:inline">all 40+ providers</span>
+            all 40+ providers
           </a>
         </div>
         </div>
@@ -344,147 +352,8 @@ const pricingPlans = [
 
     <SectionDivider hideOnMobile />
 
-    <!-- Features Section -->
-    <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
-      <div class="w-full mb-6 sm:mb-8">
-        <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
-          Everything you need to write, test, and ship code.
-        </h2>
-        <div class="mt-3 space-y-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
-          <p>
-            December works inside your repo. It plans changes across many files, edits the code, and runs your commands and tests to check each fix. Run it in your terminal, or start a sandbox in December Cloud to see a live preview of your app.
-          </p>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-        <!-- 01 Models -->
-        <div
-          class="group flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all"
-        >
-          <div class="mb-4 sm:mb-5">
-            <div class="flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium mb-3">
-              <span class="text-[#87b2f4] font-semibold">01</span>
-              <span class="text-[#cbd5e1]">/</span>
-              <span>Models</span>
-            </div>
-            <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-              Use your own keys for OpenAI, Anthropic, Gemini, DeepSeek, or OpenRouter. Or use a plan you already pay for.
-            </p>
-          </div>
-
-          <div class="relative mt-auto flex items-center justify-center aspect-[5/2] bg-white border border-[#d6e6fd] overflow-hidden">
-            <!-- Phones and tablets: every card uses the Subagents card clouds; from lg up each card has its own -->
-            <DitherPanel seed={23757} class="lg:hidden" />
-            <DitherPanel seed={7919} class="hidden lg:block" />
-
-            <img
-              src="/illustrations/byok-chip.webp?v=2"
-              alt="A box of cards with the logos of model providers"
-              width="240"
-              height="240"
-              class="relative w-28 h-28 sm:w-36 sm:h-36 object-contain group-hover:scale-105 transition-transform duration-300"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-        </div>
-
-        <!-- 02 Sandboxes -->
-        <div
-          class="group flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all"
-        >
-          <div class="mb-4 sm:mb-5">
-            <div class="flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium mb-3">
-              <span class="text-[#87b2f4] font-semibold">02</span>
-              <span class="text-[#cbd5e1]">/</span>
-              <span>Sandboxes</span>
-            </div>
-            <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-              December Cloud runs your task in a sandbox, with nothing to set up. Close your laptop, then come back to a live preview of your app.
-            </p>
-          </div>
-
-          <div class="relative mt-auto flex items-center justify-center aspect-[5/2] bg-white border border-[#d6e6fd] overflow-hidden">
-            <!-- Phones and tablets: every card uses the Subagents card clouds; from lg up each card has its own -->
-            <DitherPanel seed={23757} class="lg:hidden" />
-            <DitherPanel seed={15838} class="hidden lg:block" />
-
-            <img
-              src="/illustrations/vpc.webp?v=2"
-              alt="A code window in a box under a cloud"
-              width="240"
-              height="240"
-              class="relative w-28 h-28 sm:w-36 sm:h-36 object-contain group-hover:scale-105 transition-transform duration-300"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-        </div>
-
-        <!-- 03 Subagents -->
-        <div
-          class="group flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all"
-        >
-          <div class="mb-4 sm:mb-5">
-            <div class="flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium mb-3">
-              <span class="text-[#87b2f4] font-semibold">03</span>
-              <span class="text-[#cbd5e1]">/</span>
-              <span>Subagents</span>
-            </div>
-            <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-              December gives side tasks to subagents, like reading docs, chasing a bug, or running tests. They work at the same time, so the main task keeps moving.
-            </p>
-          </div>
-
-          <div class="relative mt-auto flex items-center justify-center aspect-[5/2] bg-white border border-[#d6e6fd] overflow-hidden">
-            <DitherPanel seed={23757} />
-
-            <img
-              src="/illustrations/subagents.webp?v=2"
-              alt="One agent connected to three subagents"
-              width="240"
-              height="240"
-              class="relative w-28 h-28 sm:w-36 sm:h-36 object-contain group-hover:scale-105 transition-transform duration-300"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-        </div>
-
-        <!-- 04 Skills -->
-        <div
-          class="group flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all"
-        >
-          <div class="mb-4 sm:mb-5">
-            <div class="flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium mb-3">
-              <span class="text-[#87b2f4] font-semibold">04</span>
-              <span class="text-[#cbd5e1]">/</span>
-              <span>Skills</span>
-            </div>
-            <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-              Skills teach December your conventions and workflows. MCP servers connect it to the tools you already use, like databases, browsers, and APIs.
-            </p>
-          </div>
-
-          <div class="relative mt-auto flex items-center justify-center aspect-[5/2] bg-white border border-[#d6e6fd] overflow-hidden">
-            <!-- Phones and tablets: every card uses the Subagents card clouds; from lg up each card has its own -->
-            <DitherPanel seed={23757} class="lg:hidden" />
-            <DitherPanel seed={31676} class="hidden lg:block" />
-
-            <img
-              src="/illustrations/skills.webp?v=2"
-              alt="A box of tools: code, a database, the web, and a plug"
-              width="240"
-              height="240"
-              class="relative w-28 h-28 sm:w-36 sm:h-36 object-contain group-hover:scale-105 transition-transform duration-300"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-        </div>
-      </div>
-    </section>
+    <!-- How December works: from a task to a merged pull request -->
+    <HowItWorksSection />
 
     <SectionDivider hideOnMobile />
 
@@ -499,9 +368,10 @@ const pricingPlans = [
         </p>
       </div>
 
-      <!-- Left: Adoption + Community (5 cols), Right: Benchmark (7 cols) -->
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
-        <div class="md:col-span-5 flex flex-col gap-4 sm:gap-5">
+      <!-- From lg up: Adoption + Community on the left (5 cols), Benchmarks on the right (7 cols).
+           Below lg the cards stack full width: at 5 of 12 columns the stat numbers and the table were cramped -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        <div class="lg:col-span-5 flex flex-col gap-4 sm:gap-5">
             <!-- Card 1: Adoption & Downloads -->
             <div class="p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all">
               <div class="flex items-center justify-between font-mono text-xs text-[#090a0f] font-medium mb-3">
@@ -515,11 +385,16 @@ const pricingPlans = [
               <div class="grid grid-cols-3 gap-3 sm:gap-4">
                 {adoptionStats.map((stat) => (
                   <div>
-                    <div class="font-pixel text-[32px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
+                    <div class="font-pixel text-[28px] min-[360px]:text-[32px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
                       {stat.value}
                     </div>
                     <p class="font-mono text-[12.5px] text-[#64748b] mt-1.5 whitespace-nowrap">
-                      {stat.label}
+                      {stat.phoneLabel ? (
+                        <>
+                          <span class="sm:hidden">{stat.phoneLabel}</span>
+                          <span class="hidden sm:inline">{stat.label}</span>
+                        </>
+                      ) : stat.label}
                     </p>
                   </div>
                 ))}
@@ -545,9 +420,9 @@ const pricingPlans = [
                 All the code is on GitHub under the MIT license. Read how December works before you trust it with your repo.
               </p>
               <ul class="mt-3 space-y-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-                <li class="flex items-center gap-2"><svg class="w-3 h-3 shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Read the agent loop and every tool definition.</span></li>
-                <li class="flex items-center gap-2"><svg class="w-3 h-3 shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Fork it and change it to fit how you work.</span></li>
-                <li class="flex items-center gap-2"><svg class="w-3 h-3 shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Open an issue or send a pull request.</span></li>
+                <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Read the agent loop and every tool definition.</span></li>
+                <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Fork it and change it to fit how you work.</span></li>
+                <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Open an issue or send a pull request.</span></li>
               </ul>
 
               <div class="mt-auto pt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 font-mono text-xs">
@@ -566,8 +441,8 @@ const pricingPlans = [
         </div>
 
         <!-- Right Column: Benchmarks Card (7 cols). Sample numbers until the first full run (issue #499) -->
-        <div class="md:col-span-7 p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all flex flex-col">
-          <div class="flex items-center justify-between gap-3 font-mono text-xs text-[#090a0f] font-medium mb-3">
+        <div class="lg:col-span-7 p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-xs text-[#090a0f] font-medium mb-3">
             <div class="flex items-center gap-1.5">
               <span class="text-[#87b2f4] font-semibold">03</span>
               <span class="text-[#cbd5e1]">/</span>
@@ -585,7 +460,7 @@ const pricingPlans = [
                 <tr class="border-b border-[#f1f5f9]">
                   <th scope="col" class="py-2 pr-2 text-left font-mono text-[12.5px] font-medium text-[#64748b]">Benchmark</th>
                   {benchmarkAgents.map((agent, i) => (
-                    <th scope="col" class:list={['py-2 pl-2 text-right font-mono text-[12.5px] font-medium', i === 0 ? 'text-[#87b2f4]' : 'text-[#64748b]']}>{agent}</th>
+                    <th scope="col" class:list={['py-2 pl-2 text-right font-mono text-[12.5px] font-medium', i === 0 ? 'text-[#87b2f4]' : 'text-[#64748b]', i >= 2 && 'max-sm:hidden']}>{agent}</th>
                   ))}
                 </tr>
               </thead>
@@ -594,7 +469,7 @@ const pricingPlans = [
                   <tr class="border-b border-[#f1f5f9] last:border-b-0">
                     <th scope="row" class="py-3 sm:py-4 pr-2 text-left font-normal text-[#090a0f]">{row.name}</th>
                     {row.scores.map((score, i) => (
-                      <td class:list={['py-3 sm:py-4 pl-2 text-right font-mono whitespace-nowrap', i === 0 ? 'text-[#87b2f4] font-semibold' : 'text-[#64748b]']}>
+                      <td class:list={['py-3 sm:py-4 pl-2 text-right font-mono whitespace-nowrap', i === 0 ? 'text-[#87b2f4] font-semibold' : 'text-[#64748b]', i >= 2 && 'max-sm:hidden']}>
                         {score === null ? '-' : `${score.toFixed(1)}%`}
                       </td>
                     ))}
@@ -716,31 +591,38 @@ const pricingPlans = [
     <section id="pricing" class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
       <div class="w-full mb-6 sm:mb-8">
         <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
-          Free in your terminal. Pay as you go in the cloud.
+          $0 with your own keys.
         </h2>
         <p class="mt-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
-          December sells no subscription.
+          Or buy credits from $1. No subscription.
         </p>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-4">
+      <!-- Phones (PM-B, picked on 12 Dec 2026): one thin box with a row for each plan: the name, the
+           caption in grey and the tag in blue on the left, the price on the right, a thin line between
+           two plans. The number and the three points show from sm up, where each plan is a card with
+           the price under the name and the tag on the right of the name. Tablets: three cards, one
+           under the other. From lg up (DK-B, picked on 12 Dec 2026): one box split into three columns
+           by thin lines, like the provider tiles under it. -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 sm:gap-4 lg:gap-0 max-sm:border lg:border border-[#e2e8f0]">
         {pricingPlans.map((plan, i) => (
-          <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all">
-            <div class="flex items-center justify-between font-mono text-xs text-[#090a0f] font-medium mb-3">
+          <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 items-center max-sm:p-4 border-b border-[#e2e8f0] max-sm:last:border-b-0 sm:flex sm:flex-col sm:items-stretch sm:p-5 lg:p-6 sm:border lg:border-y-0 lg:border-r-0 lg:first:border-l-0 bg-white sm:max-lg:hover:border-[#87b2f4] sm:max-lg:hover:shadow-xs transition-all">
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-xs text-[#090a0f] font-medium sm:mb-3">
               <div class="flex items-center gap-1.5">
-                <span class="text-[#87b2f4] font-semibold">{String(i + 1).padStart(2, '0')}</span>
-                <span class="text-[#cbd5e1]">/</span>
-                <span>{plan.label}</span>
+                <span class="hidden sm:inline text-[#87b2f4] font-semibold">{String(i + 1).padStart(2, '0')}</span>
+                <span class="hidden sm:inline text-[#cbd5e1]">/</span>
+                <span class="max-sm:font-sans max-sm:text-[15px]">{plan.label}</span>
               </div>
-              <span class="font-mono text-xs text-[#87b2f4] font-medium">{plan.tag}</span>
+              <span class="hidden sm:inline font-mono text-xs text-[#87b2f4] font-medium">{plan.tag}</span>
             </div>
-            <div class="font-pixel text-[32px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
+            <div class="max-sm:col-start-2 max-sm:row-start-1 max-sm:row-span-3 font-pixel text-[24px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
               {plan.price}
             </div>
-            <p class="font-mono text-[12.5px] text-[#64748b] mt-1.5">
+            <p class="max-sm:font-sans text-[13px] sm:font-mono sm:text-[12.5px] text-[#64748b] mt-[3px] sm:mt-1.5">
               {plan.caption}
             </p>
-            <ul class="mt-4 space-y-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
+            <span class="sm:hidden mt-1.5 font-mono text-[11px] text-[#87b2f4] font-medium">{plan.tag}</span>
+            <ul class="hidden sm:block col-span-2 sm:mt-4 sm:space-y-1.5 text-[15.5px] text-[#52525b] leading-relaxed">
               {plan.lines.map((line) => (
                 <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>{line}</span></li>
               ))}
@@ -749,7 +631,7 @@ const pricingPlans = [
         ))}
       </div>
 
-      <!-- The providers that take your own key: logo tiles only, two rows of 21 on wide screens -->
+      <!-- The providers that take your own key: logo tiles only, whole rows of 20 on wide screens, two moving rows on phones -->
       <ProviderLogos />
     </section>
 

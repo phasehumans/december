@@ -1,0 +1,68 @@
+---
+// How It Works Section
+// "From a task to a merged pull request": four steps of what December does with a task, in rows that
+// change sides from lg up (text at the bottom of the row, the picture on the other side). On phones and
+// tablets each step is the number, the title, the text, the docs link, then the picture.
+// Decided on the review page BC9VmpZgQgyDx6y476z6QB (12 Dec 2026): C-B steps, H-A heading, L-A rows,
+// P-D place (in the place of the features cards), T-A pictures on dither, M-A. No docs links (removed 12 Dec 2026).
+
+import DitherPanel from './DitherPanel.astro';
+import HowItWorksMock from './HowItWorksMock.astro';
+
+const steps = [
+  {
+    step: 'plan',
+    title: 'Plan',
+    text: 'Type /plan with your task. December reads the code, writes a plan, and asks you to approve it before it changes a file.',
+    seed: 7919,
+  },
+  {
+    step: 'code',
+    title: 'Code and test',
+    text: 'December works in its own sandbox. It edits the code and runs your tests. The Terminal tab shows each command and its output.',
+    seed: 15838,
+  },
+  {
+    step: 'review',
+    title: 'Review',
+    text: 'Comment @trydecember review on a pull request. December posts a review, with comments on the lines that need a fix.',
+    seed: 31676,
+  },
+  {
+    step: 'fix',
+    title: 'Fix and merge',
+    text: 'When a check fails on a December pull request, December pushes a fix. You merge when the checks pass.',
+    seed: 23757,
+  },
+] as const;
+---
+
+<section id="how-it-works" class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
+  <div class="w-full">
+    <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
+      From a task to a merged pull request.
+    </h2>
+    <p class="mt-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
+      What December does after you give it a task.
+    </p>
+  </div>
+
+  <ol class="mt-8 lg:mt-12 flex flex-col gap-10 sm:gap-12 lg:gap-16">
+    {steps.map((item, index) => (
+      <li class:list={[
+        'grid grid-cols-1 gap-4 sm:gap-5 lg:gap-10 lg:items-end',
+        index % 2 === 1 ? 'lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]',
+      ]}>
+        <div class:list={['lg:pb-1', index % 2 === 1 && 'lg:order-2']}>
+          <span class="block font-pixel text-[28px] lg:text-[40px] leading-none text-[#87b2f4]">{String(index + 1).padStart(2, '0')}</span>
+          <h3 class="mt-2 lg:mt-3 text-[19px] sm:text-[20px] lg:text-[22px] font-medium text-[#090a0f] leading-snug">{item.title}</h3>
+          <p class="mt-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed max-w-[30rem]">{item.text}</p>
+        </div>
+        <div class="@container relative aspect-[16/10] border border-[#d6e6fd] bg-white overflow-hidden">
+          <DitherPanel seed={item.seed} clear={false} />
+          <HowItWorksMock step={item.step} />
+        </div>
+      </li>
+    ))}
+  </ol>
+</section>

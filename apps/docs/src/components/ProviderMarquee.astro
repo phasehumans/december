@@ -1,0 +1,80 @@
+---
+// Hero "Use models from" strip on phones (below sm): every provider that takes your own key
+// (lib/byok-providers.ts, the list of the pricing tiles) in one row that moves to the left
+// and loops for ever. From sm up the strip shows its static logos and this row is hidden.
+//
+// The loop: the track holds the list two times, and moves from 0 to -50% of its width, so the
+// second copy is at the start point when the animation starts again. Each copy ends with the
+// same space as the gap between two logos, so the join does not show. Both edges fade out.
+// With prefers-reduced-motion the row does not move: it is a row you can scroll by hand, with
+// one copy of the list.
+//
+// The logos are in their brand colours, drawn by ProviderMark like the pricing tiles. Each copy
+// of the list gives its gradients their own ids (idSuffix), so no id is on the page two times.
+//
+// Screen readers get the names one time: the first copy has the name of each provider, the
+// second copy is aria-hidden.
+import { byokProviders } from '../lib/byok-providers';
+import ProviderMark from './ProviderMark.astro';
+---
+
+<div class="provider-marquee sm:hidden min-w-0 flex-1 overflow-hidden" data-provider-marquee>
+  <div class="provider-marquee-track flex w-max">
+    {[0, 1].map((copy) => (
+      <ul
+        class="provider-marquee-copy flex shrink-0 items-center gap-4 pr-4"
+        aria-hidden={copy === 1 ? 'true' : undefined}
+      >
+        {byokProviders.map((provider) => (
+          <li title={provider.name} class="inline-flex items-center shrink-0 text-[#090a0f]">
+            {provider.logo ? (
+              <ProviderMark logo={provider.logo} class="w-4 h-4 shrink-0" idSuffix={`marquee-${copy}`} />
+            ) : (
+              <span class="font-mono text-[12px] font-semibold leading-none text-[#475569]" aria-hidden="true">{provider.name[0]}</span>
+            )}
+            {copy === 0 && <span class="sr-only">{provider.name}</span>}
+          </li>
+        ))}
+      </ul>
+    ))}
+  </div>
+</div>
+
+<style>
+  .provider-marquee {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  }
+
+  .provider-marquee-track {
+    animation: provider-marquee 50s linear infinite;
+  }
+
+  @keyframes provider-marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .provider-marquee {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .provider-marquee::-webkit-scrollbar {
+      display: none;
+    }
+
+    .provider-marquee-track {
+      animation: none;
+    }
+
+    .provider-marquee-copy[aria-hidden='true'] {
+      display: none;
+    }
+  }
+</style>

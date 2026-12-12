@@ -5,10 +5,6 @@ description: December is a coding agent. It reads your code, writes changes, and
 currentSlug: ''
 ---
 
-import InstallCommand from '../../components/InstallCommand.astro'
-
-December is a coding agent. It reads your code, writes changes, and runs commands for you.
-
 You can use December in two places:
 
 - In your terminal, with the CLI.
@@ -18,7 +14,9 @@ December works with any model. Link a plan you already pay for, sign in with Dec
 
 ## Install
 
-<InstallCommand class="my-5 max-w-[540px]" />
+```bash
+npm install -g @trydecember/cli
+```
 
 Then run `december` in your project folder. For the full setup, read the [Quickstart](/docs/quickstart).
 

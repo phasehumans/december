@@ -24,6 +24,7 @@ const allSubpages = docCategories.flatMap((c) => c.items);
 const currentIdx = allSubpages.findIndex((item) => item.slug === currentSlug);
 const prevItem = currentIdx > 0 ? allSubpages[currentIdx - 1] : null;
 const nextItem = currentIdx >= 0 && currentIdx < allSubpages.length - 1 ? allSubpages[currentIdx + 1] : null;
+const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
 ---
 
 <BaseLayout
@@ -33,7 +34,7 @@ const nextItem = currentIdx >= 0 && currentIdx < allSubpages.length - 1 ? allSub
   hideFooter={false}
 >
   <!-- Page Blueprint Chassis: 1152px wide column with side rails on desktop -->
-  <div class="relative w-full overflow-hidden flex-1 flex flex-col">
+  <div class="relative w-full overflow-clip flex-1 flex flex-col">
     <!-- Main Container: 1152px wide centered content -->
     <div class="relative z-10 mx-auto max-w-[1152px] px-6 sm:px-8 md:px-10 lg:px-12 pt-8 pb-16 sm:pt-12 sm:pb-24 min-w-0 bg-white border-x border-transparent lg:border-[#cbd5e1] flex-1 w-full">
     
@@ -54,10 +55,59 @@ const nextItem = currentIdx >= 0 && currentIdx < allSubpages.length - 1 ? allSub
       </div>
     </nav>
 
-    <!-- Article Layout: Spans full width matching landing page structure with zero layout shift -->
+    <!-- Page list (D1-A, 12 Dec 2026). Phones and tablets: a "Pages" row under the breadcrumb that
+         opens the list. From lg up: the list at the left of the page, the open page marked. On a short
+         window the list scrolls with the wheel, with no scrollbar (removed 12 Dec 2026). No line at the
+         left of the items: the open page is dark and medium weight (line removed 12 Dec 2026). The docs
+         home has no list here: its "All pages" grid is the list. -->
+    {!isIndex && (
+      <details class="docs-pages group lg:hidden -mt-3 mb-7 border border-[#e2e8f0] bg-white">
+        <summary class="flex items-center justify-between h-[42px] px-3.5 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+          <span class="font-mono text-xs text-[#64748b]">Pages</span>
+          <span class="flex items-center gap-2 text-sm text-[#090a0f]">
+            {currentItem?.label}
+            <svg class="w-3 h-3 text-[#94a3b8] transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+          </span>
+        </summary>
+        <div class="border-t border-[#e2e8f0] px-3.5 pt-3.5 pb-1">
+          {docCategories.map((section) => (
+            <div class="mb-3.5">
+              <p class="font-mono text-[11px] uppercase tracking-wider text-[#87b2f4] font-medium mb-1">{section.category}</p>
+              {section.items.map((item) => (
+                <a
+                  href={`/docs/${item.slug}`}
+                  aria-current={item.slug === currentSlug ? 'page' : undefined}
+                  class:list={['block py-[7px] text-sm', item.slug === currentSlug ? 'text-[#090a0f] font-medium' : 'text-[#52525b]']}
+                >{item.label}</a>
+              ))}
+            </div>
+          ))}
+        </div>
+      </details>
+    )}
+
+    <div class:list={[!isIndex && 'lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-14 lg:items-start']}>
+    {!isIndex && (
+      <aside class="hidden lg:block sticky top-6 max-h-[calc(100vh-48px)] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden text-[13.5px] leading-[1.45]" aria-label="Docs pages">
+        {docCategories.map((section) => (
+          <div class="mb-[22px]">
+            <p class="font-mono text-[11px] uppercase tracking-wider text-[#87b2f4] font-medium mb-2">{section.category}</p>
+            {section.items.map((item) => (
+              <a
+                href={`/docs/${item.slug}`}
+                aria-current={item.slug === currentSlug ? 'page' : undefined}
+                class:list={['block py-1 transition-colors', item.slug === currentSlug ? 'text-[#090a0f] font-medium' : 'text-[#64748b] hover:text-[#090a0f]']}
+              >{item.label}</a>
+            ))}
+          </div>
+        ))}
+      </aside>
+    )}
+
+    <!-- Article Layout -->
     <article class="w-full min-w-0 max-w-full">
       <!-- Document Header -->
-      <header class="mb-8 max-w-3xl min-w-0">
+      <header class="mb-8 max-w-[720px] min-w-0">
         <h1 class="text-2xl sm:text-3xl font-medium tracking-tight text-[#090a0f] leading-snug">
           {title}
         </h1>
@@ -73,16 +123,13 @@ const nextItem = currentIdx >= 0 && currentIdx < allSubpages.length - 1 ? allSub
         <slot />
       </div>
 
-      <!-- Overview Page: Documentation Directory Grid with all subpage links -->
+      <!-- Docs home: "All pages" grid with all subpage links -->
       {isIndex && (
         <section class="mt-14 space-y-8">
           <div>
-            <h2 class="text-xl font-medium text-[#090a0f] tracking-tight mb-1.5">
-              Documentation Directory
+            <h2 class="text-xl font-medium text-[#090a0f] tracking-tight">
+              All pages
             </h2>
-            <p class="text-sm text-[#52525b]">
-              Explore guides, architecture deep-dives, CLI references, and integrations.
-            </p>
           </div>
 
           <div class="space-y-7">
@@ -154,6 +201,7 @@ const nextItem = currentIdx >= 0 && currentIdx < allSubpages.length - 1 ? allSub
         </div>
       )}
     </article>
+    </div>
   </div>
   </div>
 </BaseLayout>
@@ -232,8 +280,20 @@ const nextItem = currentIdx >= 0 && currentIdx < allSubpages.length - 1 ? allSub
     });
   }
 
+  // Gives each cell its column name, for the stacked rows on phones
+  function setupDocsTables() {
+    document.querySelectorAll<HTMLTableElement>('.docs-prose table').forEach((table) => {
+      const names = [...table.querySelectorAll('thead th')].map((th) => th.textContent?.trim() ?? '');
+      table.classList.toggle('is-wide', names.length > 2);
+      table.querySelectorAll('tbody tr').forEach((tr) => {
+        [...tr.children].forEach((td, i) => td.setAttribute('data-label', names[i] ?? ''));
+      });
+    });
+  }
+
   function initDocsScripts() {
     setupDocsCodeBlocks();
+    setupDocsTables();
   }
 
   initDocsScripts();
@@ -436,13 +496,6 @@ const nextItem = currentIdx >= 0 && currentIdx < allSubpages.length - 1 ? allSub
     box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.02);
   }
 
-  @media (max-width: 640px) {
-    .docs-prose table {
-      display: block;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-  }
 
   .docs-prose th {
     background-color: #f8fafc;
@@ -470,6 +523,63 @@ const nextItem = currentIdx >= 0 && currentIdx < allSubpages.length - 1 ? allSub
 
   .docs-prose tr:hover td {
     background-color: #f8fafc;
+  }
+
+  /* Phones (D6-A, 12 Dec 2026): each table row stacks: the first cell on its own line, the other
+     cells under it. In tables with more than 2 columns, each lower cell starts with its column name
+     (data-label, set by setupDocsTables). */
+  @media (max-width: 639px) {
+    .docs-prose table,
+    .docs-prose tbody,
+    .docs-prose tr,
+    .docs-prose td {
+      display: block;
+      width: 100%;
+    }
+    .docs-prose thead {
+      display: none;
+    }
+    .docs-prose table {
+      border: 0;
+      border-top: 1px solid #e2e8f0;
+      box-shadow: none;
+    }
+    .docs-prose tr {
+      padding: 12px 0;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .docs-prose td,
+    .docs-prose tr:last-child td {
+      padding: 0;
+      border: 0;
+    }
+    .docs-prose tr:hover td {
+      background: none;
+    }
+    .docs-prose td:first-child {
+      margin-bottom: 5px;
+      color: #090a0f;
+    }
+    .docs-prose td:first-child code {
+      white-space: nowrap;
+    }
+    .docs-prose table.is-wide td:not(:first-child) + td {
+      margin-top: 3px;
+    }
+    .docs-prose table.is-wide td:not(:first-child)::before {
+      content: attr(data-label);
+      margin-right: 8px;
+      font-family: var(--font-mono, monospace);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+    }
+  }
+
+  /* D3-A (12 Dec 2026): text stops at 720px; code boxes and tables keep the full width */
+  .docs-prose > :where(p, ul, ol, h2, h3, h4, blockquote, hr) {
+    max-width: 720px;
   }
 
   .docs-prose blockquote {
