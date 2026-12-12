@@ -1,3 +1,48 @@
+## [0.4.23] - 2026-12-12
+
+### Features
+
+- _(docs)_ Refund and contact pages, terms billing update, announcements from /admin
+- _(githubapp,worker)_ December github app runs as sessions, pr review, settings (#568)
+- _(web)_ Side list keys in the prompt box menus, web slash commands in the docs (#634)
+- _(web)_ /open shows a session file in a file tab (#634)
+- Prompt box backend for #632 and the shared checkout's other work
+- Settings backends, skills and mcp in cloud runs, spend limits, team base, real stop
+- Turn team accounts off, hide the members page and the invite page (#640)
+- _(docs)_ Add user quotes under built in public, update /me work and projects
+- _(docs)_ Add a blue quote mark above each landing quote
+- _(cli,tui,providers)_ Add local ollama provider with auto-detection and setup (#651)
+- _(admin)_ Secure admin panel with authenticator, new tabs, analytics, system and cloudflare
+- Inbox and email review, pull requests fixes, session dialogs, home tabs, deploy migrations
+- _(docs)_ Blog lives on /me, minimal post pages, new posts; pull request page fixes
+- _(settings)_ Account, defaults and pull requests pages review
+- _(settings, connections)_ Settings pages pass, connections end to end, cloud agents.md
+- _(web, server)_ Session prompt box like home, pull request on ask, connections 4 tabs
+- _(cloud)_ Pick model and reasoning level, credits run claude only, saved conversation
+- Password sign-in, workspace chat review, object storage cleanup, cli fixes
+- Env driven limits and timeouts, real tui and web on landing, readme images
+- _(workspace)_ Computer and terminal tabs, rounded panel, fixed tabs, ui review rounds 1-2
+- _(workspace)_ Changes tab without file tree, plain file names, phone session menu, prompt strip
+- Wide screen zoom for web and landing, sign in button in navbar, static black hero heading
+- Landing tools and pricing sections, site audit fixes, 404 page, auth and settings updates
+- _(docs)_ How it works section, pricing rework, docs page list and legal text from the code
+
+### Bug Fixes
+
+- _(auth)_ Keep active users signed in, retire replaced tokens, drop the chatgpt stub
+- _(docs)_ Type the /me projects list so the optional mobile summary passes typecheck
+- _(sessions)_ Sessions page bug hunt, remove download zip, archive confirm, tests
+- _(github)_ Link github installs after connect, show why a link fails, localhost forward
+- _(deploy)_ Keep retrying the health check while the server starts
+- _(docs)_ Blog subscribe comment broke the type check
+- _(providers)_ Anthropic stream test skips heartbeat chunks
+
+### Miscellaneous Tasks
+
+- _(web)_ Remove the sample auto top-up section from billing (#638)
+- _(docs)_ Update sachin's quote on the landing page
+- _(docs)_ Shorten sachin's quote
+
 ## [0.4.22] - 2026-11-24
 
 ### Features
@@ -37,6 +82,7 @@
 ### Miscellaneous Tasks
 
 - _(server)_ Remove the unused cli-token route
+- _(release)_ V0.4.22
 
 ## [0.4.21] - 2026-11-22
 
@@ -1599,7 +1645,7 @@
 
 ### Bug Fixes
 
-- _(chetan)_ Fix cli renderer err" (#201)
+- _(chaitanya)_ Fix cli renderer err" (#201)
 - _(agent)_ Congif overrides
 - Comprehensive session persistence and TUI UX fixes
 - Comprehensive session persistence and TUI UX fixes (#203)
@@ -1928,7 +1974,7 @@
 ### Bug Fixes
 
 - Profile endpoints
-- _(ui)_ Ui #15 from phasehumans/chetan/ui-redesign
+- _(ui)_ Ui #15 from phasehumans/chaitanya/ui-redesign
 - Auth module and err handling
 - Types and messages
 - _(module)_ Fix modules and setup code-gen(#16)

@@ -1,9 +1,9 @@
 {
-    "version": "0.4.22",
-    "title": "What's New in v0.4.22",
+    "version": "0.4.23",
+    "title": "What's New in v0.4.23",
     "bullets": [
-        "Cloud byok, github login hardening, and landing page refresh",
-        "Email code sign-in and full-screen onboarding"
+        "Refund and contact pages, terms billing update, announcements from /admin",
+        "December github app runs as sessions, pr review, settings"
     ],
     "url": "https://trydecember.com/docs/changelog"
 }

@@ -33,7 +33,10 @@ const blogExternalLinksNewTab = () => (tree, file) => {
     const visit = (node) => {
         if (node.type === 'element' && node.tagName === 'a') {
             const href = String(node.properties?.href ?? '')
-            if (/^https?:\/\//.test(href) && !/^https?:\/\/(www\.)?trydecember\.com(\/|$)/.test(href)) {
+            if (
+                /^https?:\/\//.test(href) &&
+                !/^https?:\/\/(www\.)?trydecember\.com(\/|$)/.test(href)
+            ) {
                 node.properties.target = '_blank'
                 node.properties.rel = ['noopener', 'noreferrer']
             }
