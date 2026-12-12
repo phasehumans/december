@@ -81,10 +81,15 @@ describe('Anthropic Provider (Integration)', () => {
         const provider = anthropicProvider('test-key')
         const gen = provider.stream([{ role: 'user', content: 'Say hi' }])
 
-        const chunks: any[] = []
+        const all: any[] = []
         for await (const chunk of gen) {
-            chunks.push(chunk)
+            all.push(chunk)
         }
+
+        // message_start, the text block opening and message_delta show nothing, but each one
+        // sends a heartbeat so the stream timer starts again (33caf42c). The rest is content.
+        expect(all.filter((chunk) => chunk.type === 'heartbeat')).toHaveLength(3)
+        const chunks = all.filter((chunk) => chunk.type !== 'heartbeat')
 
         // the 7th chunk is the answer as blocks, for an exact replay on the next call
         expect(chunks.length).toBe(7)
