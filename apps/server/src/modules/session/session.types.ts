@@ -471,6 +471,19 @@ export type GetSessionFileContent = {
     path: string
 }
 
+export type SaveSessionFile = {
+    userId: string
+    sessionId: string
+    path: string
+    content: string
+}
+
+/** the file the Editor tab saved; size is in bytes */
+export interface SavedWorkspaceFile {
+    path: string
+    size: number
+}
+
 export type ParseWorkspaceFileRead = {
     path: string
     stdout: string

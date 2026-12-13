@@ -249,6 +249,15 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         [setEditPrompt, setMobileActiveTab]
     )
 
+    // the Editor's "Add to chat": the lines go after what is already typed
+    const handleAddToChat = React.useCallback(
+        (text: string) => {
+            const typed = editPrompt.trimEnd()
+            setEditPrompt(typed ? `${typed} ${text} ` : `${text} `)
+        },
+        [editPrompt, setEditPrompt]
+    )
+
     const [isMobileUpdatingTag, setIsMobileUpdatingTag] = React.useState(false)
     const [isMobileActionsOpen, setIsMobileActionsOpen] = React.useState(false)
 
@@ -746,6 +755,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                 projectType={projectType}
                                 onRefresh={handleRefreshPreview}
                                 onAskAgent={handleAskAgent}
+                                onAddToChat={handleAddToChat}
                                 isChatCollapsed={isChatSidebarCollapsed}
                             />
                         </PanelErrorBoundary>

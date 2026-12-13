@@ -28,6 +28,8 @@ interface CascadeMenuProps {
     placement: 'top' | 'bottom'
     onClose: () => void
     widthClass?: string
+    /** above the rows: the workspace model menu puts Credits | Your keys here */
+    header?: React.ReactNode
     footer?: React.ReactNode
 }
 
@@ -62,6 +64,7 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
     placement,
     onClose,
     widthClass = 'w-[230px]',
+    header,
     footer,
 }) => {
     const rootRef = React.useRef<HTMLDivElement>(null)
@@ -303,6 +306,7 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
                 widthClass
             )}
         >
+            {header}
             {items.map((item, index) => (
                 <button
                     key={item.id}

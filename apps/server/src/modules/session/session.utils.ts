@@ -541,6 +541,36 @@ export const READ_WORKSPACE_FILE_SCRIPT = [
     `head -c ${MAX_OPEN_FILE_BYTES} -- "$f" | base64`,
 ].join('\n')
 
+/**
+ * Saves one file of the workspace in the session machine. The text was put in the TMP
+ * file first (too big for an env value); the path comes in as FILE_PATH, never in the
+ * command text. realpath keeps the parent folder and any file that is there (or a link)
+ * inside ROOT, and only a plain file is written over. cat keeps the file's mode. No
+ * folder is made. TMP is removed on every exit. It prints "saved" or "missing".
+ */
+export const WRITE_WORKSPACE_FILE_SCRIPT = [
+    `trap 'rm -f -- "$TMP"' EXIT`,
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
+    'target="$root/$FILE_PATH"',
+    'name=$(basename -- "$target")',
+    'case "$name" in ""|.|..|/) echo missing; exit 0 ;; esac',
+    'd=$(realpath -- "$(dirname -- "$target")" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$d" in "$root"|"$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    '[ -d "$d" ] || { echo missing; exit 0; }',
+    'f="$d/$name"',
+    'if [ -e "$f" ] || [ -L "$f" ]; then',
+    '    f=$(realpath -- "$f" 2>/dev/null) || { echo missing; exit 0; }',
+    '    case "$f" in "$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    '    [ -f "$f" ] || { echo missing; exit 0; }',
+    'fi',
+    'cat -- "$TMP" > "$f" 2>/dev/null || { echo missing; exit 0; }',
+    'echo saved',
+].join('\n')
+
+/** true when the save script printed "saved" on a line of its own */
+export const isWorkspaceFileSaved = (stdout: string): boolean =>
+    stdout.split('\n').some((line) => line.trim() === 'saved')
+
 /** the file the read script printed; a binary file is not shown */
 export const parseWorkspaceFileRead = (data: ParseWorkspaceFileRead): WorkspaceFileContent => {
     const { path, stdout } = data

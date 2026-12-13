@@ -158,6 +158,11 @@ const turnChangedPaths = (messages: { role: string; blocks?: MessageBlock[] }[])
 
 const EMPTY_PATHS = new Set<string>()
 
+/** where "Open in Editor" puts the cursor: the first added line, else the first hunk */
+const firstChangedLine = (file: ParsedFileDiff): number | undefined =>
+    file.lines.find((line) => line.type === 'added' && line.newLine)?.newLine ??
+    file.lines.find((line) => line.newLine)?.newLine
+
 /** grey rows while the sandbox diff is read (C12-A) */
 const ChangesSkeleton: React.FC = () => (
     <div
@@ -445,12 +450,15 @@ export const ChangesWorkspace: React.FC<{
                                                 </Tooltip>
                                             )}
                                             {file.action !== 'deleted' && (
-                                                <Tooltip content="Open file" position="top">
+                                                <Tooltip content="Open in Editor" position="top">
                                                     <button
                                                         type="button"
-                                                        aria-label="Open file"
+                                                        aria-label="Open in Editor"
                                                         onClick={() =>
-                                                            requestWorkspaceFile(file.filePath)
+                                                            requestWorkspaceFile(
+                                                                file.filePath,
+                                                                firstChangedLine(file)
+                                                            )
                                                         }
                                                         className={iconButtonClass}
                                                     >

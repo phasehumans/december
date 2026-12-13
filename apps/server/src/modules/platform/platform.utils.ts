@@ -72,3 +72,38 @@ export const executeSandboxCommand = async (
         stderr,
     }
 }
+
+export interface SandboxFileWriteOptions {
+    sandboxId?: string | null
+    path: string
+    content: string
+}
+
+let mockSandboxWriter: ((options: SandboxFileWriteOptions) => Promise<void>) | null = null
+
+export const setMockSandboxWriter = (
+    writer: ((options: SandboxFileWriteOptions) => Promise<void>) | null
+) => {
+    mockSandboxWriter = writer
+}
+
+/**
+ * Writes a whole file into the sandbox through the E2B file API. Text too big for an env
+ * value or a command argument goes this way. With no E2B key, a mock- id or in tests it
+ * writes nothing.
+ */
+export const writeSandboxFile = async (options: SandboxFileWriteOptions): Promise<void> => {
+    if (mockSandboxWriter) {
+        return mockSandboxWriter(options)
+    }
+
+    const { sandboxId, path, content } = options
+
+    const apiKey = env.E2B_API_KEY
+    if (!apiKey || !sandboxId || sandboxId.startsWith('mock-') || process.env.NODE_ENV === 'test') {
+        return
+    }
+
+    const sandbox = await Sandbox.connect(sandboxId, { apiKey })
+    await sandbox.files.write(path, content)
+}

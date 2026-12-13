@@ -88,6 +88,8 @@ export interface ChatPromptInputProps {
     isApplyingEdit: boolean
     isAuthenticated?: boolean
     onOpenAuth?: () => void
+    /** the workspace box (PM1-B): one line of text over a tight control row */
+    compact?: boolean
 }
 
 export interface ChatSidebarProps {

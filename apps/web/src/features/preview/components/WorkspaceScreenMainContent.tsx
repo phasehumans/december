@@ -2,7 +2,7 @@ import React from 'react'
 
 import { ChangesWorkspace } from './ChangesWorkspace'
 import { DesktopWorkspace } from './DesktopWorkspace'
-import { FileWorkspace } from './FileWorkspace'
+import { EditorWorkspace, type EditorRequest } from './EditorWorkspace'
 import { PullRequestsWorkspace } from './PullRequestsWorkspace'
 import { TerminalWorkspace } from './TerminalWorkspace'
 import { WorkspaceHeaderViewTabs } from './WorkspaceHeaderViewTabs'
@@ -19,6 +19,7 @@ import {
     clearWorkspaceTabRequest,
     onWorkspaceTabRequest,
     peekWorkspaceChangesPath,
+    peekWorkspaceFileLine,
     peekWorkspaceFilePath,
     peekWorkspaceTabRequest,
 } from '@/features/preview/lib/workspaceTabRequest'
@@ -52,6 +53,8 @@ interface WorkspaceScreenMainContentProps {
     onRefresh?: () => void
     /** puts text in the session's prompt box (the Computer's "Ask the agent to fix") */
     onAskAgent?: (text: string) => void
+    /** adds "path:7-8" to the session's prompt box (the Editor's "Add to chat") */
+    onAddToChat?: (text: string) => void
     /** the chat column is closed: the panel keeps a gap on its left too */
     isChatCollapsed?: boolean
 }
@@ -71,14 +74,16 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     previewSessionError,
     projectType,
     onAskAgent,
+    onAddToChat,
     isChatCollapsed = false,
 }) => {
     const [activeTab, setActiveTab] = React.useState<WorkspaceTabId>('changes')
     const initialMountRef = React.useRef(true)
     const prevFilePathRef = React.useRef<string | null>(activeGeneratedFilePath || null)
     const pullRequest = useAppStore((state) => state.pullRequest)
-    // the file that /open shows in the file tab
-    const [openFilePath, setOpenFilePath] = React.useState<string | null>(null)
+    // the file /open or "Open in Editor" asked the Editor tab for
+    const [editorRequest, setEditorRequest] = React.useState<EditorRequest | null>(null)
+    const editorRequestIdRef = React.useRef(0)
     // the file a chat row asked to see in Changes
     const [changesFocus, setChangesFocus] = React.useState<ChangesFocus | null>(null)
     const focusIdRef = React.useRef(0)
@@ -93,17 +98,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         }),
         [workspaceCounts.changes]
     )
-    const fileTab = React.useMemo(
-        () =>
-            openFilePath
-                ? {
-                      id: 'file' as const,
-                      label: openFilePath.split('/').pop() || openFilePath,
-                  }
-                : undefined,
-        [openFilePath]
-    )
-
     const availablePrs = React.useMemo(() => {
         if (!pullRequest) return []
         return [
@@ -114,19 +108,18 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         ]
     }, [pullRequest])
 
-    // a fixed set: Changes, Computer, Terminal, the PR when the session has one, and the
-    // file /open shows
+    // a fixed set: Changes, Editor, Computer, Terminal, and the PR when the session has one
     const openTabs = React.useMemo<WorkspaceTabId[]>(
         () => [
             'changes',
+            'editor',
             'desktop',
             'shell',
             ...(pullRequest ? (['pull_requests'] as const) : []),
-            ...(openFilePath ? (['file'] as const) : []),
         ],
-        [pullRequest, openFilePath]
+        [pullRequest]
     )
-    // a tab that left the set (the PR, a closed file) gives way to Changes
+    // a tab that left the set (the PR) gives way to Changes
     const shownTab: WorkspaceTabId = openTabs.includes(activeTab) ? activeTab : 'changes'
 
     React.useEffect(() => {
@@ -139,12 +132,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
             setActiveTab('changes')
         }
     }, [activeGeneratedFilePath])
-
-    // only the file tab closes
-    const handleCloseFile = () => {
-        setOpenFilePath(null)
-        if (activeTab === 'file') setActiveTab('changes')
-    }
 
     const machine = useSessionMachine(projectId)
     const resumeMachine = machine.resume
@@ -163,7 +150,15 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
             if (requested === 'file') {
                 const path = peekWorkspaceFilePath()
                 if (!path) return
-                setOpenFilePath(path)
+                editorRequestIdRef.current += 1
+                setEditorRequest({
+                    path,
+                    line: peekWorkspaceFileLine() ?? undefined,
+                    id: editorRequestIdRef.current,
+                })
+                clearWorkspaceTabRequest()
+                setActiveTab('editor')
+                return
             }
             if (requested === 'changes') {
                 const path = peekWorkspaceChangesPath()
@@ -192,10 +187,8 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     openTabs={openTabs}
                     activeTab={shownTab}
                     setActiveTab={setActiveTab}
-                    onCloseFile={handleCloseFile}
                     onBack={onBack}
                     availablePrs={availablePrs}
-                    fileTab={fileTab}
                     counts={tabCounts}
                 />
 
@@ -250,12 +243,22 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                 />
             )}
 
-            {shownTab === 'file' && openFilePath && (
-                <FileWorkspace
+            {/* kept in the page while other tabs show, so unsaved text stays */}
+            <div
+                className={
+                    shownTab === 'editor' ? 'flex-1 min-h-0 flex flex-col w-full h-full' : 'hidden'
+                }
+            >
+                <EditorWorkspace
                     sessionId={previewSession?.previewId || projectId || undefined}
-                    path={openFilePath}
+                    request={editorRequest}
+                    isVisible={shownTab === 'editor'}
+                    machineStatus={machine.status}
+                    onResume={handleResume}
+                    isResuming={machine.isResuming}
+                    onAddToChat={onAddToChat}
                 />
-            )}
+            </div>
         </div>
     )
 }

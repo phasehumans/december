@@ -83,6 +83,10 @@ const useModelText = (props: ModelControlProps) => {
     return levels.includes(level) ? `${name} · ${REASONING_LABELS[level]}` : name
 }
 
+/** the workspace box: the model without its version, "Opus · High" (the menu has the rest) */
+const shortModelText = (text: string, source: BillingSource) =>
+    source === 'OWN_KEY' ? text : text.replace(/^(\S+) [\d.]+(?= ·|$)/, '$1')
+
 /** the levels of the picked model, under its models in the model menu */
 const LevelList: React.FC<ModelControlProps & { onPicked?: () => void }> = (props) => {
     const { selectedLevel = DEFAULT_REASONING_LEVEL, onSelectLevel, onPicked } = props
@@ -523,11 +527,21 @@ export const useModelsLevel = (props: ModelControlProps, onPicked: () => void) =
  * The credits / keys switch is `SourceSwitch`, next to the mic. Phones use
  * `PhoneModelText` and the Configuration sheet in its place.
  */
-export const ModelControl: React.FC<ModelControlProps> = (props) => {
-    const { selectedModel, selectedProvider, onSelectModel } = props
+export const ModelControl: React.FC<
+    ModelControlProps & {
+        /**
+         * the workspace box (PM3-B, PM6-B): plain short text with no pill edge, and
+         * Credits | Your keys at the top of the menu in place of the footer switch
+         */
+        compact?: boolean
+        onOpenAuth?: () => void
+    }
+> = (props) => {
+    const { selectedModel, selectedProvider, onSelectModel, compact = false, onOpenAuth } = props
     const navigate = useNavigate()
     const { groups, isOnKey } = useModelSource(props)
-    const text = useModelText(props)
+    const fullText = useModelText(props)
+    const text = compact ? shortModelText(fullText, props.selectedSource) : fullText
     const [isMenuOpen, setIsMenuOpen] = React.useState(false)
     const [menuPlacement, setMenuPlacement] = React.useState<'top' | 'bottom'>('bottom')
     const menuRef = React.useRef<HTMLDivElement>(null)
@@ -563,6 +577,12 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
         />
     )
     const levels = <LevelList {...props} onPicked={closeMenu} />
+    // the workspace box has no footer switch: Credits | Your keys opens the menu
+    const sourceHeader = compact ? (
+        <div className="px-1 pt-0.5 pb-1.5">
+            <SourceSwitch {...props} onOpenAuth={onOpenAuth} variant="words" />
+        </div>
+    ) : null
     const providerItems: CascadeItem[] = groups.map((group) => ({
         id: group.provider,
         label: group.name,
@@ -586,7 +606,10 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                     }
                     setIsMenuOpen(!isMenuOpen)
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8E8E8E] hover:text-[#EDEDEF] hover:bg-white/5 transition-all outline-none cursor-pointer touch-manipulation border border-white/5 min-w-0 max-w-full"
+                className={cn(
+                    'flex items-center gap-1.5 py-1 rounded-full text-[12px] font-medium text-[#8E8E8E] hover:text-[#EDEDEF] transition-all outline-none cursor-pointer touch-manipulation min-w-0 max-w-full',
+                    compact ? 'px-1.5' : 'px-2.5 hover:bg-white/5 border border-white/5'
+                )}
             >
                 <span className="truncate max-w-[180px]">{text}</span>
                 <Icons.ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
@@ -605,6 +628,7 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                                 : 'top-[calc(100%+8px)]'
                         )}
                     >
+                        {sourceHeader}
                         {isOnKey ? (
                             modelList(groups[0])
                         ) : (
@@ -619,6 +643,7 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                         ariaLabel="Your keys"
                         placement={menuPlacement}
                         onClose={closeMenu}
+                        header={sourceHeader}
                         footer={
                             <>
                                 {levels}

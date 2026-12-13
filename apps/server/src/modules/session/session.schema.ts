@@ -273,6 +273,15 @@ export const getSessionFileContentQuerySchema = z.object({
     path: z.string().min(1, 'path is required'),
 })
 
+export const saveSessionFileParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
+export const saveSessionFileBodySchema = z.object({
+    path: z.string().min(1, 'path is required').max(1024, 'path is too long'),
+    content: z.string({ error: 'content is required' }),
+})
+
 export const getSessionPullRequestsParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })

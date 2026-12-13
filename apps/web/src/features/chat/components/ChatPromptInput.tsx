@@ -153,7 +153,14 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                 onClick={handleContainerClick}
                 className="relative group rounded-[17px] bg-[#1F1F1F] border border-[#313131] focus-within:border-white/10 transition-all duration-300 ease-out flex flex-col cursor-text"
             >
-                <div className="pt-[12px] pl-5 pr-5 pb-1 min-h-[64px] relative">
+                <div
+                    className={
+                        // PM1-B: the workspace box is one line of text over a tight row
+                        props.compact
+                            ? 'pt-[9px] pl-4 pr-4 pb-0.5 min-h-[34px] relative'
+                            : 'pt-[12px] pl-5 pr-5 pb-1 min-h-[64px] relative'
+                    }
+                >
                     {(slash.chips.length > 0 || attachments.length > 0) && (
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                             {attachments.map((file, index) => (
@@ -213,7 +220,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                         onClick={handleSelect}
                         placeholder={placeholderText}
                         autoFocus={props.autoFocus !== false}
-                        className="w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white resize-none focus:outline-none z-10 font-sans font-medium leading-relaxed p-0 m-0 border-none text-[14.5px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                        className={`w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white resize-none focus:outline-none z-10 font-sans font-medium leading-relaxed p-0 m-0 border-none ${props.compact ? 'text-[14px]' : 'text-[14.5px]'} [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden`}
                         rows={1}
                     />
 
@@ -354,6 +361,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     onPickSession={handleSelectSession}
                     onPickSecret={handleSelectSecret}
                     onPickSkill={slash.addSkillChip}
+                    compact={Boolean(props.compact)}
                 />
             </div>
         </div>

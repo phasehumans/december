@@ -38,6 +38,14 @@ const createPullRequestLimiter = createRateLimiter({
     prefix: 'rl:session-pull-request:',
 })
 
+// each save writes a file into the session machine; cap it per user
+const saveFileLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    limit: 60,
+    message: 'Too many saves. Try again in a minute.',
+    prefix: 'rl:session-save-file:',
+})
+
 const sessionRouter = Router()
 
 sessionRouter.use(authMiddleware)
@@ -64,6 +72,7 @@ sessionRouter.put('/:id/tags', sessionController.updateSessionTags)
 sessionRouter.delete('/:id', sessionController.deleteSession)
 sessionRouter.get('/:id/diff', sessionController.getSessionDiff)
 sessionRouter.get('/:id/file', sessionController.getSessionFileContent)
+sessionRouter.put('/:id/file', saveFileLimiter, sessionController.saveSessionFile)
 sessionRouter.get('/:id/pull-requests', sessionController.getSessionPullRequests)
 sessionRouter.post(
     '/:id/pull-request',

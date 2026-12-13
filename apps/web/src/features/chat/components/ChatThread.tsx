@@ -354,6 +354,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     onStop={
                         projectId ? () => generationAPI.stopSessionStream(projectId) : undefined
                     }
+                    compact
                 />
             </div>
         </div>

@@ -1,14 +1,14 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterEach, describe, expect, mock, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 
 if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const files: Record<string, string> = {
-    'src/app.ts': 'const a = 1\nconst b = 2\nexport { a, b }',
-}
+const files: Record<string, string> = {}
+const saves: { sessionId: string; path: string; content: string }[] = []
+let saveError: Error | null = null
 
 mock.module('../src/features/preview/api/sessionFiles', () => ({
     sessionFilesAPI: {
@@ -16,31 +16,89 @@ mock.module('../src/features/preview/api/sessionFiles', () => ({
             path,
             content: files[path] ?? '',
         }),
+        listSessionFiles: async () => ({ files: Object.keys(files).sort(), truncated: false }),
+        saveSessionFile: async (sessionId: string, path: string, content: string) => {
+            if (saveError) throw saveError
+            saves.push({ sessionId, path, content })
+            files[path] = content
+            return { path, size: content.length }
+        },
     },
 }))
 
-const { render, screen, cleanup } = await import('@testing-library/react')
+const { render, screen, cleanup, fireEvent, waitFor, act } = await import('@testing-library/react')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
-const { FileWorkspace } = await import('../src/features/preview/components/FileWorkspace')
+const { EditorView } = await import('@codemirror/view')
+const { useAppStore } = await import('../src/app/store')
+const { EditorWorkspace } = await import('../src/features/preview/components/EditorWorkspace')
 const { parseOpenCommand } = await import('../src/features/home/slash/slashModel')
 const {
     clearWorkspaceTabRequest,
+    peekWorkspaceFileLine,
     peekWorkspaceFilePath,
     peekWorkspaceTabRequest,
     requestWorkspaceFile,
 } = await import('../src/features/preview/lib/workspaceTabRequest')
+const { buildEditorTree, lineReference, parentFolders, quickOpenResults, scoreFilePath } =
+    await import('../src/features/preview/lib/editorFiles')
+
+beforeEach(() => {
+    for (const key of Object.keys(files)) delete files[key]
+    files['src/app.ts'] = 'const a = 1\nconst b = 2\nexport { a, b }'
+    files['src/lib/util.ts'] = 'export const util = true'
+    saves.length = 0
+    saveError = null
+    useAppStore.setState({ gitDiff: null, messages: [] })
+})
 
 afterEach(() => {
     cleanup()
     clearWorkspaceTabRequest()
 })
 
-const renderFile = (path: string) =>
-    render(
-        <QueryClientProvider client={new QueryClient()}>
-            <FileWorkspace sessionId="session-1" path={path} />
+type Props = React.ComponentProps<typeof EditorWorkspace>
+
+const renderEditor = (props: Partial<Props> = {}) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const all: Props = {
+        sessionId: 'session-1',
+        isVisible: true,
+        machineStatus: 'ready',
+        ...props,
+    }
+    const view = render(
+        <QueryClientProvider client={client}>
+            <EditorWorkspace {...all} />
         </QueryClientProvider>
     )
+    return {
+        ...view,
+        rerenderWith: (next: Partial<Props>) =>
+            view.rerender(
+                <QueryClientProvider client={client}>
+                    <EditorWorkspace {...all} {...next} />
+                </QueryClientProvider>
+            ),
+    }
+}
+
+const editorView = () => {
+    const dom = screen.getByTestId('editor-host').querySelector('.cm-editor') as HTMLElement
+    const view = EditorView.findFromDOM(dom)
+    if (!view) throw new Error('no editor')
+    return view
+}
+
+// CodeMirror's Mod is Cmd on a Mac and Ctrl elsewhere
+const isMac = /Mac/.test(navigator.platform)
+const saveKey = { key: 's', keyCode: 83, metaKey: isMac, ctrlKey: !isMac }
+
+const openedText = async (text: RegExp) =>
+    waitFor(() => {
+        expect(editorView().state.doc.toString()).toMatch(text)
+        // the editor shows once its file is in
+        expect(screen.getByTestId('editor-host').classList.contains('hidden')).toBe(false)
+    })
 
 describe('/open', () => {
     test('reads the file after the command', () => {
@@ -52,21 +110,195 @@ describe('/open', () => {
         expect(parseOpenCommand('please /open x')).toBe(null)
     })
 
-    test('asks the workspace for the file tab with the path', () => {
+    test('asks the workspace for the file, with a line when given', () => {
         requestWorkspaceFile('src/app.ts')
         expect(peekWorkspaceTabRequest()).toBe('file')
         expect(peekWorkspaceFilePath()).toBe('src/app.ts')
+        expect(peekWorkspaceFileLine()).toBe(null)
+        requestWorkspaceFile('src/app.ts', 12)
+        expect(peekWorkspaceFileLine()).toBe(12)
+    })
+})
+
+describe('editor file helpers', () => {
+    test('⌘P search: letters in order, file name first', () => {
+        expect(scoreFilePath('src/app.ts', 'xyz')).toBe(null)
+        expect(scoreFilePath('src/app.ts', 'app')).not.toBe(null)
+        const results = quickOpenResults({
+            files: ['src/app.ts', 'apps/web/package.json', 'src/lib/apple.ts'],
+            recent: [],
+            changed: [],
+            query: 'app',
+        })
+        expect(results[0]).toBe('src/app.ts')
+        expect(results).toHaveLength(3)
     })
 
-    test('the file tab shows the file with line numbers', async () => {
-        renderFile('src/app.ts')
-        expect(await screen.findByText(/const a = 1/)).toBeTruthy()
-        const gutter = screen.getByTestId('file-workspace').querySelector('pre[aria-hidden]')
-        expect(gutter?.textContent).toBe('1\n2\n3')
+    test('⌘P with nothing typed lists recent, then changed, then the other files', () => {
+        expect(
+            quickOpenResults({
+                files: ['a.ts', 'b.ts', 'c.ts'],
+                recent: ['b.ts'],
+                changed: ['c.ts', 'b.ts'],
+                query: '',
+            })
+        ).toEqual(['b.ts', 'c.ts', 'a.ts'])
     })
 
-    test('a missing file says so', async () => {
-        renderFile('nope.ts')
-        expect(await screen.findByText('Empty or not found.')).toBeTruthy()
+    test('the Files list: folders first, by name', () => {
+        const tree = buildEditorTree(['src/b.ts', 'README.md', 'src/a/x.ts', 'src/a.ts'])
+        expect(tree.map((n) => n.name)).toEqual(['src', 'README.md'])
+        expect(tree[0].children.map((n) => n.name)).toEqual(['a', 'a.ts', 'b.ts'])
+        expect(parentFolders('src/a/x.ts')).toEqual(['src', 'src/a'])
+        expect(lineReference('src/a.ts', 7, 8)).toBe('src/a.ts:7-8')
+        expect(lineReference('src/a.ts', 7, 7)).toBe('src/a.ts:7')
+    })
+})
+
+describe('Editor tab', () => {
+    test('no file open: a drawing and Open a file, which opens ⌘P', async () => {
+        renderEditor()
+        expect(screen.getByText('No file open')).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', { name: 'Open a file' }))
+        expect(screen.getByRole('dialog', { name: 'Go to file' })).toBeTruthy()
+    })
+
+    test('no sandbox: says so', () => {
+        renderEditor({ machineStatus: 'none' })
+        expect(screen.getByText('No sandbox running')).toBeTruthy()
+    })
+
+    test('a requested file opens with its path', async () => {
+        renderEditor({ request: { path: '/src/app.ts', id: 1 } })
+        await openedText(/const a = 1/)
+        expect(screen.getByTitle('src/app.ts').textContent).toBe('src/app.ts')
+    })
+
+    test('typing shows the unsaved dot; ⌘S saves to the sandbox and clears it', async () => {
+        renderEditor({ request: { path: 'src/app.ts', id: 1 } })
+        await openedText(/const a = 1/)
+        const view = editorView()
+        act(() => {
+            view.dispatch({ changes: { from: 0, insert: '// top\n' } })
+        })
+        expect(screen.getByTestId('editor-unsaved')).toBeTruthy()
+        await act(async () => {
+            fireEvent.keyDown(view.contentDOM, saveKey)
+        })
+        await waitFor(() => expect(saves).toHaveLength(1))
+        expect(saves[0]).toEqual({
+            sessionId: 'session-1',
+            path: 'src/app.ts',
+            content: '// top\nconst a = 1\nconst b = 2\nexport { a, b }',
+        })
+        await waitFor(() => expect(screen.queryByTestId('editor-unsaved')).toBeNull())
+    })
+
+    test('a refused save shows its message', async () => {
+        saveError = new Error('This file is too big to save here.')
+        renderEditor({ request: { path: 'src/app.ts', id: 1 } })
+        await openedText(/const a = 1/)
+        const view = editorView()
+        act(() => {
+            view.dispatch({ changes: { from: 0, insert: 'x' } })
+        })
+        await act(async () => {
+            fireEvent.keyDown(view.contentDOM, saveKey)
+        })
+        expect((await screen.findByRole('alert')).textContent).toContain(
+            'This file is too big to save here.'
+        )
+        expect(screen.getByTestId('editor-unsaved')).toBeTruthy()
+    })
+
+    test('paused: read only with Resume, and nothing is typed', async () => {
+        let resumed = 0
+        renderEditor({
+            request: { path: 'src/app.ts', id: 1 },
+            machineStatus: 'paused',
+            onResume: () => {
+                resumed += 1
+            },
+        })
+        await openedText(/const a = 1/)
+        expect(screen.getByText('Paused, read only')).toBeTruthy()
+        expect(editorView().state.readOnly).toBe(true)
+        fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+        expect(resumed).toBe(1)
+    })
+
+    test('⌘P lists the files and opens one', async () => {
+        renderEditor({ request: { path: 'src/app.ts', id: 1 } })
+        await openedText(/const a = 1/)
+        fireEvent.keyDown(window, { key: 'p', metaKey: true })
+        const input = screen.getByPlaceholderText('Go to file')
+        fireEvent.change(input, { target: { value: 'util' } })
+        await screen.findByText('util.ts')
+        fireEvent.keyDown(input, { key: 'Enter' })
+        await openedText(/export const util = true/)
+    })
+
+    test('opening another file with unsaved text asks first', async () => {
+        const { rerenderWith } = renderEditor({ request: { path: 'src/app.ts', id: 1 } })
+        await openedText(/const a = 1/)
+        act(() => {
+            editorView().dispatch({ changes: { from: 0, insert: 'x' } })
+        })
+        rerenderWith({ request: { path: 'src/lib/util.ts', id: 2 } })
+        expect(screen.getByText('app.ts has unsaved changes')).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+        await openedText(/export const util = true/)
+        expect(saves).toHaveLength(0)
+    })
+
+    test('December edits the open file: it reloads, or asks when there is unsaved text', async () => {
+        useAppStore.setState({
+            gitDiff:
+                'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,1 +1,1 @@\n-const a = 0\n+const a = 1\n',
+        })
+        renderEditor({ request: { path: 'src/app.ts', id: 1 } })
+        await openedText(/const a = 1/)
+
+        files['src/app.ts'] = 'const a = 2'
+        act(() => {
+            useAppStore.setState({
+                gitDiff:
+                    'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,1 +1,1 @@\n-const a = 0\n+const a = 2\n',
+            })
+        })
+        await openedText(/^const a = 2$/)
+
+        act(() => {
+            editorView().dispatch({ changes: { from: 0, insert: '// mine\n' } })
+        })
+        files['src/app.ts'] = 'const a = 3'
+        act(() => {
+            useAppStore.setState({
+                gitDiff:
+                    'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,1 +1,1 @@\n-const a = 0\n+const a = 3\n',
+            })
+        })
+        expect(await screen.findByText('December changed this file')).toBeTruthy()
+        expect(editorView().state.doc.toString()).toBe('// mine\nconst a = 2')
+        fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
+        await openedText(/^const a = 3$/)
+    })
+
+    test('picked lines go to the chat as path:from-to', async () => {
+        const added: string[] = []
+        renderEditor({
+            request: { path: 'src/app.ts', id: 1 },
+            onAddToChat: (text) => added.push(text),
+        })
+        await openedText(/const a = 1/)
+        const view = editorView()
+        act(() => {
+            view.dispatch({ selection: { anchor: 0, head: view.state.doc.line(2).to } })
+        })
+        // happy-dom has no layout: the place of the button is made up
+        view.coordsAtPos = () => ({ top: 10, bottom: 20, left: 30, right: 40 })
+        fireEvent.mouseUp(screen.getByTestId('editor-host'))
+        fireEvent.click(await screen.findByTestId('editor-add-to-chat'))
+        expect(added).toEqual(['src/app.ts:1-2'])
     })
 })

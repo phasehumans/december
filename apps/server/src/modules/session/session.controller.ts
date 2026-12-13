@@ -30,6 +30,8 @@ import {
     getSessionDiffParamsSchema,
     getSessionFileContentParamsSchema,
     getSessionFileContentQuerySchema,
+    saveSessionFileBodySchema,
+    saveSessionFileParamsSchema,
     getSessionPullRequestsParamsSchema,
     createSessionPullRequestParamsSchema,
     getSessionPreviewPortParamsSchema,
@@ -435,6 +437,21 @@ export const getSessionFileContent = asyncHandler(async (req: Request, res: Resp
     return sendSuccess(res, 'session file content fetched successfully', result)
 })
 
+export const saveSessionFile = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = saveSessionFileParamsSchema.parse(req.params)
+    const { path, content } = saveSessionFileBodySchema.parse(req.body)
+
+    const result = await sessionService.saveSessionFile({
+        userId,
+        sessionId: id,
+        path,
+        content,
+    })
+    return sendSuccess(res, 'session file saved successfully', result)
+})
+
 export const getSessionPullRequests = asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
@@ -578,6 +595,7 @@ export const sessionController = {
     smartSearchSessions,
     getSessionDiff,
     getSessionFileContent,
+    saveSessionFile,
     getSessionPullRequests,
     createSessionPullRequest,
     getSessionPreviewPort,

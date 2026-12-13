@@ -13,7 +13,7 @@ const { ChangesWorkspace } = await import('../src/features/preview/components/Ch
 const { bulkyKindOf, parseUnifiedGitDiff } =
     await import('../src/features/preview/utils/diffParser')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
-const { clearWorkspaceTabRequest, peekWorkspaceFilePath } =
+const { clearWorkspaceTabRequest, peekWorkspaceFileLine, peekWorkspaceFilePath } =
     await import('../src/features/preview/lib/workspaceTabRequest')
 
 const BINARY = `diff --git a/public/logo.png b/public/logo.png
@@ -233,11 +233,12 @@ describe('the Changes tab', () => {
         expect(screen.getByTestId('diff-note').textContent).toBe('No newline at end of file')
     })
 
-    test('Open file asks the file tab for that file', () => {
+    test('Open in Editor asks the Editor tab for that file at its first changed line', () => {
         useAppStore.setState({ gitDiff: NEW_FILE })
         render(<ChangesWorkspace />)
-        fireEvent.click(screen.getByRole('button', { name: 'Open file' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Open in Editor' }))
         expect(peekWorkspaceFilePath()).toBe('apps/server/src/lib/rate-limit.ts')
+        expect(peekWorkspaceFileLine()).toBe(1)
     })
 
     test('while December works, files the turn changed get a blue dot', () => {

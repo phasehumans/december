@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { prisma } from '@december/database'
 import {
     createRepoInstallationToken,
@@ -46,7 +48,7 @@ import { byokService } from '../byok/byok.service'
 import { cliDispatcher } from '../cli/cli.dispatcher'
 import { integrationsService } from '../integration/integration.service'
 import { notificationService } from '../notification/notification.service'
-import { executeSandboxCommand } from '../platform/platform.utils'
+import { executeSandboxCommand, writeSandboxFile } from '../platform/platform.utils'
 import { runtimeService } from '../runtime/runtime.service'
 import { secretsService } from '../secrets/secrets.service'
 import { usageService } from '../usage/usage.service'
@@ -75,6 +77,9 @@ import {
     toGitHostName,
     parseWorkspaceFileRead,
     READ_WORKSPACE_FILE_SCRIPT,
+    WRITE_WORKSPACE_FILE_SCRIPT,
+    isWorkspaceFileSaved,
+    MAX_OPEN_FILE_BYTES,
     parseBrowserSteps,
     toTerminalStatus,
 } from './session.utils'
@@ -114,6 +119,8 @@ import type {
     GetSessionDiff,
     GetSessionFileContent,
     WorkspaceFileContent,
+    SaveSessionFile,
+    SavedWorkspaceFile,
     GetSessionPullRequests,
     SessionPullRequest,
     CreateSessionPullRequest,
@@ -1659,6 +1666,50 @@ const getSessionFileContent = async (
     return parseWorkspaceFileRead({ path: cleanPath, stdout })
 }
 
+/** saves the Editor tab's text over a file of the workspace in the session machine */
+const saveSessionFile = async (data: SaveSessionFile): Promise<SavedWorkspaceFile> => {
+    const { userId, sessionId, path, content } = data
+    const session = await sessionRepository.findSessionRunState(sessionId, userId)
+    if (!session) {
+        throw new AppError('Session not found', 404)
+    }
+
+    const cleanPath = path.replace(/^\/+/, '')
+    const hasMachine =
+        session.vmId && (session.sandboxStatus === 'RUNNING' || session.sandboxStatus === 'PAUSED')
+    if (!hasMachine) {
+        throw new AppError('This session has no machine. Send a message to start one.', 409)
+    }
+    if (session.sandboxStatus === 'PAUSED') {
+        throw new AppError('The computer is paused. Resume it to save.', 409)
+    }
+
+    const size = Buffer.byteLength(content, 'utf8')
+    if (size > MAX_OPEN_FILE_BYTES) {
+        throw new AppError('This file is too big to save here.', 413)
+    }
+
+    const tmpPath = `/tmp/december-save-${randomUUID()}`
+    let stdout: string
+    try {
+        await writeSandboxFile({ sandboxId: session.vmId, path: tmpPath, content })
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: WRITE_WORKSPACE_FILE_SCRIPT,
+            envs: { ROOT: '/workspace', FILE_PATH: cleanPath, TMP: tmpPath },
+            timeoutMs: env.WORKSPACE_FILE_READ_TIMEOUT_MS,
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not save ${cleanPath} in session ${sessionId}:`, error)
+        throw new AppError('Could not save the file to the session machine.', 502)
+    }
+    if (!isWorkspaceFileSaved(stdout)) {
+        throw new AppError('Could not save this path.', 400)
+    }
+    return { path: cleanPath, size }
+}
+
 const getSessionPullRequests = async (
     data: GetSessionPullRequests
 ): Promise<{ pullRequest: SessionPullRequest | null; pushedBranch: string | null }> => {
@@ -2595,6 +2646,7 @@ export const sessionService = {
     smartSearchSessions,
     getSessionDiff,
     getSessionFileContent,
+    saveSessionFile,
     getSessionPullRequests,
     createSessionPullRequest,
     getSessionPreviewPort,

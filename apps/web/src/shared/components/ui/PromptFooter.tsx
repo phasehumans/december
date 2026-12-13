@@ -82,6 +82,11 @@ interface PromptFooterProps {
     onPickSession?: (session: BackendSession) => void
     onPickSecret?: (secret: { name: string }) => void
     onPickSkill?: (name: string) => void
+    /**
+     * the workspace box: tighter rows, no Credits | Your keys switch (it is in the model
+     * menu), short model text, one button for mic, stop and send
+     */
+    compact?: boolean
 }
 
 const iconButtonClass =
@@ -137,6 +142,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     onPickSession,
     onPickSecret,
     onPickSkill,
+    compact = false,
 }) => {
     // during a run the send button is off, but not in a session that takes new messages
     const sendBlocked = isLoading && !sendWhileLoading
@@ -356,8 +362,92 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
         return () => document.removeEventListener('mousedown', handleClickOutside)
     }, [])
 
+    const buttonSize = compact ? 'w-[26px] h-[26px]' : 'w-8 h-8'
+    const showStop = Boolean(isLoading && onStop && !hasInput)
+    const micButton = (
+        <div className="relative group/btn">
+            <button
+                type="button"
+                aria-label={isListening ? 'Stop listening' : 'Record voice prompt'}
+                onClick={() => {
+                    if (!isAuthenticated) {
+                        onOpenAuth?.()
+                        return
+                    }
+                    toggleListening()
+                }}
+                className={cn(
+                    'flex items-center justify-center rounded-full transition-all outline-none touch-manipulation',
+                    buttonSize,
+                    isListening
+                        ? 'bg-white/10 text-white'
+                        : 'text-[#8E8E8E] hover:bg-white/5 hover:text-white'
+                )}
+            >
+                <Icons.Microphone className="w-[14px] h-[14px] stroke-[2.5px] relative z-10" />
+            </button>
+            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
+                <span className="text-[12px] font-medium text-[#EDEDEF]">
+                    {isListening ? 'Stop listening' : 'Record voice prompt'}
+                </span>
+            </div>
+        </div>
+    )
+    const stopButton = (
+        <button
+            type="button"
+            aria-label="Stop"
+            title="Stop"
+            onClick={onStop}
+            className={cn(
+                'flex items-center justify-center rounded-full bg-[#2C2C2E] text-[#D6D5D4] hover:bg-[#3A3A3C] transition-colors duration-200 outline-none touch-manipulation',
+                buttonSize
+            )}
+        >
+            <span className="block w-2.5 h-2.5 rounded-[2px] bg-current" />
+        </button>
+    )
+    const sendButton = (
+        <div className="relative group/submitbtn">
+            <button
+                onClick={onSubmit}
+                aria-label="Send"
+                disabled={!hasInput || sendBlocked}
+                className={cn(
+                    'flex items-center justify-center rounded-full transition-colors duration-200 outline-none touch-manipulation',
+                    buttonSize,
+                    hasInput && !sendBlocked
+                        ? 'bg-[#D6D5D4] text-black hover:bg-white'
+                        : 'bg-[#2C2C2E] text-[#4A4A4A] cursor-not-allowed'
+                )}
+            >
+                {sendBlocked ? (
+                    <div className="w-4 h-4 border-2 border-neutral-500 border-t-neutral-800 rounded-full animate-spin" />
+                ) : (
+                    <Icons.ArrowRight
+                        className={cn('stroke-[2px]', compact ? 'w-3.5 h-3.5' : 'w-4 h-4')}
+                    />
+                )}
+            </button>
+            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/submitbtn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
+                <span className="text-[12px] font-medium text-[#EDEDEF]">
+                    {!hasInput
+                        ? 'Prompt required'
+                        : sendBlocked
+                          ? 'Generating...'
+                          : 'Enter to send'}
+                </span>
+            </div>
+        </div>
+    )
+
     return (
-        <div className="flex items-center justify-between gap-2 px-2.5 md:px-3 pb-3 mt-0 relative">
+        <div
+            className={cn(
+                'flex items-center justify-between gap-2 mt-0 relative',
+                compact ? 'px-1.5 pb-[7px]' : 'px-2.5 md:px-3 pb-3'
+            )}
+        >
             <input
                 type="file"
                 ref={fileInputRef}
@@ -398,7 +488,11 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                             }}
                             aria-label="Add"
                             aria-expanded={isPlusMenuOpen}
-                            className={cn(iconButtonClass, 'group/plus hover:bg-transparent')}
+                            className={cn(
+                                iconButtonClass,
+                                compact && 'w-7 h-7',
+                                'group/plus hover:bg-transparent'
+                            )}
                         >
                             {/* the only filled button on the left. the circle is smaller than
                                 the 32px tap area, so it does not weigh more than the icons */}
@@ -423,7 +517,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     </div>
 
                     {/* the commands: types a slash and opens the slash menu, on every width */}
-                    {onSlash && (
+                    {onSlash && !(compact && isPhone) && (
                         <div className="relative group/btn">
                             <button
                                 type="button"
@@ -434,6 +528,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                                 }}
                                 className={cn(
                                     iconButtonClass,
+                                    compact && 'w-7 h-7',
                                     !isPhone && 'group/slash hover:bg-transparent'
                                 )}
                             >
@@ -459,7 +554,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
 
                     {/* phones: Run on and Model (with its level) live in this sheet.
                         desktop shows them in the footer, and /plan sets Plan first */}
-                    {isPhone && (
+                    {isPhone && !compact && (
                         <button
                             type="button"
                             aria-label="Configuration"
@@ -483,7 +578,9 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     )}
 
                     {/* phones show the model as text beside the mic */}
-                    {!isPhone && <ModelControl {...modelProps} />}
+                    {!isPhone && (
+                        <ModelControl {...modelProps} compact={compact} onOpenAuth={onOpenAuth} />
+                    )}
                 </div>
             </div>
 
@@ -492,79 +589,29 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     <PhoneModelText
                         {...modelProps}
                         onOpenAuth={onOpenAuth}
-                        onOpenModels={() => openConfig('models')}
+                        // the workspace box has no settings icon: the text opens Configuration
+                        onOpenModels={() => openConfig(compact ? 'root' : 'models')}
                     />
                 ) : (
-                    <SourceSwitch {...modelProps} onOpenAuth={onOpenAuth} />
+                    !compact && <SourceSwitch {...modelProps} onOpenAuth={onOpenAuth} />
                 )}
-                {isSupported && (
-                    <div className="relative group/btn">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (!isAuthenticated) {
-                                    onOpenAuth?.()
-                                    return
-                                }
-                                toggleListening()
-                            }}
-                            className={cn(
-                                'flex items-center justify-center w-8 h-8 rounded-full transition-all outline-none touch-manipulation',
-                                isListening
-                                    ? 'bg-white/10 text-white'
-                                    : 'text-[#8E8E8E] hover:bg-white/5 hover:text-white'
-                            )}
-                        >
-                            <Icons.Microphone className="w-[14px] h-[14px] stroke-[2.5px] relative z-10" />
-                        </button>
-                        <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
-                            <span className="text-[12px] font-medium text-[#EDEDEF]">
-                                {isListening ? 'Stop listening' : 'Record voice prompt'}
-                            </span>
-                        </div>
-                    </div>
+                {compact ? (
+                    // PM5-C: one place for mic, stop and send. text in the box: send; an
+                    // empty box while December works: stop; else the mic (kept while it listens)
+                    isSupported && (isListening || (!hasInput && !showStop)) ? (
+                        micButton
+                    ) : showStop ? (
+                        stopButton
+                    ) : (
+                        sendButton
+                    )
+                ) : (
+                    <>
+                        {isSupported && micButton}
+                        {isLoading && onStop && stopButton}
+                        {sendButton}
+                    </>
                 )}
-                {isLoading && onStop && (
-                    <button
-                        type="button"
-                        aria-label="Stop"
-                        title="Stop"
-                        onClick={onStop}
-                        className="flex items-center justify-center w-8 h-8 rounded-full bg-[#2C2C2E] text-[#D6D5D4] hover:bg-[#3A3A3C] transition-colors duration-200 outline-none touch-manipulation"
-                    >
-                        <span className="block w-2.5 h-2.5 rounded-[2px] bg-current" />
-                    </button>
-                )}
-                <div className="relative group/submitbtn">
-                    <button
-                        onClick={onSubmit}
-                        aria-label="Send"
-                        disabled={!hasInput || sendBlocked}
-                        className={`
-                            flex items-center justify-center w-8 h-8 rounded-full transition-colors duration-200 outline-none touch-manipulation
-                            ${
-                                hasInput && !sendBlocked
-                                    ? 'bg-[#D6D5D4] text-black hover:bg-white'
-                                    : 'bg-[#2C2C2E] text-[#4A4A4A] cursor-not-allowed'
-                            }
-                        `}
-                    >
-                        {sendBlocked ? (
-                            <div className="w-4 h-4 border-2 border-neutral-500 border-t-neutral-800 rounded-full animate-spin" />
-                        ) : (
-                            <Icons.ArrowRight className="w-4 h-4 stroke-[2px]" />
-                        )}
-                    </button>
-                    <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/submitbtn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
-                        <span className="text-[12px] font-medium text-[#EDEDEF]">
-                            {!hasInput
-                                ? 'Prompt required'
-                                : sendBlocked
-                                  ? 'Generating...'
-                                  : 'Enter to send'}
-                        </span>
-                    </div>
-                </div>
             </div>
 
             {isPhone && (

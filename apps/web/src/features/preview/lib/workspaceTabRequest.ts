@@ -9,7 +9,7 @@ const REQUEST_EVENT = 'december:workspace-tab'
 // a request for a session that never loads must not land on the next session opened
 const MAX_AGE_MS = 20_000
 
-let pending: { tab: RequestedWorkspaceTab; path?: string; at: number } | null = null
+let pending: { tab: RequestedWorkspaceTab; path?: string; line?: number; at: number } | null = null
 
 export const requestWorkspaceTab = (tab: Exclude<RequestedWorkspaceTab, 'file'>) => {
     pending = { tab, at: Date.now() }
@@ -25,9 +25,12 @@ export const requestWorkspaceChanges = (path?: string) => {
     window.dispatchEvent(new CustomEvent(REQUEST_EVENT))
 }
 
-/** shows a file of the session workspace in the file tab (the /open command) */
-export const requestWorkspaceFile = (path: string) => {
-    pending = { tab: 'file', path, at: Date.now() }
+/**
+ * opens a file of the session workspace in the Editor tab (the /open command, "Open in
+ * Editor" in Changes), at a line when one is given
+ */
+export const requestWorkspaceFile = (path: string, line?: number) => {
+    pending = { tab: 'file', path, ...(line ? { line } : {}), at: Date.now() }
     window.dispatchEvent(new CustomEvent(REQUEST_EVENT))
 }
 
@@ -43,6 +46,10 @@ export const peekWorkspaceTabRequest = (): RequestedWorkspaceTab | null => {
 /** the file of a pending file tab request */
 export const peekWorkspaceFilePath = (): string | null =>
     peekWorkspaceTabRequest() === 'file' ? (pending?.path ?? null) : null
+
+/** the line a pending file request asks for, if any */
+export const peekWorkspaceFileLine = (): number | null =>
+    peekWorkspaceTabRequest() === 'file' ? (pending?.line ?? null) : null
 
 /** the file whose diff a pending Changes request asks for, if any */
 export const peekWorkspaceChangesPath = (): string | null =>

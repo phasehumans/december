@@ -210,9 +210,9 @@ const tabNamed = (label: string) =>
     screen.getAllByRole('tab').find((tab) => tab.querySelector('.truncate')?.textContent === label)!
 
 describe('desktop workspace tabs', () => {
-    test('Changes, Computer, Terminal; no Plan or Tests tab; Changes active; no counts when empty', () => {
+    test('Changes, Editor, Computer, Terminal; no Plan or Tests tab; Changes active; no counts when empty', () => {
         renderMainContent()
-        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal'])
+        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal'])
         expect(activeTabLabel()).toBe('Changes')
         expect(screen.queryByTestId('tab-count-changes')).toBeNull()
     })
@@ -227,17 +227,17 @@ describe('desktop workspace tabs', () => {
 
     test('the PR tab shows only while the session has a pull request', () => {
         renderMainContent()
-        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal'])
+        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal'])
         act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
-        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal', 'PR #12'])
+        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal', 'PR #12'])
         act(() => useAppStore.setState({ pullRequest: null }))
-        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal'])
+        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal'])
     })
 
     test('a pull request with no number is the PR tab', () => {
         useAppStore.setState({ pullRequest: { state: 'open', title: 'x' } })
         renderMainContent()
-        expect(tabLabels()).toEqual(['Changes', 'Computer', 'Terminal', 'PR'])
+        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal', 'PR'])
     })
 
     test('P1-B: the workspace is a rounded panel with a gap on the left only when the chat is closed', () => {
