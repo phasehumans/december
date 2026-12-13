@@ -5,6 +5,8 @@ description: Connect December to a plan you already pay for, to December credits
 currentSlug: 'integrations'
 ---
 
+import { byokProviders } from '../../lib/byok-providers'
+
 ## Three ways to connect
 
 Run `/login` in a session and pick one option:
@@ -17,7 +19,7 @@ Run `/login` in a session and pick one option:
 
 ### Supported Providers
 
-December works with many providers. These are some of them, with the model December uses first:
+December works with {byokProviders.length} providers. These are some of them, with the model December uses first:
 
 | Provider      | Default model             |
 | :------------ | :------------------------ |
@@ -30,6 +32,27 @@ December works with many providers. These are some of them, with the model Decem
 | OpenRouter    | many open and paid models |
 
 After you add a key, December gets the model list from the provider. Run `/model` to pick a different model.
+
+### All providers
+
+These are all the providers that take your own key, in the CLI and in December Cloud. Use the name in the second column with `december key`.
+
+<table>
+  <thead>
+    <tr>
+      <th style="text-align:left">Provider</th>
+      <th style="text-align:left">Name for <code>december key</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    {byokProviders.map((provider) => (
+      <tr>
+        <td>{provider.name}</td>
+        <td><code>{provider.id}</code></td>
+      </tr>
+    ))}
+  </tbody>
+</table>
 
 ### Configuring Keys
 

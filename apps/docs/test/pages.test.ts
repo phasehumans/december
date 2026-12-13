@@ -150,26 +150,27 @@ describe('apps/docs page content & layout tests', () => {
             expect(sectionHtml).toContain('fix failed checks')
         })
 
-        it('renders docs and changelog in the header on all sizes and github and email icons in the single-line mobile footer', () => {
+        it('renders docs and github text links in the header on all sizes and github and email icons in the single-line mobile footer', () => {
             const html = getLandingHtml()
             const headerHtml = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
             const footerHtml = html.slice(html.indexOf('<footer'))
 
-            // Header: docs and the December GitHub repo visible on mobile, changelog from sm up
+            // Header: docs and github as text on all sizes, no icon, no changelog (decided 13 Dec 2026)
             expect(headerHtml).toContain('<nav class="flex items-center')
-            expect(headerHtml).toContain('href="/docs"')
-            expect(headerHtml).toMatch(/<a[^>]*href="\/docs\/changelog"[^>]*>\s*changelog\s*<\/a>/)
-            // phones show docs and the GitHub icon only (decided 12 Dec 2026)
+            expect(headerHtml).toMatch(/<a[^>]*href="\/docs"[^>]*>\s*docs\s*<\/a>/)
             expect(headerHtml).toMatch(
-                /<a[^>]*href="\/docs\/changelog"[^>]*class="hidden sm:inline /
+                /<a[^>]*href="https:\/\/github.com\/phasehumans\/december"[^>]*>\s*github\s*<\/a>/
             )
-            // The changelog is a docs page with the same navbar: it opens in the same tab
-            expect(headerHtml).not.toMatch(/<a[^>]*href="\/docs\/changelog"[^>]*target="_blank"/)
+            expect(headerHtml).not.toContain('href="/docs/changelog"')
+            const navHtml = headerHtml.slice(
+                headerHtml.indexOf('<nav'),
+                headerHtml.indexOf('</nav>')
+            )
+            expect(navHtml).not.toContain('<svg')
             // The blog is listed on /me. The navbar has no link to it: the footer has ("built by")
             expect(headerHtml).not.toContain('href="/me"')
             expect(headerHtml).not.toContain('href="/blog"')
             expect(headerHtml).not.toContain('https://x.com/phasehumans')
-            expect(headerHtml).toContain('href="https://github.com/phasehumans/december"')
 
             // Mobile Footer: single line with built by on left and GitHub & email icons on right
             const mobileFooterHtml = footerHtml.slice(
@@ -189,7 +190,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(mobileFooterHtml).not.toContain('aria-label="X (Twitter)"')
         })
 
-        it('renders non-sticky navbar with docs, changelog and GitHub links, no sign in, and Get Started button', () => {
+        it('renders non-sticky navbar with docs and GitHub links, no sign in, and Get Started button', () => {
             const html = getLandingHtml()
             const headerHtml = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
 
@@ -197,9 +198,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(headerHtml).toContain('relative')
             expect(headerHtml).not.toContain('border-b')
             expect(headerHtml).toContain('href="/docs"')
-            expect(headerHtml).toContain('href="/docs/changelog"')
             expect(headerHtml).toContain('href="https://github.com/phasehumans/december"')
-            expect(headerHtml).toContain('aria-label="December on GitHub"')
             expect(headerHtml).not.toContain('/login')
             expect(headerHtml.toLowerCase()).not.toContain('sign in')
             expect(html).not.toContain('sticky top-14')
@@ -370,7 +369,8 @@ describe('apps/docs page content & layout tests', () => {
             expect(stats[1].value).toMatch(/^\d+(\.\d)?[kM]\+$|^\d+$/)
             // the releases are the entries of CHANGELOG.md
             expect(stats[2].value).toBe(String(releaseCount))
-            expect(html).toMatch(/installed from npm more than [\d,]+ times a month/)
+            expect(html).toMatch(/installed from npm more than [\d,]+ times\./)
+            expect(html).not.toContain('times a month')
             // the week is much less than the month, so the page has no weekly number
             expect(html).not.toContain('Weekly downloads')
             expect(html).not.toContain('times a week')
@@ -537,6 +537,10 @@ describe('apps/docs page content & layout tests', () => {
             }
             // a credit price list is not on the page (decided 10 Dec 2026)
             expect(sectionHtml).not.toContain('Credit prices')
+            // one link under the tiles to the full list in the docs, like the links under the tools (13 Dec 2026)
+            expect(sectionHtml).toMatch(
+                /<a href="\/docs\/integrations#all-providers"[^>]*>\s*All providers\s*<svg/
+            )
             // each tile is a logo, not a letter (asked for on 11 Dec 2026). A new provider in the
             // product needs its mark in data/provider-logos.json
             expect(
@@ -1345,6 +1349,22 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toContain('mailto:chetan@trydecember.com')
             // Minimal: Header and footer should be hidden
             expect(html).not.toContain('<footer')
+        })
+    })
+
+    describe('the full provider list in the docs', () => {
+        it('lists every provider that takes your own key, with its name for december key', () => {
+            const html = readFileSync(join(distDir, 'docs/integrations/index.html'), 'utf-8')
+            expect(html).toContain('id="all-providers"')
+            expect(html).toContain(`December works with ${byokProviders.length} providers.`)
+            const listStart = html.indexOf('id="all-providers"')
+            const listHtml = html.slice(listStart, html.indexOf('</table>', listStart))
+            expect(listHtml.match(/<tr>/g)?.length).toBe(byokProviders.length + 1)
+            for (const provider of byokProviders) {
+                expect(listHtml).toContain(
+                    `<td>${asPageText(provider.name)}</td><td><code>${provider.id}</code></td>`
+                )
+            }
         })
     })
 })
