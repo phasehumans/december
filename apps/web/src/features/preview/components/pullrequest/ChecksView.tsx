@@ -1,0 +1,102 @@
+import { ExternalLink } from 'lucide-react'
+import React from 'react'
+
+import { FailMark, FixButton, MutedMark, OkMark, RunningMark, cardClass } from './PullRequestParts'
+
+import type { PrCheck } from '@/features/pullrequests/types'
+
+import {
+    buildFixPrompt,
+    checkOutcome,
+    formatDuration,
+} from '@/features/preview/lib/pullRequestReview'
+import { webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
+import { cn } from '@/shared/lib/utils'
+
+const MARKS = {
+    failed: <FailMark />,
+    running: <RunningMark />,
+    passed: <OkMark />,
+    skipped: <MutedMark />,
+} as const
+
+/** the output of a failed run as log lines: the summary, then its annotations */
+const CheckLog: React.FC<{ check: PrCheck }> = ({ check }) => {
+    const summary = check.summary?.trim()
+    if (!summary && check.annotations.length === 0) return null
+    return (
+        <div
+            data-testid="check-log"
+            className="overflow-x-auto border-b border-[#262626] bg-[#1F1F1F] py-2 pl-9 pr-3 font-mono text-[12px] leading-[1.7] text-[#C4C3C2] whitespace-pre chat-scrollbar"
+        >
+            {summary && <div>{summary}</div>}
+            {check.annotations.map((note, index) => (
+                <div key={index} className={cn(note.level === 'failure' && 'text-[#F87171]')}>
+                    {note.line === null ? note.path : `${note.path}:${note.line}`} {note.message}
+                </div>
+            ))}
+        </div>
+    )
+}
+
+/**
+ * Checks (M3): failed first, then running, then the rest (the server's order). A failed run
+ * shows its output lines and Fix with December; every run links to its page.
+ */
+export const ChecksView: React.FC<{
+    checks: PrCheck[]
+    number: number
+    headRef: string
+    onSendToChat?: (text: string) => Promise<boolean>
+}> = ({ checks, number, headRef, onSendToChat }) => {
+    if (checks.length === 0) {
+        return <div className="py-6 text-center text-[13px] text-[#8E8D8C]">No checks</div>
+    }
+    return (
+        <div data-testid="pr-checks" className={cn(cardClass, 'overflow-hidden')}>
+            {checks.map((check) => {
+                const outcome = checkOutcome(check)
+                const duration = formatDuration(check.startedAt, check.completedAt)
+                const link = webLinkOrNull(check.detailsUrl)
+                return (
+                    <React.Fragment key={check.id}>
+                        <div
+                            data-testid={`check-${outcome}`}
+                            className="flex items-center gap-2.5 border-b border-[#262626] px-3 py-2.5 text-[13px] text-[#D6D5D4]"
+                        >
+                            {MARKS[outcome]}
+                            <span className="min-w-0 flex-1 truncate">{check.name}</span>
+                            {outcome === 'failed' && (
+                                <FixButton
+                                    onSendToChat={onSendToChat}
+                                    buildText={() =>
+                                        buildFixPrompt({
+                                            number,
+                                            headRef,
+                                            request: { kind: 'checks', checks: [check] },
+                                        })
+                                    }
+                                />
+                            )}
+                            <span className="shrink-0 font-mono text-[12px] text-[#8E8D8C]">
+                                {outcome === 'running' ? 'Running' : (duration ?? '')}
+                            </span>
+                            {link && (
+                                <a
+                                    href={link}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={`Open ${check.name} on GitHub`}
+                                    className="shrink-0 rounded p-1 text-[#8E8D8C] hover:bg-white/10 hover:text-white"
+                                >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                            )}
+                        </div>
+                        {outcome === 'failed' && <CheckLog check={check} />}
+                    </React.Fragment>
+                )
+            })}
+        </div>
+    )
+}

@@ -12,6 +12,7 @@ import { ProfileRepositoriesSettings } from '../src/features/profile/components/
 import { ProfileSecretsSettings } from '../src/features/profile/components/ProfileSecretsSettings'
 import { ProfileSettingsSkeleton } from '../src/features/profile/components/ProfileSettingsSkeleton'
 import { ProfileUsageSettings } from '../src/features/profile/components/ProfileUsageSettings'
+import { SECRETS_GRID } from '../src/features/profile/components/settingsStyles'
 import { SessionListSkeleton } from '../src/features/sessions/components/SessionListSkeleton'
 import {
     isSkeletonPreviewActive,
@@ -22,6 +23,12 @@ import {
 if (!globalThis.document) {
     GlobalRegistrator.register()
 }
+
+/** the desktop skeleton rows of the Secrets list: hidden on phones, on the SECRETS_GRID columns */
+const secretsDesktopRows = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('.hidden.lg\\:grid')).filter((row) =>
+        row.className.includes(SECRETS_GRID)
+    )
 
 const { render, cleanup } = await import('@testing-library/react')
 
@@ -113,7 +120,7 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         // Real search input and action buttons
         const searchInput = container.querySelector('input[placeholder="Search secrets"]')
         expect(searchInput).not.toBeNull()
-        expect(container.textContent).toContain('Bulk add')
+        expect(container.textContent).not.toContain('Bulk add')
         expect(container.textContent).toContain('Add secret')
 
         // Real table header
@@ -122,9 +129,8 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         expect(container.textContent).toContain('Note')
         expect(container.textContent).toContain('Updated')
 
-        // Skeletons only for secret rows
-        const desktopRows = container.querySelectorAll('.hidden.lg\\:grid.grid-cols-12')
-        expect(desktopRows.length).toBeGreaterThanOrEqual(4)
+        // Skeletons only for secret rows, on the desktop grid of the Secrets list
+        expect(secretsDesktopRows(container).length).toBeGreaterThanOrEqual(4)
         const mobileRows = container.querySelectorAll('.lg\\:hidden')
         expect(mobileRows.length).toBeGreaterThanOrEqual(4)
     })
@@ -316,15 +322,14 @@ describe('Skeleton UI Standards & Preview Mode', () => {
         expect(container.textContent).toContain('Secrets')
         expect(container.textContent).toContain('Values your sessions read as $NAME.')
         expect(container.querySelector('input[placeholder="Search secrets"]')).not.toBeNull()
-        expect(container.textContent).toContain('Bulk add')
+        expect(container.textContent).not.toContain('Bulk add')
         expect(container.textContent).toContain('Add secret')
         expect(container.textContent).toContain('Name')
         expect(container.textContent).toContain('Use in')
         expect(container.textContent).toContain('Note')
         expect(container.textContent).toContain('Updated')
 
-        const desktopRows = container.querySelectorAll('.hidden.lg\\:grid.grid-cols-12')
-        expect(desktopRows.length).toBeGreaterThanOrEqual(4)
+        expect(secretsDesktopRows(container).length).toBeGreaterThanOrEqual(4)
     })
 
     test('ProfileUsageSettings in preview mode shows real Usage header, description, filter buttons, table header, and skeleton rows', () => {

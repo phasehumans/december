@@ -10,6 +10,7 @@ import { notificationService } from '../notification/notification.service'
 import { billingRepository } from './billing.repository'
 import {
     buildReceiptLines,
+    buildUsageCsv,
     FREE_CREDITS_IN_CENTS,
     generateReferralCode,
     getRazorpayKeyId,
@@ -28,6 +29,7 @@ import {
     usageHourBuckets,
     usageTimezone,
     usdToInrRate,
+    USAGE_EXPORT_MAX_ROWS,
     verifyRazorpayOrderPayment,
     verifyRazorpayWebhookSignature,
 } from './billing.utils'
@@ -37,6 +39,7 @@ import type {
     CreateRazorpayOrder,
     VerifyRazorpayPayment,
     CreditsHistory,
+    ExportUsage,
     ListTransactions,
     HandleRazorpayWebhook,
     RequestFreeCredits,
@@ -291,7 +294,7 @@ const getCreditsHistory = async (data: CreditsHistory) => {
     const hourBuckets = usageHourBuckets(range)
 
     // the list is one page. the totals, the days and the hours are for every event of the range
-    const [events, total, totals, daySums, hourSums] = await Promise.all([
+    const [events, total, totals, daySums, hourSums, modelSums] = await Promise.all([
         billingRepository.findManyUsageEvents(where, offset, limit),
         billingRepository.countUsageEvents(where),
         billingRepository.sumUsage(filter),
@@ -303,6 +306,7 @@ const getCreditsHistory = async (data: CreditsHistory) => {
             filter,
             (hourBuckets ?? []).map((bucket) => bucket.startsAt)
         ),
+        billingRepository.sumUsageByModel(filter),
     ])
 
     return {
@@ -316,8 +320,33 @@ const getCreditsHistory = async (data: CreditsHistory) => {
         offset,
         totals,
         days: toUsageDays(dayBuckets, daySums),
+        // spend of each model over the whole range, not only this page
+        models: modelSums.map((sum) => ({
+            ...sum,
+            modelLabel: findMetadataModelName(sum.model) ?? null,
+        })),
         ...(hourBuckets ? { hours: toUsageHours(hourBuckets, hourSums) } : {}),
     }
+}
+
+const exportUsage = async (data: ExportUsage) => {
+    const { userId, periodStart, periodEnd, billingSource } = data
+    const user = await billingRepository.findUserById(userId)
+    if (!user) {
+        throw new AppError('user not found', 404)
+    }
+
+    const from = periodStart ? new Date(periodStart) : undefined
+    const to = periodEnd ? new Date(periodEnd) : undefined
+    const where: any = { userId }
+    if (from || to) {
+        where.createdAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) }
+    }
+    if (billingSource) where.billingSource = billingSource
+
+    const rows = await billingRepository.findUsageEventsForExport(where, USAGE_EXPORT_MAX_ROWS)
+    const day = (from ?? new Date()).toISOString().slice(0, 10)
+    return { fileName: `december-usage-${day}.csv`, body: buildUsageCsv(rows) }
 }
 
 const getReceipt = async (data: GetReceipt) => {
@@ -649,6 +678,7 @@ export const billingService = {
     createRazorpayOrder,
     verifyRazorpayPayment,
     getCreditsHistory,
+    exportUsage,
     listTransactions,
     getReceipt,
     handleRazorpayWebhook,

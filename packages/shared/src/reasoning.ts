@@ -21,7 +21,7 @@ export const REASONING_LABELS: Record<PickableReasoningLevel, string> = {
     max: 'Max',
 }
 
-/** the level of a new session (Sonnet 5.5 · Medium) */
+/** the level of a new session (Opus 5.5 · Medium) */
 export const DEFAULT_REASONING_LEVEL: PickableReasoningLevel = 'medium'
 
 const ALL_LEVELS: readonly string[] = ['off', ...REASONING_LEVELS]
@@ -105,12 +105,13 @@ export interface WalletModel {
 
 /** the models the prompt box lists on December credits, the default first */
 export const WALLET_MODELS: readonly WalletModel[] = [
-    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
     { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+    { id: 'claude-fable-5-2', label: 'Claude Fable 5.2' },
+    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
     { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
 ]
 
-export const DEFAULT_WALLET_MODEL = 'claude-sonnet-5-5'
+export const DEFAULT_WALLET_MODEL = 'claude-opus-5-5'
 
 /** the model for small calls on December credits: search, /commands, smart search */
 export const WALLET_HELPER_MODEL = 'claude-haiku-5-5'

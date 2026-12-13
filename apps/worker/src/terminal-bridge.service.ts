@@ -8,16 +8,18 @@ import type { OwnerRedis } from './session-owner'
 import type {
     DestroyPtySessionInput,
     EnsurePtySessionInput,
+    HandleShellActionInput,
     HandleTerminalAttachInput,
     HandleTerminalDetachInput,
     HandleTerminalInputInput,
     HandleTerminalResizeInput,
     OnSandboxReadyInput,
     TerminalPtySession,
+    TerminalShellInfo,
     TerminalStatus,
 } from './terminal-bridge.types'
 
-const MAX_BUFFER_LENGTH = 100_000 // 100KB per-session scrollback ring buffer
+const MAX_BUFFER_LENGTH = 100_000 // 100KB scrollback ring buffer per shell
 // keys typed while the shell starts; more than this is dropped
 const MAX_INPUT_QUEUE_LENGTH = 64 * 1024
 // how long this worker trusts its claim before it asks Redis again
@@ -25,8 +27,14 @@ const OWNER_CACHE_MS = 20_000
 // how long a worker that lost the claim stays out of the session
 const NOT_OWNER_CACHE_MS = 5_000
 const OWNER_REFRESH_MS = 20_000
+// TM2-B: Shell 1 to Shell 4, each its own PTY
+const MAX_SHELLS = 4
+const DEFAULT_SHELL_ID = 's1'
+const SHELL_ID = /^s[1-4]$/
+const MAX_SHELL_NAME_LENGTH = 32
 
-const ptySessions = new Map<string, TerminalPtySession>()
+/** session id to its shells, by shell id */
+const ptySessions = new Map<string, Map<string, TerminalPtySession>>()
 const viewers = new ViewerSet()
 const jobs = new KeyedQueue()
 const ownerUntil = new Map<string, number>()
@@ -98,8 +106,30 @@ const publish = async (channel: string, message: string): Promise<void> => {
     }
 }
 
-const broadcastTerminalData = async (sessionId: string, data: string): Promise<void> => {
-    await publish(`session_terminal_data:${sessionId}`, data)
+/**
+ * The Redis channel of one shell. Shell 1 keeps the channel of the one shell of before
+ * (`<base>:<session>`), so a server or worker of the last release still serves it; the
+ * others add their id (`<base>:<session>:s2`).
+ */
+const shellChannel = (base: string, sessionId: string, shellId: string): string =>
+    shellId === DEFAULT_SHELL_ID ? `${base}:${sessionId}` : `${base}:${sessionId}:${shellId}`
+
+/** the session and shell of a channel such as `session_terminal_input:<id>:s2` */
+const readShellChannel = (
+    prefix: string,
+    channel: string
+): { sessionId: string; shellId: string } | null => {
+    const [sessionId, shellId = DEFAULT_SHELL_ID, extra] = channel.slice(prefix.length).split(':')
+    if (!sessionId || extra !== undefined || !SHELL_ID.test(shellId)) return null
+    return { sessionId, shellId }
+}
+
+const broadcastTerminalData = async (
+    sessionId: string,
+    shellId: string,
+    data: string
+): Promise<void> => {
+    await publish(shellChannel('session_terminal_data', sessionId, shellId), data)
 }
 
 /** what the terminal can do now, for the bar of every open terminal (B2) */
@@ -117,6 +147,56 @@ const toTerminalStatus = (
     if (state.sandboxStatus === 'PAUSED') return 'paused'
     return 'none'
 }
+
+const shellNumber = (shellId: string) => Number(shellId.slice(1))
+
+const defaultShellName = (shellId: string) => `Shell ${shellNumber(shellId)}`
+
+const getShell = (sessionId: string, shellId: string): TerminalPtySession | undefined =>
+    ptySessions.get(sessionId)?.get(shellId)
+
+const putShell = (shell: TerminalPtySession) => {
+    let shells = ptySessions.get(shell.sessionId)
+    if (!shells) {
+        shells = new Map()
+        ptySessions.set(shell.sessionId, shells)
+    }
+    shells.set(shell.shellId, shell)
+}
+
+const deleteShell = (sessionId: string, shellId: string) => {
+    const shells = ptySessions.get(sessionId)
+    if (!shells) return
+    shells.delete(shellId)
+    if (shells.size === 0) ptySessions.delete(sessionId)
+}
+
+/** the shells of a session, Shell 1 first */
+const shellsOf = (sessionId: string): TerminalPtySession[] =>
+    Array.from(ptySessions.get(sessionId)?.values() ?? []).sort(
+        (a, b) => shellNumber(a.shellId) - shellNumber(b.shellId)
+    )
+
+/** the shell switch of every open terminal of the session (TM2-B) */
+const publishShells = async (sessionId: string): Promise<void> => {
+    const shells: TerminalShellInfo[] = shellsOf(sessionId).map((shell) => ({
+        id: shell.shellId,
+        name: shell.name,
+    }))
+    await publish(`session_terminal_shells:${sessionId}`, JSON.stringify({ shells }))
+}
+
+/** a name from the web: one line of printable text, at most 32 characters */
+const cleanShellName = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null
+    // eslint-disable-next-line no-control-regex
+    const name = raw.replace(/[\u0000-\u001f\u007f]/g, '').trim()
+    return name ? name.slice(0, MAX_SHELL_NAME_LENGTH) : null
+}
+
+/** where a shell opens: the repository, or the home folder when the session has none */
+const WORKSPACE_DIR = '/workspace'
+const HOME_DIR = '/home/user'
 
 const ownerKey = (sessionId: string) => `terminal_owner:${sessionId}`
 
@@ -151,8 +231,15 @@ const releaseSession = async (sessionId: string) => {
     await releaseOwner({ redis: getRedisPub() as unknown as OwnerRedis, key: ownerKey(sessionId) })
 }
 
-const newPtySession = (sessionId: string, cols?: number, rows?: number): TerminalPtySession => ({
+const newPtySession = (
+    sessionId: string,
+    shellId: string = DEFAULT_SHELL_ID,
+    cols?: number,
+    rows?: number
+): TerminalPtySession => ({
     sessionId,
+    shellId,
+    name: defaultShellName(shellId),
     pid: 0,
     cols: cols || 80,
     rows: rows || 24,
@@ -168,16 +255,20 @@ const queueInput = (session: TerminalPtySession, input: string) => {
     session.inputQueue.push(input)
 }
 
-const handleOutputChunk = async (sessionId: string, chunk: Uint8Array | string): Promise<void> => {
+const handleOutputChunk = async (
+    sessionId: string,
+    shellId: string,
+    chunk: Uint8Array | string
+): Promise<void> => {
     const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf-8')
-    const session = ptySessions.get(sessionId)
+    const session = getShell(sessionId, shellId)
     if (session) {
         session.buffer += text
         if (session.buffer.length > MAX_BUFFER_LENGTH) {
             session.buffer = session.buffer.slice(session.buffer.length - MAX_BUFFER_LENGTH)
         }
     }
-    await broadcastTerminalData(sessionId, text)
+    await broadcastTerminalData(sessionId, shellId, text)
 }
 
 const sendInputToPty = async (
@@ -198,8 +289,25 @@ const sendInputToPty = async (
     }
 }
 
-/** the shell ended (exit, or the sandbox paused or stopped): the next open makes a new one */
-const watchShellEnd = (sessionId: string, handle: any, pid: number) => {
+const killShell = async (session: TerminalPtySession): Promise<void> => {
+    if (session.pid <= 0) return
+    const sandbox = session.sandbox
+    if (sandbox?.pty && typeof sandbox.pty.kill === 'function') {
+        await sandbox.pty.kill(session.pid).catch(() => {
+            // Intentionally swallowed: PTY kill error fallback
+        })
+    } else if (session.handle && typeof session.handle.kill === 'function') {
+        await session.handle.kill().catch(() => {
+            // Intentionally swallowed: Handle kill error fallback
+        })
+    }
+}
+
+/**
+ * A shell ended. When the sandbox paused or stopped, every shell is gone and the bar says
+ * why. When the user typed `exit`, only that shell goes; the next key in it makes a new one.
+ */
+const watchShellEnd = (sessionId: string, shellId: string, handle: any, pid: number) => {
     if (!handle || typeof handle.wait !== 'function') return
     Promise.resolve()
         .then(() => handle.wait())
@@ -207,25 +315,32 @@ const watchShellEnd = (sessionId: string, handle: any, pid: number) => {
             // Intentionally swallowed: a shell that ends with an error or a lost sandbox ends all the same
         })
         .then(async () => {
-            const current = ptySessions.get(sessionId)
+            const current = getShell(sessionId, shellId)
             if (!current || current.pid !== pid) return
-            ptySessions.delete(sessionId)
-            E2BSandboxService.forgetSessionSandbox(sessionId)
-            await releaseSession(sessionId)
+            deleteShell(sessionId, shellId)
             const state = await E2BSandboxService.readSandboxState(sessionId)
-            await publishStatus(sessionId, toTerminalStatus(state))
+            const status = toTerminalStatus(state)
+            if (status !== 'ready') {
+                for (const shell of shellsOf(sessionId)) deleteShell(sessionId, shell.shellId)
+            }
+            if (shellsOf(sessionId).length === 0) {
+                E2BSandboxService.forgetSessionSandbox(sessionId)
+                await releaseSession(sessionId)
+            }
+            await publishShells(sessionId)
+            await publishStatus(sessionId, status)
         })
         .catch((error: unknown) => {
-            console.warn(`[TerminalBridgeService] shell end of ${sessionId}:`, error)
+            console.warn(`[TerminalBridgeService] shell end of ${sessionId}/${shellId}:`, error)
         })
 }
 
 const ensurePtySession = async (
     data: EnsurePtySessionInput
 ): Promise<TerminalPtySession | null> => {
-    const { sessionId, cols, rows, sandbox: explicitSandbox } = data
+    const { sessionId, shellId = DEFAULT_SHELL_ID, cols, rows, sandbox: explicitSandbox } = data
 
-    const existing = ptySessions.get(sessionId)
+    const existing = getShell(sessionId, shellId)
     if (existing && existing.pid > 0) {
         return existing
     }
@@ -236,17 +351,17 @@ const ensurePtySession = async (
     const sandbox = explicitSandbox || (await E2BSandboxService.getSessionSandbox({ sessionId }))
     if (!sandbox) {
         if (!existing) {
-            const pendingSession = newPtySession(sessionId, cols, rows)
-            ptySessions.set(sessionId, pendingSession)
+            const pendingSession = newPtySession(sessionId, shellId, cols, rows)
+            putShell(pendingSession)
             return pendingSession
         }
         return existing
     }
 
-    const session: TerminalPtySession = existing || newPtySession(sessionId, cols, rows)
+    const session: TerminalPtySession = existing || newPtySession(sessionId, shellId, cols, rows)
 
     session.isSpawning = true
-    ptySessions.set(sessionId, session)
+    putShell(session)
 
     const effectiveCols = cols || session.cols || 80
     const effectiveRows = rows || session.rows || 24
@@ -257,19 +372,28 @@ const ensurePtySession = async (
 
         if (sandbox.pty && typeof sandbox.pty.create === 'function') {
             await publishStatus(sessionId, 'starting')
-            handle = await sandbox.pty.create({
-                cols: effectiveCols,
-                rows: effectiveRows,
-                cwd: '/workspace',
-                // no time limit: the shell lives as long as the sandbox (the default is 60 s)
-                timeoutMs: 0,
-                envs: {
-                    TERM: 'xterm-256color',
-                    COLORTERM: 'truecolor',
-                },
-                onData: (chunk: Uint8Array | string) => {
-                    void handleOutputChunk(sessionId, chunk)
-                },
+            const openPty = (cwd: string) =>
+                sandbox.pty.create({
+                    cols: effectiveCols,
+                    rows: effectiveRows,
+                    cwd,
+                    // no time limit: the shell lives as long as the sandbox (the default is 60 s)
+                    timeoutMs: 0,
+                    envs: {
+                        TERM: 'xterm-256color',
+                        COLORTERM: 'truecolor',
+                    },
+                    onData: (chunk: Uint8Array | string) => {
+                        void handleOutputChunk(sessionId, shellId, chunk)
+                    },
+                })
+            // a session with no repository has no /workspace: the shell opens in the home folder
+            handle = await openPty(WORKSPACE_DIR).catch((error: unknown) => {
+                console.warn(
+                    `[TerminalBridgeService] ${shellId} of ${sessionId} opens in ${HOME_DIR}:`,
+                    error
+                )
+                return openPty(HOME_DIR)
             })
             pid = handle?.pid || 1
         }
@@ -292,12 +416,15 @@ const ensurePtySession = async (
 
         if (pid > 0) {
             await publishStatus(sessionId, 'ready')
-            watchShellEnd(sessionId, handle, pid)
+            watchShellEnd(sessionId, shellId, handle, pid)
         }
         return session
     } catch (err) {
         session.isSpawning = false
-        console.error(`[TerminalBridgeService] Failed to create PTY for session ${sessionId}:`, err)
+        console.error(
+            `[TerminalBridgeService] Failed to create PTY ${shellId} for session ${sessionId}:`,
+            err
+        )
         return session
     }
 }
@@ -310,8 +437,8 @@ const reportNoShell = async (sessionId: string) => {
 }
 
 const handleTerminalInput = async (data: HandleTerminalInputInput): Promise<void> => {
-    const { sessionId, data: inputData } = data
-    if (!inputData) return
+    const { sessionId, shellId = DEFAULT_SHELL_ID, data: inputData } = data
+    if (!inputData || !SHELL_ID.test(shellId)) return
     await jobs.run(sessionId, async () => {
         if (!(await isOwner(sessionId))) return
         // terminal input is sandbox activity: it keeps the sandbox from the idle pause
@@ -319,25 +446,31 @@ const handleTerminalInput = async (data: HandleTerminalInputInput): Promise<void
             // Intentionally swallowed: keep-alive is best effort
         })
 
-        const current = ptySessions.get(sessionId)
+        const current = getShell(sessionId, shellId)
         if (current && current.pid > 0 && !current.isSpawning) {
             await sendInputToPty(current.sandbox, current.pid, current.handle, inputData)
             return
         }
 
-        const session = current || newPtySession(sessionId)
-        ptySessions.set(sessionId, session)
+        // a shell that ended (exit) starts again on the next key, up to the shell limit
+        if (!current && shellsOf(sessionId).length >= MAX_SHELLS) return
+        const session = current || newPtySession(sessionId, shellId)
+        putShell(session)
         queueInput(session, inputData)
         if (session.isSpawning) return
-        const ready = await ensurePtySession({ sessionId })
-        if (!ready?.pid) await reportNoShell(sessionId)
+        const ready = await ensurePtySession({ sessionId, shellId })
+        if (!ready?.pid) {
+            await reportNoShell(sessionId)
+            return
+        }
+        if (!current) await publishShells(sessionId)
     })
 }
 
 const handleTerminalResize = async (data: HandleTerminalResizeInput): Promise<void> => {
-    const { sessionId, cols, rows } = data
+    const { sessionId, shellId = DEFAULT_SHELL_ID, cols, rows } = data
     await jobs.run(sessionId, async () => {
-        const session = ptySessions.get(sessionId)
+        const session = getShell(sessionId, shellId)
         if (!session) return
         session.cols = cols
         session.rows = rows
@@ -355,6 +488,23 @@ const handleTerminalResize = async (data: HandleTerminalResizeInput): Promise<vo
     })
 }
 
+/** the old output of one shell: only to the socket that opened the terminal (B4) */
+const replayShell = async (shell: TerminalPtySession, socketId?: string): Promise<void> => {
+    if (!shell.buffer) return
+    if (!socketId) {
+        await broadcastTerminalData(shell.sessionId, shell.shellId, shell.buffer)
+        return
+    }
+    await publish(
+        `session_terminal_replay:${shell.sessionId}`,
+        JSON.stringify({
+            socketId,
+            data: shell.buffer,
+            ...(shell.shellId !== DEFAULT_SHELL_ID && { shellId: shell.shellId }),
+        })
+    )
+}
+
 const handleTerminalAttach = async (data: HandleTerminalAttachInput): Promise<void> => {
     const { sessionId, socketId, refresh } = data
     // every worker keeps the list, so the one that starts the sandbox knows to make a shell
@@ -363,44 +513,101 @@ const handleTerminalAttach = async (data: HandleTerminalAttachInput): Promise<vo
 
     await jobs.run(sessionId, async () => {
         if (!(await isOwner(sessionId))) return
-        const session = await ensurePtySession({ sessionId })
-        if (!session?.pid) {
+        // every shell the session has comes back (TM2-B); a session with none gets Shell 1
+        const known = shellsOf(sessionId)
+        const wanted = known.length > 0 ? known.map((shell) => shell.shellId) : [DEFAULT_SHELL_ID]
+        for (const shellId of wanted) {
+            await ensurePtySession({ sessionId, shellId })
+        }
+        const shells = shellsOf(sessionId).filter((shell) => shell.pid > 0)
+        if (shells.length === 0) {
             await reportNoShell(sessionId)
             return
         }
 
-        session.attachedCount += 1
+        for (const shell of shells) shell.attachedCount += 1
         await publishStatus(sessionId, 'ready')
-        if (session.buffer && session.buffer.length > 0) {
-            // only the socket that opened the terminal gets the old output (B4)
-            if (socketId) {
-                await publish(
-                    `session_terminal_replay:${sessionId}`,
-                    JSON.stringify({ socketId, data: session.buffer })
-                )
-            } else {
-                await broadcastTerminalData(sessionId, session.buffer)
-            }
-        }
+        await publishShells(sessionId)
+        for (const shell of shells) await replayShell(shell, socketId)
     })
 }
 
 const handleTerminalDetach = async (data: HandleTerminalDetachInput): Promise<void> => {
     const { sessionId, socketId } = data
     viewers.remove(sessionId, socketId)
-    const session = ptySessions.get(sessionId)
-    if (session) {
-        session.attachedCount = Math.max(0, session.attachedCount - 1)
+    for (const shell of shellsOf(sessionId)) {
+        shell.attachedCount = Math.max(0, shell.attachedCount - 1)
     }
+}
+
+/** the lowest free shell id, or null at the limit of 4 */
+const freeShellId = (sessionId: string): string | null => {
+    for (let n = 1; n <= MAX_SHELLS; n += 1) {
+        const id = `s${n}`
+        if (!getShell(sessionId, id)) return id
+    }
+    return null
+}
+
+/** the + and the ⋯ menu of a shell (TM2-B): new shell, rename, clear, close */
+const handleShellAction = async (data: HandleShellActionInput): Promise<void> => {
+    const { sessionId, action, shellId, name } = data
+    if (shellId !== undefined && !SHELL_ID.test(shellId)) return
+    await jobs.run(sessionId, async () => {
+        if (!(await isOwner(sessionId))) return
+        switch (action) {
+            case 'create': {
+                const id = freeShellId(sessionId)
+                if (!id) break
+                const like = shellsOf(sessionId)[0]
+                const shell = await ensurePtySession({
+                    sessionId,
+                    shellId: id,
+                    cols: like?.cols,
+                    rows: like?.rows,
+                })
+                if (!shell?.pid) {
+                    deleteShell(sessionId, id)
+                    await reportNoShell(sessionId)
+                    return
+                }
+                shell.attachedCount = like?.attachedCount ?? 0
+                break
+            }
+            case 'rename': {
+                const shell = shellId ? getShell(sessionId, shellId) : undefined
+                const clean = cleanShellName(name)
+                if (!shell || !clean) return
+                shell.name = clean
+                break
+            }
+            case 'clear': {
+                const shell = shellId ? getShell(sessionId, shellId) : undefined
+                // the web clears its screen; the replay after a reload starts empty too
+                if (shell) shell.buffer = ''
+                return
+            }
+            case 'close': {
+                const shell = shellId ? getShell(sessionId, shellId) : undefined
+                if (!shell) return
+                deleteShell(sessionId, shell.shellId)
+                await killShell(shell)
+                break
+            }
+            default:
+                return
+        }
+        await publishShells(sessionId)
+    })
 }
 
 const onSandboxReady = async (data: OnSandboxReadyInput): Promise<void> => {
     const { sessionId, sandbox } = data
     await jobs.run(sessionId, async () => {
-        const existing = ptySessions.get(sessionId)
+        const existing = shellsOf(sessionId)
         const wanted =
             viewers.count(sessionId) > 0 ||
-            Boolean(existing && (existing.inputQueue.length > 0 || existing.attachedCount > 0))
+            existing.some((shell) => shell.inputQueue.length > 0 || shell.attachedCount > 0)
         if (!wanted) {
             await publishStatus(sessionId, 'ready')
             return
@@ -408,47 +615,40 @@ const onSandboxReady = async (data: OnSandboxReadyInput): Promise<void> => {
         // this worker holds the sandbox now: it claims at once
         forgetOwnership(sessionId)
         if (!(await isOwner(sessionId))) return
-        if (existing && existing.pid > 0 && existing.sandbox !== sandbox) {
+        for (const shell of existing) {
             // a shell of the sandbox before the pause is gone
-            ptySessions.delete(sessionId)
+            if (shell.pid > 0 && shell.sandbox !== sandbox) deleteShell(sessionId, shell.shellId)
         }
-        const current = ptySessions.get(sessionId)
-        await ensurePtySession({
-            sessionId,
-            cols: current?.cols,
-            rows: current?.rows,
-            sandbox,
-        })
+        const left = shellsOf(sessionId)
+        const shellIds = left.length > 0 ? left.map((shell) => shell.shellId) : [DEFAULT_SHELL_ID]
+        for (const shellId of shellIds) {
+            const current = getShell(sessionId, shellId)
+            await ensurePtySession({
+                sessionId,
+                shellId,
+                cols: current?.cols,
+                rows: current?.rows,
+                sandbox,
+            })
+        }
+        await publishShells(sessionId)
     })
 }
 
 const destroyPtySession = async (data: DestroyPtySessionInput): Promise<void> => {
     const { sessionId, status } = data
-    const session = ptySessions.get(sessionId)
-    if (session) {
-        if (session.pid > 0) {
-            const sandbox = session.sandbox
-            if (sandbox?.pty && typeof sandbox.pty.kill === 'function') {
-                await sandbox.pty.kill(session.pid).catch(() => {
-                    // Intentionally swallowed: PTY kill error fallback
-                })
-            } else if (session.handle && typeof session.handle.kill === 'function') {
-                await session.handle.kill().catch(() => {
-                    // Intentionally swallowed: Handle kill error fallback
-                })
-            }
-        }
-        ptySessions.delete(sessionId)
-    }
+    const shells = shellsOf(sessionId)
+    ptySessions.delete(sessionId)
+    for (const shell of shells) await killShell(shell)
     E2BSandboxService.forgetSessionSandbox(sessionId)
     await releaseSession(sessionId)
     if (status) await publishStatus(sessionId, status)
 }
 
-/** keeps the claim of every shell this worker serves; a lost claim ends the shell here */
+/** keeps the claim of every shell this worker serves; a lost claim ends the shells here */
 const refreshOwnedSessions = async (): Promise<void> => {
-    for (const [sessionId, session] of Array.from(ptySessions.entries())) {
-        if (session.pid <= 0) continue
+    for (const sessionId of Array.from(ptySessions.keys())) {
+        if (!shellsOf(sessionId).some((shell) => shell.pid > 0)) continue
         const still = await refreshOwner({
             redis: getRedisPub() as unknown as OwnerRedis,
             key: ownerKey(sessionId),
@@ -467,7 +667,10 @@ const PATTERNS = [
     'session_terminal_resize:*',
     'session_terminal_attach:*',
     'session_terminal_detach:*',
+    'session_terminal_shell:*',
 ]
+
+const SHELL_ACTIONS = ['create', 'rename', 'clear', 'close']
 
 const readViewerMessage = (message: string) => {
     const parsed = JSON.parse(message || '{}')
@@ -491,13 +694,15 @@ const start = async (): Promise<void> => {
     sub.on('pmessage', async (pattern, channel, message) => {
         try {
             if (pattern === 'session_terminal_input:*') {
-                const sessionId = channel.replace('session_terminal_input:', '')
-                await handleTerminalInput({ sessionId, data: message })
+                const target = readShellChannel('session_terminal_input:', channel)
+                if (!target) return
+                await handleTerminalInput({ ...target, data: message })
             } else if (pattern === 'session_terminal_resize:*') {
                 const sessionId = channel.replace('session_terminal_resize:', '')
                 const parsed = JSON.parse(message)
                 await handleTerminalResize({
                     sessionId,
+                    shellId: typeof parsed.shellId === 'string' ? parsed.shellId : undefined,
                     cols: parsed.cols,
                     rows: parsed.rows,
                 })
@@ -507,6 +712,16 @@ const start = async (): Promise<void> => {
             } else if (pattern === 'session_terminal_detach:*') {
                 const sessionId = channel.replace('session_terminal_detach:', '')
                 await handleTerminalDetach({ sessionId, ...readViewerMessage(message) })
+            } else if (pattern === 'session_terminal_shell:*') {
+                const sessionId = channel.replace('session_terminal_shell:', '')
+                const parsed = JSON.parse(message || '{}')
+                if (!SHELL_ACTIONS.includes(parsed.action)) return
+                await handleShellAction({
+                    sessionId,
+                    action: parsed.action,
+                    shellId: typeof parsed.shellId === 'string' ? parsed.shellId : undefined,
+                    name: typeof parsed.name === 'string' ? parsed.name : undefined,
+                })
             }
         } catch (err) {
             console.error(`[TerminalBridgeService] Error processing message on ${channel}:`, err)
@@ -555,9 +770,14 @@ const stop = async (): Promise<void> => {
     }
 }
 
-const getPtySession = (sessionId: string): TerminalPtySession | undefined => {
-    return ptySessions.get(sessionId)
-}
+const getPtySession = (
+    sessionId: string,
+    shellId: string = DEFAULT_SHELL_ID
+): TerminalPtySession | undefined => getShell(sessionId, shellId)
+
+/** the shells of a session, for tests and the shell switch */
+const listShells = (sessionId: string): TerminalShellInfo[] =>
+    shellsOf(sessionId).map((shell) => ({ id: shell.shellId, name: shell.name }))
 
 const resetForTesting = (): void => {
     ptySessions.clear()
@@ -576,10 +796,12 @@ export const TerminalBridgeService = {
     handleTerminalResize,
     handleTerminalAttach,
     handleTerminalDetach,
+    handleShellAction,
     onSandboxReady,
     destroyPtySession,
     publishStatus,
     getPtySession,
+    listShells,
     setMockRedisPublisher,
     setMockRedisSubscriber,
     resetForTesting,

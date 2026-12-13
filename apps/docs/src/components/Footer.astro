@@ -25,10 +25,10 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
       <div class="flex items-center justify-between sm:hidden">
         <div class="flex items-center gap-x-3">
           <span class="text-[#64748b]">
-            built by <a href="/me" {...ownPageLink} class="text-[#090a0f] hover:text-[#87b2f4] transition-colors font-medium">@chetan</a>
+            built by <a href="/me/" {...ownPageLink} class="text-[#090a0f] hover:text-[#87b2f4] transition-colors font-medium">@chetan</a>
           </span>
           <span class="text-[#cbd5e1]">/</span>
-          <a href="/status" {...ownPageLink} class="footer-status-link inline-flex items-center gap-1.5 hover:text-[#090a0f] transition-colors">
+          <a href="/status/" {...ownPageLink} class="footer-status-link inline-flex items-center gap-1.5 hover:text-[#090a0f] transition-colors">
             <span class="footer-status-dot hidden w-[5px] h-[5px] rounded-full" aria-hidden="true"></span>
             status
           </a>
@@ -85,17 +85,17 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
         <!-- Left: built by @chetan / changelog, privacy, terms -->
         <div class="flex items-center gap-x-5">
           <span class="text-[#64748b]">
-            built by <a href="/me" {...ownPageLink} class="text-[#090a0f] hover:text-[#87b2f4] transition-colors font-medium">@chetan</a>
+            built by <a href="/me/" {...ownPageLink} class="text-[#090a0f] hover:text-[#87b2f4] transition-colors font-medium">@chetan</a>
           </span>
           <span class="text-[#cbd5e1]">/</span>
           <!-- Changelog: a new tab only from the landing page (ownPageLink) -->
-          <a href="/docs/changelog" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">changelog</a>
+          <a href="/docs/changelog/" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">changelog</a>
           <!-- Legal links -->
-          <a href="/privacy" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">privacy</a>
-          <a href="/terms" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">terms</a>
+          <a href="/privacy/" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">privacy</a>
+          <a href="/terms/" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">terms</a>
           <!-- Status: /status reads the live state from Better Stack, not from our API. The dot
                shows the live state; it stays hidden until the state is known -->
-          <a href="/status" {...ownPageLink} class="footer-status-link inline-flex items-center gap-1.5 hover:text-[#090a0f] transition-colors">
+          <a href="/status/" {...ownPageLink} class="footer-status-link inline-flex items-center gap-1.5 hover:text-[#090a0f] transition-colors">
             <span class="footer-status-dot hidden w-[5px] h-[5px] rounded-full" aria-hidden="true"></span>
             status
           </a>

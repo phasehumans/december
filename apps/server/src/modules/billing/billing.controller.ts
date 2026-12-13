@@ -4,6 +4,7 @@ import { sendSuccess } from '../../shared/response'
 
 import {
     creditsHistoryQuerySchema,
+    usageExportQuerySchema,
     creditRequestSchema,
     receiptParamsSchema,
     transactionsQuerySchema,
@@ -79,6 +80,22 @@ const getCreditsHistory = asyncHandler(async (req: Request, res: Response) => {
         timezone: parsedQuery.timezone,
     })
     return sendSuccess(res, 'credits history fetched successfully', result)
+})
+
+// the answer is the csv file itself, not json
+const exportUsage = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId as string | undefined
+
+    if (!userId) {
+        throw new AppError('unauthorized', 401)
+    }
+
+    const query = usageExportQuerySchema.parse(req.query)
+    const { body, fileName } = await billingService.exportUsage({ userId, ...query })
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'private, no-store')
+    return res.status(200).send(body)
 })
 
 // the answer is the pdf file itself, not json
@@ -200,6 +217,7 @@ export const billingController = {
     createRazorpayOrder,
     verifyRazorpayPayment,
     getCreditsHistory,
+    exportUsage,
     listTransactions,
     getReceipt,
     handleRazorpayWebhook,

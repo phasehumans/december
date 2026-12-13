@@ -234,7 +234,7 @@ export const OnboardingWebMock: React.FC<OnboardingWebMockProps> = ({
                                             </span>
                                             <span className="flex items-center gap-1.5 ml-1 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8E8E8E] border border-white/5">
                                                 <Icons.Sparkles className="w-3 h-3 text-[#E08734]" />
-                                                Claude Sonnet 5.5
+                                                Claude Opus 5.5
                                                 <Icons.ChevronDown className="w-3 h-3 opacity-60" />
                                             </span>
                                         </div>

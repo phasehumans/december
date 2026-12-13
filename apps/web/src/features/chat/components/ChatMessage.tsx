@@ -2,13 +2,19 @@ import React from 'react'
 
 import type { ChatMessageProps } from '@/features/chat/types'
 
+import { ReviewCard } from '@/features/chat/components/ReviewCard'
 import { cn } from '@/shared/lib/utils'
 
 /**
  * A message of the user: the bubble and the files sent with it. A long prompt (a log, a
  * stack trace) shows 6 lines and "Show more"; "Show less" folds it again.
  */
-const ChatMessageComponent: React.FC<ChatMessageProps> = ({ content, attachments, rise }) => {
+const ChatMessageComponent: React.FC<ChatMessageProps> = ({
+    content,
+    attachments,
+    review,
+    rise,
+}) => {
     const bubbleRef = React.useRef<HTMLDivElement | null>(null)
     const [expanded, setExpanded] = React.useState(false)
     const [long, setLong] = React.useState(false)
@@ -33,13 +39,17 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ content, attachments
                 rise && 'animate-chat-rise'
             )}
         >
-            <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[14.5px] leading-relaxed text-[#EDEDED] selection:bg-blue-500/20 shadow-sm max-w-[95%] break-words whitespace-pre-wrap border-none">
-                {/* the clamp is on the text, not the bubble: its padding must not show a 7th line */}
-                <div ref={bubbleRef} className={cn(!expanded && 'line-clamp-6')}>
-                    {content}
+            {review ? (
+                <ReviewCard review={review} />
+            ) : (
+                <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[14.5px] leading-relaxed text-[#EDEDED] selection:bg-blue-500/20 shadow-sm max-w-[95%] break-words whitespace-pre-wrap border-none">
+                    {/* the clamp is on the text, not the bubble: its padding must not show a 7th line */}
+                    <div ref={bubbleRef} className={cn(!expanded && 'line-clamp-6')}>
+                        {content}
+                    </div>
                 </div>
-            </div>
-            {(long || expanded) && (
+            )}
+            {!review && (long || expanded) && (
                 <button
                     type="button"
                     onClick={() => setExpanded((value) => !value)}

@@ -86,16 +86,15 @@ export const ListSearch: React.FC<{
 export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({ onPick }) => {
     const github = useGithubConnection(true)
     const [query, setQuery] = React.useState('')
-    const { repos, isLoading, isGitlabConnected, isGitlabReady } = useConnectedRepos({
+    const { repos, isLoading } = useConnectedRepos({
         enabled: true,
         isGithubConnected: github.isConnected,
     })
 
-    // without GitHub, wait for the GitLab answer before showing "Connect GitHub"
-    if (!github.isReady || isLoading || (!github.isConnected && !isGitlabReady)) {
+    if (!github.isReady || isLoading) {
         return <div className={emptyClass}>Loading...</div>
     }
-    if (!github.isConnected && !isGitlabConnected) {
+    if (!github.isConnected) {
         return (
             <div className="px-3 py-2 text-[12.5px] text-[#8F8E8D] leading-relaxed">
                 <a

@@ -6,7 +6,6 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import { OnboardingPage } from '../src/features/onboarding/components/OnboardingPage'
 import { getOnboardingRedirect } from '../src/features/onboarding/gate'
-import { profileAPI } from '../src/features/profile/api/profile'
 
 import type { OnboardingState } from '../src/features/onboarding/api/onboarding'
 
@@ -129,72 +128,18 @@ describe('onboarding gate', () => {
 })
 
 describe('OnboardingPage', () => {
-    test('a new user starts on step 1 with GitHub and a GitLab "coming soon" button', () => {
-        const { getByText, getByRole } = renderOnboarding(newUserState())
+    test('a new user starts on step 1 with GitHub only, even with the GitLab app on the server', () => {
+        const { getByText, getByRole, queryByText } = renderOnboarding(
+            newUserState(),
+            '/onboarding',
+            { available: true, connected: false, username: null }
+        )
 
         expect(getByText('Connect your Git provider')).not.toBeNull()
         expect(getByText('Continue with GitHub')).not.toBeNull()
         expect(getByText('Skip for now')).not.toBeNull()
         expect(getByRole('progressbar').getAttribute('aria-valuenow')).toBe('1')
-
-        fireEvent.click(getByText('Continue with GitLab'))
-        expect(getByText('GitLab is coming soon')).not.toBeNull()
-    })
-
-    test('with the GitLab app on the server, GitLab opens the connect flow', async () => {
-        const original = profileAPI.getGitlabConnectUrl
-        const returnPaths: (string | undefined)[] = []
-        profileAPI.getGitlabConnectUrl = (returnPath?: string) => {
-            returnPaths.push(returnPath)
-            return 'about:blank#gitlab'
-        }
-
-        try {
-            const { getByText } = renderOnboarding(newUserState(), '/onboarding', {
-                available: true,
-                connected: false,
-                username: null,
-            })
-
-            fireEvent.click(getByText('Continue with GitLab'))
-
-            expect(getByText('Opening GitLab...')).not.toBeNull()
-            await waitFor(() => expect(returnPaths).toEqual(['/onboarding']))
-        } finally {
-            profileAPI.getGitlabConnectUrl = original
-        }
-    })
-
-    test('a GitLab account held by another user comes back with a short message', () => {
-        const happyDOM = (window as unknown as { happyDOM: { setURL: (url: string) => void } })
-            .happyDOM
-        const originalUrl = window.location.href
-        happyDOM.setURL('http://localhost/onboarding?gitlab=in_use')
-
-        try {
-            const { getByRole } = renderOnboarding(newUserState(), '/onboarding', {
-                available: true,
-                connected: false,
-                username: null,
-            })
-            expect(getByRole('alert').textContent).toBe(
-                'This GitLab account is connected to another December account.'
-            )
-        } finally {
-            happyDOM.setURL(originalUrl)
-        }
-    })
-
-    test('shows a connected GitLab account as done', () => {
-        const { getByText } = renderOnboarding(
-            newUserState({
-                steps: { models: false, github: true },
-                gitlab: { username: 'jo-gl' },
-            })
-        )
-
-        expect(getByText('jo-gl')).not.toBeNull()
-        expect(getByText('Continue')).not.toBeNull()
+        expect(queryByText('Continue with GitLab')).toBeNull()
     })
 
     test('resumes at the saved step', () => {
@@ -204,7 +149,43 @@ describe('OnboardingPage', () => {
         expect(getByText('December CLI')).not.toBeNull()
         expect(getByText('npm install -g @trydecember/cli')).not.toBeNull()
         expect(getByText('Continue with web')).not.toBeNull()
-        expect(queryByText('@trydecember')).toBeNull()
+        expect(queryByText('Continue with GitLab')).toBeNull()
+    })
+
+    test('step 2 offers GitHub: Connect GitHub until the GitHub App is installed', () => {
+        const { getByText, queryByText } = renderOnboarding(newUserState({ step: 'start' }))
+
+        expect(getByText('December on GitHub')).not.toBeNull()
+        expect(getByText('Connect GitHub')).not.toBeNull()
+        expect(queryByText('@trydecember fix the failing test')).toBeNull()
+    })
+
+    test('step 2 shows a GitHub sign-in without the app as not connected', () => {
+        const { getByText } = renderOnboarding(
+            newUserState({
+                step: 'start',
+                steps: { models: false, github: true },
+                github: { accountLogin: 'octo-org' },
+                githubApp: false,
+            })
+        )
+
+        expect(getByText('Connect GitHub')).not.toBeNull()
+    })
+
+    test('step 2 shows an example comment to copy once the GitHub App is installed', () => {
+        const { getByText, getByLabelText, queryByText } = renderOnboarding(
+            newUserState({
+                step: 'start',
+                steps: { models: false, github: true },
+                github: { accountLogin: 'octo-org' },
+                githubApp: true,
+            })
+        )
+
+        expect(getByText('@trydecember fix the failing test')).not.toBeNull()
+        expect(getByLabelText('Copy example comment')).not.toBeNull()
+        expect(queryByText('Connect GitHub')).toBeNull()
     })
 
     test('shows a connected GitHub account as done', () => {

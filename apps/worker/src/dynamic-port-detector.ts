@@ -1,3 +1,5 @@
+import { SANDBOX_OWN_PORTS } from '@december/shared'
+
 const EXCLUDED_PORTS = new Set<number>([
     22, // SSH
     25, // SMTP
@@ -7,6 +9,8 @@ const EXCLUDED_PORTS = new Set<number>([
     5432, // PostgreSQL
     6379, // Redis
     27017, // MongoDB
+    // the sandbox's own services (Computer screen, the agent's Chromium, E2B envd)
+    ...SANDBOX_OWN_PORTS,
 ])
 
 const PREFERRED_WEB_PORTS = [5173, 3000, 8080, 8000, 4200, 5000, 4000, 8008, 3001, 5174]

@@ -31,8 +31,13 @@ const sampleSession = {
     prUrl: 'https://github.com/acme/web/pull/42',
 }
 
-const renderRow = (overrides: Record<string, unknown> = {}, isMenuOpen = true) => {
+const renderRow = (
+    overrides: Record<string, unknown> = {},
+    isMenuOpen = true,
+    extra: { onOpenDialog?: ReturnType<typeof mock> } = {}
+) => {
     const handlers = {
+        ...extra,
         onOpenRename: mock(),
         onOpenTags: mock(),
         onToggleArchiveFromMenu: mock(),
@@ -87,7 +92,7 @@ describe('SessionListRow', () => {
         expect(screen.queryByText('Provisioning')).toBeNull()
     })
 
-    test('desktop menu has no Open item and says Stop', () => {
+    test('desktop menu has no Open item and says Stop session', () => {
         const handlers = renderRow()
         expect(screen.queryByRole('button', { name: /^Open$/ })).toBeNull()
 
@@ -98,38 +103,68 @@ describe('SessionListRow', () => {
         expect(handlers.onOpenTags).toHaveBeenCalled()
         fireEvent.click(screen.getByRole('menuitem', { name: /^\s*Archive$/i }))
         expect(handlers.onToggleArchiveFromMenu).toHaveBeenCalled()
-        fireEvent.click(screen.getByRole('menuitem', { name: /^\s*Stop$/i }))
+        fireEvent.click(screen.getByRole('menuitem', { name: /^\s*Stop session$/i }))
         expect(handlers.onStopSession).toHaveBeenCalled()
         fireEvent.click(screen.getByRole('menuitem', { name: /Delete/i }))
         expect(handlers.onOpenDelete).toHaveBeenCalled()
     })
 
-    test('desktop menu has three groups: open, manage, Delete', () => {
-        renderRow()
+    test('desktop menu has four groups: open, edit, session, end', () => {
+        renderRow({}, true, { onOpenDialog: mock() })
         const menu = screen.getByRole('menu')
         const rows = within(menu)
             .getAllByRole('menuitem')
             .map((item) => item.textContent?.trim())
         expect(rows).toEqual([
             'Open pull request',
-            'New in this repo',
+            'New session in this repo',
+            'Copy link',
             'Rename',
-            'Tags',
+            'Edit tags',
+            'Session insights',
+            'Give feedback',
+            'Report session',
+            'Stop session',
             'Archive',
-            'Stop',
             'Delete',
         ])
-        expect(menu.querySelectorAll('.h-px').length).toBe(2)
+        // groups are split by a small gap, not a line (D1-B)
+        expect(menu.querySelectorAll('.h-1\\.5').length).toBe(3)
+        expect(menu.querySelectorAll('.h-px').length).toBe(0)
         // a new tab is ctrl, cmd or middle click on the row, not a menu row
         expect(within(menu).queryByRole('menuitem', { name: 'Open in new tab' })).toBeNull()
     })
 
-    test('a session with no pull request and no repository starts with the manage rows', () => {
+    test('a session with no pull request and no repository starts with Copy link', () => {
         renderRow({ prNumber: null, prUrl: null, githubRepoName: null })
         const rows = within(screen.getByRole('menu'))
             .getAllByRole('menuitem')
             .map((item) => item.textContent?.trim())
-        expect(rows).toEqual(['Rename', 'Tags', 'Archive', 'Stop', 'Delete'])
+        expect(rows).toEqual([
+            'Copy link',
+            'Rename',
+            'Edit tags',
+            'Stop session',
+            'Archive',
+            'Delete',
+        ])
+    })
+
+    test('the session rows open their dialog for this session and close the menu', () => {
+        const handlers = renderRow({}, true, { onOpenDialog: mock() })
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Session insights' }))
+        expect(handlers.onCloseMenu).toHaveBeenCalled()
+        expect(handlers.onOpenDialog).toHaveBeenCalledWith(
+            'insights',
+            'session-123',
+            expect.objectContaining({ id: 'session-123' })
+        )
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Report session' }))
+        expect(handlers.onOpenDialog).toHaveBeenCalledWith(
+            'report',
+            'session-123',
+            expect.objectContaining({ id: 'session-123' })
+        )
     })
 
     test('a right-click on the desktop row opens the menu', () => {
@@ -172,14 +207,15 @@ describe('SessionListRow', () => {
             const rows = within(sheet)
                 .getAllByRole('button')
                 .map((button) => button.textContent?.trim())
-            // the two open rows that fit a phone come first. no Open in new tab
+            // the same rows and order as the desktop menu
             expect(rows).toEqual([
                 'Open pull request',
                 'New session in this repo',
+                'Copy link',
                 'Rename',
-                'Tags',
+                'Edit tags',
+                'Stop session',
                 'Archive',
-                'Stop',
                 'Delete',
             ])
             // no divider line above Delete in the sheet

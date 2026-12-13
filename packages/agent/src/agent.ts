@@ -1,4 +1,5 @@
 import { DEFAULT_CONTEXT_WINDOW, resolveContextWindow } from '@december/providers'
+import { replaceToolImages, TOOL_IMAGE_MARKER } from '@december/shared'
 import {
     DeferredToolRegistry,
     type DeferredToolMetadata,
@@ -327,7 +328,9 @@ export class Agent {
         if (!repository) return Promise.resolve()
         const sessionId = this.sessionId
         const messages = this.messages
-        const run = this.saveChain.then(() => repository.saveContext(sessionId, messages))
+        // the saved history keeps text only: a screenshot becomes a marker, not base64
+        const saved = replaceToolImages(messages, TOOL_IMAGE_MARKER)
+        const run = this.saveChain.then(() => repository.saveContext(sessionId, saved))
         this.saveChain = run.catch(() => {
             // Intentionally swallowed: the caller of this save gets the error from `run`
         })

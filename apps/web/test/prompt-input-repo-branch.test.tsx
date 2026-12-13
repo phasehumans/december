@@ -81,7 +81,7 @@ describe('usePromptInputController - repository and branch onboarding', () => {
             branch: 'feature/auth-v2',
             issueNumber: 583,
             // on December credits the server picks the model, so the browser names none
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             provider: 'anthropic',
             billingSource: 'CREDITS',
             // the session configuration goes with the prompt (#632)

@@ -7,8 +7,7 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { render, screen, cleanup, fireEvent, waitFor, within } =
-    await import('@testing-library/react')
+const { render, screen, cleanup, fireEvent } = await import('@testing-library/react')
 const { MemoryRouter, useLocation } = await import('react-router-dom')
 
 const { profileAPI } = await import('../src/features/profile/api/profile')
@@ -56,11 +55,7 @@ const LocationProbe = () => {
     return null
 }
 
-const renderPage = (opts: {
-    isGithubConnected: boolean
-    path?: string
-    githubUsername?: string
-}) => {
+const renderPage = (opts: { isGithubConnected: boolean; path?: string }) => {
     const onConnectGithub = mock(() => {})
     const path = opts.path ?? '/settings/repositories'
     // the page reads connect errors from the address itself
@@ -74,7 +69,6 @@ const renderPage = (opts: {
             <MemoryRouter initialEntries={[path]}>
                 <ProfileRepositoriesSettings
                     isGithubConnected={opts.isGithubConnected}
-                    githubUsername={opts.githubUsername}
                     onConnectGithub={onConnectGithub}
                 />
                 <LocationProbe />
@@ -84,17 +78,39 @@ const renderPage = (opts: {
     return { ...view, onConnectGithub }
 }
 
-const gitlabStatus = (status: { available: boolean; connected: boolean }) =>
-    spyOn(profileAPI, 'getGitlabStatus').mockImplementation(async () => ({
-        ...status,
-        username: status.connected ? 'me' : null,
-    }))
+/**
+ * GitLab is connected on the server, with a repository: the page shows GitHub only, so it
+ * must not ask for either
+ */
+const gitlabSpies = () => ({
+    status: spyOn(profileAPI, 'getGitlabStatus').mockImplementation(async () => ({
+        available: true,
+        connected: true,
+        username: 'me',
+    })),
+    repos: spyOn(profileAPI, 'getGitlabRepos').mockImplementation(async () =>
+        list([
+            repo({
+                id: 9,
+                name: 'infra',
+                fullName: 'group/sub/infra',
+                owner: { login: 'group/sub', avatarUrl: '' },
+                provider: 'GITLAB',
+                htmlUrl: 'https://gitlab.com/group/sub/infra',
+                updatedAt: '2026-06-01T00:00:00Z',
+            }),
+        ])
+    ),
+})
 
 describe('repositories settings page', () => {
+    let gitlab: ReturnType<typeof gitlabSpies>
+
     beforeEach(() => {
         cleanup()
         setSkeletonPreview(false)
         lastSearch = ''
+        gitlab = gitlabSpies()
     })
 
     afterEach(() => {
@@ -105,31 +121,34 @@ describe('repositories settings page', () => {
         )
     })
 
-    test('nothing connected: drawing, the connect buttons on the Accounts rows, no search (E1)', async () => {
-        gitlabStatus({ available: true, connected: false })
+    test('nothing connected: drawing, Connect GitHub, no search and no GitLab (E1)', async () => {
         const githubRepos = spyOn(profileAPI, 'getGithubRepos')
         const { container, onConnectGithub } = renderPage({ isGithubConnected: false })
 
-        expect(
-            await screen.findByText('Connect GitHub or GitLab to see your repositories')
-        ).toBeDefined()
+        expect(await screen.findByText('Connect GitHub to see your repositories')).toBeDefined()
         expect(container.querySelector('svg')).not.toBeNull()
         expect(screen.queryByPlaceholderText('Search repositories')).toBeNull()
-        expect(screen.getAllByRole('button', { name: 'Connect GitLab' }).length).toBe(1)
-        fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub' }))
-        expect(onConnectGithub).toHaveBeenCalled()
-        expect(githubRepos).not.toHaveBeenCalled()
-    })
-
-    test('nothing connected and no GitLab on the server: GitHub only (E2)', async () => {
-        gitlabStatus({ available: false, connected: false })
-        renderPage({ isGithubConnected: false })
-        expect(await screen.findByText('Connect GitHub to see your repositories')).toBeDefined()
         expect(screen.queryByRole('button', { name: 'Connect GitLab' })).toBeNull()
+        expect(screen.getAllByRole('button', { name: 'Connect GitHub' })).toHaveLength(1)
+        fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub' }))
+        expect(onConnectGithub).toHaveBeenCalledTimes(1)
+        expect(githubRepos).not.toHaveBeenCalled()
+        expect(gitlab.status).not.toHaveBeenCalled()
     })
 
-    test('shows every repository newest first as links, with the host and no language', async () => {
-        gitlabStatus({ available: true, connected: true })
+    test('has no Accounts section and no Repositories heading (RP3)', async () => {
+        spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([repo({})]))
+        renderPage({ isGithubConnected: true })
+        await screen.findByText('web')
+        expect(screen.queryByRole('region', { name: 'Accounts' })).toBeNull()
+        expect(screen.queryByText('Where your repositories come from.')).toBeNull()
+        expect(screen.queryByRole('heading', { name: 'Accounts' })).toBeNull()
+        // the page heading is the only "Repositories" heading
+        expect(screen.getAllByRole('heading', { name: 'Repositories' })).toHaveLength(1)
+        expect(screen.queryByRole('link', { name: 'Manage GitHub' })).toBeNull()
+    })
+
+    test('shows GitHub repositories newest first as links, with the host and no language', async () => {
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () =>
             list([
                 repo({
@@ -143,22 +162,9 @@ describe('repositories settings page', () => {
                     id: 2,
                     name: 'new',
                     fullName: 'acme/new',
+                    private: false,
                     htmlUrl: 'https://github.com/acme/new',
                     updatedAt: '2026-11-20T00:00:00Z',
-                }),
-            ])
-        )
-        spyOn(profileAPI, 'getGitlabRepos').mockImplementation(async () =>
-            list([
-                repo({
-                    id: 1,
-                    name: 'infra',
-                    fullName: 'group/sub/infra',
-                    owner: { login: 'group/sub', avatarUrl: '' },
-                    provider: 'GITLAB',
-                    private: false,
-                    htmlUrl: 'https://gitlab.com/group/sub/infra',
-                    updatedAt: '2026-06-01T00:00:00Z',
                 }),
             ])
         )
@@ -168,27 +174,26 @@ describe('repositories settings page', () => {
         const links = Array.from(
             screen.getByRole('region', { name: 'Repositories' }).querySelectorAll('a')
         )
-        expect(links).toHaveLength(3)
         expect(links.map((a) => a.getAttribute('href'))).toEqual([
             'https://github.com/acme/new',
-            'https://gitlab.com/group/sub/infra',
             'https://github.com/acme/old',
         ])
         for (const link of links) {
             expect(link.getAttribute('target')).toBe('_blank')
             expect(link.getAttribute('rel')).toBe('noopener noreferrer')
         }
-        expect(screen.getByText('group/sub · GitLab')).toBeDefined()
         expect(screen.getAllByText('acme · GitHub').length).toBe(2)
         expect(screen.getByText('Public')).toBeDefined()
         expect(screen.queryByText('TypeScript')).toBeNull()
-        // GitHub is connected and GitLab too: one outline button, no GitLab connect
         expect(screen.getByRole('button', { name: 'Add from GitHub' })).toBeDefined()
-        expect(screen.queryByRole('button', { name: 'Connect GitLab' })).toBeNull()
+        // GitLab is connected on the server, but this page does not read or show it
+        expect(screen.queryByText('infra')).toBeNull()
+        expect(screen.queryByText(/GitLab/)).toBeNull()
+        expect(gitlab.status).not.toHaveBeenCalled()
+        expect(gitlab.repos).not.toHaveBeenCalled()
     })
 
     test('a repository link that is not https is not a link', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () =>
             list([repo({ htmlUrl: 'javascript:alert(1)' })])
         )
@@ -198,7 +203,6 @@ describe('repositories settings page', () => {
     })
 
     test('a search with no match says so (B2)', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([repo({})]))
         renderPage({ isGithubConnected: true })
         await screen.findByText('web')
@@ -206,20 +210,7 @@ describe('repositories settings page', () => {
         expect(await screen.findByText('No repositories match')).toBeDefined()
     })
 
-    test('one host failing keeps the other host and says what is missing (B3, L5-A)', async () => {
-        gitlabStatus({ available: true, connected: true })
-        spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([repo({})]))
-        spyOn(profileAPI, 'getGitlabRepos').mockImplementation(async () => {
-            throw new ApiError('GitLab repositories could not load', 502)
-        })
-        renderPage({ isGithubConnected: true })
-        expect(await screen.findByText('GitLab repositories could not load.')).toBeDefined()
-        expect(screen.getByText('web')).toBeDefined()
-        expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
-    })
-
     test('a refused GitHub token asks to reconnect (B9, E5)', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => {
             throw new ApiError('GitHub needs to be connected again', 409)
         })
@@ -230,7 +221,6 @@ describe('repositories settings page', () => {
     })
 
     test('every host failing shows the cloud drawing and Try again (E4)', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => {
             throw new ApiError('GitHub repositories could not load', 502)
         })
@@ -240,7 +230,6 @@ describe('repositories settings page', () => {
     })
 
     test('names installs that could not load and a list over 1,000 (B12, S8)', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () =>
             list([repo({})], { unavailable: ['acme-org'], truncated: true })
         )
@@ -250,7 +239,6 @@ describe('repositories settings page', () => {
     })
 
     test('connected with no repositories shows the book drawing (E3)', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([]))
         renderPage({ isGithubConnected: true })
         expect(await screen.findByText('No repositories yet')).toBeDefined()
@@ -258,7 +246,6 @@ describe('repositories settings page', () => {
     })
 
     test('an old cached plain array still reads as a list', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(
             async () => [repo({ name: 'cached' })] as unknown as RepoList
         )
@@ -267,7 +254,6 @@ describe('repositories settings page', () => {
     })
 
     test('an owner approval request is a grey note, and the address is cleaned (B6)', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([repo({})]))
         renderPage({ isGithubConnected: true, path: '/settings/repositories?github=requested' })
         const note = await screen.findByText(
@@ -279,7 +265,6 @@ describe('repositories settings page', () => {
     })
 
     test('a failed connect is a red alert once', async () => {
-        gitlabStatus({ available: false, connected: false })
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([repo({})]))
         renderPage({ isGithubConnected: true, path: '/settings/repositories?github=in_use' })
         const alert = await screen.findByRole('alert')
@@ -288,76 +273,5 @@ describe('repositories settings page', () => {
         )
         await screen.findByText('web')
         expect(lastSearch).toBe('')
-    })
-})
-
-describe('repositories page: Accounts (U7-A)', () => {
-    beforeEach(() => {
-        cleanup()
-        setSkeletonPreview(false)
-    })
-
-    afterEach(() => {
-        cleanup()
-        mock.restore()
-        ;(window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(
-            'http://localhost/'
-        )
-    })
-
-    test('the section sits on top, with GitHub and GitLab rows that connect', async () => {
-        gitlabStatus({ available: true, connected: false })
-        const { onConnectGithub } = renderPage({ isGithubConnected: false })
-        const accounts = screen.getByRole('region', { name: 'Accounts' })
-        expect(within(accounts).getByRole('heading', { name: 'Accounts' })).toBeDefined()
-        expect(within(accounts).getByText('Where your repositories come from.')).toBeDefined()
-        expect(within(accounts).getByText('GitHub')).toBeDefined()
-        expect(await within(accounts).findByText('GitLab')).toBeDefined()
-        // the Accounts section comes before the repositories
-        const repositories = screen.getByRole('region', { name: 'Repositories' })
-        expect(
-            accounts.compareDocumentPosition(repositories) & Node.DOCUMENT_POSITION_FOLLOWING
-        ).toBeTruthy()
-        // the logo tiles show the GitHub and GitLab logos
-        const logos = Array.from(accounts.querySelectorAll('[data-logo]')).map((el) =>
-            el.getAttribute('data-logo')
-        )
-        expect(logos).toEqual(['github', 'gitlab'])
-        fireEvent.click(within(accounts).getByRole('button', { name: 'Connect GitHub' }))
-        expect(onConnectGithub).toHaveBeenCalled()
-    })
-
-    test('connected: the account name, Manage on GitHub, and Disconnect on GitLab asks first', async () => {
-        gitlabStatus({ available: true, connected: true })
-        spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([]))
-        spyOn(profileAPI, 'getGitlabRepos').mockImplementation(async () => list([]))
-        const disconnect = spyOn(profileAPI, 'disconnectGitlab').mockImplementation(
-            async () => undefined
-        )
-        renderPage({ isGithubConnected: true, githubUsername: 'octo' })
-        const accounts = screen.getByRole('region', { name: 'Accounts' })
-        expect(within(accounts).getByText('octo')).toBeDefined()
-        const manage = within(accounts).getByRole('link', { name: 'Manage GitHub' })
-        expect(manage.getAttribute('href')).toBe('https://github.com/settings/installations')
-        expect(manage.getAttribute('target')).toBe('_blank')
-        expect(await within(accounts).findByText('me')).toBeDefined()
-        expect(within(accounts).queryByRole('button', { name: /^Connect/ })).toBeNull()
-
-        fireEvent.click(within(accounts).getByRole('button', { name: 'Disconnect GitLab' }))
-        expect(screen.getByText('Disconnect GitLab?')).toBeDefined()
-        expect(disconnect).not.toHaveBeenCalled()
-        const confirm = screen
-            .getAllByRole('button', { name: 'Disconnect' })
-            .find((button) => button.getAttribute('type') === 'submit') as HTMLElement
-        fireEvent.click(confirm)
-        await waitFor(() => expect(disconnect).toHaveBeenCalledTimes(1))
-    })
-
-    test('no GitLab on the server: only the GitHub row', async () => {
-        gitlabStatus({ available: false, connected: false })
-        renderPage({ isGithubConnected: false })
-        const accounts = screen.getByRole('region', { name: 'Accounts' })
-        await screen.findByText('Connect GitHub to see your repositories')
-        expect(within(accounts).queryByText('GitLab')).toBeNull()
     })
 })

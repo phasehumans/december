@@ -1,3 +1,4 @@
+import type { ReviewPayload } from '@/features/chat/lib/review'
 import type { PromptInputSubmitOptions } from '@/features/home/types'
 import type { ReactNode } from 'react'
 
@@ -12,6 +13,8 @@ export type MessageBlock =
       }
     | { type: 'compaction'; summary: string }
     | { type: 'interrupt' }
+    /** a SYSTEM row of the session: "You put notes.pdf on the Desktop", "You restarted Chromium" */
+    | { type: 'notice'; kind: string; text: string; path?: string; minutes?: number }
     | {
           type: 'command'
           toolCallId: string
@@ -61,6 +64,8 @@ export interface Message {
     appliedFiles?: string[]
     /** the files the user sent with this message (#634) */
     attachments?: MessageAttachment[]
+    /** line comments sent from the Changes tab with this message */
+    review?: ReviewPayload
     /** when the server saved the message first and last: a turn's time is the reply's last save less the prompt's first */
     createdAt?: string
     updatedAt?: string
@@ -76,6 +81,7 @@ export interface ChatMessageProps {
     role?: 'user'
     content: string
     attachments?: MessageAttachment[]
+    review?: ReviewPayload
     /** sent from this tab just now: the bubble rises from the box */
     rise?: boolean
 }
@@ -88,8 +94,6 @@ export interface ChatPromptInputProps {
     isApplyingEdit: boolean
     isAuthenticated?: boolean
     onOpenAuth?: () => void
-    /** the workspace box (PM1-B): one line of text over a tight control row */
-    compact?: boolean
 }
 
 export interface ChatSidebarProps {

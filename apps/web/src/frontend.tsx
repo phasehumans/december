@@ -18,6 +18,7 @@ import { DeviceActivate } from './features/auth/components/DeviceActivate'
 import { GithubCallback } from './features/auth/components/GithubCallback'
 import { ReferralLanding } from './features/auth/components/ReferralLanding'
 import { AppErrorBoundary } from './features/errors/components/AppErrorBoundary'
+import { ComputerPage } from './features/preview/components/ComputerPage'
 import { InviteAccept } from './features/profile/components/InviteAccept'
 import { isTeamsEnabled } from './features/profile/lib/teams'
 import { getGoogleClientId, getWebUrl } from './shared/config/env'
@@ -61,6 +62,7 @@ const app = (
                         )}
                         <Route path="/github/callback" element={<GithubCallback />} />
                         <Route path="/r/:code" element={<ReferralLanding />} />
+                        <Route path="/sessions/:id/computer" element={<ComputerPage />} />
                         <Route
                             path="/pricing"
                             element={<Navigate to="/settings/billing" replace />}

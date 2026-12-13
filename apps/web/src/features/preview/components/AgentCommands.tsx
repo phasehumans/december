@@ -11,10 +11,13 @@ import {
     parseToolInput,
     type CommandBlock,
 } from '@/features/chat/lib/toolSteps'
+import { foldOutput } from '@/features/preview/lib/terminalHelpers'
 import { cn } from '@/shared/lib/utils'
 
 export interface AgentCommand {
     key: string
+    /** the chat message (one run of the agent) the command is part of */
+    messageId: string
     command: string
     status: CommandBlock['status']
     output: string
@@ -34,6 +37,7 @@ export const agentCommandsOf = (messages: Message[]): AgentCommand[] => {
             if (!command) return
             commands.push({
                 key: `${message.id}:${index}`,
+                messageId: message.id,
                 command,
                 status: block.status,
                 output: block.output ?? '',
@@ -49,50 +53,94 @@ export const useAgentCommands = (): AgentCommand[] => {
     return React.useMemo(() => agentCommandsOf(messages), [messages])
 }
 
-const DOT: Record<CommandBlock['status'], string> = {
-    running: 'bg-[#8E8D8C] motion-safe:animate-pulse',
-    success: 'bg-[#4ADE80]',
-    error: 'bg-[#F87171]',
+const PROMPT_TONE: Record<CommandBlock['status'], string> = {
+    running: 'text-[#8E8D8C]',
+    success: 'text-[#4ADE80]',
+    error: 'text-[#F87171]',
 }
 
-/** TM-B: the Agent view of the Terminal tab, read only. A row opens its output */
+// the transcript follows new output while the reader is this close to the end
+const STICK_PX = 48
+
+const CommandRun: React.FC<{ item: AgentCommand; isOld: boolean }> = ({ item, isOld }) => {
+    const [isOpen, setIsOpen] = React.useState(false)
+    const isRunning = item.status === 'running'
+    const { text, hidden } = foldOutput(item.output, isRunning, isOpen)
+    const more = hidden > 0 && (
+        <button
+            type="button"
+            onClick={() => setIsOpen(true)}
+            className="my-0.5 text-[11.5px] text-[#8E8D8C] hover:text-white cursor-pointer outline-none font-sans"
+        >
+            Show {hidden} more {hidden === 1 ? 'line' : 'lines'}
+        </button>
+    )
+    return (
+        <div
+            data-testid="agent-command"
+            data-status={item.status}
+            className={cn('pb-2.5 transition-opacity', isOld && 'opacity-50')}
+        >
+            <div className="flex gap-2 text-[#E4E4E7]">
+                <span
+                    data-testid="agent-command-prompt"
+                    data-status={item.status}
+                    className={cn('shrink-0 select-none', PROMPT_TONE[item.status])}
+                >
+                    $
+                </span>
+                <span className="min-w-0 whitespace-pre-wrap break-all">{item.command}</span>
+            </div>
+            {isRunning && more}
+            {(text || isRunning) && (
+                <pre className="m-0 font-mono whitespace-pre-wrap break-all text-[#A1A1AA]">
+                    {text}
+                    {isRunning && (
+                        <span className="inline-block w-[7px] h-[13px] -mb-[2px] ml-px bg-[#8E8D8C] motion-safe:animate-pulse" />
+                    )}
+                </pre>
+            )}
+            {!isRunning && more}
+        </div>
+    )
+}
+
+/**
+ * TM1-B: the Agent view of the Terminal tab, read only. One live transcript of the
+ * commands the agent ran: prompt, command, output, streaming while it runs. Commands of
+ * earlier runs fade; long outputs fold after 40 lines.
+ */
 export const AgentCommands: React.FC<{ commands: AgentCommand[] }> = ({ commands }) => {
-    const [openKey, setOpenKey] = React.useState<string | null>(null)
+    const scrollRef = React.useRef<HTMLDivElement>(null)
+    const stickRef = React.useRef(true)
+    const lastRun = commands[commands.length - 1]?.messageId
+    const lastOutput = commands[commands.length - 1]?.output.length ?? 0
+
+    const onScroll = () => {
+        const box = scrollRef.current
+        if (!box) return
+        stickRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < STICK_PX
+    }
+
+    React.useLayoutEffect(() => {
+        const box = scrollRef.current
+        if (box && stickRef.current) box.scrollTop = box.scrollHeight
+    }, [commands.length, lastOutput])
 
     if (commands.length === 0) {
         return <WorkspaceEmptyState art="commands" title="No commands yet" />
     }
 
     return (
-        <div data-testid="agent-commands" className="flex-1 min-h-0 overflow-y-auto py-1.5">
-            {commands.map((item) => {
-                const isOpen = openKey === item.key
-                return (
-                    <div key={item.key} className={cn(isOpen && 'bg-[#202020]')}>
-                        <button
-                            type="button"
-                            onClick={() => setOpenKey(isOpen ? null : item.key)}
-                            aria-expanded={isOpen}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-1.5 text-left font-mono text-[12px] text-[#E4E4E7] hover:bg-white/[0.03] cursor-pointer outline-none"
-                        >
-                            <span
-                                data-testid="agent-command-dot"
-                                data-status={item.status}
-                                className={cn(
-                                    'w-1.5 h-1.5 rounded-full shrink-0',
-                                    DOT[item.status]
-                                )}
-                            />
-                            <span className="truncate select-text">{item.command}</span>
-                        </button>
-                        {isOpen && (
-                            <pre className="m-0 px-3.5 pl-[30px] pb-2.5 font-mono text-[11.5px] leading-[1.55] text-[#8E8D8C] whitespace-pre-wrap break-all select-text max-h-[320px] overflow-y-auto">
-                                {item.output.trim() || 'No output'}
-                            </pre>
-                        )}
-                    </div>
-                )
-            })}
+        <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            data-testid="agent-commands"
+            className="flex-1 min-h-0 overflow-y-auto px-3.5 pt-2 pb-3 font-mono text-[12px] leading-[1.55] select-text"
+        >
+            {commands.map((item) => (
+                <CommandRun key={item.key} item={item} isOld={item.messageId !== lastRun} />
+            ))}
         </div>
     )
 }

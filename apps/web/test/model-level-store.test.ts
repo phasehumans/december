@@ -24,18 +24,18 @@ beforeEach(() => {
 })
 
 describe('the start of the model selection', () => {
-    it('starts on December credits with Claude Sonnet 5.5 at Medium, with no pick and no key', () => {
+    it('starts on December credits with Claude Opus 5.5 at Medium, with no pick and no key', () => {
         expect(store()).toMatchObject({
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             provider: 'anthropic',
             source: 'CREDITS',
             level: 'medium',
             userChosen: false,
             lastOwnKey: null,
-            lastWalletModel: 'claude-sonnet-5-5',
+            lastWalletModel: 'claude-opus-5-5',
         })
         expect(DEFAULT_SELECTION).toEqual({
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             provider: 'anthropic',
             source: 'CREDITS',
         })
@@ -97,7 +97,7 @@ describe('applyDefault', () => {
     it('a credits default with a model of another provider takes the last credits model', () => {
         store().applyDefault({ model: 'gpt-5.1', provider: 'openai', source: 'CREDITS' })
         expect(store()).toMatchObject({
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             provider: 'anthropic',
             source: 'CREDITS',
             userChosen: false,
@@ -106,7 +106,7 @@ describe('applyDefault', () => {
 })
 
 describe('reset', () => {
-    it('goes back to the start: credits, Sonnet 5.5, Medium, no pick, no remembered models', () => {
+    it('goes back to the start: credits, Opus 5.5, Medium, no pick, no remembered models', () => {
         store().select(CREDITS_HAIKU)
         store().select(KEY_GPT)
         store().setLevel('low')
@@ -114,13 +114,13 @@ describe('reset', () => {
 
         store().reset()
         expect(store()).toMatchObject({
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             provider: 'anthropic',
             source: 'CREDITS',
             level: 'medium',
             userChosen: false,
             lastOwnKey: null,
-            lastWalletModel: 'claude-sonnet-5-5',
+            lastWalletModel: 'claude-opus-5-5',
         })
     })
 
@@ -138,7 +138,7 @@ describe('switching between credits and a key', () => {
         store().select({ model: '', provider: '', source: 'CREDITS' })
         expect(store()).toMatchObject({
             source: 'CREDITS',
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             provider: 'anthropic',
             lastOwnKey: { model: 'gpt-5.1', provider: 'openai' },
         })
@@ -206,7 +206,7 @@ describe('the reasoning level when the model changes', () => {
         store().setLevel('xhigh')
         store().select(KEY_GPT)
         store().select({ model: '', provider: '', source: 'CREDITS' })
-        // Claude Sonnet 5.5 has Extra high, but the level was moved to High on gpt-5.1
+        // Claude Opus 5.5 has Extra high, but the level was moved to High on gpt-5.1
         expect(store().level).toBe('high')
     })
 

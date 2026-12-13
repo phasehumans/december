@@ -8,6 +8,13 @@ export interface BrowserStep {
     url: string
     title: string
     at: number
+    /** the tool call of the step, to match it to its chat row */
+    toolCallId?: string | null
+    /** where the agent's pointer was, in screen pixels */
+    x?: number | null
+    y?: number | null
+    /** a picture was kept for the step */
+    hasPicture?: boolean
 }
 
 /** the state of the session's computer as the terminal socket and the session say it */
@@ -25,9 +32,10 @@ export const workspaceAPI = {
             method: 'POST',
         }),
 
-    getBrowserSteps: async (sessionId: string): Promise<BrowserStep[]> => {
+    /** `limit`: how many of the newest (the server's default 50, at most 300) */
+    getBrowserSteps: async (sessionId: string, limit?: number): Promise<BrowserStep[]> => {
         const data = await apiRequest<{ steps: BrowserStep[] }>(
-            `/session/${enc(sessionId)}/browser-steps`
+            `/session/${enc(sessionId)}/browser-steps${limit ? `?limit=${limit}` : ''}`
         )
         return Array.isArray(data?.steps) ? data.steps : []
     },

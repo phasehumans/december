@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
+import { BlockedCommandsSection } from './BlockedCommandsSection'
 import {
     PAGE_SUBTITLES,
     listBoxClass,
+    listHeaderClass,
     listRowClass,
     listRowNoteClass,
     listRowTitleClass,
@@ -20,7 +22,11 @@ import {
     usePreviewValue,
 } from './SettingsUi'
 
-import { ChoiceGroup, DemoPill } from '@/features/connections/components/ConnectionsUi'
+import {
+    ChoiceGroup,
+    ConfirmModal,
+    DemoPill,
+} from '@/features/connections/components/ConnectionsUi'
 import {
     sandboxAPI,
     type ArchiveAfterDays,
@@ -64,15 +70,23 @@ export const formatRunTime = (startedAt: string, now: number): string => {
     return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
-/** the grey line of a running row: repository, time (or Starting) and cost so far */
-const runningDetail = (sandbox: RunningSandbox, now: number): string =>
-    [
-        sandbox.repoFullName,
-        sandbox.sandboxStatus === 'STARTING' ? 'Starting' : formatRunTime(sandbox.startedAt, now),
-        `$${(sandbox.costInCents / 100).toFixed(2)}`,
-    ]
-        .filter(Boolean)
-        .join(' · ')
+/**
+ * When the sandbox stops: "Working" while the agent works (the idle time does not run),
+ * "In 6 min" when it waits, "Soon" when the time is up and the sweep has not run yet.
+ * A server that sends no stop time gets the run time.
+ */
+export const formatStopTime = (sandbox: RunningSandbox, now: number): string => {
+    if (sandbox.sandboxStatus === 'STARTING') return 'Starting'
+    if (sandbox.working) return 'Working'
+    if (!sandbox.stopsAt) return formatRunTime(sandbox.startedAt, now)
+    const minutes = Math.ceil((new Date(sandbox.stopsAt).getTime() - now) / 60000)
+    if (minutes <= 0) return 'Soon'
+    if (minutes < 60) return `In ${minutes} min`
+    return `In ${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+/** the desktop columns of Running now, on the grid of the Usage table */
+const RUNNING_GRID = 'grid grid-cols-[minmax(0,1fr)_150px_100px_70px_60px] items-center gap-x-3'
 
 /** what this page knows about the stop of one row */
 type StopState = { pending?: boolean; stoppedAt?: number; error?: string }
@@ -206,6 +220,23 @@ export const ProfileSandboxSettings: React.FC = () => {
         },
     })
 
+    // Stop all: the same stop as each row, for every sandbox, after a confirm
+    const [confirmStopAll, setConfirmStopAll] = React.useState(false)
+    const stopAll = useMutation({
+        mutationFn: sandboxAPI.stopAll,
+        onSuccess: () => {
+            const stoppedAt = Date.now()
+            setStops((current) => {
+                const next = { ...current }
+                for (const item of runningQuery.data?.items ?? []) {
+                    next[item.sessionId] = { stoppedAt }
+                }
+                return next
+            })
+        },
+        onSettled: () => void queryClient.invalidateQueries({ queryKey: RUNNING_SANDBOXES_KEY }),
+    })
+
     const items = runningQuery.data?.items
     // a stopped row is hidden while the worker pauses its sandbox
     const running = (items ?? []).filter((sandbox) => {
@@ -239,27 +270,32 @@ export const ProfileSandboxSettings: React.FC = () => {
             return <SettingsEmptyArt art="sandbox" title="No sandbox runs now" small />
         }
         return (
-            <div className={listRowsClass}>
-                {running.map((sandbox) => {
-                    const title = sandbox.title || 'Untitled session'
-                    const state = stops[sandbox.sessionId]
-                    return (
-                        <div key={sandbox.sessionId} className={listRowClass}>
-                            <div className="flex flex-col min-w-0 flex-1">
-                                <span className={listRowTitleClass}>{title}</span>
-                                {state?.error ? (
-                                    <span
-                                        role="alert"
-                                        className={`${listRowNoteClass} text-red-400`}
-                                    >
-                                        {state.error}
-                                    </span>
-                                ) : (
-                                    <span className={listRowNoteClass}>
-                                        {runningDetail(sandbox, now)}
-                                    </span>
-                                )}
-                            </div>
+            <>
+                {/* the header band of the Usage table: two labels on phones, columns on desktop */}
+                <div className={listHeaderClass}>
+                    <div className="flex lg:hidden items-center justify-between">
+                        <span>Session / Repository</span>
+                        <span>Stops / Cost</span>
+                    </div>
+                    <div className={`hidden lg:grid ${RUNNING_GRID}`}>
+                        <div>Session</div>
+                        <div>Repository</div>
+                        <div>Stops</div>
+                        <div className="text-right">Cost</div>
+                        <div />
+                    </div>
+                </div>
+                <div className={listRowsClass}>
+                    {running.map((sandbox) => {
+                        const title = sandbox.title || 'Untitled session'
+                        const state = stops[sandbox.sessionId]
+                        const time = formatStopTime(sandbox, now)
+                        const cost = (
+                            <span className="tabular-nums font-medium text-[#D6D5C9]">
+                                ${(sandbox.costInCents / 100).toFixed(2)}
+                            </span>
+                        )
+                        const stopButton = (
                             <button
                                 type="button"
                                 onClick={() => stop.mutate(sandbox.sessionId)}
@@ -269,10 +305,53 @@ export const ProfileSandboxSettings: React.FC = () => {
                             >
                                 {state?.pending ? 'Stopping' : 'Stop'}
                             </button>
-                        </div>
-                    )
-                })}
-            </div>
+                        )
+                        const error = state?.error && (
+                            <span role="alert" className={`${listRowNoteClass} text-red-400`}>
+                                {state.error}
+                            </span>
+                        )
+                        return (
+                            <div key={sandbox.sessionId} data-running-row={sandbox.sessionId}>
+                                {/* phones: title and cost, then repository and time, Stop at the end */}
+                                <div className="lg:hidden flex items-center gap-3 px-3.5 py-3 text-[13px]">
+                                    <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className={listRowTitleClass}>{title}</span>
+                                            <span className="shrink-0">{cost}</span>
+                                        </div>
+                                        {error || (
+                                            <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#7B7A79]">
+                                                <span className="truncate">
+                                                    {sandbox.repoFullName || '-'}
+                                                </span>
+                                                <span className="shrink-0">{time}</span>
+                                            </div>
+                                        )}
+                                    </div>
+                                    {stopButton}
+                                </div>
+
+                                {/* desktop: one row of the Usage grid */}
+                                <div
+                                    className={`hidden lg:grid ${RUNNING_GRID} px-4 py-3 text-[13px]`}
+                                >
+                                    <div className="flex flex-col min-w-0">
+                                        <span className={listRowTitleClass}>{title}</span>
+                                        {error}
+                                    </div>
+                                    <div className="text-[#7B7A79] truncate">
+                                        {sandbox.repoFullName || '-'}
+                                    </div>
+                                    <div className="text-[#7B7A79] truncate">{time}</div>
+                                    <div className="text-right">{cost}</div>
+                                    <div className="flex justify-end">{stopButton}</div>
+                                </div>
+                            </div>
+                        )
+                    })}
+                </div>
+            </>
         )
     }
 
@@ -329,27 +408,59 @@ export const ProfileSandboxSettings: React.FC = () => {
     return (
         <SettingsPage title="Sandbox" subtitle={PAGE_SUBTITLES.sandbox}>
             <SettingsSection
-                title="Running now"
-                description="Sandboxes that use credits right now."
-                action={
-                    running.length > 0 && (
-                        <span className="text-[13px] text-[#7B7A79] shrink-0">
-                            {running.length} running
-                        </span>
-                    )
-                }
-                bare
-            >
-                <div className={listBoxClass}>{renderRunning()}</div>
-            </SettingsSection>
-
-            <SettingsSection
                 title="Limits"
                 description="When a sandbox stops, and when old sessions are archived."
                 bare
             >
                 {renderLimits()}
             </SettingsSection>
+
+            <SettingsSection
+                title="Running now"
+                description="Sandboxes that use credits right now."
+                action={
+                    running.length > 1 ? (
+                        <button
+                            type="button"
+                            onClick={() => setConfirmStopAll(true)}
+                            disabled={stopAll.isPending}
+                            className={`${outlineButtonClass} disabled:opacity-50 disabled:cursor-default`}
+                        >
+                            {stopAll.isPending ? 'Stopping' : 'Stop all'}
+                        </button>
+                    ) : (
+                        running.length > 0 && (
+                            <span className="text-[13px] text-[#7B7A79] shrink-0">
+                                {running.length} running
+                            </span>
+                        )
+                    )
+                }
+                bare
+            >
+                <div className={listBoxClass}>{renderRunning()}</div>
+                {(stopAll.isError || (stopAll.data?.failed ?? 0) > 0) && (
+                    <span role="alert" className={`${listRowNoteClass} text-red-400`}>
+                        {stopAll.isError
+                            ? errorText(stopAll.error, 'Could not stop. Try again.')
+                            : `${stopAll.data?.failed} did not stop. Try again.`}
+                    </span>
+                )}
+            </SettingsSection>
+
+            <BlockedCommandsSection />
+
+            <ConfirmModal
+                isOpen={confirmStopAll}
+                title={`Stop all ${running.length} sandboxes?`}
+                body="Each run ends and its sandbox pauses. The files stay, and a new prompt starts it again."
+                confirmLabel="Stop all"
+                onClose={() => setConfirmStopAll(false)}
+                onConfirm={() => {
+                    setConfirmStopAll(false)
+                    stopAll.mutate()
+                }}
+            />
 
             {/* ui only: a second machine size needs its own E2B template and a price */}
             {isPreview && (

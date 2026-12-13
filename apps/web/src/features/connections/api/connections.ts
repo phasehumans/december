@@ -102,6 +102,12 @@ const updateMcpServer = async (name: string, patch: UpdateMcpServerInput) => {
 const deleteMcpServer = (name: string) =>
     apiRequest<{ deleted: boolean }>(mcpPath(name), { method: 'DELETE' })
 
+/** Retry: a worker connects the server on its own and saves what it answered */
+const checkMcpServer = (name: string) =>
+    apiRequest<{ queued: boolean; checkedAt: string | null }>(`${mcpPath(name)}/check`, {
+        method: 'POST',
+    })
+
 // import setup from a repository (#637 section 6)
 
 export type ImportRepo = {
@@ -177,6 +183,7 @@ const importSetup = (input: ImportSetupInput) =>
     })
 
 export const connectionsAPI = {
+    checkMcpServer,
     listSkills,
     saveSkill,
     setSkillEnabled,

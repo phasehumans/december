@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- no thumbnail bar: there is no thumbnail service on this computer -->
+<channel name="ristretto" version="1.0">
+  <property name="errors" type="empty">
+    <property name="missing-thumbnailer" type="bool" value="false"/>
+  </property>
+  <property name="window" type="empty">
+    <property name="thumbnails" type="empty">
+      <property name="show" type="bool" value="false"/>
+    </property>
+    <property name="maximize-on-startup" type="bool" value="false"/>
+    <property name="width" type="int" value="760"/>
+    <property name="height" type="int" value="540"/>
+  </property>
+</channel>

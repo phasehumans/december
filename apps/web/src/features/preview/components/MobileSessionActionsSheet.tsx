@@ -9,8 +9,6 @@ import {
     Link2,
     MessageSquare,
     Pencil,
-    Pin,
-    PinOff,
     Square,
     Tag,
     Trash2,
@@ -255,47 +253,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
         )
         body = (
             <div className="flex flex-col gap-0.5 pb-1">
-                {onTogglePin && !isArchived && (
-                    <SheetRow
-                        icon={
-                            isPinned ? <PinOff className={rowIcon} /> : <Pin className={rowIcon} />
-                        }
-                        label={isPinned ? 'Unpin' : 'Pin'}
-                        onClick={() => {
-                            onTogglePin()
-                            onClose()
-                        }}
-                    />
-                )}
-                <SheetRow
-                    icon={<Pencil className={rowIcon} />}
-                    label="Rename"
-                    onClick={openRename}
-                />
-                <SheetRow icon={<Tag className={rowIcon} />} label="Edit tags" onClick={openTags} />
-                {onCopyLink && (
-                    <SheetRow
-                        icon={
-                            isLinkCopied ? (
-                                <Check className={`${rowIcon} text-emerald-400`} />
-                            ) : (
-                                <Link2 className={rowIcon} />
-                            )
-                        }
-                        label={isLinkCopied ? 'Link copied' : 'Copy link'}
-                        onClick={() => onCopyLink(onClose)}
-                    />
-                )}
-                {onNewInRepo && (
-                    <SheetRow
-                        icon={<GitBranchPlus className={rowIcon} />}
-                        label="New session in this repo"
-                        onClick={() => {
-                            onClose()
-                            onNewInRepo()
-                        }}
-                    />
-                )}
+                {/* the same order as the desktop menus: open, edit, session, end */}
                 {prLabel && (
                     <SheetRow
                         icon={<PrIcon />}
@@ -327,6 +285,51 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                         )}
                     </>
                 )}
+                {onNewInRepo && (
+                    <SheetRow
+                        icon={<GitBranchPlus className={rowIcon} />}
+                        label="New session in this repo"
+                        onClick={() => {
+                            onClose()
+                            onNewInRepo()
+                        }}
+                    />
+                )}
+                {onCopyLink && (
+                    <SheetRow
+                        icon={
+                            isLinkCopied ? (
+                                <Check className={`${rowIcon} text-emerald-400`} />
+                            ) : (
+                                <Link2 className={rowIcon} />
+                            )
+                        }
+                        label={isLinkCopied ? 'Link copied' : 'Copy link'}
+                        onClick={() => onCopyLink(onClose)}
+                    />
+                )}
+                {onTogglePin && !isArchived && (
+                    <SheetRow
+                        icon={
+                            isPinned ? (
+                                <Icons.PinOff className={rowIcon} />
+                            ) : (
+                                <Icons.Pin className={rowIcon} />
+                            )
+                        }
+                        label={isPinned ? 'Unpin' : 'Pin'}
+                        onClick={() => {
+                            onTogglePin()
+                            onClose()
+                        }}
+                    />
+                )}
+                <SheetRow
+                    icon={<Pencil className={rowIcon} />}
+                    label="Rename"
+                    onClick={openRename}
+                />
+                <SheetRow icon={<Tag className={rowIcon} />} label="Edit tags" onClick={openTags} />
                 {onInsights && (
                     <SheetRow
                         icon={<BarChart3 className={rowIcon} />}

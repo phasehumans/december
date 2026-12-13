@@ -63,7 +63,7 @@ const pickedModel = (props: ModelControlProps) =>
         ? { model: props.selectedModel || '', provider: props.selectedProvider || '' }
         : { model: props.selectedModel || DEFAULT_WALLET_MODEL, provider: WALLET_PROVIDER }
 
-/** the name of the picked model: "Sonnet 5.5" on credits (no "Claude"), the model id on a key */
+/** the name of the picked model: "Opus 5.5" on credits (no "Claude"), the model id on a key */
 const modelName = (props: ModelControlProps) =>
     props.selectedSource === 'OWN_KEY'
         ? shortName(pickedModel(props).model)
@@ -75,17 +75,13 @@ const useLevels = (props: ModelControlProps) => {
     return React.useMemo(() => levelsForModel(provider, model), [provider, model])
 }
 
-/** the model and its level, as the model button reads: "Sonnet 5.5 · Medium" */
+/** the model and its level, as the model button reads: "Opus 5.5 · Medium" */
 const useModelText = (props: ModelControlProps) => {
     const levels = useLevels(props)
     const level = props.selectedLevel ?? DEFAULT_REASONING_LEVEL
     const name = modelName(props)
     return levels.includes(level) ? `${name} · ${REASONING_LABELS[level]}` : name
 }
-
-/** the workspace box: the model without its version, "Opus · High" (the menu has the rest) */
-const shortModelText = (text: string, source: BillingSource) =>
-    source === 'OWN_KEY' ? text : text.replace(/^(\S+) [\d.]+(?= ·|$)/, '$1')
 
 /** the levels of the picked model, under its models in the model menu */
 const LevelList: React.FC<ModelControlProps & { onPicked?: () => void }> = (props) => {
@@ -527,21 +523,11 @@ export const useModelsLevel = (props: ModelControlProps, onPicked: () => void) =
  * The credits / keys switch is `SourceSwitch`, next to the mic. Phones use
  * `PhoneModelText` and the Configuration sheet in its place.
  */
-export const ModelControl: React.FC<
-    ModelControlProps & {
-        /**
-         * the workspace box (PM3-B, PM6-B): plain short text with no pill edge, and
-         * Credits | Your keys at the top of the menu in place of the footer switch
-         */
-        compact?: boolean
-        onOpenAuth?: () => void
-    }
-> = (props) => {
-    const { selectedModel, selectedProvider, onSelectModel, compact = false, onOpenAuth } = props
+export const ModelControl: React.FC<ModelControlProps> = (props) => {
+    const { selectedModel, selectedProvider, onSelectModel } = props
     const navigate = useNavigate()
     const { groups, isOnKey } = useModelSource(props)
-    const fullText = useModelText(props)
-    const text = compact ? shortModelText(fullText, props.selectedSource) : fullText
+    const text = useModelText(props)
     const [isMenuOpen, setIsMenuOpen] = React.useState(false)
     const [menuPlacement, setMenuPlacement] = React.useState<'top' | 'bottom'>('bottom')
     const menuRef = React.useRef<HTMLDivElement>(null)
@@ -577,12 +563,6 @@ export const ModelControl: React.FC<
         />
     )
     const levels = <LevelList {...props} onPicked={closeMenu} />
-    // the workspace box has no footer switch: Credits | Your keys opens the menu
-    const sourceHeader = compact ? (
-        <div className="px-1 pt-0.5 pb-1.5">
-            <SourceSwitch {...props} onOpenAuth={onOpenAuth} variant="words" />
-        </div>
-    ) : null
     const providerItems: CascadeItem[] = groups.map((group) => ({
         id: group.provider,
         label: group.name,
@@ -606,10 +586,7 @@ export const ModelControl: React.FC<
                     }
                     setIsMenuOpen(!isMenuOpen)
                 }}
-                className={cn(
-                    'flex items-center gap-1.5 py-1 rounded-full text-[12px] font-medium text-[#8E8E8E] hover:text-[#EDEDEF] transition-all outline-none cursor-pointer touch-manipulation min-w-0 max-w-full',
-                    compact ? 'px-1.5' : 'px-2.5 hover:bg-white/5 border border-white/5'
-                )}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8E8E8E] hover:text-[#EDEDEF] hover:bg-white/5 transition-all outline-none cursor-pointer touch-manipulation border border-white/5 min-w-0 max-w-full"
             >
                 <span className="truncate max-w-[180px]">{text}</span>
                 <Icons.ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
@@ -628,7 +605,6 @@ export const ModelControl: React.FC<
                                 : 'top-[calc(100%+8px)]'
                         )}
                     >
-                        {sourceHeader}
                         {isOnKey ? (
                             modelList(groups[0])
                         ) : (
@@ -643,7 +619,6 @@ export const ModelControl: React.FC<
                         ariaLabel="Your keys"
                         placement={menuPlacement}
                         onClose={closeMenu}
-                        header={sourceHeader}
                         footer={
                             <>
                                 {levels}

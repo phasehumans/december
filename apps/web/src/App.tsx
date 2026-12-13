@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { AppContentView } from './app/components/AppContentView'
 import { AppSideNavigation } from './app/components/AppSideNavigation'
 import { useAppController } from './app/hooks/useAppController'
+import { AnnouncementHost } from './features/announcements/components/AnnouncementHost'
 import { AuthModal } from './features/auth/components/AuthModal'
 import { githubOAuth } from './features/auth/githubOAuth'
 import {
@@ -180,7 +181,8 @@ const App: React.FC = () => {
                     isWorkspaceScreen={!isHome && (view === 'chat' || view === 'project')}
                 />
 
-                <SuperCrewCard isHome={isHome && !isUnknownPath} />
+                <SuperCrewCard />
+                <AnnouncementHost isHome={isHome && !isUnknownPath} />
 
                 <AuthModal
                     isOpen={showAuthModal}

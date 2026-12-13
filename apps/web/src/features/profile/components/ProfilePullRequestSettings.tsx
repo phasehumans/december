@@ -114,7 +114,8 @@ export const ProfilePullRequestSettings: React.FC = () => {
 
     return (
         <SettingsPage title="Pull requests" subtitle={PAGE_SUBTITLES.pullRequests}>
-            <SettingsSection title="GitHub" description="What December does from GitHub comments.">
+            {/* the page switch: it turns the rest of the page on or off, so it has no heading */}
+            <SettingsSection>
                 <SettingsRow
                     label="Work from GitHub comments"
                     hint={
@@ -163,17 +164,17 @@ export const ProfilePullRequestSettings: React.FC = () => {
                         onChange={(value) => set({ prDraft: value === 'draft' })}
                     />
                 </SettingsRow>
-                <SettingsRow label="Author" hint={errorFor('prAuthor')}>
+                <SettingsRow label="Opened by" hint={errorFor('prAuthor')}>
                     <ChoiceGroup
-                        label="Author"
+                        label="Opened by"
                         options={AUTHOR}
                         value={settings.prAuthor}
                         onChange={(value) => set({ prAuthor: value })}
                     />
                 </SettingsRow>
-                <SettingsRow label="Commit author" hint={errorFor('commitAuthor')} stackOnPhone>
+                <SettingsRow label="Commits by" hint={errorFor('commitAuthor')} stackOnPhone>
                     <ChoiceGroup
-                        label="Commit author"
+                        label="Commits by"
                         options={COMMIT_AUTHOR}
                         value={settings.commitAuthor}
                         onChange={(value) => set({ commitAuthor: value })}

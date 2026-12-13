@@ -203,7 +203,7 @@ describe('plugins tab', () => {
         ).toBe('false')
         expect(screen.getByRole('heading', { name: 'Installed' })).toBeDefined()
         expect(screen.getByRole('heading', { name: 'Marketplace' })).toBeDefined()
-        expect(screen.getByText('Install in one click.')).toBeDefined()
+        expect(screen.getByText('Picked by December.')).toBeDefined()
         expect(await screen.findByText('playwright')).toBeDefined()
         expect(screen.getByText('github')).toBeDefined()
         expect(shows('Demo')).toBe(false)
@@ -211,12 +211,13 @@ describe('plugins tab', () => {
         expect(describeContents({ skills: [], mcpServers: [] })).toBe('')
     })
 
-    test('an installed marketplace entry says Installed in place of Install (G2)', async () => {
+    test('an installed plugin is in Installed only, not again in the marketplace (CN4)', async () => {
         renderAt('/settings/connections/plugins')
         await screen.findByText('playwright')
-        const installed = cardOf('release')
-        expect(within(installed).getByText('Installed')).toBeDefined()
-        expect(within(installed).queryByRole('button', { name: 'Install' })).toBeNull()
+        const market = screen.getByRole('region', { name: 'Marketplace' })
+        expect(within(market).queryByText('release')).toBeNull()
+        expect(within(market).queryByText('Installed')).toBeNull()
+        expect(await rowOf('release')).toBeDefined()
         expect(within(cardOf('github')).getByRole('button', { name: 'Install' })).toBeDefined()
         // the catalog description is on the card
         expect(within(cardOf('github')).getByText('github server')).toBeDefined()
@@ -380,7 +381,9 @@ describe('plugins tab', () => {
 
     test('uninstall asks first and names what goes with it', async () => {
         renderAt('/settings/connections/plugins')
-        fireEvent.click(within(await rowOf('release')).getByLabelText('Delete plugin'))
+        // every row has a ⋯ menu (CN1)
+        fireEvent.click(within(await rowOf('release')).getByLabelText('release options'))
+        fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
         expect(screen.getByText('Uninstall release?')).toBeDefined()
         expect(screen.getByText('Its 2 skills, 1 MCP are removed too.')).toBeDefined()
         fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))

@@ -9,6 +9,8 @@ import {
     supportsModelThinking,
 } from '@december/providers'
 import {
+    cleanToolImages,
+    isToolOutput,
     normalizeReasoningLevel,
     safeParseJson,
     formatInsufficientCreditsNotice,
@@ -20,12 +22,14 @@ import pRetry, { AbortError } from 'p-retry'
 import { Agent } from './agent'
 import { NoopTracer } from './telemetry/noop-tracer'
 import { trimToolSchema } from './utils/schema-trimmer'
+import { toolImagesForModel } from './utils/tool-images'
 
 import type {
     AgentEvent,
     AgentMessage,
     ReasoningLevel,
     ToolCall,
+    ToolImage,
     ToolResult,
 } from '@december/shared'
 
@@ -680,7 +684,12 @@ async function streamAssistantResponse(
                         : {}),
                 }))
 
-                const providerMessages = agent.convertToLlm(agent.messages) as any
+                // a model without image input reads a note in place of each screenshot
+                const providerMessages = toolImagesForModel(
+                    agent.convertToLlm(agent.messages),
+                    agent.modelOptions?.model,
+                    agent.llm?.id
+                ) as any
 
                 // Strip redundant root system message from dialogue history when agent.systemPrompt is passed explicitly
                 const dialogueMessages =
@@ -1260,7 +1269,13 @@ async function executeSingleTool(
     eventQueue: AsyncQueue<AgentEvent>,
     signal: AbortSignal,
     options?: { readOnly?: boolean }
-): Promise<{ toolCall: ToolCall; toolResult: ToolResult; resultStr: string; errorStr?: string }> {
+): Promise<{
+    toolCall: ToolCall
+    toolResult: ToolResult
+    resultStr: string
+    errorStr?: string
+    images?: ToolImage[]
+}> {
     const toolStartTime = Date.now()
     const tool =
         agent.tools.get(toolCall.name) ||
@@ -1278,6 +1293,8 @@ async function executeSingleTool(
     })
     let resultStr = ''
     let errorStr = undefined
+    // images a tool returned with its text (ToolOutput); a plain string result has none
+    let images: ToolImage[] = []
 
     if (options?.readOnly && !READ_ONLY_TOOLS.has(toolCall.name)) {
         errorStr = `Tool execution blocked: '${toolCall.name}' is not permitted in read-only / ask mode.`
@@ -1351,28 +1368,37 @@ async function executeSingleTool(
                 parsedArgs = tool.prepareArguments(parsedArgs)
             }
 
-            resultStr = await tool.execute(parsedArgs, {
+            const output = await tool.execute(parsedArgs, {
                 operations: agent.operations as any,
                 env: agent.env,
                 signal,
                 agent,
                 deferredRegistry: agent.deferredRegistry,
                 activateTool: (name: string) => agent.activateDeferredTool(name),
+                toolCallId: toolCall.id,
                 onStream: (chunk) => {
                     eventQueue.push({ type: 'ToolExecutionUpdate', toolCallId: toolCall.id, chunk })
                 },
             })
+            if (isToolOutput(output)) {
+                resultStr = output.text
+                images = cleanToolImages(output.images)
+            } else {
+                resultStr = output
+            }
         } catch (e: any) {
             errorStr = `Error executing tool: ${e?.message || String(e)}\n`
         }
     }
 
     const toolDuration = Date.now() - toolStartTime
-    const toolResult = {
+    const toolResult: ToolResult & { durationMs: number } = {
         toolCallId: toolCall.id,
         result: resultStr,
         error: errorStr,
         durationMs: toolDuration,
+        // the images go to the model only, not into events (they can be large)
+        ...(images.length > 0 ? { imageCount: images.length } : {}),
     }
 
     if (agent.hooks?.afterToolCall) {
@@ -1397,7 +1423,13 @@ async function executeSingleTool(
     }
 
     eventQueue.push({ type: 'ToolCallResult', result: toolResult })
-    return { toolCall, toolResult, resultStr: toolResult.result, errorStr: toolResult.error }
+    return {
+        toolCall,
+        toolResult,
+        resultStr: toolResult.result,
+        errorStr: toolResult.error,
+        ...(images.length > 0 ? { images } : {}),
+    }
 }
 
 async function executeToolCallsSequential(
@@ -1421,6 +1453,7 @@ async function executeToolCallsSequential(
             content: finalContent,
             toolCallId: r.toolCall.id,
             toolName: r.toolCall.name,
+            ...(r.images && !r.errorStr ? { images: r.images } : {}),
         })
     }
 }
@@ -1447,6 +1480,7 @@ async function executeToolCallsParallel(
             content: finalContent,
             toolCallId: r.toolCall.id,
             toolName: r.toolCall.name,
+            ...(r.images && !r.errorStr ? { images: r.images } : {}),
         })
     }
 }

@@ -102,6 +102,12 @@ export const leaveStopRequest = async (
     }
 }
 
+/**
+ * True when the marks are shared with the worker (redis): no mark then means that no run is
+ * queued or active. Without redis the marks of this process say nothing about the worker
+ */
+export const runMarksShared = (): boolean => redisReady()
+
 /** for tests: a clean state in this process */
 export const resetLocalRunMarks = () => {
     localMarks.clear()

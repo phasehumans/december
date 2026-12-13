@@ -1,9 +1,11 @@
 import { prisma } from '@december/database'
+import { runMarkKey, stopRequestKey } from '@december/shared'
 import { getRedisClient, setAgentQueue } from '@december/shared/queue'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
+import { redisClient as serverRedis } from '../../src/config/redis'
 import { emailService } from '../../src/modules/email/email.service'
 import { sessionService } from '../../src/modules/session/session.service'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
@@ -32,6 +34,14 @@ describe('stop and running sandboxes', () => {
                 .set('x-forwarded-for', getRandomIP())
                 .set('Authorization', `Bearer ${token}`),
     })
+
+    /** the run marks of the server live in its own client: it must be connected */
+    const waitForServerRedis = async () => {
+        for (let i = 0; i < 50 && serverRedis?.status !== 'ready'; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+        expect(serverRedis?.status).toBe('ready')
+    }
 
     /** a session whose agent works in a running sandbox */
     const workingSession = (title: string) =>
@@ -130,6 +140,39 @@ describe('stop and running sandboxes', () => {
             })
             // the session is kept
             expect(await prisma.session.count({ where: { id: session.id } })).toBe(1)
+        })
+
+        it('a run left over from a gone worker is saved as stopped, so it no longer shows Running', async () => {
+            await waitForServerRedis()
+            const session = await workingSession('leftover')
+
+            const res = await as(owner.token).post(`/session/${session.id}/stop`)
+
+            expect(res.status).toBe(200)
+            const saved = await prisma.session.findUnique({
+                where: { id: session.id },
+                select: { vmStatus: true },
+            })
+            expect(saved?.vmStatus).toBe('STOPPED')
+        })
+
+        it('a run that a worker still holds keeps its status: the worker ends it', async () => {
+            await waitForServerRedis()
+            const session = await workingSession('held')
+            await serverRedis!.set(runMarkKey(session.id), `run-held-${stamp}`, 'EX', 60)
+
+            try {
+                const res = await as(owner.token).post(`/session/${session.id}/stop`)
+
+                expect(res.status).toBe(200)
+                const saved = await prisma.session.findUnique({
+                    where: { id: session.id },
+                    select: { vmStatus: true },
+                })
+                expect(saved?.vmStatus).toBe('RUNNING')
+            } finally {
+                await serverRedis!.del(runMarkKey(session.id), stopRequestKey(session.id))
+            }
         })
 
         it('a second call when nothing runs is fine and pauses nothing again', async () => {
@@ -312,6 +355,51 @@ describe('stop and running sandboxes', () => {
         })
     })
 
+    describe('POST /session/sandboxes/stop', () => {
+        it("stops every running sandbox of the user and none of another user's", async () => {
+            await prisma.session.deleteMany({
+                where: { userId: { in: [owner.userId, stranger.userId] } },
+            })
+            const first = await workingSession('all-one')
+            const second = await workingSession('all-two')
+            const theirs = await prisma.session.create({
+                data: {
+                    userId: stranger.userId,
+                    title: 'theirs',
+                    vmId: `vm-theirs-${stamp}`,
+                    vmStatus: 'RUNNING',
+                    sandboxStatus: 'RUNNING',
+                },
+            })
+
+            const res = await as(owner.token).post('/session/sandboxes/stop')
+
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({ stopped: 2, failed: 0 })
+            const paused = queued
+                .filter((job) => job.data.taskType === 'sandbox_control')
+                .map((job) => job.data.sessionId)
+                .sort()
+            expect(paused).toEqual([first.id, second.id].sort())
+            expect(paused).not.toContain(theirs.id)
+        })
+
+        it('with nothing running it stops nothing', async () => {
+            await prisma.session.deleteMany({ where: { userId: owner.userId } })
+            const res = await as(owner.token).post('/session/sandboxes/stop')
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({ stopped: 0, failed: 0 })
+            expect(queued).toEqual([])
+        })
+
+        it('needs a signed in user', async () => {
+            const res = await request(app)
+                .post('/api/v1/session/sandboxes/stop')
+                .set('x-forwarded-for', getRandomIP())
+            expect(res.status).toBe(401)
+        })
+    })
+
     describe('GET /session/sandboxes', () => {
         it("lists the user's sessions with a running sandbox, with the cost on credits", async () => {
             await prisma.session.deleteMany({ where: { userId: owner.userId } })
@@ -374,6 +462,8 @@ describe('stop and running sandboxes', () => {
                         startedAt: '2026-11-25T09:00:00.000Z',
                         costInCents: 0,
                         sandboxStatus: 'STARTING',
+                        working: true,
+                        stopsAt: null,
                     },
                     {
                         sessionId: running.id,
@@ -382,6 +472,8 @@ describe('stop and running sandboxes', () => {
                         startedAt: '2026-11-25T08:00:00.000Z',
                         costInCents: 42.5,
                         sandboxStatus: 'RUNNING',
+                        working: true,
+                        stopsAt: null,
                     },
                 ],
             })
@@ -392,6 +484,37 @@ describe('stop and running sandboxes', () => {
                 .get('/api/v1/session/sandboxes')
                 .set('x-forwarded-for', getRandomIP())
             expect(res.status).toBe(401)
+        })
+
+        it("an idle sandbox stops at its last activity plus the user's idle time", async () => {
+            await prisma.session.deleteMany({ where: { userId: owner.userId } })
+            await prisma.user.update({
+                where: { id: owner.userId },
+                data: { idleStopMinutes: 30 },
+            })
+            const idle = await prisma.session.create({
+                data: {
+                    userId: owner.userId,
+                    title: 'waits for a prompt',
+                    vmId: `vm-idle-${stamp}`,
+                    vmStatus: 'STOPPED',
+                    sandboxStatus: 'RUNNING',
+                    vmLastActivityAt: new Date('2026-11-25T10:00:00Z'),
+                },
+            })
+
+            const res = await as(owner.token).get('/session/sandboxes')
+
+            expect(res.status).toBe(200)
+            const item = res.body.data.items.find(
+                (row: { sessionId: string }) => row.sessionId === idle.id
+            )
+            expect(item.working).toBe(false)
+            expect(item.stopsAt).toBe('2026-11-25T10:30:00.000Z')
+            await prisma.user.update({
+                where: { id: owner.userId },
+                data: { idleStopMinutes: 10 },
+            })
         })
 
         it('leaves out a start that is left over from a crashed worker', async () => {
@@ -433,16 +556,18 @@ describe('stop and running sandboxes', () => {
 
             const res = await as(owner.token).get('/session/sandboxes')
 
-            expect(res.body.data.items).toEqual([
-                {
-                    sessionId: resumed.id,
-                    title: 'resumed',
-                    repoFullName: null,
-                    startedAt: '2026-11-25T12:30:00.000Z',
-                    costInCents: 0,
-                    sandboxStatus: 'RUNNING',
-                },
-            ])
+            expect(res.body.data.items).toHaveLength(1)
+            expect(res.body.data.items[0]).toMatchObject({
+                sessionId: resumed.id,
+                title: 'resumed',
+                repoFullName: null,
+                startedAt: '2026-11-25T12:30:00.000Z',
+                costInCents: 0,
+                sandboxStatus: 'RUNNING',
+                // no agent works in it, so it has an idle stop time
+                working: false,
+            })
+            expect(typeof res.body.data.items[0].stopsAt).toBe('string')
         })
 
         it("never lists or counts another user's sandbox", async () => {

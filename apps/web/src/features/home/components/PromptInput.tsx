@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom'
 
 import type { PromptInputProps } from '@/features/home/types'
 
-import { BrandIcon } from '@/features/connections/components/BrandIcons'
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
 import { SlashHelpPanel, SlashMenu } from '@/features/home/slash/SlashMenu'
@@ -318,16 +317,9 @@ export const PromptInput: React.FC<
                                                 onClick={() => handleSelectRepo(repo)}
                                                 className={`flex items-start gap-3 px-3 py-1.5 rounded-xl transition-colors text-left w-full outline-none ${selectedIndex === idx ? 'bg-[#252525] dropdown-item-active' : 'hover:bg-[#252525]'}`}
                                             >
-                                                {repo.provider === 'GITLAB' ? (
-                                                    <BrandIcon
-                                                        brand="gitlab"
-                                                        className="w-4 h-4 mt-[2px] shrink-0"
-                                                    />
-                                                ) : (
-                                                    <Icons.Github
-                                                        className={`w-4 h-4 mt-[2px] ${selectedIndex === idx ? 'text-[#EDEDEF]' : 'text-[#8F8E8D]'}`}
-                                                    />
-                                                )}
+                                                <Icons.Github
+                                                    className={`w-4 h-4 mt-[2px] ${selectedIndex === idx ? 'text-[#EDEDEF]' : 'text-[#8F8E8D]'}`}
+                                                />
                                                 <div className="flex flex-col min-w-0 leading-tight gap-0.5">
                                                     <span className="text-[12.5px] font-medium text-[#EDEDEF] truncate">
                                                         {repo.name}

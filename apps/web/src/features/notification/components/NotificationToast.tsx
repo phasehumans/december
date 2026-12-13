@@ -7,6 +7,7 @@ import { useInbox } from '../hooks/useInbox'
 import { useMarkSessionRead } from '../hooks/useMarkSessionRead'
 import { useNotificationLive } from '../hooks/useNotificationLive'
 
+import { useAppStore } from '@/app/store'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 const SHOW_MS = 6000
@@ -18,6 +19,8 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
     useMarkSessionRead(isAuthenticated)
     const { markAsRead } = useInbox(false)
     const isPhone = useIsPhone()
+    // X1-A: above the announcement or Super Crew card when one is open, 8px apart
+    const cornerCardHeight = useAppStore((s) => s.cornerCardHeight)
     const navigate = useNavigate()
 
     React.useEffect(() => {
@@ -44,7 +47,10 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
             className={
                 isPhone
                     ? 'fixed z-[120] left-2 right-2 top-[calc(env(safe-area-inset-top,0px)+8px)] animate-in fade-in slide-in-from-top-2 duration-200'
-                    : 'fixed z-[120] right-4 bottom-4 w-[300px] animate-in fade-in slide-in-from-bottom-2 duration-200'
+                    : 'fixed z-[210] right-4 bottom-4 w-[300px] animate-in fade-in slide-in-from-bottom-2 duration-200'
+            }
+            style={
+                !isPhone && cornerCardHeight > 0 ? { bottom: 16 + cornerCardHeight + 8 } : undefined
             }
         >
             <div className="flex items-start gap-2 rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-lg pl-3 pr-1.5 py-2.5 font-sans">

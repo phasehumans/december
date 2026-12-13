@@ -108,3 +108,27 @@ export const updateLimitsSchema = z
     .refine((value) => Object.values(value).some((amount) => amount !== undefined), {
         message: 'send at least one amount',
     })
+
+/** the range of a usage csv: the same filter as the history, with no page */
+export const usageExportQuerySchema = z
+    .object({
+        periodStart: z
+            .string()
+            .max(64)
+            .refine(isDate, { message: 'periodStart must be a date from 2020 to 2100' })
+            .optional(),
+        periodEnd: z
+            .string()
+            .max(64)
+            .refine(isDate, { message: 'periodEnd must be a date from 2020 to 2100' })
+            .optional(),
+        billingSource: z.enum(['CREDITS', 'OWN_KEY']).optional(),
+    })
+    .strict()
+    .refine(
+        (value) =>
+            !value.periodStart ||
+            !value.periodEnd ||
+            Date.parse(value.periodStart) <= Date.parse(value.periodEnd),
+        { message: 'periodStart must be before periodEnd', path: ['periodStart'] }
+    )

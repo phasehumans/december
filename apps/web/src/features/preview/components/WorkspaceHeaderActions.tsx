@@ -1,21 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import {
-    MoreHorizontal,
-    Pencil,
-    Tag,
-    Archive,
-    ArchiveRestore,
-    Pin,
-    PinOff,
-    Link2,
-    Check,
-    GitBranchPlus,
-    BarChart3,
-    MessageSquare,
-    Flag,
-    Square,
-    Trash2,
-} from 'lucide-react'
+import { MoreHorizontal } from 'lucide-react'
 import React, { useState } from 'react'
 
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
@@ -26,9 +10,15 @@ import { useSessionMenu, type SessionMenuDialog } from '@/features/preview/hooks
 import { offeredPushedBranch, realPullRequestOf } from '@/features/preview/lib/pullRequestState'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { useArchiveConfirm } from '@/features/sessions/components/SessionArchiveModal'
+import {
+    SessionMenuItems,
+    sessionMenuPanelClass,
+    type SessionMenuProps,
+} from '@/features/sessions/components/SessionMenu'
 import { Button } from '@/shared/components/ui/Button'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { cn } from '@/shared/lib/utils'
 
 interface WorkspaceHeaderActionsProps {
     projectName?: string | null
@@ -187,142 +177,53 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
         menu.openDialog(next)
     }
 
-    type MenuItem = {
-        id: string
-        label: string
-        icon: React.ReactNode
-        action: () => void
-        tone?: 'warn' | 'danger'
+    // the shared session menu (review DtSKnu71oycZAQ5wKN7mB1): the same rows, words and
+    // order as the Recent, Sessions and Pull requests row menus. no Open pull request row:
+    // the PR tab shows the pull request
+    const menuProps: SessionMenuProps = {
+        isArchived,
+        isPinned,
+        onTogglePin: sessionData
+            ? () => {
+                  closeMenu()
+                  menu.togglePin()
+              }
+            : undefined,
+        canStop,
+        onStop: () => void stopSession(),
+        onRename: () => {
+            closeMenu()
+            onStartRename?.()
+        },
+        onTags: () => {
+            closeMenu()
+            onOpenTagsModal?.()
+        },
+        // an archive asks first, an unarchive does not
+        onToggleArchive: () => {
+            if (isArchived) {
+                void handleToggleArchive()
+                return
+            }
+            closeMenu()
+            confirmArchive(() => void handleToggleArchive())
+        },
+        onDelete: () => {
+            closeMenu()
+            menu.openDelete()
+        },
+        onNewInRepo: onNewInRepo
+            ? () => {
+                  closeMenu()
+                  onNewInRepo()
+              }
+            : undefined,
+        onCopyLink: copyLink,
+        isLinkCopied,
+        onInsights: () => openDialog('insights'),
+        onFeedback: () => openDialog('feedback'),
+        onReport: () => openDialog('report'),
     }
-
-    const iconClass = 'w-4 h-4'
-    const menuGroups: MenuItem[][] = [
-        [
-            ...(!isArchived && sessionData
-                ? [
-                      {
-                          id: isPinned ? 'unpin' : 'pin',
-                          label: isPinned ? 'Unpin' : 'Pin',
-                          icon: isPinned ? (
-                              <PinOff className={iconClass} />
-                          ) : (
-                              <Pin className={iconClass} />
-                          ),
-                          action: () => {
-                              closeMenu()
-                              menu.togglePin()
-                          },
-                      },
-                  ]
-                : []),
-            {
-                id: 'rename',
-                label: 'Rename',
-                icon: <Pencil className={iconClass} />,
-                action: () => {
-                    closeMenu()
-                    onStartRename?.()
-                },
-            },
-            {
-                id: 'edit_tags',
-                label: 'Edit tags',
-                icon: <Tag className={iconClass} />,
-                action: () => {
-                    closeMenu()
-                    onOpenTagsModal?.()
-                },
-            },
-            {
-                id: 'copy_link',
-                label: isLinkCopied ? 'Link copied' : 'Copy link',
-                icon: isLinkCopied ? (
-                    <Check className={`${iconClass} text-emerald-400`} />
-                ) : (
-                    <Link2 className={iconClass} />
-                ),
-                action: copyLink,
-            },
-            ...(onNewInRepo
-                ? [
-                      {
-                          id: 'new_in_repo',
-                          label: 'New session in this repo',
-                          icon: <GitBranchPlus className={iconClass} />,
-                          action: () => {
-                              closeMenu()
-                              onNewInRepo()
-                          },
-                      },
-                  ]
-                : []),
-        ],
-        [
-            {
-                id: 'insights',
-                label: 'Session insights',
-                icon: <BarChart3 className={iconClass} />,
-                action: () => openDialog('insights'),
-            },
-            {
-                id: 'feedback',
-                label: 'Give feedback',
-                icon: <MessageSquare className={iconClass} />,
-                action: () => openDialog('feedback'),
-            },
-            {
-                id: 'report',
-                label: 'Report session',
-                icon: <Flag className={iconClass} />,
-                action: () => openDialog('report'),
-            },
-        ],
-        [
-            ...(canStop
-                ? [
-                      {
-                          id: 'stop',
-                          label: 'Stop session',
-                          icon: <Square className={iconClass} />,
-                          action: () => void stopSession(),
-                          tone: 'warn' as const,
-                      },
-                  ]
-                : []),
-            {
-                id: isArchived ? 'unarchive' : 'archive',
-                label: isArchived ? 'Unarchive' : 'Archive',
-                icon: isArchived ? (
-                    <ArchiveRestore className={iconClass} />
-                ) : (
-                    <Archive className={iconClass} />
-                ),
-                // an archive asks first, an unarchive does not
-                action: () => {
-                    if (isArchived) {
-                        void handleToggleArchive()
-                        return
-                    }
-                    closeMenu()
-                    confirmArchive(() => void handleToggleArchive())
-                },
-            },
-            ...(sessionData
-                ? [
-                      {
-                          id: 'delete',
-                          label: 'Delete',
-                          icon: <Trash2 className={iconClass} />,
-                          action: () => {
-                              closeMenu()
-                              menu.openDelete()
-                          },
-                          tone: 'danger' as const,
-                      },
-                  ]
-                : []),
-        ],
-    ]
 
     return (
         <div className="flex items-center gap-1 shrink-0">
@@ -503,6 +404,9 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                             variant="ghost"
                             size="icon"
                             onClick={openMoreMenu}
+                            aria-label="Session options"
+                            aria-haspopup="menu"
+                            aria-expanded={isMoreMenuOpen}
                             className={`text-[#91908F] hover:text-white hidden md:flex h-8 w-8 transition-colors outline-none border-none ring-0 focus:outline-none cursor-pointer ${isMoreMenuOpen ? 'text-white bg-white/5' : ''}`}
                         >
                             <MoreHorizontal size={16} />
@@ -512,42 +416,13 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                     {isMoreMenuOpen && (
                         <div
                             role="menu"
-                            className="absolute right-0 top-full mt-2 w-[215px] bg-[#1E1E1E] border border-[#272727] rounded-xl shadow-2xl z-50 p-1 flex flex-col font-sans animate-in fade-in zoom-in-95 duration-100 select-none"
+                            className={cn(
+                                'absolute right-0 top-full mt-2 animate-in fade-in zoom-in-95 duration-100',
+                                sessionMenuPanelClass,
+                                'z-50'
+                            )}
                         >
-                            {menuGroups
-                                .filter((group) => group.length > 0)
-                                .map((group) => (
-                                    <React.Fragment key={group[0].id}>
-                                        <div className="flex flex-col">
-                                            {group.map((item) => (
-                                                <button
-                                                    key={item.id}
-                                                    type="button"
-                                                    role="menuitem"
-                                                    onClick={item.action}
-                                                    className={`flex items-center gap-2.5 w-full whitespace-nowrap pl-2.5 pr-3.5 py-[5px] rounded-md text-[13px] hover:bg-white/5 transition-colors text-left outline-none cursor-pointer ${
-                                                        item.tone === 'danger'
-                                                            ? 'text-red-400 hover:text-red-300'
-                                                            : item.tone === 'warn'
-                                                              ? 'text-amber-400 hover:text-amber-300'
-                                                              : 'text-[#EDEDEF] hover:text-white'
-                                                    }`}
-                                                >
-                                                    <span
-                                                        className={
-                                                            item.tone
-                                                                ? 'shrink-0'
-                                                                : 'text-[#8E8D8C] shrink-0'
-                                                        }
-                                                    >
-                                                        {item.icon}
-                                                    </span>
-                                                    <span className="truncate">{item.label}</span>
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </React.Fragment>
-                                ))}
+                            <SessionMenuItems {...menuProps} />
                             {stopError && (
                                 <p className="px-2.5 pt-1 pb-1.5 text-[12px] text-red-400">
                                     {stopError}

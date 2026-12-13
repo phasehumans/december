@@ -1,4 +1,9 @@
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import {
+    DeleteObjectCommand,
+    GetObjectCommand,
+    PutObjectCommand,
+    S3Client,
+} from '@aws-sdk/client-s3'
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_FILES, safeAttachmentName } from '@december/shared'
 
 /**
@@ -101,8 +106,8 @@ ${lines.join('\n')}
 
 let s3: S3Client | null = null
 
-/** the bytes of a stored file; null when it is not there */
-export const loadAttachmentBytes = async (key: string): Promise<Uint8Array | null> => {
+/** the file store client of the worker, made on first use */
+const storage = (): S3Client => {
     s3 ??= new S3Client({
         region: process.env.S3_REGION || 'us-east-1',
         endpoint: process.env.S3_ENDPOINT,
@@ -112,10 +117,38 @@ export const loadAttachmentBytes = async (key: string): Promise<Uint8Array | nul
         },
         forcePathStyle: process.env.S3_FORCE_PATH_STYLE !== 'false',
     })
-    const result = await s3.send(
-        new GetObjectCommand({ Bucket: process.env.S3_BUCKET || 'december-storage', Key: key })
-    )
+    return s3
+}
+
+const storageBucket = () => process.env.S3_BUCKET || 'december-storage'
+
+/** the bytes of a stored file; null when it is not there */
+export const loadAttachmentBytes = async (key: string): Promise<Uint8Array | null> => {
+    const result = await storage().send(new GetObjectCommand({ Bucket: storageBucket(), Key: key }))
     return (await result.Body?.transformToByteArray()) ?? null
+}
+
+/** stores the bytes of an artifact (a shared file or a screenshot) in the file store */
+export const putArtifactBytes = async (data: {
+    key: string
+    bytes: Uint8Array
+    contentType: string
+}): Promise<void> => {
+    const { key, bytes, contentType } = data
+    await storage().send(
+        new PutObjectCommand({
+            Bucket: storageBucket(),
+            Key: key,
+            Body: bytes,
+            ContentLength: bytes.byteLength,
+            ContentType: contentType,
+        })
+    )
+}
+
+/** removes stored bytes that no row points at */
+export const deleteArtifactBytes = async (key: string): Promise<void> => {
+    await storage().send(new DeleteObjectCommand({ Bucket: storageBucket(), Key: key }))
 }
 
 /**

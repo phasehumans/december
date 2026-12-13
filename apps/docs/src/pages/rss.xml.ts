@@ -20,7 +20,9 @@ export const GET: APIRoute = async ({ site }) => {
         return [
             '    <item>',
             `      <title>${escapeXml(post.title.toLowerCase())}</title>`,
-            `      <link>${url}</link>`,
+            // the link ends in "/" (no redirect). The guid keeps the old address: a new guid makes
+            // feed readers and RSS-to-email send the post again
+            `      <link>${url}/</link>`,
             `      <guid isPermaLink="true">${url}</guid>`,
             `      <pubDate>${new Date(post.timestamp).toUTCString()}</pubDate>`,
             `      <description>${escapeXml(post.desc)}</description>`,
@@ -34,7 +36,7 @@ export const GET: APIRoute = async ({ site }) => {
         '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
         '  <channel>',
         '    <title>chetan sonawane</title>',
-        `    <link>${base}/me</link>`,
+        `    <link>${base}/me/</link>`,
         '    <description>blog posts by chetan sonawane</description>',
         '    <language>en</language>',
         `    <atom:link href="${base}/rss.xml" rel="self" type="application/rss+xml" />`,

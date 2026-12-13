@@ -1,3 +1,7 @@
+import { cleanToolImages } from '@december/shared'
+
+import { toolImagesCaption } from '../normalizer/openai.ts'
+
 import type { LLMProvider, Message, ProviderStreamChunk, ProviderTool } from '../types.ts'
 
 export const CODEX_DEFAULT_ENDPOINT = 'https://chatgpt.com/backend-api'
@@ -91,13 +95,32 @@ export function codexResponsesProvider(
                 systemPrompt || (messages[0]?.role === 'system' ? messages[0].content : undefined)
 
             const input: any[] = []
+            // images of tool results go in one user message after the turn's function outputs
+            let toolImages: any[] = []
+            const flushToolImages = () => {
+                if (toolImages.length === 0) return
+                input.push({ type: 'message', role: 'user', content: toolImages })
+                toolImages = []
+            }
             for (const msg of messages) {
+                if (msg.role !== 'tool') flushToolImages()
                 if (msg.role === 'tool') {
+                    const callId = msg.toolCallId || 'call_default'
                     input.push({
                         type: 'function_call_output',
-                        call_id: msg.toolCallId || 'call_default',
+                        call_id: callId,
                         output: msg.content,
                     })
+                    const images = cleanToolImages(msg.images)
+                    if (images.length > 0) {
+                        toolImages.push(
+                            { type: 'input_text', text: toolImagesCaption(msg.toolName, callId) },
+                            ...images.map((image) => ({
+                                type: 'input_image',
+                                image_url: `data:${image.mediaType};base64,${image.data}`,
+                            }))
+                        )
+                    }
                 } else if (msg.role === 'assistant') {
                     if (msg.toolCalls && msg.toolCalls.length > 0) {
                         for (const tc of msg.toolCalls) {
@@ -135,6 +158,7 @@ export function codexResponsesProvider(
                     })
                 }
             }
+            flushToolImages()
 
             const requestBody: any = {
                 model: resolvedModel,

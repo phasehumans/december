@@ -10,6 +10,8 @@ export interface ToolExecuteContext {
     agent?: any
     deferredRegistry?: any
     activateTool?: (toolName: string) => boolean
+    /** the id of the tool call being run (steps of the Computer tab map to chat rows by it) */
+    toolCallId?: string
 }
 export interface Message {
     role: Role
@@ -22,6 +24,8 @@ export interface Message {
     thoughtProvider?: string
     /** the exact content blocks of an assistant answer, replayed to the same provider */
     providerBlocks?: { provider: string; blocks: unknown[] }
+    /** images a tool returned with its text (tool messages only; never saved, see tool-output.ts) */
+    images?: ToolImage[]
 }
 
 export interface AgentMessage extends Message {
@@ -40,10 +44,24 @@ export interface ToolCall {
     thoughtSignature?: string
 }
 
+/** an image a tool returns, e.g. a screenshot: base64 with no `data:` prefix */
+export interface ToolImage {
+    mediaType: 'image/png' | 'image/jpeg'
+    data: string
+}
+
+/** a tool result with images; a tool that returns a plain string gives text only */
+export interface ToolOutput {
+    text: string
+    images?: ToolImage[]
+}
+
 export interface ToolResult {
     toolCallId: string
     result: string
     error?: string
+    /** how many images the tool returned with `result` (they go to the model, not to events) */
+    imageCount?: number
 }
 
 export interface Tool<TInput = any> {
@@ -54,7 +72,7 @@ export interface Tool<TInput = any> {
     mcp?: { server: string; tool: string }
     executionMode?: 'sequential' | 'parallel'
     prepareArguments?: (args: any) => any
-    execute: (input: TInput, context: ToolExecuteContext) => Promise<string>
+    execute: (input: TInput, context: ToolExecuteContext) => Promise<string | ToolOutput>
 }
 
 export interface AgentHooks {

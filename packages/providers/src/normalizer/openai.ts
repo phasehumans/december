@@ -30,6 +30,19 @@ function sanitizeOpenAIToolCallId(id: string | undefined, idMap: Map<string, str
     return sanitized
 }
 
+/** the images of a tool result as chat completions image parts (data urls) */
+function openAIImageParts(msg: CanonicalMessage): OpenAI.Chat.ChatCompletionContentPartImage[] {
+    return (msg.images || []).map((image) => ({
+        type: 'image_url',
+        image_url: { url: `data:${image.mediaType};base64,${image.data}` },
+    }))
+}
+
+/** the line before the images of a tool result, sent as a user message */
+export function toolImagesCaption(toolName: string | undefined, toolCallId: string): string {
+    return `Images from the ${toolName || 'tool'} result (${toolCallId}):`
+}
+
 export function normalizeForOpenAI(
     messages: (Message | CanonicalMessage | any)[],
     options?: OpenAINormalizeOptions
@@ -136,24 +149,46 @@ export function normalizeForOpenAI(
             if (!supportsTools) {
                 // Synthesize tool results into user text for models without tool support
                 let combinedResultText = ''
+                const imageParts: OpenAI.Chat.ChatCompletionContentPartImage[] = []
                 while (i < canonical.length && canonical[i]!.role === 'tool') {
                     const tr = canonical[i]!
                     combinedResultText += `\n[Tool Result for ${tr.toolName || tr.toolCallId}]: ${tr.content || ''}`
+                    imageParts.push(...openAIImageParts(tr))
                     i++
                 }
                 oaiMessages.push({
                     role: 'user',
-                    content: combinedResultText.trim(),
+                    content:
+                        imageParts.length > 0
+                            ? [{ type: 'text', text: combinedResultText.trim() }, ...imageParts]
+                            : combinedResultText.trim(),
                 })
                 continue
             }
 
-            oaiMessages.push({
-                role: 'tool',
-                tool_call_id: sanitizeOpenAIToolCallId(msg.toolCallId, idMap),
-                content: msg.content || '',
-            })
-            i++
+            // a tool message takes text only: the images of the results follow the last
+            // tool message of the turn as one user message (tool messages must stay together)
+            const imageContent: OpenAI.Chat.ChatCompletionContentPart[] = []
+            while (i < canonical.length && canonical[i]!.role === 'tool') {
+                const tr = canonical[i]!
+                const toolCallId = sanitizeOpenAIToolCallId(tr.toolCallId, idMap)
+                oaiMessages.push({
+                    role: 'tool',
+                    tool_call_id: toolCallId,
+                    content: tr.content || '',
+                })
+                const parts = openAIImageParts(tr)
+                if (parts.length > 0) {
+                    imageContent.push(
+                        { type: 'text', text: toolImagesCaption(tr.toolName, toolCallId) },
+                        ...parts
+                    )
+                }
+                i++
+            }
+            if (imageContent.length > 0) {
+                oaiMessages.push({ role: 'user', content: imageContent })
+            }
             continue
         }
 

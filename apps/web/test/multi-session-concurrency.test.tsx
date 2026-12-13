@@ -100,7 +100,7 @@ describe('multi-session concurrency and afk background execution UI', () => {
             />
         )
 
-        const stopButtons = screen.getAllByText('Stop')
+        const stopButtons = screen.getAllByText('Stop session')
         expect(stopButtons.length).toBeGreaterThan(0)
         fireEvent.click(stopButtons[0])
         expect(onStopSession).toHaveBeenCalledWith('sess-1', expect.anything())

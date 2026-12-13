@@ -38,6 +38,18 @@ export const textLinkClass =
 /** a quiet grey text button beside a value ("Change") */
 export const quietLinkClass =
     'text-[12.5px] font-medium text-[#8F8E8D] hover:text-[#D6D5D4] transition-colors outline-none cursor-pointer'
+/**
+ * the desktop columns of the Secrets list, on the grid of the Usage table: name, use in, note
+ * (the rest), updated and the ⋯ menu
+ */
+export const SECRETS_GRID =
+    'grid grid-cols-[220px_130px_minmax(0,1fr)_90px_24px] items-center gap-x-3'
+/**
+ * the desktop columns of the API keys list: provider, key, models, checked, last used and the
+ * ⋯ menu
+ */
+export const MODEL_KEYS_GRID =
+    'grid grid-cols-[minmax(0,1fr)_110px_100px_90px_90px_24px] items-center gap-x-3'
 /** the one grey line in an empty list box */
 export const listEmptyClass = 'px-4 py-6 text-[13px] text-[#7B7A79]'
 /** the two-part switch (1d 7d 30d, credits or keys): the look of ChoiceGroup on Account */
@@ -54,7 +66,7 @@ export const segmentClass = (selected: boolean) =>
 const smallOutlineBase =
     'shrink-0 px-4 py-1.5 md:px-3 md:py-1 rounded-lg border border-[#383736] text-[13px] md:text-[12.5px] md:leading-[18px] md:font-medium hover:bg-[#242323] transition-colors cursor-pointer'
 export const outlineButtonClass = `${smallOutlineBase} text-[#D6D5C9]`
-/** the outline button beside a search box (Bulk add, Import): as tall as the search box and the blue button */
+/** the outline button beside a search box (Import, Add from GitHub): as tall as the search box and the blue button */
 export const toolbarOutlineButtonClass =
     'shrink-0 px-4 py-1.5 rounded-lg border border-[#383736] text-[13px] text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer'
 /** the outline button of an action that deletes (Delete account): the same button with red text */
@@ -71,10 +83,10 @@ export const blueButtonClass =
 export const PAGE_SUBTITLES = {
     account: 'Your profile, preferences and sign-in.',
     pullRequests: 'How December opens and reviews pull requests.',
-    sandbox: 'What runs now, and when it stops.',
+    sandbox: 'Cloud machines your sessions run on.',
     yourKeys: 'Your own model keys. Runs on them use no credits.',
     billing: 'Credits, limits and payments.',
-    usage: 'What your sessions used, and what it cost.',
+    usage: 'Tokens and cost of every session.',
     members: 'Invite people to your team. Shared sessions and billing come later.',
     connections: 'Plugins, skills, MCPs and memory for your sessions.',
 } as const

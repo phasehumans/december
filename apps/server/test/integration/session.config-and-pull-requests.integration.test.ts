@@ -260,13 +260,13 @@ describe('Session configuration and the pull requests list (#632)', () => {
             const created = await as(ownerToken).post('/session', { prompt: 'x' })
             const sessionId = created.body.data.session.id
 
-            // no model picked: Claude Sonnet 5.5
+            // no model picked: Claude Opus 5.5
             const auto = await sessionService.resolveTurnConfig({
                 userId: ownerId,
                 sessionId,
                 billingSource: 'CREDITS',
             })
-            expect(auto).toMatchObject({ model: 'claude-sonnet-5-5', provider: 'anthropic' })
+            expect(auto).toMatchObject({ model: 'claude-opus-5-5', provider: 'anthropic' })
 
             // a model of another provider on credits is refused, and nothing is saved
             await expect(
@@ -278,7 +278,7 @@ describe('Session configuration and the pull requests list (#632)', () => {
                     provider: 'openai',
                 })
             ).rejects.toThrow(/Claude/)
-            expect((await savedConfig(sessionId)).model).toBe('claude-sonnet-5-5')
+            expect((await savedConfig(sessionId)).model).toBe('claude-opus-5-5')
 
             const ownKey = await sessionService.resolveTurnConfig({
                 userId: ownerId,

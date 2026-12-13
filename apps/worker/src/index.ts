@@ -12,7 +12,7 @@ import Redis from 'ioredis'
 import jwt from 'jsonwebtoken'
 
 import { readJobAttachments } from './attachments'
-import { readNameList } from './connections'
+import { checkSavedMcpServer, readNameList } from './connections'
 import { E2BSandboxService } from './e2b-sandbox.service'
 import { startWorkerHeartbeat } from './heartbeat'
 import { processGrpcStream, subscribeToInterrupts } from './listener'
@@ -29,6 +29,9 @@ import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steer
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
 import { IdleSandboxSweeper } from './sandbox-limits'
 import { ScreenRelayService } from './screen-relay.service'
+import { screenSleep } from './screen-sleep'
+import { createSandboxScreenSleeper } from './screen-sleep-sandbox'
+import { ScreenService } from './screen.service'
 import {
     checkRunSpend,
     clearStaleHeldRun,
@@ -85,6 +88,15 @@ export const worker = new Worker(
             `Processing job ${job.id} (type: ${effectiveTaskType}) for session ${sessionId || reviewId}`
         )
 
+        // Retry on the MCPs tab: connect one saved server, save its status, close it
+        if (effectiveTaskType === 'mcp_check') {
+            const { mcpServerId } = job.data
+            if (typeof userId !== 'string' || typeof mcpServerId !== 'string') {
+                return { status: 'SKIPPED', reason: 'no server' }
+            }
+            return checkSavedMcpServer({ userId, mcpServerId })
+        }
+
         // admin page (a9): pause or stop one sandbox, on whichever worker started it
         if (effectiveTaskType === 'sandbox_control') {
             const { action, sandboxId } = job.data
@@ -100,12 +112,22 @@ export const worker = new Worker(
                     })
                 if (sessionId) {
                     await TerminalBridgeService.destroyPtySession({ sessionId, status: 'none' })
+                    await ScreenService.forgetScreen({ sessionId })
                     await E2BSandboxService.emitSessionEvent({
                         sessionId,
                         event: { type: 'SandboxStatus', sandboxStatus: 'STOPPED' },
                     })
                 }
                 return { status: 'STOPPED' }
+            }
+            // Start screen of the Computer tab (CU2-B): the desktop in the running sandbox
+            if (action === 'screen_start') {
+                if (!sessionId) return { status: 'SKIPPED', reason: 'no session' }
+                return ScreenService.handleScreenStartJob({
+                    sessionId,
+                    tz: job.data.tz,
+                    getSandbox: () => E2BSandboxService.getSessionSandbox({ sessionId }),
+                })
             }
             // the Resume button of the Computer and Terminal tabs
             if (action === 'resume') {
@@ -605,6 +627,13 @@ if (process.env.NODE_ENV !== 'test') {
     ScreenRelayService.start().catch((err) => {
         console.error('[WORKER ENGINE] Failed to start ScreenRelayService:', err)
     })
+    // the screen sleeps after 10 min with no agent step and no viewer (DT10-A)
+    screenSleep.use(
+        createSandboxScreenSleeper({
+            getSandbox: (sessionId) => E2BSandboxService.getActiveSandbox(sessionId),
+            redis: redisConnection,
+        })
+    )
 }
 
 const shutdownGracefully = async () => {
@@ -615,6 +644,7 @@ const shutdownGracefully = async () => {
         await heartbeat?.stop()
         await TerminalBridgeService.stop()
         await ScreenRelayService.stop()
+        screenSleep.use(null)
         await E2BSandboxService.detachAllActiveAdapters()
         await worker.close()
         await redisConnection.quit()

@@ -9,6 +9,8 @@ import { parseAuthToken } from './middleware/auth.middleware'
 import { errorHandler } from './middleware/error.middleware'
 import { cliRateLimiter, globalRateLimiter, runtimeRateLimiter } from './middleware/rate-limiter'
 import adminRouter from './modules/admin/admin.routes'
+import announcementRouter from './modules/announcement/announcement.routes'
+import artifactRouter from './modules/artifact/artifact.routes'
 import attachmentRouter from './modules/attachment/attachment.routes'
 import authRouter from './modules/auth/auth.routes'
 import billingRouter from './modules/billing/billing.routes'
@@ -23,6 +25,9 @@ import platformRouter from './modules/platform/platform.routes'
 import pluginRouter from './modules/plugin/plugin.routes'
 import ruleRouter from './modules/rule/rule.routes'
 import runtimeRouter from './modules/runtime/runtime.routes'
+import screenRouter from './modules/screen/screen.routes'
+import screenFilesRouter from './modules/screenfiles/screenfiles.routes'
+import screenToolsRouter from './modules/screentools/screentools.routes'
 import secretsRouter from './modules/secrets/secrets.routes'
 import sessionRouter from './modules/session/session.routes'
 import sessionCommandRouter from './modules/sessioncommand/sessioncommand.routes'
@@ -102,12 +107,25 @@ app.use('/api/v1/usage', usageRouter)
 app.use('/api/v1/integrations', integrationsRouter)
 app.use('/api/v1/notification', notificationRouter)
 app.use('/api/v1/waitlist', waitlistRouter)
+app.use('/api/v1/announcements', announcementRouter)
 app.use('/api/v1/billing', billingRouter)
 app.use('/api/v1/platform', platformRouter)
 app.use('/api/v1/cli', cliRateLimiter, cliRouter)
 // files sent with a prompt (#634): POST /session/:id/attachments
 app.use('/api/v1/session', attachmentRouter)
 app.use('/api/v1/sessions', attachmentRouter)
+// screenshots and files the agent shared: GET/DELETE /session/:id/artifacts
+app.use('/api/v1/session', artifactRouter)
+app.use('/api/v1/sessions', artifactRouter)
+// files in and out of the Computer tab's screen: /session/:id/screen/files, /screen/downloads
+app.use('/api/v1/session', screenFilesRouter)
+app.use('/api/v1/sessions', screenFilesRouter)
+// the Computer tab's ⋯ menu: /screen/restart, /screen/clipboard, /screen/size, /screen/screenshot
+app.use('/api/v1/session', screenToolsRouter)
+app.use('/api/v1/sessions', screenToolsRouter)
+// the Computer tab's real screen: /session/:id/screen, /screen/start, /screen/ticket, /screen/control
+app.use('/api/v1/session', screenRouter)
+app.use('/api/v1/sessions', screenRouter)
 // the slash commands first: their /check and /review must not reach the /:id route
 app.use('/api/v1/session', sessionCommandRouter)
 app.use('/api/v1/sessions', sessionCommandRouter)

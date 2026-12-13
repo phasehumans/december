@@ -3,6 +3,7 @@ import { createServer } from 'http'
 import app from './app'
 import { ensureStorageBucket } from './config/s3'
 import { env } from './env'
+import { screenProxy } from './modules/screen/screen.proxy'
 import { recordServerStart } from './shared/server-starts'
 import { initSocket } from './socket'
 import './background'
@@ -14,6 +15,8 @@ await ensureStorageBucket()
 
 const httpServer = createServer(app)
 initSocket(httpServer)
+// the screen's websocket (/api/v1/session/:id/screen/ws), next to socket.io
+screenProxy.attachScreenProxy(httpServer)
 
 const server = httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`server is listening on PORT ${PORT} in ${NODE_ENV} mode`)

@@ -22,7 +22,6 @@ import {
     MoreMenu,
     Pill,
     PrimaryButton,
-    RowActions,
     SearchInput,
     SecondaryButton,
     Spinner,
@@ -35,7 +34,7 @@ import {
 import type { ApiMarketplacePlugin, ApiPlugin } from '../api/plugins'
 
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
-import { boxSurfaceClass, listEmptyClass } from '@/features/profile/components/settingsStyles'
+import { listEmptyClass } from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
 import { apiErrorMessage } from '@/shared/lib/apiErrorMessage'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -75,7 +74,7 @@ export const PluginsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     )
 }
 
-/** marketplace items shown before "Show all": a phone list of 5, a desktop grid of 8 (U6-A) */
+/** marketplace rows shown before "Show all": 5 on a phone, 8 on desktop (U6-A) */
 const MARKETPLACE_FIRST = { phone: 5, desktop: 8 }
 
 /** "Drive a real browser... · 1 MCP": the grey line of an installed plugin (G1) */
@@ -123,22 +122,21 @@ const PluginsList: React.FC = () => {
     const filtered = plugins.filter((plugin) =>
         matchesQuery(query, plugin.name, plugin.description, plugin.source)
     )
-    const catalog = marketplaces
-        .flatMap((market) => market.plugins)
-        .filter((entry) => matchesQuery(query, entry.name, entry.description, entry.category))
     const isInstalled = (entry: ApiMarketplacePlugin) =>
         entry.installed || plugins.some((plugin) => plugin.name === entry.name)
+    // an installed plugin is in Installed only, not again in Marketplace (CN4)
+    const allEntries = marketplaces.flatMap((market) => market.plugins)
+    const notInstalled = allEntries.filter((entry) => !isInstalled(entry))
+    const catalog = notInstalled.filter((entry) =>
+        matchesQuery(query, entry.name, entry.description, entry.category)
+    )
     const first = isPhone ? MARKETPLACE_FIRST.phone : MARKETPLACE_FIRST.desktop
     // a search shows every match
     const isCut = !showAll && !query.trim() && catalog.length > first
     const shown = isCut ? catalog.slice(0, first) : catalog
 
-    /** Install, or the word "Installed" in its place (G2) */
+    /** Install. an installed plugin leaves the list, its row in Installed says "Installed" */
     const installControl = (entry: ApiMarketplacePlugin) => {
-        if (entry.name === justInstalled) return <DoneHint>Installed</DoneHint>
-        if (isInstalled(entry)) {
-            return <span className="shrink-0 text-[12px] text-[#7B7A79]">Installed</span>
-        }
         return (
             <SecondaryButton small disabled={busy !== null} onClick={() => setInstalling(entry)}>
                 {busy === entry.name ? (
@@ -210,10 +208,6 @@ const PluginsList: React.FC = () => {
                                             {plugin.updateAvailable && (
                                                 <Pill tone="warn">Update</Pill>
                                             )}
-                                            <RowActions
-                                                noun="plugin"
-                                                onDelete={() => setUninstalling(plugin)}
-                                            />
                                             <Switch
                                                 checked={plugin.enabled}
                                                 label={`Turn ${plugin.name} on or off`}
@@ -226,9 +220,13 @@ const PluginsList: React.FC = () => {
                                                 }
                                             />
                                             <MoreMenu
-                                                mobileOnly
                                                 label={`${plugin.name} options`}
                                                 items={[
+                                                    {
+                                                        label: 'Open',
+                                                        onClick: () =>
+                                                            toItem('plugins', plugin.name),
+                                                    },
                                                     {
                                                         label: 'Update',
                                                         hidden: busy === plugin.name,
@@ -256,7 +254,7 @@ const PluginsList: React.FC = () => {
             )}
 
             <section className="flex flex-col" aria-label="Marketplace">
-                <SettingsSectionHeading title="Marketplace" description="Install in one click." />
+                <SettingsSectionHeading title="Marketplace" description="Picked by December." />
                 {marketplaceLoading ? (
                     <ListBox>
                         <ListSkeleton />
@@ -270,11 +268,13 @@ const PluginsList: React.FC = () => {
                         <div className={listEmptyClass}>
                             {query.trim()
                                 ? `No results for "${query.trim()}"`
-                                : 'The marketplace is empty'}
+                                : allEntries.length > 0
+                                  ? 'Every plugin is installed'
+                                  : 'The marketplace is empty'}
                         </div>
                     </ListBox>
-                ) : isPhone ? (
-                    // phones: one list box like the other lists, first 5 rows then Show all
+                ) : (
+                    // one list box like the MCPs and Skills tabs (SL4): first rows, then Show all
                     <ListBox>
                         <ListRows>
                             {shown.map((entry) => (
@@ -305,42 +305,6 @@ const PluginsList: React.FC = () => {
                             )}
                         </ListRows>
                     </ListBox>
-                ) : (
-                    // desktop: two columns of cards with the logo and one line of description
-                    <div className="flex flex-col gap-3">
-                        <div className="grid grid-cols-2 gap-2.5">
-                            {shown.map((entry) => (
-                                <div
-                                    key={entry.name}
-                                    className={cn(
-                                        boxSurfaceClass,
-                                        'p-3 flex items-start gap-2.5 min-w-0'
-                                    )}
-                                >
-                                    <LogoTile
-                                        logo={logoForCatalogName(entry.name)}
-                                        name={entry.name}
-                                    />
-                                    <span className="flex-1 min-w-0 flex flex-col">
-                                        <span className="truncate text-[13px] text-[#D6D5C9]">
-                                            {entry.name}
-                                        </span>
-                                        <span className="text-[12px] text-[#7B7A79] line-clamp-2">
-                                            {entry.description}
-                                        </span>
-                                    </span>
-                                    {installControl(entry)}
-                                </div>
-                            ))}
-                        </div>
-                        {isCut && (
-                            <div className="flex justify-center">
-                                <SecondaryButton small onClick={() => setShowAll(true)}>
-                                    {showAllLabel}
-                                </SecondaryButton>
-                            </div>
-                        )}
-                    </div>
                 )}
             </section>
 

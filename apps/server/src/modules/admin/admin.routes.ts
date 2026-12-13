@@ -1,6 +1,7 @@
 import { Router } from 'express'
 
 import { limitAdminWrites, requireAdmin, requireAdminCode } from '../../middleware/admin.middleware'
+import adminannouncementRouter from '../adminannouncement/adminannouncement.routes'
 import admincloudflareRouter from '../admincloudflare/admincloudflare.routes'
 import adminstatsRouter from '../adminstats/adminstats.routes'
 import admintotpRouter from '../admintotp/admintotp.routes'
@@ -25,6 +26,8 @@ adminRouter.use(requireAdminCode)
 adminRouter.use(adminstatsRouter)
 // Cloudflare, read only: visitors, deploys, edge traffic and page speed
 adminRouter.use(admincloudflareRouter)
+// the cards on Home: write, publish and count them
+adminRouter.use(adminannouncementRouter)
 
 // credit requests (shown on the Users tab) and today's total for the daily limit
 adminRouter.post('/credit-requests/:id/approve', adminController.approveCreditRequest)

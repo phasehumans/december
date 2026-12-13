@@ -82,11 +82,6 @@ interface PromptFooterProps {
     onPickSession?: (session: BackendSession) => void
     onPickSecret?: (secret: { name: string }) => void
     onPickSkill?: (name: string) => void
-    /**
-     * the workspace box: tighter rows, no Credits | Your keys switch (it is in the model
-     * menu), short model text, one button for mic, stop and send
-     */
-    compact?: boolean
 }
 
 const iconButtonClass =
@@ -142,7 +137,6 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     onPickSession,
     onPickSecret,
     onPickSkill,
-    compact = false,
 }) => {
     // during a run the send button is off, but not in a session that takes new messages
     const sendBlocked = isLoading && !sendWhileLoading
@@ -155,6 +149,8 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     const [isConfigOpen, setIsConfigOpen] = useState(false)
     /** phones: the level of the Configuration sheet. the model list is the level under it */
     const [configLevel, setConfigLevel] = useState<'root' | 'models'>('root')
+    /** the level the sheet opened on: opened on the model list, back closes it */
+    const [configStart, setConfigStart] = useState<'root' | 'models'>('root')
     const isPhone = useIsPhone()
     const isPhoneRef = useRef(isPhone)
     useEffect(() => {
@@ -225,12 +221,21 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     const modelsLevel = useModelsLevel(modelProps, () => setIsConfigOpen(false))
     const openConfig = (level: 'root' | 'models') => {
         setConfigLevel(level)
+        setConfigStart(level)
         modelsLevel.reset()
         setIsConfigOpen(true)
     }
     /** Back in the model list: up to the keys, then up to Configuration */
     const backFromModels = () => {
         if (!modelsLevel.back()) setConfigLevel('root')
+    }
+    /** the phone back swipe in the model list: as Back, but a sheet that opened on the list
+     * closes from its first step (false), and does not go up to Configuration */
+    const swipeBackFromModels = () => {
+        if (modelsLevel.back()) return true
+        if (configStart === 'models') return false
+        setConfigLevel('root')
+        return true
     }
 
     const isSignedIn = Boolean(isAuthenticated)
@@ -362,8 +367,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
         return () => document.removeEventListener('mousedown', handleClickOutside)
     }, [])
 
-    const buttonSize = compact ? 'w-[26px] h-[26px]' : 'w-8 h-8'
-    const showStop = Boolean(isLoading && onStop && !hasInput)
+    const buttonSize = 'w-8 h-8'
     const micButton = (
         <div className="relative group/btn">
             <button
@@ -424,9 +428,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                 {sendBlocked ? (
                     <div className="w-4 h-4 border-2 border-neutral-500 border-t-neutral-800 rounded-full animate-spin" />
                 ) : (
-                    <Icons.ArrowRight
-                        className={cn('stroke-[2px]', compact ? 'w-3.5 h-3.5' : 'w-4 h-4')}
-                    />
+                    <Icons.ArrowRight className="w-4 h-4 stroke-[2px]" />
                 )}
             </button>
             <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/submitbtn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
@@ -442,12 +444,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     )
 
     return (
-        <div
-            className={cn(
-                'flex items-center justify-between gap-2 mt-0 relative',
-                compact ? 'px-1.5 pb-[7px]' : 'px-2.5 md:px-3 pb-3'
-            )}
-        >
+        <div className="flex items-center justify-between gap-2 px-2.5 md:px-3 pb-3 mt-0 relative">
             <input
                 type="file"
                 ref={fileInputRef}
@@ -488,11 +485,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                             }}
                             aria-label="Add"
                             aria-expanded={isPlusMenuOpen}
-                            className={cn(
-                                iconButtonClass,
-                                compact && 'w-7 h-7',
-                                'group/plus hover:bg-transparent'
-                            )}
+                            className={cn(iconButtonClass, 'group/plus hover:bg-transparent')}
                         >
                             {/* the only filled button on the left. the circle is smaller than
                                 the 32px tap area, so it does not weigh more than the icons */}
@@ -517,7 +510,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     </div>
 
                     {/* the commands: types a slash and opens the slash menu, on every width */}
-                    {onSlash && !(compact && isPhone) && (
+                    {onSlash && (
                         <div className="relative group/btn">
                             <button
                                 type="button"
@@ -528,7 +521,6 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                                 }}
                                 className={cn(
                                     iconButtonClass,
-                                    compact && 'w-7 h-7',
                                     !isPhone && 'group/slash hover:bg-transparent'
                                 )}
                             >
@@ -554,7 +546,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
 
                     {/* phones: Run on and Model (with its level) live in this sheet.
                         desktop shows them in the footer, and /plan sets Plan first */}
-                    {isPhone && !compact && (
+                    {isPhone && (
                         <button
                             type="button"
                             aria-label="Configuration"
@@ -578,9 +570,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     )}
 
                     {/* phones show the model as text beside the mic */}
-                    {!isPhone && (
-                        <ModelControl {...modelProps} compact={compact} onOpenAuth={onOpenAuth} />
-                    )}
+                    {!isPhone && <ModelControl {...modelProps} />}
                 </div>
             </div>
 
@@ -589,29 +579,14 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     <PhoneModelText
                         {...modelProps}
                         onOpenAuth={onOpenAuth}
-                        // the workspace box has no settings icon: the text opens Configuration
-                        onOpenModels={() => openConfig(compact ? 'root' : 'models')}
+                        onOpenModels={() => openConfig('models')}
                     />
                 ) : (
-                    !compact && <SourceSwitch {...modelProps} onOpenAuth={onOpenAuth} />
+                    <SourceSwitch {...modelProps} onOpenAuth={onOpenAuth} />
                 )}
-                {compact ? (
-                    // PM5-C: one place for mic, stop and send. text in the box: send; an
-                    // empty box while December works: stop; else the mic (kept while it listens)
-                    isSupported && (isListening || (!hasInput && !showStop)) ? (
-                        micButton
-                    ) : showStop ? (
-                        stopButton
-                    ) : (
-                        sendButton
-                    )
-                ) : (
-                    <>
-                        {isSupported && micButton}
-                        {isLoading && onStop && stopButton}
-                        {sendButton}
-                    </>
-                )}
+                {isSupported && micButton}
+                {isLoading && onStop && stopButton}
+                {sendButton}
             </div>
 
             {isPhone && (
@@ -669,8 +644,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                         onClose={() => setIsConfigOpen(false)}
                         onBack={() => {
                             if (configLevel !== 'models') return false
-                            backFromModels()
-                            return true
+                            return swipeBackFromModels()
                         }}
                         ariaLabel={configLevel === 'models' ? 'Models' : 'Configuration'}
                         header={

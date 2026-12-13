@@ -12,6 +12,7 @@ import type { BillingSource, ReasoningLevel } from '@/features/home/model-select
 import type { SlashPickOption } from '@/features/home/slash/useSlashMenu'
 import type { PromptInputSubmitOptions, UploadedAttachment } from '@/features/home/types'
 
+import { onAddToPromptRequest } from '@/features/chat/lib/promptRequest'
 import { attachmentAPI } from '@/features/generation/api/attachments'
 import { generationAPI } from '@/features/generation/api/generation'
 import {
@@ -404,6 +405,25 @@ export const usePromptInputController = ({
         return onHomePrefill(applyPrefill)
     }, [acceptPrefill, handleInputChange])
 
+    // a picture from the Computer's Select area (RC12-A): a file chip and its words, after
+    // what is typed. refs, so the listener stays while the text changes
+    const addFromScreenRef = useRef<(file: File, text: string) => void>(() => {})
+    addFromScreenRef.current = (file: File, text: string) => {
+        addAttachments([file])
+        const typed = input.trimEnd()
+        handleInputChange(typed ? `${typed} ${text}` : text)
+        setTimeout(() => {
+            const el = textareaRef.current
+            if (!el) return
+            el.focus()
+            el.setSelectionRange(el.value.length, el.value.length)
+        }, 0)
+    }
+    useEffect(
+        () => onAddToPromptRequest(sessionId, (file, text) => addFromScreenRef.current(file, text)),
+        [sessionId]
+    )
+
     const handleSelect = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
         setCursorPosition((e.target as HTMLTextAreaElement).selectionStart)
     }
@@ -593,22 +613,15 @@ export const usePromptInputController = ({
 
     const githubConnectUrl = profileAPI.getGithubConnectUrl()
 
-    const {
-        repos,
-        isLoading: isRepoListLoading,
-        isGitlabConnected,
-        isGitlabReady,
-    } = useConnectedRepos({
+    const { repos, isLoading: isReposLoading } = useConnectedRepos({
         enabled: isReposTriggered && !!isAuthenticated,
         isGithubConnected: hasGithub,
     })
     // a picked repository starts on its default branch; the branch picker changes it
     const startBranchFor = (repo: { defaultBranch?: string | null }) =>
         setSelectedBranch(repo.defaultBranch || 'main')
-    // without GitHub, wait for the GitLab answer so "Connect GitHub" does not flash
-    const isReposLoading = isRepoListLoading || (!hasGithub && isReposTriggered && !isGitlabReady)
-    // any connected git host can list repos; the "Connect GitHub" hint shows only without one
-    const isGithubConnected = hasGithub || isGitlabConnected
+    // the "Connect GitHub" hint shows only without GitHub
+    const isGithubConnected = hasGithub
 
     const filteredRepos = repos.filter(
         (repo) =>

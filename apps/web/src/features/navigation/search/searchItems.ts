@@ -76,7 +76,6 @@ export const SETTINGS_PAGES: { id: string; label: string; path: string; keywords
         keywords: [
             'repos',
             'github',
-            'gitlab',
             'git',
             'branch',
             'code',

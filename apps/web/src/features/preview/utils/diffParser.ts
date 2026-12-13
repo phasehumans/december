@@ -8,6 +8,9 @@ export interface DiffLine {
     content: string
     /** on a hunk: the function or heading git names after the line range */
     section?: string
+    /** on a hunk: its first old and new line (the hidden lines above it end there) */
+    oldStart?: number
+    newStart?: number
     oldLine?: number
     newLine?: number
     highlightRanges?: Array<{ start: number; end: number }>
@@ -97,6 +100,8 @@ export function parseDiffLines(diffText: string): DiffLine[] {
                     type: 'hunk',
                     content: line.slice(0, line.length - (match[3]?.length ?? 0)),
                     ...(section ? { section } : {}),
+                    oldStart: oldLineNum,
+                    newStart: newLineNum,
                 })
             }
         } else if (line.startsWith('\\ ')) {

@@ -1,3 +1,5 @@
+import type { ToolImage } from '@december/shared'
+
 export type Role = 'system' | 'user' | 'assistant' | 'tool'
 
 export interface ToolCall {
@@ -22,6 +24,11 @@ export interface Message {
      * thinking blocks and their signatures come back as they were).
      */
     providerBlocks?: ProviderBlocks
+    /**
+     * Images a tool returned with its result (tool messages only). Each provider sends them
+     * the way its API takes images; the agent loop drops them for a model without image input.
+     */
+    images?: ToolImage[]
 }
 
 export interface ProviderBlocks {

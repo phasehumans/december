@@ -6,8 +6,10 @@ import { MemoryRouter } from 'react-router-dom'
 
 import { useAppStore } from '../src/app/store'
 import { PullRequestsWorkspace } from '../src/features/preview/components/PullRequestsWorkspace'
+import { pullRequestReviewAPI } from '../src/features/pullrequests/api/pullRequestReview'
 import { sessionAPI } from '../src/features/sessions/api/session'
 import { useSessionController } from '../src/features/sessions/hooks/useSessionController'
+import { ApiError } from '../src/shared/api/client'
 
 if (!globalThis.document) {
     GlobalRegistrator.register()
@@ -38,6 +40,11 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         })
         // the view reads the pull request each time it opens: by default the session has none
         sessionAPI.getSessionPullRequests = mock(async () => ({ pullRequest: null }))
+        // these tests are about the summary: the review routes find no GitHub pull request
+        // (the review tab has its own tests in pull-request-review-tab.test.tsx)
+        pullRequestReviewAPI.getDetail = mock(async () => {
+            throw new ApiError('This session has no GitHub pull request.', 409)
+        })
     })
 
     afterEach(() => {
@@ -58,6 +65,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         })
 
         render(<PullRequestsWorkspace sessionId="sess-saved-21" />)
+        await screen.findByTestId('pull-request-view')
 
         expect(screen.getByText('Add dark mode')).not.toBeNull()
         expect(screen.getByText('+40')).not.toBeNull()
@@ -94,6 +102,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         })
 
         render(<PullRequestsWorkspace sessionId="sess-test-88" />)
+        await screen.findByTestId('pull-request-view')
 
         // Status badge
         expect(screen.getByText('Open')).not.toBeNull()

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Text Editor
+Exec=december-open text-editor %f
+Icon=december-text-editor
+Terminal=false
+StartupNotify=false
+X-December-Order=5
+MimeType=text/plain;
+Categories=Utility;TextEditor;

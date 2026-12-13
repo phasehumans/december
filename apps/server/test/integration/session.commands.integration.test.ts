@@ -6,6 +6,7 @@ import app from '../../src/app'
 import { cliDispatcher } from '../../src/modules/cli/cli.dispatcher'
 import { setMockSandboxRunner } from '../../src/modules/platform/platform.utils'
 import { sessionService } from '../../src/modules/session/session.service'
+import { toReviewBlock } from '../../src/modules/session/session.utils'
 import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 import type { SandboxCommandOptions } from '../../src/modules/platform/platform.utils'
@@ -365,6 +366,53 @@ describe('Session commands (#632)', () => {
         })
     })
 
+    describe('Terminal: process log (TM3-B)', () => {
+        it('reads the log of a process from an offset', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = '__DECEMBER_LOG__ 1 120 160\n  Local: http://localhost:3000/\n'
+            const res = await as(ownerToken).get(`/${session.id}/tasks/340/log`).query({
+                offset: 120,
+            })
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({
+                available: true,
+                running: true,
+                start: 120,
+                offset: 160,
+                data: '  Local: http://localhost:3000/\n',
+            })
+            expect(sandboxCommands[0]?.command).toContain('p=340;')
+            expect(sandboxCommands[0]?.command).toContain('o=120')
+        })
+
+        it('says when the output goes to no file', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = '__DECEMBER_LOG__ 1 none\n'
+            const res = await as(ownerToken).get(`/${session.id}/tasks/340/log`)
+            expect(res.body.data).toEqual({
+                available: false,
+                running: true,
+                start: 0,
+                offset: 0,
+                data: '',
+            })
+            expect(sandboxCommands[0]?.command).toContain('o=-1')
+        })
+
+        it('keeps it to the owner, a whole pid and a running machine', async () => {
+            const session = await makeSession(1, machine)
+            expect((await as(otherToken).get(`/${session.id}/tasks/340/log`)).status).toBe(404)
+            expect((await as(ownerToken).get(`/${session.id}/tasks/1/log`)).status).toBe(400)
+            expect(
+                (await as(ownerToken).get(`/${session.id}/tasks/340/log`).query({ offset: -1 }))
+                    .status
+            ).toBe(400)
+            const paused = await makeSession(1, { vmId: 'sbx-paused', sandboxStatus: 'PAUSED' })
+            expect((await as(ownerToken).get(`/${paused.id}/tasks/340/log`)).status).toBe(409)
+            expect(sandboxCommands).toHaveLength(0)
+        })
+    })
+
     describe('Files tab', () => {
         it('lists the files of the machine, sorted', async () => {
             const session = await makeSession(1, machine)
@@ -563,6 +611,72 @@ describe('Session commands (#632)', () => {
             })
             expect(notMine).toBeNull()
             expect(await prisma.message.count({ where: { sessionId } })).toBe(3)
+        })
+
+        it('keep a review from the Changes tab as a block, and the messages route gives it back', async () => {
+            const created = await as(ownerToken).post('', { prompt: 'first' })
+            const sessionId = created.body.data.session.id
+            await prisma.message.create({
+                data: { sessionId, role: 'ASSISTANT', content: 'done', sequence: 2 },
+            })
+            const review = toReviewBlock({
+                comments: [
+                    {
+                        path: 'src/a.ts',
+                        startLine: 4,
+                        side: 'new',
+                        quote: 'const a = 1',
+                        text: 'Rename a',
+                    },
+                    { path: 'src/b.ts', text: 'Split this file', html: '<b>dropped</b>' },
+                ],
+                note: 'Run the tests',
+            })
+            const sequence = await sessionService.recordUserPrompt({
+                userId: ownerId,
+                sessionId,
+                prompt: 'Review of your changes (2 comments)',
+                review,
+            })
+            expect(sequence).toBe(3)
+            const saved = await prisma.message.findFirst({ where: { sessionId, sequence: 3 } })
+            expect(saved?.blocks).toEqual([
+                {
+                    type: 'review',
+                    comments: [
+                        {
+                            path: 'src/a.ts',
+                            startLine: 4,
+                            side: 'new',
+                            quote: 'const a = 1',
+                            text: 'Rename a',
+                        },
+                        { path: 'src/b.ts', text: 'Split this file' },
+                    ],
+                    note: 'Run the tests',
+                },
+            ])
+
+            const read = await as(ownerToken).get(`/${sessionId}/messages`)
+            expect(read.status).toBe(200)
+            const reviewed = read.body.data.messages.find(
+                (message: { sequence: number }) => message.sequence === 3
+            )
+            expect(reviewed.blocks[0].type).toBe('review')
+            expect(reviewed.blocks[0].comments).toHaveLength(2)
+
+            // a prompt with no review keeps no blocks
+            await prisma.message.create({
+                data: { sessionId, role: 'ASSISTANT', content: 'fixed', sequence: 4 },
+            })
+            await sessionService.recordUserPrompt({
+                userId: ownerId,
+                sessionId,
+                prompt: 'thanks',
+                review: toReviewBlock({ comments: [] }),
+            })
+            const plain = await prisma.message.findFirst({ where: { sessionId, sequence: 5 } })
+            expect(plain?.blocks).toBeNull()
         })
     })
 })

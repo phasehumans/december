@@ -1,0 +1,15 @@
+[Default Applications]
+x-scheme-handler/http=december-chromium.desktop
+x-scheme-handler/https=december-chromium.desktop
+text/html=december-chromium.desktop
+inode/directory=december-files.desktop
+text/plain=december-text-editor.desktop
+text/csv=december-text-editor.desktop
+application/json=december-text-editor.desktop
+text/markdown=december-text-editor.desktop
+application/pdf=december-pdf-viewer.desktop
+image/png=december-image-viewer.desktop
+image/jpeg=december-image-viewer.desktop
+image/gif=december-image-viewer.desktop
+image/webp=december-image-viewer.desktop
+image/svg+xml=december-image-viewer.desktop

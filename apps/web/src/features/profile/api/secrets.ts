@@ -29,23 +29,6 @@ export type CreateSecretInput = {
     repoFullName?: string | null
 }
 
-export type BulkCreateSecretItem = {
-    name: string
-    value: string
-    note?: string | null
-    /** `owner/name`. null or no field: all repositories */
-    repoFullName?: string | null
-}
-
-export type BulkCreateSecretsInput = {
-    secrets: BulkCreateSecretItem[]
-    /** the repository of every item that names none */
-    repoFullName?: string | null
-}
-
-/** what a bulk save did: new secrets, secrets saved again, and both together */
-export type BulkCreateSecretsResult = { created: number; updated: number; saved: number }
-
 /** every query of secrets starts with this key: a save or a delete refreshes them all */
 export const SECRETS_KEY = ['secrets'] as const
 /** the list of the Secrets settings page */
@@ -87,13 +70,6 @@ const createSecret = (data: CreateSecretInput) => {
     })
 }
 
-const bulkCreateSecrets = (data: BulkCreateSecretsInput) => {
-    return apiRequest<BulkCreateSecretsResult>('/secrets/bulk', {
-        method: 'POST',
-        body: JSON.stringify(data),
-    })
-}
-
 const deleteSecret = (name: string, repoFullName?: string | null) => {
     return apiRequest<null>(`/secrets/${encodeURIComponent(name)}${repoQuery(repoFullName)}`, {
         method: 'DELETE',
@@ -104,6 +80,5 @@ export const secretsAPI = {
     getSecrets,
     getSecretValue,
     createSecret,
-    bulkCreateSecrets,
     deleteSecret,
 }

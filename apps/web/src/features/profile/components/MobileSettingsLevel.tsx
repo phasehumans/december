@@ -39,6 +39,9 @@ interface MobileSettingsLevelProps {
     onSendFeedback: () => void
 }
 
+/** location state of a settings page opened from the Settings level of the menu sheet */
+export const FROM_SETTINGS_SHEET = 'fromSettingsSheet'
+
 export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
     isAuthenticated,
     onOpenAuth,
@@ -49,8 +52,13 @@ export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
     const adminPath = useAdminPath(isAuthenticated)
     const path = useLocation().pathname
 
+    // the page remembers it came from this list: a back swipe from it opens the list again
     const openPage = (slug: string) =>
-        closeThen(isAuthenticated ? () => navigate(`/settings/${slug}`) : onOpenAuth)
+        closeThen(
+            isAuthenticated
+                ? () => navigate(`/settings/${slug}`, { state: { [FROM_SETTINGS_SHEET]: true } })
+                : onOpenAuth
+        )
 
     return (
         <div className="flex flex-col pb-1">

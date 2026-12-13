@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=december
+Comment=December desktop: light windows and task bar
+
+[X-GNOME-Metatheme]
+GtkTheme=december
+IconTheme=december

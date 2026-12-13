@@ -9,6 +9,8 @@ import type { PreviewRuntimeError } from '@/features/preview/types'
 import { useAppStore } from '@/app/store'
 import { billingAPI, type BillingOverview } from '@/features/billing/api/billing'
 import { billingQueryKeys } from '@/features/billing/hooks/useBillingData'
+import { onPromptSendRequest } from '@/features/chat/lib/promptRequest'
+import { formatReviewPrompt, onReviewSendRequest } from '@/features/chat/lib/review'
 import { decideRunEnd, decideSubmit, useMessageQueue } from '@/features/chat/messageQueue'
 import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
 import {
@@ -843,6 +845,7 @@ export const useChatController = (
                 ...(attachments?.length
                     ? { attachments: attachments.map(({ name }) => ({ name })) }
                     : {}),
+                ...(runConfig?.review ? { review: runConfig.review } : {}),
             }
             const assistantMsg: Message = {
                 id: assistantMessageId,
@@ -1347,6 +1350,7 @@ export const useChatController = (
                     ...(options?.attachments?.length
                         ? { attachments: options.attachments.map(({ name }) => ({ name })) }
                         : {}),
+                    ...(options?.runConfig?.review ? { review: options.runConfig.review } : {}),
                 },
             ])
             generationAPI
@@ -1520,6 +1524,23 @@ export const useChatController = (
             requireAuthOr,
             outputOriginViewRef,
         ]
+    )
+
+    // "Send to December" in the Changes tab: the review goes out like a message of the
+    // prompt box (now, to the running agent, or queued), with its comments for the card
+    React.useEffect(
+        () =>
+            onReviewSendRequest(activeProjectId, (review) =>
+                handleOutputPromptSubmit(formatReviewPrompt(review), { runConfig: { review } })
+            ),
+        [activeProjectId, handleOutputPromptSubmit]
+    )
+
+    // a prompt from outside the prompt box ("Test the app" on a turn row, CU14-A): sent the
+    // same way as a message of the box
+    React.useEffect(
+        () => onPromptSendRequest(activeProjectId, (text) => handleOutputPromptSubmit(text)),
+        [activeProjectId, handleOutputPromptSubmit]
     )
 
     const handlePreviewRuntimeError = React.useCallback(

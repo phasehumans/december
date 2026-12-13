@@ -1,9 +1,7 @@
 import {
     SECRET_NOTE_MAX,
-    SECRETS_BULK_MAX,
     checkSecretName,
     checkSecretValue,
-    parseEnvText,
     toSecretName,
 } from '@december/shared/secrets'
 import { Eye, EyeOff } from 'lucide-react'
@@ -18,7 +16,6 @@ import {
     ModalActions,
     fieldLabelClass,
     inputClass,
-    textareaClass,
 } from '@/features/connections/components/ConnectionsUi'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
@@ -77,8 +74,7 @@ export const AddSecretModal: React.FC<{
     useInOptions: UseInOption[]
     onClose: () => void
     onSubmit: (input: AddSecretInput) => Promise<unknown>
-    onPasteEnv: () => void
-}> = ({ isOpen, secrets, useInOptions, onClose, onSubmit, onPasteEnv }) => {
+}> = ({ isOpen, secrets, useInOptions, onClose, onSubmit }) => {
     const [name, setName] = useState('')
     const [value, setValue] = useState('')
     const [note, setNote] = useState('')
@@ -220,122 +216,6 @@ export const AddSecretModal: React.FC<{
                     submitDisabled={
                         !secretName || !value.trim() || Boolean(nameProblem || valueProblem)
                     }
-                    isPending={isPending}
-                    leading={
-                        <button
-                            type="button"
-                            onClick={() => {
-                                reset()
-                                onPasteEnv()
-                            }}
-                            className="text-[12.5px] font-medium text-[#87B2F4] hover:underline cursor-pointer"
-                        >
-                            Paste a .env file
-                        </button>
-                    }
-                />
-            </form>
-        </Modal>
-    )
-}
-
-export interface BulkAddSecretsInput {
-    secrets: Array<{ name: string; value: string }>
-    repoFullName: string | null
-}
-
-/** the dialog that adds the secrets of a pasted .env file */
-export const BulkAddSecretsModal: React.FC<{
-    isOpen: boolean
-    useInOptions: UseInOption[]
-    onClose: () => void
-    onSubmit: (input: BulkAddSecretsInput) => Promise<unknown>
-}> = ({ isOpen, useInOptions, onClose, onSubmit }) => {
-    const [content, setContent] = useState('')
-    const [useIn, setUseIn] = useState(ALL_REPOSITORIES)
-    const [isPending, setIsPending] = useState(false)
-    const [error, setError] = useState<string | null>(null)
-
-    const reset = () => {
-        setContent('')
-        setUseIn(ALL_REPOSITORIES)
-        setError(null)
-    }
-    const close = () => {
-        if (isPending) return
-        reset()
-        onClose()
-    }
-
-    const { entries, problems } = React.useMemo(() => parseEnvText(content), [content])
-    const firstProblem = problems[0]
-    const problemText = firstProblem
-        ? `Line ${firstProblem.line}: ${firstProblem.message}`
-        : entries.length > SECRETS_BULK_MAX
-          ? `Add up to ${SECRETS_BULK_MAX} secrets at a time.`
-          : null
-    const canSubmit = entries.length > 0 && !problemText
-
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        if (isPending || !canSubmit) return
-        setIsPending(true)
-        setError(null)
-        try {
-            await onSubmit({
-                secrets: entries.map((entry) => ({ name: entry.name, value: entry.value })),
-                repoFullName: useIn || null,
-            })
-            reset()
-            onClose()
-        } catch (err) {
-            setError(errorText(err, 'The secrets were not saved. Try again.'))
-        } finally {
-            setIsPending(false)
-        }
-    }
-
-    return (
-        <Modal
-            isOpen={isOpen}
-            onClose={close}
-            title="Add secrets"
-            description="One NAME=value on each line."
-            variant="premium"
-            showLogo={false}
-            sheetOnPhone
-        >
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                    <textarea
-                        autoFocus
-                        aria-label="Secrets"
-                        placeholder={`SERVICE_USERNAME=admin\nSTRIPE_API_KEY=sk_test_12345\nDATABASE_URL=postgres://...`}
-                        value={content}
-                        onChange={(e) => setContent(e.target.value)}
-                        rows={8}
-                        className={textareaClass}
-                        {...privateFieldProps}
-                        required
-                    />
-                    {problemText ? (
-                        <FormError>{problemText}</FormError>
-                    ) : entries.length > 0 ? (
-                        <p className="text-[12.5px] text-[#7B7A79]">
-                            {entries.length === 1 ? '1 secret' : `${entries.length} secrets`}
-                        </p>
-                    ) : null}
-                </div>
-
-                <UseInField value={useIn} options={useInOptions} onChange={setUseIn} />
-
-                <FormError>{error}</FormError>
-
-                <ModalActions
-                    onCancel={close}
-                    submitLabel="Add secrets"
-                    submitDisabled={!canSubmit}
                     isPending={isPending}
                 />
             </form>

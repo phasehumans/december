@@ -104,7 +104,7 @@ describe('send_prompt on December credits', () => {
     test('auto takes the default Claude model', () => {
         const sent = capturePrompts()
         sendToRun({ model: 'auto', billingSource: 'CREDITS' })
-        expect(sent[0].model).toBe('claude-sonnet-5-5')
+        expect(sent[0].model).toBe('claude-opus-5-5')
     })
 })
 
@@ -294,7 +294,7 @@ describe('POST /session for a first prompt', () => {
             onEvent: () => {},
         })
         await waitFor(() => expect(sent).toHaveLength(1))
-        expect(created[0]).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high' })
-        expect(sent[0]).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high' })
+        expect(created[0]).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' })
+        expect(sent[0]).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' })
     })
 })

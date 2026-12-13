@@ -16,7 +16,6 @@ import {
     useOnboardingState,
 } from '@/features/onboarding/hooks/useOnboarding'
 import { profileAPI } from '@/features/profile/api/profile'
-import { useGitlabConnection } from '@/features/profile/hooks/useGitlabConnection'
 import { LogoLoader } from '@/shared/components/ui/LogoLoader'
 
 const STEP_TITLES: Record<OnboardingStep, string> = {
@@ -38,8 +37,6 @@ export const OnboardingPage: React.FC = () => {
     const { updateOnboarding, completeOnboarding } = useOnboardingMutations()
     const [step, setStep] = React.useState<OnboardingStep | null>(null)
     const [isConnectingGithub, setIsConnectingGithub] = React.useState(false)
-    const [isConnectingGitlab, setIsConnectingGitlab] = React.useState(false)
-    const gitlab = useGitlabConnection()
     const [finishError, setFinishError] = React.useState<string | null>(null)
 
     const redirectTarget = React.useMemo(() => {
@@ -94,26 +91,15 @@ export const OnboardingPage: React.FC = () => {
         if (previous) goTo(previous)
     }
 
-    const connectGithub = async () => {
+    const connectGithub = async (from: OnboardingStep) => {
         setIsConnectingGithub(true)
         try {
             // save the step first, so the return from GitHub opens this step again
-            await updateOnboarding.mutateAsync({ step: 'github' })
+            await updateOnboarding.mutateAsync({ step: from })
         } catch {
             // Intentionally ignored: the install still works, the user just may land on step 1 again
         }
         window.location.href = profileAPI.getGithubConnectUrl()
-    }
-
-    const connectGitlab = async () => {
-        setIsConnectingGitlab(true)
-        try {
-            // save the step first, so the return from GitLab opens this step again
-            await updateOnboarding.mutateAsync({ step: 'github' })
-        } catch {
-            // Intentionally ignored: the connect still works, the user just may land on step 1 again
-        }
-        window.location.href = gitlab.connectUrl('/onboarding')
     }
 
     if (isLoading || (state && step === null)) {
@@ -159,7 +145,7 @@ export const OnboardingPage: React.FC = () => {
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.2, ease: 'easeOut' }}
-                    className={`w-full ${isWide ? 'max-w-[600px]' : 'max-w-[340px]'}`}
+                    className={`w-full ${isWide ? 'max-w-[880px]' : 'max-w-[340px]'}`}
                 >
                     <h1 className="mb-5 text-center font-sans text-[17px] font-medium tracking-[-0.015em] text-white">
                         {STEP_TITLES[step]}
@@ -169,17 +155,20 @@ export const OnboardingPage: React.FC = () => {
                         <OnboardingGithubStep
                             state={state}
                             isConnecting={isConnectingGithub}
-                            onConnect={() => void connectGithub()}
-                            isGitlabAvailable={gitlab.isAvailable}
-                            isConnectingGitlab={isConnectingGitlab}
-                            gitlabError={gitlab.connectError}
-                            onConnectGitlab={() => void connectGitlab()}
+                            onConnect={() => void connectGithub('github')}
                             onContinue={goNext}
                             onSkip={goNext}
                         />
                     )}
 
-                    {step === 'start' && <OnboardingStartStep onContinueWithWeb={goNext} />}
+                    {step === 'start' && (
+                        <OnboardingStartStep
+                            isGithubConnected={Boolean(state.githubApp)}
+                            isConnectingGithub={isConnectingGithub}
+                            onConnectGithub={() => void connectGithub('start')}
+                            onContinueWithWeb={goNext}
+                        />
+                    )}
 
                     {step === 'models' && (
                         <OnboardingModelsStep

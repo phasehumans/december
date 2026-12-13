@@ -33,6 +33,20 @@ describe('BrowserActionTool (Unit)', () => {
         expect(result).toContain('- HTTP 401 - /api/me')
     })
 
+    test('passes the tool call id to the browser, so its step finds the chat row', async () => {
+        const context = { ...createMockContext(), toolCallId: 'toolu_7' }
+        context.operations.browser = {
+            navigate: mock(async () => ({ text: '' })),
+            action: mock(async () => ({ success: true, action: 'click', output: 'ok' })),
+        }
+        await BrowserActionTool.execute({ action: 'click', selector: '#go' }, context)
+        expect(context.operations.browser.action).toHaveBeenCalledWith({
+            action: 'click',
+            selector: '#go',
+            toolCallId: 'toolu_7',
+        })
+    })
+
     test('should execute click action successfully', async () => {
         const context = createMockContext()
         context.operations.browser = {

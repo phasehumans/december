@@ -2,7 +2,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
 import { useAppStore } from '@/app/store'
-import { generationAPI } from '@/features/generation/api/generation'
 import { MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { requestWorkspaceTab } from '@/features/preview/lib/workspaceTabRequest'
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
@@ -37,6 +36,7 @@ import { ArchivedUndoLine } from '@/features/sessions/components/SessionListView
 import { SessionTagsModal } from '@/features/sessions/components/SessionTagsModal'
 import { ViewMenu } from '@/features/sessions/components/ViewMenu'
 import { ARCHIVE_UNDO_MS } from '@/features/sessions/hooks/useSessionActions'
+import { useSessionDialogs } from '@/features/sessions/hooks/useSessionDialogs'
 import { useSessionListMutations } from '@/features/sessions/hooks/useSessionListMutations'
 import { useSessionCounts, useSessionFacets } from '@/features/sessions/hooks/useSessions'
 import {
@@ -44,6 +44,7 @@ import {
     shortRepoName,
     withPicked,
 } from '@/features/sessions/lib/sessionsView'
+import { STOP_REFRESH_MS, stopSessions } from '@/features/sessions/lib/stopSessions'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { cn } from '@/shared/lib/utils'
@@ -163,6 +164,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
     const [deleteRow, setDeleteRow] = React.useState<PullRequestRow | null>(null)
     const [tagsRow, setTagsRow] = React.useState<PullRequestRow | null>(null)
     const { confirmArchive, archiveModal } = useArchiveConfirm(ARCHIVE_LINE)
+    const dialogs = useSessionDialogs()
     const { toggleArchiveMutation, deleteMutation, updateTagsMutation } = useSessionListMutations({
         setActionError,
         // there is no rename on this page
@@ -234,8 +236,14 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
     const stopSession = (sessionId: string, event?: React.MouseEvent) => {
         event?.stopPropagation()
         setMenuOpenId(null)
-        generationAPI.stopSessionStream(sessionId)
-        void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+        void stopSessions([sessionId]).then((failure) => {
+            if (failure) setActionError(failure)
+            void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+            setTimeout(
+                () => void queryClient.invalidateQueries({ queryKey: ['sessions'] }),
+                STOP_REFRESH_MS
+            )
+        })
     }
 
     // the archived open row is out of the list while its undo line shows
@@ -369,7 +377,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
 
                 {/* ?skeleton shows the loading rows, like the Sessions page */}
                 {isLoading || isSkeletonPreviewActive() ? (
-                    <ListRowsSkeleton rows={4} />
+                    <ListRowsSkeleton rows={4} pill />
                 ) : error && rows.length === 0 ? (
                     <ListErrorState
                         message="Could not load pull requests"
@@ -425,6 +433,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                                     onTags={openTags}
                                     onDelete={openDelete}
                                     onStop={stopSession}
+                                    onOpenDialog={dialogs.openDialog}
                                     showCreated={showCreated}
                                 />
                             </React.Fragment>
@@ -461,6 +470,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                 }}
             />
             {archiveModal}
+            {dialogs.modals}
         </div>
     )
 }

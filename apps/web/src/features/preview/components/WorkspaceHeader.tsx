@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import React, { useState } from 'react'
 
+import { HeaderPinButton } from './HeaderPinButton'
 import { WorkspaceHeaderActions } from './WorkspaceHeaderActions'
 
 import type { WorkspaceHeaderProps } from '@/features/preview/types'
@@ -22,6 +23,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     isVersionLoading,
     onSelectVersion,
     sessionTag,
+    onUnpin,
 }) => {
     const queryClient = useQueryClient()
     const [isEditingTitle, setIsEditingTitle] = useState(false)
@@ -135,6 +137,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                             {currentTitle}
                         </span>
                     </Tooltip>
+                )}
+
+                {/* after the title, before the tag (P3-B, P5-A) */}
+                {onUnpin && !isEditingTitle && (
+                    <span className="-ml-1.5 flex shrink-0">
+                        <HeaderPinButton onUnpin={onUnpin} />
+                    </span>
                 )}
 
                 {sessionTag ? (

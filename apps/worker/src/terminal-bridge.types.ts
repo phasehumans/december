@@ -6,8 +6,21 @@ export interface TerminalResizePayload {
 /** what the terminal can do now (B2): no computer, it starts, it is paused, the shell runs */
 export type TerminalStatus = 'none' | 'starting' | 'paused' | 'ready'
 
+/** one of the user's shells of a session (TM2-B): Shell 1 is `s1`, up to `s4` */
+export interface TerminalShellInfo {
+    id: string
+    name: string
+}
+
+/** what the shell menu of the web asks for (TM2-B) */
+export type TerminalShellAction = 'create' | 'rename' | 'clear' | 'close'
+
 export interface TerminalPtySession {
     sessionId: string
+    /** the shell of the session this PTY is (`s1` to `s4`) */
+    shellId: string
+    /** the name in the shell switch, "Shell 1" until the user renames it */
+    name: string
     pid: number
     handle?: any
     /** the sandbox the shell runs in: in this worker's memory, or connected by its id */
@@ -22,11 +35,14 @@ export interface TerminalPtySession {
 
 export interface HandleTerminalInputInput {
     sessionId: string
+    /** the shell the keys go to; Shell 1 when not given */
+    shellId?: string
     data: string
 }
 
 export interface HandleTerminalResizeInput {
     sessionId: string
+    shellId?: string
     cols: number
     rows: number
 }
@@ -46,6 +62,14 @@ export interface HandleTerminalDetachInput {
     socketId?: string
 }
 
+export interface HandleShellActionInput {
+    sessionId: string
+    action: TerminalShellAction
+    shellId?: string
+    /** the new name, for rename */
+    name?: string
+}
+
 export interface DestroyPtySessionInput {
     sessionId: string
     /** the status to tell open terminals, when the sandbox paused or stopped */
@@ -59,6 +83,8 @@ export interface OnSandboxReadyInput {
 
 export interface EnsurePtySessionInput {
     sessionId: string
+    /** the shell to make; Shell 1 when not given */
+    shellId?: string
     cols?: number
     rows?: number
     sandbox?: any

@@ -598,6 +598,18 @@ export async function findSessionRunState(sessionId: string, userId: string) {
 }
 
 /**
+ * Ends a run that only the saved status still shows: no run is queued or active, so no
+ * worker clears it (a worker that crashed). A run that started since keeps its status
+ */
+export async function markLeftoverRunStopped(sessionId: string, userId: string) {
+    const result = await prisma.session.updateMany({
+        where: { id: sessionId, userId, vmStatus: { in: ['PROVISIONING', 'RUNNING'] } },
+        data: { vmStatus: 'STOPPED' },
+    })
+    return result.count > 0
+}
+
+/**
  * The sessions of this user whose sandbox starts or runs, newest first (#637). A start
  * that has gone on for too long is left over from a crashed worker: the worker does not
  * count it as running, so the list does not show it either.
@@ -625,6 +637,11 @@ export async function findRunningSandboxes(userId: string, now: Date = new Date(
             createdAt: true,
             sandboxStartedAt: true,
             sandboxStatus: true,
+            // when it stops: the worker pauses it after the user's idle time with no activity
+            vmStatus: true,
+            vmLastActivityAt: true,
+            updatedAt: true,
+            user: { select: { idleStopMinutes: true } },
         },
     })
 }
@@ -664,6 +681,8 @@ const PULL_REQUEST_SELECT = {
     prUpdatedAt: true,
     // the Pull requests page rows show Running and offer Stop, Archive or Unarchive
     vmStatus: true,
+    // Stop session also shows while only the sandbox (Computer) is up
+    sandboxStatus: true,
     isArchived: true,
     // an archive takes the pin off: the undo of the page puts this one back
     pinnedAt: true,
@@ -925,8 +944,15 @@ export async function archiveSessionsOnMerge(sessionIds: string[]) {
     })
 }
 
-/** the sequence of the user message for this prompt; reuses an unanswered same prompt */
-export async function saveUserPrompt(sessionId: string, prompt: string) {
+/**
+ * the sequence of the user message for this prompt; reuses an unanswered same prompt.
+ * `blocks` holds a review from the Changes tab, for the chat's card
+ */
+export async function saveUserPrompt(
+    sessionId: string,
+    prompt: string,
+    blocks?: Prisma.InputJsonValue[]
+) {
     return prisma.$transaction(async (tx) => {
         // the session row is locked, so two prompts at once get the next numbers in turn
         await tx.$executeRaw`SELECT 1 FROM "Session" WHERE "id" = ${sessionId} FOR UPDATE`
@@ -937,7 +963,15 @@ export async function saveUserPrompt(sessionId: string, prompt: string) {
         })
         if (last && last.role === 'USER' && last.content === prompt) return last.sequence
         const sequence = (last?.sequence ?? 0) + 1
-        await tx.message.create({ data: { sessionId, role: 'USER', content: prompt, sequence } })
+        await tx.message.create({
+            data: {
+                sessionId,
+                role: 'USER',
+                content: prompt,
+                sequence,
+                ...(blocks ? { blocks } : {}),
+            },
+        })
         return sequence
     })
 }
@@ -1126,7 +1160,43 @@ export async function savePullRequest(
     return session
 }
 
+const computerStepSelect = {
+    id: true,
+    action: true,
+    label: true,
+    url: true,
+    title: true,
+    toolCallId: true,
+    x: true,
+    y: true,
+    imageKey: true,
+    createdAt: true,
+} as const
+
+/** the newest kept steps of the Computer tab, newest first */
+async function findComputerSteps(data: { sessionId: string; limit: number }) {
+    const { sessionId, limit } = data
+    return prisma.sessionComputerStep.findMany({
+        where: { sessionId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit,
+        select: computerStepSelect,
+    })
+}
+
+/** one kept step of a session */
+async function findComputerStep(data: { sessionId: string; stepId: string }) {
+    const { sessionId, stepId } = data
+    return prisma.sessionComputerStep.findFirst({
+        where: { id: stepId, sessionId },
+        select: computerStepSelect,
+    })
+}
+
 export const sessionRepository = {
+    findComputerSteps,
+    findComputerStep,
+    markLeftoverRunStopped,
     findSessionForPullRequest,
     findUserGithubToken,
     findPullRequestSettingsRow,

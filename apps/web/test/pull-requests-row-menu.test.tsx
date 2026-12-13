@@ -12,7 +12,7 @@ const { render, screen, fireEvent, cleanup, waitFor, within } =
 const { MemoryRouter } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
 const { notificationAPI } = await import('../src/features/notification/api/notification')
-const { generationAPI } = await import('../src/features/generation/api/generation')
+const { sandboxAPI } = await import('../src/features/profile/api/sandbox')
 const { PullRequestsPage } =
     await import('../src/features/pullrequests/components/PullRequestsPage')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
@@ -31,6 +31,7 @@ type Row = {
     prBranch: string | null
     tags: string[]
     vmStatus: string
+    sandboxStatus?: string | null
     isArchived: boolean
     pinnedAt?: string | null
 }
@@ -161,7 +162,12 @@ const spies = () => {
                 return {} as any
             }
         ),
-        stop: spyOn(generationAPI, 'stopSessionStream').mockImplementation(() => {}),
+        // Stop session: ends the run and pauses the sandbox (X1-A)
+        stop: spyOn(sandboxAPI, 'stop').mockImplementation(async (id: string) => ({
+            sessionId: id,
+            vmStatus: 'STOPPED',
+            sandboxStatus: 'PAUSED',
+        })),
     }
 }
 
@@ -232,13 +238,17 @@ afterEach(() => {
 })
 
 describe('pull request row menu', () => {
-    test('an open row: open on GitHub, new in this repo, tags, archive, delete', async () => {
+    test('an open row: open on GitHub, new session in this repo, edit tags, archive, delete', async () => {
         renderPage()
         const menu = await openMenu('feat: ollama provider')
         expect(itemNames(menu)).toEqual([
             'Open on GitHub',
-            'New in this repo',
-            'Tags',
+            'New session in this repo',
+            'Copy link',
+            'Edit tags',
+            'Session insights',
+            'Give feedback',
+            'Report session',
             'Archive',
             'Delete',
         ])
@@ -248,14 +258,24 @@ describe('pull request row menu', () => {
         expect(menu.textContent).not.toContain('Stop')
     })
 
-    test('a running row shows Running and Stop, and Stop stops the run', async () => {
+    test('a running row shows Running and Stop session, which stops the run and pauses the sandbox', async () => {
         const { api } = renderPage()
         const row = await rowOf('feat: archive confirm')
         expect(within(row).getByText('Running')).not.toBeNull()
         const menu = await openMenu('feat: archive confirm')
-        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Stop' }))
-        expect(api.stop).toHaveBeenCalledWith('running-1')
+        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Stop session' }))
+        await waitFor(() => expect(api.stop).toHaveBeenCalledWith('running-1'))
         expect(screen.queryByRole('menu')).toBeNull()
+    })
+
+    test('a row whose agent is done but whose computer still runs offers Stop session', async () => {
+        db = db.map((row) =>
+            row.sessionId === 'gitlab-1' ? { ...row, sandboxStatus: 'RUNNING' } : row
+        )
+        const { api } = renderPage()
+        const menu = await openMenu('ci: cache bun install')
+        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Stop session' }))
+        await waitFor(() => expect(api.stop).toHaveBeenCalledWith('gitlab-1'))
     })
 
     test('an archived merged row says Unarchive, with no dialog', async () => {
@@ -270,13 +290,40 @@ describe('pull request row menu', () => {
     test('a GitLab row names GitLab and has no new session in the repo', async () => {
         renderPage()
         const menu = await openMenu('ci: cache bun install')
-        expect(itemNames(menu)).toEqual(['Open on GitLab', 'Tags', 'Archive', 'Delete'])
+        expect(itemNames(menu)).toEqual([
+            'Open on GitLab',
+            'Copy link',
+            'Edit tags',
+            'Session insights',
+            'Give feedback',
+            'Report session',
+            'Archive',
+            'Delete',
+        ])
     })
 
-    test('a row with no link and no repository has only the manage rows', async () => {
+    test('a row with no link and no repository has no open rows but Copy link', async () => {
         renderPage()
         const menu = await openMenu('docs: landing quotes')
-        expect(itemNames(menu)).toEqual(['Tags', 'Archive', 'Delete'])
+        expect(itemNames(menu)).toEqual([
+            'Copy link',
+            'Edit tags',
+            'Session insights',
+            'Give feedback',
+            'Report session',
+            'Archive',
+            'Delete',
+        ])
+    })
+
+    test('Report session opens the report dialog for the row', async () => {
+        renderPage()
+        const menu = await openMenu('feat: ollama provider')
+        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Report session' }))
+        expect(screen.queryByRole('menu')).toBeNull()
+        expect(
+            await screen.findByText('Tell us what went wrong. We get the session with your report.')
+        ).not.toBeNull()
     })
 
     test('Open on GitHub opens the pull request and not the session', async () => {
@@ -374,7 +421,7 @@ describe('pull request row menu', () => {
     test('tags from the menu save the new tag and show it on the row', async () => {
         const { api } = renderPage()
         const menu = await openMenu('feat: ollama provider')
-        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Tags' }))
+        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit tags' }))
         expect(
             screen.getByText('One tag per session. Filter by it on Sessions and Pull requests.')
         ).not.toBeNull()
@@ -431,7 +478,7 @@ describe('pull request row sheet on phones', () => {
             const text = sheet.textContent ?? ''
             expect(text).toContain('Open on GitHub')
             expect(text).toContain('New session in this repo')
-            expect(text).toContain('Tags')
+            expect(text).toContain('Edit tags')
             expect(text).toContain('Archive')
             expect(text).toContain('Delete')
             expect(text).not.toContain('Rename')

@@ -1,0 +1,271 @@
+import { Check, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
+import React from 'react'
+
+import type { ScreenDownload } from '@/features/preview/api/screen'
+
+import {
+    menuGap,
+    menuRowClass,
+    sessionMenuPanelClass,
+    useMenuKeys,
+} from '@/features/sessions/components/SessionMenu'
+import { BottomSheet, SheetHeader, SheetRow } from '@/shared/components/ui/BottomSheet'
+import { cn } from '@/shared/lib/utils'
+
+/** one row of the Computer ⋯ menu (DT12-A) */
+export interface ComputerMenuRow {
+    id: string
+    label: string
+    onClick?: () => void
+    /** a link opens in a new tab */
+    href?: string
+    /** a check at the right (the screen size in use) */
+    checked?: boolean
+    /** opens the Downloads list in the menu */
+    opensDownloads?: boolean
+    /** opens a level of its own rows (⋯ > Screen size) */
+    children?: ComputerMenuRow[]
+}
+
+const formatSize = (bytes: number) => {
+    if (!Number.isFinite(bytes) || bytes < 0) return ''
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+interface DownloadsState {
+    files: ScreenDownload[] | null
+    error: string | null
+}
+
+const useDownloads = (load: () => Promise<ScreenDownload[]>) => {
+    const [state, setState] = React.useState<DownloadsState>({ files: null, error: null })
+    const open = React.useCallback(() => {
+        setState({ files: null, error: null })
+        load()
+            .then((files) => setState({ files, error: null }))
+            .catch((error: unknown) =>
+                setState({
+                    files: [],
+                    error: error instanceof Error ? error.message : 'Could not read Downloads',
+                })
+            )
+    }, [load])
+    return { state, open }
+}
+
+const DownloadsList: React.FC<{
+    state: DownloadsState
+    downloadUrl: (name: string) => string
+    onDone: () => void
+}> = ({ state, downloadUrl, onDone }) => {
+    if (state.error) {
+        return <div className="px-2.5 py-1.5 text-[12.5px] text-[#F87171]">{state.error}</div>
+    }
+    if (!state.files) {
+        return <div className="px-2.5 py-1.5 text-[12.5px] text-[#8E8D8C]">Loading…</div>
+    }
+    if (state.files.length === 0) {
+        return <div className="px-2.5 py-1.5 text-[12.5px] text-[#8E8D8C]">No downloads</div>
+    }
+    return (
+        <div data-testid="computer-downloads" className="max-h-[240px] overflow-y-auto">
+            {state.files.map((file) => (
+                <div
+                    key={file.name}
+                    className="flex items-center gap-2 pl-2.5 pr-1.5 py-[3px] text-[13px] text-[#EDEDEF]"
+                >
+                    <span className="min-w-0 flex-1 truncate" title={file.name}>
+                        {file.name}
+                    </span>
+                    <span className="shrink-0 text-[11.5px] text-[#8E8D8C]">
+                        {formatSize(file.sizeBytes)}
+                    </span>
+                    <a
+                        role="menuitem"
+                        href={downloadUrl(file.name)}
+                        download={file.name}
+                        onClick={onDone}
+                        className="shrink-0 rounded-md border border-[#383736] px-2 py-0.5 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#2A2A2A] outline-none focus-visible:bg-[#2A2A2A]"
+                    >
+                        Download
+                    </a>
+                </div>
+            ))}
+        </div>
+    )
+}
+
+export const ComputerMenu: React.FC<{
+    groups: ComputerMenuRow[][]
+    loadDownloads: () => Promise<ScreenDownload[]>
+    downloadUrl: (name: string) => string
+    isPhone: boolean
+}> = ({ groups, loadDownloads, downloadUrl, isPhone }) => {
+    const [isOpen, setIsOpen] = React.useState(false)
+    // main, downloads, or the id of a row with its own rows
+    const [level, setLevel] = React.useState<string>('main')
+    const menuRef = React.useRef<HTMLDivElement | null>(null)
+    const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+    const downloads = useDownloads(loadDownloads)
+    const close = React.useCallback(() => {
+        setIsOpen(false)
+        setLevel('main')
+    }, [])
+
+    React.useEffect(() => {
+        if (!isOpen || isPhone) return
+        const onDown = (event: MouseEvent) => {
+            const target = event.target as Node
+            if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) close()
+        }
+        document.addEventListener('mousedown', onDown)
+        return () => document.removeEventListener('mousedown', onDown)
+    }, [isOpen, isPhone, close])
+    useMenuKeys(isOpen && !isPhone, menuRef, triggerRef, close)
+
+    const pick = (row: ComputerMenuRow) => {
+        if (row.children) {
+            setLevel(row.id)
+            return
+        }
+        if (row.opensDownloads) {
+            setLevel('downloads')
+            downloads.open()
+            return
+        }
+        if (row.href) {
+            window.open(row.href, '_blank', 'noopener,noreferrer')
+        } else {
+            row.onClick?.()
+        }
+        close()
+    }
+
+    const shown = groups.filter((group) => group.length > 0)
+    const levelRow =
+        level === 'main' || level === 'downloads'
+            ? null
+            : (shown.flat().find((row) => row.id === level && row.children) ?? null)
+    const radioRow = (row: ComputerMenuRow) => (
+        <button
+            key={row.id}
+            type="button"
+            role={row.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={row.checked}
+            onClick={() => pick(row)}
+            className={menuRowClass}
+        >
+            <span className="truncate">{row.label}</span>
+            {row.checked && <Check className="ml-auto h-3.5 w-3.5 text-[#8E8D8C]" />}
+            {row.children && <ChevronRight className="ml-auto h-3.5 w-3.5 text-[#8E8D8C]" />}
+        </button>
+    )
+
+    return (
+        <div className="relative flex">
+            <button
+                ref={triggerRef}
+                type="button"
+                aria-label="More for the computer"
+                aria-haspopup="menu"
+                aria-expanded={isOpen}
+                onClick={() => (isOpen ? close() : setIsOpen(true))}
+                className={cn(
+                    'p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/5 transition-colors cursor-pointer outline-none focus-visible:bg-white/10',
+                    isOpen && 'bg-white/10 text-white'
+                )}
+            >
+                <MoreHorizontal className="h-4 w-4" />
+            </button>
+            {isOpen && !isPhone && (
+                <div
+                    ref={menuRef}
+                    role="menu"
+                    className={cn(
+                        'absolute right-0 top-8',
+                        sessionMenuPanelClass,
+                        'z-50 w-[260px]'
+                    )}
+                >
+                    {levelRow ? (
+                        <>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => setLevel('main')}
+                                className={cn(menuRowClass, 'text-[#8E8D8C]')}
+                            >
+                                <ChevronLeft className="h-4 w-4" />
+                                <span>{levelRow.label}</span>
+                            </button>
+                            {levelRow.children!.map(radioRow)}
+                        </>
+                    ) : level === 'downloads' ? (
+                        <>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => setLevel('main')}
+                                className={cn(menuRowClass, 'text-[#8E8D8C]')}
+                            >
+                                <ChevronLeft className="h-4 w-4" />
+                                <span>Downloads</span>
+                            </button>
+                            <DownloadsList
+                                state={downloads.state}
+                                downloadUrl={downloadUrl}
+                                onDone={close}
+                            />
+                        </>
+                    ) : (
+                        shown.map((group, index) => (
+                            <React.Fragment key={group[0]!.id}>
+                                {index > 0 && menuGap}
+                                {group.map(radioRow)}
+                            </React.Fragment>
+                        ))
+                    )}
+                </div>
+            )}
+            {isPhone && (
+                <BottomSheet
+                    isOpen={isOpen}
+                    onClose={close}
+                    onBack={() => {
+                        if (level === 'main') return false
+                        setLevel('main')
+                        return true
+                    }}
+                    ariaLabel="Computer"
+                    header={
+                        level === 'downloads' || levelRow ? (
+                            <SheetHeader
+                                title={levelRow ? levelRow.label : 'Downloads'}
+                                onBack={() => setLevel('main')}
+                            />
+                        ) : undefined
+                    }
+                >
+                    {level === 'downloads' ? (
+                        <DownloadsList
+                            state={downloads.state}
+                            downloadUrl={downloadUrl}
+                            onDone={close}
+                        />
+                    ) : (
+                        (levelRow ? levelRow.children! : shown.flat()).map((row) => (
+                            <SheetRow
+                                key={row.id}
+                                label={row.label}
+                                active={row.checked}
+                                onClick={() => pick(row)}
+                            />
+                        ))
+                    )}
+                </BottomSheet>
+            )}
+        </div>
+    )
+}

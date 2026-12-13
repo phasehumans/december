@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Terminal
+Exec=december-open terminal
+Icon=december-terminal
+Terminal=false
+StartupNotify=false
+X-December-Order=4
+Categories=System;TerminalEmulator;

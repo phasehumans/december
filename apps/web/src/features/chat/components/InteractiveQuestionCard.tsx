@@ -1,4 +1,4 @@
-import { CheckCircle2, HelpCircle, Check, ArrowRight } from 'lucide-react'
+import { Check } from 'lucide-react'
 import React, { useState } from 'react'
 
 import { getSharedSocket } from '@/features/generation/api/generation'
@@ -18,7 +18,7 @@ export interface InteractiveQuestionCardProps {
     onAnswerSubmitted?: (answer: string | string[]) => void
     disabled?: boolean
     initialAnswer?: string | string[]
-    /** the heading of the card. the agent's question when not given */
+    /** a small grey line over the first question (Spend limit); none for the agent's questions */
     title?: string
 }
 
@@ -29,7 +29,7 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
     onAnswerSubmitted,
     disabled = false,
     initialAnswer,
-    title = 'Agent Clarification',
+    title,
 }) => {
     const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string[]>>({})
     const [submittedAnswer, setSubmittedAnswer] = useState<string | string[] | null>(
@@ -96,100 +96,113 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
         await submitFinalAnswer(selected)
     }
 
-    const formatSubmittedText = (ans: string | string[]) => {
-        if (Array.isArray(ans)) return ans.join(', ')
-        return String(ans)
+    const isPicked = (rawOpt: string, cleanLabel: string, qIdx: number) => {
+        if ((selectedAnswers[qIdx] || []).includes(rawOpt)) return true
+        if (!isAnswered || !submittedAnswer) return false
+        return Array.isArray(submittedAnswer)
+            ? submittedAnswer.includes(rawOpt) || submittedAnswer.includes(cleanLabel)
+            : submittedAnswer === rawOpt || submittedAnswer === cleanLabel
     }
 
+    const answerText = (ans: string | string[]) =>
+        (Array.isArray(ans) ? ans : [ans])
+            .map((a) => String(a).replace(/^\(Recommended\)\s*/, ''))
+            .join(', ')
+
+    // the same quiet card as the error card in the chat: grey box, the question as the title
     return (
-        <div className="my-2 p-3.5 rounded-xl border border-[#2A2A2D] bg-[#161618] text-[#EDEDEF] font-sans shadow-lg space-y-3.5">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-[#2A2A2D]/70 pb-2.5">
-                <div className="flex items-center gap-2 text-[#87B2F4]">
-                    <HelpCircle size={16} />
-                    <span className="text-[12px] font-semibold tracking-wide uppercase text-white">
-                        {title}
-                    </span>
-                </div>
+        <div
+            data-question-card
+            className="flex flex-col gap-3 rounded-[10px] border border-[#2A2928] bg-[#181818] px-3 py-2.5 font-sans"
+        >
+            {questions.map((q, qIdx) => {
+                const isMulti = Boolean(q.is_multi_select)
+                const picked = selectedAnswers[qIdx] || []
 
-                {isAnswered ? (
-                    <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-medium">
-                        <CheckCircle2 size={12} />
-                        <span>Response Delivered: {formatSubmittedText(submittedAnswer!)}</span>
-                    </div>
-                ) : (
-                    <div className="px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10.5px] font-medium tracking-wide">
-                        Waiting for user input
-                    </div>
-                )}
-            </div>
+                return (
+                    <div key={qIdx} className="flex flex-col gap-[3px]">
+                        {title && qIdx === 0 && (
+                            <div className="text-[12.5px] leading-[1.5] text-[#7B7A79]">
+                                {title}
+                            </div>
+                        )}
+                        <div
+                            className={cn(
+                                'text-[13.5px] font-medium leading-[1.5] break-words',
+                                isAnswered ? 'text-[#8E8D8C]' : 'text-[#EDEDED]'
+                            )}
+                        >
+                            {q.question}
+                        </div>
 
-            {/* Questions list */}
-            <div className="space-y-4">
-                {questions.map((q, qIdx) => {
-                    const currentSelected = selectedAnswers[qIdx] || []
-                    const isMulti = Boolean(q.is_multi_select)
-
-                    return (
-                        <div key={qIdx} className="space-y-2">
-                            <p className="text-[13px] font-medium text-[#EDEDEF] leading-snug">
-                                {q.question}
-                            </p>
-
-                            <div className="grid grid-cols-1 gap-1.5 pt-0.5">
+                        {isAnswered && submittedAnswer ? (
+                            <div className="flex items-center gap-1.5 text-[13px] leading-[1.55] text-[#D6D5D4] break-words">
+                                <Check
+                                    className="w-3.5 h-3.5 shrink-0 text-[#8E8D8C]"
+                                    strokeWidth={2}
+                                />
+                                <span className="min-w-0">{answerText(submittedAnswer)}</span>
+                            </div>
+                        ) : (
+                            <div
+                                role={isMulti ? 'group' : 'radiogroup'}
+                                className="mt-[5px] -mx-1.5 flex flex-col gap-[1px]"
+                            >
                                 {q.options.map((rawOpt, optIdx) => {
                                     const isRecommended = rawOpt.startsWith('(Recommended)')
                                     const cleanLabel = rawOpt.replace(/^\(Recommended\)\s*/, '')
-                                    const isSelected =
-                                        currentSelected.includes(rawOpt) ||
-                                        (isAnswered &&
-                                            (Array.isArray(submittedAnswer)
-                                                ? submittedAnswer.includes(rawOpt) ||
-                                                  submittedAnswer.includes(cleanLabel)
-                                                : submittedAnswer === rawOpt ||
-                                                  submittedAnswer === cleanLabel))
+                                    const isSelected = isPicked(rawOpt, cleanLabel, qIdx)
 
                                     return (
                                         <button
                                             key={optIdx}
                                             type="button"
                                             disabled={isAnswered || isSubmitting}
+                                            aria-pressed={isSelected}
                                             onClick={() => handleOptionClick(qIdx, rawOpt, isMulti)}
                                             className={cn(
-                                                'flex items-center justify-between w-full px-3 py-2 rounded-lg border text-left transition-all',
-                                                isAnswered
-                                                    ? isSelected
-                                                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                                                        : 'bg-[#1C1C1E]/50 border-white/5 text-[#8E8D8C] opacity-60'
-                                                    : isSelected
-                                                      ? 'bg-[#2A2A2D] border-[#87B2F4] text-white shadow-sm'
-                                                      : 'bg-[#1C1C1E] border-white/5 text-[#EDEDEF] hover:bg-[#242427] hover:border-white/10 cursor-pointer'
+                                                'group flex w-full min-w-0 items-center gap-2.5 rounded-[8px] px-1.5 py-[5px] text-left transition-colors max-md:min-h-9',
+                                                isSelected ? 'bg-[#232323]' : 'hover:bg-[#202020]',
+                                                isSubmitting
+                                                    ? 'cursor-default opacity-60'
+                                                    : 'cursor-pointer'
                                             )}
                                         >
-                                            <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                                                <div
-                                                    className={cn(
-                                                        'w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors',
-                                                        isMulti ? 'rounded-md' : 'rounded-full',
-                                                        isSelected
-                                                            ? isAnswered
-                                                                ? 'bg-emerald-500 border-emerald-500 text-black'
-                                                                : 'bg-[#87B2F4] border-[#87B2F4] text-black'
-                                                            : 'border-[#4A4948] bg-transparent'
-                                                    )}
-                                                >
-                                                    {isSelected && (
-                                                        <Check size={11} strokeWidth={3} />
-                                                    )}
-                                                </div>
-
-                                                <span className="text-[12.5px] truncate font-sans">
-                                                    {cleanLabel}
-                                                </span>
-                                            </div>
-
+                                            <span
+                                                aria-hidden
+                                                className={cn(
+                                                    'flex w-[18px] h-[18px] shrink-0 items-center justify-center text-[11.5px] tabular-nums transition-colors',
+                                                    isMulti
+                                                        ? cn(
+                                                              'rounded-[5px] border',
+                                                              isSelected
+                                                                  ? 'border-[#EDEDED] bg-[#EDEDED] text-[#141414]'
+                                                                  : 'border-[#3A3938] text-transparent'
+                                                          )
+                                                        : cn(
+                                                              'rounded-[5px] border border-[#333333]',
+                                                              isSelected
+                                                                  ? 'text-[#EDEDED]'
+                                                                  : 'text-[#7B7A79] group-hover:text-[#C4C3C2]'
+                                                          )
+                                                )}
+                                            >
+                                                {isMulti ? (
+                                                    <Check className="w-3 h-3" strokeWidth={3} />
+                                                ) : (
+                                                    optIdx + 1
+                                                )}
+                                            </span>
+                                            <span
+                                                className={cn(
+                                                    'min-w-0 flex-1 truncate text-[13px] leading-[1.55]',
+                                                    isSelected ? 'text-[#EDEDED]' : 'text-[#D6D5D4]'
+                                                )}
+                                            >
+                                                {cleanLabel}
+                                            </span>
                                             {isRecommended && (
-                                                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-500/10 text-blue-300 border border-blue-500/20 shrink-0">
+                                                <span className="shrink-0 text-[12px] text-[#7B7A79]">
                                                     Recommended
                                                 </span>
                                             )}
@@ -197,30 +210,28 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                     )
                                 })}
                             </div>
+                        )}
 
-                            {/* Multi-select submit button */}
-                            {isMulti && !isAnswered && (
-                                <div className="pt-1 flex justify-end">
-                                    <button
-                                        type="button"
-                                        disabled={currentSelected.length === 0 || isSubmitting}
-                                        onClick={() => handleMultiSubmit(qIdx)}
-                                        className={cn(
-                                            'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium transition-colors',
-                                            currentSelected.length > 0 && !isSubmitting
-                                                ? 'bg-[#87B2F4] text-black hover:bg-[#99C0FF] cursor-pointer'
-                                                : 'bg-[#2A2A2D] text-[#8E8D8C] cursor-not-allowed opacity-60'
-                                        )}
-                                    >
-                                        <span>Submit Answer</span>
-                                        <ArrowRight size={13} />
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    )
-                })}
-            </div>
+                        {isMulti && !isAnswered && (
+                            <div className="mt-[7px] flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    disabled={picked.length === 0 || isSubmitting}
+                                    onClick={() => handleMultiSubmit(qIdx)}
+                                    className="shrink-0 rounded-[8px] border border-[#EDEDED] bg-[#EDEDED] px-2.5 py-1 text-[12px] font-medium text-[#141414] hover:bg-white cursor-pointer transition-colors disabled:cursor-default disabled:opacity-40 disabled:hover:bg-[#EDEDED]"
+                                >
+                                    {isSubmitting ? 'Sending…' : 'Submit'}
+                                </button>
+                                {picked.length > 0 && (
+                                    <span className="text-[12.5px] text-[#7B7A79]">
+                                        {picked.length} selected
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                )
+            })}
         </div>
     )
 }

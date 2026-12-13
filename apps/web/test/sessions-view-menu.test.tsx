@@ -2,8 +2,6 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { expect, test, describe, mock, afterEach } from 'bun:test'
 import React from 'react'
 
-import { SessionListView } from '../src/features/sessions/components/SessionListView'
-import { SessionsViewMenu } from '../src/features/sessions/components/SessionsViewMenu'
 import {
     DEFAULT_SESSIONS_VIEW,
     applySessionsView,
@@ -20,6 +18,9 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
+// the components load react-dom: after happy-dom, or onChange never fires in later files
+const { SessionListView } = await import('../src/features/sessions/components/SessionListView')
+const { SessionsViewMenu } = await import('../src/features/sessions/components/SessionsViewMenu')
 const { render, screen, fireEvent, cleanup } = await import('@testing-library/react')
 
 afterEach(() => {

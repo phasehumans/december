@@ -10,8 +10,13 @@ import {
 } from '../../src/reasoning'
 
 describe('reasoningLevelsFor: the levels a model offers', () => {
-    test('Claude 5.5 models offer all five levels', () => {
-        for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']) {
+    test('Claude 5.5 models and Fable 5.2 offer all five levels', () => {
+        for (const model of [
+            'claude-opus-5-5',
+            'claude-fable-5-2',
+            'claude-sonnet-5-5',
+            'claude-haiku-5-5',
+        ]) {
             expect(reasoningLevelsFor({ provider: 'anthropic', model })).toEqual([
                 'low',
                 'medium',
@@ -100,20 +105,21 @@ describe('fitReasoningLevel: a level the model can take', () => {
 })
 
 describe('resolveWalletModel: the model a December credits run uses', () => {
-    test('the wallet lists Opus 5.5, Sonnet 5.5 and Haiku 5.5, Sonnet first by default', () => {
+    test('the wallet lists Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5, Opus first by default', () => {
         expect(WALLET_MODELS.map((m) => m.id)).toEqual([
-            'claude-sonnet-5-5',
             'claude-opus-5-5',
+            'claude-fable-5-2',
+            'claude-sonnet-5-5',
             'claude-haiku-5-5',
         ])
-        expect(DEFAULT_WALLET_MODEL).toBe('claude-sonnet-5-5')
+        expect(DEFAULT_WALLET_MODEL).toBe('claude-opus-5-5')
     })
 
     test('no model, auto and december-auto use the default', () => {
-        expect(resolveWalletModel(undefined)).toBe('claude-sonnet-5-5')
-        expect(resolveWalletModel('')).toBe('claude-sonnet-5-5')
-        expect(resolveWalletModel('december-auto')).toBe('claude-sonnet-5-5')
-        expect(resolveWalletModel('auto')).toBe('claude-sonnet-5-5')
+        expect(resolveWalletModel(undefined)).toBe('claude-opus-5-5')
+        expect(resolveWalletModel('')).toBe('claude-opus-5-5')
+        expect(resolveWalletModel('december-auto')).toBe('claude-opus-5-5')
+        expect(resolveWalletModel('auto')).toBe('claude-opus-5-5')
     })
 
     test('a wallet model or another priced Claude id is kept, prefix removed', () => {

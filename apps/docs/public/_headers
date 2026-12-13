@@ -11,3 +11,47 @@
   Cache-Control: public, max-age=31536000, immutable
 
 
+
+# Pages: a browser may use its copy for 60 s, so the docs page the site fetched when its link came
+# on screen opens at once on a click (13 Dec 2026). After a deploy, an open tab can show the old
+# page for up to a minute. One rule for each place, not /*: when two rules match one file,
+# Cloudflare Pages joins their Cache-Control values.
+# Cloudflare-CDN-Cache-Control is for the Cloudflare servers only (browsers do not see it): they
+# keep a page for 60 s, then send the copy they have while they get the new one, so a first visit
+# does not wait for Pages. It works only with the Cache Rule that makes trydecember.com pages
+# "Eligible for cache" (Cloudflare dashboard, Caching > Cache Rules).
+/
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400
+
+/docs/*
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400
+
+/blog/*
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400
+
+/me/
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400
+
+/status/
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400
+
+/terms/
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400
+
+/privacy/
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400
+
+/refund/
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400
+
+/contact/
+  Cache-Control: public, max-age=60
+  Cloudflare-CDN-Cache-Control: max-age=60, stale-while-revalidate=86400

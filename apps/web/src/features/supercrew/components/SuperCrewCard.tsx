@@ -1,14 +1,15 @@
 import { Check } from 'lucide-react'
 import React from 'react'
 import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
 
 import { useSuperCrewWaitlist } from '../hooks/useSuperCrewWaitlist'
-import { SUPER_CREW_POPUP_DELAY_MS, shouldAutoOpenSuperCrew } from '../lib/autoPopup'
 import { SUPER_CREW_LINE } from '../lib/copy'
 
 import { OfficeCanvas } from './OfficeCanvas'
 
 import { useAppStore } from '@/app/store'
+import { useCornerCardHeight } from '@/features/announcements/hooks/useCornerCardHeight'
 import { Icons } from '@/shared/components/ui/Icons'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -16,21 +17,19 @@ import { useIsPhone } from '@/shared/lib/useIsPhone'
 // fade the office into the card instead of framing it
 const FADE_MASK = 'radial-gradient(125% 105% at 50% 38%, #000 58%, transparent 99%)'
 
-export const SuperCrewCard: React.FC<{ isHome: boolean }> = ({ isHome }) => {
+// opened from the sidebar, or once by itself as announcement 1 (AnnouncementHost decides when)
+export const SuperCrewCard: React.FC = () => {
     const isOpen = useAppStore((s) => s.isSuperCrewOpen)
     const setIsOpen = useAppStore((s) => s.setIsSuperCrewOpen)
     const isAuthenticated = useAppStore((s) => s.isAuthenticated)
     const setShowAuthModal = useAppStore((s) => s.setShowAuthModal)
-    const { state, join, markSeen } = useSuperCrewWaitlist(isAuthenticated)
+    const { state, markSeen } = useSuperCrewWaitlist(isAuthenticated)
+    const navigate = useNavigate()
 
-    // first visit after onboarding: open by itself once per account. phones open it only from the menu
+    // on a computer the card sits in the bottom right: the inbox toast goes above it
     const isPhone = useIsPhone()
-    const canAutoOpen = shouldAutoOpenSuperCrew({ isAuthenticated, isHome, isOpen, isPhone, state })
-    React.useEffect(() => {
-        if (!canAutoOpen) return
-        const timer = setTimeout(() => setIsOpen(true), SUPER_CREW_POPUP_DELAY_MS)
-        return () => clearTimeout(timer)
-    }, [canAutoOpen, setIsOpen])
+    const cardRef = React.useRef<HTMLDivElement>(null)
+    useCornerCardHeight(cardRef, isOpen && !isPhone)
 
     // back button and back swipe close the card instead of leaving the page
     const close = React.useCallback(() => setIsOpen(false), [setIsOpen])
@@ -80,14 +79,17 @@ export const SuperCrewCard: React.FC<{ isHome: boolean }> = ({ isHome }) => {
             </div>
         )
     } else {
+        // E2-A: the card leads to the Super Crew page, where the intro ends on Join waitlist
         button = (
             <button
                 type="button"
-                onClick={() => join.mutate()}
-                disabled={join.isPending}
-                className="w-full h-[28px] rounded-[8px] bg-[#E8E8E8] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none disabled:opacity-70 disabled:cursor-default"
+                onClick={() => {
+                    setIsOpen(false)
+                    navigate('/super-crew')
+                }}
+                className="w-full h-[28px] rounded-[8px] bg-[#E8E8E8] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none"
             >
-                Notify me
+                Take a look
             </button>
         )
     }
@@ -99,6 +101,7 @@ export const SuperCrewCard: React.FC<{ isHome: boolean }> = ({ isHome }) => {
                 onClick={() => setIsOpen(false)}
             />
             <div
+                ref={cardRef}
                 role="dialog"
                 aria-label="Super Crew"
                 className="fixed z-[200] inset-x-0 bottom-0 rounded-t-2xl md:inset-x-auto md:bottom-4 md:right-4 md:w-[286px] md:rounded-2xl bg-[#1E1E1E] border border-[#2A2928] shadow-lg shadow-black/40 overflow-hidden flex flex-col font-sans animate-in fade-in slide-in-from-bottom-2 duration-200"

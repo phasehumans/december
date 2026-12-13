@@ -22,7 +22,6 @@ secretsRouter.use(authMiddleware)
 secretsRouter.get('/', secretsController.getSecrets)
 secretsRouter.get('/:name/value', secretValueLimiter, secretsController.getSecretValue)
 secretsRouter.post('/', secretsController.createSecret)
-secretsRouter.post('/bulk', secretsController.bulkCreateSecrets)
 secretsRouter.delete('/:name', secretsController.deleteSecret)
 
 export default secretsRouter

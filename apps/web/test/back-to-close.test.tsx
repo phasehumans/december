@@ -48,6 +48,20 @@ describe('useBackToClose', () => {
         expect(window.location.pathname).toBe('/start')
     })
 
+    test('a popup the page keeps open after back does not answer the next back', async () => {
+        // the page ignores onClose (the popup stays open): its entry is gone, so the next
+        // back press belongs to the page under it
+        window.history.pushState({ page: 'before' }, '', '/before')
+        const onClose = mock(() => {})
+        render(<Popup isOpen onClose={onClose} />)
+
+        await pressBack()
+        expect(onClose).toHaveBeenCalledTimes(1)
+        await pressBack()
+        expect(onClose).toHaveBeenCalledTimes(1)
+        expect(window.location.pathname).toBe('/start')
+    })
+
     test('back goes up a level first when onBack handles it', async () => {
         const onClose = mock(() => {})
         let levels = 1

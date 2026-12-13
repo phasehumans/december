@@ -14,6 +14,8 @@ if (typeof window !== 'undefined') {
 interface OutOfCreditsModalProps {
     isOpen: boolean
     onClose: () => void
+    /** the back button or back swipe closed the card. default: onClose */
+    onBackPress?: () => void
     title?: string
     description?: string
     bannerImage?: string
@@ -22,6 +24,7 @@ interface OutOfCreditsModalProps {
 export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
     isOpen,
     onClose,
+    onBackPress,
     title = 'Out of Credits',
     description = "You don't have enough credits to continue. Add credits to your wallet to keep using December Cloud.",
     bannerImage,
@@ -34,6 +37,7 @@ export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
         <Modal
             isOpen={isOpen}
             onClose={onClose}
+            onBackPress={onBackPress}
             title={title}
             description={description}
             variant="premium"

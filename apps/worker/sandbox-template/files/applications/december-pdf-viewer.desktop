@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=PDF Viewer
+Exec=december-open pdf-viewer %f
+Icon=december-pdf-viewer
+Terminal=false
+StartupNotify=false
+X-December-Order=7
+MimeType=application/pdf;
+Categories=Office;Viewer;

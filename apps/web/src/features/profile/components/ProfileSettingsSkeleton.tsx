@@ -4,6 +4,7 @@ import React from 'react'
 import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
 import {
     PAGE_SUBTITLES,
+    SECRETS_GRID,
     blueButtonClass,
     listBoxClass,
     listHeaderClass,
@@ -69,36 +70,22 @@ export const ProfileSecretsSkeleton: React.FC = () => (
                 {/* Mobile card (< md) */}
                 <div className="lg:hidden p-3.5 flex flex-col gap-1.5 text-[13px]">
                     <div className="flex items-center justify-between gap-3">
-                        <div className="flex flex-col gap-1 min-w-0 flex-1 pr-2">
-                            <Skeleton className={`h-4 ${row.nameW} bg-white/[0.04] rounded`} />
-                            <Skeleton className={`h-3 ${row.noteW} bg-white/[0.025] rounded`} />
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <Skeleton className={`h-4 ${row.nameW} bg-white/[0.04] rounded`} />
+                        <div className="flex items-center gap-3 shrink-0">
                             <Skeleton className={`h-3 ${row.dateW} bg-white/[0.02] rounded`} />
                             <Skeleton className="h-4 w-4 rounded bg-white/[0.02]" />
                         </div>
                     </div>
+                    <Skeleton className={`h-3 ${row.noteW} bg-white/[0.025] rounded`} />
                 </div>
 
                 {/* Desktop row (>= md) */}
-                <div className="hidden lg:grid grid-cols-12 items-center gap-x-2 px-4 py-3 text-[13px]">
-                    <div className="col-span-3">
-                        <Skeleton className={`h-4 ${row.nameW} bg-white/[0.04] rounded`} />
-                    </div>
-                    <div className="col-span-2">
-                        <Skeleton className="h-3.5 w-[50%] bg-white/[0.025] rounded" />
-                    </div>
-                    <div className="col-span-3">
-                        <Skeleton className={`h-3.5 ${row.noteW} bg-white/[0.025] rounded`} />
-                    </div>
-                    <div className="col-span-2">
-                        <Skeleton className={`h-3 ${row.dateW} bg-white/[0.02] rounded`} />
-                    </div>
-                    <div className="col-span-2 flex items-center justify-end gap-2">
-                        <Skeleton className="h-4 w-4 rounded bg-white/[0.02]" />
-                        <Skeleton className="h-4 w-4 rounded bg-white/[0.02]" />
-                        <Skeleton className="h-4 w-4 rounded bg-white/[0.02]" />
-                    </div>
+                <div className={`hidden lg:grid ${SECRETS_GRID} px-4 py-3 text-[13px]`}>
+                    <Skeleton className={`h-4 ${row.nameW} bg-white/[0.04] rounded`} />
+                    <Skeleton className="h-3.5 w-[50%] bg-white/[0.025] rounded" />
+                    <Skeleton className={`h-3.5 ${row.noteW} bg-white/[0.025] rounded`} />
+                    <Skeleton className={`h-3 ${row.dateW} bg-white/[0.02] rounded`} />
+                    <Skeleton className="h-4 w-4 rounded bg-white/[0.02] justify-self-end" />
                 </div>
             </React.Fragment>
         ))}
@@ -557,10 +544,6 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
                             </div>
 
                             <div className="hidden md:flex items-center gap-2">
-                                <button type="button" className={toolbarOutlineButtonClass}>
-                                    Bulk add
-                                </button>
-
                                 <button
                                     type="button"
                                     className={`${blueButtonClass} flex items-center justify-center gap-1.5`}
@@ -574,12 +557,12 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
                         {/* Secrets Table Container */}
                         <div className={listBoxClass}>
                             <div className={`hidden lg:block ${listHeaderClass}`}>
-                                <div className="grid grid-cols-12 items-center gap-x-2">
-                                    <div className="col-span-3">Name</div>
-                                    <div className="col-span-2">Use in</div>
-                                    <div className="col-span-3">Note</div>
-                                    <div className="col-span-2">Updated</div>
-                                    <div className="col-span-2" />
+                                <div className={SECRETS_GRID}>
+                                    <div>Name</div>
+                                    <div>Use in</div>
+                                    <div>Note</div>
+                                    <div>Updated</div>
+                                    <div />
                                 </div>
                             </div>
 

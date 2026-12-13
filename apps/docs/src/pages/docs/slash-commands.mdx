@@ -51,7 +51,7 @@ Type `/effort` to open the menu, or type `/effort deep` to set the level directl
 
 ### `/plugin`
 
-Opens the plugin view. Use it to install, turn on or off, and remove plugins, skills, and MCP servers. It also manages marketplaces. See [Plugins & Marketplaces](/docs/plugins).
+Opens the plugin view. Use it to install, turn on or off, and remove plugins, skills, and MCP servers. It also manages marketplaces. See [Plugins & Marketplaces](/docs/plugins/).
 
 In the **Installed** tab, press `f` to show all items, plugins only, skills only, or MCP servers only.
 
@@ -65,7 +65,7 @@ Shows your project `AGENTS.md`. If there is no `AGENTS.md`, it shows `CLAUDE.md`
 
 Saves a lesson from the conversation, so that later sessions follow it. December writes rules and project facts to `AGENTS.md`. It writes procedures with many steps as a skill in `.december/skills/`.
 
-Type `/learn` to let December find the lesson in the recent conversation. Or type the lesson after the command: `/learn never use axios, use lib/http.ts`. See [Save a lesson with /learn](/docs/memory#save-a-lesson-with-learn).
+Type `/learn` to let December find the lesson in the recent conversation. Or type the lesson after the command: `/learn never use axios, use lib/http.ts`. See [Save a lesson with /learn](/docs/memory/#save-a-lesson-with-learn).
 
 ### `/plan`
 
@@ -124,11 +124,11 @@ In `/permissions`, press `a` to add a project rule, `g` to add a global rule, `d
 
 ### `/hooks`
 
-Shows the hooks that run, grouped by event. A hook is a shell command that December runs before a tool call, when you send a prompt, or when a turn ends. See [Hooks](/docs/hooks).
+Shows the hooks that run, grouped by event. A hook is a shell command that December runs before a tool call, when you send a prompt, or when a turn ends. See [Hooks](/docs/hooks/).
 
 ### `/github`
 
-Shows the GitHub repository in the current folder and the status of the December GitHub App on it. With the app, you can comment `@trydecember <task>` on an issue or a pull request. See [GitHub App](/docs/github-app).
+Shows the GitHub repository in the current folder and the status of the December GitHub App on it. With the app, you can comment `@trydecember <task>` on an issue or a pull request. See [GitHub App](/docs/github-app/).
 
 If you are not signed in with December, run `/login` to see the status.
 
@@ -220,7 +220,7 @@ December Cloud has slash commands too. Type `/` in the prompt box to see them. S
 
 You pick a model and a reasoning level for each run.
 
-On December credits, December runs Claude models only: Claude Opus 5.5, Claude Sonnet 5.5, or Claude Haiku 5.5. A new session starts on Claude Sonnet 5.5. To use a model of another provider, add your own key.
+On December credits, December runs Claude models only: Claude Opus 5.5, Claude Fable 5.2, Claude Sonnet 5.5, or Claude Haiku 5.5. A new session starts on Claude Opus 5.5. To use a model of another provider, add your own key.
 
 The reasoning level sets how much the model thinks before it answers: Low, Medium, High, Extra high, or Max. A higher level takes more time and uses more tokens. The list shows only the levels that the model supports.
 
@@ -247,9 +247,9 @@ Click **+** at the left of the prompt box. The first row opens a file picker. Ea
 - Sessions: Mention an earlier session in the prompt.
 - Secrets: Mention a stored secret in the prompt.
 - Commands: Run a slash command.
-- Skills: Add a skill to the prompt. See [Skills in December Cloud](/docs/skills#skills-in-december-cloud).
+- Skills: Add a skill to the prompt. See [Skills in December Cloud](/docs/skills/#skills-in-december-cloud).
 - Plugins: Turn a plugin off or on for this session.
-- MCPs: Turn an MCP server off or on for this session. See [MCP servers in December Cloud](/docs/mcp#mcp-servers-in-december-cloud).
+- MCPs: Turn an MCP server off or on for this session. See [MCP servers in December Cloud](/docs/mcp/#mcp-servers-in-december-cloud).
 
 To use the keyboard, press the up and down arrows to move in the menu. Press the right arrow to move into a list, and press `Enter` to pick a row. Press the left arrow or `Esc` to go back.
 
@@ -274,7 +274,7 @@ If you stop a run, the queued messages stay. Select **Send** on a message to sen
 
 ### Start values of a new session
 
-A new session starts on **Claude Sonnet 5.5** at **Medium**, on December credits, and with no repository. You can change each value in the prompt box before you send the prompt.
+A new session starts on **Claude Opus 5.5** at **Medium**, on December credits, and with no repository. You can change each value in the prompt box before you send the prompt.
 
 | Value        | How to change it                                                                                                                           |
 | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------- |

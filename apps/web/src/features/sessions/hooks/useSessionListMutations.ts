@@ -167,6 +167,13 @@ export const useSessionListMutations = ({
                     ? { ...session, isPinned, pinnedAt: isPinned ? new Date().toISOString() : null }
                     : session
             )
+            // the open session's header pin and ⋯ menu read the single session
+            await queryClient.cancelQueries({ queryKey: ['session', sessionId] })
+            updateSingleSessionCache(sessionId, (session) => ({
+                ...session,
+                isPinned,
+                pinnedAt: isPinned ? new Date().toISOString() : null,
+            }))
         },
         onError: (error) => {
             setActionError(getErrorMessage(error, 'Failed to pin session'))

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Archive, Square, X } from 'lucide-react'
 import React from 'react'
 import { createPortal } from 'react-dom'
 
@@ -8,16 +9,21 @@ import { PULL_REQUEST_STATE_CLASS, repoNameOf } from '@/features/pullrequests/li
 import { sessionAPI } from '@/features/sessions/api/session'
 import { RunStatus } from '@/features/sessions/components/ListParts'
 import {
+    MenuRow,
     SESSION_MENU_WIDTH,
     SessionMenuItems,
+    menuGap,
+    menuIconClass,
+    menuRowClass,
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
-import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
+import { LINK_COPIED_MS, useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { useSessions } from '@/features/sessions/hooks/useSessions'
 import { isNewTabClick, sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { filtersLabel, shortRepoName } from '@/features/sessions/lib/sessionsView'
+import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -29,7 +35,7 @@ import { cn } from '@/shared/lib/utils'
 // the desktop sidebar Recent list:
 // - rows fill the sidebar (up to 20). a row is a link, so
 //   ctrl, cmd and middle click open a new tab
-// - pinned sessions come first and show a pin. a session that waits for an answer says so
+// - pinned sessions come first and show a pin after the title. a session that waits for an answer says so
 // - the ⋯ next to the header sorts, filters (Running, Pull request and Needs answer
 //   combine), groups by repository, stops the running sessions and archives the merged ones. it opens like the inbox popover (part over
 //   the sidebar, part over the page), stays open after a pick, and the view is remembered
@@ -53,11 +59,11 @@ const VIEW_KEY = 'december:recent-view'
 const RECENT_LIMIT = 20
 /** how many running sessions the count and "Stop running sessions" cover */
 const RUNNING_LIMIT = 50
-const MENU_WIDTH = 180
+const MENU_WIDTH = SESSION_MENU_WIDTH
 /** the height of the list menu with every row, to keep it inside the window */
-const VIEW_MENU_ROOM = 340
+const VIEW_MENU_ROOM = 400
 /** the room a row menu needs below its row before it opens up instead */
-const ROW_MENU_ROOM = 320
+const ROW_MENU_ROOM = 400
 const NO_REPO = 'No repository'
 const DEFAULT_VIEW: RecentView = {
     sort: 'updated',
@@ -114,12 +120,13 @@ export const SidebarSessionsSkeleton: React.FC = () => (
 const isActive = (session: BackendSession) =>
     session.vmStatus === 'RUNNING' || session.vmStatus === 'PROVISIONING'
 
-const menuItemClass =
-    'flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg hover:bg-[#2A2A2A] focus-visible:bg-[#2A2A2A] text-[#CBCACA] hover:text-white focus-visible:text-white transition-colors text-left text-[12px] cursor-pointer outline-none'
+/** a part heading of the sort and filter menu */
+const menuHeading = (label: string) => (
+    <div className="px-2.5 pt-1 pb-0.5 text-[12px] font-medium text-[#8F8E8D]">{label}</div>
+)
 
-const menuDivider = <div className="h-[1px] bg-[#2B2A29] mx-1 my-1" />
-
-/** one row of the sort and filter menu */
+/** one row of the sort and filter menu: the session menu row with no icon and a tick at
+ * the right end (H1-B) */
 const ViewOption: React.FC<{
     label: string
     checked: boolean
@@ -135,9 +142,9 @@ const ViewOption: React.FC<{
         aria-checked={checked}
         aria-label={count ? `${label}, ${count}` : undefined}
         onClick={onPick}
-        className={menuItemClass}
+        className={cn(menuRowClass, 'justify-between pr-2.5')}
     >
-        <span>{label}</span>
+        <span className="truncate">{label}</span>
         {(count || checked) && (
             <span className="flex items-center gap-1.5 shrink-0">
                 {count ? <span className="text-[#7B7A79] tabular-nums">{count}</span> : null}
@@ -208,16 +215,17 @@ const RecentRow: React.FC<RecentRowProps> = ({
                 }}
                 className="flex flex-col min-w-0 pl-2.5 pr-1.5 py-1.5 overflow-hidden flex-1 rounded-xl outline-none cursor-pointer focus-visible:ring-1 focus-visible:ring-[#4A4A4A]"
             >
+                {/* the pin sits after the title (P3-B): the title truncates, the pin stays */}
                 <span className="flex items-center gap-1 min-w-0">
+                    <span className="font-normal text-[12.5px] tracking-tight text-[#EDEDED] group-hover:text-white truncate leading-snug">
+                        {session.title || session.projectName || 'Untitled session'}
+                    </span>
                     {session.isPinned && (
                         <Icons.Pin
                             aria-label="Pinned"
                             className="w-3 h-3 shrink-0 text-[#8F8E8D]"
                         />
                     )}
-                    <span className="font-normal text-[12.5px] tracking-tight text-[#EDEDED] group-hover:text-white truncate leading-snug">
-                        {session.title || session.projectName || 'Untitled session'}
-                    </span>
                 </span>
                 <div className="flex items-center gap-1.5 text-[11px] text-[#8F8E8D] tracking-tight truncate mt-[2px]">
                     {session.needsAnswer ? (
@@ -291,6 +299,8 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     } | null>(null)
     /** "Stop running sessions" was clicked once and asks for the second click */
     const [stopArmed, setStopArmed] = React.useState(false)
+    /** the row whose link was just copied: its menu shows "Link copied", then closes */
+    const [copiedLinkOf, setCopiedLinkOf] = React.useState<string | null>(null)
     const viewTriggerRef = React.useRef<HTMLButtonElement | null>(null)
     const viewMenuRef = React.useRef<HTMLDivElement | null>(null)
     const rowTriggerRef = React.useRef<HTMLButtonElement | null>(null)
@@ -349,8 +359,8 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
             setStopArmed(true)
             return
         }
-        actions.stopMany(runningSessions.map((s) => s.id))
         setViewMenu(null)
+        void actions.stopMany(runningSessions.map((s) => s.id))
     }
 
     const archiveMerged = () => {
@@ -469,6 +479,20 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
         fn(session, index)
     }
 
+    // Copy link keeps the menu open for a moment so "Link copied" shows, like the workspace menu
+    const copyRowLink = () => {
+        if (!rowMenu) return
+        const sessionId = rowMenu.session.id
+        void actions.copyLink(sessionId).then((copied) => {
+            if (!copied) return
+            setCopiedLinkOf(sessionId)
+            setTimeout(() => {
+                setCopiedLinkOf(null)
+                setRowMenu((open) => (open?.session.id === sessionId ? null : open))
+            }, LINK_COPIED_MS)
+        })
+    }
+
     // the "open" rows close the menu first, like the other rows
     const rowLinks = rowMenu ? linksFor(rowMenu.session) : null
     const closing = (fn?: () => void) =>
@@ -485,6 +509,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     ].filter((name): name is string => Boolean(name))
     const filters = filtersLabel(filterNames)
     const isRunningOnly = view.running && !view.hasPr && !view.needsAnswer
+    const anyFilter = view.running || view.hasPr || view.needsAnswer
 
     // why an action failed, at the top of the list for a few seconds
     const noticeLine = actions.notice && (
@@ -668,12 +693,13 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                         ref={viewMenuRef}
                         role="menu"
                         aria-label="Sort and filter"
-                        className="fixed z-[200] w-[180px] rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-2xl p-1 flex flex-col animate-in fade-in zoom-in-95 duration-100 font-sans text-left"
+                        className={cn(
+                            'fixed animate-in fade-in zoom-in-95 duration-100',
+                            sessionMenuPanelClass
+                        )}
                         style={{ top: viewMenu.top, left: viewMenu.left }}
                     >
-                        <div className="px-2.5 py-1 text-[11.5px] font-medium text-[#8F8E8D]">
-                            Sort by
-                        </div>
+                        {menuHeading('Sort by')}
                         <ViewOption
                             radio
                             label="Last updated"
@@ -686,10 +712,8 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                             checked={view.sort === 'created'}
                             onPick={() => pickView({ sort: 'created' })}
                         />
-                        {menuDivider}
-                        <div className="px-2.5 py-1 text-[11.5px] font-medium text-[#8F8E8D]">
-                            Filter
-                        </div>
+                        {menuGap}
+                        {menuHeading('Filter')}
                         <ViewOption
                             label="Running"
                             count={runningCount}
@@ -706,42 +730,52 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                             checked={view.needsAnswer}
                             onPick={() => pickView({ needsAnswer: !view.needsAnswer })}
                         />
-                        {menuDivider}
+                        {/* H2-A: one click turns every filter off. only while one is on */}
+                        {anyFilter && (
+                            <MenuRow
+                                row={{
+                                    id: 'clear-filters',
+                                    label: 'Clear filters',
+                                    icon: <X className={menuIconClass} />,
+                                    onClick: () =>
+                                        pickView({
+                                            running: false,
+                                            hasPr: false,
+                                            needsAnswer: false,
+                                        }),
+                                }}
+                            />
+                        )}
+                        {menuGap}
                         <ViewOption
                             label="Group by repository"
                             checked={view.group}
                             onPick={() => pickView({ group: !view.group })}
                         />
-                        {(runningCount > 0 || mergedCount > 0) && menuDivider}
+                        {(runningCount > 0 || mergedCount > 0) && menuGap}
                         {mergedCount > 0 && (
-                            <button
-                                type="button"
-                                role="menuitem"
-                                aria-label={`Archive merged, ${mergedCount}`}
-                                onClick={archiveMerged}
-                                className={menuItemClass}
-                            >
-                                <span>Archive merged</span>
-                                <span className="text-[#7B7A79] tabular-nums">{mergedCount}</span>
-                            </button>
+                            <MenuRow
+                                row={{
+                                    id: 'archive-merged',
+                                    label: 'Archive merged',
+                                    icon: <Archive className={menuIconClass} />,
+                                    count: mergedCount,
+                                    onClick: archiveMerged,
+                                }}
+                            />
                         )}
                         {runningCount > 0 && (
-                            <>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={stopRunning}
-                                    className={cn(
-                                        menuItemClass,
-                                        stopArmed &&
-                                            'text-amber-400 hover:text-amber-300 focus-visible:text-amber-300'
-                                    )}
-                                >
-                                    {stopArmed
+                            <MenuRow
+                                row={{
+                                    id: 'stop-running',
+                                    label: stopArmed
                                         ? `Stop ${runningCount} ${runningCount === 1 ? 'session' : 'sessions'}?`
-                                        : 'Stop running sessions'}
-                                </button>
-                            </>
+                                        : 'Stop running sessions',
+                                    icon: <Square className={menuIconClass} />,
+                                    tone: stopArmed ? 'warn' : undefined,
+                                    onClick: stopRunning,
+                                }}
+                            />
                         )}
                     </div>,
                     document.body
@@ -763,9 +797,14 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                             isArchived={Boolean(rowMenu.session.isArchived)}
                             isPinned={Boolean(rowMenu.session.isPinned)}
                             onTogglePin={fromRowMenu((s) => actions.togglePin(s))}
-                            canStop={isActive(rowMenu.session)}
+                            canStop={canStopSession(rowMenu.session)}
                             onOpenPullRequest={closing(rowLinks?.onOpenPullRequest)}
                             onNewInRepo={closing(rowLinks?.onNewInRepo)}
+                            onCopyLink={copyRowLink}
+                            isLinkCopied={copiedLinkOf === rowMenu.session.id}
+                            onInsights={fromRowMenu((s) => actions.openDialog('insights', s.id, s))}
+                            onFeedback={fromRowMenu((s) => actions.openDialog('feedback', s.id))}
+                            onReport={fromRowMenu((s) => actions.openDialog('report', s.id))}
                             onRename={fromRowMenu((s) => actions.openRename(s))}
                             onTags={fromRowMenu((s) => actions.openTags(s))}
                             onToggleArchive={fromRowMenu((s, i) => actions.toggleArchive(s, i))}

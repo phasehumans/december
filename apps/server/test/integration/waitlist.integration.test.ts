@@ -71,6 +71,8 @@ describe('Waitlist Module Integration Tests', () => {
             joinedAt: null,
             popupSeen: false,
             canShowPopup: false,
+            introSeen: false,
+            goal: null,
         })
 
         const rows = await prisma.featureWaitlist.count({ where: { userId: testUserId } })
@@ -122,5 +124,65 @@ describe('Waitlist Module Integration Tests', () => {
         const res = await get('/api/v1/waitlist/not-a-feature')
 
         expect(res.status).toBe(400)
+    })
+
+    it('7. POST /intro-seen sets introSeen once and keeps the first time', async () => {
+        const first = await post('/api/v1/waitlist/super-crew/intro-seen')
+
+        expect(first.status).toBe(200)
+        expect(first.body.data.introSeen).toBe(true)
+
+        const row = await prisma.featureWaitlist.findFirst({ where: { userId: testUserId } })
+        const seenAt = row?.introSeenAt?.toISOString()
+        expect(typeof seenAt).toBe('string')
+
+        const second = await post('/api/v1/waitlist/super-crew/intro-seen')
+        expect(second.status).toBe(200)
+        const again = await prisma.featureWaitlist.findFirst({ where: { userId: testUserId } })
+        expect(again?.introSeenAt?.toISOString()).toBe(seenAt)
+    })
+
+    it('8. POST /join saves the picked goal, and a later pick replaces it', async () => {
+        const first = await post('/api/v1/waitlist/super-crew/join').send({ goal: 'ci' })
+
+        expect(first.status).toBe(200)
+        expect(first.body.data.goal).toBe('ci')
+
+        const second = await post('/api/v1/waitlist/super-crew/join').send({ goal: 'reviews' })
+        expect(second.status).toBe(200)
+        expect(second.body.data.goal).toBe('reviews')
+        expect(second.body.data.joinedAt).toBe(first.body.data.joinedAt)
+    })
+
+    it('9. POST /join without a goal keeps the saved goal', async () => {
+        const res = await post('/api/v1/waitlist/super-crew/join')
+
+        expect(res.status).toBe(200)
+        expect(res.body.data.goal).toBe('reviews')
+    })
+
+    it('10. POST /join with an unknown goal is rejected (400) and saves nothing', async () => {
+        const res = await post('/api/v1/waitlist/super-crew/join').send({ goal: 'drop tables' })
+
+        expect(res.status).toBe(400)
+        const row = await prisma.featureWaitlist.findFirst({ where: { userId: testUserId } })
+        expect(row?.goal).toBe('reviews')
+    })
+
+    it('11. POST /join with extra fields is rejected (400)', async () => {
+        const res = await post('/api/v1/waitlist/super-crew/join').send({
+            goal: 'ci',
+            joinedAt: '2020-01-01T00:00:00.000Z',
+        })
+
+        expect(res.status).toBe(400)
+    })
+
+    it('12. POST /intro-seen needs a token (401)', async () => {
+        const res = await request(app)
+            .post('/api/v1/waitlist/super-crew/intro-seen')
+            .set('x-forwarded-for', getRandomIP())
+
+        expect(res.status).toBe(401)
     })
 })

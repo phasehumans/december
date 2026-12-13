@@ -6,7 +6,7 @@
 import { prisma } from '@december/database'
 import { checkMcpUrl } from '@december/shared'
 import { decryptText } from '@december/shared/crypto'
-import { createGuardedMcpFetch, MCP_REFUSAL_REASONS } from '@december/tools'
+import { createGuardedMcpFetch, MCP_REFUSAL_REASONS, McpClientManager } from '@december/tools'
 
 import { envInt } from './env-number'
 import { resolveSecretsEncKey } from './llm-source'
@@ -484,6 +484,51 @@ export const connectAgentMcpServers = (data: {
         },
         save: saveMcpCheck,
     })
+}
+
+/**
+ * Retry on the MCPs tab: connects one saved server on its own, with no run, saves what it
+ * answered and closes the connection. The same checks as a run: the guarded fetch, the
+ * time limit and the saved status. A server of another user, or one that is gone, is skipped.
+ */
+export const checkSavedMcpServer = async (data: { userId: string; mcpServerId: string }) => {
+    const { userId, mcpServerId } = data
+    const server = await prisma.userMcpServer.findFirst({
+        where: { id: mcpServerId, userId },
+        select: {
+            id: true,
+            name: true,
+            url: true,
+            transport: true,
+            auth: true,
+            encryptedHeaders: true,
+            enabled: true,
+            disabledTools: true,
+        },
+    })
+    if (!server) return { status: 'SKIPPED' as const }
+
+    const manager = new McpClientManager({ remoteFetch: guardedMcpFetch })
+    try {
+        // a server that is off is still checked when the user asks for it
+        const [result] = await connectUserMcpServers({
+            servers: [{ ...server, enabled: true }],
+            disabledMcps: [],
+            readHeaders: readMcpHeaders,
+            connect: (name, config) =>
+                manager.connectServer(
+                    name,
+                    config as Parameters<McpClientManager['connectServer']>[1]
+                ),
+            drop: (name) => manager.removeServer(name),
+            save: saveMcpCheck,
+        })
+        return { status: result?.status ?? 'error' }
+    } finally {
+        await manager.disconnectAll().catch((error: unknown) => {
+            console.warn('[WORKER] could not close the mcp check connection:', error)
+        })
+    }
 }
 
 /** closes the mcp connections of a run that ended; a new run connects again */

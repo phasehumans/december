@@ -116,9 +116,7 @@ export const FreeCreditsSection: React.FC = () => {
               ? request?.rejectReason
                   ? `Declined: ${request.rejectReason}`
                   : 'Declined'
-              : status === 'PENDING'
-                ? 'Requested'
-                : `${amount} in credits, once`
+              : `${amount} in credits, once`
 
     return (
         <SettingsSection title="Free credits" description="Credits to try December, and to share.">
@@ -130,6 +128,19 @@ export const FreeCreditsSection: React.FC = () => {
                         className={outlineButtonClass}
                     >
                         Request {amount}
+                    </button>
+                )}
+                {/* a sent request keeps its button in place, grey, until an admin answers (BL1) */}
+                {status === 'PENDING' && (
+                    <button
+                        type="button"
+                        disabled
+                        className={cn(
+                            outlineButtonClass,
+                            'opacity-50 cursor-default hover:bg-transparent'
+                        )}
+                    >
+                        Requested
                     </button>
                 )}
             </SettingsRow>

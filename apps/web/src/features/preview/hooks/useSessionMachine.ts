@@ -17,7 +17,7 @@ export const useSessionMachine = (sessionId?: string | null) => {
     const [isResuming, setIsResuming] = React.useState(false)
     const [resumeError, setResumeError] = React.useState<string | null>(null)
 
-    const { data: session } = useQuery({
+    const query = useQuery({
         queryKey: ['session', sessionId],
         queryFn: () => (sessionId ? sessionAPI.getSession(sessionId) : null),
         enabled: Boolean(sessionId),
@@ -26,6 +26,8 @@ export const useSessionMachine = (sessionId?: string | null) => {
             return status === 'starting' ? 3000 : false
         },
     })
+
+    const session = query.data
 
     const status: MachineStatus = sessionId ? machineStatusOf(session) : 'none'
 
@@ -61,5 +63,5 @@ export const useSessionMachine = (sessionId?: string | null) => {
         }
     }, [sessionId, queryClient])
 
-    return { status, session, resume, isResuming, resumeError }
+    return { status, session, resume, isResuming, resumeError, query }
 }

@@ -1,7 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { useGitlabConnection } from './useGitlabConnection'
-
 import { profileAPI, toRepoList, type GithubRepo } from '@/features/profile/api/profile'
 import { ApiError } from '@/shared/api/client'
 
@@ -39,14 +37,12 @@ const updatedAtOf = (repo: GithubRepo) => {
 }
 
 /**
- * The user's repositories on every connected git host, newest first (B11). Each host is only
- * asked when it is connected, and one host failing keeps the other host's repositories (B3).
+ * The user's GitHub repositories, newest first (B11). The web app shows GitHub only: GitLab
+ * has no connect and no repositories here (RP3); the server and the CLI keep it.
  */
 export const useConnectedRepos = (data: { enabled: boolean; isGithubConnected: boolean }) => {
     const { enabled, isGithubConnected } = data
-    const gitlab = useGitlabConnection(enabled)
     const githubEnabled = enabled && isGithubConnected
-    const gitlabEnabled = enabled && gitlab.isConnected
 
     const github = useQuery({
         queryKey: ['github-repos'],
@@ -56,42 +52,22 @@ export const useConnectedRepos = (data: { enabled: boolean; isGithubConnected: b
         // a cache saved before the list had its own fields is a plain array
         select: toRepoList,
     })
-    const gitlabRepos = useQuery({
-        queryKey: ['gitlab-repos'],
-        queryFn: profileAPI.getGitlabRepos,
-        enabled: gitlabEnabled,
-        staleTime: REPO_LIST_STALE_MS,
-        select: toRepoList,
-    })
 
     const githubState = hostState({ ...github, isEnabled: githubEnabled })
-    const gitlabState = hostState({ ...gitlabRepos, isEnabled: gitlabEnabled })
-    const repos = [...(github.data?.repos ?? []), ...(gitlabRepos.data?.repos ?? [])].sort(
-        (a, b) => updatedAtOf(b) - updatedAtOf(a)
-    )
+    const repos = [...(github.data?.repos ?? [])].sort((a, b) => updatedAtOf(b) - updatedAtOf(a))
 
     return {
         repos,
-        isLoading: githubState === 'loading' || gitlabState === 'loading',
-        isGitlabConnected: gitlab.isConnected,
-        isGitlabReady: gitlab.isReady,
+        isLoading: githubState === 'loading',
         githubState,
-        gitlabState,
         /** GitHub accounts whose install could not be read (B12) */
         unavailableAccounts: github.data?.unavailable ?? [],
-        /** a host has more than 1,000 repositories */
-        isTruncated: Boolean(github.data?.truncated || gitlabRepos.data?.truncated),
-        // refetch() ignores `enabled`, so only ask the hosts that are connected
-        refetch: () =>
-            Promise.all([
-                githubEnabled ? github.refetch() : null,
-                gitlabEnabled ? gitlabRepos.refetch() : null,
-            ]),
-        isRefetching: github.isRefetching || gitlabRepos.isRefetching,
-        /** every connected host failed */
-        isError:
-            (githubState === 'error' || githubState === 'reconnect' || !githubEnabled) &&
-            (gitlabState === 'error' || gitlabState === 'reconnect' || !gitlabEnabled) &&
-            (githubEnabled || gitlabEnabled),
+        /** more than 1,000 repositories */
+        isTruncated: Boolean(github.data?.truncated),
+        // refetch() ignores `enabled`, so only ask when GitHub is connected
+        refetch: () => (githubEnabled ? github.refetch() : Promise.resolve(null)),
+        isRefetching: github.isRefetching,
+        /** GitHub is connected and its list failed */
+        isError: githubEnabled && (githubState === 'error' || githubState === 'reconnect'),
     }
 }

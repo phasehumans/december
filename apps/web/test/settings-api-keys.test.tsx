@@ -8,10 +8,13 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { render, fireEvent, screen, cleanup, waitFor, act } = await import('@testing-library/react')
+const { render, fireEvent, screen, cleanup, waitFor, act, within } =
+    await import('@testing-library/react')
 const { ProfileModelKeysSettings } =
     await import('../src/features/profile/components/ProfileModelKeysSettings')
 const { byokAPI } = await import('../src/features/profile/api/byok')
+const { MODEL_KEYS_GRID } = await import('../src/features/profile/components/settingsStyles')
+const { formatListDate } = await import('../src/shared/lib/format')
 
 import type { ByokCredential, ByokList } from '../src/features/profile/api/byok'
 
@@ -158,14 +161,15 @@ describe('API keys page: the list', () => {
         expect(groq.textContent).toContain('Groq')
         expect(groq.textContent).toContain('••••abcd')
         expect(groq.textContent).toContain('2 models')
-        expect(groq.textContent).toContain('checked')
-        expect(groq.textContent).not.toContain('last used')
+        // R4: one short line on phones; the check date is on desktop only
+        expect(groq.textContent).toContain('not used yet')
+        expect(groq.textContent).not.toContain('checked')
 
         const openai = screen.getByTestId('byok-row-openai')
         expect(openai.textContent).toContain('••••wxyz')
         expect(openai.textContent).toContain('1 model')
         expect(openai.textContent).not.toContain('1 models')
-        expect(openai.textContent).toContain('last used')
+        expect(openai.textContent).toContain('used Nov')
     })
 
     it('shows dots alone for a key with no hint', async () => {
@@ -431,6 +435,17 @@ describe('API keys page: add a key', () => {
     })
 })
 
+/** phones: the row's one ⋯ menu (R4), then one of its items */
+const choosePhone = (label: string) => {
+    const row = screen.getByTestId('byok-row-groq')
+    fireEvent.click(within(row).getByRole('button', { name: 'Options for Groq key' }))
+    const item = within(row)
+        .getAllByRole('button', { name: label })
+        .find((button) => !button.getAttribute('aria-label'))
+    if (!item) throw new Error(`no menu item ${label}`)
+    fireEvent.click(item)
+}
+
 describe('API keys page: check again', () => {
     it('checks the key and shows the new model count', async () => {
         mockList()
@@ -439,22 +454,19 @@ describe('API keys page: check again', () => {
         spies.push(refreshSpy)
         renderPage()
         await screen.findByTestId('byok-row-groq')
-        fireEvent.click(screen.getByRole('button', { name: 'Check Groq key again' }))
+        choosePhone('Check again')
 
         await waitFor(() => expect(refreshSpy).toHaveBeenCalledWith('groq'))
         await waitFor(() =>
             expect(screen.getByTestId('byok-row-groq').textContent).toContain('Checking...')
         )
-        const checkButton = screen.getByRole('button', {
-            name: 'Check Groq key again',
-        }) as HTMLButtonElement
-        expect(checkButton.disabled).toBe(true)
-        // a second click while it runs sends nothing
-        fireEvent.click(checkButton)
-        expect(refreshSpy).toHaveBeenCalledTimes(1)
+        // the ⋯ menu is a spinner while the check runs, so nothing sends a second one
         expect(
-            (screen.getByRole('button', { name: 'Remove Groq key' }) as HTMLButtonElement).disabled
-        ).toBe(true)
+            within(screen.getByTestId('byok-row-groq')).queryByRole('button', {
+                name: 'Options for Groq key',
+            })
+        ).toBeNull()
+        expect(refreshSpy).toHaveBeenCalledTimes(1)
 
         const refreshed = { ...GROQ, models: ['a', 'b', 'c'] }
         saved = [refreshed]
@@ -473,12 +485,9 @@ describe('API keys page: check again', () => {
         )
         renderPage()
         await screen.findByTestId('byok-row-groq')
-        fireEvent.click(screen.getByRole('button', { name: 'Check Groq key again' }))
+        choosePhone('Check again')
         expect(await screen.findByText('Groq says this account has no credits.')).toBeDefined()
-        expect(
-            (screen.getByRole('button', { name: 'Check Groq key again' }) as HTMLButtonElement)
-                .disabled
-        ).toBe(false)
+        expect(screen.getByTestId('byok-row-groq').textContent).not.toContain('Checking...')
     })
 
     it('loads the list again after a check fails, so a removed key goes away', async () => {
@@ -492,7 +501,7 @@ describe('API keys page: check again', () => {
         renderPage()
         await screen.findByTestId('byok-row-groq')
         const callsBefore = listSpy.mock.calls.length
-        fireEvent.click(screen.getByRole('button', { name: 'Check Groq key again' }))
+        choosePhone('Check again')
         await waitFor(() => expect(listSpy.mock.calls.length).toBeGreaterThan(callsBefore))
         await waitFor(() => expect(screen.queryByTestId('byok-row-groq')).toBeNull())
     })
@@ -505,7 +514,7 @@ describe('API keys page: remove a key', () => {
         spies.push(removeSpy)
         renderPage()
         await screen.findByTestId('byok-row-groq')
-        fireEvent.click(screen.getByRole('button', { name: 'Remove Groq key' }))
+        choosePhone('Remove')
         expect(await screen.findByText('Remove Groq key')).toBeDefined()
         expect(
             screen.getByText('December stops using this key. You can add it again later.')
@@ -525,7 +534,7 @@ describe('API keys page: remove a key', () => {
         spies.push(removeSpy)
         renderPage()
         await screen.findByTestId('byok-row-groq')
-        fireEvent.click(screen.getByRole('button', { name: 'Remove Groq key' }))
+        choosePhone('Remove')
         const submit = (await screen.findByRole('button', { name: 'Remove' })) as HTMLButtonElement
         fireEvent.submit(submit.closest('form')!)
         await waitFor(() => expect(removeSpy).toHaveBeenCalledWith('groq'))
@@ -541,7 +550,7 @@ describe('API keys page: remove a key', () => {
         spies.push(removeSpy)
         renderPage()
         await screen.findByTestId('byok-row-groq')
-        fireEvent.click(screen.getByRole('button', { name: 'Remove Groq key' }))
+        choosePhone('Remove')
         const form = (await screen.findByRole('button', { name: 'Remove' })).closest('form')!
         fireEvent.submit(form)
         fireEvent.submit(form)
@@ -555,24 +564,150 @@ describe('API keys page: remove a key', () => {
     })
 })
 
+describe('API keys page: desktop rows', () => {
+    const cellsOf = (element: HTMLElement) =>
+        Array.from(element.children).map((cell) => cell.textContent)
+
+    /** opens the ⋯ menu of a desktop row and clicks one item */
+    const choose = (provider: string, name: string, label: string) => {
+        const row = screen.getByTestId(`byok-desktop-row-${provider}`)
+        fireEvent.click(within(row).getByRole('button', { name: `Options for ${name} key` }))
+        const item = within(row)
+            .getAllByRole('button', { name: label })
+            .find((button) => !button.getAttribute('aria-label'))
+        if (!item) throw new Error(`no menu item ${label}`)
+        fireEvent.click(item)
+    }
+
+    it('shows one Usage grid row per key under a header band, and the phone row only on phones', async () => {
+        saved = [GROQ, OPENAI]
+        mockList()
+        renderPage()
+        const groq = await screen.findByTestId('byok-desktop-row-groq')
+        const groqClasses = groq.className.split(/\s+/)
+        expect(groqClasses).toContain('hidden')
+        expect(groqClasses).toContain('lg:grid')
+        for (const name of MODEL_KEYS_GRID.split(/\s+/)) expect(groqClasses).toContain(name)
+        expect(screen.getByTestId('byok-row-groq').className.split(/\s+/)).toContain('lg:hidden')
+
+        // Provider, Key, Models, Checked, Last used and the ⋯ menu
+        expect(cellsOf(groq)).toEqual([
+            'Groq',
+            '••••abcd',
+            '2 models',
+            formatListDate(GROQ.verifiedAt),
+            '-',
+            '',
+        ])
+        expect(cellsOf(screen.getByTestId('byok-desktop-row-openai'))).toEqual([
+            'OpenAI',
+            '••••wxyz',
+            '1 model',
+            formatListDate(OPENAI.verifiedAt),
+            formatListDate(OPENAI.lastUsedAt!),
+            '',
+        ])
+        // the desktop row has one button: the ⋯ menu, no icon buttons
+        expect(
+            within(groq)
+                .getAllByRole('button')
+                .map((button) => button.getAttribute('aria-label'))
+        ).toEqual(['Options for Groq key'])
+
+        // the header band shows on desktop only
+        const header = screen.getByText('Last used').parentElement as HTMLElement
+        expect(cellsOf(header)).toEqual(['Provider', 'Key', 'Models', 'Checked', 'Last used', ''])
+        expect(header.parentElement!.className.split(/\s+/)).toContain('hidden')
+        expect(header.parentElement!.className.split(/\s+/)).toContain('lg:block')
+    })
+
+    it('has no header band when there are no keys', async () => {
+        saved = []
+        mockList()
+        renderPage()
+        await screen.findByText('No keys yet')
+        expect(screen.queryByText('Last used')).toBeNull()
+    })
+
+    it('the ⋯ menu checks the key again, and a second Check again while it runs sends nothing', async () => {
+        mockList()
+        const pending = deferred<{ credential: ByokCredential }>()
+        const refreshSpy = spyOn(byokAPI, 'refresh').mockImplementation(() => pending.promise)
+        spies.push(refreshSpy)
+        renderPage()
+        await screen.findByTestId('byok-desktop-row-groq')
+        const row = screen.getByTestId('byok-desktop-row-groq')
+        fireEvent.click(within(row).getByRole('button', { name: 'Options for Groq key' }))
+        expect(
+            within(row)
+                .getAllByRole('button')
+                .filter((button) => !button.getAttribute('aria-label'))
+                .map((button) => button.textContent)
+        ).toEqual(['Check again', 'Remove'])
+        fireEvent.click(within(row).getByRole('button', { name: 'Check again' }))
+
+        await waitFor(() => expect(refreshSpy).toHaveBeenCalledWith('groq'))
+        await waitFor(() => expect(row.textContent).toContain('Checking...'))
+        choose('groq', 'Groq', 'Check again')
+        expect(refreshSpy).toHaveBeenCalledTimes(1)
+        // Remove waits for the check
+        choose('groq', 'Groq', 'Remove')
+        expect(screen.queryByText('Remove Groq key')).toBeNull()
+
+        const refreshed = { ...GROQ, models: ['a', 'b', 'c'] }
+        saved = [refreshed]
+        await act(async () => pending.resolve({ credential: refreshed }))
+        await waitFor(() =>
+            expect(screen.getByTestId('byok-desktop-row-groq').textContent).toContain('3 models')
+        )
+    })
+
+    it('the ⋯ menu Remove asks first, then removes the key', async () => {
+        mockList()
+        const removeSpy = spyOn(byokAPI, 'remove').mockImplementation(async () => {
+            saved = []
+            return null
+        })
+        spies.push(removeSpy)
+        renderPage()
+        await screen.findByTestId('byok-desktop-row-groq')
+        choose('groq', 'Groq', 'Remove')
+        expect(await screen.findByText('Remove Groq key')).toBeDefined()
+        expect(removeSpy).not.toHaveBeenCalled()
+        const submit = (await screen.findByRole('button', { name: 'Remove' })) as HTMLButtonElement
+        fireEvent.submit(submit.closest('form')!)
+        await waitFor(() => expect(removeSpy).toHaveBeenCalledWith('groq'))
+        await waitFor(() => expect(screen.queryByTestId('byok-desktop-row-groq')).toBeNull())
+    })
+})
+
 describe('API keys page on a phone', () => {
     it('keeps both row actions, and shows the confirm as a sheet with one full-width button', async () => {
         setPhone(true)
         mockList()
         renderPage()
         await screen.findByTestId('byok-row-groq')
-        const check = screen.getByRole('button', { name: 'Check Groq key again' })
-        const remove = screen.getByRole('button', { name: 'Remove Groq key' })
-        // a larger tap area on phones
-        expect(check.className).toContain('p-2')
-        expect(remove.className).toContain('p-2')
+        // R4: one ⋯ menu with both actions, no icon buttons
+        const row = screen.getByTestId('byok-row-groq')
+        expect(within(row).queryByRole('button', { name: 'Check Groq key again' })).toBeNull()
+        fireEvent.click(within(row).getByRole('button', { name: 'Options for Groq key' }))
+        expect(
+            within(row)
+                .getAllByRole('button')
+                .filter((button) => !button.getAttribute('aria-label'))
+                .map((button) => button.textContent)
+        ).toEqual(['Check again', 'Remove'])
         // the Add key button shows on phones too, beside the search
         const add = screen.getByRole('button', { name: 'Add key' })
         expect(add.className.split(/\s+/)).not.toContain('hidden')
         expect(add.textContent).toBe('Add key')
         expect(screen.getByLabelText('Search keys')).toBeDefined()
 
-        fireEvent.click(remove)
+        fireEvent.click(
+            within(row)
+                .getAllByRole('button', { name: 'Remove' })
+                .find((button) => !button.getAttribute('aria-label'))!
+        )
         const submit = (await screen.findByRole('button', { name: 'Remove' })) as HTMLButtonElement
         expect(submit.className).toContain('w-full')
         expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()

@@ -16,6 +16,10 @@ export type RunningSandbox = {
     startedAt: string
     costInCents: number
     sandboxStatus: 'STARTING' | 'RUNNING'
+    /** the agent works now, so the idle time does not run. older servers do not send it */
+    working?: boolean
+    /** when the idle sweep pauses it if nothing happens before; null while the agent works */
+    stopsAt?: string | null
 }
 
 /** the state a stop leads to. the worker gets there a moment later */
@@ -40,7 +44,13 @@ const stop = (sessionId: string) =>
         method: 'POST',
     })
 
+const stopAll = () =>
+    apiRequest<{ stopped: number; failed: number }>('/session/sandboxes/stop', {
+        method: 'POST',
+    })
+
 export const sandboxAPI = {
+    stopAll,
     getSettings,
     updateSettings,
     getRunning,

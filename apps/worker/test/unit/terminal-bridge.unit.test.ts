@@ -58,6 +58,26 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         expect(mockSandbox.pty.create).toHaveBeenCalled()
     })
 
+    it('opens the shell in the home folder when the session has no /workspace', async () => {
+        const cwds: string[] = []
+        mockSandbox.pty.create = mock(async (opts: any) => {
+            cwds.push(opts.cwd)
+            if (opts.cwd === '/workspace') throw new Error('cwd /workspace does not exist')
+            return mockPtyHandle
+        })
+        E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+        await E2BSandboxService.provisionSandbox({ sessionId: 'term-sess-norepo' })
+
+        await TerminalBridgeService.handleTerminalAttach({ sessionId: 'term-sess-norepo' })
+
+        expect(cwds).toEqual(['/workspace', '/home/user'])
+        expect(TerminalBridgeService.getPtySession('term-sess-norepo')?.pid).toBe(4321)
+        const shells = publishedEvents.find((event) =>
+            event.channel.startsWith('session_terminal_shells:term-sess-norepo')
+        )
+        expect(JSON.parse(shells?.message ?? '{}').shells).toEqual([{ id: 's1', name: 'Shell 1' }])
+    })
+
     it('should forward terminal input keystrokes to active sandbox pty process', async () => {
         E2BSandboxService.setMockClient({
             create: async () => mockSandbox,
@@ -352,5 +372,255 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         await TerminalBridgeService.handleTerminalInput({ sessionId: 'term-cap', data: big })
         await TerminalBridgeService.handleTerminalInput({ sessionId: 'term-cap', data: big })
         expect(TerminalBridgeService.getPtySession('term-cap')?.inputQueue).toEqual([big])
+    })
+
+    describe('shells (TM2-B)', () => {
+        let nextPid: number
+        let ends: Map<number, () => void>
+
+        beforeEach(() => {
+            nextPid = 100
+            ends = new Map()
+            mockSandbox.pty.create = mock(async (opts: any) => {
+                const pid = nextPid++
+                const handlers = mockSandbox.pty._handlers ?? new Map()
+                handlers.set(pid, opts.onData)
+                mockSandbox.pty._handlers = handlers
+                return {
+                    pid,
+                    wait: () => new Promise<void>((resolve) => ends.set(pid, resolve)),
+                }
+            })
+        })
+
+        const shellsPublished = () =>
+            publishedEvents
+                .filter((e) => e.channel.startsWith('session_terminal_shells:'))
+                .map((e) => JSON.parse(e.message).shells)
+
+        it('makes Shell 2 with its own PTY, and keys and output stay per shell', async () => {
+            E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-1' })
+            await TerminalBridgeService.handleTerminalAttach({
+                sessionId: 'shells-1',
+                socketId: 'a',
+            })
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'shells-1',
+                action: 'create',
+            })
+
+            expect(TerminalBridgeService.listShells('shells-1')).toEqual([
+                { id: 's1', name: 'Shell 1' },
+                { id: 's2', name: 'Shell 2' },
+            ])
+            expect(TerminalBridgeService.getPtySession('shells-1', 's2')?.pid).toBe(101)
+            expect(shellsPublished().at(-1)).toHaveLength(2)
+
+            await TerminalBridgeService.handleTerminalInput({
+                sessionId: 'shells-1',
+                shellId: 's2',
+                data: 'ls\r',
+            })
+            const call = (mockSandbox.pty.sendInput as any).mock.calls.at(-1)
+            expect(call[0]).toBe(101)
+
+            mockSandbox.pty._handlers.get(101)(Buffer.from('in two'))
+            mockSandbox.pty._handlers.get(100)(Buffer.from('in one'))
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            expect(
+                publishedEvents.filter((e) => e.channel === 'session_terminal_data:shells-1:s2')
+            ).toEqual([{ channel: 'session_terminal_data:shells-1:s2', message: 'in two' }])
+            // Shell 1 keeps the channel of before
+            expect(
+                publishedEvents.filter((e) => e.channel === 'session_terminal_data:shells-1')
+            ).toEqual([{ channel: 'session_terminal_data:shells-1', message: 'in one' }])
+
+            // a reload gets the old output of each shell, named
+            publishedEvents = []
+            await TerminalBridgeService.handleTerminalAttach({
+                sessionId: 'shells-1',
+                socketId: 'b',
+            })
+            const replays = publishedEvents
+                .filter((e) => e.channel === 'session_terminal_replay:shells-1')
+                .map((e) => JSON.parse(e.message))
+            expect(replays).toEqual([
+                { socketId: 'b', data: 'in one' },
+                { socketId: 'b', data: 'in two', shellId: 's2' },
+            ])
+        })
+
+        it('stops at 4 shells, and a closed number is used again', async () => {
+            E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-cap' })
+            await TerminalBridgeService.handleTerminalAttach({ sessionId: 'shells-cap' })
+            for (let i = 0; i < 5; i += 1) {
+                await TerminalBridgeService.handleShellAction({
+                    sessionId: 'shells-cap',
+                    action: 'create',
+                })
+            }
+            expect(TerminalBridgeService.listShells('shells-cap').map((s) => s.id)).toEqual([
+                's1',
+                's2',
+                's3',
+                's4',
+            ])
+            expect(mockSandbox.pty.create).toHaveBeenCalledTimes(4)
+
+            // keys for a fifth shell make nothing
+            await TerminalBridgeService.handleTerminalInput({
+                sessionId: 'shells-cap',
+                shellId: 's9',
+                data: 'x',
+            })
+            expect(mockSandbox.pty.create).toHaveBeenCalledTimes(4)
+
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'shells-cap',
+                action: 'close',
+                shellId: 's2',
+            })
+            expect(mockSandbox.pty.kill).toHaveBeenCalledWith(101)
+            expect(TerminalBridgeService.listShells('shells-cap').map((s) => s.id)).toEqual([
+                's1',
+                's3',
+                's4',
+            ])
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'shells-cap',
+                action: 'create',
+            })
+            expect(TerminalBridgeService.listShells('shells-cap').map((s) => s.id)).toEqual([
+                's1',
+                's2',
+                's3',
+                's4',
+            ])
+        })
+
+        it('renames with clean text and clears the replay', async () => {
+            E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-name' })
+            await TerminalBridgeService.handleTerminalAttach({ sessionId: 'shells-name' })
+
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'shells-name',
+                action: 'rename',
+                shellId: 's1',
+                name: '  server\u001b[31m logs that are much too long to fit  ',
+            })
+            expect(TerminalBridgeService.listShells('shells-name')[0]?.name).toBe(
+                'server[31m logs that are much to'
+            )
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'shells-name',
+                action: 'rename',
+                shellId: 's1',
+                name: '   ',
+            })
+            expect(TerminalBridgeService.listShells('shells-name')[0]?.name).toBe(
+                'server[31m logs that are much to'
+            )
+
+            mockSandbox.pty._handlers.get(100)(Buffer.from('secret'))
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'shells-name',
+                action: 'clear',
+                shellId: 's1',
+            })
+            expect(TerminalBridgeService.getPtySession('shells-name')?.buffer).toBe('')
+        })
+
+        it('exit ends only that shell while the sandbox runs', async () => {
+            const { prisma } = await import('@december/database')
+            const user = await prisma.user.create({
+                data: { email: `term-exit-${Date.now()}@example.com`, name: 'Term' },
+            })
+            const session = await prisma.session.create({
+                data: { userId: user.id, title: 't', vmId: 'vm-exit', sandboxStatus: 'RUNNING' },
+            })
+            try {
+                E2BSandboxService.setMockClient({ connectById: async () => mockSandbox })
+                await TerminalBridgeService.handleTerminalAttach({ sessionId: session.id })
+                await TerminalBridgeService.handleShellAction({
+                    sessionId: session.id,
+                    action: 'create',
+                })
+                publishedEvents = []
+                ends.get(101)?.()
+                const end = Date.now() + 2000
+                while (TerminalBridgeService.listShells(session.id).length > 1) {
+                    if (Date.now() > end) break
+                    await new Promise((resolve) => setTimeout(resolve, 10))
+                }
+                await new Promise((resolve) => setTimeout(resolve, 20))
+                expect(TerminalBridgeService.listShells(session.id)).toEqual([
+                    { id: 's1', name: 'Shell 1' },
+                ])
+                expect(shellsPublished().at(-1)).toEqual([{ id: 's1', name: 'Shell 1' }])
+                const status = publishedEvents.filter(
+                    (e) => e.channel === `session_terminal_status:${session.id}`
+                )
+                expect(JSON.parse(status.at(-1)!.message).status).toBe('ready')
+            } finally {
+                await TerminalBridgeService.destroyPtySession({ sessionId: session.id })
+                await prisma.session.delete({ where: { id: session.id } })
+                await prisma.user.delete({ where: { id: user.id } })
+            }
+        })
+
+        it('reads the shell from the redis channel; a bad shell id is dropped', async () => {
+            E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-redis' })
+            let handler: any = null
+            TerminalBridgeService.setMockRedisSubscriber({
+                psubscribe: mock(async () => {}),
+                punsubscribe: mock(async () => {}),
+                quit: mock(async () => {}),
+                on: (event: string, fn: any) => {
+                    if (event === 'pmessage') handler = fn
+                },
+            })
+            await TerminalBridgeService.start()
+            await handler('session_terminal_attach:*', 'session_terminal_attach:shells-redis', '{}')
+            await handler(
+                'session_terminal_shell:*',
+                'session_terminal_shell:shells-redis',
+                JSON.stringify({ action: 'create' })
+            )
+            expect(TerminalBridgeService.getPtySession('shells-redis', 's2')?.pid).toBe(101)
+
+            await handler(
+                'session_terminal_input:*',
+                'session_terminal_input:shells-redis:s2',
+                'pwd\r'
+            )
+            expect((mockSandbox.pty.sendInput as any).mock.calls.at(-1)[0]).toBe(101)
+            const before = (mockSandbox.pty.sendInput as any).mock.calls.length
+            await handler(
+                'session_terminal_input:*',
+                'session_terminal_input:shells-redis:../x',
+                'pwd\r'
+            )
+            expect((mockSandbox.pty.sendInput as any).mock.calls.length).toBe(before)
+
+            await handler(
+                'session_terminal_resize:*',
+                'session_terminal_resize:shells-redis',
+                JSON.stringify({ cols: 90, rows: 20, shellId: 's2' })
+            )
+            expect(mockSandbox.pty.resize).toHaveBeenCalledWith(101, { cols: 90, rows: 20 })
+
+            await handler(
+                'session_terminal_shell:*',
+                'session_terminal_shell:shells-redis',
+                JSON.stringify({ action: 'drop-table' })
+            )
+            expect(TerminalBridgeService.listShells('shells-redis')).toHaveLength(2)
+            await TerminalBridgeService.stop()
+        })
     })
 })

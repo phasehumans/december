@@ -4,15 +4,18 @@ import React from 'react'
 import { AssistantTurn } from './AssistantTurn'
 import { ChatMessage } from './ChatMessage'
 import { ChatPromptInput } from './ChatPromptInput'
+import { ChatScrollRuler, USER_MESSAGE_ATTR } from './ChatScrollRuler'
 import { LiveLine } from './LiveLine'
 import { PlanStrip } from './PlanStrip'
 import { QueuedMessages } from './QueuedMessages'
 import { SpendLimitQuestionCard } from './SpendLimitQuestionCard'
+import { NoticeDivider } from './StepRows'
 
 import type { ChatSidebarProps, Message, MessageBlock } from '@/features/chat/types'
 import type { PromptInputSubmitOptions } from '@/features/home/types'
 
 import { useAppStore } from '@/app/store'
+import { useChatNotices } from '@/features/chat/hooks/useChatNotices'
 import {
     finishesPlan,
     latestPlan,
@@ -42,6 +45,14 @@ const parseTime = (value?: string): number | null => {
     return Number.isFinite(ms) ? ms : null
 }
 
+/** the first line of a message, for the ruler's hover label */
+const firstLine = (content: string): string => {
+    const line = (content || '').split('\n').find((part) => part.trim()) ?? ''
+    const text = line.trim()
+    if (!text) return 'Your message'
+    return text.length > 80 ? `${text.slice(0, 80)}…` : text
+}
+
 export const ChatThread: React.FC<ChatSidebarProps> = ({
     notice,
     messages,
@@ -66,6 +77,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     const [hasNewActivity, setHasNewActivity] = React.useState(false)
     // more than a screen of chat below the view: the round button takes you back down
     const [farFromBottom, setFarFromBottom] = React.useState(false)
+    // the ruler on the right edge shows (desktop, the chat scrolls): the native bar hides
+    const [isRulerShown, setIsRulerShown] = React.useState(false)
     const prevMessagesLengthRef = React.useRef(messages.length)
     const [isMounted, setIsMounted] = React.useState(false)
     const isOpening = useAppStore((state) => state.isProjectOpening)
@@ -169,10 +182,11 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     }, [])
 
     const rows = React.useMemo(() => groupChatRows(messages), [messages])
+    // notice rows ("You restarted Chromium") as they happen
+    useChatNotices(projectId)
 
     // the turn December works on now: the last one, when the run streams in this tab or the
     // turn comes after the last message of the user
-    const lastRow = rows[rows.length - 1]
     let lastTurnIndex = -1
     for (let i = rows.length - 1; i >= 0; i--) {
         if (rows[i]!.type === 'turn') {
@@ -184,7 +198,11 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     const lastTurnMessage =
         lastTurn?.type === 'turn' ? lastTurn.messages[lastTurn.messages.length - 1] : undefined
     const liveTurnIndex =
-        isGenerating && lastTurn && (lastRow === lastTurn || Boolean(lastTurnMessage?.local))
+        isGenerating &&
+        lastTurn &&
+        // a notice row after the turn does not end it
+        (rows.slice(lastTurnIndex + 1).every((row) => row.type === 'notice') ||
+            Boolean(lastTurnMessage?.local))
             ? lastTurnIndex
             : -1
 
@@ -202,6 +220,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                 prompt = row.message
                 continue
             }
+            if (row.type === 'notice') continue
             const finishes = row.messages.some((_, offset) =>
                 finishesPlan(messages, row.startIndex + offset)
             )
@@ -274,12 +293,24 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                             renderNow - sentAt < 2000
                         // more room above a message than under it: each one sits with its answer
                         return (
-                            <div key={row.key} className={cn(index > 0 && 'mt-3')}>
+                            <div
+                                key={row.key}
+                                className={cn(index > 0 && 'mt-3')}
+                                {...{ [USER_MESSAGE_ATTR]: firstLine(row.message.content) }}
+                            >
                                 <ChatMessage
                                     content={row.message.content}
                                     attachments={row.message.attachments}
+                                    review={row.message.review}
                                     rise={rise}
                                 />
+                            </div>
+                        )
+                    }
+                    if (row.type === 'notice') {
+                        return (
+                            <div key={row.key} data-testid="chat-notice">
+                                <NoticeDivider label={row.text} />
                             </div>
                         )
                     }
@@ -354,7 +385,6 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     onStop={
                         projectId ? () => generationAPI.stopSessionStream(projectId) : undefined
                     }
-                    compact
                 />
             </div>
         </div>
@@ -397,19 +427,31 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         >
             {header}
             <div className="flex-1 flex flex-col overflow-hidden w-full relative">
-                <div
-                    ref={scrollContainerRef}
-                    onScroll={handleScroll}
-                    className="flex-1 overflow-y-auto overflow-x-hidden p-5 space-y-4 chat-scrollbar"
-                >
+                {/* the ruler sits on the right edge of the messages, centred between the
+                    header and the box; the native bar hides while it shows */}
+                <div className="relative flex-1 min-h-0 flex flex-col">
                     <div
+                        ref={scrollContainerRef}
+                        onScroll={handleScroll}
                         className={cn(
-                            'w-full space-y-4',
-                            isPreviewCollapsed && 'max-w-xl mx-auto px-2 md:px-0'
+                            'relative flex-1 overflow-y-auto overflow-x-hidden p-5 space-y-4 chat-scrollbar',
+                            isRulerShown && 'no-scrollbar pr-9'
                         )}
                     >
-                        {messagesList}
+                        <div
+                            className={cn(
+                                'w-full space-y-4',
+                                isPreviewCollapsed && 'max-w-xl mx-auto px-2 md:px-0'
+                            )}
+                        >
+                            {messagesList}
+                        </div>
                     </div>
+                    <ChatScrollRuler
+                        scrollRef={scrollContainerRef}
+                        contentRef={contentRef}
+                        onShownChange={setIsRulerShown}
+                    />
                 </div>
 
                 <div className="shrink-0 bg-[#141414] pt-3 pl-2.5 pr-2.5 pb-2.5">

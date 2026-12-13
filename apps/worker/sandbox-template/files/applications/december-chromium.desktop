@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Chromium
+Exec=december-open chromium %u
+Icon=december-chromium
+Terminal=false
+StartupNotify=false
+X-December-Order=1
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+Categories=Network;WebBrowser;

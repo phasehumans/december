@@ -138,10 +138,10 @@ describe('the model button text', () => {
         text: string
     }> = [
         {
-            name: 'credits with no model or level read as the start: Sonnet 5.5 at Medium',
+            name: 'credits with no model or level read as the start: Opus 5.5 at Medium',
             props: {},
             keys: 'none',
-            text: 'Sonnet 5.5 · Medium',
+            text: 'Opus 5.5 · Medium',
         },
         {
             name: 'credits on Opus 5.5 at High',
@@ -229,8 +229,9 @@ describe('the model menu on desktop', () => {
         fireEvent.click(box.getByRole('button', { name: 'Select Model' }))
         const names = box.getAllByRole('menuitemradio').map((item) => item.textContent?.trim())
         expect(names).toEqual([
-            'Claude Sonnet 5.5',
             'Claude Opus 5.5',
+            'Claude Fable 5.2',
+            'Claude Sonnet 5.5',
             'Claude Haiku 5.5',
             ...ALL_LEVELS,
         ])
@@ -359,7 +360,12 @@ describe('the model on a phone', () => {
                 within(page.getByRole('dialog', { name: 'Configuration' })).getByText('Model')
             )
             const models = within(page.getByRole('dialog', { name: 'Models' }))
-            for (const name of ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']) {
+            for (const name of [
+                'Claude Opus 5.5',
+                'Claude Fable 5.2',
+                'Claude Sonnet 5.5',
+                'Claude Haiku 5.5',
+            ]) {
                 expect(models.getByRole('menuitemradio', { name })).not.toBeNull()
             }
             const levels = within(models.getByRole('group', { name: 'Reasoning' }))
@@ -480,7 +486,7 @@ describe('the prompt controller and the level', () => {
         const { result } = openBox()
         act(() => result.current.handleSelectModel('gpt-5.1', 'openai', 'CREDITS'))
         expect(result.current.selectedSource).toBe('CREDITS')
-        expect(result.current.selectedModel).toBe('claude-sonnet-5-5')
+        expect(result.current.selectedModel).toBe('claude-opus-5-5')
         expect(result.current.selectedProvider).toBe('anthropic')
     })
 
@@ -569,7 +575,7 @@ describe('Switch to December credits under an own-key error', () => {
         ).toBeNull()
     })
 
-    test('with no credits model used yet it picks Claude Sonnet 5.5, and keeps the level when it fits', () => {
+    test('with no credits model used yet it picks Claude Opus 5.5, and keeps the level when it fits', () => {
         const store = useModelSelection.getState()
         store.select({ model: 'gpt-5.1', provider: 'openai', source: 'OWN_KEY' })
         store.setLevel('low')
@@ -580,7 +586,7 @@ describe('Switch to December credits under an own-key error', () => {
         )
         expect(useModelSelection.getState()).toMatchObject({
             source: 'CREDITS',
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             level: 'low',
         })
     })
@@ -694,7 +700,7 @@ describe('the slash menu and the model', () => {
         expect(list.queryByText('Low')).toBeNull()
     })
 
-    test('/model on credits lists the three Claude models with the picked one selected', () => {
+    test('/model on credits lists the four Claude models with the picked one selected', () => {
         useModelSelection
             .getState()
             .select({ model: 'claude-haiku-5-5', provider: 'anthropic', source: 'CREDITS' })
@@ -702,10 +708,11 @@ describe('the slash menu and the model', () => {
         typeIn(container, '/model')
         press(container, 'Enter')
         const names = optionNames(container)
-        expect(names).toHaveLength(3)
-        expect(names[0]).toContain('Claude Sonnet 5.5')
-        expect(names[1]).toContain('Claude Opus 5.5')
-        expect(names[2]).toContain('Claude Haiku 5.5')
+        expect(names).toHaveLength(4)
+        expect(names[0]).toContain('Claude Opus 5.5')
+        expect(names[1]).toContain('Claude Fable 5.2')
+        expect(names[2]).toContain('Claude Sonnet 5.5')
+        expect(names[3]).toContain('Claude Haiku 5.5')
         // the key models are not on the credits list
         expect(names.some((name) => name.includes('gpt-5.1'))).toBe(false)
         const selected = within(container)

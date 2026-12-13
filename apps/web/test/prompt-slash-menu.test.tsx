@@ -325,7 +325,7 @@ describe('slash menu on Home', () => {
         // the model button in the footer follows
         expect(useModelSelection.getState().level).toBe('high')
         expect(screen.getByRole('button', { name: 'Select Model' }).textContent).toContain(
-            'Sonnet 5.5 · High'
+            'Opus 5.5 · High'
         )
         expect(onModelChange).not.toHaveBeenCalled()
         expect(box().value).toBe('')
@@ -335,10 +335,10 @@ describe('slash menu on Home', () => {
         press('Enter')
         expect(list().getByText('Claude Opus 5.5')).not.toBeNull()
         expect(list().queryByText('GPT-4o')).toBeNull()
-        fireEvent.click(list().getByText('Claude Opus 5.5'))
+        fireEvent.click(list().getByText('Claude Fable 5.2'))
         expect(useModelSelection.getState()).toMatchObject({
             source: 'CREDITS',
-            model: 'claude-opus-5-5',
+            model: 'claude-fable-5-2',
         })
     })
 
@@ -712,7 +712,7 @@ describe('skills and MCP servers from the server', () => {
             branch: undefined,
             gitRef: undefined,
             issueNumber: undefined,
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             planFirst: false,
             effort: 'medium',
             disabledMcps: ['linear'],
@@ -721,7 +721,7 @@ describe('skills and MCP servers from the server', () => {
             sessionId: 'session-new',
             projectId: 'session-new',
             prompt: 'write the notes for 2.4',
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             billingSource: 'CREDITS',
             planFirst: false,
             effort: 'medium',
@@ -751,7 +751,7 @@ describe('skills and MCP servers from the server', () => {
             sessionId: 'session-1',
             projectId: 'session-1',
             prompt: 'now the notes',
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             billingSource: 'CREDITS',
             planFirst: false,
             effort: 'medium',
@@ -955,7 +955,7 @@ describe('model control', () => {
             // the footer has no switch: only the text
             expect(screen.queryByRole('radiogroup', { name: 'Model source' })).toBeNull()
             const text = screen.getByRole('button', { name: 'Select Model' })
-            expect(text.textContent).toBe('Sonnet 5.5')
+            expect(text.textContent).toBe('Opus 5.5')
 
             // on credits the text opens the Claude models, with the levels under them
             fireEvent.click(text)
@@ -967,7 +967,7 @@ describe('model control', () => {
             const sheet = within(screen.getByRole('dialog', { name: 'Configuration' }))
             expect(sheet.getByText('Run on')).not.toBeNull()
             expect(sheet.getByText('Model')).not.toBeNull()
-            expect(sheet.getByText('Sonnet 5.5 · Medium')).not.toBeNull()
+            expect(sheet.getByText('Opus 5.5 · Medium')).not.toBeNull()
             // plan first is /plan, and there is no saved default
             expect(sheet.queryByText('Plan first')).toBeNull()
             expect(sheet.queryByText('Set as default')).toBeNull()

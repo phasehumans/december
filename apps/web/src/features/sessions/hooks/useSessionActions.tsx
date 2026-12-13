@@ -7,6 +7,7 @@ import { SessionDeleteModal } from '../components/SessionDeleteModal'
 import { SessionRenameModal } from '../components/SessionRenameModal'
 import { SessionTagsModal } from '../components/SessionTagsModal'
 
+import { copySessionLink, useSessionDialogs } from './useSessionDialogs'
 import { useSessionListMutations } from './useSessionListMutations'
 
 import type { BackendSession, RemovedPin } from '@/features/sessions/api/session'
@@ -14,14 +15,13 @@ import type { DeleteModalState, RenameModalState } from '@/features/sessions/typ
 
 import { useAppStore } from '@/app/store'
 import { getViewForPath } from '@/app/types'
-import { generationAPI } from '@/features/generation/api/generation'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { STOP_REFRESH_MS, stopSessions } from '@/features/sessions/lib/stopSessions'
 
 /** how long "Archived · Undo" stays in the list (R8-b) */
 export const ARCHIVE_UNDO_MS = 5000
 
-/** the agent needs a moment to stop. the list is read again after this */
-const STOP_REFRESH_MS = 2000
+export { LINK_COPIED_MS, type SessionDialogKind } from './useSessionDialogs'
 
 export interface ArchivedUndo {
     session: BackendSession
@@ -59,6 +59,7 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
     const [renameModal, setRenameModal] = React.useState<RenameModalState>(closedRename)
     const [deleteModal, setDeleteModal] = React.useState<DeleteModalState>(closedDelete)
     const [tagsModal, setTagsModal] = React.useState(closedTags)
+    const dialogs = useSessionDialogs()
     const [undo, setUndo] = React.useState<ArchivedUndo | null>(null)
     const { confirmArchive, archiveModal } = useArchiveConfirm()
     const undoTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -163,9 +164,15 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
         refreshLists()
     }
 
-    /** stop only interrupts the agent, so the list is read again now and a moment later */
-    const stopMany = (sessionIds: string[]) => {
-        sessionIds.forEach((sessionId) => generationAPI.stopSessionStream(sessionId))
+    /** Stop session for each: ends the run and pauses the sandbox. the list is read again
+     * when the stops are done and a moment later, when the worker has paused the sandbox */
+    const stopMany = async (sessionIds: string[]) => {
+        const failure = await stopSessions(sessionIds)
+        if (failure) {
+            if (noticeTimer.current) clearTimeout(noticeTimer.current)
+            setNotice(failure)
+            noticeTimer.current = setTimeout(() => setNotice(null), ARCHIVE_UNDO_MS)
+        }
         void queryClient.invalidateQueries({ queryKey: ['sessions'] })
         setTimeout(
             () => void queryClient.invalidateQueries({ queryKey: ['sessions'] }),
@@ -184,6 +191,7 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
     const modals = (
         <>
             {archiveModal}
+            {dialogs.modals}
             <SessionRenameModal
                 isOpen={renameModal.isOpen}
                 value={renameModal.value}
@@ -236,6 +244,8 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
         stop,
         stopMany,
         deleteNow,
+        copyLink: copySessionLink,
+        openDialog: dialogs.openDialog,
         openRename: (session: BackendSession) =>
             setRenameModal({ isOpen: true, project: session as any, value: session.title || '' }),
         openTags: (session: BackendSession) => setTagsModal({ isOpen: true, project: session }),

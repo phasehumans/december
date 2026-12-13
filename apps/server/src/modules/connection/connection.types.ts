@@ -30,6 +30,9 @@ export type DeleteByName = {
     name: string
 }
 
+/** Retry on a saved mcp server: a worker connects it and saves the answer */
+export type CheckMcpServer = DeleteByName
+
 export type McpHeader = {
     key: string
     /** an empty value keeps the saved value of that header */

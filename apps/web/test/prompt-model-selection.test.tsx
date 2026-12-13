@@ -45,9 +45,9 @@ describe('model, reasoning level and provider routing', () => {
             { wrapper }
         )
 
-        // credits on Claude Sonnet 5.5 at Medium are the start
+        // credits on Claude Opus 5.5 at Medium are the start
         expect(result.current.selectedSource).toBe('CREDITS')
-        expect(result.current.selectedModel).toBe('claude-sonnet-5-5')
+        expect(result.current.selectedModel).toBe('claude-opus-5-5')
         expect(result.current.selectedLevel).toBe('medium')
 
         act(() => {
@@ -170,7 +170,12 @@ describe('model, reasoning level and provider routing', () => {
         expect(button.textContent).toContain('Sonnet 5.5 · Medium')
 
         fireEvent.click(button)
-        for (const name of ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']) {
+        for (const name of [
+            'Claude Opus 5.5',
+            'Claude Fable 5.2',
+            'Claude Sonnet 5.5',
+            'Claude Haiku 5.5',
+        ]) {
             expect(screen.getByRole('menuitemradio', { name })).toBeTruthy()
         }
         for (const name of ['Low', 'Medium', 'High', 'Extra high', 'Max']) {
@@ -240,7 +245,7 @@ describe('model, reasoning level and provider routing', () => {
             projectId: 'test-session-123',
             prompt: 'Test prompt',
             billingSource: 'CREDITS',
-            model: 'claude-sonnet-5-5',
+            model: 'claude-opus-5-5',
             effort: 'high',
         })
     })

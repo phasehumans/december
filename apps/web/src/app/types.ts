@@ -1,6 +1,6 @@
 import { ONBOARDING_PATH } from '@/features/onboarding/constants'
 
-export type ViewState = 'chat' | 'sessions' | 'pullrequests' | 'profile' | 'project'
+export type ViewState = 'chat' | 'sessions' | 'pullrequests' | 'supercrew' | 'profile' | 'project'
 
 export type ProfileTab =
     | 'Account'
@@ -66,6 +66,7 @@ const simpleViewToPath: Record<string, string> = {
     chat: '/',
     sessions: '/sessions',
     pullrequests: '/pull-requests',
+    supercrew: '/super-crew',
 }
 
 const simplePathToView: Record<string, ViewState> = Object.fromEntries(

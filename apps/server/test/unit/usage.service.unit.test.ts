@@ -56,8 +56,8 @@ describe('Usage Service - Unit Tests', () => {
         })
 
         it('charges auto and december-auto at the price of the default wallet model', () => {
-            const sonnet = usageService.calculateGenerationCost({
-                modelName: 'claude-sonnet-5-5',
+            const opus = usageService.calculateGenerationCost({
+                modelName: 'claude-opus-5-5',
                 inputTokens: 1000,
                 outputTokens: 1000,
             })
@@ -68,7 +68,7 @@ describe('Usage Service - Unit Tests', () => {
                         inputTokens: 1000,
                         outputTokens: 1000,
                     })
-                ).toBe(sonnet)
+                ).toBe(opus)
             }
         })
     })

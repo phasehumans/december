@@ -32,3 +32,7 @@ export const taskParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
     pid: z.coerce.number().int().min(2, 'Invalid process id').max(4_194_304, 'Invalid process id'),
 })
+
+export const taskLogQuerySchema = z.object({
+    offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+})

@@ -1,3 +1,15 @@
+import {
+    BarChart3,
+    Box,
+    Brain,
+    CreditCard,
+    FileText,
+    KeyRound,
+    Lock,
+    MessageSquare,
+    Puzzle,
+    UserCircle,
+} from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useSearchModel } from '../search/useSearchModel'
@@ -63,6 +75,77 @@ const useVisualViewport = (active: boolean) => {
     }, [active])
     return viewport
 }
+
+const iconClass = 'w-[15px] h-[15px]'
+
+/** the same icons as the sidebar and the settings list, so a row reads like its page */
+const SETTINGS_ICONS: Record<string, React.ReactNode> = {
+    account: <UserCircle className={iconClass} strokeWidth={1.5} />,
+    repositories: <Icons.Github className={iconClass} />,
+    'pull-requests': <Icons.GitPullRequest className={iconClass} strokeWidth={1.5} />,
+    sandbox: <Box className={iconClass} strokeWidth={1.5} />,
+    connections: <Icons.Connections className={iconClass} strokeWidth={1.5} />,
+    plugins: <Puzzle className={iconClass} strokeWidth={1.5} />,
+    skills: <Icons.Skills className={iconClass} />,
+    mcps: <Icons.Mcp className={iconClass} />,
+    memory: <Brain className={iconClass} strokeWidth={1.5} />,
+    secrets: <Lock className={iconClass} strokeWidth={1.5} />,
+    models: <KeyRound className={iconClass} strokeWidth={1.5} />,
+    billing: <CreditCard className={iconClass} strokeWidth={1.5} />,
+    usage: <BarChart3 className={iconClass} strokeWidth={1.5} />,
+}
+
+const itemIcon = (item: SearchItem): React.ReactNode => {
+    switch (item.id) {
+        case 'action-new-session':
+            return <Icons.Plus className={iconClass} />
+        case 'action-archive':
+            return <Icons.Archive className={iconClass} />
+        case 'action-sidebar':
+            return <Icons.SidebarToggle className={iconClass} />
+        case 'action-copy-cli':
+            return <Icons.Copy className={iconClass} />
+        case 'nav-sessions':
+            return <Icons.Folder className={iconClass} />
+        case 'nav-pull-requests':
+            return <Icons.GitPullRequest className={iconClass} strokeWidth={1.5} />
+        case 'nav-docs':
+            return <Icons.DocsBook className={iconClass} />
+        default:
+            break
+    }
+    switch (item.group) {
+        case 'Sessions':
+            return <MessageSquare className={iconClass} strokeWidth={1.5} />
+        case 'Repositories':
+            return <Icons.Github className={iconClass} />
+        case 'Docs':
+            return <FileText className={iconClass} strokeWidth={1.5} />
+        case 'Settings':
+            return (
+                SETTINGS_ICONS[item.id.replace(/^settings-/, '')] ?? (
+                    <Icons.Settings className={iconClass} />
+                )
+            )
+        default:
+            return null
+    }
+}
+
+const RowIcon: React.FC<{ isSelected: boolean; children: React.ReactNode }> = ({
+    isSelected,
+    children,
+}) => (
+    <span
+        aria-hidden
+        className={cn(
+            'shrink-0 w-4 h-4 flex items-center justify-center transition-colors',
+            isSelected ? 'text-[#D6D5D4]' : 'text-[#8E8E8E]'
+        )}
+    >
+        {children}
+    </span>
+)
 
 const Highlight: React.FC<{ text: string; indexes: number[] }> = ({ text, indexes }) => {
     if (indexes.length === 0) return <>{text}</>
@@ -284,6 +367,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                             >
                                 {row.kind === 'ask' ? (
                                     <>
+                                        <RowIcon isSelected={isSelected}>
+                                            <Icons.DecemberLogo
+                                                className="w-4 h-4"
+                                                strokeWidth={1.25}
+                                            />
+                                        </RowIcon>
                                         <span
                                             className={cn(
                                                 'shrink-0 font-medium',
@@ -424,6 +513,7 @@ const ItemRowContent: React.FC<{
 
     return (
         <>
+            <RowIcon isSelected={isSelected}>{itemIcon(item)}</RowIcon>
             <span
                 className={cn(
                     'min-w-0 truncate font-medium',

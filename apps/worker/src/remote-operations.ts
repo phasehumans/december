@@ -1,5 +1,6 @@
 import { PlatformAdapter } from '@december/agent'
 
+import { artifactSharedEvent, saveScreenshotArtifact } from './artifacts'
 import {
     BROWSER_DAEMON_PATH,
     BROWSER_DAEMON_SCRIPT,
@@ -7,10 +8,13 @@ import {
     BROWSER_RUNNER_SCRIPT,
 } from './browser-runner-script'
 import { browserStepLabel, recordBrowserStep } from './browser-steps'
+import { USER_HAS_SCREEN_TEXT, USER_USED_COMPUTER_TEXT, readScreenGate } from './computer-tool'
 import { subscribeWhenReady } from './redis-subscriber'
 import { executeCommand } from './runtime'
+import { readScreenNow } from './screen-sleep'
 import { shellQuote } from './shell-quote'
 
+import type { ArtifactStore } from './artifacts'
 import type {
     BrowserActionInput,
     BrowserActionResult,
@@ -22,6 +26,15 @@ import type {
     LspOperations,
     OutlineItem,
 } from '@december/shared'
+
+/** the runner's `screenPoint` (screen pixels of the element it acted on), or null */
+export const screenPointOfResult = (result: unknown): { x: number; y: number } | null => {
+    const point = (result as { screenPoint?: { x?: unknown; y?: unknown } } | null)?.screenPoint
+    const x = Number(point?.x)
+    const y = Number(point?.y)
+    if (!point || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) return null
+    return { x: Math.round(x), y: Math.round(y) }
+}
 
 const extractWordAtPosition = (lineContent: string, column: number): string | null => {
     if (!lineContent || column < 1) return null
@@ -71,6 +84,10 @@ export interface RemotePlatformAdapterOptions {
     onQuestionSettled?: () => Promise<unknown>
     // the stop signal of the run (#637): kills the command in flight, ends a wait for an answer
     signal?: AbortSignal
+    // where kept screenshots are saved; tests pass their own
+    artifactStore?: ArtifactStore
+    // starts the screen before the first browser step, so the kept browser opens headed on it
+    ensureScreen?: () => Promise<unknown>
 }
 
 export class RemotePlatformAdapter implements PlatformAdapter {
@@ -407,6 +424,55 @@ export class RemotePlatformAdapter implements PlatformAdapter {
     }
 
     private browserRunnerInstalled = false
+    // a screen that could not start in this run is not tried again: the browser runs headless
+    private screenStartFailed = false
+
+    /**
+     * Take over (CU3-B): no browser step while the user holds the screen. Starts the screen
+     * before the first step (CU2-B); the notice says the user used the computer since.
+     * `onScreen`: the screen is live, so the runner starts the kept browser on it.
+     */
+    private async browserScreenGate(): Promise<
+        { wait: string } | { notice: string; onScreen: boolean }
+    > {
+        const sessionId = this.options?.sessionId
+        const gate = await readScreenGate({
+            redis: sessionId ? this.options?.redisClient : null,
+            sessionId: sessionId ?? '',
+        })
+        if (gate.blocked) return { wait: USER_HAS_SCREEN_TEXT }
+        // before each step: a live screen costs one Redis read; a screen that went to sleep
+        // (DT10-A) or was stopped starts again, so steps never go headless after a sleep
+        let onScreen = false
+        if (!this.screenStartFailed && this.options?.ensureScreen) {
+            const screen = await readScreenNow({
+                redis: sessionId ? this.options?.redisClient : null,
+                sessionId: sessionId ?? '',
+            })
+            onScreen = screen.live
+            if (!screen.live) {
+                onScreen = await this.options.ensureScreen().then(
+                    () => true,
+                    (error: unknown) => {
+                        // the browser still runs, headless, when the screen cannot start
+                        this.screenStartFailed = true
+                        console.warn('[RemotePlatformAdapter] screen start failed:', error)
+                        return false
+                    }
+                )
+            }
+        }
+        return { notice: gate.userUsed ? `${USER_USED_COMPUTER_TEXT}\n` : '', onScreen }
+    }
+
+    /**
+     * One browser step. On a live screen the runner has DISPLAY=:0, so a kept browser it
+     * starts opens headed on the screen at once (no headless start, then a switch).
+     */
+    private runBrowserStep(payload: string, onScreen: boolean) {
+        const display = onScreen ? 'DISPLAY=:0 ' : ''
+        return this.bash.exec(`${display}node ${BROWSER_RUNNER_PATH} ${shellQuote(payload)}`)
+    }
 
     private async ensureBrowserRunner(): Promise<void> {
         if (this.browserRunnerInstalled) return
@@ -444,7 +510,8 @@ export class RemotePlatformAdapter implements PlatformAdapter {
     private async publishBrowserViewportUpdate(
         result: any,
         fallbackUrl?: string,
-        selector?: string
+        selector?: string,
+        toolCallId?: string
     ): Promise<void> {
         const sessionId = this.options?.sessionId
         const redis = this.options?.redisClient
@@ -458,11 +525,22 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             selector,
             targetLabel: result.targetLabel,
         })
-        // the step strip of the Computer tab: the step, and its picture in its own key
+        // where the element was on the screen (a headed Chromium on the screen), for the
+        // December pointer of the Computer tab; headless steps have none
+        const point = screenPointOfResult(result)
+        // the step strip of the Computer tab: the step, kept with its picture for the session
         const step = await recordBrowserStep({
             redis,
             sessionId,
-            step: { action, label, url, title: result.title || '', at: Date.now() },
+            step: {
+                action,
+                label,
+                url,
+                title: result.title || '',
+                at: Date.now(),
+                toolCallId: toolCallId ?? null,
+                ...(point ?? {}),
+            },
             screenshot: result.screenshotBase64 || undefined,
         })
 
@@ -470,6 +548,9 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             type: 'BrowserViewportUpdate',
             sessionId,
             stepId: step?.id ?? null,
+            toolCallId: toolCallId ?? null,
+            hasPicture: Boolean(step?.hasPicture),
+            ...(point ?? {}),
             label,
             url,
             title: result.title || '',
@@ -496,15 +577,34 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                 // Intentionally swallowed: Redis publish fallback
             })
         }
+
+        // a screenshot the agent took on purpose is kept in the Artifacts tab. the pictures
+        // of navigate, click and type are not. this never fails the browser step
+        if (action === 'screenshot' && result.screenshotBase64) {
+            await saveScreenshotArtifact({
+                sessionId,
+                screenshotBase64: String(result.screenshotBase64),
+                url: result.url || fallbackUrl || null,
+                title: result.title || null,
+                store: this.options?.artifactStore,
+                publish: async (artifact) => {
+                    if (typeof redis.publish !== 'function') return
+                    await redis.publish(
+                        `session_events:${sessionId}`,
+                        JSON.stringify(artifactSharedEvent(sessionId, artifact))
+                    )
+                },
+            })
+        }
     }
 
     browser: BrowserOperations = {
         navigate: async (url: string): Promise<BrowserNavigateResult> => {
+            const gate = await this.browserScreenGate()
+            if ('wait' in gate) return { text: gate.wait, consoleErrors: [], networkErrors: [] }
             await this.ensureBrowserRunner()
             const payload = JSON.stringify({ action: 'navigate', url })
-            const { output } = await this.bash.exec(
-                `node ${BROWSER_RUNNER_PATH} ${shellQuote(payload)}`
-            )
+            const { output } = await this.runBrowserStep(payload, gate.onScreen)
 
             const parsed = this.parseBrowserResult(output)
             const result = parsed || {
@@ -519,18 +619,19 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             await this.publishBrowserViewportUpdate(result, url)
 
             return {
-                text: result.text || result.output || '',
+                text: gate.notice + (result.text || result.output || ''),
                 consoleErrors: result.consoleErrors || [],
                 networkErrors: result.networkErrors || [],
                 error: result.error,
             }
         },
         action: async (params: BrowserActionInput): Promise<BrowserActionResult> => {
+            const gate = await this.browserScreenGate()
+            if ('wait' in gate) return { success: true, action: params.action, output: gate.wait }
             await this.ensureBrowserRunner()
-            const payload = JSON.stringify(params)
-            const { output } = await this.bash.exec(
-                `node ${BROWSER_RUNNER_PATH} ${shellQuote(payload)}`
-            )
+            const { toolCallId, ...runnerParams } = params
+            const payload = JSON.stringify(runnerParams)
+            const { output } = await this.runBrowserStep(payload, gate.onScreen)
 
             const parsed = this.parseBrowserResult(output)
             const result = parsed || {
@@ -548,13 +649,20 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                 params.action === 'click' ||
                 params.action === 'type'
             ) {
-                await this.publishBrowserViewportUpdate(result, params.url, params.selector)
+                await this.publishBrowserViewportUpdate(
+                    result,
+                    params.url,
+                    params.selector,
+                    toolCallId
+                )
             }
 
             return {
                 success: result.success ?? true,
                 action: params.action,
-                output: result.output,
+                output: gate.notice
+                    ? `${gate.notice}${result.output || result.text || `Browser action "${params.action}" completed successfully.`}`
+                    : result.output,
                 text: result.text,
                 screenshotPath: result.screenshotPath,
                 screenshotBase64: result.screenshotBase64,

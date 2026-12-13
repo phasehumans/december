@@ -151,6 +151,10 @@ export const useSkills = () => {
     }
 }
 
+/** a Retry waits this long for the worker's answer, reading the list this often */
+const MCP_CHECK_WAIT_MS = 30 * 1000
+const MCP_CHECK_POLL_MS = 2 * 1000
+
 export const useMcps = () => {
     const queryClient = useQueryClient()
 
@@ -234,6 +238,30 @@ export const useMcps = () => {
         [patchServer, savedServer]
     )
 
+    /**
+     * Retry on a server that failed: a worker connects it and saves the answer, so the list
+     * is read again until the server row has a new check time (up to MCP_CHECK_WAIT_MS).
+     */
+    const checkMcp = React.useCallback(
+        async (name: string) => {
+            const { checkedAt } = await connectionsAPI.checkMcpServer(name)
+            const startedAt = Date.now()
+            while (Date.now() - startedAt < MCP_CHECK_WAIT_MS) {
+                await new Promise((resolve) => setTimeout(resolve, MCP_CHECK_POLL_MS))
+                const list = await connectionsAPI.listMcpServers()
+                const row = list.find((server) => server.name === name)
+                if (!row || row.checkedAt !== checkedAt) {
+                    queryClient.setQueryData(CONNECTIONS_MCPS_KEY, list)
+                    refreshPromptBox()
+                    return
+                }
+            }
+            // no answer in time: the next session checks it again
+            void queryClient.invalidateQueries({ queryKey: CONNECTIONS_MCPS_KEY })
+        },
+        [queryClient, refreshPromptBox]
+    )
+
     const removeMcp = React.useCallback(
         async (name: string) => {
             await connectionsAPI.deleteMcpServer(name)
@@ -253,6 +281,7 @@ export const useMcps = () => {
         saveMcp,
         setMcpEnabled,
         setMcpToolEnabled,
+        checkMcp,
         removeMcp,
     }
 }

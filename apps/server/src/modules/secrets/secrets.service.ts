@@ -17,7 +17,6 @@ import type {
     EncryptData,
     DecryptData,
     CreateSecret,
-    BulkCreateSecrets,
     GetSecrets,
     GetSecretValue,
     DeleteSecret,
@@ -69,52 +68,6 @@ const createSecret = async (data: CreateSecret): Promise<SecretSummary> => {
         metadata: { repo: toApiRepo(repo) },
     })
     return { ...secret, repoFullName: toApiRepo(secret.repoFullName ?? '') }
-}
-
-const bulkCreateSecrets = async (data: BulkCreateSecrets) => {
-    const { userId, secrets, repoFullName } = data
-    const itemsToUpsert = secrets.map((item) => ({
-        name: item.name,
-        encryptedValue: encrypt({ text: item.value }),
-        note: item.note,
-        // an item with no repository field takes the repository of the whole import
-        repoFullName: toStoredRepo(
-            item.repoFullName === undefined ? repoFullName : item.repoFullName
-        ),
-    }))
-    const keyOf = (item: { name: string; repoFullName: string }) =>
-        `${item.repoFullName}\n${item.name}`
-
-    // one name two times for one repository: which value wins is not clear, so refuse it
-    const inList = new Set<string>()
-    for (const item of itemsToUpsert) {
-        if (inList.has(keyOf(item))) {
-            throw new AppError(`${item.name} is in the list more than one time.`, 400)
-        }
-        inList.add(keyOf(item))
-    }
-
-    // the secrets that are there already: their save is an update, the others are new
-    const before = await secretsRepository.findSecretsByUser(userId)
-    const known = new Set(before.map(keyOf))
-    const isKnown = (item: { name: string; repoFullName: string }) => known.has(keyOf(item))
-    const created = itemsToUpsert.filter((item) => !isKnown(item))
-    const updated = itemsToUpsert.filter(isKnown)
-    if (before.length + created.length > SECRETS_PER_USER_MAX) {
-        throw new AppError(TOO_MANY_SECRETS, 400)
-    }
-
-    // one transaction: every secret of the list is saved, or none is
-    const saved = await secretsRepository.bulkUpsertSecrets(userId, itemsToUpsert)
-    for (const [action, items] of [
-        ['secret.created', created],
-        ['secret.updated', updated],
-    ] as const) {
-        if (items.length === 0) continue
-        const target = items.map((item) => item.name).join(', ')
-        await auditService.recordForUser({ userId, action, target })
-    }
-    return { created: created.length, updated: updated.length, saved: saved.length }
 }
 
 const getSecrets = async (data: GetSecrets): Promise<SecretSummary[]> => {
@@ -205,7 +158,6 @@ export const secretsService = {
     encrypt,
     decrypt,
     createSecret,
-    bulkCreateSecrets,
     getSecrets,
     getSecretValue,
     deleteSecret,

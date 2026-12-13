@@ -22,12 +22,17 @@ import {
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
 import { SessionTags } from '@/features/sessions/components/SessionRowParts'
+import {
+    useCopySessionLink,
+    type OpenSessionDialog,
+} from '@/features/sessions/hooks/useCopySessionLink'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import {
     isNewTabClick,
     openSessionInNewTab,
     sessionPath,
 } from '@/features/sessions/lib/sessionLinks'
+import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
@@ -42,7 +47,7 @@ const STATE_TAG_CLASS: Record<PullRequestState, string> = {
 }
 
 /** the room the menu needs below the pointer or the ⋯ before it opens up instead */
-const MENU_ROOM = 320
+const MENU_ROOM = 400
 
 type RowAction = (row: PullRequestRow, event?: React.MouseEvent) => void
 
@@ -56,6 +61,8 @@ interface PullRequestListRowProps {
     onTags: RowAction
     onDelete: RowAction
     onStop: (sessionId: string, event?: React.MouseEvent) => void
+    /** Session insights, Give feedback and Report session (useSessionDialogs) */
+    onOpenDialog?: OpenSessionDialog
     /** Newest and Oldest show when the pull request was opened */
     showCreated: boolean
 }
@@ -132,6 +139,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
     onTags,
     onDelete,
     onStop,
+    onOpenDialog,
     showCreated,
 }) => {
     const [menuDirection, setMenuDirection] = React.useState<'down' | 'up'>('down')
@@ -142,6 +150,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
     const triggerRef = React.useRef<HTMLButtonElement>(null)
     const isPhone = useIsPhone()
     const linksFor = useSessionLinks()
+    const { isLinkCopied, copyLink } = useCopySessionLink(onCloseMenu)
 
     React.useEffect(() => {
         if (!isMenuOpen || isPhone) return
@@ -157,7 +166,6 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
     useMenuKeys(isMenuOpen && !isPhone, menuRef, triggerRef, onCloseMenu)
 
     const host = GIT_HOST_LABELS[row.gitProvider]
-    const isWorking = row.vmStatus === 'RUNNING' || row.vmStatus === 'PROVISIONING'
     const links = linksFor(pullRequestRowAsSession(row))
     // an "open" row of the dropdown closes the menu, then runs. the phone sheet closes itself
     const closing = (fn?: () => void) =>
@@ -169,12 +177,27 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
         })
     const menuProps = {
         isArchived: row.isArchived,
-        canStop: isWorking,
+        canStop: canStopSession(row),
         onTags: (event?: React.MouseEvent) => onTags(row, event),
         onToggleArchive: (event?: React.MouseEvent) => onToggleArchive(row, event),
         onStop: (event?: React.MouseEvent) => onStop(row.sessionId, event),
         onDelete: (event?: React.MouseEvent) => onDelete(row, event),
         openPullRequestLabel: `Open on ${host}`,
+        openPullRequestIcon: <HostIcon row={row} className="h-4 w-4" />,
+        // Copy link stays open a moment to show "Link copied", then closes the menu
+        onCopyLink: (event?: React.MouseEvent) => {
+            event?.stopPropagation()
+            copyLink(row.sessionId)
+        },
+        isLinkCopied,
+    }
+    // the dialogs close the dropdown first. the phone sheet closes itself
+    const dialogRow = (kind: Parameters<OpenSessionDialog>[0]) =>
+        onOpenDialog && (() => onOpenDialog(kind, row.sessionId))
+    const dialogProps = {
+        onInsights: dialogRow('insights'),
+        onFeedback: dialogRow('feedback'),
+        onReport: dialogRow('report'),
     }
 
     const openMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -254,9 +277,9 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                     >
                         <SessionSheetItems
                             {...menuProps}
+                            {...dialogProps}
                             onOpenPullRequest={links.onOpenPullRequest}
                             onNewInRepo={links.onNewInRepo}
-                            openPullRequestIcon={<HostIcon row={row} className="h-4 w-4" />}
                         />
                     </BottomSheet>
                 </div>
@@ -286,6 +309,9 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
         isNewTabClick(event) && !(event.target as HTMLElement).closest('a')
     const desktopMenuProps = {
         ...menuProps,
+        onInsights: closing(dialogProps.onInsights),
+        onFeedback: closing(dialogProps.onFeedback),
+        onReport: closing(dialogProps.onReport),
         onOpenPullRequest: closing(links.onOpenPullRequest),
         onNewInRepo: closing(links.onNewInRepo),
     }

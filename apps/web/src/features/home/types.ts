@@ -1,3 +1,4 @@
+import type { ReviewPayload } from '@/features/chat/lib/review'
 import type { PickableReasoningLevel } from '@december/shared/reasoning'
 import type { ReactNode } from 'react'
 
@@ -42,6 +43,8 @@ export interface PromptRunConfig {
     disabledMcps?: string[]
     /** the ids of the sessions mentioned with @session:, for this message only */
     sessionMentions?: string[]
+    /** line comments sent from the Changes tab, for this message only */
+    review?: ReviewPayload
 }
 
 export interface HomeHeroProps {

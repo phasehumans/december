@@ -291,10 +291,28 @@ export const useAppController = () => {
         state.setProjectLoadError(null)
     }, [resetGenerationRefs])
 
-    const handleBackFromOutput = React.useCallback(() => {
-        closeOpenSession()
-        navigate('/sessions')
-    }, [closeOpenSession, navigate])
+    // replace: the session entry gives way to /sessions (a back swipe from a session that was
+    // the first page, so the next back swipe does not land on it again)
+    // where the back button is taking the user from a session. the router moves to the new
+    // url in a transition, after the store change that closed the session: until it gets
+    // there, location still names a session link, and the deep-link code must not open it
+    // again
+    const leaveTargetRef = React.useRef<string | null>(null)
+    React.useEffect(() => {
+        const target = leaveTargetRef.current
+        if (!target) return
+        if (location.pathname === target || getViewForPath(location.pathname) !== 'project') {
+            leaveTargetRef.current = null
+        }
+    }, [location.pathname])
+    const handleBackFromOutput = React.useCallback(
+        (options?: { replace?: boolean }) => {
+            leaveTargetRef.current = '/sessions'
+            closeOpenSession()
+            navigate('/sessions', { replace: options?.replace })
+        },
+        [closeOpenSession, navigate]
+    )
 
     // the browser back and forward (a back swipe on a phone): when the page it lands on is
     // not the open session, the session closes, so that page shows. a link to another
@@ -305,19 +323,41 @@ export const useAppController = () => {
     React.useEffect(() => {
         closeOpenSessionRef.current = closeOpenSession
     }, [closeOpenSession])
+    // every link name the open session had: a rename (the phone sheet) closes with a back
+    // step, which lands on the entry with the old name. that entry is still this session
+    const openSessionSlugsRef = React.useRef<{ id: string | null; slugs: Set<string> }>({
+        id: null,
+        slugs: new Set(),
+    })
+    React.useEffect(() => {
+        const known = openSessionSlugsRef.current
+        if (known.id !== activeProjectId) {
+            openSessionSlugsRef.current = { id: activeProjectId, slugs: new Set() }
+        }
+        if (activeProjectId && activeProjectName) {
+            openSessionSlugsRef.current.slugs.add(toProjectSlug(activeProjectName))
+        }
+    }, [activeProjectId, activeProjectName])
     React.useEffect(() => {
         if (navigationType !== 'POP') return
         const state = useAppStore.getState()
         if (!state.activeProjectId) return
         if (getViewForPath(location.pathname) === 'project') {
             const slug = location.pathname.split('/').filter(Boolean).pop() ?? ''
-            const namesOpenSession =
-                slug === state.activeProjectId ||
-                slug === toProjectSlug(state.activeProjectName || '')
-            if (namesOpenSession) return
+            const currentSlug = toProjectSlug(state.activeProjectName || '')
+            if (slug === state.activeProjectId || slug === currentSlug) return
+            const known = openSessionSlugsRef.current
+            if (known.id === state.activeProjectId && known.slugs.has(slug)) {
+                // an old name: the session stays open, and the link gets its new name, so a
+                // reload still finds it
+                navigate(getPathForView('project', { projectSlug: currentSlug }), {
+                    replace: true,
+                })
+                return
+            }
         }
         closeOpenSessionRef.current()
-    }, [location.key, location.pathname, navigationType])
+    }, [location.key, location.pathname, navigationType, navigate])
 
     // a new session started on home gets its own history entry once it has an id, so a
     // back swipe from it returns to home
@@ -340,6 +380,7 @@ export const useAppController = () => {
         if (!isAuthenticated || activeProjectId || isProjectOpening || isNavigatingHomeRef.current)
             return
         if (sessionNotFoundPath === location.pathname) return
+        if (leaveTargetRef.current) return
 
         if (
             location.pathname.startsWith('/sessions/') ||

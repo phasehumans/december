@@ -192,7 +192,7 @@ describe('socket session ownership', () => {
     it('terminal output of a session goes only to its owner', async () => {
         const strangerData: unknown[] = []
         strangerSocket.on('TERMINAL_DATA', (data) => strangerData.push(data))
-        const ownerData = once<string>(ownerSocket, 'TERMINAL_DATA')
+        const ownerData = once<unknown>(ownerSocket, 'TERMINAL_DATA')
 
         strangerSocket.emit('join_session_terminal', { sessionId })
         ownerSocket.emit('join_session_terminal', { sessionId })
@@ -200,7 +200,20 @@ describe('socket session ownership', () => {
         await settle(ownerSocket)
         await publisher.publish(`session_terminal_data:${sessionId}`, 'secret output')
 
-        expect(await ownerData).toBe('secret output')
+        // TM2-B: the output says its shell; Shell 1 keeps the channel of before
+        expect(await ownerData).toEqual({ sessionId, shellId: 's1', data: 'secret output' })
+        const later: Array<{ shellId?: string }> = []
+        const collect = (payload: { shellId?: string }) => later.push(payload)
+        ownerSocket.on('TERMINAL_DATA', collect)
+        await publisher.publish(`session_terminal_data:${sessionId}:s3`, 'in shell 3')
+        await waitFor(() => later.some((item) => item.shellId === 's3'))
+        ownerSocket.off('TERMINAL_DATA', collect)
+        // another server on the same Redis (a dev server) can send it twice: same payload
+        const fromThree = later.filter((item) => item.shellId === 's3')
+        expect(fromThree.length).toBeGreaterThan(0)
+        for (const item of fromThree) {
+            expect(item).toEqual({ sessionId, shellId: 's3', data: 'in shell 3' } as any)
+        }
         await settle(strangerSocket)
         expect(strangerData).toEqual([])
     })
@@ -242,17 +255,95 @@ describe('socket session ownership', () => {
             await settle(ownerSocket)
             await settle(second)
 
-            const ownerData = once<string>(ownerSocket, 'TERMINAL_DATA')
+            const ownerData = once<unknown>(ownerSocket, 'TERMINAL_DATA')
             await publisher.publish(
                 `session_terminal_replay:${sessionId}`,
-                JSON.stringify({ socketId: ownerSocket.id, data: 'old output' })
+                JSON.stringify({ socketId: ownerSocket.id, data: 'old output', shellId: 's2' })
             )
-            expect(await ownerData).toBe('old output')
+            expect(await ownerData).toEqual({
+                sessionId,
+                shellId: 's2',
+                data: 'old output',
+                replay: true,
+            })
             await settle(second)
             expect(secondData).toEqual([])
         } finally {
             second.disconnect()
         }
+    })
+
+    it('keys and sizes go to the shell named; shell actions only from the owner (TM2-B)', async () => {
+        const inputTwo = `session_terminal_input:${sessionId}:s2`
+        const resize = `session_terminal_resize:${sessionId}`
+        const shell = `session_terminal_shell:${sessionId}`
+        await subscriber.subscribe(inputTwo, shell)
+        received.length = 0
+
+        strangerSocket.emit('join_session_terminal', { sessionId })
+        strangerSocket.emit('TERMINAL_SHELL', { sessionId, action: 'create' })
+        strangerSocket.emit('TERMINAL_INPUT', { sessionId, shellId: 's2', data: 'whoami\n' })
+        await settle(strangerSocket)
+
+        ownerSocket.emit('join_session_terminal', { sessionId })
+        ownerSocket.emit('TERMINAL_INPUT', { sessionId, shellId: 's2', data: 'pwd\n' })
+        // a shell id that is not one of s1 to s4 goes nowhere
+        ownerSocket.emit('TERMINAL_INPUT', { sessionId, shellId: 's2:x', data: 'bad\n' })
+        ownerSocket.emit('TERMINAL_RESIZE', { sessionId, shellId: 's2', cols: 90, rows: 20 })
+        ownerSocket.emit('TERMINAL_SHELL', { sessionId, action: 'create' })
+        ownerSocket.emit('TERMINAL_SHELL', {
+            sessionId,
+            action: 'rename',
+            shellId: 's2',
+            name: 'server',
+        })
+        ownerSocket.emit('TERMINAL_SHELL', { sessionId, action: 'drop', shellId: 's2' })
+        ownerSocket.emit('TERMINAL_SHELL', { sessionId, action: 'close' })
+        await waitFor(() => on(shell).length >= 2 && on(resize).length > 0)
+        await settle(ownerSocket)
+
+        expect(on(inputTwo)).toEqual(['pwd\n'])
+        expect(on(resize).map((message) => JSON.parse(message))).toEqual([
+            { cols: 90, rows: 20, shellId: 's2' },
+        ])
+        expect(on(shell).map((message) => JSON.parse(message))).toEqual([
+            { action: 'create' },
+            { action: 'rename', shellId: 's2', name: 'server' },
+        ])
+        ownerSocket.emit('leave_session_terminal', { sessionId })
+        strangerSocket.emit('leave_session_terminal', { sessionId })
+        await subscriber.unsubscribe(inputTwo, shell)
+    })
+
+    it('the shell list goes to the terminal room only (TM2-B)', async () => {
+        const strangerLists: unknown[] = []
+        strangerSocket.on('TERMINAL_SHELLS', (list) => strangerLists.push(list))
+        strangerSocket.emit('join_session_terminal', { sessionId })
+        ownerSocket.emit('join_session_terminal', { sessionId })
+        await settle(strangerSocket)
+        await settle(ownerSocket)
+
+        const list = once<unknown>(ownerSocket, 'TERMINAL_SHELLS')
+        await publisher.publish(
+            `session_terminal_shells:${sessionId}`,
+            JSON.stringify({
+                shells: [
+                    { id: 's1', name: 'Shell 1' },
+                    { id: 's2', name: 'server' },
+                    { id: 'x', name: 'bad' },
+                ],
+            })
+        )
+        expect(await list).toEqual({
+            sessionId,
+            shells: [
+                { id: 's1', name: 'Shell 1' },
+                { id: 's2', name: 'server' },
+            ],
+        })
+        await settle(strangerSocket)
+        expect(strangerLists).toEqual([])
+        ownerSocket.emit('leave_session_terminal', { sessionId })
     })
 
     it('screen frames reach only the owner who opened the Computer tab (CV-B)', async () => {

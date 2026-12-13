@@ -139,7 +139,7 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
         expect(iframe.src).toContain('http://localhost:5173')
     })
 
-    it('B1: the ports are read on mount; Browser | :3000 switches between the two', async () => {
+    it('B1 / CT6-C: the ports are read on mount; Desktop | App :3000 switches between the two', async () => {
         spies.splice(0).forEach((spy) => spy.mockRestore())
         spies.push(
             spyOn(sessionAPI, 'getSessionDesktopViewport').mockResolvedValue(null),
@@ -162,10 +162,10 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
         await waitFor(() => expect(screen.getByTestId('computer-view-switch')).toBeDefined())
         // the agent's picture first
         expect(screen.getByTestId('desktop-screenshot-image')).toBeDefined()
-        fireEvent.click(screen.getByRole('button', { name: ':3000' }))
+        fireEvent.click(screen.getByRole('button', { name: 'App :3000' }))
         const iframe = screen.getByTestId('desktop-preview-iframe') as HTMLIFrameElement
         expect(iframe.src).toBe('https://api.example.com/api/v1/sessions/s1/preview/3000')
-        fireEvent.click(screen.getByRole('button', { name: 'Browser' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Desktop' }))
         expect(screen.getByTestId('desktop-screenshot-image')).toBeDefined()
     })
 
@@ -188,6 +188,11 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
 
         render(<DesktopWorkspace sessionId="s1" />)
 
+        // CT3-B: folded under "2 steps"
+        await waitFor(() =>
+            expect(screen.getByTestId('computer-steps-button').textContent).toBe('2 steps')
+        )
+        fireEvent.click(screen.getByTestId('computer-steps-button'))
         await waitFor(() => expect(screen.getByText('Opened /login')).toBeDefined())
         fireEvent.click(screen.getByText('Opened /login'))
         await waitFor(() =>

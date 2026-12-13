@@ -1,6 +1,6 @@
 import { WALLET_HELPER_MODEL } from '@december/shared'
 
-import type { CodeSearchMatch, SandboxTask } from './sessioncommand.types'
+import type { CodeSearchMatch, SandboxTask, SandboxTaskLog } from './sessioncommand.types'
 
 /**
  * The model behind the commands that need one on the server (/btw, /compact, titles):
@@ -92,8 +92,11 @@ export const parseCodeSearchOutput = (stdout: string): CodeSearchMatch[] =>
 /** the line between the process list and the listening ports in the /tasks output */
 export const TASKS_PORTS_MARKER = '__DECEMBER_PORTS__'
 
-/** the processes, oldest first, then the TCP ports they listen on */
-export const TASKS_COMMAND = `ps -eo pid=,etimes=,args= --sort=start_time; echo ${TASKS_PORTS_MARKER}; ss -ltnpH 2>/dev/null || true`
+/** the line before the parent of each process (TM3-B groups a dev server with its children) */
+export const TASKS_PARENTS_MARKER = '__DECEMBER_PARENTS__'
+
+/** the processes, oldest first, then the TCP ports they listen on, then their parents */
+export const TASKS_COMMAND = `ps -eo pid=,etimes=,args= --sort=start_time; echo ${TASKS_PORTS_MARKER}; ss -ltnpH 2>/dev/null || true; echo ${TASKS_PARENTS_MARKER}; ps -eo pid=,ppid=`
 
 // processes of the machine itself, not started by the agent or the terminal
 const SYSTEM_PROCESS =
@@ -123,11 +126,21 @@ export const parseTasksOutput = (stdout: string): SandboxTask[] => {
     // the marker alone on a line: the shell that runs the command has it in its own line too
     const lines = stdout.split('\n')
     const markerAt = lines.findIndex((line) => line.trim() === TASKS_PORTS_MARKER)
+    const parentsAt = lines.findIndex((line) => line.trim() === TASKS_PARENTS_MARKER)
     const processLines = markerAt === -1 ? lines : lines.slice(0, markerAt)
     const ports =
         markerAt === -1
             ? new Map<number, number[]>()
-            : parseListeningPorts(lines.slice(markerAt + 1).join('\n'))
+            : parseListeningPorts(
+                  lines.slice(markerAt + 1, parentsAt > markerAt ? parentsAt : undefined).join('\n')
+              )
+    const parents = new Map<number, number>()
+    if (parentsAt !== -1) {
+        for (const line of lines.slice(parentsAt + 1)) {
+            const match = line.trim().match(/^(\d+)\s+(\d+)$/)
+            if (match) parents.set(Number(match[1]), Number(match[2]))
+        }
+    }
     return processLines
         .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
         .filter((match): match is RegExpMatchArray => Boolean(match))
@@ -144,7 +157,14 @@ export const parseTasksOutput = (stdout: string): SandboxTask[] => {
                 // the shell that runs this very command
                 !task.command.includes(TASKS_PORTS_MARKER)
         )
-        .map((task) => ({ ...task, ports: ports.get(task.pid) ?? [] }))
+        .map((task) => {
+            const parentPid = parents.get(task.pid)
+            return {
+                ...task,
+                ports: ports.get(task.pid) ?? [],
+                ...(parentPid !== undefined && { parentPid }),
+            }
+        })
 }
 
 /** stops a process and its children: TERM first, KILL after about 3 seconds */
@@ -155,6 +175,54 @@ export const buildStopTaskCommand = (pid: number): string => {
         `for i in 1 2 3 4 5 6; do kill -0 ${id} 2>/dev/null || exit 0; sleep 0.5; done`,
         `pkill -KILL -P ${id} 2>/dev/null; kill -KILL ${id} 2>/dev/null; true`,
     ].join('; ')
+}
+
+/** the most of a process log one read sends (TM3-B) */
+export const TASK_LOG_MAX_BYTES = 64 * 1024
+
+/** the first line of a log read: `__DECEMBER_LOG__ <running 0|1> <start> <size>` or `... none` */
+export const TASK_LOG_MARKER = '__DECEMBER_LOG__'
+
+/**
+ * Reads the log of a running process (TM3-B): the file its output goes to (the process or
+ * one of its children writes to a file, e.g. `bun run dev > dev.log 2>&1 &`), else the log
+ * of a hands-daemon op with that pid. From `offset` on, or the last 64 KB when the web has
+ * none, the file got shorter, or more than 64 KB is new.
+ */
+export const buildTaskLogCommand = (pid: number, offset?: number): string => {
+    const id = String(Math.trunc(pid))
+    const from = offset === undefined ? -1 : Math.max(0, Math.trunc(offset))
+    const max = TASK_LOG_MAX_BYTES
+    return [
+        `p=${id}; f=''; r=0; kill -0 $p 2>/dev/null && r=1`,
+        `for c in $p $(pgrep -P $p 2>/dev/null); do t=$(readlink /proc/$c/fd/1 2>/dev/null); case "$t" in /*) if [ -f "$t" ]; then f=$t; break; fi;; esac; done`,
+        `if [ -z "$f" ]; then for m in \${DECEMBER_OPS_DIR:-/tmp/december-ops}/*.meta.json; do [ -f "$m" ] || continue; if grep -q '"pid":'"$p"'[,}]' "$m"; then f="\${m%.meta.json}.log"; break; fi; done; fi`,
+        `if [ -z "$f" ] || [ ! -f "$f" ]; then echo "${TASK_LOG_MARKER} $r none"; exit 0; fi`,
+        `s=$(stat -c %s "$f"); o=${from}`,
+        `if [ "$o" -lt 0 ] || [ "$o" -gt "$s" ] || [ $((s - o)) -gt ${max} ]; then o=$((s > ${max} ? s - ${max} : 0)); fi`,
+        `echo "${TASK_LOG_MARKER} $r $o $s"`,
+        `tail -c +$((o + 1)) "$f" 2>/dev/null | head -c $((s - o))`,
+        `exit 0`,
+    ].join('\n')
+}
+
+/** the answer of a log read; `available: false` when the output goes to no file we can read */
+export const parseTaskLogOutput = (stdout: string): SandboxTaskLog => {
+    const at = stdout.indexOf(TASK_LOG_MARKER)
+    const empty = { available: false, running: false, start: 0, offset: 0, data: '' }
+    if (at === -1) return empty
+    const lineEnd = stdout.indexOf('\n', at)
+    const header = stdout
+        .slice(at, lineEnd === -1 ? undefined : lineEnd)
+        .trim()
+        .split(/\s+/)
+    const running = header[1] === '1'
+    if (header[2] === 'none' || header.length < 4) return { ...empty, running }
+    const start = Number(header[2])
+    const size = Number(header[3])
+    if (!Number.isFinite(start) || !Number.isFinite(size)) return { ...empty, running }
+    const data = lineEnd === -1 ? '' : stdout.slice(lineEnd + 1)
+    return { available: true, running, start, offset: size, data }
 }
 
 export const FILE_LIST_LIMIT = 5000

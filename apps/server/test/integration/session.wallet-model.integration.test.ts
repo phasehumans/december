@@ -280,9 +280,9 @@ describe('session model and reasoning level', () => {
                 sessionId,
                 billingSource: 'CREDITS',
             })
-            expect(turn).toMatchObject({ model: 'claude-sonnet-5-5', provider: 'anthropic' })
+            expect(turn).toMatchObject({ model: 'claude-opus-5-5', provider: 'anthropic' })
             expect(await savedConfig(sessionId)).toMatchObject({
-                model: 'claude-sonnet-5-5',
+                model: 'claude-opus-5-5',
                 provider: 'anthropic',
             })
         })

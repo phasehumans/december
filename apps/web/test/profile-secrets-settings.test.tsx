@@ -19,11 +19,9 @@ const { ChatPromptInput } = await import('../src/features/chat/components/ChatPr
 const { setSkeletonPreview } = await import('../src/shared/lib/skeletonPreview')
 const { formatListDate } = await import('../src/shared/lib/format')
 
-import type {
-    BulkCreateSecretsInput,
-    CreateSecretInput,
-    SecretSummary,
-} from '../src/features/profile/api/secrets'
+const { SECRETS_GRID } = await import('../src/features/profile/components/settingsStyles')
+
+import type { CreateSecretInput, SecretSummary } from '../src/features/profile/api/secrets'
 
 const row = (
     id: string,
@@ -85,25 +83,30 @@ const openAdd = async () => {
     ) as HTMLFormElement
 }
 
-const openBulk = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Bulk add' }))
-    const textarea = await screen.findByRole('textbox', { name: 'Secrets' })
-    return { textarea, form: textarea.closest('form') as HTMLFormElement }
-}
-
 /** the open Delete secret dialog (the Modal has no dialog role) */
 const deleteDialog = async () => {
     const heading = await screen.findByRole('heading', { name: 'Delete secret' })
     return heading.parentElement!.parentElement as HTMLElement
 }
 
-/** an item of the open ⋯ menu of a row (the desktop icon buttons have an aria-label) */
+/** the ⋯ buttons of a row: the phone row first, then the desktop row */
+const menuButtons = (id: string) =>
+    within(rowOf(id)).getAllByRole('button', { name: /^Options for / })
+
+/** an item of the open ⋯ menu of a row (the ⋯ button has an aria-label, an item has none) */
 const menuItem = (id: string, label: string) => {
     const item = within(rowOf(id))
         .getAllByRole('button', { name: label })
         .find((button) => !button.getAttribute('aria-label'))
     if (!item) throw new Error(`no menu item ${label}`)
     return item
+}
+
+/** opens the ⋯ menu of the desktop row and clicks one item */
+const choose = (id: string, label: string) => {
+    const buttons = menuButtons(id)
+    fireEvent.click(buttons[buttons.length - 1]!)
+    fireEvent.click(menuItem(id, label))
 }
 
 const submitButton = (form: HTMLFormElement) =>
@@ -115,7 +118,6 @@ describe('secrets settings page', () => {
     let secrets: SecretSummary[]
     let repos: Array<{ id: number; fullName: string; defaultBranch: string }>
     let created: CreateSecretInput[]
-    let bulk: BulkCreateSecretsInput[]
     let deleted: Array<[string, string | null | undefined]>
     let read: Array<[string, string | null | undefined]>
     let getSecretsCalls: number
@@ -132,7 +134,6 @@ describe('secrets settings page', () => {
             { id: 2, fullName: 'acme/api', defaultBranch: 'main' },
         ]
         created = []
-        bulk = []
         deleted = []
         read = []
         getSecretsCalls = 0
@@ -156,10 +157,6 @@ describe('secrets settings page', () => {
             const saved = row(`sec-${created.length}-new`, data.name, data.repoFullName ?? null)
             secrets = [saved, ...secrets]
             return { secret: saved }
-        })
-        spyOn(secretsAPI, 'bulkCreateSecrets').mockImplementation(async (data) => {
-            bulk.push(data)
-            return { created: data.secrets.length, updated: 0, saved: data.secrets.length }
         })
         spyOn(secretsAPI, 'deleteSecret').mockImplementation(async (name, repoFullName) => {
             deleted.push([name, repoFullName])
@@ -256,6 +253,38 @@ describe('secrets settings page', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
             expect((await screen.findAllByText('$BACK')).length).toBeGreaterThan(0)
             expect(screen.queryByText('Secrets did not load.')).toBeNull()
+        })
+
+        test('desktop: one row of the Usage grid with one ⋯ menu and no icon buttons', async () => {
+            wrap()
+            await screen.findAllByText('$DATABASE_URL')
+            const desktop = rowOf('sec-db').querySelector('.lg\\:grid') as HTMLElement
+            expect(desktop).not.toBeNull()
+            const classes = desktop.className.split(/\s+/)
+            expect(classes).toContain('hidden')
+            for (const name of SECRETS_GRID.split(/\s+/)) expect(classes).toContain(name)
+            expect(within(desktop).getByText('All')).not.toBeNull()
+            expect(within(desktop).getByText('Postgres')).not.toBeNull()
+            expect(
+                within(desktop)
+                    .getAllByRole('button')
+                    .map((b) => b.getAttribute('aria-label'))
+            ).toEqual(['Options for DATABASE_URL'])
+            // the old icon buttons are gone
+            expect(screen.queryByRole('button', { name: 'Show value' })).toBeNull()
+            expect(screen.queryByRole('button', { name: 'Copy value' })).toBeNull()
+            expect(screen.queryByRole('button', { name: 'Delete secret' })).toBeNull()
+
+            // the menu items, from the desktop ⋯ button
+            fireEvent.click(
+                within(desktop).getByRole('button', { name: 'Options for DATABASE_URL' })
+            )
+            expect(
+                within(desktop)
+                    .getAllByRole('button')
+                    .filter((b) => !b.getAttribute('aria-label'))
+                    .map((b) => b.textContent)
+            ).toEqual(['Show value', 'Copy value', 'Delete'])
         })
 
         test('the skeleton preview shows the skeleton over the rows', async () => {
@@ -363,7 +392,7 @@ describe('secrets settings page', () => {
             fireEvent.click(screen.getByLabelText('Next page'))
             await screen.findByText('2 of 2')
 
-            fireEvent.click(within(rowOf('s10')).getByRole('button', { name: 'Delete secret' }))
+            choose('s10', 'Delete')
             const dialog = await deleteDialog()
             fireEvent.click(within(dialog).getByRole('button', { name: 'Delete secret' }))
 
@@ -545,36 +574,25 @@ describe('secrets settings page', () => {
             ).toBe('')
         })
 
-        test('"Paste a .env file" opens the bulk dialog', async () => {
-            wrap()
-            await openAdd()
-            fireEvent.click(screen.getByRole('button', { name: 'Paste a .env file' }))
-            expect(await screen.findByRole('textbox', { name: 'Secrets' })).not.toBeNull()
-            expect(screen.queryByPlaceholderText('SERVICE_USERNAME')).toBeNull()
-        })
-
-        test('phones: Add secret shows beside the search, Bulk add is for wider screens', async () => {
+        test('Add secret shows beside the search on all screens, and there is no bulk add', async () => {
             wrap()
             await screen.findAllByText('$API_URL')
             const search = screen.getByLabelText('Search secrets')
             const [add] = screen.getAllByRole('button', { name: 'Add secret' })
-            const bulk = screen.getByRole('button', { name: 'Bulk add' })
-            expect(add.textContent).toBe('Add secret')
+            expect(add!.textContent).toBe('Add secret')
 
             // nothing from the button up to the toolbar hides it on phones
             const toolbar = search.closest('.justify-between') as HTMLElement
-            expect(toolbar.contains(add)).toBe(true)
-            for (let el: HTMLElement | null = add; el && el !== toolbar; el = el.parentElement) {
+            expect(toolbar.contains(add!)).toBe(true)
+            for (let el: HTMLElement | null = add!; el && el !== toolbar; el = el.parentElement) {
                 expect(el.className.split(/\s+/)).not.toContain('hidden')
             }
-            // Bulk add is still there for md and up; on phones it is in the Add secret dialog
-            expect(toolbar.contains(bulk)).toBe(true)
-            expect(bulk.className.split(/\s+/)).toContain('hidden')
-            expect(bulk.className.split(/\s+/)).toContain('md:block')
+            expect(screen.queryByRole('button', { name: 'Bulk add' })).toBeNull()
 
-            fireEvent.click(add)
+            fireEvent.click(add!)
             expect(await screen.findByPlaceholderText('SERVICE_USERNAME')).not.toBeNull()
-            expect(screen.getByRole('button', { name: 'Paste a .env file' })).not.toBeNull()
+            expect(screen.queryByRole('button', { name: 'Paste a .env file' })).toBeNull()
+            expect(screen.queryByRole('textbox', { name: 'Secrets' })).toBeNull()
         })
     })
 
@@ -626,118 +644,11 @@ describe('secrets settings page', () => {
         })
     })
 
-    describe('bulk add', () => {
-        test('reads a pasted .env file and sends its secrets, with no note', async () => {
-            wrap()
-            await screen.findAllByText('$API_URL')
-            const { textarea, form } = await openBulk()
-            typeInto(
-                textarea,
-                [
-                    '# keys',
-                    'export STRIPE_KEY=sk_test_1',
-                    'DATABASE_URL="postgres://u:p@h/db"',
-                    "QUOTED='a # b'",
-                    'PLAIN=value # comment',
-                    'EMPTY=',
-                    'my-key=1',
-                    'PLAIN=last',
-                ].join('\n')
-            )
-            expect(await screen.findByText('5 secrets')).not.toBeNull()
-            fireEvent.submit(form)
-
-            await waitFor(() => expect(bulk).toHaveLength(1))
-            expect(bulk[0]).toEqual({
-                secrets: [
-                    { name: 'STRIPE_KEY', value: 'sk_test_1' },
-                    { name: 'DATABASE_URL', value: 'postgres://u:p@h/db' },
-                    { name: 'QUOTED', value: 'a # b' },
-                    { name: 'PLAIN', value: 'last' },
-                    { name: 'MY_KEY', value: '1' },
-                ],
-                repoFullName: null,
-            })
-            await waitFor(() =>
-                expect(screen.queryByRole('textbox', { name: 'Secrets' })).toBeNull()
-            )
-            await waitFor(() => expect(getSecretsCalls).toBe(2))
-        })
-
-        test('says "1 secret" for one line', async () => {
-            wrap()
-            const { textarea } = await openBulk()
-            typeInto(textarea, 'A=1')
-            expect(await screen.findByText('1 secret')).not.toBeNull()
-        })
-
-        test('shows the first line that cannot be read and sends nothing', async () => {
-            wrap()
-            const { textarea, form } = await openBulk()
-            typeInto(textarea, 'GOOD=1\nPATH=/bin\nno equals here')
-            expect(
-                await screen.findByText('Line 2: PATH is a system name. Use a different name.')
-            ).not.toBeNull()
-            expect((submitButton(form) as HTMLButtonElement).disabled).toBe(true)
-            fireEvent.submit(form)
-            await new Promise((resolve) => setTimeout(resolve, 20))
-            expect(bulk).toEqual([])
-
-            typeInto(textarea, 'A="open')
-            expect(await screen.findByText('Line 1: Close the quote of the value.')).not.toBeNull()
-        })
-
-        test('refuses more than 100 secrets at a time', async () => {
-            wrap()
-            const { textarea, form } = await openBulk()
-            typeInto(textarea, Array.from({ length: 101 }, (_, i) => `K_${i}=v`).join('\n'))
-            expect(await screen.findByText('Add up to 100 secrets at a time.')).not.toBeNull()
-            expect((submitButton(form) as HTMLButtonElement).disabled).toBe(true)
-        })
-
-        test('sends the repository picked', async () => {
-            wrap()
-            await screen.findAllByText('$API_URL')
-            const { textarea, form } = await openBulk()
-            typeInto(textarea, 'A=1\nB=2')
-            fireEvent.click(await screen.findByRole('button', { name: 'Use in' }))
-            fireEvent.click(screen.getByRole('option', { name: 'acme/api' }))
-            fireEvent.submit(form)
-            await waitFor(() => expect(bulk).toHaveLength(1))
-            expect(bulk[0]).toEqual({
-                secrets: [
-                    { name: 'A', value: '1' },
-                    { name: 'B', value: '2' },
-                ],
-                repoFullName: 'acme/api',
-            })
-        })
-
-        test('keeps the dialog and the text open with the server error', async () => {
-            spyOn(secretsAPI, 'bulkCreateSecrets').mockImplementation(async () => {
-                throw new Error('A is in the list more than one time.')
-            })
-            wrap()
-            const { textarea, form } = await openBulk()
-            typeInto(textarea, 'A=1')
-            fireEvent.submit(form)
-            expect(await screen.findByText('A is in the list more than one time.')).not.toBeNull()
-            expect((textarea as HTMLTextAreaElement).value).toBe('A=1')
-        })
-
-        test('the text box has no spell check and no autofill', async () => {
-            wrap()
-            const { textarea } = await openBulk()
-            expect(textarea.getAttribute('spellcheck')).toBe('false')
-            expect(textarea.getAttribute('autocomplete')).toBe('off')
-        })
-    })
-
     describe('show and copy a value', () => {
         test('shows the value of the right row, and hides it again', async () => {
             wrap()
             await screen.findAllByText('Acme/Web')
-            fireEvent.click(within(rowOf('sec-web')).getByRole('button', { name: 'Show value' }))
+            choose('sec-web', 'Show value')
 
             await waitFor(() => expect(read).toEqual([['API_URL', 'acme/web']]))
             expect(
@@ -746,11 +657,11 @@ describe('secrets settings page', () => {
             // the row for all repositories still shows its name, not a value
             expect(within(rowOf('sec-all')).getAllByText('$API_URL').length).toBeGreaterThan(0)
 
-            fireEvent.click(within(rowOf('sec-web')).getByRole('button', { name: 'Hide value' }))
+            choose('sec-web', 'Hide value')
             await waitFor(() => expect(screen.queryByText('value-of-API_URL-acme/web')).toBeNull())
 
             // a hidden value is not kept: a second show reads it again
-            fireEvent.click(within(rowOf('sec-web')).getByRole('button', { name: 'Show value' }))
+            choose('sec-web', 'Show value')
             await waitFor(() => expect(read).toHaveLength(2))
         })
 
@@ -760,7 +671,7 @@ describe('secrets settings page', () => {
             })
             wrap()
             await screen.findAllByText('$DATABASE_URL')
-            fireEvent.click(within(rowOf('sec-db')).getByRole('button', { name: 'Show value' }))
+            choose('sec-db', 'Show value')
             expect(
                 await screen.findByText('Too many secret reads. Try again in 15 minutes.')
             ).not.toBeNull()
@@ -775,13 +686,17 @@ describe('secrets settings page', () => {
             })
             wrap()
             await screen.findAllByText('$DATABASE_URL')
-            fireEvent.click(within(rowOf('sec-db')).getByRole('button', { name: 'Copy value' }))
+            choose('sec-db', 'Copy value')
 
             await waitFor(() => expect(copied).toEqual(['value-of-DATABASE_URL-all']))
             expect(read).toEqual([['DATABASE_URL', null]])
-            expect(within(rowOf('sec-db')).getByRole('button', { name: 'Copied' })).not.toBeNull()
-            // the phone row says it in place of the date
-            expect(within(rowOf('sec-db')).getAllByText('Copied').length).toBeGreaterThan(0)
+            // the phone row and the desktop row both say it in place of the date
+            expect(within(rowOf('sec-db')).getAllByText('Copied')).toHaveLength(2)
+            expect(
+                within(rowOf('sec-db')).queryByText(formatListDate('2026-11-25T12:00:00.000Z'))
+            ).toBeNull()
+            // the other rows keep their date
+            expect(within(rowOf('sec-all')).queryByText('Copied')).toBeNull()
             // a copy does not show the value on the screen
             expect(screen.queryByText('value-of-DATABASE_URL-all')).toBeNull()
         })
@@ -797,7 +712,7 @@ describe('secrets settings page', () => {
             })
             wrap()
             await screen.findAllByText('$DATABASE_URL')
-            fireEvent.click(within(rowOf('sec-db')).getByRole('button', { name: 'Copy value' }))
+            choose('sec-db', 'Copy value')
             expect(await screen.findByText('The value was not copied.')).not.toBeNull()
         })
 
@@ -809,8 +724,15 @@ describe('secrets settings page', () => {
             })
             wrap()
             await screen.findAllByText('$DATABASE_URL')
-            const menu = () =>
-                within(rowOf('sec-db')).getByRole('button', { name: 'Options for DATABASE_URL' })
+            // the first ⋯ button of the row is the one of the phone row
+            const menu = () => {
+                const buttons = menuButtons('sec-db')
+                expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+                    'Options for DATABASE_URL',
+                    'Options for DATABASE_URL',
+                ])
+                return buttons[0]!
+            }
 
             fireEvent.click(menu())
             expect(menuItem('sec-db', 'Show value')).not.toBeNull()
@@ -838,7 +760,7 @@ describe('secrets settings page', () => {
         test('asks first, and cancel deletes nothing', async () => {
             wrap()
             await screen.findAllByText('$DATABASE_URL')
-            fireEvent.click(within(rowOf('sec-db')).getByRole('button', { name: 'Delete secret' }))
+            choose('sec-db', 'Delete')
             const dialog = await deleteDialog()
             expect(
                 within(dialog).getByText('New sessions do not get $DATABASE_URL.')
@@ -853,7 +775,7 @@ describe('secrets settings page', () => {
         test('deletes the row of the repository when a name is there two times', async () => {
             wrap()
             await screen.findAllByText('Acme/Web')
-            fireEvent.click(within(rowOf('sec-web')).getByRole('button', { name: 'Delete secret' }))
+            choose('sec-web', 'Delete')
             const dialog = await deleteDialog()
             expect(
                 within(dialog).getByText('New sessions do not get $API_URL in Acme/Web.')
@@ -872,7 +794,7 @@ describe('secrets settings page', () => {
             })
             wrap()
             await screen.findAllByText('$DATABASE_URL')
-            fireEvent.click(within(rowOf('sec-db')).getByRole('button', { name: 'Delete secret' }))
+            choose('sec-db', 'Delete')
             const dialog = await deleteDialog()
             fireEvent.click(within(dialog).getByRole('button', { name: 'Delete secret' }))
             expect(await within(dialog).findByText('Secret not found')).not.toBeNull()
@@ -882,9 +804,9 @@ describe('secrets settings page', () => {
         test('a deleted row that was shown leaves no value behind', async () => {
             wrap()
             await screen.findAllByText('$DATABASE_URL')
-            fireEvent.click(within(rowOf('sec-db')).getByRole('button', { name: 'Show value' }))
+            choose('sec-db', 'Show value')
             await screen.findAllByText('value-of-DATABASE_URL-all')
-            fireEvent.click(within(rowOf('sec-db')).getByRole('button', { name: 'Delete secret' }))
+            choose('sec-db', 'Delete')
             const dialog = await deleteDialog()
             fireEvent.click(within(dialog).getByRole('button', { name: 'Delete secret' }))
             await waitFor(() => expect(screen.queryByText('value-of-DATABASE_URL-all')).toBeNull())
@@ -1020,7 +942,6 @@ describe('secrets api client: the repository of a named secret', () => {
             await secretsAPI.getSecretValue('ODD NAME/x')
             await secretsAPI.getSecrets()
             await secretsAPI.createSecret({ name: 'A', value: 'v', repoFullName: null })
-            await secretsAPI.bulkCreateSecrets({ secrets: [{ name: 'B', value: 'w' }] })
         } finally {
             globalThis.fetch = savedFetch
         }
@@ -1034,11 +955,9 @@ describe('secrets api client: the repository of a named secret', () => {
             'GET /secrets/ODD%20NAME%2Fx/value',
             'GET /secrets',
             'POST /secrets',
-            'POST /secrets/bulk',
         ])
-        expect(bodies).toEqual([
-            { name: 'A', value: 'v', repoFullName: null },
-            { secrets: [{ name: 'B', value: 'w' }] },
-        ])
+        expect(bodies).toEqual([{ name: 'A', value: 'v', repoFullName: null }])
+        // there is no bulk add any more
+        expect('bulkCreateSecrets' in secretsAPI).toBe(false)
     })
 })

@@ -1,14 +1,8 @@
-import {
-    SECRET_NAME_MAX,
-    SECRET_NOTE_MAX,
-    SECRET_VALUE_MAX,
-    SECRETS_BULK_MAX,
-} from '@december/shared/secrets'
+import { SECRET_NAME_MAX, SECRET_NOTE_MAX, SECRET_VALUE_MAX } from '@december/shared/secrets'
 import { describe, it, expect } from 'bun:test'
 
 import {
     CreateSecretSchema,
-    BulkCreateSecretsSchema,
     SecretNameParamsSchema,
     SecretRepoQuerySchema,
 } from '../../src/modules/secrets/secrets.schema'
@@ -154,54 +148,6 @@ describe('secrets schemas', () => {
         })
     })
 
-    describe('BulkCreateSecretsSchema', () => {
-        const items = (count: number) =>
-            Array.from({ length: count }, (_, i) => ({ name: `KEY_${i}`, value: `v${i}` }))
-
-        it('takes a list of good secrets', () => {
-            const res = BulkCreateSecretsSchema.safeParse({
-                secrets: [
-                    { name: 'KEY_ONE', value: 'val1', note: 'First key' },
-                    { name: 'KEY_TWO', value: 'val2' },
-                ],
-            })
-            expect(res.success).toBe(true)
-        })
-
-        it(`takes up to ${SECRETS_BULK_MAX} secrets and refuses more, or none`, () => {
-            expect(
-                BulkCreateSecretsSchema.safeParse({ secrets: items(SECRETS_BULK_MAX) }).success
-            ).toBe(true)
-            expect(
-                BulkCreateSecretsSchema.safeParse({ secrets: items(SECRETS_BULK_MAX + 1) }).success
-            ).toBe(false)
-            expect(BulkCreateSecretsSchema.safeParse({ secrets: [] }).success).toBe(false)
-            expect(BulkCreateSecretsSchema.safeParse({}).success).toBe(false)
-            expect(BulkCreateSecretsSchema.safeParse({ secrets: 'A=1' }).success).toBe(false)
-        })
-
-        it('refuses the whole list when one item is bad', () => {
-            for (const bad of [
-                { name: '', value: 'v' },
-                { name: 'PATH', value: 'v' },
-                { name: 'lower', value: 'v' },
-                { name: 'KEY', value: 'a'.repeat(SECRET_VALUE_MAX + 1) },
-                { name: 'KEY', value: 'v', extra: true },
-            ]) {
-                const res = BulkCreateSecretsSchema.safeParse({
-                    secrets: [{ name: 'VALID_KEY', value: 'val1' }, bad],
-                })
-                expect(res.success).toBe(false)
-            }
-        })
-
-        it('refuses a field it does not know at the top', () => {
-            expect(
-                BulkCreateSecretsSchema.safeParse({ secrets: items(1), userId: 'x' }).success
-            ).toBe(false)
-        })
-    })
-
     // #637 section 5
     describe('the repository of a secret', () => {
         it('takes owner/name, and a GitLab group path', () => {
@@ -229,23 +175,6 @@ describe('secrets schemas', () => {
             ]) {
                 expect(ok({ name: 'KEY', value: 'v', repoFullName })).toBe(false)
             }
-        })
-
-        it('checks the repository of the import and of each item', () => {
-            const good = BulkCreateSecretsSchema.safeParse({
-                repoFullName: 'acme/web',
-                secrets: [{ name: 'KEY', value: 'v', repoFullName: 'acme/api' }],
-            })
-            expect(good.success).toBe(true)
-            const badItem = BulkCreateSecretsSchema.safeParse({
-                secrets: [{ name: 'KEY', value: 'v', repoFullName: 'api' }],
-            })
-            expect(badItem.success).toBe(false)
-            const badImport = BulkCreateSecretsSchema.safeParse({
-                repoFullName: 'web',
-                secrets: [{ name: 'KEY', value: 'v' }],
-            })
-            expect(badImport.success).toBe(false)
         })
 
         it('checks the repo query of the routes that take a name, and nothing else in it', () => {

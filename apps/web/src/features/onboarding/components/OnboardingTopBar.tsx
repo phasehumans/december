@@ -21,7 +21,7 @@ export const OnboardingTopBar: React.FC<OnboardingTopBarProps> = ({
 }) => (
     <div
         className={`grid grid-cols-[1fr_auto_1fr] items-center gap-4 w-full mx-auto ${
-            isWide ? 'max-w-[600px]' : 'max-w-[340px]'
+            isWide ? 'max-w-[880px]' : 'max-w-[340px]'
         }`}
     >
         <button

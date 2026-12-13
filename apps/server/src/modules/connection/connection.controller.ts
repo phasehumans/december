@@ -93,6 +93,13 @@ const updateMcpServer = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'mcp server updated', result)
 })
 
+const checkMcpServer = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { name } = mcpNameParamsSchema.parse(req.params)
+    const result = await connectionService.checkMcpServer({ userId, name })
+    return sendSuccess(res, 'mcp server check queued', result, 202)
+})
+
 const deleteMcpServer = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUser(req)
     const { name } = mcpNameParamsSchema.parse(req.params)
@@ -131,6 +138,7 @@ const importSetup = asyncHandler(async (req: Request, res: Response) => {
 })
 
 export const connectionController = {
+    checkMcpServer,
     listSkills,
     saveSkill,
     setSkillEnabled,

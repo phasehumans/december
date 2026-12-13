@@ -38,6 +38,7 @@ import type { ApiPlugin } from '../api/plugins'
 import type { ConnectionsMcp, McpAuth, McpTransport } from '../types'
 
 import {
+    listEmptyClass,
     outlineButtonClass,
     toolbarOutlineButtonClass,
 } from '@/features/profile/components/settingsStyles'
@@ -56,13 +57,15 @@ const statusPill = (mcp: ConnectionsMcp): { tone: PillTone; label: string } => {
     return { tone: 'ok', label: 'Connected' }
 }
 
+/** a connected row shows this many tool names, then "+N more" */
+const TOOL_CHIPS = 6
+
 /** the grey line of a server row (G6): plain status text, red only when it failed */
 export const mcpStatusLine = (mcp: ConnectionsMcp): { text: string; failed: boolean } => {
     if (mcp.status === 'error') {
-        return {
-            text: mcp.lastError ? `Could not connect: ${mcp.lastError}` : 'Could not connect',
-            failed: true,
-        }
+        // two words that fit on a phone (R7); the whole error is the hover text and the
+        // first row of the server's page
+        return { text: 'Not connected', failed: true }
     }
     // the status comes from a session: a server that no session used has none
     if (mcp.status === 'unknown') return { text: 'Not used yet', failed: false }
@@ -117,9 +120,27 @@ export const McpsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
 
 const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
     const { toItem, openAdd } = useConnectionsNav()
-    const { mcps, isLoading, loadFailed, retry, setMcpEnabled } = useMcps()
+    const { mcps, isLoading, loadFailed, retry, setMcpEnabled, checkMcp, removeMcp } = useMcps()
+    // the servers a Retry waits for; each row keeps its own
+    const [checking, setChecking] = React.useState<Set<string>>(new Set())
+    const runCheck = (name: string) => {
+        setActionError(null)
+        setChecking((current) => new Set(current).add(name))
+        checkMcp(name)
+            .catch((error) =>
+                setActionError(connectionErrorMessage(error, 'Could not check the MCP'))
+            )
+            .finally(() =>
+                setChecking((current) => {
+                    const next = new Set(current)
+                    next.delete(name)
+                    return next
+                })
+            )
+    }
     const { plugins } = usePlugins()
     const [query, setQuery] = React.useState('')
+    const [removing, setRemoving] = React.useState<string | null>(null)
     const [actionError, setActionError] = React.useState<string | null>(null)
 
     const fromPlugins = pluginServerRows(plugins)
@@ -195,15 +216,58 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                                         >
                                             {mcp.name}
                                         </span>
-                                        <span
-                                            className={cn(
-                                                'text-[12px] truncate',
-                                                status.failed ? 'text-red-400' : 'text-[#7B7A79]'
-                                            )}
-                                        >
-                                            {shortUrl(mcp.url)} · {status.text}
+                                        {/* the address stays grey; only a failure is red (C2) */}
+                                        <span className="text-[12px] truncate text-[#7B7A79]">
+                                            {shortUrl(mcp.url)} ·{' '}
+                                            <span
+                                                className={cn(status.failed && 'text-red-400')}
+                                                title={status.failed ? mcp.lastError : undefined}
+                                            >
+                                                {checking.has(mcp.name)
+                                                    ? 'Checking...'
+                                                    : status.text}
+                                            </span>
                                         </span>
+                                        {/* AD6: what the agent can call, from the last check */}
+                                        {!off &&
+                                            mcp.status === 'connected' &&
+                                            mcp.tools.length > 0 && (
+                                                <span className="mt-1.5 flex flex-wrap gap-1.5">
+                                                    {mcp.tools.slice(0, TOOL_CHIPS).map((tool) => (
+                                                        <span
+                                                            key={tool.name}
+                                                            className={cn(
+                                                                'font-mono text-[11.5px] leading-[18px] px-1.5 rounded-md bg-[#252525] border border-[#2A2A2A] max-w-full truncate',
+                                                                tool.enabled
+                                                                    ? 'text-[#9A9998]'
+                                                                    : 'text-[#5C5C5C] line-through'
+                                                            )}
+                                                        >
+                                                            {tool.name}
+                                                        </span>
+                                                    ))}
+                                                    {mcp.tools.length > TOOL_CHIPS && (
+                                                        <span className="text-[11.5px] leading-[20px] text-[#7B7A79]">
+                                                            +{mcp.tools.length - TOOL_CHIPS} more
+                                                        </span>
+                                                    )}
+                                                </span>
+                                            )}
                                     </span>
+                                    {!off && status.failed && (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                // the row opens the server's page; Retry does not
+                                                e.stopPropagation()
+                                                runCheck(mcp.name)
+                                            }}
+                                            disabled={checking.has(mcp.name)}
+                                            className={`${outlineButtonClass} disabled:opacity-50 disabled:cursor-default`}
+                                        >
+                                            Retry
+                                        </button>
+                                    )}
                                     <Switch
                                         checked={!off}
                                         label={`Turn ${mcp.name} on or off`}
@@ -218,6 +282,20 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                                                 )
                                             )
                                         }}
+                                    />
+                                    <MoreMenu
+                                        label={`${mcp.name} options`}
+                                        items={[
+                                            {
+                                                label: 'Open',
+                                                onClick: () => toItem('mcps', mcp.name),
+                                            },
+                                            {
+                                                label: 'Remove MCP',
+                                                danger: true,
+                                                onClick: () => setRemoving(mcp.name),
+                                            },
+                                        ]}
                                     />
                                 </ListRow>
                             )
@@ -240,6 +318,21 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                     </ListRows>
                 )}
             </ListBox>
+            <ConfirmModal
+                isOpen={removing !== null}
+                title={`Remove ${removing ?? ''}?`}
+                confirmLabel="Remove"
+                onClose={() => setRemoving(null)}
+                onConfirm={() => {
+                    const name = removing
+                    setRemoving(null)
+                    if (!name) return
+                    setActionError(null)
+                    removeMcp(name).catch((error) =>
+                        setActionError(connectionErrorMessage(error, 'Could not remove the MCP'))
+                    )
+                }}
+            />
         </div>
     )
 }
@@ -313,11 +406,6 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                 />
             </DetailHeader>
 
-            {mcp.status === 'error' && mcp.lastError && (
-                <p className="-mt-2 mb-4 text-[12.5px] text-red-500 font-medium">
-                    Last session: {mcp.lastError}
-                </p>
-            )}
             {actionError && (
                 <div className="-mt-2 mb-4">
                     <FormError>{actionError}</FormError>
@@ -327,6 +415,15 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
             <div className="mb-8">
                 <FactsBox
                     rows={[
+                        // the error of the last session is the first row (CN9)
+                        ...(mcp.status === 'error' && mcp.lastError
+                            ? [
+                                  {
+                                      label: 'Last session',
+                                      value: <span className="text-red-400">{mcp.lastError}</span>,
+                                  },
+                              ]
+                            : []),
                         {
                             label: 'Server URL',
                             value: <span className="font-mono text-[12.5px]">{mcp.url}</span>,
@@ -349,12 +446,15 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                 )}
             </div>
             <ListBox>
+                {/* one short row, not a tall empty box (CN9) */}
                 {mcp.tools.length === 0 ? (
-                    <EmptyRow>
-                        {mcp.status === 'unknown' ? 'No session has used this MCP yet' : 'No tools'}
-                    </EmptyRow>
+                    <div className={listEmptyClass}>
+                        {mcp.status === 'unknown'
+                            ? 'No session has used this MCP yet'
+                            : 'No tools yet'}
+                    </div>
                 ) : tools.length === 0 ? (
-                    <EmptyRow>No results for "{toolQuery.trim()}"</EmptyRow>
+                    <div className={listEmptyClass}>No results for "{toolQuery.trim()}"</div>
                 ) : (
                     <ListRows>
                         {tools.map((tool) => (
@@ -501,6 +601,7 @@ const McpForm: React.FC<{
             isOpen
             onClose={onClose}
             title={existing ? `Edit ${existing.name}` : 'Add MCP'}
+            description="Cloud sessions connect to it on every run."
             variant="premium"
             showLogo={false}
             maxWidth="max-w-[420px]"

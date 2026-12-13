@@ -13,6 +13,8 @@ export interface ModelDetails {
     tools?: boolean
     reasoning?: boolean
     deprecated?: boolean
+    /** the model reads images (models.dev modalities.input) */
+    imageInput?: boolean
 }
 
 /** flag bits, see FLAG in scripts/sync-model-metadata.ts */
@@ -20,6 +22,7 @@ const TOOLS_YES = 1
 const TOOLS_NO = 2
 const REASONING = 4
 const DEPRECATED = 8
+const IMAGE_INPUT = 16
 
 type Entry = [string, number, number]
 const PROVIDERS = (metadata as unknown as { providers: Record<string, Record<string, Entry>> })
@@ -60,7 +63,41 @@ export function getModelDetails(provider: string, model: string): ModelDetails |
         tools: flags & TOOLS_YES ? true : flags & TOOLS_NO ? false : undefined,
         reasoning: Boolean(flags & REASONING),
         deprecated: Boolean(flags & DEPRECATED),
+        imageInput: Boolean(flags & IMAGE_INPUT),
     }
+}
+
+/** families that read images, for an id the bundled list does not have (models.dev drops old ids) */
+const IMAGE_FAMILY = /^(claude-|gemini-|gpt-4o|gpt-4\.1|gpt-5)/
+
+/**
+ * true when the model reads images, so a tool can send it screenshots. `model` may carry a
+ * provider prefix ("anthropic/claude-sonnet-5-5"). With a provider, that provider's entry
+ * decides; else any provider listing the id with image input. An id no provider lists reads
+ * images only when it is of a family that does (IMAGE_FAMILY).
+ */
+export function modelReadsImages(model: string, provider?: string): boolean {
+    if (!model) return false
+    const id = model
+        .toLowerCase()
+        .trim()
+        .replace(/^models\//, '')
+    const bare = id.split('/').pop() || id
+    if (provider) {
+        const entries = providerEntries(provider)
+        const entry = entries?.[id] || entries?.[bare]
+        if (entry) return Boolean(entry[2] & IMAGE_INPUT)
+    }
+    let listed = false
+    for (const entries of Object.values(PROVIDERS)) {
+        for (const candidate of [id, bare]) {
+            const entry = entries[candidate]
+            if (!entry) continue
+            if (entry[2] & IMAGE_INPUT) return true
+            listed = true
+        }
+    }
+    return listed ? false : IMAGE_FAMILY.test(bare)
 }
 
 /**
@@ -81,7 +118,8 @@ export function findMetadataContextWindow(model: string): number | undefined {
 /**
  * The name models.dev gives for this id when the provider is unknown (a usage row keeps only
  * the model id): "Claude Sonnet 5.5" for `claude-sonnet-5-5` or `anthropic/claude-sonnet-5-5`.
- * undefined for an id no provider lists.
+ * An id no provider lists gets a name from its own words when it is of a known family
+ * (nameFromModelId), else undefined.
  */
 export function findMetadataModelName(model: string): string | undefined {
     if (!model) return undefined
@@ -94,5 +132,35 @@ export function findMetadataModelName(model: string): string | undefined {
             if (name) return name.replace(/\s*\(latest\)$/i, '')
         }
     }
-    return undefined
+    return nameFromModelId(ids[ids.length - 1]!)
+}
+
+/** model families whose ids read as their names: claude-sonnet-4-5 is "Claude Sonnet 4.5" */
+const NAMED_FAMILY = /^(claude|gpt|gemini|grok|llama|mistral|deepseek|qwen|kimi|glm|o\d)\b/
+const UPPER_WORDS = new Set(['gpt', 'glm', 'oss'])
+
+/**
+ * A name for an id of a known family that the bundled list no longer has (models.dev drops old
+ * ids): words get a capital, version numbers are joined with a dot, a date at the end goes.
+ */
+function nameFromModelId(id: string): string | undefined {
+    if (!NAMED_FAMILY.test(id)) return undefined
+    const parts = id
+        .replace(/-\d{8}$/, '')
+        .split('-')
+        .filter(Boolean)
+    const words: string[] = []
+    for (const part of parts) {
+        const previous = words[words.length - 1]
+        if (/^\d{1,2}$/.test(part) && previous && /\d$/.test(previous)) {
+            words[words.length - 1] = `${previous}.${part}`
+        } else if (/^\d/.test(part) && previous === 'GPT') {
+            words[words.length - 1] = `GPT-${part}`
+        } else {
+            words.push(
+                UPPER_WORDS.has(part) ? part.toUpperCase() : part[0]!.toUpperCase() + part.slice(1)
+            )
+        }
+    }
+    return words.join(' ')
 }

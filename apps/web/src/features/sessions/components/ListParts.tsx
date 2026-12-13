@@ -170,6 +170,7 @@ export type ListArtKind =
     | 'changes'
     | 'terminal'
     | 'browser'
+    | 'artifacts'
     | 'starting'
     | 'paused'
     | 'terminalPaused'
@@ -369,6 +370,15 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
         dots: [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)],
     },
     // the computer is starting (D2): the browser window with its lines not drawn yet
+    // no artifacts yet: a framed picture (hills and a sun) on a page behind it
+    artifacts: {
+        lines: [
+            'M28 26v-4a8 8 0 0 1 8-8h70a8 8 0 0 1 8 8v54a8 8 0 0 1-8 8h-4',
+            roundRectPath(14, 26, 88, 72, 8),
+            'M24 88l22-26 16 18 10-11 21 19',
+            circlePath(78, 46, 6),
+        ],
+    },
     starting: {
         lines: [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112'],
         dots: [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)],
@@ -513,37 +523,71 @@ export const ListErrorState: React.FC<{
     </ListEmptyState>
 )
 
-const SKELETON_WIDTHS = [48, 62, 38, 55, 44, 58, 50]
+// title and meta widths in px, close to real titles ("Fix flaky checkout test" is about
+// 150px) and meta lines ("storefront · main · 6m ago" is about 160px). long bars read as a
+// different screen when the rows replace them
+const SKELETON_TITLE_WIDTHS = [148, 182, 124, 166, 204, 136, 172]
+const SKELETON_META_WIDTHS = [156, 112, 168, 128, 150, 120, 140]
+
+const skeletonTitleBar = (index: number) => (
+    <Skeleton
+        className="h-3.5 max-w-full bg-white/[0.04] rounded"
+        style={{ width: SKELETON_TITLE_WIDTHS[index % SKELETON_TITLE_WIDTHS.length] }}
+    />
+)
+const skeletonMetaBar = (index: number) => (
+    <Skeleton
+        className="h-2.5 max-w-full bg-white/[0.025] rounded"
+        style={{ width: SKELETON_META_WIDTHS[index % SKELETON_META_WIDTHS.length] }}
+    />
+)
+/** the state pill of a pull request row (Open, Merged): 44 by 18.5 */
+const skeletonPill = <Skeleton className="h-[18.5px] w-11 shrink-0 bg-white/[0.03] rounded-md" />
 
 /**
- * loading rows in the same two-line shape as the real rows. the padding, the gap and the
- * two line boxes (21px for the 14px title, 18px for the 12px meta line) match listRowClass
- * rows, so each loading row is as tall as a real one (57px) and nothing moves when the
- * rows arrive
+ * loading rows in the same shape as the real rows, so nothing moves or changes size when
+ * the rows arrive:
+ * - desktop: 57px rows (8px padding, a 21px title line, 2px, an 18px meta line). with
+ *   `pill`, the state pill sits where the Pull requests rows have it: left of the hidden
+ *   host link (24px) and ⋯ (32px)
+ * - phones: 66.5px rows (8px padding, a 28px title line with ⋯, 4px, an 18.5px meta line
+ *   with the pill), 8px apart, like the real phone rows
+ * the rows fade in after 200ms: a list that loads faster never shows them, so they do not
+ * flash for a frame or two before the real rows
  */
-export const ListRowsSkeleton: React.FC<{ rows?: number }> = ({ rows = 7 }) => (
-    <div className="flex flex-col gap-1" aria-busy="true">
-        {SKELETON_WIDTHS.slice(0, rows).map((width, index) => (
-            <div
-                key={index}
-                data-skeleton-row
-                className="flex items-center gap-3 rounded-lg px-2.5 py-2"
-            >
-                <div className="flex flex-1 flex-col gap-0.5 min-w-0">
-                    <div className="flex h-[21px] items-center">
-                        <Skeleton
-                            className="h-3.5 bg-white/[0.04] rounded"
-                            style={{ width: `${width}%` }}
-                        />
-                    </div>
-                    <div className="flex h-[18px] items-center">
-                        <Skeleton
-                            className="h-2.5 bg-white/[0.02] rounded"
-                            style={{ width: `${Math.min(width + 10, 70)}%` }}
-                        />
+export const ListRowsSkeleton: React.FC<{ rows?: number; pill?: boolean }> = ({
+    rows = 7,
+    pill = false,
+}) => (
+    <div
+        className="flex flex-col gap-2 md:gap-1 pb-4 animate-skeleton-in"
+        aria-busy="true"
+        aria-label="Loading"
+    >
+        {Array.from({ length: rows }, (_, index) => (
+            <div key={index} data-skeleton-row className="rounded-lg px-2.5">
+                {/* phones */}
+                <div className="md:hidden flex flex-col gap-1 py-2">
+                    <div className="flex h-7 items-center">{skeletonTitleBar(index)}</div>
+                    <div className="flex h-[18.5px] items-center justify-between gap-2">
+                        {skeletonMetaBar(index)}
+                        {pill && skeletonPill}
                     </div>
                 </div>
-                <Skeleton className="h-4 w-12 bg-white/[0.03] rounded-md shrink-0" />
+                {/* desktop */}
+                <div className="hidden md:flex items-center gap-3 py-2">
+                    <div className="flex flex-1 flex-col gap-0.5 min-w-0">
+                        <div className="flex h-[21px] items-center">{skeletonTitleBar(index)}</div>
+                        <div className="flex h-[18px] items-center">{skeletonMetaBar(index)}</div>
+                    </div>
+                    {pill && (
+                        <>
+                            {skeletonPill}
+                            <div className="w-6 shrink-0" />
+                            <div className="w-8 shrink-0" />
+                        </>
+                    )}
+                </div>
             </div>
         ))}
     </div>

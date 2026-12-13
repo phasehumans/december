@@ -79,6 +79,7 @@ model User {
   providerCredentials ProviderCredential[]
   gitConnections      GitConnection[]
   featureWaitlists    FeatureWaitlist[]
+  announcementViews   AnnouncementView[]
   creditRequests      CreditRequest[]
   pullRequestSettings PullRequestSettings?
   skills              UserSkill[]
@@ -158,12 +159,54 @@ model FeatureWaitlist {
   feature     String
   joinedAt    DateTime?
   popupSeenAt DateTime?
+  introSeenAt DateTime?
+  goal        String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, feature])
   @@index([feature, joinedAt])
+}
+
+// a card in the bottom right of Home (D2-A on review WBiqZmf1ixYrCt65iYkXzM). The admin writes
+// it on the admin page; each person sees it until they close it or click its button
+model Announcement {
+  id            String             @id @default(uuid())
+  title         String
+  body          String
+  actionLabel   String
+  // a path in the app (/settings/models) or an https link
+  actionUrl     String
+  // the picture in storage (announcements/<id>/picture), shown 340 x 186 at the top
+  pictureKey    String?
+  pictureType   String?
+  // higher goes first. Super Crew is built in at 0
+  priority      Int                @default(10)
+  publishedAt   DateTime?
+  startsAt      DateTime?
+  endsAt        DateTime?
+  createdById   String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  views         AnnouncementView[]
+
+  @@index([publishedAt])
+}
+
+// one row per person and announcement: shown, then closed ("Not now") or clicked
+model AnnouncementView {
+  id             String       @id @default(uuid())
+  userId         String
+  announcementId String
+  shownAt        DateTime     @default(now())
+  closedAt       DateTime?
+  clickedAt      DateTime?
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, announcementId])
+  @@index([announcementId])
 }
 
 model Notification {
@@ -285,6 +328,8 @@ model Session {
   messages        Message[]
   agentContext    AgentContext?
   attachments     MessageAttachment[]
+  artifacts       SessionArtifact[]
+  computerSteps   SessionComputerStep[]
   settings        SessionSettings?
   memories        SessionMemory[]
   usageEvents     UsageEvent[]
@@ -467,6 +512,58 @@ model MessageAttachment {
 
   @@index([sessionId])
   @@index([messageId])
+}
+
+enum ArtifactKind {
+  SCREENSHOT
+  FILE
+}
+
+// what the agent shows the user in the Artifacts tab: screenshots it took on purpose and
+// files it shared with the share_file tool. the bytes are in the file store under
+// sessions/<sessionId>/artifacts/, so a session wipe removes them
+model SessionArtifact {
+  id          String       @id @default(uuid())
+  sessionId   String
+  kind        ArtifactKind
+  // the file name shown in the row, made safe (safeAttachmentName)
+  name        String
+  // the share_file title, or the page title of a screenshot
+  title       String?
+  contentType String
+  sizeBytes   Int
+  // sessions/<sessionId>/artifacts/<artifactId>/<name>
+  fileKey     String
+  // the sandbox path (FILE) or the page URL (SCREENSHOT)
+  sourcePath  String?
+  createdAt   DateTime     @default(now())
+  session     Session      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+
+// the steps of the agent on the Computer tab (browser_action and computer), with a small
+// JPEG each in the file store under sessions/<sessionId>/steps/, kept for the life of the
+// session (at most 300 a session, the oldest go first), so the step strip still shows
+// after the sandbox is gone
+model SessionComputerStep {
+  id         String   @id @default(uuid())
+  sessionId  String
+  // the tool call of the step, so a chat row can find its picture
+  toolCallId String?
+  action     String
+  label      String
+  url        String?
+  title      String?
+  // the pointer on the screen (computer steps), in screen pixels
+  x          Int?
+  y          Int?
+  // sessions/<sessionId>/steps/<id>.jpg, or null when the step has no picture
+  imageKey   String?
+  createdAt  DateTime @default(now())
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
 }
 
 // a payment row stays when the 90-day purge deletes its account: userId becomes null, so

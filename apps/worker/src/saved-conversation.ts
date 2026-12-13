@@ -20,7 +20,20 @@ export interface SavedConversationStore {
     /** true when the chat still has the user message with this sequence */
     hasUserMessage(sessionId: string, sequence: number): Promise<boolean>
     save(row: SavedConversationRow): Promise<void>
+    /**
+     * The notice rows (role SYSTEM with a `notice` block, e.g. "You used the computer")
+     * after one sequence and before another: text the agent reads in its history.
+     */
+    findNotices?(
+        sessionId: string,
+        afterSequence: number,
+        beforeSequence: number
+    ): Promise<string[]>
 }
+
+/** true for the blocks of a notice row the server saved (screen give back, files dropped) */
+const isNoticeRow = (blocks: unknown): boolean =>
+    Array.isArray(blocks) && blocks.some((block: any) => block && block.type === 'notice')
 
 export const prismaSavedConversationStore: SavedConversationStore = {
     find: async (sessionId) => {
@@ -39,6 +52,18 @@ export const prismaSavedConversationStore: SavedConversationStore = {
             select: { id: true },
         })
         return Boolean(message)
+    },
+    findNotices: async (sessionId, afterSequence, beforeSequence) => {
+        const rows = await prisma.message.findMany({
+            where: {
+                sessionId,
+                role: 'SYSTEM',
+                sequence: { gt: afterSequence, lt: beforeSequence },
+            },
+            orderBy: { sequence: 'asc' },
+            select: { content: true, blocks: true },
+        })
+        return rows.filter((row) => isNoticeRow(row.blocks)).map((row) => row.content)
     },
     save: async (row) => {
         const data = {
@@ -76,7 +101,20 @@ export const loadSavedConversation = async (data: {
     if (row.contextStartSequence !== contextStartSequence) return null
     if (row.throughSequence >= userMessageSequence) return null
     if (!(await store.hasUserMessage(sessionId, row.throughSequence))) return null
-    return withoutSystemPrompt(row.messages)
+    // notices saved since the last run (the user used the computer): the agent reads them
+    // before the new prompt, as the rebuilt history would show them
+    const notices = store.findNotices
+        ? await store
+              .findNotices(sessionId, row.throughSequence, userMessageSequence)
+              .catch((error: unknown) => {
+                  console.warn('[SavedConversation] notices unread:', (error as Error)?.message)
+                  return [] as string[]
+              })
+        : []
+    return [
+        ...withoutSystemPrompt(row.messages),
+        ...notices.map((content): AgentMessage => ({ role: 'system', content })),
+    ]
 }
 
 /**

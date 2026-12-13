@@ -4,7 +4,7 @@ async function findEntry(data: { userId: string; feature: string }) {
     const { userId, feature } = data
     return prisma.featureWaitlist.findUnique({
         where: { userId_feature: { userId, feature } },
-        select: { joinedAt: true, popupSeenAt: true },
+        select: { joinedAt: true, popupSeenAt: true, introSeenAt: true, goal: true },
     })
 }
 
@@ -41,10 +41,28 @@ async function setPopupSeenAtIfEmpty(data: { userId: string; feature: string; at
     })
 }
 
+async function setIntroSeenAtIfEmpty(data: { userId: string; feature: string; at: Date }) {
+    const { userId, feature, at } = data
+    return prisma.featureWaitlist.updateMany({
+        where: { userId, feature, introSeenAt: null },
+        data: { introSeenAt: at },
+    })
+}
+
+async function setGoal(data: { userId: string; feature: string; goal: string }) {
+    const { userId, feature, goal } = data
+    return prisma.featureWaitlist.updateMany({
+        where: { userId, feature },
+        data: { goal },
+    })
+}
+
 export const waitlistRepository = {
     findEntry,
     findUserOnboarding,
     ensureEntry,
     setJoinedAtIfEmpty,
     setPopupSeenAtIfEmpty,
+    setIntroSeenAtIfEmpty,
+    setGoal,
 }

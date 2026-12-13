@@ -1,6 +1,8 @@
 import React from 'react'
 
+import { ArtifactsWorkspace, type ArtifactRequest } from './ArtifactsWorkspace'
 import { ChangesWorkspace } from './ChangesWorkspace'
+import { ComputerMiniWindow } from './ComputerMiniWindow'
 import { DesktopWorkspace } from './DesktopWorkspace'
 import { EditorWorkspace, type EditorRequest } from './EditorWorkspace'
 import { PullRequestsWorkspace } from './PullRequestsWorkspace'
@@ -13,11 +15,14 @@ import type { GeneratedProjectFile, PreviewSessionStatus } from '@/features/prev
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
 
 import { useAppStore } from '@/app/store'
+import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
+import { useArtifactsCount } from '@/features/preview/hooks/useSessionArtifacts'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
 import {
     clearWorkspaceTabRequest,
     onWorkspaceTabRequest,
+    peekWorkspaceArtifact,
     peekWorkspaceChangesPath,
     peekWorkspaceFileLine,
     peekWorkspaceFilePath,
@@ -55,6 +60,8 @@ interface WorkspaceScreenMainContentProps {
     onAskAgent?: (text: string) => void
     /** adds "path:7-8" to the session's prompt box (the Editor's "Add to chat") */
     onAddToChat?: (text: string) => void
+    /** sends text to the session's chat as a message (the PR tab's "Fix with December") */
+    onSendToChat?: (text: string) => Promise<boolean>
     /** the chat column is closed: the panel keeps a gap on its left too */
     isChatCollapsed?: boolean
 }
@@ -75,6 +82,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     projectType,
     onAskAgent,
     onAddToChat,
+    onSendToChat,
     isChatCollapsed = false,
 }) => {
     const [activeTab, setActiveTab] = React.useState<WorkspaceTabId>('changes')
@@ -91,12 +99,22 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     const handleFocusApplied = React.useCallback((id: number) => {
         setChangesFocus((prev) => (prev?.id === id ? null : prev))
     }, [])
+    // the artifact a "Shared" chat row asked to see
+    const [artifactRequest, setArtifactRequest] = React.useState<ArtifactRequest | null>(null)
+    const artifactRequestIdRef = React.useRef(0)
+    const handleArtifactRequestApplied = React.useCallback((id: number) => {
+        setArtifactRequest((prev) => (prev?.id === id ? null : prev))
+    }, [])
+    // the phone tabs read the same list (WorkspaceScreen passes the session id)
+    const sessionId = projectId || previewSession?.previewId || undefined
+    const artifactCount = useArtifactsCount(sessionId)
     const workspaceCounts = useWorkspaceCounts()
     const tabCounts = React.useMemo(
         () => ({
             ...(workspaceCounts.changes > 0 ? { changes: String(workspaceCounts.changes) } : {}),
+            ...(artifactCount > 0 ? { artifacts: String(artifactCount) } : {}),
         }),
-        [workspaceCounts.changes]
+        [workspaceCounts.changes, artifactCount]
     )
     const availablePrs = React.useMemo(() => {
         if (!pullRequest) return []
@@ -108,12 +126,14 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         ]
     }, [pullRequest])
 
-    // a fixed set: Changes, Editor, Computer, Terminal, and the PR when the session has one
+    // a fixed set: Changes, Artifacts, Computer, Editor, Terminal, and the PR when the
+    // session has one
     const openTabs = React.useMemo<WorkspaceTabId[]>(
         () => [
             'changes',
-            'editor',
+            'artifacts',
             'desktop',
+            'editor',
             'shell',
             ...(pullRequest ? (['pull_requests'] as const) : []),
         ],
@@ -137,16 +157,33 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     const resumeMachine = machine.resume
     const handleResume = React.useCallback(() => void resumeMachine(), [resumeMachine])
 
+    // DT2-B: a green dot on Computer while the agent uses the screen; DT3-A: its small window
+    // on the other tabs. The tab never changes by itself
+    const agentOnScreen = useAgentOnScreen(sessionId, isGenerating)
+    const liveTabs = React.useMemo(
+        () => (agentOnScreen.onScreen ? { desktop: true } : undefined),
+        [agentOnScreen.onScreen]
+    )
+    const showComputer = React.useCallback(() => setActiveTab('desktop'), [])
+
     // a pull request row, a chat row or the /diff command asked for a tab. the pull request
     // tab waits until the session's pull request is loaded. on a phone the phone tabs show
-    // Changes, so they take those requests
+    // Changes, Artifacts, the Editor and the Terminal, so they take those requests
     const hasPullRequest = Boolean(pullRequest)
     React.useEffect(() => {
         const applyRequest = () => {
             const requested = peekWorkspaceTabRequest()
             if (!requested) return
             if (requested === 'pull_requests' && !hasPullRequest) return
-            if (requested === 'changes' && readIsPhone()) return
+            if (requested !== 'pull_requests' && readIsPhone()) return
+            if (requested === 'artifacts') {
+                const target = peekWorkspaceArtifact()
+                artifactRequestIdRef.current += 1
+                setArtifactRequest(target ? { ...target, id: artifactRequestIdRef.current } : null)
+                clearWorkspaceTabRequest()
+                setActiveTab('artifacts')
+                return
+            }
             if (requested === 'file') {
                 const path = peekWorkspaceFilePath()
                 if (!path) return
@@ -190,10 +227,20 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     onBack={onBack}
                     availablePrs={availablePrs}
                     counts={tabCounts}
+                    live={liveTabs}
                 />
 
                 {headerActions}
             </div>
+
+            {agentOnScreen.onScreen && shownTab !== 'desktop' && sessionId && (
+                <ComputerMiniWindow
+                    sessionId={sessionId}
+                    machineStatus={machine.status}
+                    lastStep={agentOnScreen.lastStep}
+                    onOpen={showComputer}
+                />
+            )}
 
             <div
                 className={
@@ -233,13 +280,25 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     machineStatus={machine.status}
                     onResume={handleResume}
                     isResuming={machine.isResuming}
+                    isVisible={shownTab === 'shell'}
+                    onAddToChat={onAddToChat}
                 />
             </div>
+
+            {shownTab === 'artifacts' && (
+                <ArtifactsWorkspace
+                    sessionId={sessionId}
+                    request={artifactRequest}
+                    onRequestApplied={handleArtifactRequestApplied}
+                    onAskAgent={onAskAgent}
+                />
+            )}
 
             {shownTab === 'pull_requests' && (
                 <PullRequestsWorkspace
                     sessionId={previewSession?.previewId || projectId || undefined}
                     branch={sessionBranch}
+                    onSendToChat={onSendToChat}
                 />
             )}
 

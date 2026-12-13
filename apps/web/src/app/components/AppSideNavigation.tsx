@@ -18,7 +18,7 @@ interface AppSideNavigationProps {
     onOpenAuth: () => void
     onSignOut?: () => void
     onHomeClick?: () => void
-    /** a session is open: the sidebar starts closed there, and opens again on leaving */
+    /** a session is open: the sidebar starts closed there, and stays as it is on leaving */
     isWorkspaceScreen?: boolean
 }
 
@@ -39,12 +39,11 @@ export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(isWorkspaceScreen)
     const prevIsWorkspaceRef = useRef(isWorkspaceScreen)
 
-    // entering a session closes the sidebar; leaving it opens the sidebar again
+    // entering a session closes the sidebar; leaving it keeps the sidebar as it is
+    // (a closed sidebar stays closed on the next page)
     useEffect(() => {
         if (isWorkspaceScreen && !prevIsWorkspaceRef.current) {
             setIsSidebarCollapsed(true)
-        } else if (!isWorkspaceScreen && prevIsWorkspaceRef.current) {
-            setIsSidebarCollapsed(false)
         }
         prevIsWorkspaceRef.current = isWorkspaceScreen
     }, [isWorkspaceScreen])
@@ -78,25 +77,25 @@ export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
         </>
     )
 
-    if (!showSidebar) {
-        return mobileMenuSheet
-    }
-
+    // the sheet keeps its place in the tree with or without the sidebar, so it is not mounted
+    // again on the way into or out of settings
     return (
         <>
-            <Sidebar
-                onNewThread={onNewThread}
-                onSessions={() => onNavigate('sessions')}
-                onProfile={() => onNavigate('profile')}
-                onOpenProject={onOpenProject}
-                isAuthenticated={isAuthenticated}
-                onOpenAuth={onOpenAuth}
-                onSignOut={onSignOut}
-                onHomeClick={onHomeClick}
-                onCollapse={() => setIsSidebarCollapsed(true)}
-                isCollapsed={isSidebarCollapsed}
-                onExpand={() => setIsSidebarCollapsed(false)}
-            />
+            {showSidebar && (
+                <Sidebar
+                    onNewThread={onNewThread}
+                    onSessions={() => onNavigate('sessions')}
+                    onProfile={() => onNavigate('profile')}
+                    onOpenProject={onOpenProject}
+                    isAuthenticated={isAuthenticated}
+                    onOpenAuth={onOpenAuth}
+                    onSignOut={onSignOut}
+                    onHomeClick={onHomeClick}
+                    onCollapse={() => setIsSidebarCollapsed(true)}
+                    isCollapsed={isSidebarCollapsed}
+                    onExpand={() => setIsSidebarCollapsed(false)}
+                />
+            )}
 
             {mobileMenuSheet}
         </>

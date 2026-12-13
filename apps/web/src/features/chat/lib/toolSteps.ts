@@ -17,6 +17,7 @@ type ToolKind =
     | 'agent'
     | 'plan'
     | 'question'
+    | 'share'
     | 'other'
 
 const EXPLORE = new Set([
@@ -52,6 +53,7 @@ export const classifyTool = (name?: string): ToolKind => {
     const lower = (name || '').toLowerCase()
     if (lower === 'update_plan') return 'plan'
     if (lower === 'ask_question') return 'question'
+    if (lower === 'share_file') return 'share'
     if (AGENT.has(lower)) return 'agent'
     if (EDIT.has(lower)) return 'edit'
     if (WRITE.has(lower)) return 'write'
@@ -100,6 +102,19 @@ export const toolFilePath = (input: Record<string, any>): string =>
 export const fileNameOf = (path: string): string => {
     const parts = path.split('/').filter(Boolean)
     return parts[parts.length - 1] || path
+}
+
+// the share_file tool answers "Shared <name>. The user sees it in the Artifacts tab."
+const SHARED_RESULT = /^Shared (.+?)\. The user sees it in the Artifacts tab\.?$/m
+
+/**
+ * The name of the file a share_file call shared: from its result (the stored name, made
+ * safe by the worker) when it has one, else the base name of the path it was given.
+ */
+export const sharedFileNameOf = (block: CommandBlock): string => {
+    const fromResult = SHARED_RESULT.exec(block.output || '')?.[1]?.trim()
+    if (fromResult) return fromResult
+    return fileNameOf(toolFilePath(parseToolInput(block.toolInput)))
 }
 
 const QUIET_REDIRECTS = /\s*(?:2>\s*\/dev\/null|&>\s*\/dev\/null|>\s*\/dev\/null|2>&1)/g
@@ -306,5 +321,7 @@ export const stepFailed = (block: CommandBlock): boolean => {
     const kind = classifyTool(block.toolName)
     if (kind === 'command') return /^Command failed with exit code/m.test(output)
     if (kind === 'edit' || kind === 'write') return /^(?:Failed to|Error:)/.test(output.trim())
+    // share_file says why it could not share in a plain sentence, never throws
+    if (kind === 'share') return Boolean(output.trim()) && !SHARED_RESULT.test(output.trim())
     return false
 }

@@ -30,6 +30,8 @@ import type {
     PullRequestCursor,
     PullRequestSortBy,
     RepoFilter,
+    ReviewBlock,
+    ReviewComment,
     SavedPullRequestRow,
     SessionPullRequest,
     SessionFacetRepoRow,
@@ -633,5 +635,95 @@ export const parseBrowserSteps = (rows: string[]): BrowserStep[] =>
             url: String(step.url ?? ''),
             title: String(step.title ?? ''),
             at: Number(step.at) || 0,
+            toolCallId: typeof step.toolCallId === 'string' ? step.toolCallId : null,
+            x: typeof step.x === 'number' ? step.x : null,
+            y: typeof step.y === 'number' ? step.y : null,
+            hasPicture: step.hasPicture !== false,
         }))
         .slice(-BROWSER_STEP_LIMIT)
+
+/** a kept step row (SessionComputerStep) as the strip reads it */
+export const toBrowserStep = (row: {
+    id: string
+    action: string
+    label: string
+    url: string | null
+    title: string | null
+    toolCallId: string | null
+    x: number | null
+    y: number | null
+    imageKey: string | null
+    createdAt: Date
+}): BrowserStep => ({
+    id: row.id,
+    action: row.action,
+    label: row.label,
+    url: row.url ?? '',
+    title: row.title ?? '',
+    at: row.createdAt.getTime(),
+    toolCallId: row.toolCallId,
+    x: row.x,
+    y: row.y,
+    hasPicture: Boolean(row.imageKey),
+})
+
+/** the stored picture of a step as the data url the strip shows */
+export const stepPictureDataUrl = (data: { bytes: Uint8Array; contentType?: string }): string => {
+    const { bytes, contentType } = data
+    const type = contentType === 'image/png' ? 'image/png' : 'image/jpeg'
+    return `data:${type};base64,${Buffer.from(bytes).toString('base64')}`
+}
+
+export const MAX_REVIEW_COMMENTS = 50
+const REVIEW_TEXT_CHARS = 2000
+const REVIEW_QUOTE_CHARS = 2000
+const REVIEW_PATH_CHARS = 500
+const REVIEW_NOTE_CHARS = 4000
+
+const reviewLine = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= MAX_DB_INT
+        ? value
+        : undefined
+
+const reviewText = (value: unknown, max: number): string | undefined => {
+    if (typeof value !== 'string') return undefined
+    const text = value.trim()
+    return text ? text.slice(0, max) : undefined
+}
+
+/**
+ * The review block a client sent with a prompt, cleaned: at most 50 comments, each with a
+ * path and a text, lines as positive whole numbers, long text cut. Null when nothing is left
+ */
+export const toReviewBlock = (value: unknown): ReviewBlock | null => {
+    if (!value || typeof value !== 'object') return null
+    const raw = value as { comments?: unknown; note?: unknown }
+    if (!Array.isArray(raw.comments)) return null
+    const comments: ReviewComment[] = []
+    for (const item of raw.comments.slice(0, MAX_REVIEW_COMMENTS)) {
+        if (!item || typeof item !== 'object') continue
+        const entry = item as Record<string, unknown>
+        const path = reviewText(entry.path, REVIEW_PATH_CHARS)
+        const text = reviewText(entry.text, REVIEW_TEXT_CHARS)
+        if (!path || !text) continue
+        const startLine = reviewLine(entry.startLine)
+        const endLine = startLine ? reviewLine(entry.endLine) : undefined
+        const quote =
+            typeof entry.quote === 'string' && entry.quote.trim()
+                ? entry.quote.slice(0, REVIEW_QUOTE_CHARS)
+                : undefined
+        comments.push({
+            path,
+            ...(startLine ? { startLine } : {}),
+            ...(startLine && endLine && endLine >= startLine ? { endLine } : {}),
+            ...(startLine && (entry.side === 'old' || entry.side === 'new')
+                ? { side: entry.side }
+                : {}),
+            ...(quote ? { quote } : {}),
+            text,
+        })
+    }
+    if (comments.length === 0) return null
+    const note = reviewText(raw.note, REVIEW_NOTE_CHARS)
+    return { type: 'review', comments, ...(note ? { note } : {}) }
+}

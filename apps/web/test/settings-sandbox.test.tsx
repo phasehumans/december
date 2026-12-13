@@ -12,7 +12,8 @@ const { render, screen, cleanup, fireEvent, waitFor, within, act } =
 
 const { setConnectionsDemo } = await import('../src/features/connections/lib/connectionsDemo')
 const { sandboxAPI } = await import('../src/features/profile/api/sandbox')
-const { ProfileSandboxSettings, STOPPED_HIDE_MS, formatRunTime } =
+const { profileAPI } = await import('../src/features/profile/api/profile')
+const { ProfileSandboxSettings, STOPPED_HIDE_MS, formatRunTime, formatStopTime } =
     await import('../src/features/profile/components/ProfileSandboxSettings')
 const { resetPreviewValues } = await import('../src/features/profile/components/SettingsUi')
 const { setSkeletonPreview } = await import('../src/shared/lib/skeletonPreview')
@@ -73,12 +74,47 @@ const refocus = () =>
         focusManager.setFocused(true)
     })
 
+/** the element of one running sandbox: its phone row and its desktop row */
+const runRow = (sessionId: string) => {
+    const element = document.querySelector(`[data-running-row="${sessionId}"]`)
+    if (!element) throw new Error(`no running row ${sessionId}`)
+    return element as HTMLElement
+}
+
+/** the phone row (lg:hidden) or the desktop row (hidden lg:grid) of a running sandbox */
+const rowPart = (sessionId: string, part: 'phone' | 'desktop') => {
+    const element = Array.from(runRow(sessionId).children).find((child) =>
+        child.classList.contains(part === 'phone' ? 'lg:hidden' : 'lg:grid')
+    )
+    if (!element) throw new Error(`no ${part} row for ${sessionId}`)
+    return element as HTMLElement
+}
+
+/** the two Stop buttons of a row (phone, then desktop): they share one state */
+const stopButtons = (title: string) =>
+    screen.getAllByRole('button', { name: `Stop ${title}` }) as HTMLButtonElement[]
+
+/** the Stop button of the desktop row, once the row shows */
+const findStop = async (title: string) => {
+    const buttons = (await screen.findAllByRole('button', {
+        name: `Stop ${title}`,
+    })) as HTMLButtonElement[]
+    expect(buttons).toHaveLength(2)
+    return buttons[1]!
+}
+
+/** each text of a row is there two times (phone and desktop), or not at all */
+const countOf = (text: string) => screen.queryAllByText(text).length
+
 describe('sandbox settings page (#637)', () => {
     let settings: SandboxSettings
     let running: RunningSandbox[]
     let patches: unknown[]
     let stops: string[]
     let stopAnswer: (sessionId: string) => Promise<StoppedSession>
+    let denyRules: string[]
+    let savedRules: string[][]
+    let stopAllCalls: number
 
     beforeEach(() => {
         cleanup()
@@ -105,6 +141,23 @@ describe('sandbox settings page (#637)', () => {
             stops.push(sessionId)
             return stopAnswer(sessionId)
         })
+        stopAllCalls = 0
+        spyOn(sandboxAPI, 'stopAll').mockImplementation(async () => {
+            stopAllCalls += 1
+            const stopped = running.length
+            running = []
+            return { stopped, failed: 0 }
+        })
+        denyRules = []
+        savedRules = []
+        spyOn(profileAPI, 'getToolDenyRules').mockImplementation(async () => ({
+            rules: [...denyRules],
+        }))
+        spyOn(profileAPI, 'updateToolDenyRules').mockImplementation(async (rules: string[]) => {
+            savedRules.push(rules)
+            denyRules = [...rules]
+            return { rules: [...rules] }
+        })
     })
 
     afterEach(() => {
@@ -119,11 +172,78 @@ describe('sandbox settings page (#637)', () => {
         test('lists the running sandboxes with repository, time and cost', async () => {
             wrap(<ProfileSandboxSettings />)
 
-            expect(await screen.findByText('fix-login-redirect')).toBeDefined()
-            expect(screen.getByText('add-csv-export')).toBeDefined()
-            expect(screen.getByText('2 running')).toBeDefined()
-            expect(screen.getByText('acme/web · 38 min · $0.21')).toBeDefined()
-            expect(screen.getByText('acme/api · Starting · $0.03')).toBeDefined()
+            expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
+            expect(screen.getByRole('button', { name: 'Stop all' })).toBeDefined()
+
+            // repository, time and cost are their own cells, on phones and on desktop
+            const first = runRow('session-1')
+            for (const text of ['fix-login-redirect', 'acme/web', '38 min', '$0.21']) {
+                expect(within(first).getAllByText(text)).toHaveLength(2)
+            }
+            const second = runRow('session-2')
+            for (const text of ['add-csv-export', 'acme/api', 'Starting', '$0.03']) {
+                expect(within(second).getAllByText(text)).toHaveLength(2)
+            }
+            // the old one-line detail is gone
+            expect(screen.queryByText('acme/web · 38 min · $0.21')).toBeNull()
+            expect(screen.queryByText(/ · \$/)).toBeNull()
+        })
+
+        test('desktop: one row of the Usage grid per sandbox, in the column order of the header', async () => {
+            wrap(<ProfileSandboxSettings />)
+            await screen.findAllByText('fix-login-redirect')
+
+            const desktop = rowPart('session-1', 'desktop')
+            expect(desktop.className.split(/\s+/)).toContain('hidden')
+            expect(Array.from(desktop.children).map((cell) => cell.textContent)).toEqual([
+                'fix-login-redirect',
+                'acme/web',
+                '38 min',
+                '$0.21',
+                'Stop',
+            ])
+            expect(
+                Array.from(rowPart('session-2', 'desktop').children).map((c) => c.textContent)
+            ).toEqual(['add-csv-export', 'acme/api', 'Starting', '$0.03', 'Stop'])
+
+            // the header band: columns on desktop, two labels on phones
+            const columns = screen.getByText('Stops').parentElement as HTMLElement
+            expect(columns.className.split(/\s+/)).toContain('hidden')
+            expect(Array.from(columns.children).map((cell) => cell.textContent)).toEqual([
+                'Session',
+                'Repository',
+                'Stops',
+                'Cost',
+                '',
+            ])
+            const labels = screen.getByText('Session / Repository').parentElement as HTMLElement
+            expect(labels.className.split(/\s+/)).toContain('lg:hidden')
+            expect(Array.from(labels.children).map((cell) => cell.textContent)).toEqual([
+                'Session / Repository',
+                'Stops / Cost',
+            ])
+        })
+
+        test('phones: title and cost on the first line, repository and time on the second', async () => {
+            wrap(<ProfileSandboxSettings />)
+            await screen.findAllByText('fix-login-redirect')
+
+            const phone = rowPart('session-1', 'phone')
+            const [firstLine, secondLine] = Array.from(
+                (within(phone).getByText('fix-login-redirect').parentElement as HTMLElement)
+                    .parentElement!.children
+            )
+            expect(Array.from(firstLine!.children).map((c) => c.textContent)).toEqual([
+                'fix-login-redirect',
+                '$0.21',
+            ])
+            expect(Array.from(secondLine!.children).map((c) => c.textContent)).toEqual([
+                'acme/web',
+                '38 min',
+            ])
+            expect(
+                within(phone).getByRole('button', { name: 'Stop fix-login-redirect' })
+            ).toBeDefined()
         })
 
         test('a session with no title or repository still reads well', async () => {
@@ -139,9 +259,12 @@ describe('sandbox settings page (#637)', () => {
             ]
             wrap(<ProfileSandboxSettings />)
 
-            expect(await screen.findByText('Untitled session')).toBeDefined()
-            expect(screen.getByText('2 h 5 min · $12.34')).toBeDefined()
-            expect(screen.getByRole('button', { name: 'Stop Untitled session' })).toBeDefined()
+            expect((await screen.findAllByText('Untitled session')).length).toBe(2)
+            const row = runRow('session-3')
+            expect(within(row).getAllByText('-')).toHaveLength(2)
+            expect(within(row).getAllByText('2 h 5 min')).toHaveLength(2)
+            expect(within(row).getAllByText('$12.34')).toHaveLength(2)
+            expect(stopButtons('Untitled session')).toHaveLength(2)
             expect(screen.getByText('1 running')).toBeDefined()
         })
 
@@ -153,6 +276,9 @@ describe('sandbox settings page (#637)', () => {
             expect(empty.parentElement!.querySelector('svg')).not.toBeNull()
             expect(screen.queryByText(/running$/)).toBeNull()
             expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull()
+            // no header band over an empty list
+            expect(screen.queryByText('Stops')).toBeNull()
+            expect(screen.queryByText('Session / Repository')).toBeNull()
         })
 
         test('shows skeleton rows while the list loads', async () => {
@@ -164,7 +290,7 @@ describe('sandbox settings page (#637)', () => {
             expect(screen.queryByText('No sandbox runs now')).toBeNull()
 
             await act(async () => pending.resolve({ items: sampleRunning() }))
-            expect(await screen.findByText('fix-login-redirect')).toBeDefined()
+            expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
             expect(screen.queryByTestId('running-skeleton')).toBeNull()
         })
 
@@ -182,13 +308,13 @@ describe('sandbox settings page (#637)', () => {
 
             fail = false
             fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-            expect(await screen.findByText('fix-login-redirect')).toBeDefined()
+            expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
             expect(screen.queryByText('Could not load the running sandboxes.')).toBeNull()
         })
 
         test('reads the list again when the window gets focus', async () => {
             wrap(<ProfileSandboxSettings />)
-            await screen.findByText('fix-login-redirect')
+            await screen.findAllByText('fix-login-redirect')
             expect(sandboxAPI.getRunning).toHaveBeenCalledTimes(1)
 
             running = [
@@ -204,20 +330,20 @@ describe('sandbox settings page (#637)', () => {
             ]
             await refocus()
 
-            expect(await screen.findByText('new-run')).toBeDefined()
-            expect(screen.getByText('3 running')).toBeDefined()
+            expect((await screen.findAllByText('new-run')).length).toBe(2)
+            expect(screen.getByRole('button', { name: 'Stop all' })).toBeDefined()
         })
 
         test('a failed refresh keeps the rows that are there', async () => {
             wrap(<ProfileSandboxSettings />)
-            await screen.findByText('fix-login-redirect')
+            await screen.findAllByText('fix-login-redirect')
             ;(sandboxAPI.getRunning as any).mockImplementation(async () => {
                 throw new Error('offline')
             })
             await refocus()
             await waitFor(() => expect(sandboxAPI.getRunning).toHaveBeenCalledTimes(2))
 
-            expect(screen.getByText('fix-login-redirect')).toBeDefined()
+            expect(countOf('fix-login-redirect')).toBe(2)
             expect(screen.queryByText('Could not load the running sandboxes.')).toBeNull()
         })
     })
@@ -226,18 +352,18 @@ describe('sandbox settings page (#637)', () => {
         test('sends the stop, and the row leaves the list when the answer says paused', async () => {
             wrap(<ProfileSandboxSettings />)
 
-            fireEvent.click(await screen.findByRole('button', { name: 'Stop fix-login-redirect' }))
+            fireEvent.click(await findStop('fix-login-redirect'))
 
             await waitFor(() => expect(stops).toEqual(['session-1']))
-            await waitFor(() => expect(screen.queryByText('fix-login-redirect')).toBeNull())
-            expect(screen.getByText('add-csv-export')).toBeDefined()
+            await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
+            expect(countOf('add-csv-export')).toBe(2)
             expect(screen.getByText('1 running')).toBeDefined()
         })
 
         test('a read before the worker paused the sandbox does not bring the row back', async () => {
             wrap(<ProfileSandboxSettings />)
-            fireEvent.click(await screen.findByRole('button', { name: 'Stop fix-login-redirect' }))
-            await waitFor(() => expect(screen.queryByText('fix-login-redirect')).toBeNull())
+            fireEvent.click(await findStop('fix-login-redirect'))
+            await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
 
             // the server still lists it as running for a moment (with a new cost, so the
             // page renders the new list)
@@ -245,16 +371,18 @@ describe('sandbox settings page (#637)', () => {
             await refocus()
             await waitFor(() => expect(sandboxAPI.getRunning).toHaveBeenCalledTimes(2))
 
-            await screen.findByText('acme/api · Starting · $0.04')
-            expect(screen.queryByText('fix-login-redirect')).toBeNull()
+            await waitFor(() =>
+                expect(within(runRow('session-2')).getAllByText('$0.04')).toHaveLength(2)
+            )
+            expect(countOf('fix-login-redirect')).toBe(0)
             expect(screen.getByText('1 running')).toBeDefined()
         })
 
         test('a sandbox that still runs long after the stop shows again', async () => {
             const realNow = Date.now
             wrap(<ProfileSandboxSettings />)
-            fireEvent.click(await screen.findByRole('button', { name: 'Stop fix-login-redirect' }))
-            await waitFor(() => expect(screen.queryByText('fix-login-redirect')).toBeNull())
+            fireEvent.click(await findStop('fix-login-redirect'))
+            await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
 
             // a new prompt held the sandbox, so the worker did not pause it
             const later = realNow() + STOPPED_HIDE_MS + 1000
@@ -266,20 +394,20 @@ describe('sandbox settings page (#637)', () => {
             )
             await refocus()
 
-            expect(await screen.findByText('fix-login-redirect')).toBeDefined()
-            expect(screen.getByText('2 running')).toBeDefined()
+            expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
+            expect(screen.getByRole('button', { name: 'Stop all' })).toBeDefined()
         })
 
         test('the row is gone once the server stops listing it', async () => {
             wrap(<ProfileSandboxSettings />)
-            fireEvent.click(await screen.findByRole('button', { name: 'Stop fix-login-redirect' }))
-            await waitFor(() => expect(screen.queryByText('fix-login-redirect')).toBeNull())
+            fireEvent.click(await findStop('fix-login-redirect'))
+            await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
 
             running = running.filter((item) => item.sessionId !== 'session-1')
             await refocus()
             await waitFor(() => expect(sandboxAPI.getRunning).toHaveBeenCalledTimes(2))
 
-            expect(screen.queryByText('fix-login-redirect')).toBeNull()
+            expect(countOf('fix-login-redirect')).toBe(0)
             expect(screen.getByText('1 running')).toBeDefined()
         })
 
@@ -291,20 +419,18 @@ describe('sandbox settings page (#637)', () => {
             })
             wrap(<ProfileSandboxSettings />)
 
-            fireEvent.click(await screen.findByRole('button', { name: 'Stop add-csv-export' }))
+            fireEvent.click(await findStop('add-csv-export'))
 
             await waitFor(() => expect(stops).toEqual(['session-2']))
-            expect(screen.getByText('add-csv-export')).toBeDefined()
-            expect(screen.getByText('acme/api · Starting · $0.03')).toBeDefined()
-            expect(screen.getByText('2 running')).toBeDefined()
+            expect(countOf('add-csv-export')).toBe(2)
+            expect(within(runRow('session-2')).getAllByText('Starting')).toHaveLength(2)
+            expect(within(runRow('session-2')).getAllByText('$0.03')).toHaveLength(2)
+            expect(screen.getByRole('button', { name: 'Stop all' })).toBeDefined()
             await waitFor(() =>
-                expect(
-                    (
-                        screen.getByRole('button', {
-                            name: 'Stop add-csv-export',
-                        }) as HTMLButtonElement
-                    ).disabled
-                ).toBe(false)
+                expect(stopButtons('add-csv-export').map((button) => button.disabled)).toEqual([
+                    false,
+                    false,
+                ])
             )
         })
 
@@ -313,20 +439,21 @@ describe('sandbox settings page (#637)', () => {
             stopAnswer = () => answer.promise
             wrap(<ProfileSandboxSettings />)
 
-            const button = (await screen.findByRole('button', {
-                name: 'Stop fix-login-redirect',
-            })) as HTMLButtonElement
+            const button = await findStop('fix-login-redirect')
             fireEvent.click(button)
 
             await waitFor(() => expect(button.disabled).toBe(true))
-            expect(button.textContent).toBe('Stopping')
-            fireEvent.click(button)
+            // the phone and the desktop button share the state
+            expect(
+                stopButtons('fix-login-redirect').map((b) => [b.disabled, b.textContent])
+            ).toEqual([
+                [true, 'Stopping'],
+                [true, 'Stopping'],
+            ])
+            for (const b of stopButtons('fix-login-redirect')) fireEvent.click(b)
             expect(stops).toEqual(['session-1'])
             // the other row is not blocked
-            const other = screen.getByRole('button', {
-                name: 'Stop add-csv-export',
-            }) as HTMLButtonElement
-            expect(other.disabled).toBe(false)
+            expect(stopButtons('add-csv-export').map((b) => b.disabled)).toEqual([false, false])
 
             await act(async () =>
                 answer.resolve({
@@ -335,7 +462,7 @@ describe('sandbox settings page (#637)', () => {
                     sandboxStatus: 'PAUSED',
                 })
             )
-            await waitFor(() => expect(screen.queryByText('fix-login-redirect')).toBeNull())
+            await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
         })
 
         test('two stops at once each finish on their own row', async () => {
@@ -344,8 +471,8 @@ describe('sandbox settings page (#637)', () => {
             stopAnswer = (sessionId) => (sessionId === 'session-1' ? first.promise : second.promise)
             wrap(<ProfileSandboxSettings />)
 
-            fireEvent.click(await screen.findByRole('button', { name: 'Stop fix-login-redirect' }))
-            fireEvent.click(screen.getByRole('button', { name: 'Stop add-csv-export' }))
+            fireEvent.click(await findStop('fix-login-redirect'))
+            fireEvent.click(stopButtons('add-csv-export')[1]!)
             await waitFor(() => expect(stops).toEqual(['session-1', 'session-2']))
 
             // the second answer fails, the first works
@@ -358,9 +485,14 @@ describe('sandbox settings page (#637)', () => {
                 })
             )
 
-            await waitFor(() => expect(screen.queryByText('fix-login-redirect')).toBeNull())
-            expect(await screen.findByRole('alert')).toBeDefined()
-            expect(screen.getByRole('alert').textContent).toBe('could not stop the session')
+            await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
+            // the error shows on the row of the second stop (phone and desktop)
+            const alerts = await screen.findAllByRole('alert')
+            expect(alerts.map((alert) => alert.textContent)).toEqual([
+                'could not stop the session',
+                'could not stop the session',
+            ])
+            for (const alert of alerts) expect(runRow('session-2').contains(alert)).toBe(true)
         })
 
         test('a failed stop shows the error on its row, and a second try clears it', async () => {
@@ -371,17 +503,22 @@ describe('sandbox settings page (#637)', () => {
             }
             wrap(<ProfileSandboxSettings />)
 
-            const button = (await screen.findByRole('button', {
-                name: 'Stop fix-login-redirect',
-            })) as HTMLButtonElement
+            const button = await findStop('fix-login-redirect')
             fireEvent.click(button)
 
-            const alert = await screen.findByRole('alert')
-            expect(alert.textContent).toBe('could not stop the session. try again')
-            // the error replaces the grey line of that row only
-            expect(screen.queryByText('acme/web · 38 min · $0.21')).toBeNull()
-            expect(screen.getByText('acme/api · Starting · $0.03')).toBeDefined()
-            expect(screen.getByText('fix-login-redirect')).toBeDefined()
+            const alerts = await screen.findAllByRole('alert')
+            expect(alerts).toHaveLength(2)
+            for (const alert of alerts) {
+                expect(alert.textContent).toBe('could not stop the session. try again')
+                expect(runRow('session-1').contains(alert)).toBe(true)
+            }
+            // on phones the error replaces the repository and time line of that row only
+            expect(within(rowPart('session-1', 'phone')).queryByText('acme/web')).toBeNull()
+            expect(within(rowPart('session-1', 'phone')).queryByText('38 min')).toBeNull()
+            expect(within(rowPart('session-2', 'phone')).getByText('acme/api')).toBeDefined()
+            // on desktop it shows under the title, and the cells stay
+            expect(within(rowPart('session-1', 'desktop')).getByText('acme/web')).toBeDefined()
+            expect(countOf('fix-login-redirect')).toBe(2)
             await waitFor(() => expect(button.disabled).toBe(false))
             expect(button.textContent).toBe('Stop')
             // the list is read again, in case the session is gone
@@ -390,7 +527,7 @@ describe('sandbox settings page (#637)', () => {
             fail = false
             fireEvent.click(button)
             await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-            await waitFor(() => expect(screen.queryByText('fix-login-redirect')).toBeNull())
+            await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
         })
 
         test('a stop error with no message has a plain fallback', async () => {
@@ -399,11 +536,13 @@ describe('sandbox settings page (#637)', () => {
             }
             wrap(<ProfileSandboxSettings />)
 
-            fireEvent.click(await screen.findByRole('button', { name: 'Stop fix-login-redirect' }))
+            fireEvent.click(await findStop('fix-login-redirect'))
 
-            expect((await screen.findByRole('alert')).textContent).toBe(
-                'Could not stop. Try again.'
-            )
+            const alerts = await screen.findAllByRole('alert')
+            expect(alerts.map((alert) => alert.textContent)).toEqual([
+                'Could not stop. Try again.',
+                'Could not stop. Try again.',
+            ])
         })
 
         test('a stop for a session that is gone takes the row away on the next read', async () => {
@@ -411,12 +550,93 @@ describe('sandbox settings page (#637)', () => {
                 throw new ApiError('Session not found', 404)
             }
             wrap(<ProfileSandboxSettings />)
-            fireEvent.click(await screen.findByRole('button', { name: 'Stop fix-login-redirect' }))
+            fireEvent.click(await findStop('fix-login-redirect'))
             running = running.filter((item) => item.sessionId !== 'session-1')
 
-            await waitFor(() => expect(screen.queryByText('fix-login-redirect')).toBeNull())
+            await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
             expect(screen.queryByRole('alert')).toBeNull()
             expect(screen.getByText('1 running')).toBeDefined()
+        })
+    })
+
+    describe('stops and stop all (AD3, AD4)', () => {
+        test('the Stops cell says Working, or the minutes left before the idle stop', async () => {
+            running = [
+                { ...sampleRunning()[0]!, working: true, stopsAt: null },
+                {
+                    ...sampleRunning()[0]!,
+                    sessionId: 'session-3',
+                    title: 'waiting-run',
+                    working: false,
+                    stopsAt: new Date(Date.now() + 6 * MINUTE - 1000).toISOString(),
+                },
+            ]
+            wrap(<ProfileSandboxSettings />)
+            await screen.findAllByText('waiting-run')
+            expect(within(runRow('session-1')).getAllByText('Working')).toHaveLength(2)
+            expect(within(runRow('session-3')).getAllByText('In 6 min')).toHaveLength(2)
+        })
+
+        test('Stop all asks first, then stops every sandbox with one request', async () => {
+            wrap(<ProfileSandboxSettings />)
+            await screen.findAllByText('fix-login-redirect')
+            fireEvent.click(screen.getByRole('button', { name: 'Stop all' }))
+            expect(await screen.findByText('Stop all 2 sandboxes?')).toBeDefined()
+            expect(stopAllCalls).toBe(0)
+
+            const confirm = screen
+                .getAllByRole('button', { name: 'Stop all' })
+                .find((button) => button.closest('[role="dialog"]'))
+            fireEvent.click(confirm!)
+            await waitFor(() => expect(stopAllCalls).toBe(1))
+            expect(stops).toEqual([])
+            await waitFor(() =>
+                expect(screen.queryByRole('button', { name: 'Stop all' })).toBeNull()
+            )
+        })
+
+        test('one sandbox shows the count, not Stop all', async () => {
+            running = [sampleRunning()[0]!]
+            wrap(<ProfileSandboxSettings />)
+            await screen.findAllByText('fix-login-redirect')
+            expect(screen.getByText('1 running')).toBeDefined()
+            expect(screen.queryByRole('button', { name: 'Stop all' })).toBeNull()
+        })
+    })
+
+    describe('blocked commands (AD5)', () => {
+        test('an empty list says so, and Add rule saves the whole list', async () => {
+            wrap(<ProfileSandboxSettings />)
+            expect(await screen.findByRole('heading', { name: 'Nothing is blocked' })).toBeDefined()
+            fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
+            const input = await screen.findByLabelText('Rule')
+            fireEvent.change(input, { target: { value: '  git push --force*  ' } })
+            fireEvent.submit(input.closest('form')!)
+            await waitFor(() => expect(savedRules).toEqual([['git push --force*']]))
+            expect(await screen.findByText('git push --force*')).toBeDefined()
+        })
+
+        test('a rule that is on the list cannot be added again', async () => {
+            denyRules = ['rm -rf*']
+            wrap(<ProfileSandboxSettings />)
+            await screen.findByText('rm -rf*')
+            fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
+            fireEvent.change(await screen.findByLabelText('Rule'), {
+                target: { value: 'rm -rf*' },
+            })
+            expect(screen.getByText('This rule is already on the list.')).toBeDefined()
+            const add = screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement
+            expect(add.disabled).toBe(true)
+        })
+
+        test('Remove in the ⋯ menu saves the list without the rule', async () => {
+            denyRules = ['rm -rf*', 'git push --force*']
+            wrap(<ProfileSandboxSettings />)
+            await screen.findByText('rm -rf*')
+            fireEvent.click(screen.getByRole('button', { name: 'Actions for rm -rf*' }))
+            fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+            await waitFor(() => expect(savedRules).toEqual([['git push --force*']]))
+            await waitFor(() => expect(screen.queryByText('rm -rf*')).toBeNull())
         })
     })
 
@@ -490,7 +710,7 @@ describe('sandbox settings page (#637)', () => {
             expect(screen.queryByRole('radio', { name: '10 min' })).toBeNull()
             // the page heading and the running list do not wait for the settings
             expect(screen.getByText('Sandbox')).toBeDefined()
-            expect(await screen.findByText('fix-login-redirect')).toBeDefined()
+            expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
 
             await act(async () => pending.resolve({ idleStopMinutes: 60, archiveAfterDays: 30 }))
             await waitFor(() =>
@@ -511,7 +731,7 @@ describe('sandbox settings page (#637)', () => {
             expect(await screen.findByText('Could not load the settings.')).toBeDefined()
             expect(screen.queryByRole('radio', { name: '10 min' })).toBeNull()
             // the running list still shows
-            expect(screen.getByText('fix-login-redirect')).toBeDefined()
+            expect(countOf('fix-login-redirect')).toBe(2)
 
             fail = false
             fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -526,6 +746,18 @@ describe('sandbox settings page (#637)', () => {
             await waitFor(() => expect(sandboxAPI.getRunning).toHaveBeenCalled())
             expect(screen.getByTestId('running-skeleton')).toBeDefined()
             expect(screen.getByTestId('limits-skeleton')).toBeDefined()
+        })
+    })
+
+    describe('section order', () => {
+        test('Limits comes before Running now', async () => {
+            wrap(<ProfileSandboxSettings />)
+            await screen.findAllByText('fix-login-redirect')
+            const headings = screen.getAllByRole('heading').map((h) => h.textContent)
+            const limits = headings.indexOf('Limits')
+            const runningNow = headings.indexOf('Running now')
+            expect(limits).toBeGreaterThanOrEqual(0)
+            expect(runningNow).toBeGreaterThan(limits)
         })
     })
 
@@ -575,14 +807,22 @@ describe('sandbox settings page (#637)', () => {
             ]
             wrap(<ProfileSandboxSettings />)
 
-            const title = await screen.findByText(/a very long session title/)
+            await screen.findAllByText(/a very long session title/)
+            const phone = within(rowPart('session-1', 'phone'))
+            const title = phone.getByText(/a very long session title/)
             expect(title.className).toContain('truncate')
-            const note = screen.getByText(/a-long-organisation-name/)
+            const note = phone.getByText(/a-long-organisation-name/)
             expect(note.className).toContain('truncate')
             // the text column can shrink, so the row never scrolls sideways
-            expect(title.parentElement?.className).toContain('min-w-0')
-            const button = screen.getByRole('button', { name: /^Stop a very long/ })
+            const column = title.parentElement?.parentElement as HTMLElement
+            expect(column.className).toContain('min-w-0')
+            expect(column.contains(note)).toBe(true)
+            const button = phone.getByRole('button', { name: /^Stop a very long/ })
             expect(button.className).toContain('shrink-0')
+            // on desktop the title and the repository truncate in their cells
+            const desktop = within(rowPart('session-1', 'desktop'))
+            expect(desktop.getByText(/a very long session title/).className).toContain('truncate')
+            expect(desktop.getByText(/a-long-organisation-name/).className).toContain('truncate')
         })
 
         test('the limit rows can put the choices under the label', async () => {
@@ -610,6 +850,31 @@ describe('formatRunTime', () => {
 
     test('a start in the future (a clock that is off) reads 0 min', () => {
         expect(formatRunTime(start, at(-5))).toBe('0 min')
+    })
+})
+
+describe('formatStopTime', () => {
+    const now = new Date('2026-11-28T10:00:00.000Z').getTime()
+    const base = {
+        sessionId: 's',
+        title: 't',
+        repoFullName: null,
+        startedAt: new Date(now - 10 * MINUTE).toISOString(),
+        costInCents: 0,
+        sandboxStatus: 'RUNNING' as const,
+    }
+    const inMinutes = (minutes: number) => new Date(now + minutes * MINUTE).toISOString()
+
+    test('starting, working, then the minutes left', () => {
+        expect(formatStopTime({ ...base, sandboxStatus: 'STARTING' }, now)).toBe('Starting')
+        expect(formatStopTime({ ...base, working: true, stopsAt: null }, now)).toBe('Working')
+        expect(formatStopTime({ ...base, stopsAt: inMinutes(0.5) }, now)).toBe('In 1 min')
+        expect(formatStopTime({ ...base, stopsAt: inMinutes(75) }, now)).toBe('In 1 h 15 min')
+    })
+
+    test('a time that is up reads Soon, and an old server gets the run time', () => {
+        expect(formatStopTime({ ...base, stopsAt: inMinutes(-2) }, now)).toBe('Soon')
+        expect(formatStopTime(base, now)).toBe('10 min')
     })
 })
 
@@ -658,5 +923,12 @@ describe('sandbox api', () => {
         // the id is encoded, so it cannot reach another route
         expect(calls[1].method).toBe('POST')
         expect(calls[1].path).toBe('/session/..%2Fsetting%2Fsandbox/stop')
+    })
+
+    test('stopAll posts to the one route that stops every sandbox', async () => {
+        await sandboxAPI.stopAll()
+        expect(calls).toEqual([
+            { path: '/session/sandboxes/stop', method: 'POST', body: undefined },
+        ])
     })
 })

@@ -15,12 +15,16 @@ import {
     fileNameOf,
     humanizeToolName,
     parseToolInput,
+    sharedFileNameOf,
     stepFailed,
     webQuery,
     type CommandBlock,
     type FileChange,
 } from '@/features/chat/lib/toolSteps'
-import { requestWorkspaceChanges } from '@/features/preview/lib/workspaceTabRequest'
+import {
+    requestWorkspaceArtifact,
+    requestWorkspaceChanges,
+} from '@/features/preview/lib/workspaceTabRequest'
 import { cn } from '@/shared/lib/utils'
 
 /**
@@ -101,11 +105,8 @@ export const Collapse: React.FC<{ open: boolean; children: React.ReactNode }> = 
     )
 }
 
-/** inside an open Worked row the groups indent without a line of their own: one line is enough */
-export const NestedRail = React.createContext(false)
-
-const useRailClass = () =>
-    React.useContext(NestedRail) ? 'ml-[2px] pl-[13px]' : 'ml-[2px] border-l border-[#2A2A2D] pl-3'
+// open folds indent their rows with no vertical line beside them
+const useRailClass = () => 'ml-[2px] pl-[13px]'
 
 interface StepRowProps {
     state: StepState
@@ -209,8 +210,51 @@ const verbs = (
     }
 }
 
+/**
+ * AR6-A: share_file as "Shared after-fix.png"; a click opens the file in the Artifacts tab.
+ * A share that failed says why on click, like a failed command.
+ */
+const ShareStepRow: React.FC<{ block: CommandBlock }> = ({ block }) => {
+    const [open, setOpen] = React.useState(false)
+    const state = stateOf(block)
+    const name = sharedFileNameOf(block)
+    const path = String(parseToolInput(block.toolInput).path || '') || name
+    if (state === 'live') {
+        return <StepRow state="live" verb="Sharing" target={name} title={path} />
+    }
+    if (state === 'failed') {
+        const output = block.output?.trim() ? block.output : ''
+        return (
+            <div className="min-w-0">
+                <StepRow
+                    state="failed"
+                    verb="Share"
+                    target={name}
+                    title={path}
+                    onClick={output ? () => setOpen((value) => !value) : undefined}
+                    expanded={output ? open : undefined}
+                />
+                {output && (
+                    <Collapse open={open}>
+                        <OutputBox output={output} />
+                    </Collapse>
+                )}
+            </div>
+        )
+    }
+    return (
+        <StepRow
+            state="done"
+            verb="Shared"
+            target={name}
+            title={path}
+            onClick={() => requestWorkspaceArtifact(name ? { name } : undefined)}
+        />
+    )
+}
+
 /** a command, a web search, an agent or any other tool: output on click */
-export const ToolStepRow: React.FC<{ block: CommandBlock }> = React.memo(({ block }) => {
+const OtherToolStepRow: React.FC<{ block: CommandBlock }> = ({ block }) => {
     const [open, setOpen] = React.useState(false)
     const state = stateOf(block)
     const { live, done, target, mono } = verbs(block)
@@ -233,7 +277,16 @@ export const ToolStepRow: React.FC<{ block: CommandBlock }> = React.memo(({ bloc
             )}
         </div>
     )
-})
+}
+
+/** one tool call's row: a share_file call has its own */
+export const ToolStepRow: React.FC<{ block: CommandBlock }> = React.memo(({ block }) =>
+    classifyTool(block.toolName) === 'share' ? (
+        <ShareStepRow block={block} />
+    ) : (
+        <OtherToolStepRow block={block} />
+    )
+)
 ToolStepRow.displayName = 'ToolStepRow'
 
 /** "Edited auth.routes.ts +12 -3": opens the file's diff in Changes */

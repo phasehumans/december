@@ -1,5 +1,6 @@
 import React from 'react'
 
+import { ComputerStepsRow } from './ComputerStepRows'
 import { ErrorCard } from './ErrorCard'
 import { InteractiveQuestionCard } from './InteractiveQuestionCard'
 import { ReplyMarkdown } from './ReplyMarkdown'
@@ -7,7 +8,6 @@ import {
     Collapse,
     ExploreStepRow,
     FileStepRow,
-    NestedRail,
     NoticeDivider,
     PlanStepRow,
     ROW,
@@ -20,6 +20,7 @@ import type { Message } from '@/features/chat/types'
 
 import { useAppStore } from '@/app/store'
 import { formatElapsed } from '@/features/chat/lib/activity'
+import { TEST_APP_PROMPT, requestPromptSend } from '@/features/chat/lib/promptRequest'
 import { parseToolInput, summarizeFileChanges } from '@/features/chat/lib/toolSteps'
 import {
     buildTurnItems,
@@ -29,6 +30,7 @@ import {
 } from '@/features/chat/lib/turnItems'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useOfferedPushedBranch } from '@/features/preview/hooks/usePullRequestOffer'
+import { useReviewDrafts } from '@/features/preview/lib/changesState'
 import { lastPlanFinisherId } from '@/features/preview/lib/pullRequestState'
 import { requestWorkspaceChanges } from '@/features/preview/lib/workspaceTabRequest'
 import { cn } from '@/shared/lib/utils'
@@ -68,6 +70,24 @@ const CreatePullRequestButton: React.FC<{ sessionId: string }> = ({ sessionId })
     )
 }
 
+/** CU14-A: asks the agent to try the change on the computer, next to the pull request offer */
+export const TestTheAppButton: React.FC<{ sessionId: string }> = ({ sessionId }) => {
+    const [failed, setFailed] = React.useState(false)
+    return (
+        <button
+            type="button"
+            onClick={() => setFailed(!requestPromptSend(sessionId, TEST_APP_PROMPT))}
+            title={failed ? 'Could not send. Try again from the prompt box.' : undefined}
+            className={cn(
+                'shrink-0 rounded-[8px] border border-[#383736] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#242323] cursor-pointer transition-colors',
+                failed && 'border-[#F87171]'
+            )}
+        >
+            Test the app
+        </button>
+    )
+}
+
 /** "2 files changed +38 -3 · Review", and the pull request offer on the plan's last turn */
 const TurnOverview: React.FC<{
     messages: Message[]
@@ -84,6 +104,8 @@ const TurnOverview: React.FC<{
     const lastFinisherId = useAppStore((state) => lastPlanFinisherId(state.messages))
     const isLastFinisher = finishesPlan && messages.some((message) => message.id === lastFinisherId)
     const offer = Boolean(isLastFinisher && sessionId && pushedBranch)
+    // comments left in the Changes tab and not sent yet (RV4)
+    const draftCount = useReviewDrafts(sessionId).length
     if (summary.files === 0 && !offer) return null
     return (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] border border-[#2A2928] px-2.5 py-[7px] text-[13.5px] text-[#D6D5D4] font-sans whitespace-nowrap">
@@ -104,10 +126,11 @@ const TurnOverview: React.FC<{
                         onClick={() => requestWorkspaceChanges()}
                         className="font-medium text-[#EDEDEF] hover:text-white cursor-pointer"
                     >
-                        Review
+                        {draftCount > 0 ? `Review · ${draftCount}` : 'Review'}
                     </button>
                 </>
             )}
+            {offer && sessionId && <TestTheAppButton sessionId={sessionId} />}
             {offer && sessionId && <CreatePullRequestButton sessionId={sessionId} />}
         </div>
     )
@@ -128,6 +151,8 @@ const itemRow = (
             return <ThoughtRow content={item.content} durationMs={item.durationMs} />
         case 'explore':
             return <ExploreStepRow blocks={item.blocks} active={newest} />
+        case 'computer':
+            return <ComputerStepsRow blocks={item.blocks} active={live} sessionId={sessionId} />
         case 'tool':
             return <ToolStepRow block={item.block} />
         case 'file':
@@ -236,9 +261,7 @@ const WorkedRow: React.FC<{
                 <TrailingChevron open={open} />
             </button>
             <Collapse open={open}>
-                <div className="mt-1 mb-1 ml-[2px] flex flex-col gap-1 border-l border-[#2A2A2D] pl-3">
-                    <NestedRail.Provider value>{children}</NestedRail.Provider>
-                </div>
+                <div className="mt-1 mb-1 ml-[2px] flex flex-col gap-1 pl-[13px]">{children}</div>
             </Collapse>
         </div>
     )

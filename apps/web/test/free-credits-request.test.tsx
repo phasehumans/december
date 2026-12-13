@@ -69,10 +69,14 @@ describe('free credits on the billing page', () => {
         expect((submit as HTMLButtonElement).disabled).toBe(false)
         fireEvent.click(submit)
 
-        await waitFor(() => expect(view.getByText('Requested')).toBeTruthy())
+        const requested = (await view.findByRole('button', {
+            name: 'Requested',
+        })) as HTMLButtonElement
+        expect(requested.disabled).toBe(true)
         // the feedback box is gone: the body has the two answers only
         expect(sent).toEqual({ buildPlan: 'a game', heardFrom: 'a friend' })
         expect(view.queryByRole('button', { name: 'Request $5' })).toBeNull()
+        expect(view.getByText('$5 in credits, once')).toBeTruthy()
     })
 
     test('a declined request shows the reason and no button', async () => {
@@ -101,7 +105,7 @@ describe('free credits on the billing page', () => {
         expect(view.queryByRole('button', { name: 'Request $5' })).toBeNull()
     })
 
-    test('a pending request says Requested and has no button', async () => {
+    test('a pending request keeps its label and shows a disabled Requested button', async () => {
         billingAPI.getFreeCreditRequest = (async () => ({
             status: 'PENDING',
             createdAt: '2026-03-01T12:00:00.000Z',
@@ -109,7 +113,15 @@ describe('free credits on the billing page', () => {
         })) as any
 
         const view = renderSection()
-        await waitFor(() => expect(view.getByText('Requested')).toBeTruthy())
+        const requested = (await view.findByRole('button', {
+            name: 'Requested',
+        })) as HTMLButtonElement
+        expect(requested.disabled).toBe(true)
+        // a click on it opens nothing
+        fireEvent.click(requested)
+        expect(view.queryByRole('button', { name: 'Send request' })).toBeNull()
+        // the label stays the amount, from the config
+        expect(view.getByText('$5 in credits, once')).toBeTruthy()
         expect(view.queryByRole('button', { name: 'Request $5' })).toBeNull()
     })
 

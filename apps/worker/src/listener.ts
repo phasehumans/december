@@ -24,6 +24,7 @@ import Redis from 'ioredis'
 
 import { detectSandboxListeningPorts, pickWebPreviewPort } from './dynamic-port-detector'
 import { E2BSandboxService } from './e2b-sandbox.service'
+import { readBranchDiff } from './git-diff'
 import {
     loadPullRequestSettings,
     resolveAppRepoToken,
@@ -31,6 +32,7 @@ import {
     resolveGitUser,
 } from './git-remote'
 import { finishGithubRun } from './github-run'
+import { syncPortIcons } from './port-icons'
 import {
     AHEAD_COUNT_COMMAND,
     branchToSave,
@@ -67,9 +69,24 @@ export const MUTATING_TOOL_NAMES = new Set([
     'patch_file',
 ])
 
+/** the branch the session started from, the base of its pull request and of its diff */
+export const readSessionBaseBranch = async (sessionId: string): Promise<string> => {
+    try {
+        const session = await prisma.session.findUnique({
+            where: { id: sessionId },
+            select: { branch: true },
+        })
+        return session?.branch || 'main'
+    } catch {
+        // no database here: the default base, like the pull request
+        return 'main'
+    }
+}
+
 export async function updateSandboxGitDiff(
     sessionId: string,
-    sandbox: any
+    sandbox: any,
+    baseBranch?: string
 ): Promise<{ gitStatus: string; gitDiff: string } | null> {
     if (!sandbox?.commands?.run) return null
     try {
@@ -78,19 +95,12 @@ export async function updateSandboxGitDiff(
         })
         const gitStatus = statusRes?.stdout || ''
 
-        // Intent-to-add so untracked new files appear in git diff
-        await sandbox.commands.run('git add -N .', { cwd: '/workspace' }).catch(() => {
-            // Intentionally swallowed: git add -N fallback
+        // against the base branch, so the diff stays after the pull request commit (#654)
+        const gitDiff = await readBranchDiff({
+            sandbox,
+            sessionId,
+            baseBranch: baseBranch ?? (await readSessionBaseBranch(sessionId)),
         })
-
-        const diffRes = await sandbox.commands
-            .run('git diff HEAD', { cwd: '/workspace' })
-            .catch(async () => {
-                return await sandbox.commands
-                    .run('git diff', { cwd: '/workspace' })
-                    .catch(() => null)
-            })
-        const gitDiff = diffRes?.stdout || ''
 
         const payload = JSON.stringify({
             type: 'GitDiffUpdate',
@@ -452,7 +462,7 @@ export async function handleAutonomousTaskBranchAndPr(options: {
             })
 
         // Also update local git diff state
-        await updateSandboxGitDiff(sessionId, sandbox).catch(() => {
+        await updateSandboxGitDiff(sessionId, sandbox, baseBranch).catch(() => {
             // Intentionally swallowed: diff update fallback
         })
 
@@ -570,6 +580,8 @@ export async function updateSandboxListeningPort(
 ): Promise<number | null> {
     try {
         const ports = await detectSandboxListeningPorts(sandbox)
+        // one Desktop icon per dev server on the screen (HS7-B); never fails the run
+        void syncPortIcons({ sessionId, sandbox, ports })
         const pickedPort = pickWebPreviewPort(ports)
         if (pickedPort) {
             const previewUrl = await E2BSandboxService.getPreviewUrl({
@@ -597,6 +609,27 @@ export async function updateSandboxListeningPort(
                 })
             }
             return pickedPort
+        }
+        // no app listens now: forget a port saved before (it may be one the detector skips
+        // today, like E2B's own 49983), so the preview does not keep showing it
+        if (redisPub && redisPub.status === 'ready') {
+            const removed = await redisPub.del(`session_preview_port:${sessionId}`).catch(() => 0)
+            if (removed > 0) {
+                await redisPub
+                    .publish(
+                        `session_events:${sessionId}`,
+                        JSON.stringify({
+                            type: 'PreviewPortDetected',
+                            sessionId,
+                            port: null,
+                            ports: [],
+                            previewUrl: null,
+                        })
+                    )
+                    .catch(() => {
+                        // Intentionally swallowed: Redis publish fallback in test environment
+                    })
+            }
         }
         return null
     } catch {
@@ -711,6 +744,10 @@ export async function processGrpcStream(
         }
     }
 
+    // the base branch of the changes tab diff, read once per run
+    let diffBase: Promise<string> | null = null
+    const readDiffBase = () => (diffBase ??= readSessionBaseBranch(sessionId))
+
     // the agent's last words: the summary for a pull request, a reply or a review
     let lastAssistantText = ''
     let runFinished = false
@@ -816,7 +853,7 @@ export async function processGrpcStream(
             // Real git diff & status streamed from sandbox repository (deprecating per-turn s3 file sync)
             const activeSandbox = sandbox || E2BSandboxService.getActiveSandbox(sessionId)
             if (activeSandbox) {
-                await updateSandboxGitDiff(sessionId, activeSandbox)
+                await updateSandboxGitDiff(sessionId, activeSandbox, await readDiffBase())
             }
         } catch (err) {
             console.error(
@@ -938,7 +975,9 @@ export async function processGrpcStream(
                 if (isMutatingOrCommand) {
                     const activeSandbox = sandbox || E2BSandboxService.getActiveSandbox(sessionId)
                     if (activeSandbox) {
-                        void updateSandboxGitDiff(sessionId, activeSandbox)
+                        void readDiffBase().then((base) =>
+                            updateSandboxGitDiff(sessionId, activeSandbox, base)
+                        )
                         void updateSandboxListeningPort(sessionId, activeSandbox)
                     }
                 }

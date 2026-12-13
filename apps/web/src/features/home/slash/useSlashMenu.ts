@@ -257,9 +257,6 @@ export const useSlashMenu = ({
                 pick: () => onNavigate?.('/settings/models'),
             },
         ]
-        if (check?.gitlab.connected) {
-            rows.push({ id: 'gitlab', label: 'GitLab', hint: 'Connected' })
-        }
         // the MCP servers that are turned on
         const mcpServers: CheckMcpServer[] = (check?.mcpServers ?? []).filter(
             (server) => server.enabled

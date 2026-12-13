@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Image Viewer
+Exec=december-open image-viewer %f
+Icon=december-image-viewer
+Terminal=false
+StartupNotify=false
+X-December-Order=6
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/svg+xml;image/bmp;
+Categories=Graphics;Viewer;

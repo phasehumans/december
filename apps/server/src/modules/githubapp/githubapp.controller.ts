@@ -2,6 +2,7 @@ import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
+import { pullRequestService } from '../pullrequest/pullrequest.service'
 
 import { listInstallationReposQuerySchema } from './githubapp.schema'
 import { githubAppService } from './githubapp.service'
@@ -252,6 +253,13 @@ const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
         } catch (err) {
             console.error('[GitHubApp Webhook] inbox notification failed:', err)
         }
+    }
+
+    // open pull request tabs read the pull request again (C11-A); never fails the webhook
+    try {
+        await pullRequestService.notifyPullRequestWebhook({ event: String(event), payload })
+    } catch (err) {
+        console.error('[GitHubApp Webhook] pull request live update failed:', err)
     }
 
     return sendSuccess(res, 'webhook processed successfully', null)

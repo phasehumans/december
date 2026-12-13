@@ -1,0 +1,21 @@
+[Configuration]
+FontName=Geist Mono 10
+FontUseSystem=FALSE
+ColorForeground=#090a0f
+ColorBackground=#ffffff
+ColorCursor=#0066f5
+ColorCursorUseDefault=FALSE
+ColorBold=#090a0f
+ColorBoldUseDefault=TRUE
+ColorSelection=#090a0f
+ColorSelectionBackground=#dbe7fd
+ColorSelectionUseDefault=FALSE
+ColorPalette=#090a0f;#c81e1e;#15803d;#a16207;#0066f5;#7e22ce;#0e7490;#64748b;#475569;#dc2626;#16a34a;#ca8a04;#2563eb;#9333ea;#0891b2;#94a3b8
+MiscMenubarDefault=FALSE
+MiscToolbarDefault=FALSE
+MiscBordersDefault=TRUE
+MiscShowUnsafePasteDialog=FALSE
+MiscConfirmClose=FALSE
+MiscDefaultGeometry=90x26
+ScrollingLines=10000
+TitleMode=TERMINAL_TITLE_REPLACE

@@ -7,16 +7,20 @@ import {
     listEmptyClass,
     listHeaderClass,
     listRowsClass,
+    toolbarOutlineButtonClass,
 } from './settingsStyles'
 import { SettingsPage } from './SettingsUi'
+import { UsageByModel } from './UsageByModel'
 import { UsageSummary } from './UsageSummary'
 
 import type { UsageEvent } from '@/features/billing/api/billing'
 
+import { billingAPI } from '@/features/billing/api/billing'
 import { useCreditsHistory } from '@/features/billing/hooks/useBillingData'
 import { ChoiceGroup } from '@/features/connections/components/ConnectionsUi'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { downloadBlob } from '@/shared/lib/downloadBlob'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
 /** label for usage rows that have no session, such as the daily AI search total */
@@ -81,10 +85,13 @@ export const ProfileUsageSettings: React.FC = () => {
         row.billingSource === 'OWN_KEY' ? (
             <span className="font-sans font-normal text-[#7B7A79]">Your key</span>
         ) : (
-            <span className="font-mono font-medium text-[#D6D5C9]">
+            <span className="tabular-nums font-medium text-[#D6D5C9]">
                 ${(row.costInCents / 100).toFixed(2)}
             </span>
         )
+
+    const [exporting, setExporting] = useState(false)
+    const [exportError, setExportError] = useState<string | null>(null)
 
     // a new range starts at its first page
     const handleRangeChange = (range: string) => {
@@ -134,6 +141,22 @@ export const ProfileUsageSettings: React.FC = () => {
     const totalEvents = history?.total ?? 0
 
     const isLoading = isHistoryLoading || isSkeletonPreviewActive()
+
+    // every event of the range as csv; the file is fetched, so the sign-in goes with it
+    const handleExport = async () => {
+        if (exporting) return
+        setExportError(null)
+        setExporting(true)
+        try {
+            const file = await billingAPI.exportUsage({ periodStart: activeDateRange.start })
+            downloadBlob(file.blob, file.fileName ?? `december-usage-${timeRange}.csv`)
+        } catch (err) {
+            console.error('Failed to export usage:', err)
+            setExportError('The export did not download. Try again.')
+        } finally {
+            setExporting(false)
+        }
+    }
     // nothing in the range: the empty chart says so and offers a start, so no empty table
     const showsEmptyChart =
         totalEvents === 0 && totals.totalTokens === 0 && (history?.days?.length ?? 0) > 0
@@ -150,7 +173,18 @@ export const ProfileUsageSettings: React.FC = () => {
                         value={timeRange}
                         onChange={handleRangeChange}
                     />
+                    {totalEvents > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => void handleExport()}
+                            disabled={exporting}
+                            className={`ml-auto ${toolbarOutlineButtonClass} disabled:opacity-50 disabled:cursor-default`}
+                        >
+                            {exporting ? 'Exporting...' : 'Export CSV'}
+                        </button>
+                    )}
                 </div>
+                {exportError && <ErrorAlert message={exportError} />}
 
                 {!isLoading && !error && history && (
                     <UsageSummary
@@ -163,6 +197,10 @@ export const ProfileUsageSettings: React.FC = () => {
                                 : `Last ${timeRange.replace('d', '')} days`
                         }
                     />
+                )}
+
+                {!isLoading && !error && history?.models && (
+                    <UsageByModel models={history.models} />
                 )}
 
                 {/* table / loader / error */}
@@ -273,7 +311,7 @@ export const ProfileUsageSettings: React.FC = () => {
                                                         {usageModelName(row)}
                                                     </span>
                                                 </div>
-                                                <span className="font-mono text-[#7B7A79] shrink-0">
+                                                <span className="tabular-nums text-[#7B7A79] shrink-0">
                                                     {row.totalTokens.toLocaleString()} tokens
                                                 </span>
                                             </div>
@@ -290,7 +328,7 @@ export const ProfileUsageSettings: React.FC = () => {
                                             <div className="text-[#7B7A79] truncate pr-2">
                                                 {usageModelName(row)}
                                             </div>
-                                            <div className="text-[#D6D5C9] font-mono text-[12px]">
+                                            <div className="text-[#D6D5C9] tabular-nums">
                                                 {row.totalTokens.toLocaleString()}
                                             </div>
                                             <div className="text-right">{rowCost(row)}</div>

@@ -1,7 +1,6 @@
 import {
     SECRET_NAME_MAX,
     SECRET_NOTE_MAX,
-    SECRETS_BULK_MAX,
     checkSecretName,
     checkSecretValue,
 } from '@december/shared/secrets'
@@ -44,26 +43,6 @@ export const CreateSecretSchema = z
     })
     .strict()
 
-export const BulkCreateSecretsSchema = z
-    .object({
-        // the repository of every item that names none
-        repoFullName: SecretRepoSchema,
-        secrets: z
-            .array(
-                z
-                    .object({
-                        name: SecretNameSchema,
-                        value: SecretValueSchema,
-                        note: SecretNoteSchema,
-                        repoFullName: SecretRepoSchema,
-                    })
-                    .strict()
-            )
-            .min(1)
-            .max(SECRETS_BULK_MAX),
-    })
-    .strict()
-
 /**
  * The name in the path of the routes that read or delete one secret. Looser than a new name,
  * so a row saved before the name rules can still be read and deleted.
@@ -83,5 +62,4 @@ export const SecretRepoQuerySchema = z
     .strict()
 
 export type CreateSecretDto = z.infer<typeof CreateSecretSchema>
-export type BulkCreateSecretsDto = z.infer<typeof BulkCreateSecretsSchema>
 export type SecretRepoQueryDto = z.infer<typeof SecretRepoQuerySchema>

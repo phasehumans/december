@@ -1,0 +1,78 @@
+/* The December desktop look on top of Adwaita: square light windows (WL-A), the light task bar
+   with a blue line under the window in front (TB-B), light menus. */
+@import url('resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css');
+
+decoration,
+headerbar,
+.titlebar,
+window.csd,
+window.csd decoration {
+    border-radius: 0;
+}
+
+menu,
+.menu,
+.context-menu {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    padding: 4px;
+}
+
+menu menuitem {
+    padding: 5px 10px;
+    border-radius: 4px;
+    color: #090a0f;
+}
+
+menu menuitem:hover {
+    background-color: #f1f5f9;
+    color: #090a0f;
+}
+
+menu separator {
+    background-color: #e2e8f0;
+    margin: 3px 2px;
+}
+
+/* the task bar */
+.xfce4-panel.background {
+    background-color: #ffffff;
+    background-image: none;
+    border-top: 1px solid #e2e8f0;
+    color: #334155;
+}
+
+.xfce4-panel.background button {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    color: #52525b;
+    padding: 2px 8px;
+    margin: 3px 1px;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+}
+
+.xfce4-panel.background button:hover {
+    background-color: #f8fafc;
+    color: #090a0f;
+}
+
+.xfce4-panel.background button:checked,
+.xfce4-panel.background button:active {
+    background-color: #f1f5f9;
+    color: #090a0f;
+    box-shadow: inset 0 -2px 0 #87b2f4;
+}
+
+#applicationmenu-button,
+#applicationmenu-button label {
+    color: #090a0f;
+    font-weight: 600;
+}
+
+.xfce4-panel.background label {
+    color: inherit;
+}

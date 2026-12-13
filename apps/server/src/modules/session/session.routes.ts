@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { env } from '../../env'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { createRateLimiter } from '../../middleware/rate-limiter'
+import pullRequestRouter from '../pullrequest/pullrequest.routes'
 
 import { sessionController } from './session.controller'
 
@@ -59,6 +60,8 @@ sessionRouter.get('/counts', sessionController.getSessionCounts)
 sessionRouter.get('/facets', sessionController.getSessionFacets)
 sessionRouter.get('/pull-requests', sessionController.getPullRequests)
 sessionRouter.get('/sandboxes', sessionController.getRunningSandboxes)
+// before '/:id/stop', so "sandboxes" is not read as a session id
+sessionRouter.post('/sandboxes/stop', stopLimiter, sessionController.stopRunningSandboxes)
 sessionRouter.post('/archive-merged', sessionController.archiveMergedSessions)
 sessionRouter.post('/unarchive', sessionController.unarchiveSessions)
 sessionRouter.get('/:id', sessionController.getSessionById)
@@ -79,6 +82,9 @@ sessionRouter.post(
     createPullRequestLimiter,
     sessionController.createSessionPullRequest
 )
+// the pull request tab (GitHub): detail, timeline, files, commits, checks and review
+// writes. after the create route above, so POST /:id/pull-request still opens one
+sessionRouter.use('/:id/pull-request', pullRequestRouter)
 sessionRouter.get('/:id/preview-port', sessionController.getSessionPreviewPort)
 sessionRouter.post('/:id/preview-activity', sessionController.recordPreviewActivity)
 sessionRouter.post('/:id/stop', stopLimiter, sessionController.stopSession)

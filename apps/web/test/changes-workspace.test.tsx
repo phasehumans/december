@@ -143,7 +143,12 @@ describe('Ticket #391: Interactive Changes Workspace', () => {
             expect(diffs[0].deletions).toBe(1)
             // the @@ line is a hunk row (G2-B), the line range only
             expect(diffs[0].lines).toHaveLength(5)
-            expect(diffs[0].lines[0]).toEqual({ type: 'hunk', content: '@@ -10,3 +10,4 @@' })
+            expect(diffs[0].lines[0]).toEqual({
+                type: 'hunk',
+                content: '@@ -10,3 +10,4 @@',
+                oldStart: 10,
+                newStart: 10,
+            })
             expect(diffs[0].lines[1].type).toBe('context')
             expect(diffs[0].lines[1].oldLine).toBe(10)
             expect(diffs[0].lines[2].type).toBe('deleted')

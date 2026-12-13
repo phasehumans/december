@@ -97,6 +97,8 @@ export function normalizeForGemini(
         if (msg.role === 'tool') {
             // Collect contiguous tool results into functionResponse parts inside a user turn
             const toolParts: Part[] = []
+            // images of the results go after all the function responses of the turn
+            const imageParts: Part[] = []
             while (i < canonical.length && canonical[i]!.role === 'tool') {
                 const tr = canonical[i]!
                 const toolName = tr.toolName || 'unknown'
@@ -106,8 +108,12 @@ export function normalizeForGemini(
                         response: { result: tr.content || '' },
                     },
                 } as any)
+                for (const image of tr.images || []) {
+                    imageParts.push({ inlineData: { mimeType: image.mediaType, data: image.data } })
+                }
                 i++
             }
+            toolParts.push(...imageParts)
 
             const last = geminiMessages[geminiMessages.length - 1]
             if (last && last.role === 'user') {

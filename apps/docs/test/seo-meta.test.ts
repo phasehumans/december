@@ -63,7 +63,8 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
             if (html.includes('http-equiv="refresh"')) continue
             const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)
             expect(canonical, `no canonical address on ${rel || '/'}`).not.toBeNull()
-            expect(canonical![1]).toBe(`https://trydecember.com${rel}`)
+            // the address ends in "/": the host redirects the address without it (13 Dec 2026)
+            expect(canonical![1]).toBe(`https://trydecember.com${rel}/`)
             checked++
         }
         expect(checked).toBeGreaterThan(30)
@@ -107,8 +108,9 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
                 expect(canonicalMatch).not.toBeNull()
                 // each page names its own address. Until 11 Dec 2026 every docs page named the
                 // home page, so a search engine could drop it as a copy of the home page
+                // the address ends in "/": the host redirects the address without it (13 Dec 2026)
                 const ownPath =
-                    page === 'index.html' ? '' : `/${page.replace(/\/index\.html$/, '')}`
+                    page === 'index.html' ? '/' : `/${page.replace(/\/index\.html$/, '')}/`
                 expect(canonicalMatch![1]).toBe(`https://trydecember.com${ownPath}`)
                 expect(html).toContain(`<meta property="og:url" content="${canonicalMatch![1]}">`)
             })
@@ -134,13 +136,21 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
                 )
             })
 
-            it('includes favicon links and Geist typography font preconnects', () => {
+            it('includes favicon links and loads the Geist fonts from our own site', () => {
                 const html = getHtml()
 
                 expect(html).toContain('rel="icon" type="image/svg+xml" href="/favicon.svg"')
                 expect(html).toContain('rel="alternate icon" href="/favicon.ico"')
                 expect(html).toContain('rel="apple-touch-icon" href="/favicon.png"')
-                expect(html).toContain('fonts.googleapis.com')
+                // no Google Fonts: its stylesheet held up the first paint (13 Dec 2026)
+                expect(html).not.toContain('fonts.googleapis.com')
+                expect(html).not.toContain('fonts.gstatic.com')
+                expect(html).toContain(
+                    '<link rel="preload" href="/fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>'
+                )
+                expect(html).toContain(
+                    '<link rel="preload" href="/fonts/GeistMono-latin.woff2" as="font" type="font/woff2" crossorigin>'
+                )
             })
 
             it('renders persistent site header with brand name and version', () => {

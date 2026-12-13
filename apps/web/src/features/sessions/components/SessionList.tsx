@@ -3,6 +3,7 @@ import React, { useCallback, useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { ARCHIVE_UNDO_MS } from '../hooks/useSessionActions'
+import { useSessionDialogs } from '../hooks/useSessionDialogs'
 import { useSessionListMutations } from '../hooks/useSessionListMutations'
 import {
     useInfiniteSessions,
@@ -18,7 +19,6 @@ import { SessionListView } from './SessionListView'
 import type { DeleteModalState, RenameModalState } from '@/features/sessions/types'
 
 import { useAppStore } from '@/app/store'
-import { generationAPI } from '@/features/generation/api/generation'
 import { MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import {
     applySessionsView,
@@ -28,6 +28,7 @@ import {
     writeSessionsView,
     type SessionsView,
 } from '@/features/sessions/lib/sessionsView'
+import { STOP_REFRESH_MS, stopSessions } from '@/features/sessions/lib/stopSessions'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
 /** ms after the last key before the search goes to the server */
@@ -138,6 +139,7 @@ export const SessionList: React.FC<{
         project: null,
     })
     const { confirmArchive, archiveModal } = useArchiveConfirm()
+    const dialogs = useSessionDialogs()
     const [tagsModal, setTagsModal] = useState<{
         isOpen: boolean
         project: any | null
@@ -202,8 +204,14 @@ export const SessionList: React.FC<{
     const handleStopSession = (id: string, event?: React.MouseEvent) => {
         event?.stopPropagation()
         setMenuOpenId(null)
-        generationAPI.stopSessionStream(id)
-        void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+        void stopSessions([id]).then((failure) => {
+            if (failure) setActionError(failure)
+            void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+            setTimeout(
+                () => void queryClient.invalidateQueries({ queryKey: ['sessions'] }),
+                STOP_REFRESH_MS
+            )
+        })
     }
 
     const toggleMenu = (id: string, event: React.MouseEvent) => {
@@ -374,6 +382,7 @@ export const SessionList: React.FC<{
                     onStatusFilterChange={setStatusFilter}
                     runningCount={runningCount}
                     onStopSession={handleStopSession}
+                    onOpenDialog={dialogs.openDialog}
                 />
             </div>
 
@@ -395,6 +404,7 @@ export const SessionList: React.FC<{
                 onSaveTags={handleSaveTags}
             />
             {archiveModal}
+            {dialogs.modals}
         </div>
     )
 }

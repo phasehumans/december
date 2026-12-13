@@ -295,8 +295,18 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                 onClick={() => onOpenProject?.(session.id)}
                                 className={rowClass}
                             >
-                                <span className={titleClass}>
-                                    {session.title || session.projectName || 'Untitled session'}
+                                {/* the pin sits after the title (P3-B), so it shows while the
+                                    session runs or needs an answer too */}
+                                <span className="flex min-w-0 items-center gap-1">
+                                    <span className={titleClass}>
+                                        {session.title || session.projectName || 'Untitled session'}
+                                    </span>
+                                    {(session.isPinned || session.pinnedAt) && (
+                                        <Icons.Pin
+                                            aria-label="Pinned"
+                                            className="h-3 w-3 shrink-0 text-[#8F8E8D]"
+                                        />
+                                    )}
                                 </span>
                                 {session.needsAnswer ? (
                                     // same word and colour as the sidebar and the Sessions page
@@ -306,18 +316,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                 ) : isWorking(session) ? (
                                     <RunStatus vmStatus={session.vmStatus} className={metaClass} />
                                 ) : (
-                                    <span
-                                        className={cn(
-                                            metaClass,
-                                            'inline-flex items-center gap-1.5'
-                                        )}
-                                    >
-                                        {(session.isPinned || session.pinnedAt) && (
-                                            <Icons.Pin
-                                                aria-label="Pinned"
-                                                className="h-3 w-3 text-[#7B7A79]"
-                                            />
-                                        )}
+                                    <span className={metaClass}>
                                         {session.prNumber ? `PR ${session.prNumber} · ` : ''}
                                         {formatRelativeTime(session.updatedAt)}
                                     </span>
@@ -388,10 +387,17 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                             )}
                         >
                             <div className="flex items-center gap-[7px] min-w-0">
-                                <Icons.CrewDots className="w-3.5 h-3.5 text-[#D6D5D4] shrink-0" />
-                                <span className="text-[12.5px] font-semibold text-[#EDEDED] truncate">
-                                    Super Crew
-                                </span>
+                                {/* E3-A: the name opens the Super Crew page; Notify me still joins */}
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/super-crew')}
+                                    className="flex items-center gap-[7px] min-w-0 rounded-[6px] text-[#EDEDED] hover:text-white cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4]"
+                                >
+                                    <Icons.CrewDots className="w-3.5 h-3.5 text-[#D6D5D4] shrink-0" />
+                                    <span className="text-[12.5px] font-semibold truncate hover:underline underline-offset-2 decoration-[#5E5D5C]">
+                                        Super Crew
+                                    </span>
+                                </button>
                                 <SoonTag />
                             </div>
                             <p
@@ -430,7 +436,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                             ) : (
                                 <button
                                     type="button"
-                                    onClick={() => join.mutate()}
+                                    onClick={() => join.mutate(undefined)}
                                     disabled={join.isPending}
                                     className={cn(
                                         'h-[28px] px-3 rounded-[8px] bg-[#E8E8E8] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none disabled:opacity-70 disabled:cursor-default whitespace-nowrap',

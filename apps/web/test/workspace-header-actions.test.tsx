@@ -9,7 +9,8 @@ if (!globalThis.document) {
 
 // react-dom checks for the input event once, when it loads: load it after the dom is up,
 // or a typed value never reaches a textarea's onChange
-const { render, screen, fireEvent, cleanup, waitFor } = await import('@testing-library/react')
+const { render, screen, fireEvent, cleanup, waitFor, within } =
+    await import('@testing-library/react')
 const { MemoryRouter } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
 const { WorkspaceHeaderActions } =
@@ -17,6 +18,7 @@ const { WorkspaceHeaderActions } =
 const { WorkspaceHeaderViewTabs } =
     await import('../src/features/preview/components/WorkspaceHeaderViewTabs')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
+const { NEW_SESSION_REQUEST_EVENT } = await import('../src/shared/lib/appEvents')
 
 describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integration', () => {
     let queryClient: QueryClient
@@ -344,10 +346,10 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         ...extra,
     })
 
-    const openMenu = async () => {
+    const openMenu = async (path = '/') => {
         render(
             <QueryClientProvider client={queryClient}>
-                <MemoryRouter>
+                <MemoryRouter initialEntries={[path]}>
                     <WorkspaceHeaderActions projectId="session-menu-test" projectName="Test App" />
                 </MemoryRouter>
             </QueryClientProvider>
@@ -374,10 +376,10 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
 
         await waitFor(() => expect(itemLabels()).toContain('Delete'))
         expect(itemLabels()).toEqual([
+            'Copy link',
             'Pin',
             'Rename',
             'Edit tags',
-            'Copy link',
             'Session insights',
             'Give feedback',
             'Report session',
@@ -420,6 +422,31 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
             await waitFor(() => expect(stopped).toEqual(['session-menu-test']))
         } finally {
             sandboxAPI.stop = originalStop
+        }
+    })
+
+    test('Delete of the open session leaves through the new session step of the app', async () => {
+        sessionAPI.getSession = mock(async () => sessionRow())
+        const originalDelete = sessionAPI.deleteSession
+        sessionAPI.deleteSession = mock(async () => {})
+        useAppStore.setState({ activeProjectId: 'session-menu-test' })
+        let leaves = 0
+        const onLeave = () => void leaves++
+        window.addEventListener(NEW_SESSION_REQUEST_EVENT, onLeave)
+        try {
+            await openMenu('/sessions/session-menu-test')
+            fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+            const dialog = await screen.findByRole('dialog', { name: 'Delete session' })
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+            await waitFor(() =>
+                expect(sessionAPI.deleteSession).toHaveBeenCalledWith('session-menu-test')
+            )
+            // the app's step marks the way home first, so the gone session is never looked up
+            expect(leaves).toBe(1)
+        } finally {
+            window.removeEventListener(NEW_SESSION_REQUEST_EVENT, onLeave)
+            sessionAPI.deleteSession = originalDelete
+            useAppStore.setState({ activeProjectId: null })
         }
     })
 

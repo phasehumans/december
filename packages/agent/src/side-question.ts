@@ -1,4 +1,5 @@
 import { trimToolSchema } from './utils/schema-trimmer'
+import { toolImagesForModel } from './utils/tool-images'
 
 import type { Agent } from './agent'
 
@@ -37,7 +38,11 @@ export async function runSideQuestion(
     }))
 
     // 2. Convert parent conversation history to LLM provider format
-    const providerMessages = agent.convertToLlm(agent.messages) as any[]
+    const providerMessages = toolImagesForModel(
+        agent.convertToLlm(agent.messages),
+        agent.modelOptions?.model,
+        agent.llm?.id
+    ) as any[]
     const messages = [...providerMessages]
 
     // 3. Replicate Anthropic/provider prompt cache breakpoint on the last user message

@@ -94,13 +94,14 @@ const Sidebar: React.FC<
         path.startsWith('/all-projects') ||
         path.startsWith('/sessions')
     const isPullRequestsActive = getViewForPath(path) === 'pullrequests'
+    const isSuperCrewActive = getViewForPath(path) === 'supercrew'
     // connections is a page of settings, so its urls count as settings too
     const isSettingsActive = getViewForPath(path) === 'profile'
 
     let activeIndex = 0
     if (isSearchOpen) {
         activeIndex = 1
-    } else if (isSuperCrewOpen) {
+    } else if (isSuperCrewActive) {
         activeIndex = 2
     } else if (!isHomeActive) {
         if (isProjectsActive) activeIndex = 3
@@ -168,10 +169,11 @@ const Sidebar: React.FC<
             id: 'supercrew',
             label: 'Super Crew',
             icon: <Icons.CrewDots className="w-[17px] h-[17px]" />,
+            // E1-B: the row opens the Super Crew page; the corner card only pops by itself
             onClick: () => {
-                const next = !isSuperCrewOpen
-                if (next) setIsSearchOpen(false)
-                setIsSuperCrewOpen(next)
+                setIsSuperCrewOpen(false)
+                if (isAuthenticated) navigate('/super-crew')
+                else if (onOpenAuth) onOpenAuth()
             },
         },
         {

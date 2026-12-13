@@ -25,12 +25,14 @@ import {
     TITLE_SYSTEM_PROMPT,
     buildCodeSearchCommand,
     buildStopTaskCommand,
+    buildTaskLogCommand,
     buildTranscript,
     cleanTitle,
     estimateTokens,
     messageText,
     parseCodeSearchOutput,
     parseFilesOutput,
+    parseTaskLogOutput,
     parseTasksOutput,
 } from './sessioncommand.utils'
 
@@ -39,6 +41,7 @@ import type {
     CompactSession,
     ContextUsage,
     GetCheck,
+    ReadSessionTaskLog,
     RewindSession,
     RunCommandPrompt,
     RunInSandbox,
@@ -378,6 +381,22 @@ const stopTask = async (data: StopSessionTask) => {
     return { stopped: true }
 }
 
+/**
+ * The live log of a process in the Terminal (TM3-B), read only: the file its output goes
+ * to, from the bytes the web has. A paused machine is not woken.
+ */
+const readTaskLog = async (data: ReadSessionTaskLog) => {
+    const { pid, offset } = data
+    const session = await loadSession(data)
+    const result = await runInSandbox({
+        session,
+        command: buildTaskLogCommand(pid, offset),
+        timeoutMs: 15_000,
+        allowPaused: false,
+    })
+    return parseTaskLogOutput(result.stdout)
+}
+
 /** the Files tab: the files of the session machine */
 const listFiles = async (data: SessionRef) => {
     const session = await loadSession(data)
@@ -487,6 +506,7 @@ export const sessionCommandService = {
     searchCode,
     listTasks,
     stopTask,
+    readTaskLog,
     listFiles,
     getUsage,
     getCheck,

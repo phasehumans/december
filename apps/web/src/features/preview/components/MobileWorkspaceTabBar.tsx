@@ -1,0 +1,131 @@
+import { Code2, Plus, TerminalSquare, X } from 'lucide-react'
+import React from 'react'
+
+import type {
+    AddableMobileTab,
+    MobileWorkspaceTab,
+    MobileWorkspaceTabEntry,
+} from '@/features/preview/hooks/useMobileWorkspaceTabs'
+
+import { ComputerLiveDot } from '@/features/preview/components/ComputerLiveDot'
+import { BottomSheet, SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
+import { cn } from '@/shared/lib/utils'
+
+const ADD_LABELS: Record<AddableMobileTab, string> = { editor: 'Editor', shell: 'Terminal' }
+const ADD_ICONS: Record<AddableMobileTab, React.ReactNode> = {
+    editor: <Code2 className="h-4 w-4" />,
+    shell: <TerminalSquare className="h-4 w-4" />,
+}
+
+const tabClass = (isActive: boolean) =>
+    cn(
+        'group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-normal transition-colors outline-none select-none relative cursor-pointer border-none shrink-0 w-auto',
+        isActive
+            ? 'bg-[#202020] text-white shadow-none font-medium'
+            : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
+    )
+
+const AddRows: React.FC<{
+    addable: AddableMobileTab[]
+    onAdd: (id: AddableMobileTab) => void
+}> = ({ addable, onAdd }) => {
+    const { closeThen } = useBottomSheet()
+    return (
+        <>
+            {addable.map((id) => (
+                <SheetRow
+                    key={id}
+                    icon={ADD_ICONS[id]}
+                    label={ADD_LABELS[id]}
+                    onClick={() => closeThen(() => onAdd(id))}
+                />
+            ))}
+        </>
+    )
+}
+
+/**
+ * The phone tab bar: Chat, Changes, Artifacts, Computer, the added Editor and Terminal, the
+ * PR, then "+" while Editor or Terminal can still be added. The active added tab has a
+ * small × that removes it.
+ */
+export const MobileWorkspaceTabBar: React.FC<{
+    tabs: MobileWorkspaceTabEntry[]
+    activeTab: MobileWorkspaceTab
+    labelOf: (id: MobileWorkspaceTab) => string
+    onSelect: (id: MobileWorkspaceTab) => void
+    addedTabs: AddableMobileTab[]
+    addableTabs: AddableMobileTab[]
+    onAdd: (id: AddableMobileTab) => void
+    onRemove: (id: AddableMobileTab) => void
+    /** DT2-B: a green dot after a tab's label (Computer while the agent uses the screen) */
+    live?: Partial<Record<MobileWorkspaceTab, boolean>>
+}> = ({ tabs, activeTab, labelOf, onSelect, addedTabs, addableTabs, onAdd, onRemove, live }) => {
+    const [isAddOpen, setIsAddOpen] = React.useState(false)
+    return (
+        <div className="shrink-0 bg-[#141414] px-3 py-1.5 z-30">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar justify-start">
+                {tabs.map(({ id, count }) => {
+                    const isActive = activeTab === id
+                    const label = labelOf(id)
+                    const removable = isActive && (addedTabs as MobileWorkspaceTab[]).includes(id)
+                    return (
+                        <div key={id} className={cn(tabClass(isActive), 'p-0 gap-0')}>
+                            <button
+                                type="button"
+                                data-testid={`mobile-tab-${id}`}
+                                onClick={() => onSelect(id)}
+                                className={cn(
+                                    'inline-flex items-center gap-1.5 py-1 pl-2.5 outline-none cursor-pointer',
+                                    removable ? 'pr-1' : 'pr-2.5'
+                                )}
+                            >
+                                <span className="truncate">{label}</span>
+                                {count && (
+                                    <span
+                                        data-testid={`mobile-tab-count-${id}`}
+                                        className={cn(
+                                            'font-mono text-[11px] font-medium shrink-0',
+                                            isActive ? 'text-[#B9B8B6]' : 'text-[#8E8D8C]'
+                                        )}
+                                    >
+                                        {count}
+                                    </span>
+                                )}
+                                {live?.[id] && <ComputerLiveDot />}
+                            </button>
+                            {removable && (
+                                <button
+                                    type="button"
+                                    aria-label={`Remove ${label}`}
+                                    onClick={() => onRemove(id as AddableMobileTab)}
+                                    className="mr-1 flex h-5 w-5 items-center justify-center rounded text-[#8E8D8C] hover:bg-white/10 hover:text-white outline-none cursor-pointer"
+                                >
+                                    <X className="h-3 w-3" />
+                                </button>
+                            )}
+                        </div>
+                    )
+                })}
+                {addableTabs.length > 0 && (
+                    <button
+                        type="button"
+                        aria-label="Add a tab"
+                        aria-haspopup="dialog"
+                        onClick={() => setIsAddOpen(true)}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#91908F] hover:bg-white/[0.04] hover:text-[#EDEDED] outline-none cursor-pointer"
+                    >
+                        <Plus className="h-3.5 w-3.5" />
+                    </button>
+                )}
+            </div>
+            <BottomSheet
+                isOpen={isAddOpen}
+                onClose={() => setIsAddOpen(false)}
+                ariaLabel="Add a tab"
+            >
+                <AddRows addable={addableTabs} onAdd={onAdd} />
+            </BottomSheet>
+        </div>
+    )
+}

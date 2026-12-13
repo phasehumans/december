@@ -11,6 +11,7 @@ const loadWorkspaceScreen = () => import('@/features/preview/components/Workspac
 const loadProfileSettings = () => import('@/features/profile/components/ProfileSettings')
 const loadPullRequestsPage = () => import('@/features/pullrequests/components/PullRequestsPage')
 const loadSessionList = () => import('@/features/sessions/components/SessionList')
+const loadSuperCrewPage = () => import('@/features/supercrew/components/SuperCrewPage')
 
 const WorkspaceScreen = React.lazy(() =>
     loadWorkspaceScreen().then((m) => ({ default: m.WorkspaceScreen }))
@@ -22,6 +23,9 @@ const PullRequestsPage = React.lazy(() =>
     loadPullRequestsPage().then((m) => ({ default: m.PullRequestsPage }))
 )
 const SessionList = React.lazy(() => loadSessionList().then((m) => ({ default: m.SessionList })))
+const SuperCrewPage = React.lazy(() =>
+    loadSuperCrewPage().then((m) => ({ default: m.SuperCrewPage }))
+)
 
 /** fetch every page's code once the app is idle, so moving between pages never waits on it */
 const preloadPages = () => {
@@ -48,7 +52,7 @@ interface AppContentViewProps {
     ) => Promise<void> | void
     onPreviewRuntimeError: (error: PreviewRuntimeError) => Promise<void> | void
     onOpenAuth: () => void
-    onBackFromOutput: () => void
+    onBackFromOutput: (options?: { replace?: boolean }) => void
     onNewProject: () => void
     onOpenProject: (projectId: string) => void
     onSelectVersion: (versionId: string) => void
@@ -126,6 +130,12 @@ export const AppContentView: React.FC<AppContentViewProps> = ({
                 {view === 'pullrequests' && (
                     <AnimatedPage pageKey="pullrequests">
                         <PullRequestsPage onOpenProject={onOpenProject} />
+                    </AnimatedPage>
+                )}
+
+                {view === 'supercrew' && (
+                    <AnimatedPage pageKey="supercrew">
+                        <SuperCrewPage />
                     </AnimatedPage>
                 )}
 

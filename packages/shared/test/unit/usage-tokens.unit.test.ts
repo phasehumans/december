@@ -59,9 +59,9 @@ describe('readUsageTokens: the token counts a usage report holds', () => {
 })
 
 describe('pricedModelName: the model a usage row is priced at', () => {
-    test('auto and december-auto are priced as Claude Sonnet 5.5, the credits default', () => {
-        expect(pricedModelName('auto')).toBe('claude-sonnet-5-5')
-        expect(pricedModelName('december-auto')).toBe('claude-sonnet-5-5')
+    test('auto and december-auto are priced as Claude Opus 5.5, the credits default', () => {
+        expect(pricedModelName('auto')).toBe('claude-opus-5-5')
+        expect(pricedModelName('december-auto')).toBe('claude-opus-5-5')
     })
 
     test('any other model keeps its name', () => {
@@ -172,15 +172,15 @@ describe('the price of the Claude models December credits run', () => {
         expect(plain).toBe(2.4)
     })
 
-    test('auto is charged as Claude Sonnet 5.5', () => {
-        // 1M in = 200, 1M out = 1000
+    test('auto is charged as Claude Opus 5.5', () => {
+        // 1M in = 400, 1M out = 2000
         expect(
             calculateGenerationCost({
                 modelName: 'december-auto',
                 inputTokens: 1_000_000,
                 outputTokens: 1_000_000,
             })
-        ).toBe(1200)
+        ).toBe(2400)
     })
 })
 

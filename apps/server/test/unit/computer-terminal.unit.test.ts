@@ -37,7 +37,11 @@ describe('worker streams to sockets', () => {
                 `session_terminal_replay:${id}`,
                 JSON.stringify({ socketId: 'sock-9', data: '$ ls\r\n' })
             )
-        ).toEqual({ to: 'sock-9', event: 'TERMINAL_DATA', payload: '$ ls\r\n' })
+        ).toEqual({
+            to: 'sock-9',
+            event: 'TERMINAL_DATA',
+            payload: { sessionId: id, shellId: 's1', data: '$ ls\r\n', replay: true },
+        })
     })
 
     it('sends frames and the screen status to the screen room', () => {
@@ -106,7 +110,29 @@ describe('browser steps', () => {
             url: 'u',
             title: '',
             at: 11,
+            toolCallId: null,
+            x: null,
+            y: null,
+            hasPicture: true,
         })
+    })
+
+    it('reads the tool call, the pointer and the picture flag of a computer step', () => {
+        const [step] = parseBrowserSteps([
+            JSON.stringify({
+                id: 'c1',
+                action: 'computer_left_click',
+                label: 'Clicked at 4, 5',
+                url: '',
+                title: '',
+                at: 1,
+                toolCallId: 'call-9',
+                x: 4,
+                y: 5,
+                hasPicture: false,
+            }),
+        ])
+        expect(step).toMatchObject({ toolCallId: 'call-9', x: 4, y: 5, hasPicture: false })
     })
 })
 

@@ -61,7 +61,7 @@ export interface GeneratedProjectFile {
 }
 
 export interface WorkspaceScreenProps {
-    onBack?: () => void
+    onBack?: (options?: { replace?: boolean }) => void
     /** the options are what the session prompt box shows: speed, plan first, skills */
     onPromptSubmit: (prompt: string, options?: PromptInputSubmitOptions) => Promise<void> | void
     onRuntimeError?: (error: PreviewRuntimeError) => Promise<void> | void
@@ -88,6 +88,8 @@ export interface WorkspaceHeaderProps {
     onSelectVersion?: (versionId: string) => void
     onRefresh?: () => void
     sessionTag?: string | null
+    /** set when the session is pinned: the header shows a pin after the title that unpins */
+    onUnpin?: () => void
 }
 
 export type OutputHeaderProps = WorkspaceHeaderProps

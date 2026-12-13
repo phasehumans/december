@@ -1,0 +1,100 @@
+import type { Message, ToolImage, ToolOutput } from './types'
+
+/** where a screenshot was: in the saved history and in the context once newer ones replace it */
+export const TOOL_IMAGE_MARKER = '[screenshot not kept]'
+
+/** what a model without image input reads in place of a screenshot */
+export const TOOL_IMAGE_NOT_SHOWN = '(screenshot not shown: this model does not read images)'
+
+/** the newest screenshots of a run that stay in the live context */
+export const MAX_LIVE_TOOL_IMAGES = 3
+
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg'])
+
+/** a tool result with images (`{ text, images }`), not a plain string */
+export function isToolOutput(value: unknown): value is ToolOutput {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const output = value as Record<string, unknown>
+    return (
+        typeof output.text === 'string' &&
+        (output.images === undefined || Array.isArray(output.images))
+    )
+}
+
+/** the images of a tool result that a provider can take: png or jpeg, base64 with no data: prefix */
+export function cleanToolImages(images: unknown): ToolImage[] {
+    if (!Array.isArray(images)) return []
+    const clean: ToolImage[] = []
+    for (const image of images) {
+        if (!image || typeof image !== 'object') continue
+        const { mediaType, data } = image as Record<string, unknown>
+        if (typeof mediaType !== 'string' || !IMAGE_TYPES.has(mediaType)) continue
+        if (typeof data !== 'string') continue
+        const base64 = data.replace(/^data:[^;,]+;base64,/, '').trim()
+        if (!base64) continue
+        clean.push({ mediaType: mediaType as ToolImage['mediaType'], data: base64 })
+    }
+    return clean
+}
+
+export function hasToolImages(message: { images?: unknown } | undefined | null): boolean {
+    return Array.isArray(message?.images) && message.images.length > 0
+}
+
+/** a copy of the message with its images replaced by one `note` line per image */
+export function withImagesAsText<T extends Pick<Message, 'content' | 'images'>>(
+    message: T,
+    note: string,
+    count = message.images?.length ?? 0
+): T {
+    const { images: _images, ...rest } = message
+    if (count <= 0) return rest as T
+    const notes = Array.from({ length: count }, () => note).join('\n')
+    const content = typeof rest.content === 'string' ? rest.content : ''
+    return { ...rest, content: content ? `${content}\n${notes}` : notes } as T
+}
+
+/**
+ * The messages with every image replaced by `note` (the saved history keeps text only;
+ * a model without image input gets TOOL_IMAGE_NOT_SHOWN). Messages without images are
+ * the same objects.
+ */
+export function replaceToolImages<T extends Pick<Message, 'content' | 'images'>>(
+    messages: T[],
+    note: string = TOOL_IMAGE_MARKER
+): T[] {
+    if (!messages.some(hasToolImages)) return messages
+    return messages.map((message) =>
+        hasToolImages(message) ? withImagesAsText(message, note) : message
+    )
+}
+
+/**
+ * Keeps the newest `keep` images in the list and turns the older ones into TOOL_IMAGE_MARKER.
+ * Changed messages are replaced by copies in the same array (the objects are not changed).
+ * Returns how many images were dropped.
+ */
+export function pruneToolImages<T extends Pick<Message, 'content' | 'images'>>(
+    messages: T[],
+    keep: number = MAX_LIVE_TOOL_IMAGES
+): number {
+    let left = Math.max(0, keep)
+    let dropped = 0
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const message = messages[i]
+        if (!message || !hasToolImages(message)) continue
+        const images = message.images!
+        if (images.length <= left) {
+            left -= images.length
+            continue
+        }
+        // the last images of a message are its newest
+        const kept = left > 0 ? images.slice(images.length - left) : []
+        const old = images.length - kept.length
+        const replaced = withImagesAsText(message, TOOL_IMAGE_MARKER, old)
+        messages[i] = (kept.length > 0 ? { ...replaced, images: kept } : replaced) as T
+        dropped += old
+        left = 0
+    }
+    return dropped
+}

@@ -22,6 +22,8 @@ interface ModalProps {
     banner?: React.ReactNode
     /** phones show this dialog as a bottom sheet. desktop keeps the centered dialog */
     sheetOnPhone?: boolean
+    /** the back button or back swipe closed the centered dialog. default: onClose */
+    onBackPress?: () => void
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -35,12 +37,13 @@ export const Modal: React.FC<ModalProps> = ({
     showLogo = true,
     banner,
     sheetOnPhone = false,
+    onBackPress,
 }) => {
     const isPhone = useIsPhone()
     const asSheet = sheetOnPhone && isPhone
     // back button and back swipe close the modal instead of leaving the page. the bottom
     // sheet does this itself
-    useBackToClose({ isOpen: isOpen && !asSheet, onClose })
+    useBackToClose({ isOpen: isOpen && !asSheet, onClose: onBackPress ?? onClose })
 
     if (!isOpen) return null
 
@@ -76,9 +79,14 @@ export const Modal: React.FC<ModalProps> = ({
                     onClick={onClose}
                 />
                 <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={title}
                     className={`relative group w-full ${premiumMaxWidth} bg-[#1E1E1E] border border-[#272727] rounded-[20px] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200`}
                 >
                     <button
+                        type="button"
+                        aria-label="Close"
                         onClick={onClose}
                         className={
                             banner
@@ -121,6 +129,9 @@ export const Modal: React.FC<ModalProps> = ({
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-auto">
             <div className="absolute inset-0 bg-black/40 backdrop-blur-none" onClick={onClose} />
             <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={title}
                 className={`relative w-full ${maxWidth} bg-[#1E1E1E] border border-[#272727] rounded-xl shadow-2xl overflow-visible animate-in fade-in zoom-in-95 duration-200`}
             >
                 <div className="p-6">
@@ -132,6 +143,8 @@ export const Modal: React.FC<ModalProps> = ({
                             )}
                         </div>
                         <button
+                            type="button"
+                            aria-label="Close"
                             onClick={onClose}
                             className="text-neutral-500 hover:text-white transition-colors"
                         >

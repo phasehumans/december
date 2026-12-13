@@ -20,7 +20,6 @@ import {
     ListRows,
     ListSkeleton,
     MoreMenu,
-    RowActions,
     SecondaryButton,
     Switch,
     WhiteButton,
@@ -34,18 +33,25 @@ import {
 import type { ApiRule } from '../api/rules'
 
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
-import { listEmptyClass, outlineButtonClass } from '@/features/profile/components/settingsStyles'
+import { listEmptyClass, listHeaderClass } from '@/features/profile/components/settingsStyles'
 import { cn } from '@/shared/lib/utils'
 
-const NEW_RULE_PATH = `${CONNECTIONS_BASE_PATH}/rules/new`
+export const NEW_RULE_PATH = `${CONNECTIONS_BASE_PATH}/rules/new`
 
 /** bytes below 1 KiB show as bytes, so a short rule does not read as 0.0 KiB */
 const formatSize = (bytes: number) =>
     bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`
 
+/** the first line of a rule with text, for its row on desktop */
+const firstLine = (body: string) =>
+    body
+        .split('\n')
+        .map((line) => line.trim())
+        .find(Boolean) ?? ''
+
 /** the Rules section of the Memory tab: the list, filtered by the search of the tab (U5-A) */
 export const RulesSection: React.FC<{ query: string }> = ({ query }) => {
-    const { navigate, toItem } = useConnectionsNav()
+    const { toItem } = useConnectionsNav()
     const { rules, isLoading, loadFailed, retry, setRuleEnabled, deleteRule } = useRules()
     const [deleting, setDeleting] = React.useState<string | null>(null)
     const [actionError, setActionError] = React.useState<string | null>(null)
@@ -60,18 +66,10 @@ export const RulesSection: React.FC<{ query: string }> = ({ query }) => {
 
     return (
         <section className="flex flex-col" aria-label="Rules">
+            {/* Add rule is beside the search of the tab (CN2) */}
             <SettingsSectionHeading
                 title="Rules"
                 description="December follows these in every session."
-                action={
-                    <button
-                        type="button"
-                        onClick={() => navigate(NEW_RULE_PATH)}
-                        className={outlineButtonClass}
-                    >
-                        New rule
-                    </button>
-                }
             />
             <div className="flex flex-col gap-2.5">
                 <FormError>{actionError}</FormError>
@@ -91,56 +89,72 @@ export const RulesSection: React.FC<{ query: string }> = ({ query }) => {
                     ) : filtered.length === 0 ? (
                         <div className={listEmptyClass}>No rules match</div>
                     ) : (
-                        <ListRows>
-                            {filtered.map((rule) => (
-                                <ListRow key={rule.name} onClick={() => toItem('rules', rule.name)}>
-                                    <span className="flex-1 min-w-0 flex flex-col">
-                                        <span
-                                            className={cn(
-                                                'font-mono truncate',
-                                                rule.enabled ? 'text-[#D6D5C9]' : 'text-[#7B7A79]'
-                                            )}
-                                        >
-                                            {rule.name}
+                        <>
+                            {/* the header band of the Usage table (C3) */}
+                            <div className={cn(listHeaderClass, 'flex items-center gap-3')}>
+                                <span className="md:hidden">Rule / Size</span>
+                                <span className="hidden md:block w-[160px] shrink-0">Name</span>
+                                <span className="hidden md:block flex-1">Rule</span>
+                                <span className="hidden md:block w-[80px]">Size</span>
+                                <span className="hidden md:block w-[100px]" />
+                            </div>
+                            <ListRows>
+                                {filtered.map((rule) => (
+                                    <ListRow
+                                        key={rule.name}
+                                        onClick={() => toItem('rules', rule.name)}
+                                    >
+                                        <span className="flex-1 md:flex-none md:w-[160px] md:shrink-0 min-w-0 flex flex-col">
+                                            <span
+                                                className={cn(
+                                                    'font-mono truncate',
+                                                    rule.enabled
+                                                        ? 'text-[#D6D5C9]'
+                                                        : 'text-[#7B7A79]'
+                                                )}
+                                            >
+                                                {rule.name}
+                                            </span>
+                                            <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
+                                                {formatSize(utf8Bytes(rule.body))}
+                                            </span>
                                         </span>
-                                        <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
+                                        <span className="hidden md:block flex-1 min-w-0 truncate text-[#7B7A79]">
+                                            {firstLine(rule.body)}
+                                        </span>
+                                        <span className="hidden md:block w-[80px] text-[12.5px] text-[#7B7A79]">
                                             {formatSize(utf8Bytes(rule.body))}
                                         </span>
-                                    </span>
-                                    <span className="hidden md:block w-[80px] text-[12.5px] text-[#7B7A79]">
-                                        {formatSize(utf8Bytes(rule.body))}
-                                    </span>
-                                    <span className="flex items-center justify-end gap-2">
-                                        <RowActions
-                                            noun="rule"
-                                            onEdit={() => toItem('rules', rule.name)}
-                                            onDelete={() => setDeleting(rule.name)}
-                                        />
-                                        <Switch
-                                            checked={rule.enabled}
-                                            label={`Turn ${rule.name} on or off`}
-                                            onChange={(on) =>
-                                                run(
-                                                    setRuleEnabled(rule.name, on),
-                                                    'Could not update the rule'
-                                                )
-                                            }
-                                        />
-                                        <MoreMenu
-                                            mobileOnly
-                                            label={`${rule.name} options`}
-                                            items={[
-                                                {
-                                                    label: 'Delete rule',
-                                                    danger: true,
-                                                    onClick: () => setDeleting(rule.name),
-                                                },
-                                            ]}
-                                        />
-                                    </span>
-                                </ListRow>
-                            ))}
-                        </ListRows>
+                                        <span className="flex items-center justify-end gap-2 md:w-[100px]">
+                                            <Switch
+                                                checked={rule.enabled}
+                                                label={`Turn ${rule.name} on or off`}
+                                                onChange={(on) =>
+                                                    run(
+                                                        setRuleEnabled(rule.name, on),
+                                                        'Could not update the rule'
+                                                    )
+                                                }
+                                            />
+                                            <MoreMenu
+                                                label={`${rule.name} options`}
+                                                items={[
+                                                    {
+                                                        label: 'Edit',
+                                                        onClick: () => toItem('rules', rule.name),
+                                                    },
+                                                    {
+                                                        label: 'Delete rule',
+                                                        danger: true,
+                                                        onClick: () => setDeleting(rule.name),
+                                                    },
+                                                ]}
+                                            />
+                                        </span>
+                                    </ListRow>
+                                ))}
+                            </ListRows>
+                        </>
                     )}
                 </ListBox>
             </div>
@@ -296,12 +310,19 @@ const RuleForm: React.FC<{ itemId: string; data: ReturnType<typeof useRules> }> 
                 )}
                 <span className="flex-1" />
                 {saved && <DoneHint>Saved</DoneHint>}
-                <span className="hidden md:block">
-                    <GhostButton onClick={() => guard(() => toTab('memory'))}>Cancel</GhostButton>
-                </span>
-                <WhiteButton type="submit" disabled={!canSave}>
-                    {isSaving ? 'Saving' : 'Save rule'}
-                </WhiteButton>
+                {/* a saved rule shows Cancel and Save only after a change (CN11) */}
+                {(isNew || isDirty || isSaving) && (
+                    <>
+                        <span className="hidden md:block">
+                            <GhostButton onClick={() => guard(() => toTab('memory'))}>
+                                Cancel
+                            </GhostButton>
+                        </span>
+                        <WhiteButton type="submit" disabled={!canSave}>
+                            {isSaving ? 'Saving' : 'Save rule'}
+                        </WhiteButton>
+                    </>
+                )}
                 {existing && (
                     <MoreMenu
                         label="Rule options"

@@ -1,5 +1,5 @@
 import { prisma } from '@december/database'
-import { SECRET_VALUE_MAX, SECRETS_BULK_MAX, SECRETS_PER_USER_MAX } from '@december/shared/secrets'
+import { SECRET_VALUE_MAX, SECRETS_PER_USER_MAX } from '@december/shared/secrets'
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import request from 'supertest'
 
@@ -46,7 +46,6 @@ describe('secrets api: sign-in', () => {
             ['get', ''],
             ['get', '/API_KEY/value'],
             ['post', ''],
-            ['post', '/bulk'],
             ['delete', '/API_KEY'],
         ]
         for (const [method, path] of routes) {
@@ -164,17 +163,16 @@ describe('secrets api: the basic routes', () => {
         expect(res.body.data.secret.note).toBeNull()
     })
 
-    it('imports many secrets in one call and says how many are new', async () => {
-        const res = await call(user, 'post', '/bulk').send({
-            secrets: [
-                { name: 'ANTHROPIC_API_KEY', value: 'sk-ant-test', note: 'Claude key' },
-                { name: 'DATABASE_URL', value: 'postgres://localhost:5432/db' },
-                { name: 'OPENAI_API_KEY', value: 'sk-proj-bulk' },
-            ],
-        })
-        expect(res.status).toBe(201)
-        expect(res.body.data).toEqual({ created: 2, updated: 1, saved: 3 })
-        expect(JSON.stringify(res.body)).not.toContain('sk-ant-test')
+    it('saves more secrets, one call each, and lists each name once', async () => {
+        for (const body of [
+            { name: 'ANTHROPIC_API_KEY', value: 'sk-ant-test', note: 'Claude key' },
+            { name: 'DATABASE_URL', value: 'postgres://localhost:5432/db' },
+            { name: 'OPENAI_API_KEY', value: 'sk-proj-again' },
+        ]) {
+            const res = await call(user, 'post', '').send(body)
+            expect(res.status).toBe(201)
+            expect(JSON.stringify(res.body)).not.toContain(body.value)
+        }
 
         const list = await call(user, 'get', '')
         expect(list.body.data.secrets).toHaveLength(3)
@@ -251,8 +249,6 @@ describe('secrets api: bodies that are refused', () => {
         const other = await newUser('bodies-other')
         await expect400('', { name: 'KEY', value: 'v', userId: other.userId })
         await expect400('', { name: 'KEY', value: 'v', id: 'x' })
-        await expect400('/bulk', { secrets: [{ name: 'KEY', value: 'v' }], userId: other.userId })
-        await expect400('/bulk', { secrets: [{ name: 'KEY', value: 'v', userId: other.userId }] })
         const list = await call(other, 'get', '')
         expect(list.body.data.secrets).toEqual([])
     })
@@ -272,7 +268,6 @@ describe('secrets api: bodies that are refused', () => {
                 `${name} is a system name. Use a different name.`,
             ])
         }
-        await expect400('/bulk', { secrets: [{ name: 'LD_LIBRARY_PATH', value: 'v' }] })
     })
 
     it('refuses a value that is too long, only spaces, or has a NUL', async () => {
@@ -288,37 +283,6 @@ describe('secrets api: bodies that are refused', () => {
 
     it('refuses a note that is too long', async () => {
         await expect400('', { name: 'KEY', value: 'v', note: 'n'.repeat(201) })
-    })
-
-    it(`refuses an empty bulk list and one longer than ${SECRETS_BULK_MAX}`, async () => {
-        await expect400('/bulk', { secrets: [] })
-        await expect400('/bulk', {})
-        await expect400('/bulk', {
-            secrets: Array.from({ length: SECRETS_BULK_MAX + 1 }, (_, i) => ({
-                name: `K_${i}`,
-                value: 'v',
-            })),
-        })
-    })
-
-    it('saves none of a bulk list when one item is bad, or a name is there two times', async () => {
-        await expect400('/bulk', {
-            secrets: [
-                { name: 'GOOD_ONE', value: 'v' },
-                { name: 'PATH', value: 'v' },
-            ],
-        })
-        const dup = await expect400('/bulk', {
-            secrets: [
-                { name: 'TWICE', value: 'a' },
-                { name: 'TWICE', value: 'b' },
-            ],
-        })
-        expect(dup.body.message).toBe('TWICE is in the list more than one time.')
-        const list = await call(user, 'get', '')
-        const names = list.body.data.secrets.map((s: { name: string }) => s.name)
-        expect(names).not.toContain('GOOD_ONE')
-        expect(names).not.toContain('TWICE')
     })
 
     it('refuses extra or bad query fields on the routes that take a name', async () => {
@@ -343,19 +307,6 @@ describe('secrets api: the limit of secrets for each user', () => {
         })
     })
 
-    it('refuses a bulk list that goes past the limit, and saves none of it', async () => {
-        const res = await call(user, 'post', '/bulk').send({
-            secrets: [
-                { name: 'NEW_A', value: 'a' },
-                { name: 'NEW_B', value: 'b' },
-            ],
-        })
-        expect(res.status).toBe(400)
-        expect(await prisma.secret.count({ where: { userId: user.userId } })).toBe(
-            SECRETS_PER_USER_MAX - 1
-        )
-    })
-
     it('takes the last new secret, then refuses one more', async () => {
         const last = await call(user, 'post', '').send({ name: 'LAST', value: 'v' })
         expect(last.status).toBe(201)
@@ -369,10 +320,8 @@ describe('secrets api: the limit of secrets for each user', () => {
     it('still takes a new value for a name that is there', async () => {
         const res = await call(user, 'post', '').send({ name: 'FILL_0', value: 'new' })
         expect(res.status).toBe(201)
-        const bulk = await call(user, 'post', '/bulk').send({
-            secrets: [{ name: 'FILL_1', value: 'new' }],
-        })
-        expect(bulk.status).toBe(201)
+        const again = await call(user, 'post', '').send({ name: 'FILL_1', value: 'new' })
+        expect(again.status).toBe(201)
     })
 })
 
@@ -649,16 +598,15 @@ describe('secrets api: a secret for one repository', () => {
         expect((await call(owner, 'get', '/API_URL/value')).status).toBe(404)
     })
 
-    it('imports many secrets for one repository, or each with its own', async () => {
-        const res = await call(owner, 'post', '/bulk').send({
-            repoFullName: 'acme/api',
-            secrets: [
-                { name: 'BULK_ONE', value: 'one' },
-                { name: 'BULK_TWO', value: 'two', repoFullName: 'acme/docs' },
-                { name: 'BULK_THREE', value: 'three', repoFullName: null },
-            ],
-        })
-        expect(res.status).toBe(201)
+    it('saves secrets for different repositories, each with its own', async () => {
+        for (const body of [
+            { name: 'BULK_ONE', value: 'one', repoFullName: 'acme/api' },
+            { name: 'BULK_TWO', value: 'two', repoFullName: 'acme/docs' },
+            { name: 'BULK_THREE', value: 'three', repoFullName: null },
+        ]) {
+            const res = await call(owner, 'post', '').send(body)
+            expect(res.status).toBe(201)
+        }
 
         const list = await call(owner, 'get', '')
         const repoOf = (name: string) =>
@@ -667,9 +615,7 @@ describe('secrets api: a secret for one repository', () => {
         expect(repoOf('BULK_TWO')).toBe('acme/docs')
         expect(repoOf('BULK_THREE')).toBeNull()
 
-        const old = await call(owner, 'post', '/bulk').send({
-            secrets: [{ name: 'BULK_OLD', value: 'old' }],
-        })
+        const old = await call(owner, 'post', '').send({ name: 'BULK_OLD', value: 'old' })
         expect(old.status).toBe(201)
         expect((await call(owner, 'get', '/BULK_OLD/value')).body.data.secret.value).toBe('old')
     })
@@ -697,25 +643,16 @@ describe('secrets repository', () => {
         expect(row?.value).toBe('enc-3')
     })
 
-    it('saves a bulk list in one transaction, and none of it when one row fails', async () => {
-        const saved = await secretsRepository.bulkUpsertSecrets(user.userId, [
-            { name: 'R_A', encryptedValue: 'a', repoFullName: 'acme/web' },
-            { name: 'R_B', encryptedValue: 'b' },
-        ])
+    it('upserts a row for one repository and one for all, with no value given back', async () => {
+        const saved = [
+            await secretsRepository.upsertSecret(user.userId, 'R_A', 'a', undefined, 'acme/web'),
+            await secretsRepository.upsertSecret(user.userId, 'R_B', 'b'),
+        ]
         expect(saved.map((row) => [row.name, row.repoFullName])).toEqual([
             ['R_A', 'acme/web'],
             ['R_B', ''],
         ])
         for (const row of saved) expect('value' in row).toBe(false)
-
-        await expect(
-            secretsRepository.bulkUpsertSecrets(user.userId, [
-                { name: 'R_C', encryptedValue: 'c' },
-                // Postgres refuses a NUL byte in a text column
-                { name: 'R_D', encryptedValue: 'bad\u0000value' },
-            ])
-        ).rejects.toThrow()
-        expect(await secretsRepository.findSecretByName(user.userId, 'R_C')).toBeNull()
     })
 
     it('lists and counts only the rows of the user, with no value', async () => {

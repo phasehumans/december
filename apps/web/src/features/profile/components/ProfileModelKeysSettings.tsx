@@ -1,10 +1,12 @@
-import { ArrowUpRight, Eye, EyeOff, Loader2, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Eye, EyeOff, Loader2, Search } from 'lucide-react'
 import React, { useMemo, useState } from 'react'
 
 import {
+    MODEL_KEYS_GRID,
     PAGE_SUBTITLES,
     blueButtonClass,
     listEmptyClass,
+    listHeaderClass,
     listRowClass,
     listRowNoteClass,
     listRowTitleClass,
@@ -19,6 +21,7 @@ import {
     ListRows,
     ListSkeleton,
     ModalActions,
+    MoreMenu,
     SearchInput,
     inputClass,
     matchesQuery,
@@ -33,14 +36,17 @@ import { cn } from '@/shared/lib/utils'
 const errorText = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
 
-// one line under the provider name: hint, model count, when it was checked and last used
+const modelCount = (credential: ByokCredential) =>
+    `${credential.models.length} ${credential.models.length === 1 ? 'model' : 'models'}`
+
+// phones: one line under the provider name: hint, model count, when it was checked and last used
 const credentialNote = (credential: ByokCredential) => {
     const parts = [
         credential.keyHint ? `••••${credential.keyHint}` : '••••',
-        `${credential.models.length} ${credential.models.length === 1 ? 'model' : 'models'}`,
-        `checked ${formatListDate(credential.verifiedAt)}`,
+        modelCount(credential),
+        // phones: short enough for one line. the check date is in the ⋯ menu's Check again
+        credential.lastUsedAt ? `used ${formatListDate(credential.lastUsedAt)}` : 'not used yet',
     ]
-    if (credential.lastUsedAt) parts.push(`last used ${formatListDate(credential.lastUsedAt)}`)
     return parts.join(' · ')
 }
 
@@ -173,7 +179,6 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                 'flex items-center gap-1.5 whitespace-nowrap'
                             )}
                         >
-                            <Plus className="w-3.5 h-3.5" />
                             <span>Add key</span>
                         </button>
                     </div>
@@ -209,60 +214,121 @@ export const ProfileModelKeysSettings: React.FC = () => {
                         ) : shownCredentials.length === 0 ? (
                             <SettingsEmptyArt art="noResults" title="No keys match" />
                         ) : (
-                            <ListRows>
-                                {shownCredentials.map((credential) => {
-                                    const name = nameOf(credential.provider)
-                                    const isChecking = checkingProvider === credential.provider
-                                    return (
-                                        <div
-                                            key={credential.provider}
-                                            data-testid={`byok-row-${credential.provider}`}
-                                            className={listRowClass}
-                                        >
-                                            <div className="flex flex-col min-w-0 flex-1">
-                                                <span className={listRowTitleClass}>{name}</span>
-                                                <span className={listRowNoteClass}>
-                                                    {isChecking
-                                                        ? 'Checking...'
-                                                        : credentialNote(credential)}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center gap-1 shrink-0">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleRefresh(credential)}
-                                                    disabled={refreshKey.isPending}
-                                                    aria-label={`Check ${name} key again`}
-                                                    title="Check again"
-                                                    className={cn(
-                                                        rowIconButtonClass,
-                                                        'hover:text-[#D6D5C9]'
-                                                    )}
+                            <>
+                                <div className={`hidden lg:block ${listHeaderClass}`}>
+                                    <div className={MODEL_KEYS_GRID}>
+                                        <div>Provider</div>
+                                        <div>Key</div>
+                                        <div>Models</div>
+                                        <div>Checked</div>
+                                        <div>Last used</div>
+                                        <div />
+                                    </div>
+                                </div>
+                                <ListRows>
+                                    {shownCredentials.map((credential) => {
+                                        const name = nameOf(credential.provider)
+                                        const isChecking = checkingProvider === credential.provider
+                                        return (
+                                            <div key={credential.provider}>
+                                                <div
+                                                    data-testid={`byok-row-${credential.provider}`}
+                                                    className={cn(listRowClass, 'lg:hidden')}
                                                 >
+                                                    <div className="flex flex-col min-w-0 flex-1">
+                                                        <span className={listRowTitleClass}>
+                                                            {name}
+                                                        </span>
+                                                        <span className={listRowNoteClass}>
+                                                            {isChecking
+                                                                ? 'Checking...'
+                                                                : credentialNote(credential)}
+                                                        </span>
+                                                    </div>
+                                                    {/* the same ⋯ menu as the desktop row and Secrets */}
                                                     {isChecking ? (
-                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#7B7A79] shrink-0" />
                                                     ) : (
-                                                        <RefreshCw className="w-3.5 h-3.5" />
+                                                        <MoreMenu
+                                                            label={`Options for ${name} key`}
+                                                            items={[
+                                                                {
+                                                                    label: 'Check again',
+                                                                    onClick: () => {
+                                                                        if (!refreshKey.isPending)
+                                                                            handleRefresh(
+                                                                                credential
+                                                                            )
+                                                                    },
+                                                                },
+                                                                {
+                                                                    label: 'Remove',
+                                                                    onClick: () => {
+                                                                        if (!isChecking)
+                                                                            openRemove(credential)
+                                                                    },
+                                                                    danger: true,
+                                                                },
+                                                            ]}
+                                                        />
                                                     )}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openRemove(credential)}
-                                                    disabled={isChecking}
-                                                    aria-label={`Remove ${name} key`}
-                                                    title="Remove"
-                                                    className={cn(
-                                                        rowIconButtonClass,
-                                                        'hover:text-red-400'
-                                                    )}
+                                                </div>
+                                                {/* desktop: one row of the Usage grid, with a ⋯ menu */}
+                                                <div
+                                                    data-testid={`byok-desktop-row-${credential.provider}`}
+                                                    className={`hidden lg:grid ${MODEL_KEYS_GRID} px-4 py-3 text-[13px]`}
                                                 >
-                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                </button>
+                                                    <span className={listRowTitleClass}>
+                                                        {name}
+                                                    </span>
+                                                    <span className="font-mono text-[12px] text-[#7B7A79] truncate">
+                                                        {credential.keyHint
+                                                            ? `••••${credential.keyHint}`
+                                                            : '••••'}
+                                                    </span>
+                                                    <span className="text-[#7B7A79] truncate">
+                                                        {modelCount(credential)}
+                                                    </span>
+                                                    <span className="text-[#7B7A79] truncate">
+                                                        {isChecking
+                                                            ? 'Checking...'
+                                                            : formatListDate(credential.verifiedAt)}
+                                                    </span>
+                                                    <span className="text-[#7B7A79] truncate">
+                                                        {credential.lastUsedAt
+                                                            ? formatListDate(credential.lastUsedAt)
+                                                            : '-'}
+                                                    </span>
+                                                    <div className="flex justify-end">
+                                                        <MoreMenu
+                                                            label={`Options for ${name} key`}
+                                                            items={[
+                                                                {
+                                                                    label: 'Check again',
+                                                                    onClick: () => {
+                                                                        if (!refreshKey.isPending)
+                                                                            handleRefresh(
+                                                                                credential
+                                                                            )
+                                                                    },
+                                                                },
+                                                                {
+                                                                    label: 'Remove',
+                                                                    onClick: () => {
+                                                                        if (!isChecking)
+                                                                            openRemove(credential)
+                                                                    },
+                                                                    danger: true,
+                                                                },
+                                                            ]}
+                                                        />
+                                                    </div>
+                                                </div>
                                             </div>
-                                        </div>
-                                    )
-                                })}
-                            </ListRows>
+                                        )
+                                    })}
+                                </ListRows>
+                            </>
                         )}
                     </ListBox>
                 </div>

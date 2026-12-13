@@ -752,6 +752,8 @@ const toPromptPayload = (data: {
             : {}),
         ...(attachmentIds?.length ? { attachments: attachmentIds } : {}),
         ...(clientMessageId ? { clientMessageId } : {}),
+        // line comments from the Changes tab: kept on the saved message for the chat's card
+        ...(runConfig?.review?.comments.length ? { review: runConfig.review } : {}),
     }
 }
 

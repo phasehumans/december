@@ -1,12 +1,32 @@
+import {
+    Archive,
+    ArchiveRestore,
+    BarChart3,
+    Check,
+    Flag,
+    GitBranchPlus,
+    GitPullRequest,
+    Link2,
+    MessageSquare,
+    Pencil,
+    Square,
+    Tag,
+    Trash2,
+} from 'lucide-react'
 import React from 'react'
 
 import { SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
 import { cn } from '@/shared/lib/utils'
 
-// the one session menu (Q3-a): the Sessions page rows and the sidebar Recent rows show the
-// same items. desktop is a dropdown in three groups (open, manage, Delete), phones are
-// sheet rows with no dividers.
+// the one session ⋯ menu (review DtSKnu71oycZAQ5wKN7mB1): Recent rows, Sessions page rows,
+// Pull requests page rows and the workspace header share its look, words and order.
+// desktop: 13px rows with 16px icons, 215 wide, a small gap between groups and no lines.
+// phones: the same rows in a bottom sheet. order:
+//   open: Open pull request, New session in this repo, Copy link
+//   edit: Pin, Rename, Edit tags
+//   session: Session insights, Give feedback, Report session
+//   end: Stop session, Archive, Delete
 
 type MenuHandler = (event?: React.MouseEvent) => void
 
@@ -15,7 +35,7 @@ export interface SessionMenuProps {
     isPinned?: boolean
     /** shows Pin or Unpin. archived sessions cannot be pinned, so it hides for them */
     onTogglePin?: MenuHandler
-    /** true while the session is running or starting: shows Stop */
+    /** true while the session is running or starting: shows Stop session */
     canStop: boolean
     /** left out on the Pull requests page: its rows show the pull request title */
     onRename?: MenuHandler
@@ -28,175 +48,264 @@ export interface SessionMenuProps {
     onNewInRepo?: MenuHandler
     /** the words of the open pull request row. the Pull requests page names the host */
     openPullRequestLabel?: string
-    /** its sheet icon, when the label names a host */
+    /** its icon, when the label names a host */
     openPullRequestIcon?: React.ReactNode
+    /** each one shows only when its handler is given */
+    onCopyLink?: MenuHandler
+    /** shows "Link copied" in place of "Copy link" */
+    isLinkCopied?: boolean
+    onInsights?: MenuHandler
+    onFeedback?: MenuHandler
+    onReport?: MenuHandler
 }
-
-// the size of the sort and filter menu of the sidebar Recent header, on the Sessions page
-// rows and the sidebar Recent rows: 12px text, 28px rows, no icons. 152 wide: the longest
-// row (Open pull request) with room to spare
-const itemClass =
-    'flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[#CBCACA] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
 
 /** the width of the dropdown in px, for menus placed at the pointer */
-export const SESSION_MENU_WIDTH = 152
+export const SESSION_MENU_WIDTH = 215
 
 export const sessionMenuPanelClass =
-    'z-[200] flex w-[152px] flex-col rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-1 shadow-2xl font-sans text-left'
+    'z-[200] flex w-[215px] flex-col rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-1 shadow-2xl font-sans text-left select-none'
 
-const divider = <div className="mx-1 my-1 h-px bg-[#2B2A29]" />
+/** one row of a ⋯ menu: 13px text, a 16px icon in grey, the same hover in every menu */
+export const menuRowClass =
+    'flex w-full items-center gap-2.5 rounded-md pl-2.5 pr-3.5 py-[5px] text-left text-[13px] text-[#EDEDEF] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
 
-/** dropdown items for desktop */
-export const SessionMenuItems: React.FC<SessionMenuProps> = ({
-    isArchived,
-    isPinned,
-    onTogglePin,
-    canStop,
-    onRename,
-    onTags,
-    onToggleArchive,
-    onStop,
-    onDelete,
-    onOpenPullRequest,
-    onNewInRepo,
-    openPullRequestLabel = 'Open pull request',
-}) => {
-    return (
-        <>
-            {onOpenPullRequest && (
-                <button
-                    type="button"
-                    role="menuitem"
-                    onClick={onOpenPullRequest}
-                    className={itemClass}
-                >
-                    {openPullRequestLabel}
-                </button>
-            )}
-            {onNewInRepo && (
-                <button type="button" role="menuitem" onClick={onNewInRepo} className={itemClass}>
-                    New in this repo
-                </button>
-            )}
-            {(onOpenPullRequest || onNewInRepo) && divider}
-            {onTogglePin && !isArchived && (
-                <button type="button" role="menuitem" onClick={onTogglePin} className={itemClass}>
-                    {isPinned ? 'Unpin' : 'Pin'}
-                </button>
-            )}
-            {onRename && (
-                <button type="button" role="menuitem" onClick={onRename} className={itemClass}>
-                    Rename
-                </button>
-            )}
-            <button type="button" role="menuitem" onClick={onTags} className={itemClass}>
-                Tags
-            </button>
-            <button type="button" role="menuitem" onClick={onToggleArchive} className={itemClass}>
-                {isArchived ? 'Unarchive' : 'Archive'}
-            </button>
-            {canStop && onStop && (
-                <button
-                    type="button"
-                    role="menuitem"
-                    onClick={onStop}
-                    className={cn(
-                        itemClass,
-                        'text-amber-400 hover:text-amber-300 focus-visible:text-amber-300'
-                    )}
-                >
-                    Stop
-                </button>
-            )}
-            {divider}
-            <button
-                type="button"
-                role="menuitem"
-                onClick={onDelete}
-                className={cn(
-                    itemClass,
-                    'text-red-400 hover:text-red-300 focus-visible:text-red-300'
-                )}
-            >
-                Delete
-            </button>
-        </>
-    )
+const TONE_CLASS = {
+    warn: 'text-amber-400 hover:text-amber-300 focus-visible:text-amber-300',
+    danger: 'text-red-400 hover:text-red-300 focus-visible:text-red-300',
+} as const
+
+/** the icon size of the menu rows */
+export const menuIconClass = 'h-4 w-4'
+
+export interface MenuRowSpec {
+    id: string
+    label: string
+    icon: React.ReactNode
+    onClick: MenuHandler
+    tone?: keyof typeof TONE_CLASS
+    /** set on toggle rows (menuitemcheckbox) */
+    checked?: boolean
+    /** a grey number at the right end */
+    count?: number
 }
 
-/** bottom sheet rows for phones. with confirmDelete the first tap on Delete turns the row
- * red and only the second tap deletes (P7-b). the two "open" rows leave the page, so they
- * close the sheet first */
-export const SessionSheetItems: React.FC<SessionMenuProps & { confirmDelete?: boolean }> = ({
-    isArchived,
-    isPinned,
-    onTogglePin,
-    canStop,
-    onRename,
-    onTags,
-    onToggleArchive,
-    onStop,
-    onDelete,
-    onOpenPullRequest,
-    onNewInRepo,
-    openPullRequestLabel = 'Open pull request',
-    openPullRequestIcon,
+/** one menu row. the icon is grey unless the row has a tone */
+export const MenuRow: React.FC<{ row: MenuRowSpec }> = ({ row }) => (
+    <button
+        type="button"
+        role={row.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+        aria-checked={row.checked}
+        aria-label={row.count ? `${row.label}, ${row.count}` : undefined}
+        onClick={row.onClick}
+        className={cn(menuRowClass, row.tone && TONE_CLASS[row.tone])}
+    >
+        <span className={cn('flex shrink-0', !row.tone && 'text-[#8E8D8C]')}>{row.icon}</span>
+        <span className="truncate">{row.label}</span>
+        {(row.count || row.checked) && (
+            <span className="ml-auto flex items-center gap-1.5 pl-2 shrink-0">
+                {row.count ? (
+                    <span className="text-[#7B7A79] tabular-nums">{row.count}</span>
+                ) : null}
+                {row.checked && <Check className="h-3.5 w-3.5 text-white" />}
+            </span>
+        )}
+    </button>
+)
+
+/** the space between two groups of a menu (D1-B: a gap, no line) */
+export const menuGap = <div aria-hidden className="h-1.5 shrink-0" />
+
+/** groups of rows with a small gap between the groups that have rows */
+export const MenuGroups: React.FC<{ groups: MenuRowSpec[][] }> = ({ groups }) => (
+    <>
+        {groups
+            .filter((group) => group.length > 0)
+            .map((group, index) => (
+                <React.Fragment key={group[0].id}>
+                    {index > 0 && menuGap}
+                    {group.map((row) => (
+                        <MenuRow key={row.id} row={row} />
+                    ))}
+                </React.Fragment>
+            ))}
+    </>
+)
+
+/** the rows of the session menu in their four groups; a row shows only when it can run */
+export const sessionMenuGroups = (props: SessionMenuProps): MenuRowSpec[][] => {
+    const {
+        isArchived,
+        isPinned,
+        onTogglePin,
+        canStop,
+        onRename,
+        onTags,
+        onToggleArchive,
+        onStop,
+        onDelete,
+        onOpenPullRequest,
+        onNewInRepo,
+        openPullRequestLabel = 'Open pull request',
+        openPullRequestIcon,
+        onCopyLink,
+        isLinkCopied,
+        onInsights,
+        onFeedback,
+        onReport,
+    } = props
+    const rows = (list: Array<MenuRowSpec | false | undefined>) =>
+        list.filter((row): row is MenuRowSpec => Boolean(row))
+    return [
+        rows([
+            onOpenPullRequest && {
+                id: 'open-pr',
+                label: openPullRequestLabel,
+                icon: openPullRequestIcon ?? <GitPullRequest className={menuIconClass} />,
+                onClick: onOpenPullRequest,
+            },
+            onNewInRepo && {
+                id: 'new-in-repo',
+                label: 'New session in this repo',
+                icon: <GitBranchPlus className={menuIconClass} />,
+                onClick: onNewInRepo,
+            },
+            onCopyLink && {
+                id: 'copy-link',
+                label: isLinkCopied ? 'Link copied' : 'Copy link',
+                icon: isLinkCopied ? (
+                    <Check className={cn(menuIconClass, 'text-emerald-400')} />
+                ) : (
+                    <Link2 className={menuIconClass} />
+                ),
+                onClick: onCopyLink,
+            },
+        ]),
+        rows([
+            onTogglePin &&
+                !isArchived && {
+                    id: 'pin',
+                    label: isPinned ? 'Unpin' : 'Pin',
+                    icon: isPinned ? (
+                        <Icons.PinOff className={menuIconClass} />
+                    ) : (
+                        <Icons.Pin className={menuIconClass} />
+                    ),
+                    onClick: onTogglePin,
+                },
+            onRename && {
+                id: 'rename',
+                label: 'Rename',
+                icon: <Pencil className={menuIconClass} />,
+                onClick: onRename,
+            },
+            {
+                id: 'tags',
+                label: 'Edit tags',
+                icon: <Tag className={menuIconClass} />,
+                onClick: onTags,
+            },
+        ]),
+        rows([
+            onInsights && {
+                id: 'insights',
+                label: 'Session insights',
+                icon: <BarChart3 className={menuIconClass} />,
+                onClick: onInsights,
+            },
+            onFeedback && {
+                id: 'feedback',
+                label: 'Give feedback',
+                icon: <MessageSquare className={menuIconClass} />,
+                onClick: onFeedback,
+            },
+            onReport && {
+                id: 'report',
+                label: 'Report session',
+                icon: <Flag className={menuIconClass} />,
+                onClick: onReport,
+            },
+        ]),
+        rows([
+            canStop &&
+                onStop && {
+                    id: 'stop',
+                    label: 'Stop session',
+                    icon: <Square className={menuIconClass} />,
+                    onClick: onStop,
+                    tone: 'warn',
+                },
+            {
+                id: isArchived ? 'unarchive' : 'archive',
+                label: isArchived ? 'Unarchive' : 'Archive',
+                icon: isArchived ? (
+                    <ArchiveRestore className={menuIconClass} />
+                ) : (
+                    <Archive className={menuIconClass} />
+                ),
+                onClick: onToggleArchive,
+            },
+            {
+                id: 'delete',
+                label: 'Delete',
+                icon: <Trash2 className={menuIconClass} />,
+                onClick: onDelete,
+                tone: 'danger',
+            },
+        ]),
+    ]
+}
+
+/** dropdown items for desktop */
+export const SessionMenuItems: React.FC<SessionMenuProps> = (props) => (
+    <MenuGroups groups={sessionMenuGroups(props)} />
+)
+
+/** rows that leave the page or open a dialog: the sheet closes first */
+const CLOSES_SHEET = new Set(['open-pr', 'new-in-repo', 'insights', 'feedback', 'report'])
+
+/** bottom sheet rows for phones: the same rows and order, no gaps. with confirmDelete the
+ * first tap on Delete turns the row red and only the second tap deletes (P7-b) */
+export const SessionSheetItems = ({
     confirmDelete,
-}) => {
+    ...props
+}: SessionMenuProps & { confirmDelete?: boolean }) => {
     const [armed, setArmed] = React.useState(false)
     const { closeThen } = useBottomSheet()
+    const rows = sessionMenuGroups(props).flat()
     return (
         <>
-            {onOpenPullRequest && (
-                <SheetRow
-                    icon={openPullRequestIcon ?? <Icons.GitPullRequest className="h-4 w-4" />}
-                    label={openPullRequestLabel}
-                    onClick={() => closeThen(() => onOpenPullRequest())}
-                />
-            )}
-            {onNewInRepo && (
-                <SheetRow
-                    icon={<Icons.Plus className="h-4 w-4" />}
-                    label="New session in this repo"
-                    onClick={() => closeThen(() => onNewInRepo())}
-                />
-            )}
-            {onTogglePin && !isArchived && (
-                <SheetRow
-                    icon={<Icons.Pin className="h-4 w-4" />}
-                    label={isPinned ? 'Unpin' : 'Pin'}
-                    onClick={onTogglePin}
-                />
-            )}
-            {onRename && (
-                <SheetRow
-                    icon={<Icons.Edit className="h-4 w-4" />}
-                    label="Rename"
-                    onClick={onRename}
-                />
-            )}
-            <SheetRow icon={<Icons.Tag className="h-4 w-4" />} label="Tags" onClick={onTags} />
-            <SheetRow
-                icon={<Icons.Archive className="h-4 w-4" />}
-                label={isArchived ? 'Unarchive' : 'Archive'}
-                onClick={onToggleArchive}
-            />
-            {canStop && onStop && (
-                <SheetRow icon={<Icons.X className="h-4 w-4" />} label="Stop" onClick={onStop} />
-            )}
-            <SheetRow
-                icon={<Icons.Trash className="h-4 w-4" />}
-                label={armed ? 'Tap again to delete' : 'Delete'}
-                danger={!armed}
-                confirm={armed}
-                onClick={() => {
-                    if (confirmDelete && !armed) {
-                        setArmed(true)
-                        return
-                    }
-                    onDelete()
-                }}
-            />
+            {rows.map((row) => {
+                if (row.id === 'delete') {
+                    return (
+                        <SheetRow
+                            key={row.id}
+                            icon={row.icon}
+                            label={armed ? 'Tap again to delete' : 'Delete'}
+                            danger={!armed}
+                            confirm={armed}
+                            onClick={() => {
+                                if (confirmDelete && !armed) {
+                                    setArmed(true)
+                                    return
+                                }
+                                row.onClick()
+                            }}
+                        />
+                    )
+                }
+                return (
+                    <SheetRow
+                        key={row.id}
+                        icon={row.icon}
+                        label={row.label}
+                        onClick={
+                            CLOSES_SHEET.has(row.id)
+                                ? () => closeThen(() => row.onClick())
+                                : () => row.onClick()
+                        }
+                    />
+                )
+            })}
         </>
     )
 }

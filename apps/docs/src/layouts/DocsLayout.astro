@@ -47,7 +47,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
           <span class="text-[#87b2f4]">[docs]</span>
         ) : (
           <>
-            <a href="/docs" class="text-[#87b2f4] hover:underline">[docs]</a>
+            <a href="/docs/" class="text-[#87b2f4] hover:underline">[docs]</a>
             <span class="text-[#cbd5e1]">/</span>
             <span class="text-[#090a0f] font-medium">{currentSlug}</span>
           </>
@@ -75,7 +75,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
               <p class="font-mono text-[11px] uppercase tracking-wider text-[#87b2f4] font-medium mb-1">{section.category}</p>
               {section.items.map((item) => (
                 <a
-                  href={`/docs/${item.slug}`}
+                  href={`/docs/${item.slug}/`}
                   aria-current={item.slug === currentSlug ? 'page' : undefined}
                   class:list={['block py-[7px] text-sm', item.slug === currentSlug ? 'text-[#090a0f] font-medium' : 'text-[#52525b]']}
                 >{item.label}</a>
@@ -94,7 +94,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
             <p class="font-mono text-[11px] uppercase tracking-wider text-[#87b2f4] font-medium mb-2">{section.category}</p>
             {section.items.map((item) => (
               <a
-                href={`/docs/${item.slug}`}
+                href={`/docs/${item.slug}/`}
                 aria-current={item.slug === currentSlug ? 'page' : undefined}
                 class:list={['block py-1 transition-colors', item.slug === currentSlug ? 'text-[#090a0f] font-medium' : 'text-[#64748b] hover:text-[#090a0f]']}
               >{item.label}</a>
@@ -141,7 +141,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {section.items.map((item) => (
                     <a
-                      href={`/docs/${item.slug}`}
+                      href={`/docs/${item.slug}/`}
                       class="group block p-4 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all"
                     >
                       <div class="flex items-center justify-between font-mono text-xs text-[#090a0f] font-medium">
@@ -167,7 +167,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
         <div class="mt-14 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-xs">
           {prevItem ? (
             <a
-              href={`/docs/${prevItem.slug}`}
+              href={`/docs/${prevItem.slug}/`}
               class="group inline-flex items-center gap-2 p-3 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] text-[#090a0f] transition-all w-full sm:w-auto"
             >
               <span class="text-[#94a3b8] group-hover:text-[#87b2f4]">←</span>
@@ -175,7 +175,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
             </a>
           ) : (
             <a
-              href="/docs"
+              href="/docs/"
               class="inline-flex items-center gap-2 p-3 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] text-[#090a0f] transition-all w-full sm:w-auto"
             >
               <span>← Docs Overview</span>
@@ -184,7 +184,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
 
           {nextItem ? (
             <a
-              href={`/docs/${nextItem.slug}`}
+              href={`/docs/${nextItem.slug}/`}
               class="group inline-flex items-center justify-end gap-2 p-3 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] text-[#090a0f] transition-all w-full sm:w-auto sm:ml-auto"
             >
               <span>{nextItem.label}</span>
@@ -192,7 +192,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
             </a>
           ) : (
             <a
-              href="/docs"
+              href="/docs/"
               class="inline-flex items-center gap-2 p-3 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] text-[#090a0f] transition-all w-full sm:w-auto sm:ml-auto"
             >
               <span>Back to Overview ↑</span>

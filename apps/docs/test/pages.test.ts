@@ -83,18 +83,20 @@ describe('apps/docs page content & layout tests', () => {
             const footerHtml = html.slice(html.indexOf('<footer'))
 
             expect(footerHtml).toContain('built by')
-            expect(footerHtml).toContain('href="/me"')
+            expect(footerHtml).toContain('href="/me/"')
             expect(footerHtml).toContain('@chetan')
-            expect(footerHtml).toMatch(/<a[^>]*href="\/me"[^>]*target="_blank"[^>]*>@chetan<\/a>/)
-            expect(footerHtml).toContain('href="/privacy"')
+            expect(footerHtml).toMatch(/<a[^>]*href="\/me\/"[^>]*target="_blank"[^>]*>@chetan<\/a>/)
+            expect(footerHtml).toContain('href="/privacy/"')
             expect(footerHtml).toMatch(
-                /<a[^>]*href="\/privacy"[^>]*target="_blank"[^>]*>privacy<\/a>/
+                /<a[^>]*href="\/privacy\/"[^>]*target="_blank"[^>]*>privacy<\/a>/
             )
-            expect(footerHtml).toContain('href="/terms"')
-            expect(footerHtml).toMatch(/<a[^>]*href="\/terms"[^>]*target="_blank"[^>]*>terms<\/a>/)
-            expect(footerHtml).toContain('href="/docs/changelog"')
+            expect(footerHtml).toContain('href="/terms/"')
             expect(footerHtml).toMatch(
-                /<a[^>]*href="\/docs\/changelog"[^>]*target="_blank"[^>]*>changelog<\/a>/
+                /<a[^>]*href="\/terms\/"[^>]*target="_blank"[^>]*>terms<\/a>/
+            )
+            expect(footerHtml).toContain('href="/docs/changelog/"')
+            expect(footerHtml).toMatch(
+                /<a[^>]*href="\/docs\/changelog\/"[^>]*target="_blank"[^>]*>changelog<\/a>/
             )
             expect(footerHtml).toContain('mailto:team@trydecember.com')
             expect(footerHtml).toContain('https://github.com/phasehumans')
@@ -157,19 +159,19 @@ describe('apps/docs page content & layout tests', () => {
 
             // Header: docs and github as text on all sizes, no icon, no changelog (decided 13 Dec 2026)
             expect(headerHtml).toContain('<nav class="flex items-center')
-            expect(headerHtml).toMatch(/<a[^>]*href="\/docs"[^>]*>\s*docs\s*<\/a>/)
+            expect(headerHtml).toMatch(/<a[^>]*href="\/docs\/"[^>]*>\s*docs\s*<\/a>/)
             expect(headerHtml).toMatch(
                 /<a[^>]*href="https:\/\/github.com\/phasehumans\/december"[^>]*>\s*github\s*<\/a>/
             )
-            expect(headerHtml).not.toContain('href="/docs/changelog"')
+            expect(headerHtml).not.toContain('href="/docs/changelog/"')
             const navHtml = headerHtml.slice(
                 headerHtml.indexOf('<nav'),
                 headerHtml.indexOf('</nav>')
             )
             expect(navHtml).not.toContain('<svg')
             // The blog is listed on /me. The navbar has no link to it: the footer has ("built by")
-            expect(headerHtml).not.toContain('href="/me"')
-            expect(headerHtml).not.toContain('href="/blog"')
+            expect(headerHtml).not.toContain('href="/me/"')
+            expect(headerHtml).not.toContain('href="/blog/"')
             expect(headerHtml).not.toContain('https://x.com/phasehumans')
 
             // Mobile Footer: single line with built by on left and GitHub & email icons on right
@@ -179,8 +181,8 @@ describe('apps/docs page content & layout tests', () => {
             )
             expect(mobileFooterHtml).toContain('built by')
             expect(mobileFooterHtml).toContain('@chetan')
-            expect(mobileFooterHtml).not.toContain('href="/docs"')
-            expect(mobileFooterHtml).not.toContain('href="/blog"')
+            expect(mobileFooterHtml).not.toContain('href="/docs/"')
+            expect(mobileFooterHtml).not.toContain('href="/blog/"')
             expect(mobileFooterHtml.indexOf('@chetan')).toBeLessThan(
                 mobileFooterHtml.indexOf('aria-label="GitHub"')
             )
@@ -197,7 +199,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(headerHtml).not.toContain('sticky top-0')
             expect(headerHtml).toContain('relative')
             expect(headerHtml).not.toContain('border-b')
-            expect(headerHtml).toContain('href="/docs"')
+            expect(headerHtml).toContain('href="/docs/"')
             expect(headerHtml).toContain('href="https://github.com/phasehumans/december"')
             expect(headerHtml).not.toContain('/login')
             expect(headerHtml.toLowerCase()).not.toContain('sign in')
@@ -539,7 +541,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(sectionHtml).not.toContain('Credit prices')
             // one link under the tiles to the full list in the docs, like the links under the tools (13 Dec 2026)
             expect(sectionHtml).toMatch(
-                /<a href="\/docs\/integrations#all-providers"[^>]*>\s*All providers\s*<svg/
+                /<a href="\/docs\/integrations\/#all-providers"[^>]*>\s*All providers\s*<svg/
             )
             // each tile is a logo, not a letter (asked for on 11 Dec 2026). A new provider in the
             // product needs its mark in data/provider-logos.json
@@ -705,8 +707,8 @@ describe('apps/docs page content & layout tests', () => {
             // two links under the list: plugins and MCP servers (decided 12 Dec 2026, T7-A)
             const linksHtml = sectionHtml.slice(sectionHtml.lastIndexOf('</ul>'))
             expect(linksHtml.match(/<a href="/g)?.length).toBe(2)
-            expect(linksHtml.indexOf('href="/docs/plugins"')).toBeLessThan(
-                linksHtml.indexOf('href="/docs/mcp"')
+            expect(linksHtml.indexOf('href="/docs/plugins/"')).toBeLessThan(
+                linksHtml.indexOf('href="/docs/mcp/"')
             )
 
             // tiles like the provider logos of the pricing section (decided 12 Dec 2026):
@@ -901,12 +903,12 @@ describe('apps/docs page content & layout tests', () => {
             // a row of blog posts was tried and removed the same day (10 Dec 2026)
             expect(html).not.toContain('Notes on how agents work')
             expect(sectionHtml).toContain(`${releaseCount} releases since `)
-            expect(sectionHtml).toContain('href="/docs/changelog"')
+            expect(sectionHtml).toContain('href="/docs/changelog/"')
 
             expect(rows.length).toBe(5)
-            expect(sectionHtml.match(/href="\/docs\/changelog#v/g)?.length).toBe(rows.length)
+            expect(sectionHtml.match(/href="\/docs\/changelog\/#v/g)?.length).toBe(rows.length)
             for (const row of rows) {
-                expect(sectionHtml).toContain(`href="/docs/changelog#v${row.version}"`)
+                expect(sectionHtml).toContain(`href="/docs/changelog/#v${row.version}"`)
                 expect(sectionHtml).toContain(`datetime="${row.date}"`)
                 expect(sectionHtml).toContain(`>${asPageText(row.headline)}</span>`)
                 // the link opens that release on the changelog page
@@ -999,11 +1001,11 @@ describe('apps/docs page content & layout tests', () => {
             const organizationId = 'https://trydecember.com/#organization'
 
             expect(organization?.['@id']).toBe(organizationId)
-            expect(organization?.founder).toEqual({ '@id': 'https://trydecember.com/me#person' })
+            expect(organization?.founder).toEqual({ '@id': 'https://trydecember.com/me/#person' })
             expect(application?.author).toEqual({ '@id': organizationId })
             expect(application?.creator).toEqual({ '@id': organizationId })
             expect(application?.publisher).toEqual({ '@id': organizationId })
-            expect(graph.some((node) => node['@id'] === 'https://trydecember.com/me#person')).toBe(
+            expect(graph.some((node) => node['@id'] === 'https://trydecember.com/me/#person')).toBe(
                 true
             )
         })
@@ -1026,16 +1028,16 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toContain('All pages')
             expect(html).not.toContain('Documentation Directory')
             expect(html).not.toContain('(60s)')
-            expect(html).toContain('href="/docs/quickstart"')
-            expect(html).toContain('href="/docs/architecture"')
-            expect(html).toContain('href="/docs/agent-loop"')
-            expect(html).toContain('href="/docs/checkpoints"')
-            expect(html).toContain('href="/docs/previews"')
-            expect(html).toContain('href="/docs/cli"')
-            expect(html).toContain('href="/docs/slash-commands"')
-            expect(html).toContain('href="/docs/prompting"')
-            expect(html).toContain('href="/docs/integrations"')
-            expect(html).toContain('href="/docs/security"')
+            expect(html).toContain('href="/docs/quickstart/"')
+            expect(html).toContain('href="/docs/architecture/"')
+            expect(html).toContain('href="/docs/agent-loop/"')
+            expect(html).toContain('href="/docs/checkpoints/"')
+            expect(html).toContain('href="/docs/previews/"')
+            expect(html).toContain('href="/docs/cli/"')
+            expect(html).toContain('href="/docs/slash-commands/"')
+            expect(html).toContain('href="/docs/prompting/"')
+            expect(html).toContain('href="/docs/integrations/"')
+            expect(html).toContain('href="/docs/security/"')
         })
     })
 
@@ -1064,7 +1066,7 @@ describe('apps/docs page content & layout tests', () => {
                 const html = readFileSync(join(distDir, `docs/${slug}/index.html`), 'utf-8')
 
                 // Breadcrumbs
-                expect(html).toContain('href="/docs"')
+                expect(html).toContain('href="/docs/"')
                 expect(html).toContain(slug)
 
                 // Title
@@ -1092,7 +1094,7 @@ describe('apps/docs page content & layout tests', () => {
                 expect(html).toContain('aria-label="Docs pages"')
                 expect(html).toContain('<details class="docs-pages')
                 // marked once in the list at the left and once in the Pages row
-                expect(html.split(`href="/docs/${slug}" aria-current="page"`).length - 1).toBe(2)
+                expect(html.split(`href="/docs/${slug}/" aria-current="page"`).length - 1).toBe(2)
             }
             // the docs home has its own "All pages" grid instead
             const home = readFileSync(join(docsDir, 'index.html'), 'utf-8')
@@ -1137,12 +1139,12 @@ describe('apps/docs page content & layout tests', () => {
 
         it('S2-A: footer links to our own pages open a new tab only from the landing page', () => {
             const landing = readFileSync(join(distDir, 'index.html'), 'utf-8')
-            expect(landing).toContain('href="/privacy" target="_blank"')
+            expect(landing).toContain('href="/privacy/" target="_blank"')
             for (const page of ['docs/quickstart', 'privacy', 'contact']) {
                 const html = readFileSync(join(distDir, page, 'index.html'), 'utf-8')
-                expect(html).toContain('href="/privacy"')
-                expect(html).not.toContain('href="/privacy" target="_blank"')
-                expect(html).not.toContain('href="/me" target="_blank"')
+                expect(html).toContain('href="/privacy/"')
+                expect(html).not.toContain('href="/privacy/" target="_blank"')
+                expect(html).not.toContain('href="/me/" target="_blank"')
             }
         })
 
@@ -1191,7 +1193,7 @@ describe('apps/docs page content & layout tests', () => {
 
             expect(html).toContain('Privacy policy')
             expect(html).toContain('team@trydecember.com')
-            expect(html).toContain('href="/terms"')
+            expect(html).toContain('href="/terms/"')
         })
 
         it('terms page renders terms sections and contact information', () => {
@@ -1199,7 +1201,7 @@ describe('apps/docs page content & layout tests', () => {
 
             expect(html).toContain('Terms of service')
             expect(html).toContain('team@trydecember.com')
-            expect(html).toContain('href="/privacy"')
+            expect(html).toContain('href="/privacy/"')
         })
 
         // L1-A, L2-A, L4-A (12 Dec 2026): a date line, sentence case headings, no "legal" crumb
@@ -1237,8 +1239,8 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('<header class="relative top-auto')
             expect(html).not.toContain('<footer')
             // "back" link to the post list, same tab
-            expect(html).toMatch(/<a href="\/me#blog" class="[^"]*">[\s\S]*?back\s*<\/a>/)
-            expect(html).not.toMatch(/<a href="\/me#blog"[^>]*target="_blank"/)
+            expect(html).toMatch(/<a href="\/me\/#blog" class="[^"]*">[\s\S]*?back\s*<\/a>/)
+            expect(html).not.toMatch(/<a href="\/me\/#blog"[^>]*target="_blank"/)
             expect(html).toMatch(/<h1[^>]*>\s*context rot\s*<\/h1>/)
             expect(html).toContain('blog-prose')
             // Date under the title, like the /me list
@@ -1252,7 +1254,7 @@ describe('apps/docs page content & layout tests', () => {
                 /<a href="https:\/\/www\.trychroma\.com\/research\/context-rot" target="_blank" rel="noopener noreferrer">/
             )
             expect(html).toContain(
-                '<link rel="canonical" href="https://trydecember.com/blog/context-rot"'
+                '<link rel="canonical" href="https://trydecember.com/blog/context-rot/"'
             )
         })
 
@@ -1262,12 +1264,12 @@ describe('apps/docs page content & layout tests', () => {
                 'utf-8'
             )
             expect(html).not.toContain('aria-label="Other posts"')
-            expect(html).not.toContain('href="/blog/context-rot"')
+            expect(html).not.toContain('href="/blog/context-rot/"')
         })
 
         it('keep links to own posts in the same tab', () => {
             const html = readFileSync(join(distDir, 'blog/agent-memory/index.html'), 'utf-8')
-            expect(html).toContain('<a href="/blog/context-rot">')
+            expect(html).toContain('<a href="/blog/context-rot/">')
             expect(html).toMatch(/<a href="https:\/\/www\.anthropic\.com[^"]*" target="_blank"/)
         })
 
@@ -1321,9 +1323,9 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('text-[#b91c1c]')
             expect(html).not.toContain('fill="#ffffff"')
             // Blog: every post listed newest first by its publishDate, linking to its page
-            expect(html).toContain('href="/blog/self-improving-agents"')
+            expect(html).toContain('href="/blog/self-improving-agents/"')
             expect(html).not.toContain('how-to-build-tools-for-ai-agents')
-            expect(html).toContain('href="/blog/context-rot"')
+            expect(html).toContain('href="/blog/context-rot/"')
             const order = [
                 'sent-folder',
                 'agent-memory',
@@ -1334,7 +1336,7 @@ describe('apps/docs page content & layout tests', () => {
                 'copy-what-you-like',
                 'write-like-you-say-it',
                 'why-i-suck-at-communication',
-            ].map((slug) => html.indexOf(`href="/blog/${slug}"`))
+            ].map((slug) => html.indexOf(`href="/blog/${slug}/"`))
             expect(order.every((at) => at > -1)).toBe(true)
             expect([...order].sort((a, b) => a - b)).toEqual(order)
             // Posts show the lowercase title and the date on the right, newest first
@@ -1345,7 +1347,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toMatch(/<time datetime="2026-01-28"[^>]*>28 jan<\/time>/)
             expect(html).not.toMatch(/>\d{1,2} [a-z]{3} 2026<\/time>/)
             expect(html).not.toContain('10 Nov 2026')
-            expect(html).not.toContain('href="/blog"')
+            expect(html).not.toContain('href="/blog/"')
             expect(html).toContain('mailto:chetan@trydecember.com')
             // Minimal: Header and footer should be hidden
             expect(html).not.toContain('<footer')

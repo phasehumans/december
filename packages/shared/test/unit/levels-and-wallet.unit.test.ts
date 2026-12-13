@@ -98,14 +98,15 @@ describe('readSessionRunConfig: the run config saved on a session', () => {
 })
 
 describe('the Claude models December credits run', () => {
-    test('credits run on Anthropic, Sonnet 5.5 by default and Haiku 5.5 for small calls', () => {
+    test('credits run on Anthropic, Opus 5.5 by default and Haiku 5.5 for small calls', () => {
         expect(WALLET_PROVIDER).toBe('anthropic')
-        expect(DEFAULT_WALLET_MODEL).toBe('claude-sonnet-5-5')
+        expect(DEFAULT_WALLET_MODEL).toBe('claude-opus-5-5')
         expect(WALLET_HELPER_MODEL).toBe('claude-haiku-5-5')
         // the prompt box lists the default first
         expect(WALLET_MODELS.map((m) => m.id)).toEqual([
-            'claude-sonnet-5-5',
             'claude-opus-5-5',
+            'claude-fable-5-2',
+            'claude-sonnet-5-5',
             'claude-haiku-5-5',
         ])
     })
@@ -120,8 +121,8 @@ describe('the Claude models December credits run', () => {
     test('a model id is read without case, spaces or a provider prefix', () => {
         expect(resolveWalletModel('  claude-opus-5-5  ')).toBe('claude-opus-5-5')
         expect(resolveWalletModel('Anthropic/Claude-Haiku-5-5')).toBe('claude-haiku-5-5')
-        expect(resolveWalletModel('')).toBe('claude-sonnet-5-5')
-        expect(resolveWalletModel(null)).toBe('claude-sonnet-5-5')
+        expect(resolveWalletModel('')).toBe('claude-opus-5-5')
+        expect(resolveWalletModel(null)).toBe('claude-opus-5-5')
     })
 
     test('a Claude-looking id with no price, and models of other providers, are refused', () => {
@@ -141,6 +142,7 @@ describe('the Claude models December credits run', () => {
         expect(walletModelLabel('claude-opus-5-5')).toBe('Claude Opus 5.5')
         expect(walletModelLabel('claude-sonnet-5-5')).toBe('Claude Sonnet 5.5')
         expect(walletModelLabel('claude-haiku-5-5')).toBe('Claude Haiku 5.5')
+        expect(walletModelLabel('claude-fable-5-2')).toBe('Claude Fable 5.2')
         expect(walletModelLabel('claude-opus-5')).toBe('claude-opus-5')
     })
 

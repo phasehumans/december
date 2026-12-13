@@ -347,7 +347,11 @@ describe('skills tab on the api', () => {
 describe('skill delete on the api', () => {
     test('delete asks first, sends the DELETE and removes the row', async () => {
         renderAt('/settings/connections/skills')
-        fireEvent.click(within(await rowOf('api-review-pr')).getByLabelText('Delete skill'))
+        // every row has a ⋯ menu with Delete (CN1)
+        fireEvent.click(
+            within(await rowOf('api-review-pr')).getByLabelText('api-review-pr options')
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Delete skill' }))
         expect(screen.getByText('Delete api-review-pr?')).toBeDefined()
         expect(writes()).toEqual([])
 
@@ -362,7 +366,11 @@ describe('skill delete on the api', () => {
     test('a delete the server refuses keeps the row and says why', async () => {
         failNext = { match: '/skills/', status: 404, payload: { message: 'Skill not found' } }
         renderAt('/settings/connections/skills')
-        fireEvent.click(within(await rowOf('api-review-pr')).getByLabelText('Delete skill'))
+        // every row has a ⋯ menu with Delete (CN1)
+        fireEvent.click(
+            within(await rowOf('api-review-pr')).getByLabelText('api-review-pr options')
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Delete skill' }))
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
         expect((await screen.findByRole('alert')).textContent).toBe('Skill not found')
@@ -401,9 +409,9 @@ describe('skill editor on the api', () => {
         ])
         expect(screen.getByText('Saved')).toBeDefined()
         expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('lint-fix')
-        expect(
-            (screen.getByRole('button', { name: 'Save skill' }) as HTMLButtonElement).disabled
-        ).toBe(true)
+        // a saved skill with no change shows no Cancel and Save (CN11)
+        expect(screen.queryByRole('button', { name: 'Save skill' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
     })
 })
 
@@ -457,11 +465,12 @@ describe('skill editor: a saved skill', () => {
             path: '/connections/skills/api-review-pr',
             body: { enabled: true },
         })
-        // the switch is saved by itself: the editor has nothing to save
-        const save = screen.getByRole('button', { name: 'Save skill' }) as HTMLButtonElement
-        expect(save.disabled).toBe(true)
+        // the switch is saved by itself: the editor has nothing to save, so no Save (CN11)
+        expect(screen.queryByRole('button', { name: 'Save skill' })).toBeNull()
 
         typeInto(screen.getByLabelText('Description'), 'Review a pull request in full')
+        const save = screen.getByRole('button', { name: 'Save skill' }) as HTMLButtonElement
+        expect(save.disabled).toBe(false)
         fireEvent.click(save)
         await waitFor(() => expect(writes().length).toBe(2))
         expect(writes()[1].body.enabled).toBe(true)
@@ -534,17 +543,29 @@ describe('mcps tab on the api', () => {
     test('lists the mcp servers of the account with the status of each', async () => {
         renderAt('/settings/connections/mcps')
 
-        // G1 + G6: the address and the status as one grey line, red only when it failed
-        const lineOf = async (name: string, text: string) =>
-            within(await rowOf(name)).getByText(text)
-        expect(await lineOf('api-linear', 'mcp.linear.app/mcp · 3 tools')).toBeDefined()
-        const failed = await lineOf(
-            'api-broken',
-            'mcp.broken.dev/sse · Could not connect: The server did not answer in 20 seconds'
-        )
-        expect(failed.className).toContain('text-red-400')
+        // G1 + G6 + C2: the address and the status as one grey line; only the status text of
+        // a failed server is red, the address stays grey
+        const lineOf = async (name: string, text: string) => {
+            const row = await rowOf(name)
+            const line = Array.from(row.querySelectorAll('span')).find(
+                (span) => span.textContent === text
+            )
+            if (!line) throw new Error(`no line "${text}" in ${name}`)
+            return line as HTMLElement
+        }
+        const linear = await lineOf('api-linear', 'mcp.linear.app/mcp · 3 tools')
+        expect(linear.className).toContain('text-[#7B7A79]')
+        expect(linear.querySelector('.text-red-400')).toBeNull()
+        // R7: two words; the whole error is the hover text and the first row of its page
+        const failed = await lineOf('api-broken', 'mcp.broken.dev/sse · Not connected')
+        expect(failed.className).toContain('text-[#7B7A79]')
+        expect(failed.className).not.toContain('text-red')
+        const red = Array.from(failed.querySelectorAll('.text-red-400'))
+        expect(red.map((span) => span.textContent)).toEqual(['Not connected'])
+        expect(red[0]?.getAttribute('title')).toBe('The server did not answer in 20 seconds')
         const unused = await lineOf('api-fresh', 'mcp.fresh.dev/mcp · Not used yet')
         expect(unused.className).not.toContain('text-red')
+        expect(unused.querySelector('.text-red-400')).toBeNull()
         expect(await lineOf('api-paused', 'mcp.linear.app/mcp · 3 tools')).toBeDefined()
         // no status pills in the rows
         expect(within(await rowOf('api-linear')).queryByText('Connected')).toBeNull()
@@ -664,9 +685,11 @@ describe('mcp switch and page on the api', () => {
     test('a server that failed shows the error of the last session', async () => {
         renderAt('/settings/connections/mcps/api-broken')
         expect(await screen.findByText('Error')).toBeDefined()
-        expect(
-            screen.getByText('Last session: The server did not answer in 20 seconds')
-        ).toBeDefined()
+        // CN9: the error is the first row of the facts box
+        const error = screen.getByText('The server did not answer in 20 seconds')
+        expect(error.className).toContain('text-red-400')
+        expect(screen.getByText('Last session')).toBeDefined()
+        expect(screen.getByText('No tools yet')).toBeDefined()
         expect(screen.getByText('SSE')).toBeDefined()
         expect(screen.getByText('None')).toBeDefined()
     })
@@ -886,7 +909,11 @@ describe('the prompt box and late reads', () => {
         await waitFor(() => expect(promptBoxIsStale()).toBe(true))
 
         client.setQueryData(PROMPT_BOX_KEY, { skills: [], plugins: [], mcps: [] })
-        fireEvent.click(within(await rowOf('api-review-pr')).getByLabelText('Delete skill'))
+        // every row has a ⋯ menu with Delete (CN1)
+        fireEvent.click(
+            within(await rowOf('api-review-pr')).getByLabelText('api-review-pr options')
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Delete skill' }))
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
         await waitFor(() => expect(promptBoxIsStale()).toBe(true))
     })

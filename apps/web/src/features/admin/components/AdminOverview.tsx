@@ -6,7 +6,7 @@ import { adminAPI, type AdminUserFilter } from '../api/admin'
 
 import { AdminSection, AdminSkeleton, ErrorLine, RefreshLine, money } from './AdminUi'
 
-export type AdminTabId = 'overview' | 'users' | 'analytics' | 'system'
+export type AdminTabId = 'overview' | 'users' | 'analytics' | 'system' | 'announcements'
 
 /** opens a tab; for Users, optionally with a filter (asked for credits, feedback) */
 export type AdminOpen = (tab: AdminTabId, filter?: AdminUserFilter) => void

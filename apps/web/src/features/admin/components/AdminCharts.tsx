@@ -278,6 +278,8 @@ export const DualAxisLineChart: React.FC<{
     /** the smallest top of each axis, so an axis with no data still reads well ($1, not $0) */
     minLeft?: number
     minRight?: number
+    /** below this width the right axis has no labels: on a phone they crowd the lines */
+    rightLabelsFrom?: number
 }> = ({
     labels,
     lines,
@@ -287,6 +289,7 @@ export const DualAxisLineChart: React.FC<{
     titles,
     minLeft = 1,
     minRight = 1,
+    rightLabelsFrom = 0,
 }) => {
     const [hidden, setHidden] = React.useState<Set<string>>(new Set())
     const [hover, setHover] = React.useState<number | null>(null)
@@ -307,8 +310,9 @@ export const DualAxisLineChart: React.FC<{
     const hasRight = shown.some((l) => l.axis === 'right')
 
     const width = measured
+    const rightLabels = hasRight && width >= rightLabelsFrom
     const left = 34
-    const right = 44
+    const right = rightLabels ? 44 : 10
     const top = 10
     const bottom = 20
     const plotW = width - left - right
@@ -392,7 +396,7 @@ export const DualAxisLineChart: React.FC<{
                                         {formatLeft(leftMax * t)}
                                     </text>
                                 )}
-                                {hasRight && (
+                                {rightLabels && (
                                     <text
                                         x={width - right + 6}
                                         y={y + 3}

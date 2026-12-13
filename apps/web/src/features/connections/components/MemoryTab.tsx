@@ -6,6 +6,7 @@ import { connectionErrorMessage } from '../hooks/useConnectionsData'
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
 
 import {
+    AddMenuButton,
     ConfirmModal,
     EmptyRow,
     FormError,
@@ -15,7 +16,7 @@ import {
     ListSkeleton,
     ModalActions,
     MoreMenu,
-    RowActions,
+    PrimaryButton,
     SearchInput,
     SecondaryButton,
     Switch,
@@ -24,15 +25,16 @@ import {
     matchesQuery,
     textareaClass,
 } from './ConnectionsUi'
-import { RulesSection } from './RulesTab'
+import { NEW_RULE_PATH, RulesSection } from './RulesTab'
 
 import type { ApiMemory } from '../api/memory'
 
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
 import {
     listEmptyClass,
-    outlineButtonClass,
+    listHeaderClass,
     sectionGapClass,
+    toolbarOutlineButtonClass,
 } from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -44,7 +46,7 @@ const sourceLabel = (memory: ApiMemory) =>
 
 /** the Memory tab (U5-A): one search, then the Rules section and the Memories section */
 export const MemoryTab: React.FC = () => {
-    const { addParam, openAdd, closeAdd } = useConnectionsNav()
+    const { addParam, openAdd, closeAdd, navigate } = useConnectionsNav()
     const {
         enabled,
         memories,
@@ -86,13 +88,34 @@ export const MemoryTab: React.FC = () => {
 
     return (
         <div className={cn('flex flex-col', sectionGapClass)}>
-            {/* one search for both sections (Q3) */}
+            {/* one search for both sections (Q3), with the add buttons beside it like the
+                other tabs (CN2). phones: one + Add with a small menu */}
             <div className="flex items-center gap-2">
                 <SearchInput
                     value={query}
                     onChange={setQuery}
                     placeholder="Search rules and memories"
                 />
+                {isPhone ? (
+                    <AddMenuButton
+                        items={[
+                            { label: 'Rule', onClick: () => navigate(NEW_RULE_PATH) },
+                            { label: 'Memory', onClick: () => openAdd() },
+                        ]}
+                    />
+                ) : (
+                    <>
+                        <span className="flex-1" />
+                        <button
+                            type="button"
+                            onClick={() => navigate(NEW_RULE_PATH)}
+                            className={toolbarOutlineButtonClass}
+                        >
+                            Add rule
+                        </button>
+                        <PrimaryButton onClick={() => openAdd()}>Add memory</PrimaryButton>
+                    </>
+                )}
             </div>
 
             <RulesSection query={query} />
@@ -110,43 +133,34 @@ export const MemoryTab: React.FC = () => {
                         </>
                     }
                     action={
-                        <div className="flex items-center gap-2 shrink-0">
-                            {!isPhone && (
-                                <>
-                                    <span className="text-[12.5px] text-[#9A9998] whitespace-nowrap">
-                                        Use in cloud sessions
-                                    </span>
-                                    {memorySwitch}
-                                </>
-                            )}
-                            <button
-                                type="button"
-                                onClick={() => openAdd()}
-                                className={`${outlineButtonClass} whitespace-nowrap`}
-                            >
-                                Add memory
-                            </button>
-                            <MoreMenu
-                                label="Memory options"
-                                items={[
-                                    {
-                                        label: 'Delete all',
-                                        danger: true,
-                                        hidden: memories.length === 0,
-                                        onClick: () => setIsDeletingAll(true),
-                                    },
-                                ]}
-                            />
-                        </div>
+                        <MoreMenu
+                            label="Memory options"
+                            items={[
+                                {
+                                    label: 'Delete all',
+                                    danger: true,
+                                    hidden: memories.length === 0,
+                                    onClick: () => setIsDeletingAll(true),
+                                },
+                            ]}
+                        />
                     }
                 />
                 {/* phones: no room for the words beside the heading, and a switch with no
                     words says nothing. it gets its own line */}
-                {isPhone && (
+                {isPhone ? (
                     <div className="flex items-center justify-between gap-3 mb-2.5 text-[13px] text-[#9A9998]">
                         <span>Use in cloud sessions</span>
                         {memorySwitch}
                     </div>
+                ) : (
+                    // desktop: a settings row of its own, not part of the heading (CN3)
+                    <ListBox className="mb-2.5">
+                        <div className="flex items-center justify-between gap-3 px-4 py-3 text-[13px] text-[#D6D5C9]">
+                            <span>Use in cloud sessions</span>
+                            {memorySwitch}
+                        </div>
+                    </ListBox>
                 )}
                 <div className="flex flex-col gap-2.5">
                     <FormError>{actionError}</FormError>
@@ -172,49 +186,53 @@ export const MemoryTab: React.FC = () => {
                         ) : filtered.length === 0 ? (
                             <div className={listEmptyClass}>No memories match</div>
                         ) : (
-                            <ListRows>
-                                {filtered.map((memory) => (
-                                    <ListRow key={memory.id} onClick={() => setEditing(memory)}>
-                                        <span className="flex-1 min-w-0 flex flex-col">
-                                            <span className="text-[#D6D5C9] truncate">
-                                                {memory.content}
+                            <>
+                                {/* the header band of the Usage table (C3) */}
+                                <div className={cn(listHeaderClass, 'flex items-center gap-3')}>
+                                    <span className="md:hidden">Memory / Saved · From</span>
+                                    <span className="hidden md:block flex-1">Memory</span>
+                                    <span className="hidden md:block w-[150px]">From</span>
+                                    <span className="hidden md:block w-[64px]">Saved</span>
+                                    <span className="hidden md:block w-[56px]" />
+                                </div>
+                                <ListRows>
+                                    {filtered.map((memory) => (
+                                        <ListRow key={memory.id} onClick={() => setEditing(memory)}>
+                                            <span className="flex-1 min-w-0 flex flex-col">
+                                                <span className="text-[#D6D5C9] truncate">
+                                                    {memory.content}
+                                                </span>
+                                                <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
+                                                    {formatShortDate(memory.updatedAt)} ·{' '}
+                                                    {sourceLabel(memory)}
+                                                </span>
                                             </span>
-                                            <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
-                                                {formatShortDate(memory.updatedAt)} ·{' '}
+                                            <span className="hidden md:block w-[150px] truncate text-[12.5px] text-[#7B7A79]">
                                                 {sourceLabel(memory)}
                                             </span>
-                                        </span>
-                                        <span className="hidden md:block w-[150px] truncate text-[12.5px] text-[#7B7A79]">
-                                            {sourceLabel(memory)}
-                                        </span>
-                                        <span className="hidden md:block w-[64px] text-[12.5px] text-[#7B7A79]">
-                                            {formatShortDate(memory.updatedAt)}
-                                        </span>
-                                        <span className="md:w-[56px] flex justify-end">
-                                            <RowActions
-                                                noun="memory"
-                                                onEdit={() => setEditing(memory)}
-                                                onDelete={() => setDeleting(memory)}
-                                            />
-                                            <MoreMenu
-                                                mobileOnly
-                                                label="Memory row options"
-                                                items={[
-                                                    {
-                                                        label: 'Edit',
-                                                        onClick: () => setEditing(memory),
-                                                    },
-                                                    {
-                                                        label: 'Delete',
-                                                        danger: true,
-                                                        onClick: () => setDeleting(memory),
-                                                    },
-                                                ]}
-                                            />
-                                        </span>
-                                    </ListRow>
-                                ))}
-                            </ListRows>
+                                            <span className="hidden md:block w-[64px] text-[12.5px] text-[#7B7A79]">
+                                                {formatShortDate(memory.updatedAt)}
+                                            </span>
+                                            <span className="md:w-[56px] flex justify-end">
+                                                <MoreMenu
+                                                    label="Memory row options"
+                                                    items={[
+                                                        {
+                                                            label: 'Edit',
+                                                            onClick: () => setEditing(memory),
+                                                        },
+                                                        {
+                                                            label: 'Delete',
+                                                            danger: true,
+                                                            onClick: () => setDeleting(memory),
+                                                        },
+                                                    ]}
+                                                />
+                                            </span>
+                                        </ListRow>
+                                    ))}
+                                </ListRows>
+                            </>
                         )}
                     </ListBox>
                 </div>

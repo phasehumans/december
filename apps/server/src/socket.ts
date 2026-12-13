@@ -11,10 +11,17 @@ import { attachmentService } from './modules/attachment/attachment.service'
 import { getTokenIssuedAtMs } from './modules/auth/auth.utils'
 import { secretsService } from './modules/secrets/secrets.service'
 import { sessionService } from './modules/session/session.service'
-import { mergeHeldRun, toPromptWithMentions } from './modules/session/session.utils'
+import { mergeHeldRun, toPromptWithMentions, toReviewBlock } from './modules/session/session.utils'
 import { usageService } from './modules/usage/usage.service'
 import { AppError } from './shared/appError'
-import { WORKER_STREAM_PATTERNS, toSocketDelivery } from './shared/socket-delivery'
+import {
+    TERMINAL_SHELL_ACTIONS,
+    WORKER_STREAM_PATTERNS,
+    readTerminalShellId,
+    terminalShellChannel,
+    toSocketDelivery,
+    toTerminalDataDelivery,
+} from './shared/socket-delivery'
 import { allowedOrigins, billingUrl, isLocalOrigin } from './shared/urls'
 
 import type { TokenPayload } from './modules/auth/auth.types'
@@ -78,6 +85,8 @@ export function initSocket(httpServer: any) {
         }
     )
 
+    // every API server gets each worker message itself, so each one sends it only to its own
+    // sockets (io.local): sending through the Redis adapter would repeat it once per server
     redisSubClient.on('pmessage', (pattern, channel, message) => {
         if (pattern === 'session_events:*') {
             const sessionId = channel.replace('session_events:', '')
@@ -86,7 +95,7 @@ export function initSocket(httpServer: any) {
                 console.log(
                     `[SERVER CORE -> CLIENT] Relaying event '${event.type || 'unknown'}' to room session:${sessionId}`
                 )
-                io.to(`session:${sessionId}`).emit('agent_event', event)
+                io.local.to(`session:${sessionId}`).emit('agent_event', event)
                 // the sessions list marks a session that waits for an answer
                 if (event?.type === 'AskQuestionPrompt') {
                     const question = event.questions?.[0]?.question
@@ -123,16 +132,17 @@ export function initSocket(httpServer: any) {
                 console.error(`[SERVER CORE] Failed to parse Redis message on ${channel}`, err)
             }
         } else if (pattern === 'session_terminal_data:*') {
-            const sessionId = channel.replace('session_terminal_data:', '')
-            io.to(`session_terminal:${sessionId}`).emit('TERMINAL_DATA', message)
+            // TM2-B: the output says which shell it came from
+            const delivery = toTerminalDataDelivery(channel, message)
+            if (delivery) io.local.to(delivery.to).emit(delivery.event, delivery.payload)
         } else if (WORKER_STREAM_PATTERNS.includes(pattern)) {
             const delivery = toSocketDelivery(pattern, channel, message)
-            if (delivery) io.to(delivery.to).emit(delivery.event, delivery.payload)
+            if (delivery) io.local.to(delivery.to).emit(delivery.event, delivery.payload)
         } else if (pattern === 'user_notifications:*') {
             // new inbox notification: every open tab of that user refreshes its badge
             const userId = channel.replace('user_notifications:', '')
             try {
-                io.to(`user:${userId}`).emit('notification', JSON.parse(message))
+                io.local.to(`user:${userId}`).emit('notification', JSON.parse(message))
             } catch (err) {
                 console.error(`[SERVER CORE] Failed to parse notification on ${channel}`, err)
             }
@@ -262,21 +272,36 @@ export function initSocket(httpServer: any) {
             await publishViewer(`session_screen_detach:${sId}`, socket)
         })
 
-        socket.on('TERMINAL_INPUT', async (data: { sessionId: string; data: string }) => {
-            if (data?.sessionId && data?.data && (await canUseSession(socket, data.sessionId))) {
-                await pubClient
-                    .publish(`session_terminal_input:${data.sessionId}`, data.data)
-                    .catch(() => {
-                        // Intentionally swallowed: Redis publish fallback
-                    })
+        socket.on(
+            'TERMINAL_INPUT',
+            async (data: { sessionId: string; shellId?: string; data: string }) => {
+                const shellId = readTerminalShellId(data?.shellId)
+                if (
+                    data?.sessionId &&
+                    shellId &&
+                    typeof data.data === 'string' &&
+                    data.data &&
+                    (await canUseSession(socket, data.sessionId))
+                ) {
+                    await pubClient
+                        .publish(
+                            terminalShellChannel('session_terminal_input', data.sessionId, shellId),
+                            data.data
+                        )
+                        .catch(() => {
+                            // Intentionally swallowed: Redis publish fallback
+                        })
+                }
             }
-        })
+        )
 
         socket.on(
             'TERMINAL_RESIZE',
-            async (data: { sessionId: string; cols: number; rows: number }) => {
+            async (data: { sessionId: string; shellId?: string; cols: number; rows: number }) => {
+                const shellId = readTerminalShellId(data?.shellId)
                 if (
                     data?.sessionId &&
+                    shellId &&
                     data?.cols &&
                     data?.rows &&
                     (await canUseSession(socket, data.sessionId))
@@ -284,12 +309,52 @@ export function initSocket(httpServer: any) {
                     await pubClient
                         .publish(
                             `session_terminal_resize:${data.sessionId}`,
-                            JSON.stringify({ cols: data.cols, rows: data.rows })
+                            JSON.stringify({
+                                cols: data.cols,
+                                rows: data.rows,
+                                ...(data.shellId !== undefined && { shellId }),
+                            })
                         )
                         .catch(() => {
                             // Intentionally swallowed: Redis publish fallback
                         })
                 }
+            }
+        )
+
+        // TM2-B: + makes a shell (up to 4); a shell's menu renames, clears or closes it
+        socket.on(
+            'TERMINAL_SHELL',
+            async (data: {
+                sessionId: string
+                action: string
+                shellId?: string
+                name?: string
+            }) => {
+                const action = TERMINAL_SHELL_ACTIONS.find((item) => item === data?.action)
+                const shellId =
+                    data?.shellId === undefined ? undefined : readTerminalShellId(data.shellId)
+                if (!data?.sessionId || !action || shellId === null) return
+                if (action !== 'create' && !shellId) return
+                if (!(await canUseSession(socket, data.sessionId))) return
+                // only a terminal this socket opened
+                if (!socket.data.terminalSessions?.has(data.sessionId)) return
+                const name =
+                    action === 'rename' && typeof data.name === 'string'
+                        ? data.name.slice(0, 64)
+                        : undefined
+                await pubClient
+                    .publish(
+                        `session_terminal_shell:${data.sessionId}`,
+                        JSON.stringify({
+                            action,
+                            ...(shellId && { shellId }),
+                            ...(name && { name }),
+                        })
+                    )
+                    .catch(() => {
+                        // Intentionally swallowed: Redis publish fallback
+                    })
             }
         )
 
@@ -387,6 +452,8 @@ export function initSocket(httpServer: any) {
                 attachments?: string[]
                 // the id the web gave this message (#637), sent back with its events
                 clientMessageId?: string
+                // line comments from the Changes tab, kept on the saved message
+                review?: unknown
             }) => {
                 const targetSessionId = data.sessionId || data.projectId
                 if (!targetSessionId) {
@@ -549,6 +616,7 @@ export function initSocket(httpServer: any) {
                             userId,
                             sessionId: targetSessionId,
                             prompt: data.prompt,
+                            review: toReviewBlock(data.review),
                         })
                         .catch((error: unknown) => {
                             console.error('[SERVER CORE] could not save the prompt', error)

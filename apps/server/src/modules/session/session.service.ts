@@ -12,8 +12,10 @@ import {
     readSessionSwitches,
     interruptChannel,
     SPEND_LIMIT_CONTINUE,
+    readSavedPreviewPort,
     SPEND_LIMIT_STOP,
     WALLET_HELPER_MODEL,
+    toIdleStopMinutes,
     toPullRequestSettings,
 } from '@december/shared'
 import {
@@ -34,15 +36,17 @@ import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
 import { claimOnce, setFlag, takeFlag } from '../../shared/claim-once'
 import { escapeLike } from '../../shared/escape-like'
-import { deletePrefix, sessionPrefix } from '../../shared/project-storage'
+import { deletePrefix, getBinaryFile, sessionPrefix } from '../../shared/project-storage'
 import {
     claimRun,
     leaveStopRequest,
     pushSteering,
     releaseRun as releaseRunMark,
+    runMarksShared,
 } from '../../shared/run-mark'
 import { billingUrl } from '../../shared/urls'
 import { getIO } from '../../socket'
+import { artifactService } from '../artifact/artifact.service'
 import { attachmentService } from '../attachment/attachment.service'
 import { byokService } from '../byok/byok.service'
 import { cliDispatcher } from '../cli/cli.dispatcher'
@@ -81,6 +85,8 @@ import {
     isWorkspaceFileSaved,
     MAX_OPEN_FILE_BYTES,
     parseBrowserSteps,
+    stepPictureDataUrl,
+    toBrowserStep,
     toTerminalStatus,
 } from './session.utils'
 
@@ -142,6 +148,7 @@ import type {
     StopSessionResult,
     GetRunningSandboxes,
     RunningSandbox,
+    StopRunningSandboxes,
     GetSessionDesktopViewport,
     SessionDesktopViewportResult,
     ResumeSession,
@@ -215,6 +222,10 @@ const invalidateRecentSessions = async (data: InvalidateRecentSessions) => {
 const LIST_CACHE_SECONDS = 30
 const WORKING_LIST_CACHE_SECONDS = 4
 
+/** a sandbox that starts or runs: the worker pauses it on its own, without clearing lists */
+const isLiveSandboxStatus = (status: string | null | undefined) =>
+    status === 'STARTING' || status === 'RUNNING'
+
 const getUserSessions = async (data: GetUserSessions) => {
     const { userId, filters } = data
 
@@ -246,6 +257,8 @@ const getUserSessions = async (data: GetUserSessions) => {
                     session.user?.email ||
                     'User',
                 vmStatus: session.vmStatus ?? null,
+                // the Computer: Stop session also shows while only the sandbox is up
+                sandboxStatus: session.sandboxStatus ?? null,
                 branch: session.branch ?? null,
                 // only what the worker saved when it opened the pull request; unknown stays null
                 prNumber,
@@ -298,7 +311,11 @@ const getUserSessions = async (data: GetUserSessions) => {
     return appCache.wrap(
         cacheKey,
         (result) =>
-            result.sessions.some((session) => isWorkingVmStatus(session.vmStatus))
+            result.sessions.some(
+                (session) =>
+                    isWorkingVmStatus(session.vmStatus) ||
+                    isLiveSandboxStatus(session.sandboxStatus)
+            )
                 ? WORKING_LIST_CACHE_SECONDS
                 : LIST_CACHE_SECONDS,
         fetchSessions
@@ -608,11 +625,11 @@ const describeMentionedSessions = async (
  * the user's.
  */
 const recordUserPrompt = async (data: RecordUserPrompt): Promise<number | null> => {
-    const { userId, sessionId, prompt } = data
+    const { userId, sessionId, prompt, review } = data
     if (!userId) return null
     const owned = await sessionRepository.findSessionRunConfig(sessionId, userId)
     if (!owned) return null
-    return sessionRepository.saveUserPrompt(sessionId, prompt)
+    return sessionRepository.saveUserPrompt(sessionId, prompt, review ? [review] : undefined)
 }
 
 /**
@@ -988,6 +1005,7 @@ const getPullRequests = async (data: GetPullRequests) => {
             prClosedAt: row.prClosedAt ?? null,
             prUpdatedAt: row.prUpdatedAt ?? null,
             vmStatus: row.vmStatus,
+            sandboxStatus: row.sandboxStatus ?? null,
             isArchived: row.isArchived,
             pinnedAt: row.pinnedAt ?? null,
             createdAt: row.createdAt,
@@ -1266,6 +1284,7 @@ const deleteAllSessions = async (data: DeleteAllSessions) => {
     await endSessionRuns({ sessionIds })
     // the files sent with prompts (#634) go now; their rows go with the sessions
     await attachmentService.deleteSessionFiles({ sessionIds })
+    await artifactService.deleteSessionArtifacts({ sessionIds })
     const { count } = await sessionRepository.deleteSessionsByIds({ userId, sessionIds })
     await invalidateUserRecentSessions(userId)
 
@@ -1306,6 +1325,7 @@ const deleteSession = async (data: DeleteSession) => {
     await endSessionRuns({ sessionIds: [sessionId] })
     // the files sent with prompts (#634) go now; their rows go with the session
     await attachmentService.deleteSessionFiles({ sessionIds: [sessionId] })
+    await artifactService.deleteSessionArtifacts({ sessionIds: [sessionId] })
 
     await sessionRepository.deleteSession(sessionId)
     await invalidateUserRecentSessions(userId)
@@ -1879,13 +1899,12 @@ const getSessionPreviewPort = async (
     const redis = getSessionRedis()
     if (redis) {
         try {
-            const cached = await redis.get(`session_preview_port:${sessionId}`)
-            if (cached) {
-                const parsed = JSON.parse(cached)
-                port = parsed.port ?? null
-                ports = parsed.ports ?? []
-                previewUrl = parsed.previewUrl ?? null
-            }
+            // a port of the sandbox itself (e.g. E2B's 49983), saved before those were
+            // skipped, is not the app: readSavedPreviewPort drops it
+            const saved = readSavedPreviewPort(await redis.get(`session_preview_port:${sessionId}`))
+            port = saved.port
+            ports = saved.ports
+            previewUrl = saved.previewUrl
         } catch {
             // Intentionally swallowed: Redis offline fallback handled
         }
@@ -2317,6 +2336,15 @@ const stopSession = async (data: StopSession): Promise<StopSessionResult> => {
     try {
         // always sent, because the saved status can be late: the worker knows if a run is active
         const { stoppedRunId } = await requestRunStop({ sessionId, userId, reason: 'user' })
+        // no run holds the session, but the saved status still shows one: its worker is gone
+        // and nothing else ends it. without this the session shows Running for good
+        if (
+            stoppedRunId === null &&
+            WORKING_VM_STATUSES.has(session.vmStatus) &&
+            runMarksShared()
+        ) {
+            await sessionRepository.markLeftoverRunStopped(sessionId, userId)
+        }
         if (pausesSandbox) {
             // pause, not stop: the worker that owns the sandbox, or any worker through the
             // E2B api, keeps the files and the memory. the worker leaves the sandbox as it
@@ -2363,8 +2391,46 @@ const getRunningSandboxes = async (
             startedAt: session.sandboxStartedAt ?? session.createdAt,
             costInCents: costs.get(session.id) ?? 0,
             sandboxStatus: session.sandboxStatus === 'STARTING' ? 'STARTING' : 'RUNNING',
+            ...runningSandboxStop(session),
         })),
     }
+}
+
+/**
+ * When the idle sweep of the worker pauses a running sandbox (sandbox-limits.ts): the user's
+ * idle time after the last activity. A working agent keeps it up, so it has no time.
+ */
+const runningSandboxStop = (session: {
+    sandboxStatus: string | null
+    vmStatus: string
+    vmLastActivityAt: Date | null
+    updatedAt: Date
+    user: { idleStopMinutes: number }
+}): { working: boolean; stopsAt: Date | null } => {
+    const working = WORKING_VM_STATUSES.has(session.vmStatus)
+    if (working || session.sandboxStatus !== 'RUNNING') return { working, stopsAt: null }
+    const lastActivityAt = session.vmLastActivityAt ?? session.updatedAt
+    const idleMs = toIdleStopMinutes(session.user.idleStopMinutes) * 60 * 1000
+    return { working, stopsAt: new Date(lastActivityAt.getTime() + idleMs) }
+}
+
+/** Stop all on the sandbox settings: the same stop as each row, for every running sandbox */
+const stopRunningSandboxes = async (data: StopRunningSandboxes) => {
+    const { userId } = data
+    const sessions = await sessionRepository.findRunningSandboxes(userId)
+    let stopped = 0
+    let failed = 0
+    for (const session of sessions) {
+        try {
+            await stopSession({ userId, sessionId: session.id })
+            stopped += 1
+        } catch (error) {
+            // one stop that fails does not keep the others running; the count tells the page
+            console.error(`[Session] stop all: could not stop ${session.id}:`, error)
+            failed += 1
+        }
+    }
+    return { stopped, failed }
 }
 
 const getPendingQuestion = async (data: GetPendingQuestion) => {
@@ -2476,11 +2542,18 @@ const getTerminalStatus = async (data: GetTerminalStatus): Promise<TerminalStatu
     return toTerminalStatus(session)
 }
 
-/** the last steps of the agent's browser, newest last, without their pictures */
+/**
+ * The browser and computer steps of the agent, newest last, without their pictures. They
+ * are kept for the life of the session (DT14), so the strip shows after the sandbox is
+ * gone. A session with none kept reads the last ten from Redis (steps from before).
+ */
 const getBrowserSteps = async (data: GetBrowserSteps): Promise<{ steps: BrowserStep[] }> => {
-    const { userId, sessionId } = data
+    const { userId, sessionId, limit = 50 } = data
     const session = await sessionRepository.findSessionById(sessionId, userId)
     if (!session) throw new AppError('Session not found', 404)
+
+    const rows = await sessionRepository.findComputerSteps({ sessionId, limit })
+    if (rows.length > 0) return { steps: rows.reverse().map(toBrowserStep) }
 
     const redis = getSessionRedis()
     if (!redis) return { steps: [] }
@@ -2498,6 +2571,16 @@ const getBrowserStepShot = async (data: GetBrowserStepShot): Promise<{ screensho
     const { userId, sessionId, stepId } = data
     const session = await sessionRepository.findSessionById(sessionId, userId)
     if (!session) throw new AppError('Session not found', 404)
+
+    const step = await sessionRepository.findComputerStep({ sessionId, stepId })
+    if (step?.imageKey) {
+        const file = await getBinaryFile(step.imageKey)
+        if (file) {
+            return {
+                screenshot: stepPictureDataUrl({ bytes: file.body, contentType: file.contentType }),
+            }
+        }
+    }
 
     const redis = getSessionRedis()
     let screenshot: string | null = null
@@ -2610,6 +2693,7 @@ const smartSearchSessions = async (data: SmartSearchSessions) => {
 }
 
 export const sessionService = {
+    stopRunningSandboxes,
     invalidateRecentSessions,
     recordPreviewActivity,
     getUserSessions,

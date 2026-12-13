@@ -375,3 +375,57 @@ export const referralConfig = () => ({
     minTopUpInCents: env.REFERRAL_MIN_TOPUP_CENTS,
     maxCredited: env.REFERRAL_MAX_PER_INVITER,
 })
+
+/** the most rows a usage csv holds: a bigger range is cut at its newest rows */
+export const USAGE_EXPORT_MAX_ROWS = 10000
+
+export type UsageExportRow = {
+    createdAt: Date
+    model: string
+    inputTokens: number
+    outputTokens: number
+    totalTokens: number
+    costInCents: number
+    billingSource: string
+    session: { title: string | null } | null
+}
+
+/**
+ * One csv cell. A cell that starts with = + - @ or a tab would run as a formula in a
+ * spreadsheet (session titles are typed by users), so it gets a ' in front.
+ */
+export const csvCell = (value: string | number): string => {
+    let text = String(value)
+    if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** the usage csv: a header line, then one line per event */
+export const buildUsageCsv = (rows: UsageExportRow[]): string => {
+    const header = [
+        'date',
+        'session',
+        'model',
+        'input_tokens',
+        'output_tokens',
+        'total_tokens',
+        'cost_usd',
+        'paid_with',
+    ]
+    const lines = rows.map((row) =>
+        [
+            row.createdAt.toISOString(),
+            row.session?.title ?? '',
+            row.model,
+            row.inputTokens,
+            row.outputTokens,
+            row.totalTokens,
+            // own-key runs cost nothing in december credits
+            row.billingSource === 'OWN_KEY' ? '0.00' : (row.costInCents / 100).toFixed(4),
+            row.billingSource === 'OWN_KEY' ? 'own key' : 'credits',
+        ]
+            .map(csvCell)
+            .join(',')
+    )
+    return [header.join(','), ...lines].join('\r\n') + '\r\n'
+}

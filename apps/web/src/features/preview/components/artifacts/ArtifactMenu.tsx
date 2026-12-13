@@ -1,0 +1,167 @@
+import { Check, Download, Link2, MessageSquare, MoreHorizontal, Trash2 } from 'lucide-react'
+import React from 'react'
+
+import {
+    MenuGroups,
+    menuIconClass,
+    sessionMenuPanelClass,
+    useMenuKeys,
+    type MenuRowSpec,
+} from '@/features/sessions/components/SessionMenu'
+import { LINK_COPIED_MS } from '@/features/sessions/hooks/useCopySessionLink'
+import { BottomSheet, SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
+import { cn } from '@/shared/lib/utils'
+
+// Copy link keeps the menu open a moment to show "Link copied", like the session menus
+const COPY_LINK = 'copy-link'
+
+/** the ⋯ menu of an open artifact: Download, Copy link, Add to chat, Delete */
+export const ArtifactMenu: React.FC<{
+    name: string
+    isPhone: boolean
+    onDownload: () => void
+    /** copies the link that opens this artifact; true when it is on the clipboard */
+    onCopyLink: () => Promise<boolean>
+    /** none: the session has no prompt box to add to */
+    onAddToChat?: () => void
+    onDelete: () => void
+}> = ({ name, isPhone, onDownload, onCopyLink, onAddToChat, onDelete }) => {
+    const [isOpen, setIsOpen] = React.useState(false)
+    const [isLinkCopied, setIsLinkCopied] = React.useState(false)
+    const copiedTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    const menuRef = React.useRef<HTMLDivElement | null>(null)
+    const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+    const close = React.useCallback(() => setIsOpen(false), [])
+
+    React.useEffect(
+        () => () => {
+            if (copiedTimer.current) clearTimeout(copiedTimer.current)
+        },
+        []
+    )
+    const copyLink = () => {
+        void onCopyLink().then((copied) => {
+            if (!copied) return
+            setIsLinkCopied(true)
+            if (copiedTimer.current) clearTimeout(copiedTimer.current)
+            copiedTimer.current = setTimeout(() => {
+                setIsLinkCopied(false)
+                close()
+            }, LINK_COPIED_MS)
+        })
+    }
+
+    React.useEffect(() => {
+        if (!isOpen || isPhone) return
+        const onDown = (event: MouseEvent) => {
+            const target = event.target as Node
+            if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) close()
+        }
+        document.addEventListener('mousedown', onDown)
+        return () => document.removeEventListener('mousedown', onDown)
+    }, [isOpen, isPhone, close])
+    useMenuKeys(isOpen && !isPhone, menuRef, triggerRef, close)
+
+    // the rows run their action; the desktop menu closes first, the sheet closes itself
+    const groups: MenuRowSpec[][] = [
+        [
+            {
+                id: 'download',
+                label: 'Download',
+                icon: <Download className={menuIconClass} />,
+                onClick: () => onDownload(),
+            },
+            {
+                id: COPY_LINK,
+                label: isLinkCopied ? 'Link copied' : 'Copy link',
+                icon: isLinkCopied ? (
+                    <Check className={cn(menuIconClass, 'text-emerald-400')} />
+                ) : (
+                    <Link2 className={menuIconClass} />
+                ),
+                onClick: copyLink,
+            },
+            ...(onAddToChat
+                ? [
+                      {
+                          id: 'add-to-chat',
+                          label: 'Add to chat',
+                          icon: <MessageSquare className={menuIconClass} />,
+                          onClick: onAddToChat,
+                      },
+                  ]
+                : []),
+        ],
+        [
+            {
+                id: 'delete',
+                label: 'Delete',
+                icon: <Trash2 className={menuIconClass} />,
+                onClick: () => onDelete(),
+                tone: 'danger',
+            },
+        ],
+    ]
+
+    return (
+        <div className="relative flex shrink-0">
+            <button
+                ref={triggerRef}
+                type="button"
+                aria-label={`More for ${name}`}
+                aria-haspopup="menu"
+                aria-expanded={isOpen}
+                onClick={() => setIsOpen((value) => !value)}
+                className={cn(
+                    'p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer outline-none focus-visible:bg-white/10',
+                    isOpen && 'bg-white/10 text-white'
+                )}
+            >
+                <MoreHorizontal className="h-4 w-4" />
+            </button>
+            {isOpen && !isPhone && (
+                <div
+                    ref={menuRef}
+                    role="menu"
+                    className={cn('absolute right-0 top-8', sessionMenuPanelClass, 'z-30')}
+                >
+                    <MenuGroups
+                        groups={groups.map((group) =>
+                            group.map((row) => ({
+                                ...row,
+                                onClick: () => {
+                                    if (row.id !== COPY_LINK) close()
+                                    row.onClick()
+                                },
+                            }))
+                        )}
+                    />
+                </div>
+            )}
+            {isPhone && (
+                <BottomSheet isOpen={isOpen} onClose={close} ariaLabel={name}>
+                    <ArtifactSheetRows groups={groups} />
+                </BottomSheet>
+            )}
+        </div>
+    )
+}
+
+const ArtifactSheetRows: React.FC<{ groups: MenuRowSpec[][] }> = ({ groups }) => {
+    const { closeThen } = useBottomSheet()
+    return (
+        <>
+            {groups.flat().map((row) => (
+                <SheetRow
+                    key={row.id}
+                    icon={row.icon}
+                    label={row.label}
+                    danger={row.tone === 'danger'}
+                    onClick={() =>
+                        row.id === COPY_LINK ? row.onClick() : closeThen(() => row.onClick())
+                    }
+                />
+            ))}
+        </>
+    )
+}

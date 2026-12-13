@@ -63,8 +63,7 @@ const LimitRow: React.FC<{
                     value={amount}
                     onChange={(value) => setAmount(value.replace(/[^\d]/g, '').slice(0, 4))}
                     prefix="$"
-                    mono
-                    className="w-[76px]"
+                    className="w-[76px] tabular-nums"
                 />
             </div>
             <Switch
@@ -120,9 +119,9 @@ export const BillingLimitsSection: React.FC = () => {
             title="Limits"
             description="Get a warning or a pause before credits run out."
         >
-            {row('lowBalanceAlertCents', 'Tell me when the balance is under', '1')}
-            {row('sessionLimitCents', 'Pause a session when it reaches', '5')}
-            {row('dayLimitCents', "Pause all sessions at a day's total of", '10')}
+            {row('lowBalanceAlertCents', 'Warn me below', '1')}
+            {row('sessionLimitCents', 'Pause a session at', '5')}
+            {row('dayLimitCents', 'Pause all at a day total of', '10')}
             <ErrorAlert message={saveError} onClear={() => setSaveError(null)} />
         </SettingsSection>
     )
@@ -161,7 +160,7 @@ export const ReferralRow: React.FC = () => {
         <SettingsRow
             label={`Invite a friend. You both get ${formatCredit(referral.amountInCents)} when they first add ${formatCredit(referral.minTopUpInCents)} or more.`}
         >
-            <span className="min-w-0 truncate font-mono text-[12px] text-[#7B7A79] select-all">
+            <span className="min-w-0 truncate text-[12.5px] text-[#7B7A79] select-all">
                 {referral.link.replace(/^https?:\/\//, '')}
             </span>
             <button type="button" onClick={copy} className={outlineButtonClass}>

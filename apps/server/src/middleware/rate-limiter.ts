@@ -6,12 +6,16 @@ import { redisClient } from '../config/redis'
 import { env } from '../env'
 import { extractToken } from '../modules/auth/auth.utils'
 
+import type { Request } from 'express'
+
 export interface RateLimiterOptions {
     windowMs?: number
     limit?: number
     max?: number
     message?: string
     prefix?: string
+    /** counts by this key (e.g. one session) instead of the user; null falls back to the user */
+    keyBy?: (req: Request) => string | null
 }
 
 export const createRateLimiter = (options: RateLimiterOptions = {}) => {
@@ -43,6 +47,9 @@ export const createRateLimiter = (options: RateLimiterOptions = {}) => {
         ...(store ? { store } : {}),
         validate: { keyGeneratorIpFallback: false, xForwardedForHeader: false },
         keyGenerator: (req) => {
+            const own = options.keyBy?.(req)
+            if (own) return own
+
             const user = (req as any).tokenUser || (req as any).user
             if (user?.userId) {
                 return `user:${user.userId}`

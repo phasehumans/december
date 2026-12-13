@@ -89,6 +89,13 @@ describe('findMetadataModelName', () => {
         expect(findMetadataModelName('claude-sonnet-4-5')).toBe('Claude Sonnet 4.5')
     })
 
+    it('names an old id of a known family from its own words', () => {
+        expect(findMetadataModelName('claude-sonnet-4-5')).toBe('Claude Sonnet 4.5')
+        expect(findMetadataModelName('claude-opus-4-1-20250805')).toBe('Claude Opus 4.1')
+        expect(findMetadataModelName('anthropic/claude-haiku-3-5')).toBe('Claude Haiku 3.5')
+        expect(findMetadataModelName('gpt-4-1-mini')).toBe('GPT-4.1 Mini')
+    })
+
     it('gives nothing for an id no provider lists', () => {
         expect(findMetadataModelName('no-such-model')).toBeUndefined()
         expect(findMetadataModelName('')).toBeUndefined()

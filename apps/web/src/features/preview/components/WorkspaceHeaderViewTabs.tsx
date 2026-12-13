@@ -1,10 +1,18 @@
 import { ChevronLeft } from 'lucide-react'
 import React from 'react'
 
+import { ComputerLiveDot } from './ComputerLiveDot'
+
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
-export type WorkspaceTabId = 'changes' | 'editor' | 'desktop' | 'shell' | 'pull_requests'
+export type WorkspaceTabId =
+    | 'changes'
+    | 'editor'
+    | 'desktop'
+    | 'shell'
+    | 'artifacts'
+    | 'pull_requests'
 
 export interface WorkspaceTabDef {
     id: WorkspaceTabId
@@ -13,8 +21,9 @@ export interface WorkspaceTabDef {
 
 export const BASE_TAB_DEFS: WorkspaceTabDef[] = [
     { id: 'changes', label: 'Changes' },
-    { id: 'editor', label: 'Editor' },
+    { id: 'artifacts', label: 'Artifacts' },
     { id: 'desktop', label: 'Computer' },
+    { id: 'editor', label: 'Editor' },
     { id: 'shell', label: 'Terminal' },
 ]
 
@@ -26,6 +35,8 @@ interface WorkspaceHeaderViewTabsProps {
     availablePrs?: WorkspaceTabDef[]
     /** a quiet count after a tab's label (Changes "2"); none when empty */
     counts?: Partial<Record<WorkspaceTabId, string>>
+    /** DT2-B: a green dot after a tab's label (Computer while the agent uses the screen) */
+    live?: Partial<Record<WorkspaceTabId, boolean>>
 }
 
 /** what each tab shows, in its tooltip */
@@ -34,15 +45,17 @@ const TAB_HINTS: Partial<Record<WorkspaceTabId, string>> = {
     editor: 'Open and change files',
     desktop: "The agent's browser and the app preview",
     shell: 'A shell in the sandbox',
+    artifacts: 'Plans, screenshots and files the agent shared',
     pull_requests: "This session's pull request",
 }
 
 const ViewTabItem: React.FC<{
     def: WorkspaceTabDef
     count?: string
+    live?: boolean
     isActive: boolean
     onSelect: () => void
-}> = ({ def, count, isActive, onSelect }) => (
+}> = ({ def, count, live, isActive, onSelect }) => (
     <Tooltip content={TAB_HINTS[def.id] ?? def.label} position="bottom" align="start" usePortal>
         <div
             role="tab"
@@ -67,6 +80,7 @@ const ViewTabItem: React.FC<{
                     {count}
                 </span>
             )}
+            {live && <ComputerLiveDot />}
         </div>
     </Tooltip>
 )
@@ -78,6 +92,7 @@ export const WorkspaceHeaderViewTabs: React.FC<WorkspaceHeaderViewTabsProps> = (
     onBack,
     availablePrs = [],
     counts,
+    live,
 }) => {
     const allDefs = React.useMemo(() => [...BASE_TAB_DEFS, ...availablePrs], [availablePrs])
 
@@ -99,6 +114,7 @@ export const WorkspaceHeaderViewTabs: React.FC<WorkspaceHeaderViewTabsProps> = (
                             key={tabId}
                             def={def}
                             count={counts?.[tabId]}
+                            live={live?.[tabId]}
                             isActive={activeTab === tabId}
                             onSelect={() => setActiveTab(tabId)}
                         />

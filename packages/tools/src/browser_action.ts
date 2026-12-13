@@ -62,7 +62,9 @@ export const BrowserActionTool: Tool<BrowserActionInput> = {
                 return `Browser interactive actions ('click', 'type', 'screenshot') require Chrome or Chromium to be installed.`
             }
 
-            const result = await context.operations.browser.action(input)
+            const result = await context.operations.browser.action(
+                context.toolCallId ? { ...input, toolCallId: context.toolCallId } : input
+            )
 
             if (result.error) {
                 return `Failed to execute action "${input.action}": ${result.error}`

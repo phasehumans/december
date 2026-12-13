@@ -153,6 +153,27 @@ export type RecordUserPrompt = {
     userId?: string
     sessionId: string
     prompt: string
+    /** the line comments of a review sent from the Changes tab, kept on the message */
+    review?: ReviewBlock | null
+}
+
+/** one comment of a review from the Changes tab: a file, its lines and the text */
+export type ReviewComment = {
+    path: string
+    /** the new-file lines (old-file lines for a deleted line); none for a whole file */
+    startLine?: number
+    endLine?: number
+    side?: 'old' | 'new'
+    /** the code the comment is about, as the diff showed it */
+    quote?: string
+    text: string
+}
+
+/** the review block of a user message: the chat shows it as a card */
+export type ReviewBlock = {
+    type: 'review'
+    comments: ReviewComment[]
+    note?: string
 }
 
 /** the sessions a prompt mentions with @session: (picked in the + menu or the @ menu) */
@@ -643,6 +664,8 @@ export type GetTerminalStatus = {
 export type GetBrowserSteps = {
     userId: string
     sessionId: string
+    /** the newest this many, default 50, at most 300 */
+    limit?: number
 }
 
 export type GetBrowserStepShot = {
@@ -651,7 +674,7 @@ export type GetBrowserStepShot = {
     stepId: string
 }
 
-/** one step of the agent's browser, newest last (the worker writes them) */
+/** one browser or computer step of the agent, newest last (the worker writes them) */
 export type BrowserStep = {
     id: string
     action: string
@@ -659,6 +682,12 @@ export type BrowserStep = {
     url: string
     title: string
     at: number
+    /** the tool call of the step: a chat row finds its picture by it (DT4-A) */
+    toolCallId: string | null
+    /** the pointer of a computer step, in screen pixels */
+    x: number | null
+    y: number | null
+    hasPicture: boolean
 }
 
 /** one event of a run, relayed from the worker by socket.ts (#636) */
@@ -797,4 +826,12 @@ export type RunningSandbox = {
     /** the session's cost so far on december credits */
     costInCents: number
     sandboxStatus: 'STARTING' | 'RUNNING'
+    /** the agent works now: the idle time does not run while it does */
+    working: boolean
+    /** when the idle sweep pauses it if nothing happens before; null while the agent works */
+    stopsAt: Date | null
+}
+
+export type StopRunningSandboxes = {
+    userId: string
 }

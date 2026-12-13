@@ -14,6 +14,8 @@ export type OnboardingState = {
         github: boolean
     }
     github: { accountLogin: string | null } | null
+    /** the December GitHub App is installed, so `@trydecember` comments start runs */
+    githubApp?: boolean
     gitlab?: { username: string } | null
     wallet: { balanceInCents: number }
     ownKey: { provider: string; keyHint: string } | null

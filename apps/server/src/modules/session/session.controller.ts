@@ -41,6 +41,7 @@ import {
     getSessionDesktopViewportParamsSchema,
     resumeSessionParamsSchema,
     browserStepsParamsSchema,
+    browserStepsQuerySchema,
     browserStepParamsSchema,
 } from './session.schema'
 import { sessionService } from './session.service'
@@ -499,6 +500,14 @@ export const getRunningSandboxes = asyncHandler(async (req: Request, res: Respon
     return sendSuccess(res, 'running sandboxes fetched successfully', result)
 })
 
+export const stopRunningSandboxes = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+
+    const result = await sessionService.stopRunningSandboxes({ userId })
+    return sendSuccess(res, 'running sandboxes stopped', result)
+})
+
 export const getSessionPreviewPort = asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
@@ -554,8 +563,9 @@ export const getBrowserSteps = asyncHandler(async (req: Request, res: Response) 
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
     const { id } = browserStepsParamsSchema.parse(req.params)
+    const { limit } = browserStepsQuerySchema.parse(req.query)
 
-    const result = await sessionService.getBrowserSteps({ userId, sessionId: id })
+    const result = await sessionService.getBrowserSteps({ userId, sessionId: id, limit })
     return sendSuccess(res, 'browser steps fetched successfully', result)
 })
 
@@ -591,6 +601,7 @@ export const sessionController = {
     recordPreviewActivity,
     stopSession,
     getRunningSandboxes,
+    stopRunningSandboxes,
     streamSearchResponse,
     smartSearchSessions,
     getSessionDiff,

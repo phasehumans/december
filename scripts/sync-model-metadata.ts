@@ -3,7 +3,7 @@
  *
  * December reads which models exist from each user's own key (D1). This file only adds the details
  * a provider's model list does not carry: a proper name, the context window, tool support,
- * reasoning support and whether the model is deprecated.
+ * reasoning support, image input and whether the model is deprecated.
  *
  *   bun scripts/sync-model-metadata.ts            # download models.dev and write the file
  *   bun scripts/sync-model-metadata.ts --from DIR # use a models.dev checkout instead
@@ -78,7 +78,7 @@ export const PROVIDER_SOURCES: Record<string, string[]> = {
 }
 
 /** flag bits in each entry */
-export const FLAG = { toolsYes: 1, toolsNo: 2, reasoning: 4, deprecated: 8 } as const
+export const FLAG = { toolsYes: 1, toolsNo: 2, reasoning: 4, deprecated: 8, imageIn: 16 } as const
 
 /** [name, context window (0 = unknown), flags] */
 export type MetadataEntry = [string, number, number]
@@ -129,6 +129,7 @@ function merged(model: any, base: any) {
             supported(model?.capabilities?.reasoning),
             supported(base?.capabilities?.reasoning)
         ),
+        input: pick(model?.modalities?.input, base?.modalities?.input) as string[] | undefined,
         output: pick(model?.modalities?.output, base?.modalities?.output) as string[] | undefined,
         apis: model?.api ? Object.keys(model.api) : undefined,
         deprecated: model?.status === 'deprecated' || base?.status === 'deprecated',
@@ -172,6 +173,9 @@ export function buildModelMetadata(root: string, generated: string): ModelMetada
                 if (m.tools === false) flags |= FLAG.toolsNo
                 if (m.reasoning === true) flags |= FLAG.reasoning
                 if (m.deprecated) flags |= FLAG.deprecated
+                // models.dev lists "image" or the image types ("image/png", "image/jpeg")
+                if (m.input?.some((type) => type === 'image' || type.startsWith('image/')))
+                    flags |= FLAG.imageIn
                 entries[id] = [m.name || '', Number(m.context) || 0, flags]
             }
         }

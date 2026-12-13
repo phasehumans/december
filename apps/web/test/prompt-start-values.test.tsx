@@ -32,7 +32,7 @@ const repo = (name: string, defaultBranch = 'main') => ({
     provider: 'GITHUB' as const,
 })
 
-// a new prompt box starts on Claude Sonnet 5.5 at Medium on december credits, with plan first off: /plan turns
+// a new prompt box starts on Claude Opus 5.5 at Medium on december credits, with plan first off: /plan turns
 // it on. there is no saved default for it any more
 describe('the prompt box start values', () => {
     let queryClient: QueryClient
@@ -101,19 +101,19 @@ describe('the prompt box start values', () => {
             { wrapper }
         )
 
-    it('starts on Claude Sonnet 5.5 at Medium on December credits, and sends them', async () => {
+    it('starts on Claude Opus 5.5 at Medium on December credits, and sends them', async () => {
         const onSubmit = mock((_prompt: string, _options?: any) => {})
         const { result } = openBox(onSubmit)
 
         await waitFor(() => expect(profileAPI.getProfile).toHaveBeenCalled())
         expect(result.current.selectedLevel).toBe('medium')
         expect(result.current.selectedSource).toBe('CREDITS')
-        expect(result.current.selectedModel).toBe('claude-sonnet-5-5')
+        expect(result.current.selectedModel).toBe('claude-opus-5-5')
 
         act(() => result.current.handleInputChange('add a login page'))
         act(() => result.current.handleSubmit())
         expect(onSubmit.mock.calls[0][1].runConfig.effort).toBe('medium')
-        expect(onSubmit.mock.calls[0][1].model).toBe('claude-sonnet-5-5')
+        expect(onSubmit.mock.calls[0][1].model).toBe('claude-opus-5-5')
     })
 
     it('the user can pick another level in the box', async () => {
@@ -148,7 +148,7 @@ describe('the prompt box start values', () => {
         await waitFor(() => expect(profileAPI.getProfile).toHaveBeenCalled())
         await waitFor(() => expect(byokAPI.list).toHaveBeenCalled())
         expect(result.current.selectedSource).toBe('CREDITS')
-        expect(result.current.selectedModel).toBe('claude-sonnet-5-5')
+        expect(result.current.selectedModel).toBe('claude-opus-5-5')
     })
 
     it('starts on the first key and its default model when the credits are gone', async () => {

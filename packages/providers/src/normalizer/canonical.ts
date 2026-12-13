@@ -1,4 +1,4 @@
-import { safeParseJson } from '@december/shared'
+import { cleanToolImages, safeParseJson } from '@december/shared'
 
 import type { Message } from '../types.ts'
 import type {
@@ -159,6 +159,8 @@ export function toCanonicalMessages(
             if (msg.isError !== undefined) {
                 canonical.meta = { ...canonical.meta, isError: msg.isError }
             }
+            const images = cleanToolImages(msg.images)
+            if (images.length > 0) canonical.images = images
         }
 
         canonicalList.push(canonical)

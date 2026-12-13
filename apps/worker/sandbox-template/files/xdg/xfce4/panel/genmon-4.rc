@@ -1,0 +1,5 @@
+Command=/usr/local/bin/december-sysload
+UseLabel=0
+Text=
+UpdatePeriod=2000
+Font=Geist 9

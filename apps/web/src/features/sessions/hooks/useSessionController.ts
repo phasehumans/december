@@ -67,6 +67,8 @@ export const useSessionController = (
                 return
             }
 
+            // read before the store changes: true when this session is the one already open
+            const wasOpen = useAppStore.getState().activeProjectId === projectId
             setActiveProjectId(projectId)
             setActiveProjectName(projectName)
             setProjectVersions(versions)
@@ -159,10 +161,16 @@ export const useSessionController = (
             }
 
             lastAutoFixSignatureRef.current = null
-            // a session opened from another page gets its own history entry, so a back
-            // swipe returns to that page; already on a session link, the url is only renamed
-            const isOnSessionPath = getViewForPath(window.location.pathname) === 'project'
-            navigate(`/sessions/${toProjectSlug(projectName)}`, { replace: isOnSessionPath })
+            // a session opened from another page, or from another session, gets its own
+            // history entry, so a back swipe returns there. on this session's own link (a
+            // deep link by id, a rename, a refresh) the url is only renamed
+            const slug = toProjectSlug(projectName)
+            const pathname = window.location.pathname
+            const pathSlug = pathname.split('/').filter(Boolean).pop() ?? ''
+            const isOnOwnPath =
+                getViewForPath(pathname) === 'project' &&
+                (wasOpen || pathSlug === projectId || pathSlug === slug)
+            navigate(`/sessions/${slug}`, { replace: isOnOwnPath })
         },
         [
             navigate,

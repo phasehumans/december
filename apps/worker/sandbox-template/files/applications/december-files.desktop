@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Files
+Exec=december-open files %f
+Icon=december-files
+Terminal=false
+StartupNotify=false
+X-December-Order=3
+Categories=System;FileManager;

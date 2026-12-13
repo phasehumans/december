@@ -1,21 +1,27 @@
-import { FitAddon } from '@xterm/addon-fit'
-import { Terminal } from '@xterm/xterm'
-import { RotateCw } from 'lucide-react'
-import React, { useEffect, useRef, useState, useCallback } from 'react'
-// @ts-expect-error -- CSS file import lacks TypeScript declarations
-import '@xterm/xterm/css/xterm.css'
+import { Plus, RotateCw } from 'lucide-react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AgentCommands, useAgentCommands } from './AgentCommands'
+import { ProcessLogPane } from './terminal/ProcessLogPane'
+import { ShellMenu } from './terminal/ShellMenu'
+import { ShellPane, type ShellPaneHandle } from './terminal/ShellPane'
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
 import { WorkspaceSubBar, type SubBarStatus } from './WorkspaceSubBar'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
+import type { TerminalSocketState } from '@/features/preview/hooks/useTerminalSocket'
+import type { ProcessChip } from '@/features/preview/lib/terminalHelpers'
 import type { GeneratedProjectFile } from '@/features/preview/types'
 
+import { useProcessChips } from '@/features/preview/hooks/useProcessChips'
+import { MAX_SHELLS, useTerminalSocket } from '@/features/preview/hooks/useTerminalSocket'
+import { requestComputerPort } from '@/features/preview/lib/computerPortRequest'
+import { requestWorkspaceTab } from '@/features/preview/lib/workspaceTabRequest'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
-import { API_BASE_URL } from '@/shared/api/client'
-import { pageZoom } from '@/shared/lib/pageZoom'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
+
+export type { TerminalSocketState } from '@/features/preview/hooks/useTerminalSocket'
 
 export interface TerminalWorkspaceProps {
     previewSessionId?: string | null
@@ -24,15 +30,14 @@ export interface TerminalWorkspaceProps {
     machineStatus?: MachineStatus
     onResume?: () => void
     isResuming?: boolean
+    /** the Terminal tab shows: the process chips are read only then */
+    isVisible?: boolean
+    /** TM4: puts the text picked in a shell or a log in the session's prompt box */
+    onAddToChat?: (text: string) => void
 }
-
-/** the socket to the shell: on the way, up, or lost */
-export type TerminalSocketState = 'connecting' | 'connected' | 'lost'
 
 /** what the bar says: the shell's own state, or the socket's when that is the news */
 export type TerminalShownStatus = MachineStatus | 'connecting' | 'lost'
-
-const TERMINAL_STATUSES: readonly MachineStatus[] = ['none', 'starting', 'paused', 'ready']
 
 /** the bar of the Shell view: the socket first (lost), then the shell (TERMINAL_STATUS) */
 export const shownTerminalStatus = (
@@ -55,255 +60,207 @@ const BAR: Record<TerminalShownStatus, { status: SubBarStatus; label: string }> 
     lost: { status: 'error', label: 'Connection lost' },
 }
 
+/** the Agent view, one of the shells, or the log of a background process (TM3-B) */
+type TerminalView =
+    | { kind: 'agent' }
+    | { kind: 'shell'; id: string }
+    | { kind: 'process'; chip: ProcessChip }
+
 const segClass = (active: boolean) =>
     cn(
-        'px-2 py-0.5 rounded font-medium transition-colors cursor-pointer outline-none',
+        'px-2 py-0.5 rounded font-medium transition-colors cursor-pointer outline-none whitespace-nowrap',
         active ? 'bg-[#2A2928] text-white' : 'text-[#8E8D8C] hover:text-white'
     )
+
+const chipClass = (active: boolean) =>
+    cn(
+        'px-2 py-0.5 rounded text-[11px] whitespace-nowrap transition-colors cursor-pointer outline-none',
+        active ? 'bg-[#2A2928] text-white' : 'text-[#6E6D6C] hover:text-[#B4B4B4]'
+    )
+
+const textButtonClass =
+    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[#8E8D8C] hover:bg-white/5 hover:text-white transition-colors cursor-pointer outline-none whitespace-nowrap'
+
+/** TM4 + TM3-B: a port opens in the Computer tab */
+const openPortInComputer = (port: number) => {
+    requestComputerPort(port)
+    requestWorkspaceTab('desktop')
+}
 
 export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
     previewSessionId,
     machineStatus = 'ready' as MachineStatus,
     onResume,
     isResuming = false,
+    isVisible = true,
+    onAddToChat,
 }) => {
-    const terminalRef = useRef<HTMLDivElement>(null)
-    const xtermRef = useRef<Terminal | null>(null)
-    const fitAddonRef = useRef<FitAddon | null>(null)
-    const socketRef = useRef<any>(null)
-    const [socketState, setSocketState] = useState<TerminalSocketState>('connecting')
-    const [shellStatus, setShellStatus] = useState<MachineStatus | null>(null)
+    const isPhone = useIsPhone()
     const [connectAttempt, setConnectAttempt] = useState(0)
+    const socket = useTerminalSocket(previewSessionId, connectAttempt, machineStatus)
+    const { shells, shellAction } = socket
     // the view the user picked; until then it follows the shell (TM1-B)
-    const [pickedView, setPickedView] = useState<'agent' | 'shell' | null>(null)
+    const [pickedView, setPickedView] = useState<TerminalView | null>(null)
+    const [activeShellId, setActiveShellId] = useState(shells[0]?.id ?? 's1')
+    const [renamingId, setRenamingId] = useState<string | null>(null)
+    const [renameText, setRenameText] = useState('')
+    const paneRefs = useRef(new Map<string, ShellPaneHandle>())
+    // + was pressed: the next new shell in the list is shown
+    const wantsNewShellRef = useRef(false)
+    const knownShellIdsRef = useRef<string[]>(shells.map((shell) => shell.id))
     const commands = useAgentCommands()
 
-    // the saved session changed (a resume, a pause): its state wins until the shell speaks
-    useEffect(() => {
-        setShellStatus(null)
-    }, [machineStatus])
-
-    const handleClear = useCallback(() => {
-        if (xtermRef.current) {
-            xtermRef.current.clear()
-        }
-    }, [])
-
-    const handleReconnect = useCallback(() => {
-        setConnectAttempt((prev) => prev + 1)
-    }, [])
-
-    useEffect(() => {
-        if (!previewSessionId) return
-
-        setSocketState('connecting')
-        setShellStatus(null)
-
-        if (!terminalRef.current) return
-
-        // the tab's background: the panel tone, or the chat's on a phone (--ws-bg)
-        const background =
-            getComputedStyle(terminalRef.current).getPropertyValue('--ws-bg').trim() || '#191919'
-        const xterm = new Terminal({
-            theme: {
-                background,
-                foreground: '#E4E4E7',
-                cursor: '#E4E4E7',
-                cursorAccent: background,
-                selectionBackground: 'rgba(255, 255, 255, 0.18)',
-                black: '#18181B',
-                red: '#EF4444',
-                green: '#22C55E',
-                yellow: '#EAB308',
-                blue: '#3B82F6',
-                magenta: '#A855F7',
-                cyan: '#06B6D4',
-                white: '#E4E4E7',
-                brightBlack: '#71717A',
-                brightRed: '#F87171',
-                brightGreen: '#4ADE80',
-                brightYellow: '#FDE047',
-                brightBlue: '#60A5FA',
-                brightMagenta: '#C084FC',
-                brightCyan: '#38BDF8',
-                brightWhite: '#FFFFFF',
-            },
-            fontFamily:
-                '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-            // the host undoes the page zoom (see below), so the font carries it instead
-            fontSize: Math.round(13 * pageZoom()),
-            lineHeight: 1.4,
-            cursorBlink: true,
-            cursorStyle: 'bar',
-            cursorWidth: 2,
-            cursorInactiveStyle: 'outline',
-            convertEol: true,
-            allowProposedApi: true,
-        })
-
-        const fitAddon = new FitAddon()
-        xterm.loadAddon(fitAddon)
-        xterm.open(terminalRef.current)
-        try {
-            fitAddon.fit()
-        } catch {
-            // Intentionally swallowed: initial fit fallback before layout measurement
-        }
-
-        xtermRef.current = xterm
-        fitAddonRef.current = fitAddon
-
-        let socket: any = null
-        let isMounted = true
-        // keys typed before the socket is up; capped so a dead link cannot grow it forever
-        const pendingInputQueue: string[] = []
-        let pendingBytes = 0
-        const MAX_PENDING_BYTES = 16 * 1024
-
-        import('socket.io-client')
-            .then(({ io }) => {
-                if (!isMounted) return
-                const baseUrl = API_BASE_URL.replace('/api/v1', '')
-                socket = io(baseUrl, {
-                    path: '/socket.io/',
-                    withCredentials: true,
-                    reconnection: true,
-                    reconnectionAttempts: 5,
-                    reconnectionDelay: 1500,
-                })
-                socketRef.current = socket
-
-                socket.on('connect', () => {
-                    if (!isMounted) return
-                    // "connected" is only the socket: the bar waits for TERMINAL_STATUS (B2)
-                    setSocketState('connected')
-                    socket.emit('join_session_terminal', { sessionId: previewSessionId })
-                    try {
-                        fitAddon.fit()
-                        socket.emit('TERMINAL_RESIZE', {
-                            sessionId: previewSessionId,
-                            cols: xterm.cols,
-                            rows: xterm.rows,
-                        })
-                    } catch {
-                        // Intentionally swallowed: initial resize sync fallback
-                    }
-
-                    if (pendingInputQueue.length > 0) {
-                        for (const item of pendingInputQueue) {
-                            socket.emit('TERMINAL_INPUT', {
-                                sessionId: previewSessionId,
-                                data: item,
-                            })
-                        }
-                        pendingInputQueue.length = 0
-                        pendingBytes = 0
-                    }
-                })
-
-                socket.on('TERMINAL_STATUS', (payload: any) => {
-                    if (!isMounted) return
-                    if (payload?.sessionId && payload.sessionId !== previewSessionId) return
-                    const next = payload?.status
-                    if (TERMINAL_STATUSES.includes(next)) setShellStatus(next)
-                })
-
-                socket.on('TERMINAL_DATA', (data: string) => {
-                    if (!isMounted) return
-                    xterm.write(data)
-                })
-
-                socket.on('disconnect', () => {
-                    if (!isMounted) return
-                    setSocketState('lost')
-                })
-
-                socket.on('connect_error', () => {
-                    if (!isMounted) return
-                    setSocketState('lost')
-                })
-            })
-            .catch(() => {
-                if (isMounted) {
-                    setSocketState('lost')
-                }
-            })
-
-        const onDataDisposable = xterm.onData((data) => {
-            if (socket && socket.connected) {
-                socket.emit('TERMINAL_INPUT', { sessionId: previewSessionId, data })
-            } else if (pendingBytes + data.length <= MAX_PENDING_BYTES) {
-                pendingInputQueue.push(data)
-                pendingBytes += data.length
-            }
-        })
-
-        const resizeObserver = new ResizeObserver(() => {
-            if (fitAddonRef.current && xtermRef.current) {
-                try {
-                    fitAddonRef.current.fit()
-                    if (socket && socket.connected) {
-                        socket.emit('TERMINAL_RESIZE', {
-                            sessionId: previewSessionId,
-                            cols: xtermRef.current.cols,
-                            rows: xtermRef.current.rows,
-                        })
-                    }
-                } catch {
-                    // Intentionally swallowed: resize observer fallback
-                }
-            }
-        })
-        resizeObserver.observe(terminalRef.current)
-
-        return () => {
-            isMounted = false
-            onDataDisposable.dispose()
-            resizeObserver.disconnect()
-            xterm.dispose()
-            if (socket) {
-                socket.emit('leave_session_terminal', { sessionId: previewSessionId })
-                socket.disconnect()
-            }
-            xtermRef.current = null
-            fitAddonRef.current = null
-            socketRef.current = null
-        }
-    }, [previewSessionId, connectAttempt])
-
-    // B6: no session, no computer
     const shown: TerminalShownStatus = previewSessionId
-        ? shownTerminalStatus(socketState, shellStatus, machineStatus)
+        ? shownTerminalStatus(socket.socketState, socket.shellStatus, machineStatus)
         : 'none'
-    const bar = BAR[shown]
     const hasShell = Boolean(previewSessionId)
     const coverShell = shown === 'none' || shown === 'starting' || shown === 'paused'
+    const { chips, stop } = useProcessChips(previewSessionId, isVisible && shown === 'ready')
+
+    // a new session: its own views
+    useEffect(() => {
+        setPickedView(null)
+        setActiveShellId('s1')
+        setRenamingId(null)
+    }, [previewSessionId])
+
+    // + was pressed: show the shell that came
+    useEffect(() => {
+        const ids = shells.map((shell) => shell.id)
+        const added = ids.find((id) => !knownShellIdsRef.current.includes(id))
+        knownShellIdsRef.current = ids
+        if (added && wantsNewShellRef.current) {
+            wantsNewShellRef.current = false
+            setActiveShellId(added)
+            setPickedView({ kind: 'shell', id: added })
+        }
+    }, [shells])
+
+    const activeShell = shells.find((shell) => shell.id === activeShellId) ?? shells[0]
     // TM1-B: with no shell to type in, the Terminal opens on the agent's commands
-    const view = pickedView ?? (coverShell ? 'agent' : 'shell')
+    const wanted: TerminalView =
+        pickedView ?? (coverShell ? { kind: 'agent' } : { kind: 'shell', id: activeShell.id })
+    // a closed shell gives way to the shell shown before
+    const view: TerminalView =
+        wanted.kind === 'shell' && !shells.some((shell) => shell.id === wanted.id)
+            ? { kind: 'shell', id: activeShell.id }
+            : wanted
+    const shownShellId = view.kind === 'shell' ? view.id : null
+    const shownShell = shells.find((shell) => shell.id === shownShellId) ?? null
+    const openChip = view.kind === 'process' ? view.chip : null
+    const isChipRunning = openChip ? chips.some((chip) => chip.pid === openChip.pid) : false
+
+    const handleReconnect = useCallback(() => setConnectAttempt((prev) => prev + 1), [])
+
+    const showShell = (id: string) => {
+        setActiveShellId(id)
+        setPickedView({ kind: 'shell', id })
+    }
+
+    const addShell = () => {
+        if (shells.length >= MAX_SHELLS) return
+        wantsNewShellRef.current = true
+        shellAction('create')
+    }
+
+    const startRename = (id: string, name: string) => {
+        setRenamingId(id)
+        setRenameText(name)
+    }
+
+    const finishRename = (save: boolean) => {
+        const id = renamingId
+        setRenamingId(null)
+        const name = renameText.trim()
+        if (save && id && name) shellAction('rename', id, name)
+    }
+
+    const clearShell = (id: string) => {
+        paneRefs.current.get(id)?.clear()
+        shellAction('clear', id)
+    }
+
+    const closeShell = (id: string) => {
+        if (shells.length <= 1) return
+        const next = shells.find((shell) => shell.id !== id)
+        if (next) showShell(next.id)
+        shellAction('close', id)
+    }
 
     const switcher = (
-        <div
-            data-testid="terminal-view-switch"
-            className="flex items-center bg-[#1E1E1E] p-0.5 rounded text-[11px]"
-        >
-            <button
-                type="button"
-                aria-pressed={view === 'agent'}
-                onClick={() => setPickedView('agent')}
-                className={segClass(view === 'agent')}
+        <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
+            <div
+                data-testid="terminal-view-switch"
+                className="flex items-center bg-[#1E1E1E] p-0.5 rounded text-[11px] shrink-0"
             >
-                Agent
-            </button>
-            <button
-                type="button"
-                aria-pressed={view === 'shell'}
-                onClick={() => setPickedView('shell')}
-                className={segClass(view === 'shell')}
-            >
-                Shell
-            </button>
+                <button
+                    type="button"
+                    aria-pressed={view.kind === 'agent'}
+                    onClick={() => setPickedView({ kind: 'agent' })}
+                    className={segClass(view.kind === 'agent')}
+                >
+                    Agent
+                </button>
+                {shells.map((shell) =>
+                    renamingId === shell.id ? (
+                        <input
+                            key={shell.id}
+                            autoFocus
+                            aria-label="Shell name"
+                            value={renameText}
+                            maxLength={32}
+                            onChange={(event) => setRenameText(event.target.value)}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter') finishRename(true)
+                                else if (event.key === 'Escape') finishRename(false)
+                            }}
+                            onBlur={() => finishRename(true)}
+                            className="w-[96px] px-2 py-0.5 rounded bg-[#2A2928] text-white text-[11px] font-medium outline-none"
+                        />
+                    ) : (
+                        <button
+                            key={shell.id}
+                            type="button"
+                            aria-pressed={shownShellId === shell.id}
+                            onClick={() => showShell(shell.id)}
+                            onDoubleClick={() => startRename(shell.id, shell.name)}
+                            className={segClass(shownShellId === shell.id)}
+                        >
+                            {shell.name}
+                        </button>
+                    )
+                )}
+                {hasShell && !coverShell && shells.length < MAX_SHELLS && (
+                    <button
+                        type="button"
+                        aria-label="New shell"
+                        onClick={addShell}
+                        className={cn(segClass(false), 'px-1.5')}
+                    >
+                        <Plus className="w-3 h-3" />
+                    </button>
+                )}
+            </div>
+            {chips.map((chip) => (
+                <button
+                    key={chip.pid}
+                    type="button"
+                    data-testid="process-chip"
+                    aria-pressed={openChip?.pid === chip.pid}
+                    onClick={() => setPickedView({ kind: 'process', chip })}
+                    className={chipClass(openChip?.pid === chip.pid)}
+                >
+                    {chip.label}
+                </button>
+            ))}
         </div>
     )
+
+    // SB1-C: a paused, starting or missing computer is said once, by the screen below; a
+    // ready shell says nothing, only a link on the way or lost has a word
+    const showsWord =
+        view.kind === 'shell' && !coverShell && (shown === 'connecting' || shown === 'lost')
+    const bar = BAR[shown]
 
     return (
         <div
@@ -311,85 +268,114 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
             data-status={shown}
             className="flex-1 min-h-0 flex flex-col bg-[var(--ws-bg,#191919)] text-[#E4E4E7] font-sans w-full h-full select-none overflow-hidden"
         >
-            {view === 'agent' ? (
-                <WorkspaceSubBar status={null} label="" leading={switcher} className="z-10">
-                    <span className="flex-1" />
-                    {commands.length > 0 && (
-                        <span className="text-[12px] text-[#8E8D8C] whitespace-nowrap">
-                            {commands.length} {commands.length === 1 ? 'command' : 'commands'}
-                        </span>
+            <WorkspaceSubBar
+                status={showsWord ? bar.status : null}
+                label={showsWord ? bar.label : ''}
+                leading={switcher}
+                className="z-10"
+            >
+                <span className="flex-1" />
+                <div className="flex items-center gap-1 shrink-0">
+                    {openChip && (
+                        <>
+                            {!isChipRunning && (
+                                <span className="text-[12px] text-[#6E6D6C] px-1">Ended</span>
+                            )}
+                            {openChip.ports[0] !== undefined && (
+                                <button
+                                    type="button"
+                                    onClick={() => openPortInComputer(openChip.ports[0] as number)}
+                                    className={textButtonClass}
+                                >
+                                    Open in Computer
+                                </button>
+                            )}
+                            {isChipRunning && (
+                                <button
+                                    type="button"
+                                    onClick={() => void stop(openChip.pid)}
+                                    className={textButtonClass}
+                                >
+                                    Stop
+                                </button>
+                            )}
+                        </>
                     )}
-                </WorkspaceSubBar>
-            ) : (
-                // SB1-C: a paused, starting or missing computer is said once, by the screen
-                // below; the bar keeps only the switch, so Agent stays one press away
-                <WorkspaceSubBar
-                    status={coverShell ? null : bar.status}
-                    label={coverShell ? '' : bar.label}
-                    leading={switcher}
-                    className="z-10"
-                >
-                    <span className="flex-1" />
-                    <div className="flex items-center gap-1">
-                        {shown === 'lost' && (
-                            <button
-                                type="button"
-                                onClick={handleReconnect}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[#8E8D8C] hover:bg-white/5 hover:text-white transition-colors cursor-pointer outline-none"
-                                title="Reconnect to the terminal"
-                            >
-                                <RotateCw className="w-3 h-3" />
-                                <span>Reconnect</span>
-                            </button>
-                        )}
-                        {hasShell && !coverShell && (
-                            <button
-                                type="button"
-                                onClick={handleClear}
-                                className="px-1.5 py-0.5 rounded text-[12px] text-[#8E8D8C] hover:text-white hover:bg-white/5 transition-colors cursor-pointer outline-none"
-                                title="Clear the terminal screen"
-                            >
-                                Clear
-                            </button>
-                        )}
-                    </div>
-                </WorkspaceSubBar>
-            )}
+                    {view.kind === 'shell' && shown === 'lost' && (
+                        <button
+                            type="button"
+                            onClick={handleReconnect}
+                            className={textButtonClass}
+                            title="Reconnect to the terminal"
+                        >
+                            <RotateCw className="w-3 h-3" />
+                            <span>Reconnect</span>
+                        </button>
+                    )}
+                    {shownShell && hasShell && !coverShell && (
+                        <ShellMenu
+                            name={shownShell.name}
+                            isPhone={isPhone}
+                            canClose={shells.length > 1}
+                            onRename={() => startRename(shownShell.id, shownShell.name)}
+                            onClear={() => clearShell(shownShell.id)}
+                            onClose={() => closeShell(shownShell.id)}
+                        />
+                    )}
+                </div>
+            </WorkspaceSubBar>
 
-            {view === 'agent' && <AgentCommands commands={commands} />}
+            {view.kind === 'agent' && <AgentCommands commands={commands} />}
 
-            {/* the shell stays mounted under the other views, so its text is kept */}
+            {/* the shells stay mounted under the other views, so their text is kept */}
             <div
                 className={cn(
                     'flex-1 min-h-0 relative bg-[var(--ws-bg,#191919)] overflow-hidden',
-                    view === 'agent' && 'hidden'
+                    view.kind === 'agent' && 'hidden'
                 )}
             >
-                {hasShell && (
-                    <div
-                        className={cn(
-                            // xterm maps the mouse with its own cell sizes, which a zoomed page
-                            // throws off: the host is drawn at zoom 1 on wide screens too
-                            'absolute inset-0 px-3 py-2 overflow-hidden transition-opacity [zoom:calc(1/var(--zoom))]',
-                            shown === 'lost' && 'opacity-45',
-                            coverShell && 'invisible'
-                        )}
-                        ref={terminalRef}
+                {hasShell &&
+                    shells.map((shell) => (
+                        <ShellPane
+                            key={`${previewSessionId}:${shell.id}`}
+                            ref={(handle) => {
+                                if (handle) paneRefs.current.set(shell.id, handle)
+                                else paneRefs.current.delete(shell.id)
+                            }}
+                            shellId={shell.id}
+                            socket={socket}
+                            isActive={isVisible && shownShellId === shell.id}
+                            isCovered={coverShell}
+                            isLost={shown === 'lost'}
+                            isPhone={isPhone}
+                            onAddToChat={onAddToChat}
+                            onOpenPort={openPortInComputer}
+                        />
+                    ))}
+
+                {hasShell && openChip && previewSessionId && (
+                    <ProcessLogPane
+                        key={`${previewSessionId}:${openChip.pid}`}
+                        sessionId={previewSessionId}
+                        pid={openChip.pid}
+                        isActive={isVisible && !coverShell}
+                        onAddToChat={onAddToChat}
+                        onOpenPort={openPortInComputer}
                     />
                 )}
 
-                {shown === 'none' && (
+                {view.kind !== 'agent' && shown === 'none' && (
                     <div className="absolute inset-0 flex">
                         {/* no sandbox: the terminal drawing and one title (review D2-A) */}
                         <WorkspaceEmptyState art="terminal" title="No sandbox running" />
                     </div>
                 )}
-                {shown === 'starting' && (
+                {view.kind !== 'agent' && shown === 'starting' && (
                     <div className="absolute inset-0 flex">
                         <WorkspaceEmptyState art="starting" title="Starting the computer…" />
                     </div>
                 )}
-                {shown === 'paused' && (
+                {view.kind !== 'agent' && shown === 'paused' && (
                     <div className="absolute inset-0 flex">
                         <WorkspaceEmptyState art="terminalPaused" title="The computer is paused">
                             {onResume && (

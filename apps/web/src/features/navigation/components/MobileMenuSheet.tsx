@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, Inbox, Trash2 } from 'lucide-react'
 import React from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 
 import { SearchModal } from './SearchModal'
 
@@ -15,13 +15,18 @@ import { notificationAPI } from '@/features/notification/api/notification'
 import { useInbox } from '@/features/notification/hooks/useInbox'
 import { openLabelForLink } from '@/features/notification/lib/notificationLinks'
 import { profileAPI } from '@/features/profile/api/profile'
-import { MobileSettingsLevel } from '@/features/profile/components/MobileSettingsLevel'
+import {
+    FROM_SETTINGS_SHEET,
+    MobileSettingsLevel,
+} from '@/features/profile/components/MobileSettingsLevel'
 import { ProfileFeedbackModal } from '@/features/profile/components/ProfileFeedbackModal'
 import { ListArt } from '@/features/sessions/components/ListParts'
 import { SessionSheetItems } from '@/features/sessions/components/SessionMenu'
+import { useCopySessionLink } from '@/features/sessions/hooks/useCopySessionLink'
 import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { useSessions } from '@/features/sessions/hooks/useSessions'
+import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import {
     BottomSheet,
     SheetHeader,
@@ -29,6 +34,7 @@ import {
     useBottomSheet,
 } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 // phones only: the menu sheet (M-C). nav rows, the last 5 sessions, then the account row
@@ -138,8 +144,14 @@ const RecentSheetRow: React.FC<{
                     )}
                 />
             )}
-            <span className="flex-1 min-w-0 truncate">
-                {session.title || session.projectName || 'Untitled session'}
+            {/* the pin sits after the title, as in the sidebar (P3-B, P4-A) */}
+            <span className="flex-1 min-w-0 flex items-center gap-1">
+                <span className="min-w-0 truncate">
+                    {session.title || session.projectName || 'Untitled session'}
+                </span>
+                {session.isPinned && (
+                    <Icons.Pin aria-label="Pinned" className="w-3 h-3 shrink-0 text-[#8F8E8D]" />
+                )}
             </span>
             <span className="text-[11.5px] text-[#7B7A79] shrink-0">
                 {relativeTime(session.updatedAt)}
@@ -179,9 +191,14 @@ const MenuLevel: React.FC<
     const isSessionsActive =
         path === '/sessions' || path === '/all-projects' || path === '/projects'
     const isPullRequestsActive = getViewForPath(path) === 'pullrequests'
+    const isSuperCrewActive = getViewForPath(path) === 'supercrew'
     const isSettingsActive = getViewForPath(path) === 'profile'
     const isOnSession =
-        path !== '/' && !isSessionsActive && !isPullRequestsActive && !isSettingsActive
+        path !== '/' &&
+        !isSessionsActive &&
+        !isPullRequestsActive &&
+        !isSuperCrewActive &&
+        !isSettingsActive
 
     const recent = React.useMemo(
         () =>
@@ -284,7 +301,15 @@ const MenuLevel: React.FC<
                         Soon
                     </span>
                 }
-                onClick={() => closeThen(() => setIsSuperCrewOpen(true))}
+                active={isSuperCrewActive}
+                onClick={() =>
+                    requireAuth(() =>
+                        closeThen(() => {
+                            setIsSuperCrewOpen(false)
+                            navigate('/super-crew')
+                        })
+                    )
+                }
             />
             <SheetRow
                 icon={<Icons.Folder className="w-[17px] h-[17px]" />}
@@ -514,6 +539,8 @@ const SessionLevel: React.FC<{
     const { closeThen } = useBottomSheet()
     const { session, index } = held
     const links = useSessionLinks()(session)
+    // "Link copied" shows for a moment, then the sheet goes back like after the other rows
+    const { isLinkCopied, copyLink } = useCopySessionLink(onDone)
     return (
         <div className="flex flex-col pb-1">
             <SessionSheetItems
@@ -523,9 +550,14 @@ const SessionLevel: React.FC<{
                     actions.togglePin(session)
                     onDone()
                 }}
-                canStop={session.vmStatus === 'RUNNING' || session.vmStatus === 'PROVISIONING'}
+                canStop={canStopSession(session)}
                 onOpenPullRequest={links.onOpenPullRequest}
                 onNewInRepo={links.onNewInRepo}
+                onCopyLink={() => copyLink(session.id)}
+                isLinkCopied={isLinkCopied}
+                onInsights={() => actions.openDialog('insights', session.id, session)}
+                onFeedback={() => actions.openDialog('feedback', session.id)}
+                onReport={() => actions.openDialog('report', session.id)}
                 onRename={() => closeThen(() => actions.openRename(session))}
                 onTags={() => closeThen(() => actions.openTags(session))}
                 onToggleArchive={() => {
@@ -572,6 +604,24 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
             setNote(null)
         }
     }, [isOpen, start])
+
+    // a back swipe from a settings page that was opened from the Settings level opens that
+    // level again, as the page's "‹ Back" does. the next back swipe closes it
+    const location = useLocation()
+    const navigationType = useNavigationType()
+    const isPhone = useIsPhone()
+    const openMobileSheet = useAppStore((s) => s.openMobileSheet)
+    const prevLocationRef = React.useRef(location)
+    React.useEffect(() => {
+        const prev = prevLocationRef.current
+        prevLocationRef.current = location
+        if (navigationType !== 'POP' || prev.key === location.key || !isPhone) return
+        const cameFromSheet = Boolean(
+            (prev.state as Record<string, unknown> | null)?.[FROM_SETTINGS_SHEET]
+        )
+        if (!cameFromSheet || getViewForPath(location.pathname) === 'profile') return
+        openMobileSheet('settings')
+    }, [location, navigationType, isPhone, openMobileSheet])
 
     // All or Mentions (K3-B), same filter as the desktop popover
     const [inboxFilter, setInboxFilter] = React.useState<InboxFilter>('all')

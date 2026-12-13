@@ -63,6 +63,26 @@ export type SandboxTask = {
     command: string
     /** the TCP ports this process listens on */
     ports: number[]
+    /** the process that started this one, when the machine said (TM3-B) */
+    parentPid?: number
+}
+
+export type ReadSessionTaskLog = SessionRef & {
+    pid: number
+    /** the bytes the web has read so far; none: the last 64 KB */
+    offset?: number
+}
+
+/** a part of the log of a running process (TM3-B) */
+export type SandboxTaskLog = {
+    /** false when its output goes to no file (a shell, a pipe) */
+    available: boolean
+    running: boolean
+    /** where `data` starts in the file; not the asked offset when the file was cut short */
+    start: number
+    /** the size of the file: the next read starts here */
+    offset: number
+    data: string
 }
 
 export type StopSessionTask = SessionRef & {

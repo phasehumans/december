@@ -22,6 +22,16 @@ billingRouter.post(
 billingRouter.use(authMiddleware)
 billingRouter.get('/overview', billingController.getOverview)
 billingRouter.get('/credits/history', billingController.getCreditsHistory)
+billingRouter.get(
+    '/credits/export',
+    createRateLimiter({
+        windowMs: 60 * 1000,
+        limit: 10,
+        message: 'Too many exports. Please try again in a minute.',
+        prefix: 'rl:billing:export:',
+    }),
+    billingController.exportUsage
+)
 billingRouter.get('/transactions', billingController.listTransactions)
 billingRouter.get('/transactions/:id/receipt', billingController.getReceipt)
 billingRouter.get('/referral', billingController.getReferral)

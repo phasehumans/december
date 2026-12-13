@@ -373,18 +373,18 @@ describe('calls December pays for: Claude only, cache tokens charged', () => {
             expect(before - (await balance())).toBeCloseTo(8, 6)
         })
 
-        it('runs no model, auto and december-auto on Claude Sonnet 5.5 and charges that price', async () => {
-            // Sonnet 5.5, 10,000 input and 1,000 output: $0.02 + $0.01 = $0.03
+        it('runs no model, auto and december-auto on Claude Opus 5.5 and charges that price', async () => {
+            // Opus 5.5, 10,000 input and 1,000 output: $0.04 + $0.02 = $0.06
             usageChunk = { type: 'usage', promptTokens: 10_000, completionTokens: 1_000 }
             for (const body of [{}, { model: 'auto' }, { model: 'december-auto' }]) {
                 await prisma.usageEvent.deleteMany({ where: { userId } })
                 streamCalls.length = 0
                 const res = await complete(body)
                 expect(res.status).toBe(200)
-                expect(streamCalls[0]!.options.model).toBe('claude-sonnet-5-5')
+                expect(streamCalls[0]!.options.model).toBe('claude-opus-5-5')
                 const event = await waitFor(proxyEvent)
-                expect(event!.model).toBe('claude-sonnet-5-5')
-                expect(event!.costInCents).toBeCloseTo(3, 6)
+                expect(event!.model).toBe('claude-opus-5-5')
+                expect(event!.costInCents).toBeCloseTo(6, 6)
             }
         })
 

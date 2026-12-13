@@ -166,6 +166,7 @@ const envSchema = z
         RATE_LIMIT_SMART_SEARCH: intOrDefault(30, 1), // per minute
         RATE_LIMIT_SESSION_STOP: intOrDefault(30, 1), // per minute
         RATE_LIMIT_PULL_REQUEST: intOrDefault(10, 1), // per minute, opening a pull request
+        RATE_LIMIT_PULL_REQUEST_REVIEW: intOrDefault(30, 1), // per minute, writes from the pull request tab
         RATE_LIMIT_PLUGIN_FETCH: intOrDefault(30, 1), // 15m, fetching a plugin
         RATE_LIMIT_SECRET_VALUE: intOrDefault(60, 1), // 15m, reading a secret value
         RATE_LIMIT_TEAM_INVITE: intOrDefault(30, 1), // 1h, team invites

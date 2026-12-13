@@ -149,6 +149,7 @@ describe('TerminalBridgeService.start', () => {
             'session_terminal_resize:*',
             'session_terminal_attach:*',
             'session_terminal_detach:*',
+            'session_terminal_shell:*',
         ])
     })
 })

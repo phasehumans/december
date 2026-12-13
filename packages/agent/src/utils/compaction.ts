@@ -113,6 +113,7 @@ export function pruneToolResults(
         const target = messages[idx]
         if (target) {
             target.content = '[Old tool result content cleared]'
+            delete target.images
         }
     }
 
@@ -217,11 +218,15 @@ export function formatFileManifestsXml(manifests: FileManifests): string {
     return parts.join('\n\n')
 }
 
+/** about what a 1024x768 screenshot costs a model that reads images */
+const IMAGE_TOKEN_ESTIMATE = 1500
+
 export function estimateTokens(messages: Message[]): number {
     return messages.reduce((acc, msg) => {
         const text = msg.content || ''
         const toolInput = msg.toolCalls?.map((t) => t.input).join('') || ''
-        return acc + Math.ceil((text.length + toolInput.length) / 4)
+        const images = (msg.images?.length || 0) * IMAGE_TOKEN_ESTIMATE
+        return acc + Math.ceil((text.length + toolInput.length) / 4) + images
     }, 0)
 }
 

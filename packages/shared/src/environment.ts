@@ -149,6 +149,8 @@ export interface BrowserActionInput {
     selector?: string
     text?: string
     fullPage?: boolean
+    /** the browser_action tool call (its step picture maps to the chat row); not sent to the browser */
+    toolCallId?: string
 }
 
 export interface BrowserActionResult {

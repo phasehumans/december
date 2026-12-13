@@ -60,6 +60,7 @@ describe('apps/docs link integrity verification', () => {
         '/blog/why-i-suck-at-communication',
         '/blog/self-improving-agents',
         '/me',
+        '/status',
         // Generated at build time by endpoints in src/pages/*.ts
         '/llms.txt',
         '/sitemap.xml',
@@ -102,16 +103,22 @@ describe('apps/docs link integrity verification', () => {
                 continue
             }
 
-            // Check if it's a known doc route
-            const isRoute = validRoutes.has(cleanPath)
-
             // Or check if it's a static file in public/
             const isPublicAsset = existsSync(join(publicDir, cleanPath.slice(1)))
+            if (isPublicAsset && !cleanPath.endsWith('/')) continue
+            // endpoints built from src/pages/*.ts (rss.xml, llms.txt) are files, with no slash
+            if (validRoutes.has(cleanPath) && /\.[a-z]+$/.test(cleanPath)) continue
 
-            expect(
-                isRoute || isPublicAsset,
-                `Broken internal link "${link}" found in ${file}`
-            ).toBe(true)
+            // A page link ends in "/": the host sends /docs/cli to /docs/cli/ with a redirect,
+            // which costs a round trip on every click (13 Dec 2026)
+            expect(cleanPath.endsWith('/'), `Link "${link}" in ${file} has no trailing slash`).toBe(
+                true
+            )
+
+            // Check if it's a known doc route
+            const isRoute = validRoutes.has(cleanPath === '/' ? '/' : cleanPath.replace(/\/$/, ''))
+
+            expect(isRoute, `Broken internal link "${link}" found in ${file}`).toBe(true)
         }
     })
 

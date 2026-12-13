@@ -50,7 +50,7 @@ const monthAndYear = (iso: string) => {
       <div class="sm:border sm:border-[#e2e8f0] sm:bg-white">
         {rows.map((row) => (
           <a
-            href={`/docs/changelog#v${row.version}`}
+            href={`/docs/changelog/#v${row.version}`}
             class="group grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto] items-baseline sm:items-center gap-x-3 sm:gap-x-[18px] py-[7px] sm:px-5 sm:py-[17px] sm:border-t sm:border-[#f1f5f9] sm:first:border-t-0 sm:hover:bg-[#f8fafc] transition-colors"
           >
             <span class="text-[14.5px] max-sm:leading-snug sm:text-[15.5px] text-[#090a0f]">{row.headline}</span>
@@ -66,7 +66,7 @@ const monthAndYear = (iso: string) => {
         ))}
       </div>
 
-      <a href="/docs/changelog" class="mt-3.5 inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
+      <a href="/docs/changelog/" class="mt-3.5 inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
         All releases
         <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
       </a>

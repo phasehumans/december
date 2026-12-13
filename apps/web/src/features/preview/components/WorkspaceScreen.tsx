@@ -3,9 +3,13 @@ import { MoreHorizontal } from 'lucide-react'
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { ArtifactsWorkspace } from './ArtifactsWorkspace'
 import { ChangesWorkspace } from './ChangesWorkspace'
 import { DesktopWorkspace } from './DesktopWorkspace'
+import { EditorWorkspace } from './EditorWorkspace'
+import { HeaderPinButton } from './HeaderPinButton'
 import { MobileSessionActionsSheet } from './MobileSessionActionsSheet'
+import { MobileWorkspaceTabBar } from './MobileWorkspaceTabBar'
 import { PullRequestsWorkspace } from './PullRequestsWorkspace'
 import { TerminalWorkspace } from './TerminalWorkspace'
 import { WorkspaceHeader } from './WorkspaceHeader'
@@ -24,9 +28,14 @@ import { ChatThread as ChatSidebar } from '@/features/chat/components/ChatThread
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { useModelSelection } from '@/features/home/model-selection'
 import { MobileIconButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
+import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useMobileWorkspaceTabs } from '@/features/preview/hooks/useMobileWorkspaceTabs'
 import { useOpenWorkspaceOnRequest } from '@/features/preview/hooks/useOpenWorkspaceOnRequest'
+import {
+    useArtifactsCount,
+    useOpenArtifactFromLink,
+} from '@/features/preview/hooks/useSessionArtifacts'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useSessionMenu } from '@/features/preview/hooks/useSessionMenu'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
@@ -37,12 +46,16 @@ import {
 } from '@/features/preview/lib/pullRequestState'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
+import { useBackToClose } from '@/shared/lib/useBackToClose'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 // M1: text only, like the desktop tabs; the pull request tab is named after its number
 const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string }> = {
     chat: { label: 'Chat' },
     changes: { label: 'Changes' },
+    artifacts: { label: 'Artifacts' },
     desktop: { label: 'Computer' },
+    editor: { label: 'Editor' },
     shell: { label: 'Terminal' },
     pull_requests: { label: 'PR' },
 }
@@ -217,13 +230,26 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         if (onBack) onBack()
     }, [onBack])
 
+    // AR7-A: the phone's Artifacts tab, with the same count as the desktop one
+    const artifactCount = useArtifactsCount(projectId)
+    // a copied artifact link opens the Artifacts tab on that item
+    useOpenArtifactFromLink(projectId)
     const {
         activeTab: mobileActiveTab,
         setActiveTab: setMobileActiveTab,
         changesFocus: mobileChangesFocus,
         onChangesFocusApplied: onMobileChangesFocusApplied,
+        artifactRequest: mobileArtifactRequest,
+        onArtifactRequestApplied: onMobileArtifactRequestApplied,
+        editorRequest: mobileEditorRequest,
+        addedTabs: mobileAddedTabs,
+        addableTabs: mobileAddableTabs,
+        addTab: addMobileTab,
+        removeTab: removeMobileTab,
         tabs: mobileTabs,
-    } = useMobileWorkspaceTabs()
+    } = useMobileWorkspaceTabs(artifactCount, projectId)
+    // DT2-B: the green dot on the Computer phone tab while the agent uses the screen
+    const mobileComputerLive = useAgentOnScreen(projectId, isGenerating).onScreen
 
     const handleOpenFileWrapper = React.useCallback(
         (path: string) => {
@@ -256,6 +282,32 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             setEditPrompt(typed ? `${typed} ${text} ` : `${text} `)
         },
         [editPrompt, setEditPrompt]
+    )
+    // the phone's Editor: the lines go in the prompt box, and the phone shows the chat
+    const handleMobileAddToChat = React.useCallback(
+        (text: string) => {
+            handleAddToChat(text)
+            setMobileActiveTab('chat')
+        },
+        [handleAddToChat, setMobileActiveTab]
+    )
+
+    // "Fix with December" in the PR tab: a chat message, the same path as typing it; the
+    // phone shows the chat after it
+    // true only when the text went to the chat: callers keep their pending comments otherwise
+    const handleSendToChat = React.useCallback(
+        async (text: string): Promise<boolean> => {
+            if (isOutOfCredits) return false
+            try {
+                await onPromptSubmit(text)
+            } catch (error) {
+                console.warn('[WorkspaceScreen] could not send the pull request task', error)
+                return false
+            }
+            setMobileActiveTab('chat')
+            return true
+        },
+        [isOutOfCredits, onPromptSubmit, setMobileActiveTab]
     )
 
     const [isMobileUpdatingTag, setIsMobileUpdatingTag] = React.useState(false)
@@ -316,6 +368,12 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     )
         ? mobileActiveTab
         : 'chat'
+
+    // phones: a back swipe on Changes, Artifacts, Computer, Terminal or the PR tab goes to Chat first,
+    // and the next one leaves the session. the tabs share one history entry
+    const isPhone = useIsPhone()
+    const showChatTab = React.useCallback(() => setMobileActiveTab('chat'), [setMobileActiveTab])
+    useBackToClose({ isOpen: isPhone && shownMobileTab !== 'chat', onClose: showChatTab })
 
     const handleOpenMobilePullRequest = () => {
         if (mobilePrUrl) window.open(mobilePrUrl, '_blank', 'noopener,noreferrer')
@@ -439,13 +497,24 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const mobileMenu = useSessionMenu(projectId)
 
     const mobileTitle = displayProjectName ? displayProjectName.toLowerCase() : 'new session'
+    // a pinned session shows a pin after its title in the header; a click unpins (P5-A)
+    const onUnpin = mobileMenu.isPinned && mobileMenu.sessionData ? mobileMenu.togglePin : undefined
 
     return (
         <div className="w-full h-full bg-black text-white font-sans overflow-hidden relative">
             {/* Mobile View */}
             <div className="md:hidden flex h-full min-h-0 flex-col bg-[#141414]">
                 <MobileTopBar
-                    title={mobileTitle}
+                    title={
+                        onUnpin ? (
+                            <span className="inline-flex max-w-full items-center justify-center gap-0.5 align-middle">
+                                <span className="min-w-0 truncate">{mobileTitle}</span>
+                                <HeaderPinButton onUnpin={onUnpin} isPhone />
+                            </span>
+                        ) : (
+                            mobileTitle
+                        )
+                    }
                     right={
                         <MobileIconButton
                             label="Session actions"
@@ -459,43 +528,22 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     }
                 />
 
-                {/* Mobile Tabs Bar directly below Header */}
-                <div className="shrink-0 bg-[#141414] px-3 py-1.5 z-30">
-                    <div className="flex items-center gap-1 overflow-x-auto no-scrollbar justify-start">
-                        {shownMobileTabs.map(({ id, count }) => {
-                            const label =
-                                id === 'pull_requests' && realPullRequest?.number
-                                    ? `PR #${realPullRequest.number}`
-                                    : MOBILE_WORKSPACE_TABS[id].label
-                            const tab = { id, label }
-                            const isActive = shownMobileTab === tab.id
-                            return (
-                                <button
-                                    key={tab.id}
-                                    type="button"
-                                    onClick={() => setMobileActiveTab(tab.id)}
-                                    className={`group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-normal transition-colors outline-none select-none relative cursor-pointer border-none shrink-0 w-auto ${
-                                        isActive
-                                            ? 'bg-[#202020] text-white shadow-none font-medium'
-                                            : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
-                                    }`}
-                                >
-                                    <span className="truncate">{tab.label}</span>
-                                    {count && (
-                                        <span
-                                            data-testid={`mobile-tab-count-${tab.id}`}
-                                            className={`font-mono text-[11px] font-medium shrink-0 ${
-                                                isActive ? 'text-[#B9B8B6]' : 'text-[#8E8D8C]'
-                                            }`}
-                                        >
-                                            {count}
-                                        </span>
-                                    )}
-                                </button>
-                            )
-                        })}
-                    </div>
-                </div>
+                {/* Mobile Tabs Bar directly below Header: "+" adds Editor or Terminal */}
+                <MobileWorkspaceTabBar
+                    tabs={shownMobileTabs}
+                    activeTab={shownMobileTab}
+                    labelOf={(id) =>
+                        id === 'pull_requests' && realPullRequest?.number
+                            ? `PR #${realPullRequest.number}`
+                            : MOBILE_WORKSPACE_TABS[id].label
+                    }
+                    onSelect={setMobileActiveTab}
+                    addedTabs={mobileAddedTabs}
+                    addableTabs={mobileAddableTabs}
+                    onAdd={addMobileTab}
+                    onRemove={removeMobileTab}
+                    live={mobileComputerLive ? { desktop: true } : undefined}
+                />
 
                 {/* Mobile Workspace Content Area: the tabs take the chat's background on a phone */}
                 <div className="flex-1 min-h-0 overflow-hidden relative [--ws-bg:#141414]">
@@ -530,6 +578,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             onOpenFile={handleOpenFileWrapper}
                             projectId={projectId}
                             activeVersionId={activeVersionId}
+                            isAuthenticated={isAuthenticated}
                         />
                     </div>
 
@@ -587,6 +636,43 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                     machineStatus={machine.status}
                                     onResume={handleResume}
                                     isResuming={machine.isResuming}
+                                    onAddToChat={handleMobileAddToChat}
+                                />
+                            </PanelErrorBoundary>
+                        </div>
+                    )}
+
+                    {/* the Editor stays mounted while added, so unsaved text is kept */}
+                    {mobileAddedTabs.includes('editor') && (
+                        <div
+                            className={
+                                shownMobileTab === 'editor'
+                                    ? 'h-full min-h-0 flex flex-col'
+                                    : 'hidden h-full min-h-0 flex flex-col'
+                            }
+                        >
+                            <PanelErrorBoundary resetKey={projectId}>
+                                <EditorWorkspace
+                                    sessionId={previewSession?.previewId || projectId || undefined}
+                                    request={mobileEditorRequest}
+                                    isVisible={shownMobileTab === 'editor'}
+                                    machineStatus={machine.status}
+                                    onResume={handleResume}
+                                    isResuming={machine.isResuming}
+                                    onAddToChat={handleMobileAddToChat}
+                                />
+                            </PanelErrorBoundary>
+                        </div>
+                    )}
+
+                    {shownMobileTab === 'artifacts' && (
+                        <div className="h-full min-h-0 flex flex-col">
+                            <PanelErrorBoundary resetKey={projectId}>
+                                <ArtifactsWorkspace
+                                    sessionId={projectId || undefined}
+                                    request={mobileArtifactRequest}
+                                    onRequestApplied={onMobileArtifactRequestApplied}
+                                    onAskAgent={handleAskAgent}
                                 />
                             </PanelErrorBoundary>
                         </div>
@@ -598,6 +684,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                 <PullRequestsWorkspace
                                     sessionId={previewSession?.previewId || projectId || undefined}
                                     branch={currentSession?.prBranch}
+                                    onSendToChat={handleSendToChat}
                                 />
                             </PanelErrorBoundary>
                         </div>
@@ -664,6 +751,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                     setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)
                                 }
                                 sessionTag={sessionTag}
+                                onUnpin={onUnpin}
                             />
                         }
                         messages={messages}
@@ -692,6 +780,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                         isPreviewCollapsed={isPreviewPanelCollapsed}
                         onTogglePreview={() => setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)}
                         activeVersionId={activeVersionId}
+                        isAuthenticated={isAuthenticated}
                     />
 
                     {/* Resizer Handle */}
@@ -756,6 +845,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                 onRefresh={handleRefreshPreview}
                                 onAskAgent={handleAskAgent}
                                 onAddToChat={handleAddToChat}
+                                onSendToChat={handleSendToChat}
                                 isChatCollapsed={isChatSidebarCollapsed}
                             />
                         </PanelErrorBoundary>
@@ -769,6 +859,14 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                 onClose={() => {
                     setShowOutOfCreditsModal(false)
                     handleTriggerExit()
+                }}
+                // a back swipe leaves the session for the page before it, as it does without
+                // the card. going to /sessions here opened the session again (a back loop).
+                // a session that was the first page gives way to /sessions
+                onBackPress={() => {
+                    setShowOutOfCreditsModal(false)
+                    if ((window.history.state?.idx ?? 0) > 0) window.history.back()
+                    else onBack?.({ replace: true })
                 }}
             />
         </div>

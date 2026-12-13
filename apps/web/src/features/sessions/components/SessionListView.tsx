@@ -12,6 +12,7 @@ import { SessionListRow } from './SessionListRow'
 import { SessionListSkeleton } from './SessionListSkeleton'
 import { SessionsViewMenu } from './SessionsViewMenu'
 
+import type { OpenSessionDialog } from '@/features/sessions/hooks/useCopySessionLink'
 import type { SessionsView } from '@/features/sessions/lib/sessionsView'
 
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
@@ -58,6 +59,7 @@ interface SessionListViewProps {
     onStatusFilterChange?: (filter: 'all' | 'running') => void
     runningCount?: number
     onStopSession?: (id: string, event?: React.MouseEvent) => void
+    onOpenDialog?: OpenSessionDialog
 }
 
 /** where an archived row was, for a few seconds (A1). the same words as the sidebar */
@@ -108,6 +110,7 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
     onStatusFilterChange,
     runningCount,
     onStopSession,
+    onOpenDialog,
 }) => {
     // the undo line keeps the list on screen when the archived row was the last one
     const hasSessions = sessions.length > 0 || Boolean(archivedUndo)
@@ -215,6 +218,7 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
                                 onOpenDelete={onOpenDelete}
                                 onOpenTags={onOpenTags}
                                 onStopSession={onStopSession}
+                                onOpenDialog={onOpenDialog}
                                 timeField={view.sort === 'updated' ? 'updated' : 'created'}
                                 dimArchived={!view.archived}
                             />

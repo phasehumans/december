@@ -465,6 +465,30 @@ export interface AdminFailedJobs {
 
 type Items<T> = { items: T[] }
 
+// the cards on Home (review WBiqZmf1ixYrCt65iYkXzM). Higher priority goes first; Super Crew is 0
+export type AdminAnnouncementStatus = 'draft' | 'scheduled' | 'live' | 'ended'
+
+export interface AnnouncementFields {
+    title: string
+    body: string
+    actionLabel: string
+    actionUrl: string
+    priority: number
+    startsAt: string | null
+    endsAt: string | null
+}
+
+export interface AdminAnnouncement extends AnnouncementFields {
+    id: string
+    publishedAt: string | null
+    status: AdminAnnouncementStatus
+    pictureVersion: string | null
+    createdAt: string
+    counts: { shown: number; closed: number; clicked: number }
+}
+
+type AnnouncementResult = { announcement: AdminAnnouncement }
+
 const post = <T>(path: string, body: object = {}) =>
     apiRequest<T>(path, { method: 'POST', body: JSON.stringify(body) })
 
@@ -517,4 +541,25 @@ export const adminAPI = {
     listSandboxes: () => apiRequest<Items<AdminSandbox>>('/admin/sandboxes'),
     controlSandbox: (sessionId: string, action: 'pause' | 'stop') =>
         post(`/admin/sandboxes/${sessionId}/${action}`),
+
+    listAnnouncements: () =>
+        apiRequest<{ announcements: AdminAnnouncement[] }>('/admin/announcements'),
+    createAnnouncement: (fields: AnnouncementFields) =>
+        post<AnnouncementResult>('/admin/announcements', fields),
+    updateAnnouncement: (id: string, fields: AnnouncementFields) =>
+        post<AnnouncementResult>(`/admin/announcements/${id}`, fields),
+    // png, jpeg or webp up to 2 MB, sent as the raw bytes
+    uploadAnnouncementPicture: (id: string, file: Blob) =>
+        apiRequest<AnnouncementResult>(`/admin/announcements/${id}/picture`, {
+            method: 'POST',
+            body: file,
+            headers: { 'Content-Type': 'application/octet-stream' },
+        }),
+    removeAnnouncementPicture: (id: string) =>
+        post<AnnouncementResult>(`/admin/announcements/${id}/picture/remove`),
+    publishAnnouncement: (id: string) =>
+        post<AnnouncementResult>(`/admin/announcements/${id}/publish`),
+    unpublishAnnouncement: (id: string) =>
+        post<AnnouncementResult>(`/admin/announcements/${id}/unpublish`),
+    deleteAnnouncement: (id: string) => post(`/admin/announcements/${id}/delete`),
 }

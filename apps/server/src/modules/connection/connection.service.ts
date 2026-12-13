@@ -6,6 +6,7 @@ import {
     utf8Bytes,
 } from '@december/shared/agent-context'
 import { getGitProvider } from '@december/shared/git'
+import { enqueueJob } from '@december/shared/queue'
 
 import { AppError } from '../../shared/appError'
 import { platformService } from '../platform/platform.service'
@@ -28,6 +29,7 @@ import {
 } from './connection.utils'
 
 import type {
+    CheckMcpServer,
     DeleteByName,
     FoundSetup,
     FoundSkill,
@@ -203,6 +205,24 @@ const updateMcpServer = async (data: UpdateMcpServer) => {
         ...(disabledTools !== undefined ? { disabledTools } : {}),
     })
     return { mcp: toPublicMcpServer(server) }
+}
+
+/**
+ * Retry on the MCPs tab: a worker connects the server on its own and saves its status
+ * (the worker connects from inside december's network, with the guarded fetch). The page
+ * reads the list again to see the answer.
+ */
+const checkMcpServer = async (data: CheckMcpServer) => {
+    const { userId, name } = data
+    const existing = await connectionRepository.findMcpServer(userId, name)
+    if (!existing) throw new AppError('MCP server not found', 404)
+    try {
+        await enqueueJob('mcp_check', { taskType: 'mcp_check', userId, mcpServerId: existing.id })
+    } catch (error) {
+        console.error('[Connection] could not queue the mcp check:', error)
+        throw new AppError('could not check the server. try again', 503)
+    }
+    return { queued: true, checkedAt: existing.checkedAt }
 }
 
 const deleteMcpServer = async (data: DeleteByName) => {
@@ -507,6 +527,7 @@ const importSetup = async (data: ImportSetup) => {
 }
 
 export const connectionService = {
+    checkMcpServer,
     listSkills,
     saveSkill,
     setSkillEnabled,

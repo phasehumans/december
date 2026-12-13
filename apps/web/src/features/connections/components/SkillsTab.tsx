@@ -19,7 +19,6 @@ import {
     ListSkeleton,
     MoreMenu,
     PrimaryButton,
-    RowActions,
     SearchInput,
     SecondaryButton,
     Switch,
@@ -130,7 +129,8 @@ const SkillsList: React.FC = () => {
                     <ListRows>
                         {filtered.map((skill) => (
                             <ListRow key={skill.name} onClick={() => toItem('skills', skill.name)}>
-                                {/* G4: the description is the grey line; who runs it is in ⋯ */}
+                                {/* G4: the description is the grey line. a skill only the user runs
+                                    says so after it (CN7) */}
                                 <span className="flex-1 min-w-0 flex flex-col">
                                     <span
                                         className={cn(
@@ -142,14 +142,10 @@ const SkillsList: React.FC = () => {
                                     </span>
                                     <span className="text-[12px] text-[#7B7A79] truncate">
                                         {skill.description}
+                                        {skill.runs === 'user' && ' · Only you'}
                                     </span>
                                 </span>
                                 <span className="flex items-center justify-end gap-2 shrink-0">
-                                    <RowActions
-                                        noun="skill"
-                                        onEdit={() => toItem('skills', skill.name)}
-                                        onDelete={() => setDeleting(skill.name)}
-                                    />
                                     <Switch
                                         checked={skill.enabled}
                                         label={`Turn ${skill.name} on or off`}
@@ -163,6 +159,10 @@ const SkillsList: React.FC = () => {
                                     <MoreMenu
                                         label={`${skill.name} options`}
                                         items={[
+                                            {
+                                                label: 'Edit',
+                                                onClick: () => toItem('skills', skill.name),
+                                            },
                                             ...(['agent', 'user'] as const).map((runs) => ({
                                                 label: RUNNER_LABEL[runs],
                                                 checked: skill.runs === runs,
@@ -356,10 +356,17 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
                 )}
                 <span className="flex-1" />
                 {saved && <DoneHint>Saved</DoneHint>}
-                <GhostButton onClick={() => guard(() => toTab('skills'))}>Cancel</GhostButton>
-                <WhiteButton type="submit" disabled={!canSave}>
-                    Save skill
-                </WhiteButton>
+                {/* a saved skill shows Cancel and Save only after a change (CN11) */}
+                {(isNew || isDirty) && (
+                    <>
+                        <GhostButton onClick={() => guard(() => toTab('skills'))}>
+                            Cancel
+                        </GhostButton>
+                        <WhiteButton type="submit" disabled={!canSave}>
+                            Save skill
+                        </WhiteButton>
+                    </>
+                )}
                 {existing && (
                     <MoreMenu
                         label="Skill options"

@@ -71,7 +71,9 @@ describe('Web Interactive ask_question Component (Ticket #590 - Seam 3)', () => 
                 answer: 'Vitest',
             })
             expect(onSubmitted).toHaveBeenCalledWith('Vitest')
-            expect(screen.getByText(/Response Delivered/i)).not.toBeNull()
+            // answered: the options fold into one line with the answer
+            expect(screen.queryByRole('button', { name: /Jest/i })).toBeNull()
+            expect(screen.getByText('Vitest')).not.toBeNull()
         })
     })
 
@@ -100,7 +102,7 @@ describe('Web Interactive ask_question Component (Ticket #590 - Seam 3)', () => 
         fireEvent.click(screen.getByRole('button', { name: /AWS/i }))
         fireEvent.click(screen.getByRole('button', { name: /Azure/i }))
 
-        const submitBtn = screen.getByRole('button', { name: /Submit Answer/i })
+        const submitBtn = screen.getByRole('button', { name: /^Submit$/i })
         fireEvent.click(submitBtn)
 
         await waitFor(() => {
@@ -131,6 +133,7 @@ describe('Web Interactive ask_question Component (Ticket #590 - Seam 3)', () => 
             />
         )
 
-        expect(screen.getByText(/Response Delivered: Monolith/i)).not.toBeNull()
+        expect(screen.getByText('Monolith')).not.toBeNull()
+        expect(screen.queryByRole('button', { name: /Microservices/i })).toBeNull()
     })
 })

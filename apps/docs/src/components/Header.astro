@@ -20,7 +20,7 @@ const { activePath = '/' } = Astro.props;
     <!-- Nav Items (Right): docs and the GitHub repo as text on all sizes -->
     <nav class="flex items-center gap-3.5 sm:gap-4 font-mono text-xs sm:text-sm shrink-0" aria-label="Main navigation">
       <a 
-        href="/docs" 
+        href="/docs/" 
         class={`transition-colors py-1 ${
           activePath.startsWith('/docs') ? 'text-[#87b2f4]' : 'text-[#475569]'
         }`}

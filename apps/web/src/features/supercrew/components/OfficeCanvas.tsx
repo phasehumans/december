@@ -12,17 +12,21 @@ import {
 import { cn } from '@/shared/lib/utils'
 
 const ROLES = Object.keys(ROLE_NAME) as Role[]
-const STILL_FRAME_MS = 6500
+export const STILL_FRAME_MS = 6500
 
 // live pixel office for the super crew card. animates only while it is on screen and the
 // user has not asked for reduced motion; otherwise it shows one still frame.
 // compact: for small frames. the office fills the frame without stretching (the sides are
 // cut off) and the name tags are left out, they do not fit at that size.
+// tagText: words for the tags in place of the names (the Super Crew intro says what each one is on).
+// still: one frame and no animation, for the dim office behind the intro's pictures.
 export const OfficeCanvas: React.FC<{
     className?: string
     style?: React.CSSProperties
     compact?: boolean
-}> = ({ className, style, compact = false }) => {
+    tagText?: Partial<Record<Role, string>>
+    still?: boolean
+}> = ({ className, style, compact = false, tagText, still = false }) => {
     const canvasRef = React.useRef<HTMLCanvasElement | null>(null)
     const tagRefs = React.useRef<Partial<Record<Role, HTMLSpanElement | null>>>({})
 
@@ -58,7 +62,7 @@ export const OfficeCanvas: React.FC<{
 
         const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         render(STILL_FRAME_MS)
-        if (reduceMotion) return
+        if (reduceMotion || still) return
 
         let frame = 0
         let visible = true
@@ -80,7 +84,7 @@ export const OfficeCanvas: React.FC<{
             cancelAnimationFrame(frame)
             observer?.disconnect()
         }
-    }, [])
+    }, [still])
 
     return (
         <div className={className} style={{ ...style, position: 'relative' }}>
@@ -93,6 +97,7 @@ export const OfficeCanvas: React.FC<{
                 style={{ imageRendering: 'pixelated' }}
             />
             {!compact &&
+                !still &&
                 ROLES.map((role) => (
                     <span
                         key={role}
@@ -101,7 +106,7 @@ export const OfficeCanvas: React.FC<{
                         }}
                         className="absolute hidden pointer-events-none whitespace-nowrap rounded-[4px] border border-[#282828] bg-[#1F1F1F] px-[3px] text-[8px] leading-[12px] font-medium text-[#EDEDEF]"
                     >
-                        {ROLE_NAME[role]}
+                        {tagText?.[role] ?? ROLE_NAME[role]}
                     </span>
                 ))}
         </div>

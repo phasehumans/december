@@ -2,12 +2,7 @@ import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
 
-import {
-    CreateSecretSchema,
-    BulkCreateSecretsSchema,
-    SecretNameParamsSchema,
-    SecretRepoQuerySchema,
-} from './secrets.schema'
+import { CreateSecretSchema, SecretNameParamsSchema, SecretRepoQuerySchema } from './secrets.schema'
 import { secretsService } from './secrets.service'
 
 import type { Request, Response } from 'express'
@@ -54,19 +49,6 @@ const createSecret = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'secret created successfully', { secret }, 201)
 })
 
-const bulkCreateSecrets = asyncHandler(async (req: Request, res: Response) => {
-    const userId = req.user?.userId
-    if (!userId) throw new AppError('unauthorized', 401)
-
-    const data = BulkCreateSecretsSchema.parse(req.body)
-    const result = await secretsService.bulkCreateSecrets({
-        userId,
-        secrets: data.secrets,
-        repoFullName: data.repoFullName,
-    })
-    return sendSuccess(res, 'secrets created successfully', result, 201)
-})
-
 const deleteSecret = asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
@@ -81,6 +63,5 @@ export const secretsController = {
     getSecrets,
     getSecretValue,
     createSecret,
-    bulkCreateSecrets,
     deleteSecret,
 }

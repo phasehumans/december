@@ -3,8 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { ProfileRepositoriesSkeleton } from './ProfileSettingsSkeleton'
-import { RepositoryAccounts } from './RepositoryAccounts'
-import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
+import { SettingsPageHeader } from './SettingsPageHeader'
 import {
     boxSurfaceClass,
     listEmptyClass,
@@ -24,15 +23,12 @@ import {
     isGithubConnectRequested,
     readGithubConnectError,
 } from '@/features/profile/hooks/useGithubConnection'
-import { useGitlabConnection } from '@/features/profile/hooks/useGitlabConnection'
 import { ListArt, RelativeTime, type ListArtKind } from '@/features/sessions/components/ListParts'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
 interface ProfileRepositoriesSettingsProps {
     isGithubConnected: boolean
-    /** the connected GitHub account, shown on its Accounts row */
-    githubUsername?: string | null
     onConnectGithub: () => void
 }
 
@@ -139,13 +135,12 @@ const RepoNoteLine: React.FC<{
 
 export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsProps> = ({
     isGithubConnected,
-    githubUsername,
     onConnectGithub,
 }) => {
     const [searchQuery, setSearchQuery] = useState('')
 
+    // GitHub only (RP3): GitLab has no connect, reconnect or repositories on this page
     const reposQuery = useConnectedRepos({ enabled: true, isGithubConnected })
-    const gitlab = useGitlabConnection()
     // read once from the address, then the address is cleaned (B6)
     const [githubConnectError] = useState(readGithubConnectError)
     const [githubRequested] = useState(isGithubConnectRequested)
@@ -159,24 +154,17 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
         setSearchParams(next, { replace: true })
     }, [searchParams, setSearchParams])
 
-    const connectGitlab = () => {
-        window.location.href = gitlab.connectUrl('/settings/repositories')
-    }
-
-    const anyConnected = isGithubConnected || gitlab.isConnected
-    const canConnectGitlab = gitlab.isAvailable && !gitlab.isConnected
+    const anyConnected = isGithubConnected
     const query = searchQuery.trim().toLowerCase()
     const shownRepos = reposQuery.repos.filter((repo) => matchesSearch(repo, query))
-    // until the GitLab status is in, "not connected" cannot be told from "loading" (B4)
-    const isLoading = reposQuery.isLoading || !reposQuery.isGitlabReady || isSkeletonPreviewActive()
+    // the skeleton shows until the GitHub list is in
+    const isLoading = reposQuery.isLoading || isSkeletonPreviewActive()
 
-    const hostLabel = { github: 'GitHub', gitlab: 'GitLab' } as const
+    const hostLabel = { github: 'GitHub' } as const
     const hostStates: { host: keyof typeof hostLabel; state: RepoHostState }[] = [
         { host: 'github', state: reposQuery.githubState },
-        { host: 'gitlab', state: reposQuery.gitlabState },
     ]
-    const reconnect = (host: keyof typeof hostLabel) =>
-        host === 'github' ? onConnectGithub() : connectGitlab()
+    const reconnect = () => onConnectGithub()
 
     // L5-A: what did not load while something else did
     const noteLines: React.ReactNode[] = []
@@ -187,7 +175,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                     <RepoNoteLine
                         key={`${host}-reconnect`}
                         text={`${hostLabel[host]} needs to be connected again.`}
-                        action={{ label: 'Reconnect', onClick: () => reconnect(host) }}
+                        action={{ label: 'Reconnect', onClick: reconnect }}
                     />
                 )
             } else if (state === 'error') {
@@ -223,15 +211,12 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
 
         if (!anyConnected) {
             return (
-                // the Accounts rows above hold the connect buttons (U7-A)
-                <RepoEmptyBox
-                    art="connect"
-                    title={
-                        canConnectGitlab
-                            ? 'Connect GitHub or GitLab to see your repositories'
-                            : 'Connect GitHub to see your repositories'
-                    }
-                />
+                // the only place to connect GitHub on this page (RP1)
+                <RepoEmptyBox art="connect" title="Connect GitHub to see your repositories">
+                    <button type="button" onClick={onConnectGithub} className={outlineButtonClass}>
+                        Connect GitHub
+                    </button>
+                </RepoEmptyBox>
             )
         }
 
@@ -243,11 +228,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                         art="connect"
                         title={`${hostLabel[firstFailedHost]} needs to be connected again`}
                     >
-                        <button
-                            type="button"
-                            onClick={() => reconnect(firstFailedHost)}
-                            className={outlineButtonClass}
-                        >
+                        <button type="button" onClick={reconnect} className={outlineButtonClass}>
                             Reconnect {hostLabel[firstFailedHost]}
                         </button>
                     </RepoEmptyBox>
@@ -313,15 +294,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                 }
             />
 
-            <RepositoryAccounts
-                isGithubConnected={isGithubConnected}
-                githubUsername={githubUsername}
-                onConnectGithub={onConnectGithub}
-                gitlab={gitlab}
-            />
-
-            <section className="flex flex-col mt-6" aria-label="Repositories">
-                <SettingsSectionHeading title="Repositories" />
+            <section className="flex flex-col" aria-label="Repositories">
                 <div className="flex flex-col gap-4">
                     {/* nothing connected: no toolbar (L2-A) */}
                     {anyConnected && (
@@ -353,7 +326,6 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                                         />
                                     </button>
                                 </Tooltip>
-                                {/* connecting an account is on its Accounts row */}
                                 {isGithubConnected && (
                                     <button
                                         type="button"
@@ -374,11 +346,6 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                     )}
                     {githubRequested && githubConnectError && (
                         <p className="text-[12.5px] text-[#9A9998]">{githubConnectError}</p>
-                    )}
-                    {gitlab.connectError && (
-                        <p role="alert" className="text-[12.5px] text-red-400">
-                            {gitlab.connectError}
-                        </p>
                     )}
 
                     {renderBody()}

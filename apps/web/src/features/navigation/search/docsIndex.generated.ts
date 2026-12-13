@@ -4,7 +4,7 @@ type DocsIndexEntry = { slug: string; title: string; keywords: string[] }
 export const DOCS_INDEX: DocsIndexEntry[] = [
     {
         slug: 'agent-loop',
-        title: 'Agent Reasoning Loop',
+        title: 'Agent loop',
         keywords: [
             'learn how december reads your code, makes changes, and checks its work.',
             'the four steps',
@@ -18,7 +18,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'cli',
-        title: 'CLI Reference',
+        title: 'CLI reference',
         keywords: [
             'every command, flag, and keyboard shortcut in the december cli.',
             'overview',
@@ -30,7 +30,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'configuration',
-        title: 'Configuration & Project Rules',
+        title: 'Configuration',
         keywords: [
             'set your project rules, cli settings, environment variables, and ignored files.',
             'project rules (agents.md)',
@@ -45,19 +45,8 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         ],
     },
     {
-        slug: 'quickstart',
-        title: 'Getting Started with December',
-        keywords: [
-            'start your first december session in the terminal or in december cloud.',
-            'use december in your terminal',
-            'install the cli',
-            'connect a model',
-            'use december cloud',
-        ],
-    },
-    {
         slug: 'checkpoints',
-        title: 'Git Checkpoints',
+        title: 'Git checkpoints',
         keywords: [
             'learn how december saves your files at each turn so you can undo a change with one command.',
             'automatic restore points',
@@ -66,7 +55,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'worktrees',
-        title: 'Git Worktrees & Safe Isolation',
+        title: 'Git worktrees',
         keywords: [
             'let december make large or risky changes in a separate git worktree, away from your working folder.',
             'overview',
@@ -110,7 +99,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'previews',
-        title: 'Live Sandboxed Previews',
+        title: 'Live previews',
         keywords: [
             'see your app running in december cloud with a live preview.',
             'live browser previews',
@@ -120,7 +109,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'mcp',
-        title: 'Model Context Protocol (MCP)',
+        title: 'MCP servers',
         keywords: [
             'connect mcp servers to december to give it more tools, such as databases and github.',
             'overview',
@@ -135,12 +124,13 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'integrations',
-        title: 'Model Providers & Bring Your Own Key (BYOK)',
+        title: 'Model providers and your own keys',
         keywords: [
             'connect december to a plan you already pay for, to december credits, or to your own api keys.',
             'three ways to connect',
             'bring your own key (byok)',
             'supported providers',
+            'all providers',
             'configuring keys',
             'december credits in december cloud',
             'add credits and get a receipt',
@@ -151,8 +141,19 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         ],
     },
     {
+        slug: 'artifacts',
+        title: 'Plans and artifacts',
+        keywords: [
+            'get a plan from december and approve it before december changes your code.',
+            'overview',
+            'make a plan',
+            'approve, refine, or reject the plan',
+            'where the plan lives',
+        ],
+    },
+    {
         slug: 'plugins',
-        title: 'Plugins & Marketplaces',
+        title: 'Plugins',
         keywords: [
             'use /plugin to install, turn on or off, and remove plugins, skills, and mcp servers.',
             'overview',
@@ -167,7 +168,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'memory',
-        title: 'Project Rules & /learn',
+        title: 'Project rules and /learn',
         keywords: [
             'give december project rules that it reads in every session, and save lessons with /learn.',
             'overview',
@@ -178,7 +179,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'prompting',
-        title: 'Prompting Guide',
+        title: 'Prompting guide',
         keywords: [
             'write prompts that help december finish refactors, test fixes, and new projects.',
             'effective prompting strategies',
@@ -190,8 +191,19 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         ],
     },
     {
+        slug: 'quickstart',
+        title: 'Quickstart',
+        keywords: [
+            'start your first december session in the terminal or in december cloud.',
+            'use december in your terminal',
+            'install the cli',
+            'connect a model',
+            'use december cloud',
+        ],
+    },
+    {
         slug: 'security',
-        title: 'Security & Isolation',
+        title: 'Security',
         keywords: [
             'learn how december protects your code, files, and api keys.',
             'security & privacy model',
@@ -202,19 +214,8 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         ],
     },
     {
-        slug: 'artifacts',
-        title: 'Session Artifacts & Planning',
-        keywords: [
-            'get a plan from december and approve it before december changes your code.',
-            'overview',
-            'make a plan',
-            'approve, refine, or reject the plan',
-            'where the plan lives',
-        ],
-    },
-    {
         slug: 'skills',
-        title: 'Skills & Playbooks',
+        title: 'Skills',
         keywords: [
             'install and write skills that teach december how to do a task in your project.',
             'overview',
@@ -230,7 +231,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'slash-commands',
-        title: 'Slash Commands Reference',
+        title: 'Slash commands',
         keywords: [
             'every slash command you can type in the december cli and in december cloud.',
             'available slash commands',
@@ -263,7 +264,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'architecture',
-        title: 'System Architecture',
+        title: 'System architecture',
         keywords: [
             'learn how the cli, december cloud, and sandboxes work together.',
             'system overview',
@@ -274,7 +275,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
     },
     {
         slug: 'troubleshooting',
-        title: 'Troubleshooting & FAQ',
+        title: 'Troubleshooting',
         keywords: [
             'fix common problems with sign-in, ports, rate limits, unwanted edits, and long tasks.',
             'december cannot find your api key (401 unauthorized)',

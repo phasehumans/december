@@ -1,5 +1,6 @@
 import { runAgentLoop, AgentHarness } from '@december/agent'
 import { prisma } from '@december/database'
+import { modelReadsImages } from '@december/providers'
 import { isGithubRun } from '@december/shared'
 import { AskQuestionTool, CORE_TOOLS, DEFERRED_TOOLS } from '@december/tools'
 import { Sandbox } from 'e2b'
@@ -11,7 +12,9 @@ import {
     readSessionTitle,
     withAccountContext,
 } from './account-context'
+import { artifactSharedEvent } from './artifacts'
 import { readJobAttachments, writeTurnAttachments } from './attachments'
+import { COMPUTER_PROMPT_LINE, computerToolFor } from './computer-tool'
 import {
     buildSkillRules,
     connectAgentMcpServers,
@@ -45,7 +48,9 @@ import {
     prismaSavedConversationStore,
     savedConversationRepository,
 } from './saved-conversation'
+import { ScreenService } from './screen.service'
 import { buildDenyRulesHook, buildTurnPrompt, createTurnCheckpoint } from './session-commands'
+import { createShareFileTool, SHARE_FILE_PROMPT_LINE } from './share-file-tool'
 import { shellQuote } from './shell-quote'
 import { TerminalBridgeService } from './terminal-bridge.service'
 
@@ -539,6 +544,12 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
             activeSandboxes.get(sessionId) ||
             (sandboxId ? activeSandboxes.get(sandboxId) : undefined)
 
+        // the screen stops with the pause (CU2-B); its sockets close. never throws
+        await ScreenService.stopScreen({
+            sessionId,
+            sandbox: sandbox || remoteSandboxes.get(sessionId)?.sandbox,
+        })
+
         if (sandbox) {
             if (typeof sandbox.pause === 'function') {
                 await sandbox.pause()
@@ -1001,9 +1012,16 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     }
 
     const effectiveSandboxId = sandboxId || sessionId
+    // the screen starts before the first computer or browser step (CU2-B)
+    const ensureRunScreen = async () => {
+        const sandbox = activeSandboxes.get(effectiveSandboxId)
+        if (!sandbox) throw new Error('the computer is not running')
+        return ScreenService.ensureScreen(sessionId, sandbox)
+    }
     const adapter = new RemotePlatformAdapter(effectiveSandboxId, {
         sessionId,
         redisClient: getRedisPub(),
+        ensureScreen: ensureRunScreen,
         // the inbox item, the toast and the push come from the server's AskQuestionPrompt
         // handler (markQuestionAsked), which checks the user's level and an open tab
         onQuestionSettled: () => clearPendingQuestion(sessionId, getRedisPub()),
@@ -1066,6 +1084,38 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     // a pull request only when the user asks for one: this tool saves the ask on the session
     const pullRequestTool = await loadOpenPullRequestTool(sessionId)
 
+    // files the agent shares with the user land in the Artifacts tab of the session
+    const shareFileTool = sessionId
+        ? createShareFileTool({
+              sessionId,
+              exec: (command) => adapter.bash.exec(command),
+              readBytes: async (path) => {
+                  const sandbox = activeSandboxes.get(effectiveSandboxId)
+                  if (!sandbox?.files?.read) throw new Error('the sandbox is not connected')
+                  return sandbox.files.read(path, { format: 'bytes' })
+              },
+              publish: (artifact) =>
+                  emitSessionEvent({ sessionId, event: artifactSharedEvent(sessionId, artifact) }),
+          })
+        : null
+
+    // the screen with the mouse and the keyboard (CU4-B), only for models that read images
+    const computerTool = sessionId
+        ? computerToolFor({
+              readsImages: modelReadsImages(model),
+              sessionId,
+              exec: (command) => adapter.bash.exec(command),
+              readBytes: async (path) => {
+                  const sandbox = activeSandboxes.get(effectiveSandboxId)
+                  if (!sandbox?.files?.read) throw new Error('the sandbox is not connected')
+                  return sandbox.files.read(path, { format: 'bytes' })
+              },
+              ensureScreen: ensureRunScreen,
+              publish: (event) => emitSessionEvent({ sessionId, event }),
+              redis: getRedisPub(),
+          })
+        : null
+
     // the real conversation of the session (AgentContext): every save of the agent writes
     // it, and the next run goes on from it. a run with no prompt sequence keeps none
     const contextRow = await prisma.session
@@ -1087,6 +1137,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             ...tools,
             ...(memoryTool ? [memoryTool] : []),
             ...(pullRequestTool ? [pullRequestTool] : []),
+            ...(shareFileTool ? [shareFileTool] : []),
+            ...(computerTool ? [computerTool] : []),
         ],
         deferredTools: DEFERRED_TOOLS,
         ...(savedConversation ? { sessionRepository: savedConversation } : {}),
@@ -1096,7 +1148,15 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         localDiscovery: false,
         sessionId,
         userId,
-        userRules: accountRules || undefined,
+        // the agent's own rules have no cloud part: the share_file line joins the user's rules
+        userRules:
+            [
+                accountRules,
+                shareFileTool ? SHARE_FILE_PROMPT_LINE : '',
+                computerTool ? COMPUTER_PROMPT_LINE : '',
+            ]
+                .filter(Boolean)
+                .join('\n\n') || undefined,
         runtime: 'cloud',
         availableSecrets: secretKeys,
         // the session's effort is the agent's reasoning level; runs started without one

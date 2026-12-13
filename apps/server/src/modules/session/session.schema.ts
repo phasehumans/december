@@ -331,6 +331,13 @@ export const browserStepsParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
 
+export const browserStepsQuerySchema = z.object({
+    limit: z.preprocess(
+        (val) => (val !== undefined && val !== '' ? Number(val) : undefined),
+        z.number().int().min(1).max(300).default(50)
+    ),
+})
+
 export const browserStepParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
     stepId: z.string().regex(/^[a-z0-9-]{1,40}$/, 'Invalid step id'),

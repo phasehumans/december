@@ -1,6 +1,7 @@
 import type { Message, MessageBlock } from '@/features/chat/types'
 
 import { planItemsFromInput, planProgress, type PlanItem } from '@/features/chat/lib/agentPlan'
+import { isComputerTool } from '@/features/chat/lib/computerSteps'
 import { errorFactsOf, type RunErrorFacts } from '@/features/chat/lib/runError'
 import {
     classifyTool,
@@ -19,12 +20,33 @@ import { parseInlineThoughtBlocks } from '@/features/chat/utils/thoughtParser'
 export type ChatRow =
     | { type: 'user'; key: string; message: Message }
     | { type: 'turn'; key: string; messages: Message[]; startIndex: number }
+    /** a SYSTEM message with a notice block: one quiet line, in time order between the turns */
+    | { type: 'notice'; key: string; message: Message; text: string }
+
+/**
+ * the words of a notice row: "You put notes.pdf on the Desktop", "You restarted Chromium".
+ * Null for any other message, and for a SYSTEM message without a notice block
+ */
+export const noticeTextOf = (message: Message): string | null => {
+    if (message.role !== 'system') return null
+    for (const block of message.blocks ?? []) {
+        if (block.type === 'notice' && typeof block.text === 'string' && block.text.trim()) {
+            return block.text.trim()
+        }
+    }
+    return null
+}
 
 export const groupChatRows = (messages: Message[]): ChatRow[] => {
     const rows: ChatRow[] = []
     messages.forEach((message, index) => {
         if (message.role === 'user') {
             rows.push({ type: 'user', key: message.id, message })
+            return
+        }
+        const notice = noticeTextOf(message)
+        if (notice) {
+            rows.push({ type: 'notice', key: message.id, message, text: notice })
             return
         }
         const last = rows[rows.length - 1]
@@ -48,6 +70,8 @@ export type TurnItem =
           streaming: boolean
       }
     | { kind: 'explore'; key: string; blocks: CommandBlock[] }
+    /** DT2-B: every computer and browser step of the turn, in one row where the first was */
+    | { kind: 'computer'; key: string; blocks: CommandBlock[] }
     | { kind: 'tool'; key: string; block: CommandBlock }
     | {
           kind: 'file'
@@ -70,11 +94,15 @@ export type TurnItem =
     | { kind: 'error'; key: string; error: string; facts: RunErrorFacts }
 
 const isStep = (item: TurnItem) =>
-    item.kind === 'explore' || item.kind === 'tool' || item.kind === 'file' || item.kind === 'plan'
+    item.kind === 'explore' ||
+    item.kind === 'computer' ||
+    item.kind === 'tool' ||
+    item.kind === 'file' ||
+    item.kind === 'plan'
 
 /** the number of tool calls an item stands for */
 const stepsIn = (item: TurnItem): number =>
-    item.kind === 'explore' ? item.blocks.length : isStep(item) ? 1 : 0
+    item.kind === 'explore' || item.kind === 'computer' ? item.blocks.length : isStep(item) ? 1 : 0
 
 /**
  * The rows of one assistant turn, in order. Back-to-back reads, searches and lists share one
@@ -85,6 +113,7 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
     const items: TurnItem[] = []
     let planOpen = planOpenBefore
     let explore: { key: string; blocks: CommandBlock[] } | null = null
+    let computer: { kind: 'computer'; key: string; blocks: CommandBlock[] } | null = null
 
     const endExplore = () => {
         if (explore) items.push({ kind: 'explore', ...explore })
@@ -148,6 +177,16 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
                     return
                 }
                 case 'command': {
+                    if (isComputerTool(block.toolName)) {
+                        endExplore()
+                        if (computer) {
+                            computer.blocks.push(block)
+                        } else {
+                            computer = { kind: 'computer', key, blocks: [block] }
+                            items.push(computer)
+                        }
+                        return
+                    }
                     const kind = classifyTool(block.toolName)
                     if (kind === 'explore') {
                         if (!explore) explore = { key, blocks: [] }

@@ -107,3 +107,77 @@ export const writeSandboxFile = async (options: SandboxFileWriteOptions): Promis
     const sandbox = await Sandbox.connect(sandboxId, { apiKey })
     await sandbox.files.write(path, content)
 }
+
+export interface SandboxBytesWriteOptions {
+    sandboxId?: string | null
+    path: string
+    content: Uint8Array
+}
+
+export interface SandboxFileStreamOptions {
+    sandboxId?: string | null
+    path: string
+}
+
+let mockSandboxBytesWriter: ((options: SandboxBytesWriteOptions) => Promise<void>) | null = null
+let mockSandboxFileStreamer:
+    | ((options: SandboxFileStreamOptions) => Promise<ReadableStream<Uint8Array>>)
+    | null = null
+
+export const setMockSandboxBytesWriter = (
+    writer: ((options: SandboxBytesWriteOptions) => Promise<void>) | null
+) => {
+    mockSandboxBytesWriter = writer
+}
+
+export const setMockSandboxFileStreamer = (
+    streamer: ((options: SandboxFileStreamOptions) => Promise<ReadableStream<Uint8Array>>) | null
+) => {
+    mockSandboxFileStreamer = streamer
+}
+
+/**
+ * Writes a binary file into the sandbox through the E2B file API (a file dropped on the
+ * Computer tab). With no E2B key, a mock- id or in tests it writes nothing.
+ */
+export const writeSandboxBytes = async (options: SandboxBytesWriteOptions): Promise<void> => {
+    if (mockSandboxBytesWriter) {
+        return mockSandboxBytesWriter(options)
+    }
+
+    const { sandboxId, path, content } = options
+
+    const apiKey = env.E2B_API_KEY
+    if (!apiKey || !sandboxId || sandboxId.startsWith('mock-') || process.env.NODE_ENV === 'test') {
+        return
+    }
+
+    const sandbox = await Sandbox.connect(sandboxId, { apiKey })
+    const bytes = content.buffer.slice(
+        content.byteOffset,
+        content.byteOffset + content.byteLength
+    ) as ArrayBuffer
+    await sandbox.files.write(path, bytes)
+}
+
+/**
+ * Reads a file of the sandbox as a stream through the E2B file API, so a big file never
+ * sits in memory. With no E2B key, a mock- id or in tests it gives an empty stream.
+ */
+export const streamSandboxFile = async (
+    options: SandboxFileStreamOptions
+): Promise<ReadableStream<Uint8Array>> => {
+    if (mockSandboxFileStreamer) {
+        return mockSandboxFileStreamer(options)
+    }
+
+    const { sandboxId, path } = options
+
+    const apiKey = env.E2B_API_KEY
+    if (!apiKey || !sandboxId || sandboxId.startsWith('mock-') || process.env.NODE_ENV === 'test') {
+        return new Blob([]).stream()
+    }
+
+    const sandbox = await Sandbox.connect(sandboxId, { apiKey })
+    return sandbox.files.read(path, { format: 'stream' })
+}

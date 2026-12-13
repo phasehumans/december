@@ -36,28 +36,6 @@ export type CreateSecret = {
     repoFullName?: string | null
 }
 
-export type BulkCreateSecretItem = {
-    name: string
-    value: string
-    note?: string | null
-    repoFullName?: string | null
-}
-
-export type BulkCreateSecrets = {
-    userId: string
-    secrets: BulkCreateSecretItem[]
-    /** the repository of every item that names none */
-    repoFullName?: string | null
-}
-
-export type BulkUpsertSecretItem = {
-    name: string
-    encryptedValue: string
-    note?: string | null
-    /** as the database keeps it: lower case, '' for all repositories */
-    repoFullName?: string
-}
-
 export type GetSecrets = {
     userId: string
 }

@@ -290,6 +290,7 @@ const getOnboarding = async (data: GetOnboarding): Promise<OnboardingState> => {
             : source.githubConnected
               ? { accountLogin: source.githubUsername }
               : null,
+        githubApp: installation !== null,
         gitlab: gitlab ? { username: gitlab.username } : null,
         wallet: { balanceInCents: source.creditBalance },
         ownKey: ownKey ? { provider: ownKey.provider, keyHint: ownKey.keyHint } : null,

@@ -10,7 +10,7 @@ if (!globalThis.document) {
 const { render, screen, fireEvent, cleanup, waitFor, act } = await import('@testing-library/react')
 const { MemoryRouter } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
-const { generationAPI } = await import('../src/features/generation/api/generation')
+const { sandboxAPI } = await import('../src/features/profile/api/sandbox')
 const { takeHomePrefill } = await import('../src/features/home/prefill')
 const { MobileMenuSheet } = await import('../src/features/navigation/components/MobileMenuSheet')
 const { RecentSessions } = await import('../src/features/navigation/components/RecentSessions')
@@ -186,11 +186,13 @@ describe('sidebar Recent list', () => {
             )
         ).toBe(true)
 
-        // no session runs and has a pull request
+        // no session runs and has a pull request. Clear filters in the menu (H2-A) turns
+        // every filter off and goes away with them
         expect(await screen.findByText('No sessions found')).toBeTruthy()
-        fireEvent.click(screen.getByText('Clear filters'))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Clear filters' }))
         expect(await screen.findByText('Merged one')).toBeTruthy()
         expect(screen.queryByText('· 2 filters', { exact: false })).toBeNull()
+        expect(screen.queryByRole('menuitem', { name: 'Clear filters' })).toBeNull()
     })
 
     test('the old saved view (show: running) still turns the Running filter on', async () => {
@@ -232,7 +234,12 @@ describe('sidebar Recent list', () => {
         spyOn(sessionAPI, 'getSessions').mockImplementation(async (filters?: any) => ({
             sessions: listFor(filters) as any,
         }))
-        const stop = spyOn(generationAPI, 'stopSessionStream').mockImplementation(() => {})
+        // Stop session for each: ends the run and pauses the sandbox (X1-A)
+        const stop = spyOn(sandboxAPI, 'stop').mockImplementation(async (id: string) => ({
+            sessionId: id,
+            vmStatus: 'STOPPED',
+            sandboxStatus: 'PAUSED',
+        }))
         renderRecent()
         await screen.findByText('Running one')
 
@@ -240,7 +247,9 @@ describe('sidebar Recent list', () => {
         fireEvent.click(await screen.findByRole('menuitem', { name: 'Stop running sessions' }))
         expect(stop).not.toHaveBeenCalled()
         fireEvent.click(screen.getByRole('menuitem', { name: 'Stop 2 sessions?' }))
-        expect(stop.mock.calls.map((c: any[]) => c[0]).sort()).toEqual(['run', 'start'])
+        await waitFor(() =>
+            expect(stop.mock.calls.map((c: any[]) => c[0]).sort()).toEqual(['run', 'start'])
+        )
         expect(screen.queryByRole('menu', { name: 'Sort and filter' })).toBeNull()
     })
 
@@ -304,7 +313,7 @@ describe('sidebar Recent list', () => {
         fireEvent.click(optionsOf('Merged one'))
         let menu = screen.getByRole('menu', { name: 'Session options' })
         expect(menu.textContent).not.toContain('Open pull request')
-        expect(menu.textContent).not.toContain('New in this repo')
+        expect(menu.textContent).not.toContain('New session in this repo')
         expect(menu.textContent).not.toContain('Open in new tab')
         fireEvent.keyDown(document, { key: 'Escape' })
         expect(screen.queryByRole('menu', { name: 'Session options' })).toBeNull()
@@ -320,7 +329,7 @@ describe('sidebar Recent list', () => {
         fireEvent.click(optionsOf('Running one'))
         menu = screen.getByRole('menu', { name: 'Session options' })
         expect(menu.textContent).not.toContain('Open pull request')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'New in this repo' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'New session in this repo' }))
         expect(asked).toHaveBeenCalledTimes(1)
         const prefill = takeHomePrefill()
         expect(prefill?.repo?.fullName).toBe('phasehumans/december')
@@ -404,7 +413,7 @@ describe('sidebar Recent list', () => {
 
         fireEvent.click(screen.getAllByLabelText('Session options')[0])
         const menu = screen.getByRole('menu', { name: 'Session options' })
-        for (const label of ['Rename', 'Tags', 'Archive', 'Stop', 'Delete']) {
+        for (const label of ['Rename', 'Edit tags', 'Archive', 'Stop session', 'Delete']) {
             expect(menu.textContent).toContain(label)
         }
 
@@ -421,6 +430,60 @@ describe('sidebar Recent list', () => {
         fireEvent.click(screen.getByText('Undo'))
         await waitFor(() => expect(unarchive).toHaveBeenCalledWith('run'))
         expect(await screen.findByText('Running one')).toBeTruthy()
+    })
+
+    test('row ⋯ has the workspace menu rows: copy link, insights, feedback, report', async () => {
+        spyOn(sessionAPI, 'getSessions').mockImplementation(async () => ({
+            sessions: SESSIONS as any,
+        }))
+        spyOn(sessionAPI, 'getSessionUsage').mockImplementation(async () => ({
+            inputTokens: 1200,
+            outputTokens: 300,
+            totalTokens: 1500,
+            costInCents: 4,
+            byModel: [],
+        }))
+        spyOn(sessionAPI, 'getContext').mockImplementation(async () => null as any)
+        const copied: string[] = []
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: async (text: string) => void copied.push(text) },
+        })
+        renderRecent()
+        await screen.findByText('Running one')
+
+        const openRowMenu = () => {
+            fireEvent.click(screen.getAllByLabelText('Session options')[0])
+            return screen.getByRole('menu', { name: 'Session options' })
+        }
+
+        const menu = openRowMenu()
+        for (const label of ['Copy link', 'Session insights', 'Give feedback', 'Report session']) {
+            expect(menu.textContent).toContain(label)
+        }
+
+        // Copy link shows "Link copied" for a moment, then the menu closes
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
+        await waitFor(() => expect(copied).toEqual([`${window.location.origin}/sessions/run`]))
+        expect(await screen.findByText('Link copied')).toBeTruthy()
+        await act(() => new Promise((resolve) => setTimeout(resolve, 800)))
+        expect(screen.queryByRole('menu', { name: 'Session options' })).toBeNull()
+
+        openRowMenu()
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Session insights' }))
+        expect(screen.queryByRole('menu', { name: 'Session options' })).toBeNull()
+        expect(await screen.findByText('Session insights')).toBeTruthy()
+        // the insights read this session
+        await waitFor(() => expect(sessionAPI.getSessionUsage).toHaveBeenCalledWith('run'))
+        cleanup()
+
+        renderRecent()
+        await screen.findByText('Running one')
+        openRowMenu()
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Report session' }))
+        expect(
+            await screen.findByText('Tell us what went wrong. We get the session with your report.')
+        ).toBeTruthy()
     })
 })
 

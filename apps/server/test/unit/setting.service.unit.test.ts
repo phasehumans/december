@@ -197,6 +197,7 @@ describe('Setting Service - Unit Tests', () => {
                 expect(state.completedAt).toBeNull()
                 expect(state.step).toBeNull()
                 expect(state.steps).toEqual({ models: false, github: false })
+                expect(state.githubApp).toBe(false)
             } finally {
                 settingRepository.findOnboardingSource = originalFind
             }
@@ -216,7 +217,26 @@ describe('Setting Service - Unit Tests', () => {
                 expect(state.step).toBe('models')
                 expect(state.steps).toEqual({ models: true, github: true })
                 expect(state.github).toEqual({ accountLogin: 'octo' })
+                expect(state.githubApp).toBe(true)
                 expect(state.ownKey).toEqual({ provider: 'anthropic', keyHint: 'a9F2' })
+            } finally {
+                settingRepository.findOnboardingSource = originalFind
+            }
+        })
+
+        it('getOnboarding should not count a github sign-in without the app as the app', async () => {
+            const originalFind = settingRepository.findOnboardingSource
+            settingRepository.findOnboardingSource = (async () => ({
+                ...baseSource,
+                githubConnected: true,
+                githubUsername: 'octo',
+            })) as any
+
+            try {
+                const state = await settingService.getOnboarding({ userId: 'u1' })
+                expect(state.steps.github).toBe(true)
+                expect(state.github).toEqual({ accountLogin: 'octo' })
+                expect(state.githubApp).toBe(false)
             } finally {
                 settingRepository.findOnboardingSource = originalFind
             }

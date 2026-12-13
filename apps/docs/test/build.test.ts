@@ -87,10 +87,14 @@ describe('apps/docs static build verification', () => {
             file.endsWith('.mdx')
         ).length
         expect(rssXml.match(/<item>/g)?.length).toBe(postCount)
-        expect(rssXml).toContain('<link>https://trydecember.com/blog/sent-folder</link>')
+        expect(rssXml).toContain('<link>https://trydecember.com/blog/sent-folder/</link>')
+        // the guid keeps the address without "/": a new guid makes feed readers send the post again
+        expect(rssXml).toContain(
+            '<guid isPermaLink="true">https://trydecember.com/blog/sent-folder</guid>'
+        )
         // Newest first: the May post comes after the November post
-        expect(rssXml.indexOf('/blog/sent-folder</link>')).toBeLessThan(
-            rssXml.indexOf('/blog/context-rot</link>')
+        expect(rssXml.indexOf('/blog/sent-folder/</link>')).toBeLessThan(
+            rssXml.indexOf('/blog/context-rot/</link>')
         )
         expect(rssXml).not.toContain('Invalid Date')
 

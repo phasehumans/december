@@ -118,6 +118,8 @@ describe('the diff parser', () => {
             type: 'hunk',
             content: '@@ -40,3 +40,3 @@',
             section: 'export const login',
+            oldStart: 40,
+            newStart: 40,
         })
         expect(lines[lines.length - 1]).toEqual({
             type: 'note',
@@ -236,7 +238,9 @@ describe('the Changes tab', () => {
     test('Open in Editor asks the Editor tab for that file at its first changed line', () => {
         useAppStore.setState({ gitDiff: NEW_FILE })
         render(<ChangesWorkspace />)
-        fireEvent.click(screen.getByRole('button', { name: 'Open in Editor' }))
+        // Open in Editor is a row of the file's ⋯ menu (OP-A)
+        fireEvent.click(screen.getByRole('button', { name: 'More for rate-limit.ts' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Editor' }))
         expect(peekWorkspaceFilePath()).toBe('apps/server/src/lib/rate-limit.ts')
         expect(peekWorkspaceFileLine()).toBe(1)
     })

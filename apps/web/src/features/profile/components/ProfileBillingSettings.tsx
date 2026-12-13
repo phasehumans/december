@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { AddCreditsModal } from './AddCreditsModal'
 import { BillingLimitsSection } from './BillingSections'
@@ -20,7 +21,11 @@ import {
 import { SettingsEmptyArt, SettingsPage, SettingsSection } from './SettingsUi'
 
 import { billingAPI, type BillingTransaction } from '@/features/billing/api/billing'
-import { useBillingOverview, useBillingTransactions } from '@/features/billing/hooks/useBillingData'
+import {
+    useBillingOverview,
+    useBillingTransactions,
+    useCreditsHistory,
+} from '@/features/billing/hooks/useBillingData'
 import { profileAPI } from '@/features/profile/api/profile'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { downloadBlob } from '@/shared/lib/downloadBlob'
@@ -53,8 +58,9 @@ const DETAILS: Record<BillingTransaction['kind'], string> = {
 const detailsOf = (tx: BillingTransaction) =>
     tx.kind === 'code' && tx.code ? `Code ${tx.code}` : DETAILS[tx.kind]
 
+// done is the normal case, so it is grey: only a failure has a colour
 const STATUS = {
-    SUCCESS: { label: 'Paid', color: 'text-emerald-500' },
+    SUCCESS: { label: 'Paid', color: 'text-[#9A9998]' },
     FAILED: { label: 'Failed', color: 'text-red-500' },
 } as const
 
@@ -62,6 +68,38 @@ const statusOf = (tx: BillingTransaction) =>
     tx.status === 'FAILED'
         ? STATUS.FAILED
         : { ...STATUS.SUCCESS, label: tx.kind === 'payment' ? 'Paid' : 'Added' }
+
+const SPEND_DAYS = 30
+
+/**
+ * One grey line under the balance: what the last 30 days cost on December credits, with a
+ * link to Usage. Nothing while it loads, when it fails, or when nothing was spent.
+ */
+const RecentSpend: React.FC = () => {
+    const navigate = useNavigate()
+    // from the start of the day 29 days ago, like the 30d range on Usage
+    const periodStart = useMemo(() => {
+        const start = new Date()
+        start.setHours(0, 0, 0, 0)
+        start.setDate(start.getDate() - (SPEND_DAYS - 1))
+        return start.toISOString()
+    }, [])
+    const { data } = useCreditsHistory({ limit: 1, offset: 0, periodStart })
+    const spent = data?.totals?.costInCents ?? 0
+    if (spent <= 0) return null
+    return (
+        <span className="mt-1.5 text-[12.5px] text-[#9A9998]">
+            {formatMoney(spent)} spent in the last {SPEND_DAYS} days ·{' '}
+            <button
+                type="button"
+                onClick={() => navigate('/settings/usage')}
+                className={textLinkClass}
+            >
+                Usage
+            </button>
+        </span>
+    )
+}
 
 // one grid for the header band and the rows on desktop (1024px and wider: a narrower
 // page has no room for five columns and uses the phone rows). no plain "grid": with "hidden" in
@@ -163,7 +201,7 @@ const BillingHistory: React.FC = () => {
                                             </span>
                                             <span
                                                 className={cn(
-                                                    'font-mono font-medium shrink-0',
+                                                    'tabular-nums font-medium shrink-0',
                                                     amountClass
                                                 )}
                                             >
@@ -196,7 +234,7 @@ const BillingHistory: React.FC = () => {
                                         </div>
                                         <div
                                             className={cn(
-                                                'text-right font-mono font-medium',
+                                                'text-right tabular-nums font-medium',
                                                 amountClass
                                             )}
                                         >
@@ -284,12 +322,13 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
                             <span
                                 data-testid="credit-balance"
                                 className={cn(
-                                    'text-[24px] sm:text-[28px] font-medium font-mono leading-none tracking-tight truncate',
+                                    'text-[24px] sm:text-[28px] font-medium tabular-nums leading-none tracking-[-0.02em] truncate',
                                     balance < 0 ? 'text-red-400' : 'text-[#D6D5C9]'
                                 )}
                             >
                                 {formatMoney(balance)}
                             </span>
+                            <RecentSpend />
                         </div>
                         <button
                             type="button"

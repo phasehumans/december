@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 
 import { SECRETS_KEY, SECRETS_LIST_KEY, secretsAPI, type SecretSummary } from '../api/secrets'
@@ -8,13 +7,11 @@ import { ListPager } from './ListPager'
 import {
     ALL_REPOSITORIES,
     AddSecretModal,
-    BulkAddSecretsModal,
     DeleteSecretModal,
     type AddSecretInput,
-    type BulkAddSecretsInput,
 } from './SecretDialogs'
 import { SecretsList } from './SecretsList'
-import { blueButtonClass, toolbarOutlineButtonClass } from './settingsStyles'
+import { blueButtonClass } from './settingsStyles'
 import { SettingsPage } from './SettingsUi'
 
 import { SearchInput, matchesQuery } from '@/features/connections/components/ConnectionsUi'
@@ -63,7 +60,6 @@ export const ProfileSecretsSettings: React.FC = () => {
     const [limit, setLimit] = useState(10)
     const [offset, setOffset] = useState(0)
     const [isAddOpen, setIsAddOpen] = useState(false)
-    const [isBulkOpen, setIsBulkOpen] = useState(false)
     const [toDelete, setToDelete] = useState<SecretSummary | null>(null)
     const [error, setError] = useState<string | null>(null)
 
@@ -93,13 +89,6 @@ export const ProfileSecretsSettings: React.FC = () => {
         mutationFn: (input: AddSecretInput) => secretsAPI.createSecret(input),
         onSuccess: () => {
             // the row may have a new value now: no old value stays on the screen
-            setRevealed({})
-            return refreshSecrets()
-        },
-    })
-    const bulkCreate = useMutation({
-        mutationFn: (input: BulkAddSecretsInput) => secretsAPI.bulkCreateSecrets(input),
-        onSuccess: () => {
             setRevealed({})
             return refreshSecrets()
         },
@@ -194,24 +183,13 @@ export const ProfileSecretsSettings: React.FC = () => {
                         }}
                         placeholder="Search secrets"
                     />
-                    {/* phones: only Add secret, beside the search (bulk add is in its dialog) */}
-                    <div className="flex items-center gap-2 shrink-0">
-                        <button
-                            type="button"
-                            onClick={() => setIsBulkOpen(true)}
-                            className={`${toolbarOutlineButtonClass} hidden md:block`}
-                        >
-                            Bulk add
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setIsAddOpen(true)}
-                            className={`${blueButtonClass} flex items-center gap-1.5 whitespace-nowrap`}
-                        >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Add secret</span>
-                        </button>
-                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setIsAddOpen(true)}
+                        className={`${blueButtonClass} flex items-center gap-1.5 whitespace-nowrap`}
+                    >
+                        <span>Add secret</span>
+                    </button>
                 </div>
 
                 <SecretsList
@@ -263,16 +241,6 @@ export const ProfileSecretsSettings: React.FC = () => {
                 useInOptions={useInOptions}
                 onClose={() => setIsAddOpen(false)}
                 onSubmit={(input) => createSecret.mutateAsync(input)}
-                onPasteEnv={() => {
-                    setIsAddOpen(false)
-                    setIsBulkOpen(true)
-                }}
-            />
-            <BulkAddSecretsModal
-                isOpen={isBulkOpen}
-                useInOptions={useInOptions}
-                onClose={() => setIsBulkOpen(false)}
-                onSubmit={(input) => bulkCreate.mutateAsync(input)}
             />
             <DeleteSecretModal
                 secret={toDelete}

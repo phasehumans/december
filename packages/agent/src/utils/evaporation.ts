@@ -120,6 +120,7 @@ export function evaporateStaleToolOutputs(
             toolCalls: msg.toolCalls,
             toolCallId: msg.toolCallId,
             toolName: msg.toolName,
+            ...(msg.images && msg.images.length > 0 ? { images: msg.images } : {}),
         }
 
         if (msg.role !== 'tool') {

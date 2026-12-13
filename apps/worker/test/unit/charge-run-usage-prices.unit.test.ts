@@ -128,11 +128,11 @@ describe('chargeRunUsage: the price of a Claude call', () => {
         expect(event.inputTokens).toBe(110_000)
     })
 
-    it('prices a call with no model at Claude Sonnet 5.5 and saves that model', async () => {
-        // 1M input * $2 + 100K output * $10 = $2 + $1 = $3 = 300 cents
+    it('prices a call with no model at Claude Opus 5.5 and saves that model', async () => {
+        // 1M input * $4 + 100K output * $20 = $4 + $2 = $6 = 600 cents
         const { event } = await charge({ promptTokens: 1_000_000, completionTokens: 100_000 })
-        expect(event.model).toBe('claude-sonnet-5-5')
-        expect(event.costInCents).toBeCloseTo(300, 6)
+        expect(event.model).toBe('claude-opus-5-5')
+        expect(event.costInCents).toBeCloseTo(600, 6)
     })
 
     it('saves the cache counts as metadata when there are cache tokens', async () => {

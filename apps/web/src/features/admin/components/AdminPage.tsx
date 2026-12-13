@@ -4,6 +4,7 @@ import React, { Component, useEffect, useState } from 'react'
 import { adminAPI, type AdminUserFilter } from '../api/admin'
 
 import { AdminAnalytics } from './AdminAnalytics'
+import { AdminAnnouncements } from './AdminAnnouncements'
 import { AdminCodeGate, ME_KEY, isCodeError } from './AdminCode'
 import { AdminOverview, type AdminOpen, type AdminTabId } from './AdminOverview'
 import { AdminSystem } from './AdminSystem'
@@ -19,6 +20,7 @@ const TABS: Array<{ id: AdminTabId; label: string }> = [
     { id: 'users', label: 'Users' },
     { id: 'analytics', label: 'Analytics' },
     { id: 'system', label: 'System' },
+    { id: 'announcements', label: 'Announcements' },
 ]
 
 const FILTERS: AdminUserFilter[] = ['all', 'active', 'asked', 'feedback']
@@ -48,6 +50,8 @@ const TabBody: React.FC<{
             return <AdminAnalytics />
         case 'system':
             return <AdminSystem />
+        case 'announcements':
+            return <AdminAnnouncements />
         default:
             return <AdminOverview onOpen={onOpen} />
     }

@@ -31,6 +31,23 @@ function replayAnthropicBlocks(
     return blocks.length > 0 ? blocks : null
 }
 
+/** a tool result's text, or its text and images as blocks when the tool returned images */
+function anthropicToolResultContent(
+    msg: CanonicalMessage
+): string | Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam> {
+    const text = msg.content || ''
+    if (!msg.images || msg.images.length === 0) return text
+    const blocks: Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam> = []
+    if (text) blocks.push({ type: 'text', text })
+    for (const image of msg.images) {
+        blocks.push({
+            type: 'image',
+            source: { type: 'base64', media_type: image.mediaType, data: image.data },
+        })
+    }
+    return blocks
+}
+
 export function normalizeForAnthropic(
     messages: (Message | CanonicalMessage | any)[],
     options?: AnthropicNormalizeOptions
@@ -136,7 +153,7 @@ export function normalizeForAnthropic(
                 toolResultBlocks.push({
                     type: 'tool_result',
                     tool_use_id: tr.toolCallId || 'unknown_tool_use_id',
-                    content: tr.content || '',
+                    content: anthropicToolResultContent(tr),
                 })
                 i++
             }

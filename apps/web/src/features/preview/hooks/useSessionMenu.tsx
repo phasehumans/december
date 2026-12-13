@@ -1,15 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 
-import { SessionInsightsModal } from '@/features/preview/components/SessionInsightsModal'
 import { sandboxAPI } from '@/features/profile/api/sandbox'
-import { ProfileFeedbackModal } from '@/features/profile/components/ProfileFeedbackModal'
 import { sessionAPI } from '@/features/sessions/api/session'
-import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
+import {
+    LINK_COPIED_MS,
+    useSessionActions,
+    type SessionDialogKind,
+} from '@/features/sessions/hooks/useSessionActions'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
+import { canStopSession } from '@/features/sessions/lib/stopSessions'
+import { NEW_SESSION_REQUEST_EVENT } from '@/shared/lib/appEvents'
 
-export type SessionMenuDialog = 'insights' | 'feedback' | 'report'
+export type SessionMenuDialog = SessionDialogKind
 
 /**
  * The actions of a session's ⋯ menu that the desktop menu and the phone sheet share: pin,
@@ -18,10 +21,12 @@ export type SessionMenuDialog = 'insights' | 'feedback' | 'report'
  */
 export const useSessionMenu = (projectId?: string | null) => {
     const queryClient = useQueryClient()
-    const navigate = useNavigate()
-    const sessionActions = useSessionActions(() => navigate('/'))
+    // archiving or deleting the open session lands on home through the app's new session
+    // step, like the sidebar: a bare navigate let the link of the gone session be looked up
+    const sessionActions = useSessionActions(() =>
+        window.dispatchEvent(new CustomEvent(NEW_SESSION_REQUEST_EVENT))
+    )
     const linksFor = useSessionLinks()
-    const [dialog, setDialog] = useState<SessionMenuDialog | null>(null)
     const [isLinkCopied, setIsLinkCopied] = useState(false)
     const [stopError, setStopError] = useState<string | null>(null)
 
@@ -36,9 +41,7 @@ export const useSessionMenu = (projectId?: string | null) => {
     // GET /session/:id sends the row: pinnedAt, not isPinned
     const isPinned = Boolean(sessionData?.pinnedAt ?? sessionData?.isPinned)
     // the agent works or the sandbox (Computer) is up: Stop session pauses both
-    const canStop =
-        ['PROVISIONING', 'RUNNING'].includes(sessionData?.vmStatus ?? '') ||
-        ['STARTING', 'RUNNING'].includes(sessionData?.sandboxStatus ?? '')
+    const canStop = sessionData ? canStopSession(sessionData) : false
     const onNewInRepo = sessionData ? linksFor(sessionData).onNewInRepo : undefined
 
     const refresh = React.useCallback(() => {
@@ -60,19 +63,18 @@ export const useSessionMenu = (projectId?: string | null) => {
     /** copies /sessions/<id>; `onDone` runs once "Link copied" has shown */
     const copyLink = (onDone?: () => void) => {
         if (!projectId) return
-        const url = `${window.location.origin}/sessions/${projectId}`
-        navigator.clipboard.writeText(url).then(
-            () => {
-                setIsLinkCopied(true)
-                setTimeout(() => {
-                    setIsLinkCopied(false)
-                    onDone?.()
-                }, 700)
-            },
-            (error: unknown) => {
-                console.warn('[useSessionMenu] could not copy the session link', error)
-            }
-        )
+        void sessionActions.copyLink(projectId).then((copied) => {
+            if (!copied) return
+            setIsLinkCopied(true)
+            setTimeout(() => {
+                setIsLinkCopied(false)
+                onDone?.()
+            }, LINK_COPIED_MS)
+        })
+    }
+
+    const openDialog = (kind: SessionMenuDialog) => {
+        if (projectId) sessionActions.openDialog(kind, projectId, sessionData ?? null)
     }
 
     /** ends the agent run and pauses the sandbox; the next prompt resumes it. true when done */
@@ -95,22 +97,7 @@ export const useSessionMenu = (projectId?: string | null) => {
         if (sessionData) sessionActions.openDelete(sessionData)
     }
 
-    const modals = (
-        <>
-            {sessionActions.modals}
-            <SessionInsightsModal
-                isOpen={dialog === 'insights'}
-                onClose={() => setDialog(null)}
-                session={sessionData}
-            />
-            <ProfileFeedbackModal
-                isOpen={dialog === 'feedback' || dialog === 'report'}
-                onClose={() => setDialog(null)}
-                kind={dialog === 'report' ? 'report' : 'feedback'}
-                sessionId={projectId}
-            />
-        </>
-    )
+    const modals = sessionActions.modals
 
     return {
         sessionData,
@@ -123,7 +110,7 @@ export const useSessionMenu = (projectId?: string | null) => {
         onMenuOpen,
         togglePin,
         copyLink,
-        openDialog: setDialog,
+        openDialog,
         stopSession,
         openDelete,
         modals,

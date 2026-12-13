@@ -93,7 +93,17 @@ export function copilotProvider(token?: string, options?: CopilotProviderOptions
                 model: resolveCopilotModel(modelOptions?.model),
             }
 
-            yield* underlying.stream(messages, tools, systemPrompt, mappedOptions, signal)
+            // copilot takes images only with this header (a request with a screenshot)
+            const provider = messages.some((m) => m.images && m.images.length > 0)
+                ? openaiProvider(
+                      endpoint,
+                      currentToken,
+                      { ...copilotHeaders, 'Copilot-Vision-Request': 'true' },
+                      options?.customClient
+                  )
+                : underlying
+
+            yield* provider.stream(messages, tools, systemPrompt, mappedOptions, signal)
         },
     }
 }

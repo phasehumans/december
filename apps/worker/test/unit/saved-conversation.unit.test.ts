@@ -124,4 +124,32 @@ describe('the saved conversation of a cloud session', () => {
             })
         ).toBeNull()
     })
+
+    it('adds the notice rows saved since the last run (the user used the computer)', async () => {
+        const { store } = memoryStore([4])
+        await savedConversationRepository({
+            store,
+            sessionId: 's1',
+            contextStartSequence: 0,
+            throughSequence: 4,
+        }).saveContext('s1', conversation)
+        const asked: number[][] = []
+        store.findNotices = async (_sessionId, after, before) => {
+            asked.push([after, before])
+            return ['The user took over the computer for 2 min, then gave it back.']
+        }
+
+        const loaded = await loadSavedConversation({
+            store,
+            sessionId: 's1',
+            contextStartSequence: 0,
+            userMessageSequence: 7,
+        })
+        expect(asked).toEqual([[4, 7]])
+        expect(loaded?.at(-1)).toEqual({
+            role: 'system',
+            content: 'The user took over the computer for 2 min, then gave it back.',
+        })
+        expect(loaded?.length).toBe(conversation.length)
+    })
 })

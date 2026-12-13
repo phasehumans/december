@@ -22,13 +22,20 @@ const dayLabel = (date: string) => {
     })
 }
 
+/** a dollar tick: "$0", "$0.50", "$1", and "$12" or "$1.2k" from ten dollars up */
+const axisDollars = (cents: number) => {
+    const dollars = cents / 100
+    if (dollars >= 10) return `$${compactNumber(dollars)}`
+    return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`
+}
+
 /** "3 PM" for 15 */
 const hourLabel = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`
 
 const Tile: React.FC<{ label: string; value: string }> = ({ label, value }) => (
     <div className="flex flex-col gap-1.5 bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl px-3.5 py-3 min-w-0">
         <span className="text-[12px] font-medium text-[#7B7A79]">{label}</span>
-        <span className="text-[18px] font-medium font-mono leading-none tracking-tight text-[#D6D5C9] truncate">
+        <span className="text-[18px] font-medium tabular-nums leading-none tracking-[-0.01em] text-[#D6D5C9] truncate">
             {value}
         </span>
     </div>
@@ -125,7 +132,8 @@ export const UsageSummary: React.FC<{
                                     labels={chart.labels}
                                     lines={emptyLines(chart.labels.length)}
                                     formatLeft={(tokens) => formatTokenCount(tokens)}
-                                    formatRight={(cents) => `$${compactNumber(cents / 100)}`}
+                                    formatRight={axisDollars}
+                                    rightLabelsFrom={480}
                                     minLeft={1000}
                                     minRight={100}
                                     height={250}
@@ -154,7 +162,8 @@ export const UsageSummary: React.FC<{
                             labels={chart.labels}
                             lines={chart.lines}
                             formatLeft={(tokens) => formatTokenCount(tokens)}
-                            formatRight={(cents) => `$${compactNumber(cents / 100)}`}
+                            formatRight={axisDollars}
+                            rightLabelsFrom={480}
                             minRight={100}
                             height={200}
                         />

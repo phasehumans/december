@@ -196,6 +196,13 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
     const activeTab = isConnections ? 'Connections' : getProfileTabFromSlug(activeTabSlug)
     const isPublicTab = activeTabSlug === 'privacy' || activeTabSlug === 'terms'
 
+    // Members is a page only with teams on: its address opens Account, like a removed page
+    React.useEffect(() => {
+        if (activeTab === 'Members' && !isTeamsEnabled()) {
+            navigate(`/settings/${getSlugForProfileTab('Account')}`, { replace: true })
+        }
+    }, [activeTab, navigate])
+
     React.useEffect(() => {
         if (isAuthRestored && !isAuthenticated && !isPublicTab) {
             navigate('/', { replace: true })
@@ -294,7 +301,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                     return (
                         <ProfileRepositoriesSettings
                             isGithubConnected={isGithubConnected}
-                            githubUsername={profile?.githubUsername}
                             onConnectGithub={connectGithub}
                         />
                     )
@@ -334,7 +340,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                 return (
                     <ProfileRepositoriesSettings
                         isGithubConnected={isGithubConnected}
-                        githubUsername={profile?.githubUsername}
                         onConnectGithub={connectGithub}
                     />
                 )

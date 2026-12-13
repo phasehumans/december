@@ -103,10 +103,10 @@ describe('loadWalletProvider: the model of a December credits run', () => {
         expect(wallet.provider).toBe('anthropic')
     })
 
-    it('runs auto, an empty model and a model of only spaces on Claude Sonnet 5.5', () => {
+    it('runs auto, an empty model and a model of only spaces on Claude Opus 5.5', () => {
         for (const model of ['auto', '', '   ', undefined]) {
             expect(loadWalletProvider({ model, apiKey: 'sk-ant-test' }).model).toBe(
-                'claude-sonnet-5-5'
+                'claude-opus-5-5'
             )
         }
     })
@@ -117,8 +117,13 @@ describe('loadWalletProvider: the model of a December credits run', () => {
         ).toBe('claude-haiku-5-5')
     })
 
-    it('runs each of the three wallet models as picked', () => {
-        for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']) {
+    it('runs each of the four wallet models as picked', () => {
+        for (const model of [
+            'claude-opus-5-5',
+            'claude-fable-5-2',
+            'claude-sonnet-5-5',
+            'claude-haiku-5-5',
+        ]) {
             expect(loadWalletProvider({ model, apiKey: 'sk-ant-test' }).model).toBe(model)
         }
     })

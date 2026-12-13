@@ -74,7 +74,7 @@ describe('session sheet: the same rows as the desktop menu', () => {
         cleanup()
     })
 
-    test('pin, rename, tags, copy link, new in repo, insights, feedback, report, stop, archive, delete', () => {
+    test('new in repo, copy link, pin, rename, tags, insights, feedback, report, stop, archive, delete', () => {
         sheet({
             onTogglePin: () => {},
             onCopyLink: () => {},
@@ -89,11 +89,11 @@ describe('session sheet: the same rows as the desktop menu', () => {
             .map((button) => button.textContent?.trim())
             .filter(Boolean)
         const order = [
+            'New session in this repo',
+            'Copy link',
             'Pin',
             'Rename',
             'Edit tags',
-            'Copy link',
-            'New session in this repo',
             'Session insights',
             'Give feedback',
             'Report session',

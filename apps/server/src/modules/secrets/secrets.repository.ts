@@ -1,7 +1,5 @@
 import { prisma } from '@december/database'
 
-import type { BulkUpsertSecretItem } from './secrets.types'
-
 // repoFullName here is always the stored form: lower case, '' for "all repositories"
 
 // the columns a caller may see. the value is never in them
@@ -46,34 +44,6 @@ export async function upsertSecret(
         },
         select: summarySelect,
     })
-}
-
-export async function bulkUpsertSecrets(userId: string, secrets: BulkUpsertSecretItem[]) {
-    return prisma.$transaction(
-        secrets.map((item) =>
-            prisma.secret.upsert({
-                where: {
-                    userId_name_repoFullName: {
-                        userId,
-                        name: item.name,
-                        repoFullName: item.repoFullName ?? '',
-                    },
-                },
-                update: {
-                    value: item.encryptedValue,
-                    ...noteUpdate(item.note),
-                },
-                create: {
-                    userId,
-                    name: item.name,
-                    value: item.encryptedValue,
-                    note: item.note || null,
-                    repoFullName: item.repoFullName ?? '',
-                },
-                select: summarySelect,
-            })
-        )
-    )
 }
 
 export async function findSecretsByUser(userId: string) {
@@ -132,7 +102,6 @@ export async function findSessionRepo(userId: string, sessionId: string) {
 
 export const secretsRepository = {
     upsertSecret,
-    bulkUpsertSecrets,
     findSecretsByUser,
     countSecretsByUser,
     findSecretByName,

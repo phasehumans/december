@@ -16,7 +16,12 @@ const errorOf = (run: () => unknown): unknown => {
 describe('the model of a December credits turn (toWalletTurnModel)', () => {
     describe('a picked model', () => {
         it('keeps each model the prompt box lists on credits, on Anthropic', () => {
-            for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']) {
+            for (const model of [
+                'claude-opus-5-5',
+                'claude-fable-5-2',
+                'claude-sonnet-5-5',
+                'claude-haiku-5-5',
+            ]) {
                 expect(toWalletTurnModel({ model })).toEqual({ model, provider: 'anthropic' })
             }
         })
@@ -39,10 +44,10 @@ describe('the model of a December credits turn (toWalletTurnModel)', () => {
             })
         })
 
-        it('reads auto and december-auto as Claude Sonnet 5.5', () => {
+        it('reads auto and december-auto as Claude Opus 5.5', () => {
             for (const model of ['auto', 'december-auto']) {
                 expect(toWalletTurnModel({ model })).toEqual({
-                    model: 'claude-sonnet-5-5',
+                    model: 'claude-opus-5-5',
                     provider: 'anthropic',
                 })
             }
@@ -86,8 +91,8 @@ describe('the model of a December credits turn (toWalletTurnModel)', () => {
 
     describe('no picked model', () => {
         it('takes the Claude model saved on the session', () => {
-            expect(toWalletTurnModel({ savedModel: 'claude-opus-5-5' })).toEqual({
-                model: 'claude-opus-5-5',
+            expect(toWalletTurnModel({ savedModel: 'claude-sonnet-5-5' })).toEqual({
+                model: 'claude-sonnet-5-5',
                 provider: 'anthropic',
             })
             expect(toWalletTurnModel({ savedModel: 'anthropic/claude-haiku-5-5' })).toEqual({
@@ -97,24 +102,24 @@ describe('the model of a December credits turn (toWalletTurnModel)', () => {
         })
 
         it('reads an empty picked model as no pick', () => {
-            expect(toWalletTurnModel({ model: '', savedModel: 'claude-opus-5-5' })).toEqual({
-                model: 'claude-opus-5-5',
-                provider: 'anthropic',
-            })
-        })
-
-        it('takes Claude Sonnet 5.5 when nothing is saved', () => {
-            expect(toWalletTurnModel({})).toEqual({
+            expect(toWalletTurnModel({ model: '', savedModel: 'claude-sonnet-5-5' })).toEqual({
                 model: 'claude-sonnet-5-5',
                 provider: 'anthropic',
             })
         })
 
-        it('gives a saved model of another provider way to Claude Sonnet 5.5, with no error', () => {
+        it('takes Claude Opus 5.5 when nothing is saved', () => {
+            expect(toWalletTurnModel({})).toEqual({
+                model: 'claude-opus-5-5',
+                provider: 'anthropic',
+            })
+        })
+
+        it('gives a saved model of another provider way to Claude Opus 5.5, with no error', () => {
             // an own-key turn before, or the models of the old fast and deep
             for (const savedModel of ['gpt-5.1', 'gemini-2.5-flash', 'gemini-2.5-pro']) {
                 expect(toWalletTurnModel({ savedModel })).toEqual({
-                    model: 'claude-sonnet-5-5',
+                    model: 'claude-opus-5-5',
                     provider: 'anthropic',
                 })
             }
@@ -123,7 +128,7 @@ describe('the model of a December credits turn (toWalletTurnModel)', () => {
         it('reads a saved value that is not a model id as nothing saved', () => {
             for (const savedModel of [null, undefined, '', 42, { id: 'claude-opus-5-5' }]) {
                 expect(toWalletTurnModel({ savedModel })).toEqual({
-                    model: 'claude-sonnet-5-5',
+                    model: 'claude-opus-5-5',
                     provider: 'anthropic',
                 })
             }

@@ -210,9 +210,9 @@ const tabNamed = (label: string) =>
     screen.getAllByRole('tab').find((tab) => tab.querySelector('.truncate')?.textContent === label)!
 
 describe('desktop workspace tabs', () => {
-    test('Changes, Editor, Computer, Terminal; no Plan or Tests tab; Changes active; no counts when empty', () => {
+    test('Changes, Artifacts, Computer, Editor, Terminal; no Plan or Tests tab; Changes active; no counts when empty', () => {
         renderMainContent()
-        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal'])
+        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
         expect(activeTabLabel()).toBe('Changes')
         expect(screen.queryByTestId('tab-count-changes')).toBeNull()
     })
@@ -227,17 +227,31 @@ describe('desktop workspace tabs', () => {
 
     test('the PR tab shows only while the session has a pull request', () => {
         renderMainContent()
-        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal'])
+        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
         act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
-        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal', 'PR #12'])
+        expect(tabLabels()).toEqual([
+            'Changes',
+            'Artifacts',
+            'Computer',
+            'Editor',
+            'Terminal',
+            'PR #12',
+        ])
         act(() => useAppStore.setState({ pullRequest: null }))
-        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal'])
+        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
     })
 
     test('a pull request with no number is the PR tab', () => {
         useAppStore.setState({ pullRequest: { state: 'open', title: 'x' } })
         renderMainContent()
-        expect(tabLabels()).toEqual(['Changes', 'Editor', 'Computer', 'Terminal', 'PR'])
+        expect(tabLabels()).toEqual([
+            'Changes',
+            'Artifacts',
+            'Computer',
+            'Editor',
+            'Terminal',
+            'PR',
+        ])
     })
 
     test('P1-B: the workspace is a rounded panel with a gap on the left only when the chat is closed', () => {
@@ -310,13 +324,13 @@ describe('desktop workspace tabs', () => {
 })
 
 describe('phone tabs', () => {
-    test('Chat, Changes, Computer, Terminal, PR, with the Changes count; no More, no Plan tab', () => {
+    test('Chat, Changes, Artifacts, Computer, PR, with the Changes count; no More, no Plan tab', () => {
         const { result, rerender } = renderHook(() => useMobileWorkspaceTabs())
         expect(result.current.tabs).toEqual([
             { id: 'chat', count: null },
             { id: 'changes', count: null },
+            { id: 'artifacts', count: null },
             { id: 'desktop', count: null },
-            { id: 'shell', count: null },
             { id: 'pull_requests', count: null },
         ])
 
@@ -336,8 +350,8 @@ describe('phone tabs', () => {
         expect(result.current.tabs).toEqual([
             { id: 'chat', count: null },
             { id: 'changes', count: '2' },
+            { id: 'artifacts', count: null },
             { id: 'desktop', count: null },
-            { id: 'shell', count: null },
             { id: 'pull_requests', count: null },
         ])
     })
@@ -363,12 +377,12 @@ describe('phone tabs', () => {
         expect(peekWorkspaceTabRequest()).toBe('changes')
     })
 
-    test('other requests (pull requests, shell) are not the phone tabs', () => {
+    test('a pull request request is not the phone tabs', () => {
         setPhone(true)
         const { result } = renderHook(() => useMobileWorkspaceTabs())
-        act(() => requestWorkspaceTab('shell'))
+        act(() => requestWorkspaceTab('pull_requests'))
         expect(result.current.activeTab).toBe('chat')
-        expect(peekWorkspaceTabRequest()).toBe('shell')
+        expect(peekWorkspaceTabRequest()).toBe('pull_requests')
     })
 })
 

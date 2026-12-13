@@ -1,3 +1,5 @@
+import type { ToolImage } from '@december/shared'
+
 export type CanonicalRole = 'system' | 'user' | 'assistant' | 'tool'
 
 export interface CanonicalToolCall {
@@ -32,6 +34,8 @@ export interface CanonicalMessage {
     meta?: Record<string, any>
     /** the exact content blocks of an assistant answer (see Message.providerBlocks) */
     providerBlocks?: { provider: string; blocks: unknown[] }
+    /** images of a tool result (see Message.images) */
+    images?: ToolImage[]
 }
 
 export interface AnthropicNormalizeOptions {

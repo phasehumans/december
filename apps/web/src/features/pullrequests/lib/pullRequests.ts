@@ -29,6 +29,8 @@ export interface PullRequestRow {
     tags: string[]
     /** the run state of the session (RUNNING, PROVISIONING, ...), when known */
     vmStatus: string | null
+    /** the Computer: Stop session also shows while only the sandbox is up */
+    sandboxStatus: string | null
     isArchived: boolean
     /** when the session was pinned, so the undo of an archive puts the pin back */
     pinnedAt: string | null
@@ -96,6 +98,7 @@ export const toPullRequestRows = (pullRequests: BackendPullRequest[]): PullReque
         createdAt: pr.prOpenedAt ?? pr.createdAt,
         tags: pr.tags || [],
         vmStatus: pr.vmStatus ?? null,
+        sandboxStatus: pr.sandboxStatus ?? null,
         isArchived: Boolean(pr.isArchived),
         pinnedAt: pr.pinnedAt ?? null,
     }))
@@ -118,6 +121,7 @@ export const pullRequestRowAsSession = (row: PullRequestRow): BackendSession => 
     prBranch: row.branch,
     tags: row.tags,
     vmStatus: row.vmStatus,
+    sandboxStatus: row.sandboxStatus,
     isArchived: row.isArchived,
     isPinned: Boolean(row.pinnedAt),
     pinnedAt: row.pinnedAt,

@@ -5,7 +5,8 @@
  * on 127.0.0.1 only, and every browser step connects to it, so a sign-in or a typed value
  * stays between steps. The screencast script sends frames of the same browser to the
  * worker on stdout while someone looks at the Computer tab (CV-B). The DevTools port never
- * leaves the sandbox.
+ * leaves the sandbox: E2B would forward it to the sandbox's public address, so the daemon
+ * closes it to everything but the loopback (iptables) before Chromium opens it.
  *
  * The scripts are plain JavaScript in String.raw: no backticks and no "${" inside them.
  */
@@ -69,6 +70,9 @@ export const BROWSER_DAEMON_SCRIPT =
 const LOCK_PATH = '/tmp/december-browser-daemon.pid'
 const ERRORS_PATH = '/tmp/december-browser-errors.json'
 const PROFILE_DIR = '/tmp/december-chrome-profile'
+// the Computer tab lists this folder (RC6-A): downloads keep their own names in it
+const DOWNLOADS_DIR = process.env.DECEMBER_DOWNLOADS_DIR || '/home/user/Downloads'
+const DEVTOOLS_PORT = 9222
 const MAX_ERRORS = 50
 
 // one daemon per sandbox: a live one keeps the lock
@@ -132,25 +136,120 @@ function leave() {
     process.exit(0)
 }
 
+// E2B forwards every port bound to 127.0.0.1 to the sandbox's public address (envd runs
+// socat on the network interface), so the DevTools port is closed to everything but the
+// loopback before Chromium opens it. When it cannot be closed there is no kept browser:
+// the runner then uses a browser for each step.
+function closeDevToolsPort() {
+    const rule = 'INPUT ! -i lo -p tcp --dport ' + DEVTOOLS_PORT + ' -j REJECT --reject-with tcp-reset'
+    try {
+        execSync('sudo -n sh -c ' + JSON.stringify('iptables -w -C ' + rule + ' 2>/dev/null || iptables -w -I ' + rule), {
+            stdio: 'ignore',
+            timeout: 15000,
+        })
+        return true
+    } catch {
+        return false
+    }
+}
+if (!closeDevToolsPort()) {
+    process.stderr.write('december-browser-daemon: the DevTools port could not be closed to the outside\n')
+    leave()
+}
+
 const playwright = await loadPlaywright()
 if (!playwright) leave()
 
+// started with DISPLAY (december-open chromium, the Computer screen): a headed window that
+// fills the screen, without the "controlled by automated software" bar
+const headed = Boolean(process.env.DISPLAY)
 const context = await playwright.chromium.launchPersistentContext(PROFILE_DIR, {
-    headless: true,
-    viewport: { width: 1280, height: 800 },
+    headless: !headed,
+    viewport: headed ? null : { width: 1280, height: 800 },
+    ignoreDefaultArgs: headed ? ['--enable-automation'] : [],
     args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
         '--disable-gpu',
-        '--window-size=1280,800',
+        headed ? '--start-maximized' : '--window-size=1280,800',
         '--remote-debugging-address=127.0.0.1',
-        '--remote-debugging-port=9222',
+        '--remote-debugging-port=' + DEVTOOLS_PORT,
     ],
 })
 for (const page of context.pages()) watch(page)
 context.on('page', watch)
 if (context.pages().length === 0) await context.newPage()
+
+// downloads (the agent's or the user's) end in ~/Downloads with their own names. Chromium
+// writes each one under its id in a folder of ours, and a finished one moves to the first
+// free name ("report.csv", "report (1).csv", ...), so a download never overwrites a file
+// and a half-written one is never listed. Playwright would keep them under random names in
+// a folder of its own. The setting lasts while this session is open: the life of the daemon.
+const STAGING_DIR = '/tmp/december-downloads'
+const downloadNames = new Map()
+function safeDownloadName(name) {
+    const base = path
+        .basename(String(name || ''))
+        .replace(/[\u0000-\u001f\u007f/\\]/g, '_')
+        .replace(/^\.+/, '_')
+        .slice(0, 200)
+    return base || 'download'
+}
+function freeDownloadNames(name) {
+    const dot = name.lastIndexOf('.')
+    const stem = dot > 0 ? name.slice(0, dot) : name
+    const ext = dot > 0 ? name.slice(dot) : ''
+    const names = [name]
+    for (let i = 1; i < 100; i++) names.push(stem + ' (' + i + ')' + ext)
+    return names
+}
+function finishDownload(guid) {
+    const from = path.join(STAGING_DIR, path.basename(guid))
+    const name = safeDownloadName(downloadNames.get(guid))
+    downloadNames.delete(guid)
+    for (const candidate of freeDownloadNames(name)) {
+        const to = path.join(DOWNLOADS_DIR, candidate)
+        try {
+            // a link (or an exclusive copy) never replaces a file that is there
+            try {
+                fs.linkSync(from, to)
+            } catch (err) {
+                if (!err || err.code !== 'EXDEV') throw err
+                fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL)
+            }
+            fs.rmSync(from, { force: true })
+            return
+        } catch (err) {
+            if (!err || err.code !== 'EEXIST') {
+                process.stderr.write('december-browser-daemon: could not keep a download: ' + ((err && err.message) || err) + '\n')
+                return
+            }
+        }
+    }
+}
+let downloadSession = null
+try {
+    fs.mkdirSync(DOWNLOADS_DIR, { recursive: true })
+    fs.mkdirSync(STAGING_DIR, { recursive: true, mode: 0o700 })
+} catch {
+    // Intentionally swallowed: Chromium makes the folder on the first download
+}
+try {
+    const browser = context.browser()
+    downloadSession = browser ? await browser.newBrowserCDPSession() : await context.newCDPSession(context.pages()[0])
+    downloadSession.on('Browser.downloadWillBegin', (event) => downloadNames.set(event.guid, event.suggestedFilename))
+    downloadSession.on('Browser.downloadProgress', (event) => {
+        if (event.state === 'completed') finishDownload(event.guid)
+        if (event.state === 'canceled') {
+            downloadNames.delete(event.guid)
+            fs.rmSync(path.join(STAGING_DIR, path.basename(event.guid)), { force: true })
+        }
+    })
+    await downloadSession.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: STAGING_DIR, eventsEnabled: true })
+} catch (err) {
+    process.stderr.write('december-browser-daemon: downloads stay in the default folder: ' + ((err && err.message) || err) + '\n')
+}
 context.on('close', leave)
 process.on('SIGTERM', leave)
 setInterval(() => {
@@ -158,17 +257,57 @@ setInterval(() => {
 }, 60 * 60 * 1000)
 `
 
+/**
+ * Where an element's middle is on the X screen (the December pointer of the Computer tab,
+ * RC2-A), for a browser_action step on a headed Chromium on the screen (DISPLAY set): the
+ * window's place, its frame (side border, and the tab strip and address bar on top), then
+ * the point in the page. Null in a headless browser or with no DISPLAY. Read before the
+ * action, while the element is still there. Part of the runner; the tests run it alone.
+ */
+export const SCREEN_POINT_SOURCE = String.raw`
+async function screenPointOf(page, sel, display) {
+    if (!display || !sel) return null
+    try {
+        const box = await page.locator(sel).first().boundingBox({ timeout: 2000 })
+        if (!box) return null
+        const win = await page.evaluate(() => ({
+            headless: /HeadlessChrome/.test(navigator.userAgent),
+            sx: window.screenX,
+            sy: window.screenY,
+            ow: window.outerWidth,
+            oh: window.outerHeight,
+            iw: window.innerWidth,
+            ih: window.innerHeight,
+            dpr: window.devicePixelRatio || 1,
+        }))
+        if (!win || win.headless) return null
+        const side = Math.max(0, Math.round((win.ow - win.iw * win.dpr) / 2))
+        const top = Math.max(0, win.oh - win.ih * win.dpr - side)
+        const x = Math.round(win.sx + side + (box.x + box.width / 2) * win.dpr)
+        const y = Math.round(win.sy + top + (box.y + box.height / 2) * win.dpr)
+        if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) return null
+        return { x, y }
+    } catch {
+        // Intentionally swallowed: a step with no point keeps the pointer where it was
+        return null
+    }
+}
+`
+
 export const BROWSER_RUNNER_SCRIPT =
     String.raw`#!/usr/bin/env node
 ` +
     LOAD_PLAYWRIGHT +
+    SCREEN_POINT_SOURCE +
     String.raw`
 import { spawn } from 'node:child_process'
 
 const CDP_URL = 'http://127.0.0.1:9222'
 const DAEMON_PATH = '/tmp/december-browser-daemon.mjs'
+const LOCK_PATH = '/tmp/december-browser-daemon.pid'
 const ERRORS_PATH = '/tmp/december-browser-errors.json'
-const SCREENSHOT_DIR = '/workspace/.december/screenshots'
+// outside the repo, so screenshots never show in git status, Changes or a commit
+const SCREENSHOT_DIR = '/home/user/.december/screenshots'
 
 // the line is written in full before the process ends: a pipe is written later
 function finish(result) {
@@ -194,24 +333,47 @@ try {
 const { action, url, selector, text, fullPage } = params
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** the kept browser: connects to the daemon, and starts it when it does not run */
+/** another daemon holds the lock: it may still be starting its browser */
+function otherDaemonRuns(ownPid) {
+    try {
+        const pid = Number(fs.readFileSync(LOCK_PATH, 'utf8'))
+        if (!pid || pid === ownPid) return false
+        process.kill(pid, 0)
+        return true
+    } catch {
+        // Intentionally swallowed: no lock, or its daemon is gone
+        return false
+    }
+}
+
+/**
+ * The kept browser: connects to the daemon, and starts it when it does not run.
+ * noDefaults: Playwright would send its own download setting (random names in a folder of
+ * its own) over the daemon's ~/Downloads one while this step is connected.
+ */
 async function connectKeptBrowser(playwright) {
     try {
-        return await playwright.chromium.connectOverCDP(CDP_URL, { timeout: 3000 })
+        return await playwright.chromium.connectOverCDP(CDP_URL, { timeout: 3000, noDefaults: true })
     } catch {
         // Intentionally swallowed: no daemon yet, it starts below
     }
     if (!fs.existsSync(DAEMON_PATH)) return null
+    // a daemon that ends at once with no other daemon running (it could not close the
+    // DevTools port) gets a few more tries, not the whole wait
+    let triesLeft = 40
     try {
         const child = spawn(process.execPath, [DAEMON_PATH], { detached: true, stdio: 'ignore' })
+        child.on('exit', () => {
+            if (!otherDaemonRuns(child.pid)) triesLeft = Math.min(triesLeft, 4)
+        })
         child.unref()
     } catch {
         return null
     }
-    for (let i = 0; i < 40; i++) {
+    while (triesLeft-- > 0) {
         await sleep(500)
         try {
-            return await playwright.chromium.connectOverCDP(CDP_URL, { timeout: 2000 })
+            return await playwright.chromium.connectOverCDP(CDP_URL, { timeout: 2000, noDefaults: true })
         } catch {
             // Intentionally swallowed: the browser is still starting
         }
@@ -294,6 +456,7 @@ async function runOnPage(page, consoleErrors, networkErrors, kept) {
         if (!selector) throw new Error('Action click requires a selector')
         await goIfNeeded()
         const label = await targetLabel(page, selector)
+        const screenPoint = await screenPointOf(page, selector, process.env.DISPLAY)
         await page.click(selector, { timeout: 10000 })
         await settle()
         const shot = await shoot(page, 'screenshot-click')
@@ -302,6 +465,7 @@ async function runOnPage(page, consoleErrors, networkErrors, kept) {
             action,
             ...(await pageInfo()),
             targetLabel: label,
+            ...(screenPoint ? { screenPoint } : {}),
             output: 'Clicked element "' + selector + '" successfully.',
             ...shot,
             consoleErrors,
@@ -313,6 +477,7 @@ async function runOnPage(page, consoleErrors, networkErrors, kept) {
         if (!selector) throw new Error('Action type requires a selector')
         await goIfNeeded()
         const label = await targetLabel(page, selector)
+        const screenPoint = await screenPointOf(page, selector, process.env.DISPLAY)
         await page.fill(selector, text || '', { timeout: 10000 })
         const shot = await shoot(page, 'screenshot-type')
         return {
@@ -320,6 +485,7 @@ async function runOnPage(page, consoleErrors, networkErrors, kept) {
             action,
             ...(await pageInfo()),
             targetLabel: label,
+            ...(screenPoint ? { screenPoint } : {}),
             output: 'Typed "' + (text || '') + '" into element "' + selector + '" successfully.',
             ...shot,
             consoleErrors,
@@ -550,7 +716,7 @@ let browser = null
 let saidIdle = false
 while (!browser && Date.now() - startedAt < MAX_MS) {
     try {
-        browser = await playwright.chromium.connectOverCDP(CDP_URL, { timeout: 2000 })
+        browser = await playwright.chromium.connectOverCDP(CDP_URL, { timeout: 2000, noDefaults: true })
     } catch {
         if (!saidIdle) {
             say('DECEMBER_SCREEN:idle')

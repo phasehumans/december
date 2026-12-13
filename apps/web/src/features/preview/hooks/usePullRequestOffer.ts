@@ -12,7 +12,7 @@ const noSubscription = () => () => {}
  * The saved session from the query cache (GET /session/:id), without reading it again:
  * the workspace reads it. Works with no query client too (it then has none).
  */
-const useCachedSession = (sessionId?: string | null): SessionPullRequestFields | null => {
+export const useCachedSession = (sessionId?: string | null): SessionPullRequestFields | null => {
     const client = React.useContext(QueryClientContext)
     const subscribe = React.useCallback(
         (listener: () => void) => client?.getQueryCache().subscribe(listener) ?? (() => {}),

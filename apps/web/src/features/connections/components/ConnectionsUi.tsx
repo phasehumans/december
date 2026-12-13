@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Check, ChevronLeft, MoreHorizontal, Search, Trash2 } from 'lucide-react'
 import React from 'react'
 
 import { BRAND_LOGOS, logoFill, type LogoKey } from '../lib/brandLogos'
@@ -247,7 +247,7 @@ export const LogoTile: React.FC<{ logo?: LogoKey; name: string; large?: boolean 
         )}
     >
         {logo ? (
-            <BrandLogo logo={logo} className={large ? 'w-[18px] h-[18px]' : 'w-[15px] h-[15px]'} />
+            <BrandLogo logo={logo} className={large ? 'w-[22px] h-[22px]' : 'w-[18px] h-[18px]'} />
         ) : (
             <span className="text-[12px] font-semibold text-[#8F8E8D] uppercase">
                 {name.charAt(0)}
@@ -261,7 +261,7 @@ export const SearchInput: React.FC<{
     onChange: (value: string) => void
     placeholder: string
 }> = ({ value, onChange, placeholder }) => (
-    <div className="relative flex-1 max-w-full md:max-w-[320px]">
+    <div className="relative flex-1 max-w-full md:flex-none md:w-[320px]">
         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7B7A79]" />
         <input
             type="text"
@@ -285,11 +285,44 @@ export const PrimaryButton: React.FC<{
         onClick={onClick}
         className="flex px-4 py-1.5 rounded-lg bg-[#87B2F4] text-[#100E12] hover:bg-[#A3C7FF] text-[13px] font-medium transition-colors items-center justify-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
     >
-        <Plus className="w-3.5 h-3.5" />
         <span>{children}</span>
         {trailing}
     </button>
 )
+
+/** phones: one blue "+ Add" that opens a small menu of what to add (CN2-A) */
+export const AddMenuButton: React.FC<{ items: MenuItem[] }> = ({ items }) => {
+    const [open, setOpen] = React.useState(false)
+    return (
+        <div className="relative shrink-0">
+            <PrimaryButton onClick={() => setOpen((v) => !v)}>Add</PrimaryButton>
+            {open && (
+                <>
+                    <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+                    <div
+                        role="menu"
+                        className="absolute right-0 top-full mt-1.5 z-50 w-40 bg-[#1C1C1C] border border-[#2B2A27] rounded-xl shadow-2xl p-1 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100"
+                    >
+                        {items.map((item) => (
+                            <button
+                                key={item.label}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                    setOpen(false)
+                                    item.onClick()
+                                }}
+                                className="flex items-center w-full px-2.5 py-1.5 rounded-lg text-[12px] text-left text-[#D6D5C9] hover:text-white hover:bg-[#282828] transition-colors cursor-pointer"
+                            >
+                                {item.label}
+                            </button>
+                        ))}
+                    </div>
+                </>
+            )}
+        </div>
+    )
+}
 
 export const SecondaryButton: React.FC<{
     onClick?: () => void
@@ -354,46 +387,6 @@ export const useFlash = (): [boolean, () => void] => {
     return [visible, flash]
 }
 
-/** edit and delete icons that show on row hover (desktop), like Secrets */
-export const RowActions: React.FC<{ onEdit?: () => void; onDelete?: () => void; noun: string }> = ({
-    onEdit,
-    onDelete,
-    noun,
-}) => (
-    <div className="hidden md:flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 shrink-0">
-        {onEdit && (
-            <Tooltip position="top" content={`Edit ${noun}`}>
-                <button
-                    type="button"
-                    aria-label={`Edit ${noun}`}
-                    onClick={(e) => {
-                        e.stopPropagation()
-                        onEdit()
-                    }}
-                    className="p-1 rounded text-[#7B7A79] hover:text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer"
-                >
-                    <Pencil className="w-3.5 h-3.5" />
-                </button>
-            </Tooltip>
-        )}
-        {onDelete && (
-            <Tooltip position="top" align="end" content={`Delete ${noun}`}>
-                <button
-                    type="button"
-                    aria-label={`Delete ${noun}`}
-                    onClick={(e) => {
-                        e.stopPropagation()
-                        onDelete()
-                    }}
-                    className="p-1 rounded text-[#7B7A79] hover:text-red-400 hover:bg-[#242323] transition-colors cursor-pointer"
-                >
-                    <Trash2 className="w-3.5 h-3.5" />
-                </button>
-            </Tooltip>
-        )}
-    </div>
-)
-
 export interface MenuItem {
     label: string
     onClick: () => void
@@ -403,17 +396,13 @@ export interface MenuItem {
     checked?: boolean
 }
 
-/** ⋯ button with a small menu, like the Secrets row menu on phones */
-export const MoreMenu: React.FC<{ items: MenuItem[]; label: string; mobileOnly?: boolean }> = ({
-    items,
-    label,
-    mobileOnly,
-}) => {
+/** ⋯ button with a small menu, like the Secrets row menu. every row has one (CN1) */
+export const MoreMenu: React.FC<{ items: MenuItem[]; label: string }> = ({ items, label }) => {
     const [open, setOpen] = React.useState(false)
     const visible = items.filter((item) => !item.hidden)
     if (visible.length === 0) return null
     return (
-        <div className={cn('relative shrink-0', mobileOnly && 'md:hidden')}>
+        <div className="relative shrink-0">
             <button
                 type="button"
                 aria-label={label}

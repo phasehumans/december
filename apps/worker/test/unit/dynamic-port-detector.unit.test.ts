@@ -33,6 +33,19 @@ python3  9012  app    4u  IPv4  23456      0t0  TCP 127.0.0.1:8000 (LISTEN)
         })
     })
 
+    describe('the sandbox services', () => {
+        it('never counts the screen, the agent browser or envd as an app', () => {
+            const ssOutput = `
+LISTEN     0      5          127.0.0.1:5900                    0.0.0.0:*
+LISTEN     0      100          0.0.0.0:6080                    0.0.0.0:*
+LISTEN     0      10         127.0.0.1:9222                    0.0.0.0:*
+LISTEN     0      4096               *:49983                         *:*
+LISTEN     0      511          0.0.0.0:3000                    0.0.0.0:*
+`
+            expect(parseListeningPortsOutput(ssOutput)).toEqual([3000])
+        })
+    })
+
     describe('pickWebPreviewPort', () => {
         it('prefers common web frontend/backend ports over arbitrary ports', () => {
             expect(pickWebPreviewPort([9999, 5173, 3000])).toBe(5173)

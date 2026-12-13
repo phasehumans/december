@@ -54,7 +54,7 @@ function loadDocs(): Map<string, LinkedPage> {
             slug,
             title: mod.frontmatter.title,
             description: mod.frontmatter.description ?? '',
-            url: slug === 'index' ? `${SITE}/docs` : `${SITE}/docs/${slug}`,
+            url: slug === 'index' ? `${SITE}/docs/` : `${SITE}/docs/${slug}/`,
         })
     }
     return bySlug
@@ -91,7 +91,7 @@ export async function buildLlmsTxt(): Promise<string> {
         ...docSections(),
         '## Optional',
         '',
-        `- [Changelog](${SITE}/docs/changelog): What changed in each release.`,
+        `- [Changelog](${SITE}/docs/changelog/): What changed in each release.`,
         `- [Source code](https://github.com/phasehumans/december): The December repository on GitHub.`,
         `- [Report a bug](https://github.com/phasehumans/december/issues): Open an issue, or email team@trydecember.com.`,
         ...posts.map((post) =>
@@ -99,7 +99,7 @@ export async function buildLlmsTxt(): Promise<string> {
                 slug: post.slug,
                 title: `Blog: ${post.title}`,
                 description: post.desc,
-                url: `${SITE}/blog/${post.slug}`,
+                url: `${SITE}/blog/${post.slug}/`,
             })
         ),
         '',

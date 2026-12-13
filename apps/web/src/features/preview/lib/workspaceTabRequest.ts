@@ -1,17 +1,36 @@
 /**
  * Asks the session workspace to show one of its tabs, from outside the workspace
- * (a pull request row, the /diff, /tasks and /open commands). The workspace may not be
+ * (a pull request row, a "Shared" chat row, the /diff, /tasks and /open commands). The workspace may not be
  * mounted yet, so the request waits here until the workspace reads it.
  */
-type RequestedWorkspaceTab = 'changes' | 'pull_requests' | 'shell' | 'file'
+type RequestedWorkspaceTab =
+    | 'changes'
+    | 'pull_requests'
+    | 'shell'
+    | 'file'
+    | 'artifacts'
+    // the Computer tab: a "Used the computer" chat row or one of its steps (DT2-B, DT4-A)
+    | 'desktop'
 
 const REQUEST_EVENT = 'december:workspace-tab'
 // a request for a session that never loads must not land on the next session opened
 const MAX_AGE_MS = 20_000
 
-let pending: { tab: RequestedWorkspaceTab; path?: string; line?: number; at: number } | null = null
+/** the artifact a "Shared" chat row asks for: its id when known, else its name */
+export interface ArtifactTarget {
+    artifactId?: string
+    name?: string
+}
 
-export const requestWorkspaceTab = (tab: Exclude<RequestedWorkspaceTab, 'file'>) => {
+let pending: {
+    tab: RequestedWorkspaceTab
+    path?: string
+    line?: number
+    artifact?: ArtifactTarget
+    at: number
+} | null = null
+
+export const requestWorkspaceTab = (tab: Exclude<RequestedWorkspaceTab, 'file' | 'artifacts'>) => {
     pending = { tab, at: Date.now() }
     window.dispatchEvent(new CustomEvent(REQUEST_EVENT))
 }
@@ -31,6 +50,12 @@ export const requestWorkspaceChanges = (path?: string) => {
  */
 export const requestWorkspaceFile = (path: string, line?: number) => {
     pending = { tab: 'file', path, ...(line ? { line } : {}), at: Date.now() }
+    window.dispatchEvent(new CustomEvent(REQUEST_EVENT))
+}
+
+/** opens the Artifacts tab, at one artifact when a target is given (a "Shared" chat row) */
+export const requestWorkspaceArtifact = (target?: ArtifactTarget) => {
+    pending = { tab: 'artifacts', ...(target ? { artifact: target } : {}), at: Date.now() }
     window.dispatchEvent(new CustomEvent(REQUEST_EVENT))
 }
 
@@ -54,6 +79,10 @@ export const peekWorkspaceFileLine = (): number | null =>
 /** the file whose diff a pending Changes request asks for, if any */
 export const peekWorkspaceChangesPath = (): string | null =>
     peekWorkspaceTabRequest() === 'changes' ? (pending?.path ?? null) : null
+
+/** the artifact a pending Artifacts request asks for, if any */
+export const peekWorkspaceArtifact = (): ArtifactTarget | null =>
+    peekWorkspaceTabRequest() === 'artifacts' ? (pending?.artifact ?? null) : null
 
 export const clearWorkspaceTabRequest = () => {
     pending = null

@@ -229,9 +229,9 @@ describe('loadWalletProvider: December credits run on Anthropic only', () => {
         expect(() =>
             loadWalletProvider({ model: 'gemini-2.5-pro', apiKey: 'sk-ant-test' })
         ).toThrow(WalletUnavailableError)
-        expect(loadWalletProvider({ apiKey: 'sk-ant-test' }).model).toBe('claude-sonnet-5-5')
+        expect(loadWalletProvider({ apiKey: 'sk-ant-test' }).model).toBe('claude-opus-5-5')
         expect(loadWalletProvider({ model: 'december-auto', apiKey: 'sk-ant-test' }).model).toBe(
-            'claude-sonnet-5-5'
+            'claude-opus-5-5'
         )
     })
 })

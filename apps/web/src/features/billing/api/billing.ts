@@ -149,6 +149,17 @@ export interface CreditsHistoryParams {
     timezone?: string
 }
 
+/** the spend of one model over the whole range */
+export interface UsageModel {
+    model: string
+    /** the name from the model list the server ships. null: show the id */
+    modelLabel: string | null
+    costInCents: number
+    totalTokens: number
+    /** the part of totalTokens that ran on the user's own keys */
+    ownKeyTokens: number
+}
+
 export interface CreditsHistoryResponse {
     // one page of events
     events: UsageEvent[]
@@ -159,6 +170,8 @@ export interface CreditsHistoryResponse {
     totals: UsageTotals
     days: UsageDay[]
     hours?: UsageHour[]
+    /** most spend first; older servers do not send it */
+    models?: UsageModel[]
 }
 
 const getOverview = () => {
@@ -198,9 +211,9 @@ const listTransactions = (params: TransactionsParams) =>
         `/billing/transactions?limit=${params.limit}&offset=${params.offset}`
     )
 
-/** the receipt pdf of one payment. a fetch, not a link, so the sign-in goes with it */
-const downloadReceipt = async (transactionId: string) => {
-    const res = await apiFetch(`/billing/transactions/${encodeURIComponent(transactionId)}/receipt`)
+/** a file the server sends (a receipt, a csv). a fetch, not a link, so the sign-in goes with it */
+const fetchFile = async (path: string) => {
+    const res = await apiFetch(path)
 
     if (!res.ok) {
         let payload: { message?: string } | null
@@ -222,6 +235,19 @@ const downloadReceipt = async (transactionId: string) => {
         fileName:
             res.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/)?.[1] ?? null,
     }
+}
+
+/** the receipt pdf of one payment */
+const downloadReceipt = (transactionId: string) =>
+    fetchFile(`/billing/transactions/${encodeURIComponent(transactionId)}/receipt`)
+
+/** every usage event of the range as csv (the newest 10,000) */
+const exportUsage = (params: Pick<CreditsHistoryParams, 'periodStart' | 'periodEnd'>) => {
+    const query = new URLSearchParams()
+    if (params.periodStart) query.set('periodStart', params.periodStart)
+    if (params.periodEnd) query.set('periodEnd', params.periodEnd)
+    const queryString = query.toString()
+    return fetchFile(`/billing/credits/export${queryString ? `?${queryString}` : ''}`)
 }
 
 const getReferral = () => {
@@ -260,4 +286,5 @@ export const billingAPI = {
     getCreditsHistory,
     listTransactions,
     downloadReceipt,
+    exportUsage,
 }

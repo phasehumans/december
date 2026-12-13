@@ -230,4 +230,53 @@ describe('RemotePlatformAdapter Browser Automation Bridge (Ticket #591 - Seam 1)
             'data:image/jpeg;base64,abc'
         )
     })
+
+    it('gives the step and its event the tool call id, and never sends it to the browser', async () => {
+        const lists = new Map<string, string[]>()
+        const published: Array<{ channel: string; message: string }> = []
+        const adapter = new RemotePlatformAdapter('mock-vm-browser-5', {
+            sessionId: 'sess-browser-105',
+            redisClient: {
+                publish: async (channel: string, message: string) => {
+                    published.push({ channel, message })
+                    return 1
+                },
+                set: async () => 'OK',
+                rpush: async (key: string, value: string) => {
+                    const list = lists.get(key) ?? []
+                    list.push(value)
+                    lists.set(key, list)
+                    return list.length
+                },
+                expire: async () => 1,
+            },
+        })
+        const runs: string[] = []
+        adapter.bash.exec = mock(async (cmd: string) => {
+            if (cmd.includes('base64 -d >')) return { exitCode: 0, output: '' }
+            runs.push(cmd)
+            return {
+                exitCode: 0,
+                output: `DECEMBER_BROWSER_RESULT:${JSON.stringify({
+                    success: true,
+                    action: 'screenshot',
+                    url: 'http://localhost:3000/',
+                    title: 'Home',
+                    screenshotBase64: 'data:image/jpeg;base64,/9j/4AAQ',
+                })}`,
+            }
+        }) as any
+
+        await adapter.browser.action!({ action: 'screenshot', toolCallId: 'toolu_42' })
+
+        expect(runs).toHaveLength(1)
+        expect(runs[0]).not.toContain('toolu_42')
+        const event = JSON.parse(
+            published.find((item) => JSON.parse(item.message).type === 'BrowserViewportUpdate')!
+                .message
+        )
+        expect(event).toMatchObject({ toolCallId: 'toolu_42', hasPicture: true })
+        const steps = lists.get('session_browser_steps:sess-browser-105')!
+        expect(JSON.parse(steps[0]!)).toMatchObject({ id: event.stepId, toolCallId: 'toolu_42' })
+    })
 })

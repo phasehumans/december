@@ -70,6 +70,9 @@ export const useBackToClose = ({ isOpen, onClose, onBack }: BackToCloseOptions) 
         const onPop = () => {
             if (lastPopWasSelf) return
             if (openStack[openStack.length - 1] !== id) return
+            // its entry is already gone (the page kept the popup open): this back press is
+            // for the page under it
+            if (!hasEntryRef.current) return
             hasEntryRef.current = false
             const after = afterPopRef.current
             if (after) {

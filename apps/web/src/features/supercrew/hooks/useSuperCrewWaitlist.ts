@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { waitlistAPI, type WaitlistState } from '../api/waitlist'
+import { waitlistAPI, type WaitlistGoal, type WaitlistState } from '../api/waitlist'
 
 const QUERY_KEY = ['waitlist', 'super-crew'] as const
 
@@ -16,8 +16,9 @@ export const useSuperCrewWaitlist = (enabled: boolean) => {
 
     const setState = (next: WaitlistState) => queryClient.setQueryData(QUERY_KEY, next)
 
+    // the goal is sent only when the user picked one on the intro's goal screen
     const join = useMutation({
-        mutationFn: () => waitlistAPI.join('super-crew'),
+        mutationFn: (goal?: WaitlistGoal) => waitlistAPI.join('super-crew', goal),
         onSuccess: setState,
     })
 
@@ -26,5 +27,10 @@ export const useSuperCrewWaitlist = (enabled: boolean) => {
         onSuccess: setState,
     })
 
-    return { state: query.data, isLoading: query.isLoading, join, markSeen }
+    const markIntroSeen = useMutation({
+        mutationFn: () => waitlistAPI.markIntroSeen('super-crew'),
+        onSuccess: setState,
+    })
+
+    return { state: query.data, isLoading: query.isLoading, join, markSeen, markIntroSeen }
 }

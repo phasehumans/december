@@ -1,3 +1,4 @@
+import { hasToolImages, MAX_LIVE_TOOL_IMAGES, pruneToolImages } from '@december/shared'
 import { v4 as uuidv4 } from 'uuid'
 
 import {
@@ -237,6 +238,8 @@ export class ConversationManager {
         }
         msg.timestamp = msg.timestamp || Date.now()
         this._messages.push(msg)
+        // only the newest screenshots stay in the context; older ones become a marker
+        if (hasToolImages(msg)) pruneToolImages(this._messages, MAX_LIVE_TOOL_IMAGES)
     }
 
     /** Removes the message with the given id and every message after it. */

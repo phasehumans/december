@@ -49,6 +49,14 @@ const blogExternalLinksNewTab = () => (tree, file) => {
 export default defineConfig({
     site: 'https://trydecember.com',
     output: 'static',
+    // Internal links end in "/": the host sends /docs/cli to /docs/cli/ with a redirect
+    // (test/links.test.ts checks it). The ClientRouter fetches the next page when its link comes on
+    // screen, not on hover: a docs page is about 10 KB (13 Dec 2026). The browser skips this on a
+    // slow connection or with data saver on.
+    prefetch: {
+        prefetchAll: true,
+        defaultStrategy: 'viewport',
+    },
     server: {
         port: 2000,
     },

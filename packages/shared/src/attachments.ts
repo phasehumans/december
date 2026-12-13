@@ -29,6 +29,54 @@ export const ATTACHMENT_SESSION_MAX_MB = envLimit(() => process.env.ATTACHMENT_S
 export const ATTACHMENT_SESSION_MAX_BYTES = ATTACHMENT_SESSION_MAX_MB * MB
 const ATTACHMENT_NAME_MAX_LENGTH = 100
 
+/**
+ * Artifacts: what the agent shows the user in the Artifacts tab of a cloud session. The
+ * same env keys as the attachment limits: ARTIFACT_MAX_MB, ARTIFACT_MAX_PER_SESSION and
+ * ARTIFACT_MAX_SCREENSHOTS.
+ */
+/** one shared file, in MB and in bytes */
+export const ARTIFACT_MAX_MB = envLimit(() => process.env.ARTIFACT_MAX_MB, 20)
+export const ARTIFACT_MAX_BYTES = ARTIFACT_MAX_MB * MB
+/** the files the agent may share in one session */
+export const ARTIFACT_MAX_PER_SESSION = envLimit(() => process.env.ARTIFACT_MAX_PER_SESSION, 50)
+/** the screenshots kept for one session */
+export const ARTIFACT_MAX_SCREENSHOTS = envLimit(() => process.env.ARTIFACT_MAX_SCREENSHOTS, 30)
+
+/** one artifact as the API lists it and the `ArtifactShared` agent event carries it */
+export type SessionArtifactView = {
+    id: string
+    kind: 'screenshot' | 'file'
+    name: string
+    title: string | null
+    contentType: string
+    sizeBytes: number
+    /** the sandbox path of a file, or the page URL of a screenshot */
+    sourcePath: string | null
+    /** ISO date */
+    createdAt: string
+}
+
+/** a stored artifact row (the server and the worker read it with prisma) as the API shows it */
+export const toSessionArtifactView = (row: {
+    id: string
+    kind: 'SCREENSHOT' | 'FILE'
+    name: string
+    title: string | null
+    contentType: string
+    sizeBytes: number
+    sourcePath: string | null
+    createdAt: Date
+}): SessionArtifactView => ({
+    id: row.id,
+    kind: row.kind === 'SCREENSHOT' ? 'screenshot' : 'file',
+    name: row.name,
+    title: row.title,
+    contentType: row.contentType,
+    sizeBytes: row.sizeBytes,
+    sourcePath: row.sourcePath,
+    createdAt: row.createdAt.toISOString(),
+})
+
 export const ATTACHMENT_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'] as const
 
 export const ATTACHMENT_TEXT_EXTENSIONS = [
@@ -146,3 +194,7 @@ export const checkAttachment = (data: {
     if (size > ATTACHMENT_MAX_BYTES) return 'size'
     return null
 }
+
+/** a file dropped on the Computer tab's screen goes to ~/Desktop in the sandbox (RC5-A) */
+export const SCREEN_FILE_MAX_MB = 20
+export const SCREEN_FILE_MAX_BYTES = SCREEN_FILE_MAX_MB * MB

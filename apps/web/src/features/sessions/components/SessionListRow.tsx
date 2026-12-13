@@ -11,12 +11,17 @@ import {
 import { SessionPrTooltip } from './SessionPrTooltip'
 import { ListMeta, SessionTags } from './SessionRowParts'
 
+import {
+    useCopySessionLink,
+    type OpenSessionDialog,
+} from '@/features/sessions/hooks/useCopySessionLink'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import {
     isNewTabClick,
     openSessionInNewTab,
     sessionPath,
 } from '@/features/sessions/lib/sessionLinks'
+import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -38,6 +43,8 @@ interface SessionListRowProps {
     onOpenDelete: RowAction
     onOpenTags: RowAction
     onStopSession?: (id: string, event?: React.MouseEvent) => void
+    /** Session insights, Give feedback and Report session (useSessionDialogs) */
+    onOpenDialog?: OpenSessionDialog
     /** which time the grey line shows. follows the sort */
     timeField?: 'updated' | 'created'
     /** archived rows are dim in a mixed list. off when the list shows only archived */
@@ -45,7 +52,7 @@ interface SessionListRowProps {
 }
 
 /** the room the menu needs below the pointer or the ⋯ before it opens up instead */
-const MENU_ROOM = 320
+const MENU_ROOM = 400
 
 // one session in the list: title and status, then repo · branch · time. tags, the pull
 // request chip and the ⋯ menu sit on the right. on phones the menu opens as a bottom sheet.
@@ -63,6 +70,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
     onOpenDelete,
     onOpenTags,
     onStopSession,
+    onOpenDialog,
     timeField = 'updated',
     dimArchived = true,
 }) => {
@@ -74,8 +82,8 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
     const desktopTriggerRef = useRef<HTMLButtonElement>(null)
     const isPhone = useIsPhone()
     const linksFor = useSessionLinks()
-    const isActive = session.vmStatus === 'RUNNING' || session.vmStatus === 'PROVISIONING'
-    const canStop = Boolean(onStopSession) && isActive
+    const canStop = Boolean(onStopSession) && canStopSession(session)
+    const { isLinkCopied, copyLink } = useCopySessionLink(onCloseMenu)
 
     useEffect(() => {
         if (!isMenuOpen || isPhone) return
@@ -147,14 +155,32 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         onToggleArchive: (e?: React.MouseEvent) => onToggleArchiveFromMenu(session, e),
         onStop: (e?: React.MouseEvent) => onStopSession?.(session.id, e),
         onDelete: (e?: React.MouseEvent) => onOpenDelete(session, e),
+        // Copy link stays open a moment to show "Link copied", then closes the menu
+        onCopyLink: (e?: React.MouseEvent) => {
+            e?.stopPropagation()
+            copyLink(session.id)
+        },
+        isLinkCopied,
+    }
+    // the dialogs close the dropdown first. the phone sheet closes itself
+    const dialogRow = (kind: Parameters<OpenSessionDialog>[0]) =>
+        onOpenDialog && (() => onOpenDialog(kind, session.id, session))
+    const dialogProps = {
+        onInsights: dialogRow('insights'),
+        onFeedback: dialogRow('feedback'),
+        onReport: dialogRow('report'),
     }
     const sheetMenuProps = {
         ...menuProps,
+        ...dialogProps,
         onOpenPullRequest: links.onOpenPullRequest,
         onNewInRepo: links.onNewInRepo,
     }
     const desktopMenuProps = {
         ...menuProps,
+        onInsights: closing(dialogProps.onInsights),
+        onFeedback: closing(dialogProps.onFeedback),
+        onReport: closing(dialogProps.onReport),
         onOpenPullRequest: closing(links.onOpenPullRequest),
         onNewInRepo: closing(links.onNewInRepo),
     }
@@ -169,11 +195,12 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         </Tooltip>
     )
 
-    // after the title (P-B): the tilted pin on its own, no box
+    // right after the title (P3-B), before the status: the pin on its own, no box, in the
+    // meta grey like every other list
     const pinMark = session.isPinned && (
         <Tooltip position="top" content="This session is pinned">
             <span className="flex items-center justify-center shrink-0">
-                <Icons.Pin aria-label="Pinned" className="h-3 w-3 text-[#A3A29F]" />
+                <Icons.Pin aria-label="Pinned" className="h-3 w-3 text-[#8F8E8D]" />
             </span>
         </Tooltip>
     )
@@ -216,9 +243,9 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                         <span className="truncate text-[14px] font-medium text-[#D6D5C9]">
                             {title}
                         </span>
+                        {pinMark}
                         {needsAnswerMark}
                         <RunStatus vmStatus={session.vmStatus} />
-                        {pinMark}
                         {archivedIcon}
                     </div>
                     <div onClick={(e) => e.stopPropagation()}>{menuButton('')}</div>
@@ -290,9 +317,9 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                         >
                             {title}
                         </a>
+                        {pinMark}
                         {needsAnswerMark}
                         <RunStatus vmStatus={session.vmStatus} />
-                        {pinMark}
                         {archivedIcon}
                     </div>
                     <ListMeta session={session} timeField={timeField} />

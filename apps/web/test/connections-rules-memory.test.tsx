@@ -225,7 +225,8 @@ describe('rules tab', () => {
         rules = []
         renderAt('/settings/connections/rules')
         expect(await screen.findByText('No rules yet')).toBeDefined()
-        fireEvent.click(screen.getByRole('button', { name: 'New rule' }))
+        // Add rule is beside the search of the tab (CN2)
+        fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
         expect(location()).toBe('/settings/connections/rules/new')
     })
 
@@ -262,7 +263,9 @@ describe('rules tab', () => {
     test('delete asks first, then sends the DELETE', async () => {
         renderAt('/settings/connections/rules')
         await screen.findByText('code-style')
-        fireEvent.click(screen.getAllByRole('button', { name: 'Delete rule' })[0]!)
+        // every row has a ⋯ menu with Delete (CN1)
+        fireEvent.click(screen.getByRole('button', { name: 'code-style options' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Delete rule' }))
         expect(screen.getByText('Delete code-style?')).toBeDefined()
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }))
         await waitFor(() =>
@@ -346,14 +349,16 @@ describe('rules tab', () => {
         expect(await screen.findByText('Rule not found')).toBeDefined()
     })
 
-    test('rules are a section of the Memory tab with a New rule button (U5-A)', async () => {
+    test('rules are a section of the Memory tab, Add rule is beside the search (U5-A, CN2)', async () => {
         renderAt('/settings/connections/memory')
         await screen.findByText('code-style')
         const section = screen.getByRole('region', { name: 'Rules' })
         expect(within(section).getByRole('heading', { name: 'Rules' })).toBeDefined()
         expect(within(section).getByText('December follows these in every session.')).toBeDefined()
         expect(screen.queryByLabelText(/^Add to /)).toBeNull()
-        fireEvent.click(within(section).getByRole('button', { name: 'New rule' }))
+        // the section heading has no button of its own
+        expect(within(section).queryByRole('button', { name: /rule$/ })).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
         expect(location()).toBe('/settings/connections/rules/new')
     })
 })
@@ -475,7 +480,9 @@ describe('memory tab', () => {
     test('delete asks first and sends the DELETE of that memory', async () => {
         renderAt('/settings/connections/memory')
         await screen.findByText('prefers bun over npm')
-        fireEvent.click(screen.getAllByRole('button', { name: 'Delete memory' })[0]!)
+        // every row has a ⋯ menu with Delete (CN1)
+        fireEvent.click(screen.getAllByRole('button', { name: 'Memory row options' })[0]!)
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
         expect(screen.getByText('Delete this memory?')).toBeDefined()
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }))
         await waitFor(() => expect(writes()[0]?.method).toBe('DELETE'))
@@ -507,7 +514,7 @@ describe('memory tab', () => {
         expect(await screen.findByText('prefers bun over npm')).toBeDefined()
     })
 
-    test('a memory link opens the tab, and Add memory on the heading opens the dialog', async () => {
+    test('a memory link opens the tab, and Add memory beside the search opens the dialog', async () => {
         renderAt('/settings/connections/memory/some-id')
         await waitFor(() => expect(location()).toBe('/settings/connections/memory'))
         await screen.findByText('prefers bun over npm')

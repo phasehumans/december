@@ -78,8 +78,8 @@ describe('pull requests settings page (#568, #637)', () => {
         ).toBeDefined()
         for (const group of [
             'Open as',
-            'Author',
-            'Commit author',
+            'Opened by',
+            'Commits by',
             'Answer review comments',
             'Review pull requests',
         ]) {
@@ -124,8 +124,8 @@ describe('pull requests settings page (#568, #637)', () => {
         })) as HTMLInputElement
         expect(prefix.value).toBe('feat/ai-')
         expect(checked('Open as')).toBe('Draft')
-        expect(checked('Author')).toBe('You')
-        expect(checked('Commit author')).toBe('December')
+        expect(checked('Opened by')).toBe('You')
+        expect(checked('Commits by')).toBe('December')
         expect(checked('Answer review comments')).toBe('All')
         expect(checked('Review pull requests')).toBe('My PRs')
         expect(
@@ -145,7 +145,7 @@ describe('pull requests settings page (#568, #637)', () => {
         await waitFor(() => expect(saved[1]).toEqual({ prAuthor: 'user' }))
 
         fireEvent.click(
-            within(screen.getByRole('radiogroup', { name: 'Commit author' })).getByRole('radio', {
+            within(screen.getByRole('radiogroup', { name: 'Commits by' })).getByRole('radio', {
                 name: 'December',
             })
         )

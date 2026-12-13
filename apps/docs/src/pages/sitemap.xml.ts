@@ -19,7 +19,8 @@ export const GET: APIRoute = ({ site }) => {
         .sort((a, b) => (a === '/' ? -1 : b === '/' ? 1 : a.localeCompare(b)))
 
     const urls = routes.map(
-        (route) => `  <url>\n    <loc>${base}${route === '/' ? '/' : route}</loc>\n  </url>`
+        // every page address ends in "/": the host redirects the address without it
+        (route) => `  <url>\n    <loc>${base}${route === '/' ? '/' : `${route}/`}</loc>\n  </url>`
     )
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
     return new Response(xml, { headers: { 'Content-Type': 'application/xml; charset=utf-8' } })

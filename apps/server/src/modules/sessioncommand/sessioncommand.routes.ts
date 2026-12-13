@@ -50,6 +50,12 @@ sessionCommandRouter.post(
     machineCommandLimiter,
     sessionCommandController.stopTask
 )
+// TM3-B: the live log of a background process in the Terminal
+sessionCommandRouter.get(
+    '/:id/tasks/:pid/log',
+    machineCommandLimiter,
+    sessionCommandController.readTaskLog
+)
 sessionCommandRouter.get('/:id/files', machineCommandLimiter, sessionCommandController.listFiles)
 sessionCommandRouter.get('/:id/usage', sessionCommandController.getUsage)
 

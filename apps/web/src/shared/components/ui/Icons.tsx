@@ -33,11 +33,30 @@ export const Icons = {
             strokeLinecap="round"
             strokeLinejoin="round"
         >
-            {/* turned 45 degrees (P-B): a tilted pin reads as "pinned" at 12px */}
-            <g transform="rotate(45 12 12)">
-                <line x1="12" y1="17" x2="12" y2="22" />
-                <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.68V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3v4.68a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
-            </g>
+            {/* angular tilted pin (P9-A): straight lines only, so it stays crisp at 12px.
+                rows, menus and the workspace header all use this one */}
+            <path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4" />
+            <path d="M9 15l-4.5 4.5" />
+            <path d="M14.5 4l5.5 5.5" />
+        </svg>
+    ),
+    /** the Pin icon with a slash, for Unpin rows */
+    PinOff: (props: any) => (
+        <svg
+            {...props}
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+        >
+            <path d="M3 3l18 18" />
+            <path d="M15 4.5l-3.249 3.249m-2.57 1.433l-2.181 .818l-1.5 1.5l7 7l1.5 -1.5l.82 -2.186m1.43 -2.563l3.25 -3.251" />
+            <path d="M9 15l-4.5 4.5" />
+            <path d="M14.5 4l5.5 5.5" />
         </svg>
     ),
     Archive: (props: any) => (

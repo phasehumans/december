@@ -108,24 +108,20 @@ describe('the limits section on billing', () => {
         const view = renderBilling()
 
         const session = (await view.findByLabelText(
-            'Pause a session when it reaches, in dollars'
+            'Pause a session at, in dollars'
         )) as HTMLInputElement
         expect(session.value).toBe('5')
-        expect(
-            (
-                view.getByLabelText(
-                    'Tell me when the balance is under, in dollars'
-                ) as HTMLInputElement
-            ).value
-        ).toBe('1')
+        expect((view.getByLabelText('Warn me below, in dollars') as HTMLInputElement).value).toBe(
+            '1'
+        )
         const switches = view.getAllByRole('switch')
         const state = (label: string) =>
             switches
                 .find((item) => item.getAttribute('aria-label') === label)
                 ?.getAttribute('aria-checked')
-        expect(state('Tell me when the balance is under')).toBe('true')
-        expect(state('Pause a session when it reaches')).toBe('true')
-        expect(state("Pause all sessions at a day's total of")).toBe('false')
+        expect(state('Warn me below')).toBe('true')
+        expect(state('Pause a session at')).toBe('true')
+        expect(state('Pause all at a day total of')).toBe('false')
         // no sample values and no pill on the real section
         expect(view.queryByText('Demo')).toBeNull()
         expect(view.queryByText('Soon')).toBeNull()
@@ -133,20 +129,18 @@ describe('the limits section on billing', () => {
 
     test('a switch that goes off sends null, and on sends the amount in cents', async () => {
         const view = renderBilling()
-        await view.findByLabelText('Pause a session when it reaches, in dollars')
+        await view.findByLabelText('Pause a session at, in dollars')
         const switchOf = (label: string) =>
             view.getAllByRole('switch').find((item) => item.getAttribute('aria-label') === label)!
 
-        fireEvent.click(switchOf('Pause a session when it reaches'))
+        fireEvent.click(switchOf('Pause a session at'))
         await waitFor(() => expect(limitChanges()).toEqual([{ sessionLimitCents: null }]))
         await waitFor(() =>
-            expect(switchOf('Pause a session when it reaches').getAttribute('aria-checked')).toBe(
-                'false'
-            )
+            expect(switchOf('Pause a session at').getAttribute('aria-checked')).toBe('false')
         )
 
         // the day limit is off: its box shows $10, and the switch saves that amount
-        fireEvent.click(switchOf("Pause all sessions at a day's total of"))
+        fireEvent.click(switchOf('Pause all at a day total of'))
         await waitFor(() =>
             expect(limitChanges()).toEqual([{ sessionLimitCents: null }, { dayLimitCents: 1000 }])
         )
@@ -155,7 +149,7 @@ describe('the limits section on billing', () => {
     test('a new amount is saved in whole cents when the box loses focus', async () => {
         const view = renderBilling()
         const box = (await view.findByLabelText(
-            'Pause a session when it reaches, in dollars'
+            'Pause a session at, in dollars'
         )) as HTMLInputElement
 
         fireEvent.change(box, { target: { value: '25' } })
@@ -168,7 +162,7 @@ describe('the limits section on billing', () => {
     test('an amount the server does not take is not sent and the box goes back', async () => {
         const view = renderBilling()
         const box = (await view.findByLabelText(
-            'Pause a session when it reaches, in dollars'
+            'Pause a session at, in dollars'
         )) as HTMLInputElement
 
         fireEvent.change(box, { target: { value: '0' } })
@@ -182,7 +176,7 @@ describe('the limits section on billing', () => {
         patchFails = 500
         const view = renderBilling()
         const daySwitch = (await view.findByRole('switch', {
-            name: "Pause all sessions at a day's total of",
+            name: 'Pause all at a day total of',
         })) as HTMLButtonElement
         expect(daySwitch.getAttribute('aria-checked')).toBe('false')
 
@@ -210,7 +204,7 @@ describe('the limits section on billing', () => {
         const view = renderBilling()
 
         const session = (await view.findByLabelText(
-            'Pause a session when it reaches, in dollars'
+            'Pause a session at, in dollars'
         )) as HTMLInputElement
         expect(session.value).toBe('5')
         expect(view.queryByText('Auto top-up')).toBeNull()
@@ -257,10 +251,10 @@ describe('the spend limit question in a session', () => {
 
         await view.findByText('Reached $5. Continue?')
         expect(view.getByText('Spend limit')).not.toBeNull()
-        expect(view.getAllByRole('button').map((button) => button.textContent)).toEqual([
-            'Continue',
-            'Stop here',
-        ])
+        // each choice starts with its number (1, 2): only the words are checked
+        expect(
+            view.getAllByRole('button').map((button) => button.textContent?.replace(/^\d+/, ''))
+        ).toEqual(['Continue', 'Stop here'])
 
         pendingQuestion = null
         fireEvent.click(view.getByText('Stop here'))

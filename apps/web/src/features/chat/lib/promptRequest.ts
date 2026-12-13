@@ -1,0 +1,71 @@
+/**
+ * Asks the open session's chat to send a prompt, or its prompt box to take a picture, from
+ * outside the chat (the "Test the app" button, the Computer tab's Select area). Each call
+ * returns false when no chat of that session took it.
+ */
+
+const SEND_PROMPT_EVENT = 'december:send-prompt'
+const ADD_TO_PROMPT_EVENT = 'december:add-to-prompt'
+
+interface SendPromptDetail {
+    sessionId: string
+    text: string
+}
+
+interface AddToPromptDetail {
+    sessionId: string
+    file: File
+    /** goes after what is already typed */
+    text: string
+}
+
+/** CU14-A: the prompt of the "Test the app" button */
+export const TEST_APP_PROMPT =
+    'Start the app and try this change on the computer. Take screenshots of what you check and share them.'
+
+/** RC12-A: the words that go with a picture of the screen */
+export const SCREEN_AREA_TEXT = 'On the screen: '
+
+const dispatch = <T>(name: string, detail: T): boolean => {
+    if (typeof window === 'undefined') return false
+    const event = new CustomEvent<T>(name, { detail, cancelable: true })
+    // the listener calls preventDefault when it takes the request
+    return !window.dispatchEvent(event)
+}
+
+const listen = <T extends { sessionId: string }>(
+    name: string,
+    sessionId: string | null | undefined,
+    handle: (detail: T) => void
+) => {
+    if (typeof window === 'undefined' || !sessionId) return () => {}
+    const listener = (event: Event) => {
+        const detail = (event as CustomEvent<T>).detail
+        if (!detail || detail.sessionId !== sessionId) return
+        event.preventDefault()
+        handle(detail)
+    }
+    window.addEventListener(name, listener)
+    return () => window.removeEventListener(name, listener)
+}
+
+export const requestPromptSend = (sessionId: string, text: string): boolean =>
+    dispatch<SendPromptDetail>(SEND_PROMPT_EVENT, { sessionId, text })
+
+/** the chat side: sends the text of a request for `sessionId`. Returns the unsubscribe */
+export const onPromptSendRequest = (
+    sessionId: string | null | undefined,
+    send: (text: string) => void
+) => listen<SendPromptDetail>(SEND_PROMPT_EVENT, sessionId, (detail) => send(detail.text))
+
+export const requestAddToPrompt = (sessionId: string, file: File, text: string): boolean =>
+    dispatch<AddToPromptDetail>(ADD_TO_PROMPT_EVENT, { sessionId, file, text })
+
+/** the prompt box side: takes the file and the words of a request for `sessionId` */
+export const onAddToPromptRequest = (
+    sessionId: string | null | undefined,
+    add: (file: File, text: string) => void
+) =>
+    listen<AddToPromptDetail>(ADD_TO_PROMPT_EVENT, sessionId, (detail) =>
+        add(detail.file, detail.text)
+    )

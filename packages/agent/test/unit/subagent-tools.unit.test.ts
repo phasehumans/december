@@ -146,7 +146,7 @@ describe('Subagent Tools (Unit)', () => {
             { action: 'status', subagentId: handle.id },
             context
         )
-        expect(statusResult.toLowerCase()).toContain('running')
+        expect(String(statusResult).toLowerCase()).toContain('running')
 
         // 3. Message
         const msgResult = await manageTool.execute(

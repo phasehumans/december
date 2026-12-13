@@ -1,19 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react'
 
+import { PullRequestReview, toStoredSummary } from './pullrequest/PullRequestReview'
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
 
 import { useAppStore } from '@/app/store'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
+import {
+    usePullRequestDetail,
+    usePullRequestLive,
+} from '@/features/preview/hooks/usePullRequestReview'
 import { pushedBranchOf, toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
+import { profileAPI } from '@/features/profile/api/profile'
 import { GIT_HOST_LABELS, webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
+import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/lib/utils'
 
 export interface PullRequestsWorkspaceProps {
     sessionId?: string
     /** the saved branch of the session (`prBranch`), when the api gives it */
     branch?: string | null
+    /** sends text to this session's chat, the same path as typing it (Fix with December) */
+    onSendToChat?: (text: string) => Promise<boolean>
 }
 
 /** the session's pull request read from the server: on the way, read, or failed */
@@ -22,6 +31,7 @@ type ReadState = 'loading' | 'ready' | 'error'
 export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
     sessionId,
     branch,
+    onSendToChat,
 }) => {
     const storedPullRequest = useAppStore((state) => state.pullRequest)
     const setPullRequest = useAppStore((state) => state.setPullRequest)
@@ -127,6 +137,90 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
         )
     }
 
+    // Q1: GitLab keeps the summary; a GitHub pull request gets the review tab
+    if (sessionId && pullRequest.gitProvider !== 'GITLAB') {
+        return (
+            <GithubPullRequest
+                sessionId={sessionId}
+                pullRequest={pullRequest}
+                branch={branch}
+                onSendToChat={onSendToChat}
+            />
+        )
+    }
+    return <PullRequestSummary pullRequest={pullRequest} branch={branch} />
+}
+
+/**
+ * A GitHub pull request: the review tab once GitHub answers. A session the server can not
+ * match to a GitHub pull request (409) keeps the summary; no GitHub access (403) adds
+ * Connect GitHub under it; any other failure shows the error drawing with Retry (S9).
+ */
+const GithubPullRequest: React.FC<{
+    sessionId: string
+    pullRequest: any
+    branch?: string | null
+    onSendToChat?: (text: string) => Promise<boolean>
+}> = ({ sessionId, pullRequest, branch, onSendToChat }) => {
+    const detail = usePullRequestDetail(sessionId)
+    usePullRequestLive(sessionId)
+
+    if (detail.error && !detail.data) {
+        const error = detail.error
+        const status = error instanceof ApiError ? error.status : 0
+        if (status === 409) return <PullRequestSummary pullRequest={pullRequest} branch={branch} />
+        if (status === 403 && /connect github/i.test(error.message)) {
+            return (
+                <PullRequestSummary pullRequest={pullRequest} branch={branch}>
+                    <div
+                        data-testid="pr-connect-github"
+                        className="flex flex-wrap items-center gap-3 text-[12.5px] text-[#8E8D8C]"
+                    >
+                        <span>{error.message}</span>
+                        <a
+                            href={profileAPI.getGithubConnectUrl()}
+                            className={listActionButtonClass}
+                        >
+                            Connect GitHub
+                        </a>
+                    </div>
+                </PullRequestSummary>
+            )
+        }
+        // the server's own words for a rate limit or a pull request gone from GitHub
+        const title =
+            status === 429 || status === 404 ? error.message : 'Could not load the pull request'
+        return (
+            <WorkspaceEmptyState art="loadError" title={title}>
+                <button
+                    type="button"
+                    onClick={() => void detail.refetch()}
+                    className={listActionButtonClass}
+                >
+                    Retry
+                </button>
+            </WorkspaceEmptyState>
+        )
+    }
+
+    return (
+        <PullRequestReview
+            // a new session starts on Conversation with no commit picked
+            key={sessionId}
+            sessionId={sessionId}
+            summary={toStoredSummary(pullRequest, branch)}
+            detail={detail.data}
+            onSendToChat={onSendToChat}
+        />
+    )
+}
+
+/** today's summary (R1-B): title, one grey line, one list box, View on the host */
+const PullRequestSummary: React.FC<{
+    pullRequest: any
+    branch?: string | null
+    children?: React.ReactNode
+}> = ({ pullRequest, branch, children }) => {
     const {
         prNumber,
         title,
@@ -243,6 +337,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
                         View on {hostLabel}
                     </a>
                 )}
+                {children}
             </div>
         </div>
     )
