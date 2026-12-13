@@ -526,28 +526,18 @@ export const useChatController = (
                                         event.data?.message ||
                                         'Agent Execution Error'
                                     const lowerErr = String(errText).toLowerCase()
-                                    const isOwnKeyError = String(event.data?.code || '').startsWith(
-                                        'BYOK_'
-                                    )
-                                    if (isOwnKeyError) {
-                                        setAssistantError(activeMessageId, errText, {
-                                            ownKey: true,
-                                        })
-                                        setIsGenerating(false)
-                                        return
-                                    }
                                     if (
                                         lowerErr.includes('insufficient') ||
                                         lowerErr.includes('credit') ||
                                         lowerErr.includes('balance') ||
                                         lowerErr.includes('wallet')
                                     ) {
+                                        // the card offers Add credits; the dialog opens from it
                                         void queryClient.invalidateQueries({
                                             queryKey: billingQueryKeys.overview,
                                         })
-                                        setShowOutOfCreditsModal(true)
                                     }
-                                    setAssistantError(activeMessageId, errText)
+                                    setAssistantError(activeMessageId, errText, event.data)
                                     setIsGenerating(false)
                                     return
                                 }
@@ -662,10 +652,10 @@ export const useChatController = (
                         lowerMsg.includes('balance') ||
                         lowerMsg.includes('wallet')
                     ) {
+                        // the card offers Add credits; the dialog opens from it
                         void queryClient.invalidateQueries({
                             queryKey: billingQueryKeys.overview,
                         })
-                        setShowOutOfCreditsModal(true)
                     }
 
                     const activeFile = useAppStore.getState().activeGeneratedFilePath
@@ -720,7 +710,6 @@ export const useChatController = (
             setProjectVersions,
             setProjectType,
             startGeneratedFile,
-            setShowOutOfCreditsModal,
         ]
     )
 
@@ -1115,9 +1104,7 @@ export const useChatController = (
                                     event.data?.error ||
                                         event.data?.message ||
                                         'Agent Execution Error',
-                                    String(event.data?.code || '').startsWith('BYOK_')
-                                        ? { ownKey: true }
-                                        : undefined
+                                    event.data
                                 )
                                 setIsGenerating(false)
                                 return

@@ -970,6 +970,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             yield {
                 data: JSON.stringify({
                     type: 'AgentError',
+                    code: 'NO_MODEL',
                     error: 'This run has no model to run on. Pick a model and send the message again.',
                 }),
             }

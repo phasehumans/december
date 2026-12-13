@@ -157,6 +157,8 @@ export interface AgentErrorEvent {
     model?: string
     fallbackModel?: string
     provider?: string
+    /** the provider as people know it ("Anthropic"), for the web's error card */
+    providerName?: string
 }
 
 export interface ContextCompactedEvent {

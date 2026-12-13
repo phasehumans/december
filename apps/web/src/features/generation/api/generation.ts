@@ -177,6 +177,7 @@ export type GenerationStreamEvent =
               /** BYOK_KEY_FAILED or BYOK_KEY_MISSING when the user's own key failed */
               code?: string
               provider?: string
+              providerName?: string
               keyFailure?: string
           }
       }
@@ -515,6 +516,7 @@ export function normalizeAgentStreamEvent(raw: any): GenerationStreamEvent {
                     ...(code ? { code: String(code) } : {}),
                     ...(payload.provider ? { provider: String(payload.provider) } : {}),
                     ...(payload.keyFailure ? { keyFailure: String(payload.keyFailure) } : {}),
+                    ...(payload.providerName ? { providerName: String(payload.providerName) } : {}),
                 },
             }
         }

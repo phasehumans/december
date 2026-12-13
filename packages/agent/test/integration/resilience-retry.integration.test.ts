@@ -72,6 +72,28 @@ describe('Agent Resilience, Rate Limiting & Error Recovery (Integration)', () =>
         const errEvent = events.find((e) => e.type === 'AgentError')
         expect(errEvent).toBeDefined()
         expect(errEvent.error).toContain('Resource has been exhausted')
+        // the web words its card from these
+        expect(errEvent.code).toBe('RATE_LIMITED')
+        expect(errEvent.provider).toBe('gemini')
+        expect(errEvent.providerName).toBe('Google Gemini')
+    })
+
+    it('names a request longer than the model takes', async () => {
+        const mockLlm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* () {
+                yield* []
+                const err: any = new Error('400 prompt is too long: 214332 tokens > 200000 maximum')
+                err.status = 400
+                throw err
+            },
+        }
+        const agent = new Agent({ llm: mockLlm, tools: [], operations: {} as any })
+        const events: any[] = []
+        for await (const event of runAgentLoop(agent, 'prompt')) events.push(event)
+        const errEvent = events.find((e) => e.type === 'AgentError')
+        expect(errEvent.code).toBe('CONTEXT_TOO_LONG')
+        expect(errEvent.providerName).toBe('Anthropic')
     })
 
     it('emits connecting attempt status during retry rather than silently overwriting with Thinking', async () => {

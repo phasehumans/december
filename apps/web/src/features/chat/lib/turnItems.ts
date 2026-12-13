@@ -1,6 +1,7 @@
 import type { Message, MessageBlock } from '@/features/chat/types'
 
 import { planItemsFromInput, planProgress, type PlanItem } from '@/features/chat/lib/agentPlan'
+import { errorFactsOf, type RunErrorFacts } from '@/features/chat/lib/runError'
 import {
     classifyTool,
     fileChangeOf,
@@ -66,7 +67,7 @@ export type TurnItem =
     | { kind: 'text'; key: string; content: string }
     | { kind: 'compaction'; key: string; summary: string }
     | { kind: 'interrupt'; key: string }
-    | { kind: 'error'; key: string; error: string; action?: 'switch_to_credits' }
+    | { kind: 'error'; key: string; error: string; facts: RunErrorFacts }
 
 const isStep = (item: TurnItem) =>
     item.kind === 'explore' || item.kind === 'tool' || item.kind === 'file' || item.kind === 'plan'
@@ -99,7 +100,7 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
             endExplore()
             items.push(
                 message.status === 'error'
-                    ? { kind: 'error', key: `${message.id}:error`, error: content }
+                    ? { kind: 'error', key: `${message.id}:error`, error: content, facts: {} }
                     : { kind: 'text', key: `${message.id}:text`, content }
             )
             return
@@ -190,7 +191,12 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
                 }
                 case 'error': {
                     endExplore()
-                    items.push({ kind: 'error', key, error: block.error, action: block.action })
+                    items.push({
+                        kind: 'error',
+                        key,
+                        error: block.error,
+                        facts: errorFactsOf(block),
+                    })
                     return
                 }
                 default:

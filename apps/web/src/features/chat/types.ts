@@ -28,7 +28,16 @@ export type MessageBlock =
       }
     | { type: 'text'; content: string; color?: string }
     | { type: 'status'; label: string; success: boolean }
-    | { type: 'error'; error: string; action?: 'switch_to_credits' }
+    | {
+          type: 'error'
+          error: string
+          action?: 'switch_to_credits'
+          /** what the worker said besides the text: the card's words come from these */
+          code?: string
+          provider?: string
+          providerName?: string
+          keyFailure?: string
+      }
 
 export interface Message {
     id: string
@@ -67,6 +76,8 @@ export interface ChatMessageProps {
     role?: 'user'
     content: string
     attachments?: MessageAttachment[]
+    /** sent from this tab just now: the bubble rises from the box */
+    rise?: boolean
 }
 
 export interface ChatPromptInputProps {

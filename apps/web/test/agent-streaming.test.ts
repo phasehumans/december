@@ -278,7 +278,7 @@ describe('Native Agent Streaming & Chat Slice', () => {
         expect(useAppStore.getState().messages[0].status).toBe('done')
     })
 
-    it('maps insufficient wallet credit error messages clearly instead of generic error', () => {
+    it("keeps the worker's words: the card words them from the code (runError.ts)", () => {
         const assistantMsgId = 'credit-err-msg-1'
         const initialMsg: Message = {
             id: assistantMsgId,
@@ -292,15 +292,17 @@ describe('Native Agent Streaming & Chat Slice', () => {
             .getState()
             .setAssistantError(
                 assistantMsgId,
-                'Insufficient wallet credits. Please add credits at https://app.trydecember.com/settings/billing to continue.'
+                'Insufficient wallet credits. Please add credits at https://app.trydecember.com/settings/billing to continue.',
+                { code: 'INSUFFICIENT_CREDITS' }
             )
 
         const state = useAppStore.getState()
         expect(state.messages[0].status).toBe('error')
-        expect(state.messages[0].content).toContain('Insufficient credits')
-        expect(state.messages[0].content).not.toContain(
-            'Something went wrong while generating this project'
-        )
+        expect(state.messages[0].content).toContain('Insufficient wallet credits')
+        expect(state.messages[0].blocks!.at(-1)).toMatchObject({
+            type: 'error',
+            code: 'INSUFFICIENT_CREDITS',
+        })
     })
 })
 

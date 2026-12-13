@@ -11,7 +11,7 @@ if (!globalThis.document) {
 const { render, renderHook, act, fireEvent, cleanup, within } =
     await import('@testing-library/react')
 const { MemoryRouter } = await import('react-router-dom')
-const { SwitchToCreditsButton } = await import('../src/features/chat/components/ChatMessage')
+const { ErrorCard } = await import('../src/features/chat/components/ErrorCard')
 const { PromptInput } = await import('../src/features/home/components/PromptInput')
 const { usePromptInputController } =
     await import('../src/features/home/hooks/usePromptInputController')
@@ -535,13 +535,21 @@ describe('the prompt controller and the level', () => {
     })
 })
 
+/** the error card of a failed own-key run: it holds Switch to December credits */
+const OwnKeyCard: React.FC = () => (
+    <ErrorCard
+        error="401 invalid x-api-key"
+        facts={{ code: 'BYOK_KEY_FAILED', keyFailure: 'bad_key', provider: 'openai' }}
+    />
+)
+
 describe('Switch to December credits under an own-key error', () => {
     test('picks credits on the last Claude model used on credits, and says so once', () => {
         const store = useModelSelection.getState()
         store.select({ model: 'claude-opus-5-5', provider: 'anthropic', source: 'CREDITS' })
         store.select({ model: 'gpt-5.1', provider: 'openai', source: 'OWN_KEY' })
 
-        const { container } = render(<SwitchToCreditsButton />)
+        const { container } = render(<OwnKeyCard />)
         const button = within(container).getByRole('button', {
             name: 'Switch to December credits',
         })
@@ -554,10 +562,11 @@ describe('Switch to December credits under an own-key error', () => {
             // the key stays remembered for the switch back
             lastOwnKey: { model: 'gpt-5.1', provider: 'openai' },
         })
-        const done = within(container).getByRole('button', {
-            name: 'Switched to December credits. Send your message again.',
-        }) as HTMLButtonElement
-        expect(done.disabled).toBe(true)
+        // the card says it switched; the button is gone
+        expect(within(container).getByText('✓ Switched to December credits')).not.toBeNull()
+        expect(
+            within(container).queryByRole('button', { name: 'Switch to December credits' })
+        ).toBeNull()
     })
 
     test('with no credits model used yet it picks Claude Sonnet 5.5, and keeps the level when it fits', () => {
@@ -565,7 +574,7 @@ describe('Switch to December credits under an own-key error', () => {
         store.select({ model: 'gpt-5.1', provider: 'openai', source: 'OWN_KEY' })
         store.setLevel('low')
 
-        const { container } = render(<SwitchToCreditsButton />)
+        const { container } = render(<OwnKeyCard />)
         fireEvent.click(
             within(container).getByRole('button', { name: 'Switch to December credits' })
         )
@@ -595,7 +604,7 @@ describe('Switch to December credits under an own-key error', () => {
         act(() => result.current.handleSelectModel('claude-haiku-5-5', 'anthropic', 'CREDITS'))
         act(() => result.current.handleSelectModel('gpt-5.1', 'openai', 'OWN_KEY'))
 
-        const { container } = render(<SwitchToCreditsButton />)
+        const { container } = render(<OwnKeyCard />)
         act(() => {
             fireEvent.click(
                 within(container).getByRole('button', { name: 'Switch to December credits' })

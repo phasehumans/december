@@ -1,58 +1,6 @@
 import type { Message } from '@/features/chat/types'
 import type { BackendMessage } from '@/features/sessions/api/session'
 
-export const getUserFacingGenerationError = (message: string) => {
-    const normalizedMessage = message.toLowerCase()
-
-    if (normalizedMessage.includes('sign in')) {
-        return 'Please sign in and try again.'
-    }
-
-    if (
-        normalizedMessage.includes('insufficient') ||
-        normalizedMessage.includes('wallet') ||
-        normalizedMessage.includes('credit') ||
-        normalizedMessage.includes('balance') ||
-        normalizedMessage.includes('billing')
-    ) {
-        return 'Insufficient credits. Please add credits to your account in Settings > Billing to continue using December Cloud.'
-    }
-
-    if (normalizedMessage.includes('implementation plan')) {
-        return "I couldn't turn that request into a reliable implementation plan. Try again or simplify the prompt to the essential pages and flows."
-    }
-
-    if (normalizedMessage.includes('understand the request')) {
-        return "I couldn't understand the request clearly enough to start the project. Try rephrasing it with the main pages, style, and core features."
-    }
-
-    if (normalizedMessage.includes('edit agent')) {
-        return 'I hit an issue while applying that change. Try again with a narrower follow-up request.'
-    }
-
-    if (normalizedMessage.includes('fix agent')) {
-        return 'I found the preview error but could not repair it automatically. Try a manual follow-up edit instead.'
-    }
-
-    if (
-        normalizedMessage.includes('project files') ||
-        normalizedMessage.includes('retry the build')
-    ) {
-        return 'I started the build but hit an issue while generating the project files. Please retry the build.'
-    }
-
-    if (
-        normalizedMessage.includes('connection was interrupted') ||
-        normalizedMessage.includes('failed to fetch') ||
-        normalizedMessage.includes('network') ||
-        normalizedMessage.includes('stream body is missing')
-    ) {
-        return 'The generation connection was interrupted. Please try again.'
-    }
-
-    return 'Something went wrong while generating this project. Please try again.'
-}
-
 export const mapBackendMessageToUIMessage = (message: BackendMessage): Message => {
     const mapped = {
         ...mapBackendMessage(message),

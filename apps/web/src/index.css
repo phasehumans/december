@@ -20,6 +20,29 @@
     --animate-line-sweep: lineSweep 1.1s ease-in-out infinite;
     /* same pulse as the startup loader in index.html */
     --animate-logo-pulse: logoPulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    /* the chat: a live row fades in, a sent message rises from the box */
+    --animate-chat-row-in: chatRowIn 140ms ease-out both;
+    --animate-chat-rise: chatRise 180ms ease-out both;
+}
+
+@keyframes chatRowIn {
+    0% {
+        opacity: 0;
+    }
+    100% {
+        opacity: 1;
+    }
+}
+
+@keyframes chatRise {
+    0% {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 @keyframes logoPulse {
@@ -368,7 +391,9 @@ body,
         background: none;
         color: var(--shimmer-base);
     }
-    .animate-sheet-in {
+    .animate-sheet-in,
+    .animate-chat-row-in,
+    .animate-chat-rise {
         animation: none;
     }
     .animate-line-sweep {

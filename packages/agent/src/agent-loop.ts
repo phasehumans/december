@@ -1091,6 +1091,12 @@ async function streamAssistantResponse(
             else if (lower.includes('timed out') || lower.includes('etimedout')) kind = 'timeout'
         }
 
+        // a request longer than the model takes: the web offers a new session for it
+        const tooLong =
+            /prompt is too long|context (length|window)|maximum context|too many tokens|input is too long/i.test(
+                errorMsg
+            )
+
         switch (kind) {
             case 'no_credits': {
                 errorCode = 'NO_CREDITS'
@@ -1134,6 +1140,8 @@ async function streamAssistantResponse(
                 errorMsg = `${providerName} accepted the key but refused the request.\n${errorMsg}`
                 break
             case 'rate_limit': {
+                errorCode = 'RATE_LIMITED'
+                errorProvider = providerId
                 const notice = formatRateLimitNotice(providerId, currentModel, errorMsg)
                 if (!errorMsg.includes(notice)) {
                     errorMsg = `${notice}\n${errorMsg}`
@@ -1147,20 +1155,29 @@ async function streamAssistantResponse(
                 errorMsg = `${providerName} returned 404 Not Found for the request URL.\n${errorMsg}`
                 break
             case 'bad_request':
+                errorCode = tooLong ? 'CONTEXT_TOO_LONG' : 'BAD_REQUEST'
                 errorProvider = providerId
                 errorMsg = `${providerName} rejected the request as invalid.\n${errorMsg}`
                 break
             case 'overloaded':
+                errorCode = 'OVERLOADED'
+                errorProvider = providerId
                 errorMsg =
                     'This model is currently experiencing high demand or capacity limits from the provider. Spikes in demand are usually temporary. Please try again in a few moments or switch to a different model with `/model`.\n' +
                     errorMsg
                 break
             case 'timeout':
+                errorCode = 'TIMEOUT'
+                errorProvider = providerId
                 errorMsg =
                     `${errorMsg}\n` +
                     'The model took too long to respond. Please try again or switch to a faster model using `/model`.'
                 break
             default:
+                if (tooLong) {
+                    errorCode = 'CONTEXT_TOO_LONG'
+                    errorProvider = providerId
+                }
                 break
         }
 
@@ -1171,6 +1188,7 @@ async function streamAssistantResponse(
             model: errorModel,
             fallbackModel: errorFallbackModel,
             provider: errorProvider,
+            providerName: errorProvider ? providerName : undefined,
             hint: errorHint,
         })
 

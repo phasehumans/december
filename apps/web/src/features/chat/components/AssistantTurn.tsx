@@ -1,16 +1,19 @@
 import React from 'react'
 
-import { SwitchToCreditsButton } from './ChatMessage'
+import { ErrorCard } from './ErrorCard'
 import { InteractiveQuestionCard } from './InteractiveQuestionCard'
 import { ReplyMarkdown } from './ReplyMarkdown'
 import {
-    Chevron,
+    Collapse,
     ExploreStepRow,
     FileStepRow,
+    NestedRail,
     NoticeDivider,
     PlanStepRow,
+    ROW,
     ThoughtRow,
     ToolStepRow,
+    TrailingChevron,
 } from './StepRows'
 
 import type { Message } from '@/features/chat/types'
@@ -45,31 +48,6 @@ interface AssistantTurnProps {
     /** sends the last message of the user again; only the last turn has it */
     onRetry?: () => void
 }
-
-/** an error: a small red card, with Retry on the last turn */
-const ErrorCard: React.FC<{
-    error: string
-    action?: 'switch_to_credits'
-    onRetry?: () => void
-}> = ({ error, action, onRetry }) => (
-    <div className="rounded-[10px] border border-[#5B2A2A] bg-[#1C1414] px-3 py-[9px] text-[13.5px] leading-relaxed text-[#F1B4B4] font-sans">
-        <div className="flex items-center gap-2.5">
-            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words select-text">
-                {error}
-            </span>
-            {onRetry && (
-                <button
-                    type="button"
-                    onClick={onRetry}
-                    className="shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer transition-colors"
-                >
-                    Retry
-                </button>
-            )}
-        </div>
-        {action === 'switch_to_credits' && <SwitchToCreditsButton />}
-    </div>
-)
 
 /** "Create pull request" on the turn that finished the plan, while the branch has none */
 const CreatePullRequestButton: React.FC<{ sessionId: string }> = ({ sessionId }) => {
@@ -135,7 +113,70 @@ const TurnOverview: React.FC<{
     )
 }
 
-/** the rows of a list of items; `live` keeps the newest Explored row open */
+/** one item of a turn as its row; `newest` keeps a live Explored row open */
+const itemRow = (
+    item: TurnItem,
+    newest: boolean,
+    live: boolean,
+    sessionId?: string | null,
+    onRetry?: () => void
+): React.ReactNode => {
+    switch (item.kind) {
+        case 'thought':
+            // the live line names a thought while it is written
+            if (item.streaming && live) return null
+            return <ThoughtRow content={item.content} durationMs={item.durationMs} />
+        case 'explore':
+            return <ExploreStepRow blocks={item.blocks} active={newest} />
+        case 'tool':
+            return <ToolStepRow block={item.block} />
+        case 'file':
+            return <FileStepRow block={item.block} change={item.change} />
+        case 'plan':
+            return <PlanStepRow block={item.block} items={item.items} first={item.first} />
+        case 'question': {
+            const questions = parseToolInput(item.block.toolInput).questions
+            if (!Array.isArray(questions) || questions.length === 0) {
+                return <ToolStepRow block={item.block} />
+            }
+            const answered = item.block.status === 'success'
+            return (
+                <div className="my-1">
+                    <InteractiveQuestionCard
+                        sessionId={sessionId || ''}
+                        questionId={item.block.toolCallId}
+                        questions={questions}
+                        initialAnswer={answered ? item.block.output : undefined}
+                        disabled={answered}
+                    />
+                </div>
+            )
+        }
+        case 'text':
+            return (
+                <div className="my-1">
+                    <ReplyMarkdown content={item.content} streaming={newest} />
+                </div>
+            )
+        case 'compaction':
+            return <NoticeDivider label="Context compacted" detail={item.summary} />
+        case 'interrupt':
+            return <NoticeDivider label="Stopped" />
+        case 'error':
+            return (
+                <div className="my-1">
+                    <ErrorCard error={item.error} facts={item.facts} onRetry={onRetry} />
+                </div>
+            )
+        default:
+            return null
+    }
+}
+
+/**
+ * The rows of a list of items. In a live turn each new row fades in (opacity only, so the
+ * live line under them moves once) and the newest Explored row stays open.
+ */
 const ItemRows: React.FC<{
     items: TurnItem[]
     live: boolean
@@ -144,107 +185,61 @@ const ItemRows: React.FC<{
 }> = ({ items, live, sessionId, onRetry }) => (
     <>
         {items.map((item, index) => {
-            const newest = live && index === items.length - 1
-            switch (item.kind) {
-                case 'thought':
-                    // the live line names a thought while it is written
-                    if (item.streaming && live) return null
-                    return (
-                        <ThoughtRow
-                            key={item.key}
-                            content={item.content}
-                            durationMs={item.durationMs}
-                        />
-                    )
-                case 'explore':
-                    return <ExploreStepRow key={item.key} blocks={item.blocks} active={newest} />
-                case 'tool':
-                    return <ToolStepRow key={item.key} block={item.block} />
-                case 'file':
-                    return <FileStepRow key={item.key} block={item.block} change={item.change} />
-                case 'plan':
-                    return (
-                        <PlanStepRow
-                            key={item.key}
-                            block={item.block}
-                            items={item.items}
-                            first={item.first}
-                        />
-                    )
-                case 'question': {
-                    const questions = parseToolInput(item.block.toolInput).questions
-                    if (!Array.isArray(questions) || questions.length === 0) {
-                        return <ToolStepRow key={item.key} block={item.block} />
-                    }
-                    const answered = item.block.status === 'success'
-                    return (
-                        <div key={item.key} className="my-1">
-                            <InteractiveQuestionCard
-                                sessionId={sessionId || ''}
-                                questionId={item.block.toolCallId}
-                                questions={questions}
-                                initialAnswer={answered ? item.block.output : undefined}
-                                disabled={answered}
-                            />
-                        </div>
-                    )
-                }
-                case 'text':
-                    return (
-                        <div key={item.key} className="my-1">
-                            <ReplyMarkdown content={item.content} streaming={newest} />
-                        </div>
-                    )
-                case 'compaction':
-                    return (
-                        <NoticeDivider
-                            key={item.key}
-                            label="Context compacted"
-                            detail={item.summary}
-                        />
-                    )
-                case 'interrupt':
-                    return <NoticeDivider key={item.key} label="Stopped" />
-                case 'error':
-                    return (
-                        <div key={item.key} className="my-1">
-                            <ErrorCard error={item.error} action={item.action} onRetry={onRetry} />
-                        </div>
-                    )
-                default:
-                    return null
-            }
+            const node = itemRow(item, live && index === items.length - 1, live, sessionId, onRetry)
+            if (node === null) return null
+            if (!live) return <React.Fragment key={item.key}>{node}</React.Fragment>
+            return (
+                <div key={item.key} className="min-w-0 animate-chat-row-in">
+                    {node}
+                </div>
+            )
         })}
     </>
 )
 
-/** "Worked for 2m 14s · 9 steps": the closed steps of a finished turn; a click opens them */
+/**
+ * "Worked for 2m 14s · 9 steps": the closed steps of a finished turn; a click opens them.
+ * `closing`: the turn just ended in this tab, so the row starts open and folds shut.
+ */
 const WorkedRow: React.FC<{
     durationMs: number | null
     stepCount: number
+    closing: boolean
     children: React.ReactNode
-}> = ({ durationMs, stepCount, children }) => {
-    const [open, setOpen] = React.useState(false)
+}> = ({ durationMs, stepCount, closing, children }) => {
+    const [open, setOpen] = React.useState(closing)
+    React.useEffect(() => {
+        if (!closing) return
+        // two frames: the open rows paint once, then the fold moves
+        let second = 0
+        const first = requestAnimationFrame(() => {
+            second = requestAnimationFrame(() => setOpen(false))
+        })
+        return () => {
+            cancelAnimationFrame(first)
+            cancelAnimationFrame(second)
+        }
+    }, [closing])
     return (
         <div className="min-w-0">
             <button
                 type="button"
                 onClick={() => setOpen((value) => !value)}
                 aria-expanded={open}
-                className="flex w-full min-w-0 items-center gap-[7px] py-[1px] text-left text-[13.5px] leading-[1.6] text-[#8E8D8C] hover:text-[#C4C3C2] cursor-pointer whitespace-nowrap font-sans"
+                className={cn(ROW, 'cursor-pointer hover:text-[#C4C3C2]')}
             >
-                <Chevron open={open} />
                 <span className="truncate">
                     {durationMs !== null ? `Worked for ${formatElapsed(durationMs)}` : 'Worked'}
                     <span className="text-[#5E5D5C]"> · </span>
                     {stepCount} {stepCount === 1 ? 'step' : 'steps'}
                 </span>
+                <TrailingChevron open={open} />
             </button>
-            {open && (
+            <Collapse open={open}>
                 <div className="mt-1 mb-1 ml-[2px] flex flex-col gap-1 border-l border-[#2A2A2D] pl-3">
-                    {children}
+                    <NestedRail.Provider value>{children}</NestedRail.Provider>
                 </div>
-            )}
+            </Collapse>
         </div>
     )
 }
@@ -262,6 +257,14 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
         () => buildTurnItems(messages, planOpenBefore),
         [messages, planOpenBefore]
     )
+    // the turn ended while this tab watched it: its steps fold shut with motion, and the
+    // reply (already on screen while it streamed) stays where it is
+    const [wasLive, setWasLive] = React.useState(live)
+    const [justEnded, setJustEnded] = React.useState(false)
+    if (wasLive !== live) {
+        setWasLive(live)
+        if (wasLive && !live) setJustEnded(true)
+    }
 
     if (live) {
         return (
@@ -278,6 +281,7 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
                 <WorkedRow
                     durationMs={turnDurationMs(promptCreatedAt, messages)}
                     stepCount={layout.stepCount}
+                    closing={justEnded}
                 >
                     <ItemRows items={layout.steps} live={false} sessionId={sessionId} />
                 </WorkedRow>

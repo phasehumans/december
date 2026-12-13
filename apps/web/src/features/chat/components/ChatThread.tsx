@@ -1,3 +1,4 @@
+import { ArrowDown } from 'lucide-react'
 import React from 'react'
 
 import { AssistantTurn } from './AssistantTurn'
@@ -63,6 +64,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     const contentRef = React.useRef<HTMLDivElement | null>(null)
     const [shouldAutoScroll, setShouldAutoScroll] = React.useState(true)
     const [hasNewActivity, setHasNewActivity] = React.useState(false)
+    // more than a screen of chat below the view: the round button takes you back down
+    const [farFromBottom, setFarFromBottom] = React.useState(false)
     const prevMessagesLengthRef = React.useRef(messages.length)
     const [isMounted, setIsMounted] = React.useState(false)
     const isOpening = useAppStore((state) => state.isProjectOpening)
@@ -89,11 +92,11 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         if (!container) return
 
         const threshold = 150
-        const isAtBottom =
-            Math.abs(container.scrollHeight - container.scrollTop - container.clientHeight) <=
-            threshold
+        const below = container.scrollHeight - container.scrollTop - container.clientHeight
+        const isAtBottom = Math.abs(below) <= threshold
 
         setShouldAutoScroll(isAtBottom)
+        setFarFromBottom(below > container.clientHeight)
         if (isAtBottom) setHasNewActivity(false)
     }
 
@@ -110,8 +113,13 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
             const grew = height > lastHeight + 0.5
             lastHeight = height
             if (!shouldAutoScroll) {
-                // the user reads back while December works: a pill says something new came
+                // the user reads back while December works: a dot on the button says
+                // something new came
                 if (grew && isGeneratingRef.current) setHasNewActivity(true)
+                setFarFromBottom(
+                    container.scrollHeight - container.scrollTop - container.clientHeight >
+                        container.clientHeight
+                )
                 return
             }
             // the observer runs after layout and before paint: scrolling here keeps the new
@@ -130,6 +138,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         if (container) container.scrollTop = container.scrollHeight
         setShouldAutoScroll(true)
         setHasNewActivity(false)
+        setFarFromBottom(false)
     }
 
     const handleSubmit = (options?: PromptInputSubmitOptions) => {
@@ -234,6 +243,22 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     const showPlanStrip = Boolean(isWorking && plan && !plan.allDone)
     const showSkeleton = isOpening && !isGenerating
 
+    // a message sent from this tab rises from the box once. Rows are counted by their place
+    // among the user's messages: the server's copy (a new id) must not rise again
+    const risenRef = React.useRef<{ session: string | null | undefined; seen: Set<number> }>({
+        session: projectId,
+        seen: new Set(),
+    })
+    if (risenRef.current.session !== projectId) {
+        risenRef.current = { session: projectId, seen: new Set() }
+    }
+    React.useEffect(() => {
+        let ordinal = 0
+        for (const row of rows) if (row.type === 'user') risenRef.current.seen.add(ordinal++)
+    }, [rows])
+    const renderNow = Date.now()
+    let userOrdinal = 0
+
     const messagesList = (
         <div className="flex flex-col gap-3" ref={contentRef}>
             {showSkeleton ? (
@@ -241,12 +266,21 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
             ) : (
                 rows.map((row, index) => {
                     if (row.type === 'user') {
+                        const ordinal = userOrdinal++
+                        const sentAt = parseTime(row.message.createdAt)
+                        const rise =
+                            !risenRef.current.seen.has(ordinal) &&
+                            sentAt !== null &&
+                            renderNow - sentAt < 2000
+                        // more room above a message than under it: each one sits with its answer
                         return (
-                            <ChatMessage
-                                key={row.key}
-                                content={row.message.content}
-                                attachments={row.message.attachments}
-                            />
+                            <div key={row.key} className={cn(index > 0 && 'mt-3')}>
+                                <ChatMessage
+                                    content={row.message.content}
+                                    attachments={row.message.attachments}
+                                    rise={rise}
+                                />
+                            </div>
                         )
                     }
                     const facts = turnFacts.get(row.key)
@@ -285,13 +319,21 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     // the stop button ends the run; the session and its files stay
     const promptInput = (
         <div className="relative">
-            {hasNewActivity && isGenerating && (
+            {!shouldAutoScroll && (farFromBottom || (hasNewActivity && isGenerating)) && (
                 <button
                     type="button"
                     onClick={jumpToLatest}
-                    className="absolute bottom-full left-1/2 z-40 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#333333] bg-[#262629] px-3 py-1 text-[12px] text-[#EDEDEF] shadow-lg shadow-black/30 cursor-pointer hover:bg-[#2C2C2F] font-sans"
+                    aria-label="Jump to latest"
+                    data-jump-latest
+                    className="absolute bottom-full right-1 z-40 mb-2 grid h-[30px] w-[30px] place-items-center rounded-full border border-[#2E2D2C] bg-[#1E1E1E] text-[#EDEDEF] shadow-lg shadow-black/40 cursor-pointer hover:bg-[#252525] transition-colors animate-chat-row-in"
                 >
-                    ↓ New activity
+                    <ArrowDown size={14} strokeWidth={2} aria-hidden="true" />
+                    {hasNewActivity && isGenerating && (
+                        <span
+                            aria-hidden="true"
+                            className="absolute -top-px -right-px h-1 w-1 rounded-full border-2 border-[#141414] bg-[#87B2F4] box-content"
+                        />
+                    )}
                 </button>
             )}
             <QueuedMessages sessionId={projectId} isWorking={isWorking} />

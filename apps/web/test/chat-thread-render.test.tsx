@@ -418,9 +418,43 @@ describe('chat details', () => {
             ],
             onPromptSubmit: (prompt) => sent.push(prompt),
         })
+        // an error with no code: a short title, the raw text under Details
+        expect(screen.getByText('Something went wrong')).not.toBeNull()
+        expect(screen.queryByText('The model provider stopped the request.')).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: /Details/ }))
         expect(screen.getByText('The model provider stopped the request.')).not.toBeNull()
         fireEvent.click(screen.getByText('Retry'))
         expect(sent).toEqual(['add a rate limit'])
+        // the button says it works on it, and a second click sends nothing
+        expect(screen.getByText('Retrying…')).not.toBeNull()
+        fireEvent.click(screen.getByText('Retrying…'))
+        expect(sent).toEqual(['add a rate limit'])
+    })
+
+    test('an error with a code gets its own words and buttons', () => {
+        renderThread({
+            messages: [
+                user('u1', 'go'),
+                {
+                    id: 'a1',
+                    role: 'assistant',
+                    content: '',
+                    status: 'error',
+                    blocks: [
+                        {
+                            type: 'error',
+                            error: 'Insufficient wallet credits',
+                            code: 'INSUFFICIENT_CREDITS',
+                        },
+                    ],
+                },
+            ],
+        })
+        expect(screen.getByText('Out of credits')).not.toBeNull()
+        expect(useAppStore.getState().showOutOfCreditsModal).toBeFalsy()
+        fireEvent.click(screen.getByRole('button', { name: 'Add credits' }))
+        expect(useAppStore.getState().showOutOfCreditsModal).toBe(true)
+        useAppStore.setState({ showOutOfCreditsModal: false })
     })
 
     test('an own-key error keeps the switch to credits', () => {

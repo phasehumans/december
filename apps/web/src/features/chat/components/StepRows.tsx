@@ -46,20 +46,66 @@ const StepDot: React.FC<{ state: StepState }> = ({ state }) => (
     />
 )
 
-const ROW =
-    'flex w-full min-w-0 items-center gap-[7px] py-[1px] text-left text-[13.5px] leading-[1.6] text-[#8E8D8C] font-sans whitespace-nowrap'
+// on phones a row is at least 32px tall, so a fold row is easy to tap
+export const ROW =
+    'group flex w-full min-w-0 items-center gap-[7px] py-[1px] text-left text-[13.5px] leading-[1.6] text-[#8E8D8C] font-sans whitespace-nowrap max-md:min-h-8'
 
-export const Chevron: React.FC<{ open: boolean }> = ({ open }) => (
+/** the chevron after a fold row's words: on hover while closed, always while open */
+export const TrailingChevron: React.FC<{ open: boolean; always?: boolean }> = ({
+    open,
+    always,
+}) => (
     <span
         aria-hidden="true"
         className={cn(
-            'inline-block w-[6px] shrink-0 text-[12px] leading-none text-[#5E5D5C] transition-transform duration-150 motion-reduce:transition-none',
-            open && 'rotate-90'
+            'inline-block shrink-0 text-[12px] leading-none text-[#5E5D5C] transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none',
+            open && 'rotate-90',
+            open || always
+                ? 'opacity-100'
+                : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
         )}
     >
         ›
     </span>
 )
+
+/**
+ * A fold that opens and closes over 200ms (height and fade). Its content mounts on the
+ * first open and leaves a moment after a close, once the motion is over.
+ */
+export const Collapse: React.FC<{ open: boolean; children: React.ReactNode }> = ({
+    open,
+    children,
+}) => {
+    const [mounted, setMounted] = React.useState(open)
+    if (open && !mounted) setMounted(true)
+    const ref = React.useRef<HTMLDivElement | null>(null)
+    React.useEffect(() => {
+        // a closed fold takes no focus or clicks (React 18 has no inert prop)
+        ref.current?.toggleAttribute('inert', !open)
+        if (open) return
+        const timer = setTimeout(() => setMounted(false), 220)
+        return () => clearTimeout(timer)
+    }, [open])
+    return (
+        <div
+            ref={ref}
+            data-collapse={open ? 'open' : 'closed'}
+            className={cn(
+                'grid min-w-0 transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none',
+                open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+            )}
+        >
+            <div className="min-h-0 min-w-0 overflow-hidden">{mounted && children}</div>
+        </div>
+    )
+}
+
+/** inside an open Worked row the groups indent without a line of their own: one line is enough */
+export const NestedRail = React.createContext(false)
+
+const useRailClass = () =>
+    React.useContext(NestedRail) ? 'ml-[2px] pl-[13px]' : 'ml-[2px] border-l border-[#2A2A2D] pl-3'
 
 interface StepRowProps {
     state: StepState
@@ -71,6 +117,8 @@ interface StepRowProps {
     counts?: { added: number; removed: number; showRemoved: boolean; showAdded: boolean }
     onClick?: () => void
     expanded?: boolean
+    /** a chevron after the words (an Explored group) */
+    chevron?: boolean
 }
 
 const StepRow: React.FC<StepRowProps> = ({
@@ -82,6 +130,7 @@ const StepRow: React.FC<StepRowProps> = ({
     counts,
     onClick,
     expanded,
+    chevron,
 }) => {
     const content = (
         <>
@@ -105,6 +154,7 @@ const StepRow: React.FC<StepRowProps> = ({
                     )}
                 </span>
             )}
+            {chevron && <TrailingChevron open={Boolean(expanded)} />}
         </>
     )
     if (!onClick) {
@@ -176,7 +226,11 @@ export const ToolStepRow: React.FC<{ block: CommandBlock }> = React.memo(({ bloc
                 onClick={output ? () => setOpen((value) => !value) : undefined}
                 expanded={output ? open : undefined}
             />
-            {open && output && <OutputBox output={output} />}
+            {output && (
+                <Collapse open={open}>
+                    <OutputBox output={output} />
+                </Collapse>
+            )}
         </div>
     )
 })
@@ -212,7 +266,11 @@ export const FileStepRow: React.FC<{
                     onClick={output.trim() ? () => setOpen((value) => !value) : undefined}
                     expanded={output.trim() ? open : undefined}
                 />
-                {open && output.trim() && <OutputBox output={output} />}
+                {output.trim() && (
+                    <Collapse open={open}>
+                        <OutputBox output={output} />
+                    </Collapse>
+                )}
             </div>
         )
     }
@@ -268,6 +326,7 @@ const ExploreChild: React.FC<{ block: CommandBlock }> = ({ block }) => {
  */
 export const ExploreStepRow: React.FC<{ blocks: CommandBlock[]; active: boolean }> = React.memo(
     ({ blocks, active }) => {
+        const railClass = useRailClass()
         const [toggled, setToggled] = React.useState<boolean | null>(null)
         // a row that opened in the live turn stays open until the turn ends: closing it when
         // the next step came pulled the whole chat down by its lines while it streamed
@@ -307,14 +366,15 @@ export const ExploreStepRow: React.FC<{ blocks: CommandBlock[]; active: boolean 
                     target={parts.join(', ')}
                     onClick={() => setToggled(!open)}
                     expanded={open}
+                    chevron
                 />
-                {open && (
-                    <div className="my-[2px] ml-[2px] flex flex-col gap-[1px] border-l border-[#2A2A2D] pl-3">
+                <Collapse open={open}>
+                    <div className={cn('my-[2px] flex flex-col gap-[1px]', railClass)}>
                         {blocks.map((block) => (
                             <ExploreChild key={block.toolCallId} block={block} />
                         ))}
                     </div>
-                )}
+                </Collapse>
             </div>
         )
     }
@@ -324,6 +384,7 @@ ExploreStepRow.displayName = 'ExploreStepRow'
 /** update_plan: "Planned · 3 steps", later "Updated plan · 2 of 3"; a click opens its steps */
 export const PlanStepRow: React.FC<{ block: CommandBlock; items: PlanItem[]; first: boolean }> =
     React.memo(({ block, items, first }) => {
+        const railClass = useRailClass()
         const [open, setOpen] = React.useState(false)
         const progress = planProgress(items)
         const total = progress?.total ?? items.length
@@ -340,11 +401,10 @@ export const PlanStepRow: React.FC<{ block: CommandBlock; items: PlanItem[]; fir
                     onClick={progress ? () => setOpen((value) => !value) : undefined}
                     expanded={open}
                 />
-                {open && progress && (
-                    <PlanChecklist
-                        progress={progress}
-                        className="my-[2px] ml-[2px] border-l border-[#2A2A2D] pl-3"
-                    />
+                {progress && (
+                    <Collapse open={open}>
+                        <PlanChecklist progress={progress} className={cn('my-[2px]', railClass)} />
+                    </Collapse>
                 )}
             </div>
         )
@@ -352,8 +412,42 @@ export const PlanStepRow: React.FC<{ block: CommandBlock; items: PlanItem[]; fir
 PlanStepRow.displayName = 'PlanStepRow'
 
 /** a closed thought: "Thought for 6s" when timed live here, else "Thought"; opens its text */
+/**
+ * The text of an open thought: at most 8 lines, the rest scrolls inside. A soft bottom edge
+ * says there is more, until the end is in view.
+ */
+const ThoughtText: React.FC<{ text: string }> = ({ text }) => {
+    const ref = React.useRef<HTMLDivElement | null>(null)
+    const [more, setMore] = React.useState(false)
+    const measure = React.useCallback(() => {
+        const el = ref.current
+        if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 2)
+    }, [])
+    React.useLayoutEffect(() => {
+        measure()
+        const el = ref.current
+        if (!el || typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(measure)
+        observer.observe(el)
+        return () => observer.disconnect()
+    }, [measure, text])
+    const fade = 'linear-gradient(#000 75%, transparent)'
+    return (
+        <div
+            ref={ref}
+            onScroll={measure}
+            data-thought-text
+            className="max-h-[173px] overflow-y-auto chat-scrollbar text-[13.5px] leading-[1.6] text-[#8E8D8C] whitespace-pre-wrap break-words select-text"
+            style={more ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
+        >
+            {text}
+        </div>
+    )
+}
+
 export const ThoughtRow: React.FC<{ content: string; durationMs?: number }> = React.memo(
     ({ content, durationMs }) => {
+        const railClass = useRailClass()
         const [open, setOpen] = React.useState(false)
         const seconds = durationMs !== undefined ? Math.max(1, Math.round(durationMs / 1000)) : null
         const label =
@@ -371,13 +465,15 @@ export const ThoughtRow: React.FC<{ content: string; durationMs?: number }> = Re
                     aria-expanded={text ? open : undefined}
                     className={cn(ROW, text && 'cursor-pointer hover:text-[#C4C3C2]')}
                 >
-                    <Chevron open={open} />
                     <span>{label}</span>
+                    {text && <TrailingChevron open={open} />}
                 </button>
-                {open && text && (
-                    <div className="my-1 ml-[2px] border-l border-[#2A2A2D] pl-3 text-[13.5px] leading-relaxed text-[#8E8D8C] whitespace-pre-wrap break-words select-text">
-                        {text}
-                    </div>
+                {text && (
+                    <Collapse open={open}>
+                        <div className={cn('my-1', railClass)}>
+                            <ThoughtText text={text} />
+                        </div>
+                    </Collapse>
                 )}
             </div>
         )

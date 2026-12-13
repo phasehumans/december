@@ -195,19 +195,25 @@ describe('own-key errors in the chat', () => {
         useAppStore
             .getState()
             .setAssistantError(messageId, 'Groq says this account has no credits.', {
-                ownKey: true,
+                code: 'BYOK_KEY_FAILED',
+                keyFailure: 'no_credits',
+                provider: 'groq',
             })
         const ownKey = useAppStore.getState().messages.find((m: any) => m.id === messageId) as any
         expect(ownKey.blocks.at(-1)).toEqual({
             type: 'error',
             error: 'Groq says this account has no credits.',
-            action: 'switch_to_credits',
+            code: 'BYOK_KEY_FAILED',
+            keyFailure: 'no_credits',
+            provider: 'groq',
         })
 
         useAppStore.getState().setAssistantError(messageId, 'Insufficient wallet credits')
         const credits = useAppStore.getState().messages.find((m: any) => m.id === messageId) as any
-        expect(credits.blocks.at(-1).action).toBeUndefined()
-        expect(credits.blocks.at(-1).error).toContain('Settings > Billing')
+        expect(credits.blocks.at(-1)).toEqual({
+            type: 'error',
+            error: 'Insufficient wallet credits',
+        })
     })
 })
 

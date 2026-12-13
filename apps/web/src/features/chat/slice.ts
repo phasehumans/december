@@ -1,7 +1,7 @@
 import { StateCreator } from 'zustand'
 
+import { errorFactsOf, type RunErrorFacts } from '@/features/chat/lib/runError'
 import { Message, MessageBlock } from '@/features/chat/types'
-import { getUserFacingGenerationError } from '@/features/chat/utils'
 import { OutputOperation } from '@/features/preview/types'
 
 export interface ChatSlice {
@@ -59,11 +59,7 @@ export interface ChatSlice {
     addCompactionBlock: (messageId: string, summary: string) => void
     addInterruptBlock: (messageId: string) => void
     appendAssistantChunk: (messageId: string, chunk: string, streamMessageId?: string) => void
-    setAssistantError: (
-        messageId: string,
-        errorMessage: string,
-        options?: { ownKey?: boolean }
-    ) => void
+    setAssistantError: (messageId: string, errorMessage: string, options?: RunErrorFacts) => void
     setAssistantAppliedFiles: (messageId: string, appliedFiles: string[]) => void
 }
 
@@ -369,18 +365,11 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
         })
     },
     setAssistantError: (messageId, errorMessage, options) => {
-        // an own-key error is the provider's message about the user's key; it must not be
-        // rewritten into a december credits message
-        const userFacingMessage = options?.ownKey
-            ? errorMessage
-            : getUserFacingGenerationError(errorMessage)
+        // the text stays as the worker sent it: the card words it from the code (runError.ts)
+        const userFacingMessage = errorMessage
         get().updateAssistantMessage(messageId, (message) => {
             const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
-            blocks.push({
-                type: 'error',
-                error: userFacingMessage,
-                ...(options?.ownKey ? { action: 'switch_to_credits' as const } : {}),
-            })
+            blocks.push({ type: 'error', error: userFacingMessage, ...errorFactsOf(options) })
             return {
                 ...withoutStatus(message),
                 status: 'error',

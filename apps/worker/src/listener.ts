@@ -662,6 +662,16 @@ interface AccumulatedTurn {
     errorMessage?: string
 }
 
+/** the facts of an AgentError the web words its card from: code, provider, key failure */
+export const pickErrorFacts = (event: Record<string, unknown>): Record<string, string> => {
+    const facts: Record<string, string> = {}
+    for (const key of ['code', 'provider', 'providerName', 'keyFailure'] as const) {
+        const value = event?.[key]
+        if (typeof value === 'string' && value.trim()) facts[key] = value
+    }
+    return facts
+}
+
 export async function processGrpcStream(
     sessionId: string,
     stream: any,
@@ -989,9 +999,11 @@ export async function processGrpcStream(
                 hasError = true
                 currentTurn.hasError = true
                 currentTurn.errorMessage = parsedEvent.error || parsedEvent.message
+                // the code and provider let the web word the card the same after a reload
                 currentTurn.blocks.push({
                     type: 'error',
                     error: currentTurn.errorMessage || 'Agent Execution Error',
+                    ...pickErrorFacts(parsedEvent),
                 })
                 await persistTurnMessage()
                 console.error(

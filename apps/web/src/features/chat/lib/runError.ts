@@ -1,0 +1,208 @@
+/**
+ * The words of an error card. The worker sends a code with most failures (the agent loop
+ * names the provider's answer, the worker names its own steps); the card shows a short
+ * title, one grey line and the buttons that fix it. The raw text stays under Details.
+ */
+
+/** what the worker said about a failed run, besides its text */
+export interface RunErrorFacts {
+    code?: string
+    /** the provider's id, as the run used it */
+    provider?: string
+    /** the provider as people know it ("Anthropic") */
+    providerName?: string
+    /** on an own-key failure: bad_key, forbidden, no_credits or missing_key */
+    keyFailure?: string
+    /** a card saved by this tab before codes: an own-key failure */
+    action?: 'switch_to_credits'
+}
+
+/** the facts that are set, to save on an error block */
+export const errorFactsOf = (facts?: RunErrorFacts): RunErrorFacts => {
+    const out: RunErrorFacts = {}
+    if (!facts) return out
+    if (facts.code) out.code = facts.code
+    if (facts.provider) out.provider = facts.provider
+    if (facts.providerName) out.providerName = facts.providerName
+    if (facts.keyFailure) out.keyFailure = facts.keyFailure
+    if (facts.action) out.action = facts.action
+    return out
+}
+
+export type RunErrorAction =
+    | 'retry'
+    | 'add_credits'
+    | 'switch_to_credits'
+    | 'api_keys'
+    | 'new_session'
+    | 'reload'
+
+export interface RunErrorCopy {
+    title: string
+    detail?: string
+    /** the first is the main button */
+    actions: RunErrorAction[]
+    /** the text the worker or the provider sent, under Details */
+    raw?: string
+}
+
+const STREAM_DROPPED =
+    /connection was interrupted|failed to fetch|network ?error|stream body is missing|networkerror/i
+
+/** "Anthropic" from the facts, or null when the run did not name its provider */
+const providerNameOf = (facts: RunErrorFacts): string | null => {
+    const name = facts.providerName?.trim()
+    if (name && name !== 'LLM Provider') return name
+    const id = facts.provider?.trim()
+    if (!id || id.startsWith('december') || id.startsWith('mock')) return null
+    return id.charAt(0).toUpperCase() + id.slice(1)
+}
+
+const ownKeyCopy = (facts: RunErrorFacts, raw: string): RunErrorCopy => {
+    const name = providerNameOf(facts)
+    switch (facts.keyFailure) {
+        case 'no_credits':
+            return {
+                title: name
+                    ? `Your ${name} account is out of credit`
+                    : 'Your account is out of credit',
+                detail: `Top it up on ${name ?? 'the provider'}, or run on December credits.`,
+                actions: ['switch_to_credits', 'retry'],
+                raw,
+            }
+        case 'forbidden':
+            return {
+                title: `${name ?? 'The provider'} refused the request`,
+                detail: 'The key works, but the account cannot use this model. Check billing and region.',
+                actions: ['switch_to_credits', 'api_keys'],
+                raw,
+            }
+        case 'missing_key':
+            return {
+                title: name ? `No ${name} key saved` : 'No API key saved',
+                detail: 'Add one in API keys, or run on December credits.',
+                actions: ['switch_to_credits', 'api_keys'],
+            }
+        default:
+            return {
+                title: `${name ?? 'The provider'} refused your API key`,
+                detail: 'The key in API keys is wrong or was revoked.',
+                actions: ['switch_to_credits', 'api_keys'],
+                raw,
+            }
+    }
+}
+
+export const describeRunError = (error: string, facts: RunErrorFacts = {}): RunErrorCopy => {
+    const raw = error.trim()
+    const code = facts.code ?? ''
+    const name = providerNameOf(facts)
+
+    if (code.startsWith('BYOK_') || facts.action === 'switch_to_credits') {
+        return ownKeyCopy(facts, raw)
+    }
+
+    switch (code) {
+        case 'INSUFFICIENT_CREDITS':
+        case 'NO_CREDITS':
+            return {
+                title: 'Out of credits',
+                detail: 'Add credits to keep this session going.',
+                actions: ['add_credits', 'retry'],
+            }
+        case 'WALLET_UNAVAILABLE':
+            return {
+                title: 'Could not check your credits',
+                detail: 'Nothing was charged.',
+                actions: ['retry'],
+            }
+        case 'NO_MODEL':
+            return {
+                title: 'No model picked',
+                detail: 'Pick a model in the box and send again.',
+                actions: [],
+            }
+        case 'SANDBOX_PROVISION_FAILED':
+            return {
+                title: 'Could not start the sandbox',
+                detail: 'Tried 3 times. Your files are safe.',
+                actions: ['retry'],
+                raw,
+            }
+        case 'OVERLOADED':
+            return {
+                title: 'The model provider is busy',
+                detail: `${name ?? 'The provider'} is overloaded right now. Retry in a moment.`,
+                actions: ['retry'],
+                raw,
+            }
+        case 'RATE_LIMITED':
+            return {
+                title: 'Rate limit reached',
+                detail: `${name ?? 'The provider'} limits how often this model can be called. Retry in a minute.`,
+                actions: ['retry'],
+                raw,
+            }
+        case 'TIMEOUT':
+            return {
+                title: 'The model took too long to answer',
+                detail: 'Retry, or pick a faster model.',
+                actions: ['retry'],
+                raw,
+            }
+        case 'CONTEXT_TOO_LONG':
+            return {
+                title: 'The model provider refused the request',
+                detail: 'The conversation is longer than the model takes.',
+                actions: ['retry', 'new_session'],
+                raw,
+            }
+        case 'BAD_REQUEST':
+            return {
+                title: 'The model provider refused the request',
+                detail: `${name ?? 'The provider'} said the request was not valid.`,
+                actions: ['retry'],
+                raw,
+            }
+        case 'MODEL_UNAVAILABLE':
+            return {
+                title: 'This model is not available',
+                detail: 'Pick another model in the box and send again.',
+                actions: [],
+                raw,
+            }
+        case 'ENDPOINT_NOT_FOUND':
+            return {
+                title: `${name ?? 'The provider'} could not be reached`,
+                detail: 'Check the base URL for this provider.',
+                actions: ['api_keys'],
+                raw,
+            }
+        case 'BAD_KEY':
+        case 'FORBIDDEN':
+            // December's own key on a credits run: not something the user can fix
+            return { title: 'Something went wrong', actions: ['retry'], raw }
+        default:
+            break
+    }
+
+    // errors without a code: the web's own requests and runs from before codes
+    if (/insufficient (wallet )?credits|out of credits/i.test(raw)) {
+        return {
+            title: 'Out of credits',
+            detail: 'Add credits to keep this session going.',
+            actions: ['add_credits', 'retry'],
+        }
+    }
+    if (STREAM_DROPPED.test(raw)) {
+        return {
+            title: 'Connection lost',
+            detail: 'The page lost the stream. Reload to see where the run is.',
+            actions: ['reload'],
+        }
+    }
+    if (/\bsign in\b/i.test(raw)) {
+        return { title: 'You are signed out', detail: 'Sign in and send again.', actions: [] }
+    }
+    return { title: 'Something went wrong', actions: ['retry'], raw: raw || undefined }
+}

@@ -1,7 +1,12 @@
 import { prisma } from '@december/database'
 import { afterAll, describe, it, expect, mock } from 'bun:test'
 
-import { MUTATING_TOOL_NAMES, processGrpcStream, updateSandboxGitDiff } from '../../src/listener'
+import {
+    MUTATING_TOOL_NAMES,
+    pickErrorFacts,
+    processGrpcStream,
+    updateSandboxGitDiff,
+} from '../../src/listener'
 
 // restored after the suite so later database tests in the same run get the real client
 const realSessionUpdate = prisma.session.update
@@ -153,5 +158,21 @@ describe('Worker Listener Unit Tests', () => {
             expect(executedCommands.some((c) => c.includes('git status --porcelain'))).toBe(true)
             expect(executedCommands.some((c) => c.includes('git diff'))).toBe(true)
         })
+    })
+})
+
+describe('the facts saved on an error block', () => {
+    it('keeps the code, the provider and the key failure, and nothing else', () => {
+        expect(
+            pickErrorFacts({
+                type: 'AgentError',
+                error: 'Overloaded',
+                code: 'OVERLOADED',
+                provider: 'anthropic',
+                providerName: 'Anthropic',
+                keyFailure: '',
+                hint: 'Retry',
+            })
+        ).toEqual({ code: 'OVERLOADED', provider: 'anthropic', providerName: 'Anthropic' })
     })
 })

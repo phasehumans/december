@@ -1,6 +1,12 @@
 import './env'
 import { prisma } from '@december/database'
-import { pausesAfterStop, readSessionEffort, readStopRequest, runMarkKey } from '@december/shared'
+import {
+    getCleanProviderDisplayName,
+    pausesAfterStop,
+    readSessionEffort,
+    readStopRequest,
+    runMarkKey,
+} from '@december/shared'
 import { Queue, Worker, Job } from 'bullmq'
 import Redis from 'ioredis'
 import jwt from 'jsonwebtoken'
@@ -379,6 +385,7 @@ export const worker = new Worker(
                             code: 'BYOK_KEY_FAILED',
                             keyFailure: 'missing_key',
                             provider,
+                            providerName: getCleanProviderDisplayName(provider),
                             billingSource,
                             error: keyErr.message,
                             message: keyErr.message,
