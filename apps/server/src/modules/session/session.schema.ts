@@ -271,6 +271,8 @@ export const getSessionFileContentParamsSchema = z.object({
 
 export const getSessionFileContentQuerySchema = z.object({
     path: z.string().min(1, 'path is required'),
+    /** 1: the whole picture in base64 (the Editor's image view, FL1) */
+    raw: z.enum(['0', '1']).optional(),
 })
 
 export const saveSessionFileParamsSchema = z.object({
@@ -299,6 +301,30 @@ export const renameSessionFileParamsSchema = z.object({
 export const renameSessionFileBodySchema = z.object({
     from: z.string().min(1, 'from is required').max(1024, 'from is too long'),
     to: z.string().min(1, 'to is required').max(1024, 'to is too long'),
+})
+
+export const sessionFolderParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
+/** New folder in the Explorer (FL3) */
+export const createSessionFolderBodySchema = z.object({
+    path: z.string().min(1, 'path is required').max(1024, 'path is too long'),
+})
+
+/** Delete on a folder in the Explorer (FL3) */
+export const deleteSessionFolderQuerySchema = z.object({
+    path: z.string().min(1, 'path is required').max(1024, 'path is too long'),
+})
+
+export const formatSessionFileParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
+/** Format document (LS4): the text of the tab, formatted by the file's extension */
+export const formatSessionFileBodySchema = z.object({
+    path: z.string().min(1, 'path is required').max(1024, 'path is too long'),
+    content: z.string({ error: 'content is required' }),
 })
 
 export const getSessionPullRequestsParamsSchema = z.object({

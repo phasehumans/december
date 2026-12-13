@@ -4,12 +4,13 @@ import { ArtifactsWorkspace, type ArtifactRequest } from './ArtifactsWorkspace'
 import { ChangesWorkspace } from './ChangesWorkspace'
 import { ComputerMiniWindow } from './ComputerMiniWindow'
 import { DesktopWorkspace } from './DesktopWorkspace'
-import { EditorWorkspace, type EditorRequest } from './EditorWorkspace'
+import { LazyEditorWorkspace } from './LazyEditorWorkspace'
 import { PullRequestsWorkspace } from './PullRequestsWorkspace'
 import { TerminalWorkspace } from './TerminalWorkspace'
 import { WorkspaceHeaderViewTabs } from './WorkspaceHeaderViewTabs'
 
 import type { ChangesFocus } from './ChangesWorkspace'
+import type { EditorRequest } from './EditorWorkspace'
 import type { WorkspaceTabId } from './WorkspaceHeaderViewTabs'
 import type { GeneratedProjectFile, PreviewSessionStatus } from '@/features/preview/types'
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
@@ -308,7 +309,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     shownTab === 'editor' ? 'flex-1 min-h-0 flex flex-col w-full h-full' : 'hidden'
                 }
             >
-                <EditorWorkspace
+                <LazyEditorWorkspace
                     sessionId={previewSession?.previewId || projectId || undefined}
                     request={editorRequest}
                     isVisible={shownTab === 'editor'}

@@ -6,8 +6,8 @@ import { useNavigate } from 'react-router-dom'
 import { ArtifactsWorkspace } from './ArtifactsWorkspace'
 import { ChangesWorkspace } from './ChangesWorkspace'
 import { DesktopWorkspace } from './DesktopWorkspace'
-import { EditorWorkspace } from './EditorWorkspace'
 import { HeaderPinButton } from './HeaderPinButton'
+import { LazyEditorWorkspace } from './LazyEditorWorkspace'
 import { MobileSessionActionsSheet } from './MobileSessionActionsSheet'
 import { MobileWorkspaceTabBar } from './MobileWorkspaceTabBar'
 import { PullRequestsWorkspace } from './PullRequestsWorkspace'
@@ -652,7 +652,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             }
                         >
                             <PanelErrorBoundary resetKey={projectId}>
-                                <EditorWorkspace
+                                <LazyEditorWorkspace
                                     sessionId={previewSession?.previewId || projectId || undefined}
                                     request={mobileEditorRequest}
                                     isVisible={shownMobileTab === 'editor'}

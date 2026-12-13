@@ -1,8 +1,7 @@
-import { ChevronRight, Copy, MoreHorizontal, X, XCircle } from 'lucide-react'
+import { Copy, MoreHorizontal, X, XCircle } from 'lucide-react'
 import React from 'react'
 
 import { EditorMenu, menuPointAt, type EditorMenuPoint } from './EditorMenu'
-import { FileIcon } from './FileIcon'
 
 import type { MenuRowSpec } from '@/features/sessions/components/SessionMenu'
 
@@ -29,6 +28,10 @@ export const EditorTabs: React.FC<{
     onCloseOthers: (path: string) => void
     onCopyPath: (path: string) => void
     onQuickOpen: () => void
+    /** the open file's rows of the ⋯ menu: Format document, Word wrap, Auto save */
+    editorRows?: MenuRowSpec[]
+    /** buttons at the strip's end: Preview (FL2), Text / Picture (FL1) */
+    endActions?: React.ReactNode
 }> = ({
     tabs,
     activePath,
@@ -39,6 +42,8 @@ export const EditorTabs: React.FC<{
     onCloseOthers,
     onCopyPath,
     onQuickOpen,
+    editorRows = [],
+    endActions,
 }) => {
     const hostRef = React.useRef<HTMLDivElement | null>(null)
     const stripRef = React.useRef<HTMLDivElement | null>(null)
@@ -46,14 +51,42 @@ export const EditorTabs: React.FC<{
     const closeMenu = React.useCallback(() => setMenu(null), [])
     const hints = React.useMemo(() => tabFolderHints(tabs), [tabs])
 
-    // the active tab stays in sight
+    // U10-B: the picked tab scrolls into sight; the right edge fades while there is more
+    const [hasMore, setHasMore] = React.useState(false)
+    const measureMore = React.useCallback(() => {
+        const strip = stripRef.current
+        if (!strip) return
+        setHasMore(strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1)
+    }, [])
     React.useEffect(() => {
         if (!activePath) return
         const tab = Array.from<HTMLElement>(
             stripRef.current?.querySelectorAll<HTMLElement>('[data-tab-path]') ?? []
         ).find((element) => element.dataset.tabPath === activePath)
         tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-    }, [activePath])
+        measureMore()
+    }, [activePath, tabs.length, measureMore])
+    React.useEffect(() => {
+        const strip = stripRef.current
+        if (!strip) return
+        // a mouse wheel moves the row sideways too
+        const onWheel = (event: WheelEvent) => {
+            if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+            if (strip.scrollWidth <= strip.clientWidth) return
+            event.preventDefault()
+            strip.scrollLeft += event.deltaY
+        }
+        strip.addEventListener('wheel', onWheel, { passive: false })
+        if (typeof ResizeObserver === 'undefined') {
+            return () => strip.removeEventListener('wheel', onWheel)
+        }
+        const observer = new ResizeObserver(measureMore)
+        observer.observe(strip)
+        return () => {
+            strip.removeEventListener('wheel', onWheel)
+            observer.disconnect()
+        }
+    }, [measureMore])
 
     const openMenuAt = (path: string, clientX: number, clientY: number) => {
         if (!hostRef.current) return
@@ -61,6 +94,7 @@ export const EditorTabs: React.FC<{
     }
 
     const menuGroups = (path: string): MenuRowSpec[][] => [
+        path === activePath ? editorRows : [],
         [
             {
                 id: 'close',
@@ -86,15 +120,18 @@ export const EditorTabs: React.FC<{
     ]
 
     return (
-        <div
-            ref={hostRef}
-            className="relative h-9 shrink-0 flex items-stretch border-b border-[#242323]"
-        >
+        <div ref={hostRef} className="relative h-9 shrink-0 flex items-center pl-2">
             <div
                 ref={stripRef}
                 role="tablist"
                 aria-label="Open files"
-                className="flex-1 min-w-0 flex items-stretch overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
+                data-more={hasMore || undefined}
+                onScroll={measureMore}
+                className={cn(
+                    'flex-1 min-w-0 flex items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+                    hasMore &&
+                        '[mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]'
+                )}
             >
                 {tabs.map((tab) => {
                     const isActive = tab.path === activePath
@@ -132,28 +169,25 @@ export const EditorTabs: React.FC<{
                                 }
                             }}
                             className={cn(
-                                'group relative shrink-0 flex items-center gap-1.5 pl-3 pr-1.5 max-w-[220px] border-r border-[#242323] text-[12.5px] cursor-pointer outline-none select-none',
+                                // U2-B: the header's pills, a size smaller
+                                'group relative shrink-0 flex items-center gap-1 h-[26px] pl-2.5 pr-1 max-w-[220px] rounded-md font-sans text-[12.5px] font-medium transition-colors cursor-pointer outline-none select-none focus-visible:ring-1 focus-visible:ring-white/20',
                                 isActive
                                     ? 'bg-[#212121] text-white'
-                                    : 'text-[#8E8D8C] hover:text-[#D6D5D4] hover:bg-white/[0.02]'
+                                    : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
                             )}
                         >
-                            <FileIcon
-                                path={tab.path}
-                                className={cn(isActive && 'text-[#B9B8B6]')}
-                            />
                             <span className={cn('truncate', tab.preview && 'italic')}>{name}</span>
                             {hint && (
-                                <span className="truncate text-[11.5px] text-[#6B6A69]">
+                                <span className="truncate text-[11.5px] font-normal text-[#6B6A69]">
                                     {hint}
                                 </span>
                             )}
-                            <span className="relative shrink-0 w-[18px] h-[18px] flex items-center justify-center">
+                            <span className="relative shrink-0 w-4 h-4 flex items-center justify-center">
                                 {isDirty && (
                                     <span
                                         data-testid="editor-unsaved"
                                         title="Not saved"
-                                        className="w-[7px] h-[7px] rounded-full bg-[#EDEDEF] group-hover:hidden"
+                                        className="w-[6px] h-[6px] rounded-full bg-[#EDEDEF] group-hover:hidden"
                                     />
                                 )}
                                 <button
@@ -173,7 +207,7 @@ export const EditorTabs: React.FC<{
                                               : 'opacity-0 group-hover:opacity-100'
                                     )}
                                 >
-                                    <X className="w-3.5 h-3.5" />
+                                    <X className="w-3 h-3" />
                                 </button>
                             </span>
                         </div>
@@ -181,6 +215,7 @@ export const EditorTabs: React.FC<{
                 })}
             </div>
             <div className="shrink-0 flex items-center gap-1 pl-1 pr-2">
+                {endActions}
                 {activePath && (
                     <button
                         type="button"
@@ -218,35 +253,13 @@ export const EditorTabs: React.FC<{
     )
 }
 
-/** the path of the open file under the tabs (I4): folder › folder › file */
-export const Breadcrumb: React.FC<{ path: string }> = ({ path }) => {
-    const parts = path.split('/')
-    return (
-        <nav
-            aria-label="Path"
-            className="h-6 shrink-0 flex items-center gap-1 px-3 text-[12px] text-[#7B7A79] whitespace-nowrap overflow-hidden select-none"
-        >
-            {parts.map((part, index) => {
-                const isLast = index === parts.length - 1
-                return (
-                    <React.Fragment key={`${index}:${part}`}>
-                        {index > 0 && (
-                            <ChevronRight
-                                aria-hidden="true"
-                                className="w-3 h-3 shrink-0 opacity-70"
-                            />
-                        )}
-                        {isLast ? (
-                            <span className="flex items-center gap-1 min-w-0 text-[#D6D5D4]">
-                                <FileIcon path={path} />
-                                <span className="truncate">{part}</span>
-                            </span>
-                        ) : (
-                            <span className="shrink-0">{part}</span>
-                        )}
-                    </React.Fragment>
-                )
-            })}
-        </nav>
-    )
-}
+/** the path of the open file under the tabs (I4, U6-B): one plain line, like a Changes file */
+export const Breadcrumb: React.FC<{ path: string }> = ({ path }) => (
+    <nav
+        aria-label="Path"
+        title={path}
+        className="h-8 shrink-0 flex items-center px-3.5 border-b border-[#262626] font-sans text-[12.5px] text-[#D6D5D4] whitespace-nowrap overflow-hidden select-none"
+    >
+        <span className="truncate">{path}</span>
+    </nav>
+)

@@ -6,13 +6,14 @@ import {
     type SessionFileContent,
     type SessionFileList,
 } from '@/features/preview/api/sessionFiles'
-import { cleanEditorPath } from '@/features/preview/lib/editorFiles'
+import { cleanEditorPath, isUnderFolder, movedPath } from '@/features/preview/lib/editorFiles'
 
 const errorText = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
 
 /**
- * New file, Rename and Delete of the Explorer (I7). Each writes on the session machine,
+ * New file, Rename and Delete of the Explorer (I7), and its folders (FL3-B: New folder,
+ * Rename, Delete with everything in it). Each writes on the session machine,
  * then puts the change in the file list and the file's text at once and reads the list
  * again. Each gives back the error to show, or null when it worked.
  */
@@ -21,8 +22,19 @@ export const useEditorFileActions = (data: {
     onCreated: (path: string) => void
     onRenamed: (from: string, to: string) => void
     onDeleted: (path: string) => void
+    onFolderCreated: (path: string) => void
+    onFolderRenamed: (from: string, to: string) => void
+    onFolderDeleted: (path: string) => void
 }) => {
-    const { sessionId, onCreated, onRenamed, onDeleted } = data
+    const {
+        sessionId,
+        onCreated,
+        onRenamed,
+        onDeleted,
+        onFolderCreated,
+        onFolderRenamed,
+        onFolderDeleted,
+    } = data
     const queryClient = useQueryClient()
 
     const updateList = React.useCallback(
@@ -103,5 +115,79 @@ export const useEditorFileActions = (data: {
         [onDeleted, queryClient, sessionId, updateList]
     )
 
-    return { createFile, renameFile, deleteFile }
+    const createFolder = React.useCallback(
+        async (path: string): Promise<string | null> => {
+            if (!sessionId) return 'No session.'
+            const clean = cleanEditorPath(path)
+            try {
+                await sessionFilesAPI.createSessionFolder(sessionId, clean)
+            } catch (error) {
+                return errorText(error, 'Could not make the folder.')
+            }
+            onFolderCreated(clean)
+            return null
+        },
+        [onFolderCreated, sessionId]
+    )
+
+    const renameFolder = React.useCallback(
+        async (from: string, to: string): Promise<string | null> => {
+            if (!sessionId) return 'No session.'
+            const cleanFrom = cleanEditorPath(from)
+            const cleanTo = cleanEditorPath(to)
+            try {
+                await sessionFilesAPI.renameSessionFile(sessionId, cleanFrom, cleanTo)
+            } catch (error) {
+                return errorText(error, 'Could not rename the folder.')
+            }
+            // the read files inside keep their text under the new path
+            for (const [key, value] of queryClient.getQueriesData<SessionFileContent>({
+                queryKey: ['session-file', sessionId],
+            })) {
+                const path = key[2]
+                if (typeof path !== 'string' || !value || !isUnderFolder(path, cleanFrom)) continue
+                const next = movedPath(path, cleanFrom, cleanTo)
+                queryClient.setQueryData<SessionFileContent>(['session-file', sessionId, next], {
+                    ...value,
+                    path: next,
+                })
+            }
+            onFolderRenamed(cleanFrom, cleanTo)
+            queryClient.removeQueries({
+                predicate: (query) =>
+                    query.queryKey[0] === 'session-file' &&
+                    query.queryKey[1] === sessionId &&
+                    typeof query.queryKey[2] === 'string' &&
+                    isUnderFolder(query.queryKey[2], cleanFrom),
+            })
+            updateList((files) => files.map((file) => movedPath(file, cleanFrom, cleanTo)))
+            return null
+        },
+        [onFolderRenamed, queryClient, sessionId, updateList]
+    )
+
+    const deleteFolder = React.useCallback(
+        async (path: string): Promise<string | null> => {
+            if (!sessionId) return 'No session.'
+            const clean = cleanEditorPath(path)
+            try {
+                await sessionFilesAPI.deleteSessionFolder(sessionId, clean)
+            } catch (error) {
+                return errorText(error, 'Could not delete the folder.')
+            }
+            onFolderDeleted(clean)
+            queryClient.removeQueries({
+                predicate: (query) =>
+                    query.queryKey[0] === 'session-file' &&
+                    query.queryKey[1] === sessionId &&
+                    typeof query.queryKey[2] === 'string' &&
+                    isUnderFolder(query.queryKey[2], clean),
+            })
+            updateList((files) => files.filter((file) => !isUnderFolder(file, clean)))
+            return null
+        },
+        [onFolderDeleted, queryClient, sessionId, updateList]
+    )
+
+    return { createFile, renameFile, deleteFile, createFolder, renameFolder, deleteFolder }
 }

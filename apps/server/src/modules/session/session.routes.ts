@@ -79,6 +79,11 @@ sessionRouter.put('/:id/file', saveFileLimiter, sessionController.saveSessionFil
 // the Editor's Explorer: delete and rename one file, the same cap as a save
 sessionRouter.delete('/:id/file', saveFileLimiter, sessionController.deleteSessionFile)
 sessionRouter.post('/:id/file/rename', saveFileLimiter, sessionController.renameSessionFile)
+// the Editor's Format document (LS4): formats the text, does not write the file
+sessionRouter.post('/:id/file/format', saveFileLimiter, sessionController.formatSessionFile)
+// the Explorer's New folder and Delete on a folder (FL3), the same cap as a save
+sessionRouter.post('/:id/folder', saveFileLimiter, sessionController.createSessionFolder)
+sessionRouter.delete('/:id/folder', saveFileLimiter, sessionController.deleteSessionFolder)
 sessionRouter.get('/:id/pull-requests', sessionController.getSessionPullRequests)
 sessionRouter.post(
     '/:id/pull-request',

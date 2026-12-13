@@ -56,10 +56,85 @@ export type CodeSearchMatch = {
     preview: string
 }
 
-export type SearchSessionFiles = SessionRef & {
+/** how the Editor's Search view and Replace all match (FL5) */
+export type FileMatchOptions = {
     query: string
     /** true: the letters must match in case */
     caseSensitive: boolean
+    /** true: the query is an extended regular expression; else fixed text */
+    regex?: boolean
+    /** true: whole words only */
+    word?: boolean
+    /** globs of the files to look in; none: every file */
+    include?: string[]
+    /** globs of the files to leave out */
+    exclude?: string[]
+}
+
+export type SearchSessionFiles = SessionRef & FileMatchOptions
+
+/** Replace all of the Search view (FL5): every match in every matching file */
+export type ReplaceSessionFiles = SessionRef &
+    FileMatchOptions & {
+        replacement: string
+    }
+
+/** what Replace all changed */
+export type ReplaceResult = {
+    files: number
+    replacements: number
+    paths: string[]
+}
+
+/** the file list of the Editor, with the git branch of /workspace (LY5) */
+export type SessionFileList = {
+    files: string[]
+    truncated: boolean
+    /** null when /workspace is not a git folder or HEAD is not on a branch */
+    branch: string | null
+}
+
+export type CheckSource = 'tsc' | 'eslint' | 'ruff' | 'go vet'
+
+/** one problem a project check found (LS2) */
+export type CheckProblem = {
+    path: string
+    line: number
+    column: number
+    severity: 'error' | 'warning'
+    message: string
+    source: CheckSource
+    code: string | null
+}
+
+/** a problem as the output said it, before its file is found in /workspace */
+export type RawCheckProblem = Omit<CheckProblem, 'path'> & {
+    /** the file as the tool printed it */
+    file: string
+    /** the package of a turbo or workspace prefix (`web:typecheck: `), or null */
+    pkg: string | null
+}
+
+/** the output of one check the check script ran */
+export type CheckSection = {
+    source: CheckSource
+    /** the command, as the web shows it */
+    label: string
+    output: string
+}
+
+/** the answer of POST /session/:id/check */
+export type CheckResult = {
+    problems: CheckProblem[]
+    ran: string[]
+    truncated: boolean
+    durationMs: number
+}
+
+/** a file a check printed, to find in /workspace */
+export type CheckFileRef = {
+    pkg: string | null
+    file: string
 }
 
 /** one line of a file that has the searched text (the Editor's Search view) */
@@ -116,4 +191,6 @@ export type RunInSandbox = {
     timeoutMs?: number
     /** false: a paused machine is not woken (lists the web polls); the default wakes it */
     allowPaused?: boolean
+    /** values the command reads as env values, never in the command text */
+    envs?: Record<string, string>
 }

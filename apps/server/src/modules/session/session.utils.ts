@@ -20,6 +20,8 @@ import type {
     TerminalStatus,
     BuildSmartSearchPrompt,
     DecidePromptRoute,
+    FormatOutput,
+    FormatterName,
     HeldRunParts,
     LimitQuestionPrompt,
     MergeHeldRun,
@@ -44,6 +46,7 @@ import type {
     ToWalletTurnModel,
     WalletTurnModel,
     WorkspaceFileContent,
+    WorkspacePictureRead,
 } from './session.types'
 
 /**
@@ -599,11 +602,11 @@ export const DELETE_WORKSPACE_FILE_SCRIPT = [
 ].join('\n')
 
 /**
- * Renames (or moves) one file of the workspace in the session machine. FROM_PATH and
- * TO_PATH come in as env values, never in the command text. The file must be a plain file
- * (or a link to one) inside ROOT; the new name goes in a folder that is there, inside
- * ROOT, and is never written over. No folder is made or moved. It prints "renamed",
- * "exists" or "missing".
+ * Renames (or moves) one file or folder of the workspace in the session machine. FROM_PATH
+ * and TO_PATH come in as env values, never in the command text. The source must be a plain
+ * file or a folder (or a link to one) inside ROOT, never ROOT itself or .git; the new name
+ * goes in a folder that is there, inside ROOT and not in .git, and is never written over.
+ * No folder is made. It prints "renamed", "exists" or "missing".
  */
 export const RENAME_WORKSPACE_FILE_SCRIPT = [
     'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
@@ -617,10 +620,11 @@ export const RENAME_WORKSPACE_FILE_SCRIPT = [
     'if [ -L "$s" ]; then',
     '    r=$(realpath -- "$s" 2>/dev/null) || { echo missing; exit 0; }',
     '    case "$r" in "$root"/*) ;; *) echo missing; exit 0 ;; esac',
-    '    [ -f "$r" ] || { echo missing; exit 0; }',
+    '    [ -f "$r" ] || [ -d "$r" ] || { echo missing; exit 0; }',
     'else',
-    '    [ -f "$s" ] || { echo missing; exit 0; }',
+    '    [ -f "$s" ] || [ -d "$s" ] || { echo missing; exit 0; }',
     'fi',
+    'case "$s/" in "$root/.git/"*) echo missing; exit 0 ;; esac',
     'dst="$root/$TO_PATH"',
     'dname=$(basename -- "$dst")',
     'case "$dname" in ""|.|..|/) echo missing; exit 0 ;; esac',
@@ -628,10 +632,225 @@ export const RENAME_WORKSPACE_FILE_SCRIPT = [
     'case "$dd" in "$root"|"$root"/*) ;; *) echo missing; exit 0 ;; esac',
     '[ -d "$dd" ] || { echo missing; exit 0; }',
     't="$dd/$dname"',
+    'case "$t/" in "$root/.git/"*) echo missing; exit 0 ;; esac',
     'if [ -e "$t" ] || [ -L "$t" ]; then echo exists; exit 0; fi',
     'mv -- "$s" "$t" 2>/dev/null || { echo missing; exit 0; }',
     'echo renamed',
 ].join('\n')
+
+/**
+ * A path of the workspace from the web, cleaned for the folder, picture and format routes:
+ * no slash at the start or the end, no "." parts, no "..", no empty name. Null when it
+ * is not a path inside the workspace; "" is the workspace folder itself.
+ */
+export const cleanWorkspacePath = (path: string): string | null => {
+    if (/[\0\r\n]/.test(path)) return null
+    const parts = path.split('/').filter((part) => part !== '' && part !== '.')
+    if (parts.some((part) => part === '..')) return null
+    return parts.join('/')
+}
+
+/** true when the path is .git of the workspace or a path in it */
+export const isGitFolderPath = (path: string): boolean => path.split('/')[0] === '.git'
+
+/** a folder path from the web for New folder and Delete (FL3), or a 400 */
+export const toFolderPath = (path: string): string => {
+    const cleanPath = cleanWorkspacePath(path)
+    if (cleanPath === null) {
+        throw new AppError('This path is not valid.', 400)
+    }
+    if (cleanPath === '' || isGitFolderPath(cleanPath)) {
+        throw new AppError('This folder can not be changed here.', 400)
+    }
+    return cleanPath
+}
+
+/**
+ * Makes one folder of the workspace, and the folders above it, in the session machine
+ * (the Explorer's New folder). FILE_PATH comes in as an env value, never in the command
+ * text. Nothing must be at the path yet (not even a link); the deepest folder above it
+ * that is there must be inside ROOT (realpath) and not in .git. It prints "made",
+ * "exists" or "missing".
+ */
+export const MAKE_WORKSPACE_FOLDER_SCRIPT = [
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
+    'target="$root/$FILE_PATH"',
+    'name=$(basename -- "$target")',
+    'case "$name" in ""|.|..|/) echo missing; exit 0 ;; esac',
+    'if [ -e "$target" ] || [ -L "$target" ]; then echo exists; exit 0; fi',
+    'a=$(dirname -- "$target")',
+    'while [ ! -e "$a" ] && [ ! -L "$a" ]; do a=$(dirname -- "$a"); done',
+    'r=$(realpath -- "$a" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$r" in "$root"|"$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    'case "$r/" in "$root/.git/"*) echo missing; exit 0 ;; esac',
+    '[ -d "$r" ] || { echo missing; exit 0; }',
+    'rest="${target#"$a"}"',
+    'mkdir -p -- "$r$rest" 2>/dev/null || { echo missing; exit 0; }',
+    'echo made',
+].join('\n')
+
+/**
+ * Deletes one folder of the workspace and everything in it, in the session machine (the
+ * Explorer's Delete on a folder). FILE_PATH comes in as an env value, never in the command
+ * text. The folder above it must be inside ROOT (realpath); the folder itself must be a
+ * real folder (a link is not followed), not ROOT and not .git or a folder in it. rm does
+ * not follow links in it. It prints "deleted", "missing", "notfolder" or "refused".
+ */
+export const DELETE_WORKSPACE_FOLDER_SCRIPT = [
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
+    'target="$root/$FILE_PATH"',
+    'name=$(basename -- "$target")',
+    'case "$name" in ""|.|..|/) echo refused; exit 0 ;; esac',
+    'd=$(realpath -- "$(dirname -- "$target")" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$d" in "$root"|"$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    'f="$d/$name"',
+    '[ -e "$f" ] || [ -L "$f" ] || { echo missing; exit 0; }',
+    '[ "$f" = "$root" ] && { echo refused; exit 0; }',
+    'case "$f/" in "$root/.git/"*) echo refused; exit 0 ;; esac',
+    '[ -L "$f" ] && { echo notfolder; exit 0; }',
+    '[ -d "$f" ] || { echo notfolder; exit 0; }',
+    'rm -rf -- "$f" 2>/dev/null',
+    '[ -e "$f" ] && { echo missing; exit 0; }',
+    'echo deleted',
+].join('\n')
+
+/** the picture types the Editor shows (FL1), by extension */
+export const PICTURE_MIME_TYPES: Record<string, string> = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    ico: 'image/x-icon',
+    bmp: 'image/bmp',
+}
+
+/** the type of a picture by its extension, or null when it is not one */
+export const pictureMimeType = (path: string): string | null => {
+    const name = path.split('/').pop() ?? ''
+    const dot = name.lastIndexOf('.')
+    if (dot === -1) return null
+    const ext = name.slice(dot + 1).toLowerCase()
+    return Object.hasOwn(PICTURE_MIME_TYPES, ext) ? (PICTURE_MIME_TYPES[ext] ?? null) : null
+}
+
+// a picture of more would be slow to send and to show
+export const MAX_PICTURE_BYTES = 5 * 1024 * 1024
+
+/**
+ * Reads one picture of the workspace in the session machine (FL1). The same rules as
+ * READ_WORKSPACE_FILE_SCRIPT: the path comes in as FILE_PATH, realpath keeps it in ROOT.
+ * It prints "missing", or the size in bytes and then the whole file in base64; a file over
+ * MAX_PICTURE_BYTES prints its size only.
+ */
+export const READ_WORKSPACE_PICTURE_SCRIPT = [
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
+    'f=$(realpath -- "$root/$FILE_PATH" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$f" in "$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    '[ -f "$f" ] || { echo missing; exit 0; }',
+    's=$(wc -c < "$f" | tr -d " ")',
+    'echo "$s"',
+    `[ "$s" -gt ${MAX_PICTURE_BYTES} ] && exit 0`,
+    'base64 < "$f"',
+    'exit 0',
+].join('\n')
+
+/** what the picture script printed: missing, too big, or the bytes in base64 */
+export const parseWorkspacePictureRead = (stdout: string): WorkspacePictureRead => {
+    const newline = stdout.indexOf('\n')
+    const head = (newline === -1 ? stdout : stdout.slice(0, newline)).trim()
+    if (!/^\d+$/.test(head)) return { kind: 'missing' }
+    const size = Number(head)
+    if (size > MAX_PICTURE_BYTES) return { kind: 'tooBig', size }
+    const base64 = newline === -1 ? '' : stdout.slice(newline + 1).replace(/\s+/g, '')
+    return { kind: 'picture', size, base64 }
+}
+
+/** the formatters of the Editor's Format document (LS4) */
+export const FORMAT_TIMEOUT_SECONDS = 30
+
+/** the first line of the format script's answer; the rest is base64 */
+export const FORMAT_MARKER = '__DECEMBER_FORMAT__'
+
+/**
+ * Formats a text with the project's own formatter in the session machine (LS4), by the
+ * file's extension; the file itself is not written. The text was put in the TMP file
+ * first; FILE_PATH (the file the text is for) is an env value, used for the extension,
+ * the config lookup and the folder prettier is looked for in (from the file's folder up
+ * to ROOT). TMP and the outputs are removed on every exit. It prints
+ * `__DECEMBER_FORMAT__ none`, or `__DECEMBER_FORMAT__ <formatter> <exit code>` and then the
+ * formatted text (exit code 0) or the formatter's errors, in base64.
+ */
+export const FORMAT_WORKSPACE_FILE_SCRIPT = [
+    `trap 'rm -f -- "$TMP" "$TMP.out" "$TMP.err"' EXIT`,
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || root="$ROOT"',
+    'name=$(basename -- "$FILE_PATH")',
+    'ext=$(printf %s "${name##*.}" | tr "[:upper:]" "[:lower:]")',
+    '[ "$ext" = "$name" ] && ext=""',
+    'fmt=""; code=0',
+    `t=${FORMAT_TIMEOUT_SECONDS}`,
+    'case "$ext" in',
+    '    js|jsx|ts|tsx|mjs|cjs|json|css|scss|md|mdx|html|yaml|yml)',
+    '        d=$(dirname -- "$root/$FILE_PATH"); p=""',
+    '        while :; do',
+    '            if [ -x "$d/node_modules/.bin/prettier" ]; then p="$d/node_modules/.bin/prettier"; break; fi',
+    '            [ "$d" = "$root" ] && break',
+    '            case "$d" in "$root"/*) d=$(dirname -- "$d") ;; *) break ;; esac',
+    '        done',
+    '        if [ -n "$p" ]; then fmt=prettier; timeout -k 5 "$t" "$p" --stdin-filepath "$FILE_PATH" < "$TMP" > "$TMP.out" 2> "$TMP.err"; code=$?; fi',
+    '        ;;',
+    '    py)',
+    '        if command -v ruff >/dev/null 2>&1; then fmt=ruff; timeout -k 5 "$t" ruff format --stdin-filename "$FILE_PATH" - < "$TMP" > "$TMP.out" 2> "$TMP.err"; code=$?',
+    '        elif command -v black >/dev/null 2>&1; then fmt=black; timeout -k 5 "$t" black -q --stdin-filename "$FILE_PATH" - < "$TMP" > "$TMP.out" 2> "$TMP.err"; code=$?; fi',
+    '        ;;',
+    '    go)',
+    '        if command -v gofmt >/dev/null 2>&1; then fmt=gofmt; timeout -k 5 "$t" gofmt < "$TMP" > "$TMP.out" 2> "$TMP.err"; code=$?; fi',
+    '        ;;',
+    '    rs)',
+    '        if command -v rustfmt >/dev/null 2>&1; then fmt=rustfmt; timeout -k 5 "$t" rustfmt --emit stdout < "$TMP" > "$TMP.out" 2> "$TMP.err"; code=$?; fi',
+    '        ;;',
+    'esac',
+    `[ -z "$fmt" ] && { echo "${FORMAT_MARKER} none"; exit 0; }`,
+    `echo "${FORMAT_MARKER} $fmt $code"`,
+    'if [ "$code" = 0 ]; then base64 < "$TMP.out"; else head -c 4000 "$TMP.err" | base64; fi',
+    'exit 0',
+].join('\n')
+
+const FORMATTERS: FormatterName[] = ['prettier', 'ruff', 'black', 'gofmt', 'rustfmt']
+
+// eslint-disable-next-line no-control-regex
+const ANSI_PATTERN = /\x1b\[[0-9;]*[A-Za-z]/g
+
+/** the first line of a formatter's errors that says something, colours taken out */
+const firstErrorLine = (text: string): string | null =>
+    text
+        .replace(ANSI_PATTERN, '')
+        .split('\n')
+        .map((line) => line.trim())
+        .find((line) => line.length > 0)
+        ?.slice(0, 300) ?? null
+
+/** what the format script printed */
+export const parseFormatOutput = (stdout: string): FormatOutput => {
+    const lines = stdout.split('\n')
+    const at = lines.findIndex((line) => line.startsWith(`${FORMAT_MARKER} `))
+    if (at === -1) return { kind: 'broken' }
+    const [, name, code] = (lines[at] ?? '').trim().split(/\s+/)
+    if (name === 'none') return { kind: 'none' }
+    const formatter = FORMATTERS.find((item) => item === name)
+    if (!formatter) return { kind: 'broken' }
+    const body = Buffer.from(lines.slice(at + 1).join(''), 'base64').toString('utf8')
+    if (code === '0') return { kind: 'formatted', formatter, content: body }
+    const timedOut = code === '124' || code === '137'
+    return {
+        kind: 'failed',
+        formatter,
+        message: timedOut
+            ? `${formatter} took more than ${FORMAT_TIMEOUT_SECONDS} seconds`
+            : (firstErrorLine(body) ?? `${formatter} could not format this file`),
+    }
+}
 
 /** true when a workspace file script printed `word` on a line of its own */
 export const hasWorkspaceScriptLine = (stdout: string, word: string): boolean =>

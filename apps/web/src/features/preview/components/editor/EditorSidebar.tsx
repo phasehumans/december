@@ -1,7 +1,6 @@
-import { Files, Search } from 'lucide-react'
 import React from 'react'
 
-import { explorerIconButtonClass, Explorer, type ExplorerProps } from './Explorer'
+import { Explorer, type ExplorerProps } from './Explorer'
 import { SearchView } from './SearchView'
 
 import { clampExplorerWidth, EXPLORER_DEFAULT_WIDTH } from '@/features/preview/lib/editorTabs'
@@ -11,8 +10,8 @@ import { cn } from '@/shared/lib/utils'
 export type SidebarView = 'explorer' | 'search'
 
 /**
- * The left side of the Editor (I1, I6): the Explorer or the Search view, switched with two
- * icons at the top. Its right edge drags to set the width (140-360 px).
+ * The left side of the Editor (I1, I6): the Explorer or the Search view, switched with the
+ * Files | Search switch at the top (U3-B). Its right edge drags to set the width (140-360 px).
  */
 export const EditorSidebar: React.FC<{
     sessionId?: string
@@ -24,6 +23,7 @@ export const EditorSidebar: React.FC<{
     explorer: Omit<ExplorerProps, 'variant' | 'switcher'>
     searchFocus: { id: number; seed: string } | null
     onOpenMatch: (path: string, line: number) => void
+    onReplaced?: (paths: string[]) => void
 }> = ({
     sessionId,
     view,
@@ -33,6 +33,7 @@ export const EditorSidebar: React.FC<{
     explorer,
     searchFocus,
     onOpenMatch,
+    onReplaced,
 }) => {
     const [isDragging, setIsDragging] = React.useState(false)
 
@@ -57,28 +58,33 @@ export const EditorSidebar: React.FC<{
         window.addEventListener('pointerup', onUp)
     }
 
+    // U3-B: the Terminal tab's small switch, with words
     const switcher = (
-        <div role="tablist" aria-label="Sidebar" className="flex items-center gap-0.5">
+        <div
+            role="tablist"
+            aria-label="Sidebar"
+            data-testid="editor-sidebar-switch"
+            className="flex items-center bg-[#1E1E1E] p-0.5 rounded text-[11px] shrink-0"
+        >
             {(
                 [
-                    { id: 'explorer', label: 'Explorer', Icon: Files },
-                    { id: 'search', label: 'Search', Icon: Search },
+                    { id: 'explorer', label: 'Files' },
+                    { id: 'search', label: 'Search' },
                 ] as const
-            ).map(({ id, label, Icon }) => (
+            ).map(({ id, label }) => (
                 <button
                     key={id}
                     type="button"
                     role="tab"
                     aria-selected={view === id}
-                    aria-label={label}
-                    title={id === 'search' ? 'Search ⌘⇧F' : label}
+                    title={id === 'search' ? 'Search ⌘⇧F' : undefined}
                     onClick={() => onViewChange(id)}
                     className={cn(
-                        explorerIconButtonClass,
-                        view === id && 'bg-[#262626] text-white'
+                        'px-2 py-0.5 rounded font-medium transition-colors cursor-pointer outline-none whitespace-nowrap focus-visible:ring-1 focus-visible:ring-white/20',
+                        view === id ? 'bg-[#2A2928] text-white' : 'text-[#8E8D8C] hover:text-white'
                     )}
                 >
-                    <Icon className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                    {label}
                 </button>
             ))}
         </div>
@@ -89,12 +95,12 @@ export const EditorSidebar: React.FC<{
             aria-label={view === 'explorer' ? 'Explorer' : 'Search'}
             data-testid="editor-sidebar"
             style={{ width }}
-            className="relative shrink-0 flex flex-col border-r border-[#242323] min-h-0"
+            className="relative shrink-0 flex flex-col border-r border-[#1F1F1F] min-h-0"
         >
             {view === 'explorer' ? (
                 <Explorer {...explorer} variant="desktop" switcher={switcher} />
             ) : (
-                <div className="h-9 shrink-0 flex items-center pl-1.5 pr-1.5">{switcher}</div>
+                <div className="h-9 shrink-0 flex items-center pl-2 pr-1.5">{switcher}</div>
             )}
             {/* kept in the page while the Explorer shows, so the search stays */}
             <div className={cn('flex-1 min-h-0 flex flex-col', view !== 'search' && 'hidden')}>
@@ -103,6 +109,7 @@ export const EditorSidebar: React.FC<{
                     isReady={explorer.isReady}
                     focusRequest={searchFocus}
                     onOpenMatch={onOpenMatch}
+                    onReplaced={onReplaced}
                 />
             </div>
             <div

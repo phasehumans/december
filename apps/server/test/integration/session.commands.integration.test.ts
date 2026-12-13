@@ -247,6 +247,8 @@ describe('Session commands (#632)', () => {
             const fork = res.body.data.session
             expect(fork.id).not.toBe(source.id)
             expect(fork.title).toBe('checkout flow (fork)')
+            // the worker does not name a fork again: it keeps "(fork)"
+            expect(fork.titleSource).toBe('AUTO')
             expect(fork.branch).toBe(`december/${source.id}`)
             expect(fork.contextStartSequence).toBe(3)
             expect(await prisma.message.count({ where: { sessionId: fork.id } })).toBe(4)
@@ -445,7 +447,9 @@ describe('Session commands (#632)', () => {
                 'git -c core.quotepath=off grep --untracked -n -I --no-color -F -i'
             )
             expect(command).toContain("-e 'hello'")
-            expect(command).toContain('grep -rnIF -i --exclude-dir=node_modules --exclude-dir=.git')
+            // outside git, fixed text goes through the node match script (FL5 review)
+            expect(command).toContain('node --input-type=module -e "$SCRIPT"')
+            expect(sandboxCommands[0]?.envs?.MODE).toBe('search')
         })
 
         it('match case leaves out -i; the text is quoted', async () => {
@@ -508,6 +512,7 @@ describe('Session commands (#632)', () => {
             expect(res.body.data).toEqual({
                 files: ['README.md', 'src/a.ts', 'src/b.ts'],
                 truncated: false,
+                branch: null,
             })
             expect(sandboxCommands[0]?.command).toContain('git -c core.quotepath=off ls-files')
         })

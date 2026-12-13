@@ -62,15 +62,25 @@ export interface EditorTreeNode {
     children: EditorTreeNode[]
 }
 
-/** the Files list as folders and files, folders first, each level by name */
-export const buildEditorTree = (files: string[]): EditorTreeNode[] => {
+/**
+ * the Files list as folders and files, folders first, each level by name. `folders`: empty
+ * folders made in the Explorer (FL3), which git's list does not have
+ */
+export const buildEditorTree = (
+    files: string[],
+    folders: Iterable<string> = []
+): EditorTreeNode[] => {
     const root: EditorTreeNode = { name: '', path: '', isFolder: true, children: [] }
-    for (const file of files) {
-        const parts = cleanEditorPath(file).split('/').filter(Boolean)
+    const entries = [
+        ...files.map((path) => ({ path, isFile: true })),
+        ...Array.from(folders, (path) => ({ path, isFile: false })),
+    ]
+    for (const entry of entries) {
+        const parts = cleanEditorPath(entry.path).split('/').filter(Boolean)
         let node = root
         parts.forEach((part, index) => {
             const path = parts.slice(0, index + 1).join('/')
-            const isFolder = index < parts.length - 1
+            const isFolder = index < parts.length - 1 || !entry.isFile
             let child = node.children.find((c) => c.name === part && c.isFolder === isFolder)
             if (!child) {
                 child = { name: part, path, isFolder, children: [] }
@@ -222,13 +232,18 @@ const LANGUAGE_NAMES: Record<string, string> = {
     go: 'Go',
     rs: 'Rust',
     rb: 'Ruby',
+    rake: 'Ruby',
+    gemspec: 'Ruby',
     java: 'Java',
     kt: 'Kotlin',
     swift: 'Swift',
     c: 'C',
     h: 'C',
     cpp: 'C++',
+    cc: 'C++',
+    cxx: 'C++',
     hpp: 'C++',
+    hh: 'C++',
     cs: 'C#',
     php: 'PHP',
     sh: 'Shell Script',
@@ -247,7 +262,10 @@ const LANGUAGE_NAMES: Record<string, string> = {
 /** the language name the status bar shows for a file */
 export const languageName = (path: string): string => {
     const name = nameOf(path).toLowerCase()
-    if (name === 'dockerfile') return 'Dockerfile'
+    if (name === 'dockerfile' || name.startsWith('dockerfile.') || name.endsWith('.dockerfile')) {
+        return 'Dockerfile'
+    }
+    if (name === 'gemfile' || name === 'rakefile') return 'Ruby'
     if (name === 'makefile') return 'Makefile'
     const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : ''
     return LANGUAGE_NAMES[ext] ?? 'Plain Text'
@@ -291,7 +309,7 @@ const CODE_EXTENSIONS = new Set([
     'sql',
     'prisma',
 ])
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'avif'])
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'avif', 'bmp'])
 const CONFIG_EXTENSIONS = new Set(['yml', 'yaml', 'toml', 'ini', 'env', 'conf', 'config'])
 
 export const fileIconKind = (path: string): FileIconKind => {
@@ -330,3 +348,73 @@ export const splitSearchPreview = (data: {
         preview.slice(matchStart + matchLength),
     ]
 }
+
+const extensionOfPath = (path: string) => {
+    const name = nameOf(path).toLowerCase()
+    return name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : ''
+}
+
+/** the pictures the Editor shows as a picture (FL1), as the server reads them */
+const PICTURE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp'])
+
+export const isPictureFile = (path: string) => PICTURE_EXTENSIONS.has(extensionOfPath(path))
+
+/** an svg is a picture that can also open as text */
+export const isSvgFile = (path: string) => extensionOfPath(path) === 'svg'
+
+/** markdown gets a Preview (FL2) */
+export const isMarkdownFile = (path: string) => ['md', 'mdx'].includes(extensionOfPath(path))
+
+/** "24 KB", "1.2 MB" */
+export const formatBytes = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** a path that is a folder or inside it */
+export const isUnderFolder = (path: string, folder: string) =>
+    path === folder || path.startsWith(`${folder}/`)
+
+/** the path after its folder moved from `from` to `to` */
+export const movedPath = (path: string, from: string, to: string) =>
+    isUnderFolder(path, from) ? `${to}${path.slice(from.length)}` : path
+
+/** "12", "12:4" or ":12" typed in Go to line (LY5): the line and column, or null */
+export const parseLineQuery = (text: string): { line: number; column: number } | null => {
+    const match = /^:?\s*(\d+)\s*(?:[:,]\s*(\d+))?\s*$/.exec(text)
+    if (!match) return null
+    const line = Number(match[1])
+    if (!line) return null
+    return { line, column: match[2] ? Math.max(Number(match[2]), 1) : 1 }
+}
+
+/** problems of one file, for the Problems panel (LY1) */
+export interface ProblemGroup<T extends { path: string; line: number; column: number }> {
+    path: string
+    problems: T[]
+}
+
+/** problems grouped by file, files by name; in each file by line, then column */
+export const groupProblems = <
+    T extends { path: string; line: number; column: number; severity: 'error' | 'warning' },
+>(
+    problems: T[]
+): ProblemGroup<T>[] => {
+    const groups = new Map<string, T[]>()
+    for (const problem of problems) {
+        const list = groups.get(problem.path)
+        if (list) list.push(problem)
+        else groups.set(problem.path, [problem])
+    }
+    return Array.from(groups, ([path, list]) => ({
+        path,
+        problems: [...list].sort((a, b) => a.line - b.line || a.column - b.column),
+    })).sort((a, b) => a.path.localeCompare(b.path))
+}
+
+/** the error and warning counts of a list of problems (LY5) */
+export const problemCounts = (problems: { severity: 'error' | 'warning' }[]) => ({
+    errors: problems.filter((problem) => problem.severity === 'error').length,
+    warnings: problems.filter((problem) => problem.severity === 'warning').length,
+})

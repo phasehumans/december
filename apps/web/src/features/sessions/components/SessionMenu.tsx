@@ -87,6 +87,11 @@ export interface MenuRowSpec {
     checked?: boolean
     /** a grey number at the right end */
     count?: number
+    /** grey keys at the right end, like ⇧⌥F (the Editor's menu) */
+    keys?: string
+    /** a switch at the right end in place of the check (the Editor's Auto save) */
+    switch?: boolean
+    disabled?: boolean
 }
 
 /** one menu row. the icon is grey unless the row has a tone */
@@ -96,17 +101,42 @@ export const MenuRow: React.FC<{ row: MenuRowSpec }> = ({ row }) => (
         role={row.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
         aria-checked={row.checked}
         aria-label={row.count ? `${row.label}, ${row.count}` : undefined}
+        disabled={row.disabled}
         onClick={row.onClick}
-        className={cn(menuRowClass, row.tone && TONE_CLASS[row.tone])}
+        className={cn(
+            menuRowClass,
+            row.tone && TONE_CLASS[row.tone],
+            row.disabled && 'opacity-45 cursor-default hover:bg-transparent'
+        )}
     >
         <span className={cn('flex shrink-0', !row.tone && 'text-[#8E8D8C]')}>{row.icon}</span>
         <span className="truncate">{row.label}</span>
-        {(row.count || row.checked) && (
+        {(row.count || row.checked || row.keys || row.switch) && (
             <span className="ml-auto flex items-center gap-1.5 pl-2 shrink-0">
                 {row.count ? (
                     <span className="text-[#7B7A79] tabular-nums">{row.count}</span>
                 ) : null}
-                {row.checked && <Check className="h-3.5 w-3.5 text-white" />}
+                {row.keys && (
+                    <span className="font-mono text-[11px] text-[#7B7A79]">{row.keys}</span>
+                )}
+                {row.switch ? (
+                    <span
+                        aria-hidden="true"
+                        className={cn(
+                            'relative w-[22px] h-3 rounded-full transition-colors',
+                            row.checked ? 'bg-[#3A5A8C]' : 'bg-[#3A3A3A]'
+                        )}
+                    >
+                        <span
+                            className={cn(
+                                'absolute top-0.5 w-2 h-2 rounded-full transition-all',
+                                row.checked ? 'left-3 bg-white' : 'left-0.5 bg-[#8E8D8C]'
+                            )}
+                        />
+                    </span>
+                ) : (
+                    row.checked && <Check className="h-3.5 w-3.5 text-white" />
+                )}
             </span>
         )}
     </button>

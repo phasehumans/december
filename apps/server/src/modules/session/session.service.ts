@@ -84,6 +84,17 @@ import {
     WRITE_WORKSPACE_FILE_SCRIPT,
     DELETE_WORKSPACE_FILE_SCRIPT,
     RENAME_WORKSPACE_FILE_SCRIPT,
+    MAKE_WORKSPACE_FOLDER_SCRIPT,
+    DELETE_WORKSPACE_FOLDER_SCRIPT,
+    READ_WORKSPACE_PICTURE_SCRIPT,
+    FORMAT_WORKSPACE_FILE_SCRIPT,
+    FORMAT_TIMEOUT_SECONDS,
+    MAX_PICTURE_BYTES,
+    cleanWorkspacePath,
+    toFolderPath,
+    parseFormatOutput,
+    parseWorkspacePictureRead,
+    pictureMimeType,
     hasWorkspaceScriptLine,
     isWorkspaceFileSaved,
     MAX_OPEN_FILE_BYTES,
@@ -134,6 +145,11 @@ import type {
     FindWritableMachine,
     RenameSessionFile,
     RenamedWorkspaceFile,
+    SessionFolderRequest,
+    GetSessionPicture,
+    WorkspacePicture,
+    FormatSessionFile,
+    FormattedWorkspaceFile,
     GetSessionPullRequests,
     SessionPullRequest,
     CreateSessionPullRequest,
@@ -1694,11 +1710,56 @@ const getSessionFileContent = async (
 }
 
 /**
+ * one picture of the workspace for the Editor's image view (FL1): the same read rules as
+ * getSessionFileContent (a paused machine is woken), the whole file in base64
+ */
+const getSessionPicture = async (data: GetSessionPicture): Promise<WorkspacePicture> => {
+    const { userId, sessionId, path } = data
+    const session = await sessionRepository.findSessionRunState(sessionId, userId)
+    if (!session) {
+        throw new AppError('Session not found', 404)
+    }
+
+    const cleanPath = path.replace(/^\/+/, '')
+    const mime = pictureMimeType(cleanPath)
+    if (!mime) {
+        throw new AppError('This file is not a picture', 400)
+    }
+    const hasMachine =
+        session.vmId && (session.sandboxStatus === 'RUNNING' || session.sandboxStatus === 'PAUSED')
+    if (!hasMachine) {
+        throw new AppError('This session has no machine. Send a message to start one.', 409)
+    }
+
+    let stdout: string
+    try {
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: READ_WORKSPACE_PICTURE_SCRIPT,
+            envs: { ROOT: '/workspace', FILE_PATH: cleanPath },
+            timeoutMs: Math.max(env.WORKSPACE_FILE_READ_TIMEOUT_MS, 30_000),
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not read ${cleanPath} in session ${sessionId}:`, error)
+        throw new AppError('Could not read the file from the session machine.', 502)
+    }
+    const read = parseWorkspacePictureRead(stdout)
+    if (read.kind === 'missing') {
+        throw new AppError('This file is not there', 404)
+    }
+    if (read.kind === 'tooBig') {
+        throw new AppError(`The picture is over ${MAX_PICTURE_BYTES / 1024 / 1024} MB`, 413)
+    }
+    return { path: cleanPath, size: read.size, mime, base64: read.base64 }
+}
+
+/**
  * the session machine a file write goes to: the owner's session, with a running machine.
  * a paused one is not woken
  */
 const findWritableMachine = async (data: FindWritableMachine): Promise<{ vmId: string }> => {
-    const { userId, sessionId } = data
+    const { userId, sessionId, pausedMessage = 'The computer is paused. Resume it to save.' } = data
     const session = await sessionRepository.findSessionRunState(sessionId, userId)
     if (!session) {
         throw new AppError('Session not found', 404)
@@ -1709,7 +1770,7 @@ const findWritableMachine = async (data: FindWritableMachine): Promise<{ vmId: s
         throw new AppError('This session has no machine. Send a message to start one.', 409)
     }
     if (session.sandboxStatus === 'PAUSED') {
-        throw new AppError('The computer is paused. Resume it to save.', 409)
+        throw new AppError(pausedMessage, 409)
     }
     return { vmId: session.vmId }
 }
@@ -1806,6 +1867,112 @@ const renameSessionFile = async (data: RenameSessionFile): Promise<RenamedWorksp
         throw new AppError('Could not rename this path.', 400)
     }
     return { from: cleanFrom, to: cleanTo }
+}
+
+/** makes one folder (and the folders above it) of the workspace (the Explorer, FL3) */
+const createSessionFolder = async (data: SessionFolderRequest): Promise<{ path: string }> => {
+    const { userId, sessionId, path } = data
+    const session = await findWritableMachine({ userId, sessionId })
+    const cleanPath = toFolderPath(path)
+
+    let stdout: string
+    try {
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: MAKE_WORKSPACE_FOLDER_SCRIPT,
+            envs: { ROOT: '/workspace', FILE_PATH: cleanPath },
+            timeoutMs: env.WORKSPACE_FILE_READ_TIMEOUT_MS,
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not make ${cleanPath} in session ${sessionId}:`, error)
+        throw new AppError('Could not make the folder on the session machine.', 502)
+    }
+    if (hasWorkspaceScriptLine(stdout, 'exists')) {
+        throw new AppError('That name is taken', 409)
+    }
+    if (!hasWorkspaceScriptLine(stdout, 'made')) {
+        throw new AppError('Could not make a folder at this path.', 400)
+    }
+    return { path: cleanPath }
+}
+
+/** deletes one folder of the workspace and everything in it (the Explorer, FL3) */
+const deleteSessionFolder = async (data: SessionFolderRequest): Promise<{ path: string }> => {
+    const { userId, sessionId, path } = data
+    const session = await findWritableMachine({ userId, sessionId })
+    const cleanPath = toFolderPath(path)
+
+    let stdout: string
+    try {
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: DELETE_WORKSPACE_FOLDER_SCRIPT,
+            envs: { ROOT: '/workspace', FILE_PATH: cleanPath },
+            timeoutMs: Math.max(env.WORKSPACE_FILE_READ_TIMEOUT_MS, 60_000),
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not delete ${cleanPath} in session ${sessionId}:`, error)
+        throw new AppError('Could not delete the folder on the session machine.', 502)
+    }
+    if (hasWorkspaceScriptLine(stdout, 'deleted')) {
+        return { path: cleanPath }
+    }
+    if (hasWorkspaceScriptLine(stdout, 'notfolder')) {
+        throw new AppError('This is not a folder.', 400)
+    }
+    if (hasWorkspaceScriptLine(stdout, 'refused')) {
+        throw new AppError('This folder can not be changed here.', 400)
+    }
+    throw new AppError('This folder is not there.', 404)
+}
+
+/**
+ * formats the text of an Editor tab with the project's formatter (LS4). the file is not
+ * written: the web puts the text back in the tab
+ */
+const formatSessionFile = async (data: FormatSessionFile): Promise<FormattedWorkspaceFile> => {
+    const { userId, sessionId, path, content } = data
+    const session = await findWritableMachine({
+        userId,
+        sessionId,
+        pausedMessage: 'The computer is paused. Resume it to see this.',
+    })
+    const cleanPath = cleanWorkspacePath(path)
+    if (!cleanPath) {
+        throw new AppError('This path is not valid.', 400)
+    }
+    if (Buffer.byteLength(content, 'utf8') > MAX_OPEN_FILE_BYTES) {
+        throw new AppError('This file is too big to format here.', 413)
+    }
+
+    const tmpPath = `/tmp/december-format-${randomUUID()}`
+    let stdout: string
+    try {
+        await writeSandboxFile({ sandboxId: session.vmId, path: tmpPath, content })
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: FORMAT_WORKSPACE_FILE_SCRIPT,
+            envs: { ROOT: '/workspace', FILE_PATH: cleanPath, TMP: tmpPath },
+            timeoutMs: (FORMAT_TIMEOUT_SECONDS + 15) * 1000,
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not format ${cleanPath} in session ${sessionId}:`, error)
+        throw new AppError('Could not format the file on the session machine.', 502)
+    }
+    const result = parseFormatOutput(stdout)
+    if (result.kind === 'none') {
+        throw new AppError('No formatter for this file', 422)
+    }
+    if (result.kind === 'broken') {
+        throw new AppError('Could not format the file on the session machine.', 502)
+    }
+    if (result.kind === 'failed') {
+        throw new AppError(result.message, 422)
+    }
+    return { path: cleanPath, content: result.content, formatter: result.formatter }
 }
 
 const getSessionPullRequests = async (
@@ -2811,6 +2978,10 @@ export const sessionService = {
     saveSessionFile,
     deleteSessionFile,
     renameSessionFile,
+    getSessionPicture,
+    createSessionFolder,
+    deleteSessionFolder,
+    formatSessionFile,
     getSessionPullRequests,
     createSessionPullRequest,
     getSessionPreviewPort,

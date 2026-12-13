@@ -6,9 +6,11 @@ import {
     checkQuerySchema,
     codeSearchQuerySchema,
     compactBodySchema,
+    fileReplaceBodySchema,
     fileSearchQuerySchema,
     reviewBodySchema,
     rewindBodySchema,
+    runCheckBodySchema,
     sessionIdParamsSchema,
     sideQuestionBodySchema,
     taskLogQuerySchema,
@@ -132,14 +134,52 @@ const listFiles = asyncHandler(async (req: Request, res: Response) => {
 const searchFiles = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUser(req)
     const { id } = sessionIdParamsSchema.parse(req.params)
-    const { q, case: matchCase } = fileSearchQuerySchema.parse(req.query)
+    const {
+        q,
+        case: matchCase,
+        regex,
+        word,
+        include,
+        exclude,
+    } = fileSearchQuerySchema.parse(req.query)
     const result = await sessionCommandService.searchFiles({
         userId,
         sessionId: id,
         query: q,
         caseSensitive: matchCase === '1',
+        regex: regex === '1',
+        word: word === '1',
+        include,
+        exclude,
     })
     return sendSuccess(res, 'files searched successfully', result)
+})
+
+const replaceInFiles = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { id } = sessionIdParamsSchema.parse(req.params)
+    const { query, replacement, matchCase, regex, word, include, exclude } =
+        fileReplaceBodySchema.parse(req.body)
+    const result = await sessionCommandService.replaceInFiles({
+        userId,
+        sessionId: id,
+        query,
+        replacement,
+        caseSensitive: matchCase,
+        regex,
+        word,
+        include,
+        exclude,
+    })
+    return sendSuccess(res, 'files replaced successfully', result)
+})
+
+const runCheck = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { id } = sessionIdParamsSchema.parse(req.params)
+    runCheckBodySchema.parse(req.body ?? {})
+    const result = await sessionCommandService.runCheck({ userId, sessionId: id })
+    return sendSuccess(res, 'check finished', result)
 })
 
 const getUsage = asyncHandler(async (req: Request, res: Response) => {
@@ -178,6 +218,8 @@ export const sessionCommandController = {
     readTaskLog,
     listFiles,
     searchFiles,
+    replaceInFiles,
+    runCheck,
     getUsage,
     getCheck,
     startReview,

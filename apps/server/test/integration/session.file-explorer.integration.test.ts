@@ -278,7 +278,8 @@ describe('Explorer file routes', () => {
                 { from: 'src/stay.ts', to: `../${otherVm}/stolen.ts` },
                 { from: `../${otherVm}/private.txt`, to: 'src/stolen.txt' },
                 { from: 'src/stay.ts', to: 'new/dir/stay.ts' },
-                { from: 'src', to: 'src2' },
+                // a folder can be renamed now (FL3), but never into itself
+                { from: 'src', to: 'src/inner' },
             ]) {
                 const res = await rename(ownerToken, runningId, body)
                 expect(res.status).toBe(400)

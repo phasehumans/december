@@ -23,6 +23,22 @@ const machineCommandLimiter = createRateLimiter({
     prefix: 'rl:session-command-machine:',
 })
 
+// Replace all writes files in the machine: the same cap as a save of the Editor
+const replaceLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    limit: 60,
+    message: 'Too many saves. Try again in a minute.',
+    prefix: 'rl:session-save-file:',
+})
+
+// the Problems panel runs the project's typecheck and lint in the machine (LS2)
+const checkLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    limit: 30,
+    message: 'Too many checks. Try again in a minute.',
+    prefix: 'rl:session-check:',
+})
+
 // the slash commands of a session (#632 section 3). mounted on /session before the
 // session router, so "check" and "review" are not read as a session id
 const sessionCommandRouter = Router()
@@ -63,6 +79,14 @@ sessionCommandRouter.get(
     machineCommandLimiter,
     sessionCommandController.searchFiles
 )
+// Replace all of the Search view (FL5)
+sessionCommandRouter.post(
+    '/:id/files/replace',
+    replaceLimiter,
+    sessionCommandController.replaceInFiles
+)
+// the Problems panel (LS2): typecheck and lint of the project in the machine
+sessionCommandRouter.post('/:id/check', checkLimiter, sessionCommandController.runCheck)
 sessionCommandRouter.get('/:id/usage', sessionCommandController.getUsage)
 
 export default sessionCommandRouter

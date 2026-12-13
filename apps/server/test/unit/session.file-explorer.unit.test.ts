@@ -20,6 +20,7 @@ import {
 } from '../../src/modules/session/session.utils'
 import {
     buildFileSearchCommand,
+    buildFileSearchEnvs,
     FILE_SEARCH_LIMIT,
     parseFileSearchOutput,
 } from '../../src/modules/sessioncommand/sessioncommand.utils'
@@ -108,7 +109,7 @@ describe('Explorer file scripts in bash', () => {
         expect(readFileSync(join(root, 'lib/b.ts'), 'utf8')).toBe('a')
     })
 
-    it('rename: never over a file, never out of the workspace, no folders', () => {
+    it('rename: never over a file or folder, never out of the workspace', () => {
         writeFileSync(join(root, 'src/c.ts'), 'c')
         writeFileSync(join(root, 'src/d.ts'), 'd')
         expect(rename('src/c.ts', 'src/d.ts')).toBe('exists')
@@ -118,7 +119,8 @@ describe('Explorer file scripts in bash', () => {
         expect(rename('src/c.ts', 'nope/c.ts')).toBe('missing')
         expect(rename('out', 'stolen.txt')).toBe('missing')
         expect(rename('../outside/secret.txt', 'stolen.txt')).toBe('missing')
-        expect(rename('src', 'src2')).toBe('missing')
+        // a folder is renamed too (FL3), but never over a name that is taken
+        expect(rename('src', 'lib')).toBe('exists')
         expect(rename('src/missing.ts', 'src/e.ts')).toBe('missing')
         expect(existsSync(join(outside, 'c.ts'))).toBe(false)
         expect(existsSync(join(root, 'stolen.txt'))).toBe(false)
@@ -160,10 +162,16 @@ describe('the Search view command', () => {
     Bun.spawnSync(['git', 'add', 'src/a.ts'], { cwd: repo })
 
     const search = (cwd: string, query: string, caseSensitive = false) => {
-        const out = Bun.spawnSync(
-            ['bash', '-c', buildFileSearchCommand({ query, caseSensitive })],
-            { cwd, env: { PATH: process.env.PATH, HOME: dir } }
-        ).stdout.toString()
+        const options = { query, caseSensitive }
+        const out = Bun.spawnSync(['bash', '-c', buildFileSearchCommand(options)], {
+            cwd,
+            env: {
+                PATH: process.env.PATH,
+                HOME: dir,
+                ...buildFileSearchEnvs(options),
+                ROOT: cwd,
+            },
+        }).stdout.toString()
         return parseFileSearchOutput({ stdout: out, query, caseSensitive })
     }
 

@@ -176,7 +176,7 @@ describe('Editor tab', () => {
         const tab = screen.getByRole('tab', { name: /app\.ts/ })
         expect(tab.getAttribute('aria-selected')).toBe('true')
         expect(tab.getAttribute('data-preview')).toBe(null)
-        expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toBe('srcapp.ts')
+        expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toBe('src/app.ts')
     })
 
     test('typing shows the unsaved dot; ⌘S saves to the sandbox and clears it', async () => {

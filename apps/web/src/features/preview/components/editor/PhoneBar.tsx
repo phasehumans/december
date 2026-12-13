@@ -19,6 +19,8 @@ export const PhoneBar: React.FC<{
     onResume?: () => void
     isResuming: boolean
     onQuickOpen: () => void
+    /** Preview (FL2), Text / Picture (FL1) */
+    actions?: React.ReactNode
 }> = ({
     filesShown,
     onToggleFiles,
@@ -29,6 +31,7 @@ export const PhoneBar: React.FC<{
     onResume,
     isResuming,
     onQuickOpen,
+    actions,
 }) => {
     const slash = activePath ? activePath.lastIndexOf('/') : -1
     const folder = activePath && slash >= 0 ? activePath.slice(0, slash + 1) : ''
@@ -84,6 +87,7 @@ export const PhoneBar: React.FC<{
                     {isResuming ? 'Resuming…' : 'Resume'}
                 </button>
             )}
+            {actions}
             <button
                 type="button"
                 onClick={onQuickOpen}

@@ -36,6 +36,11 @@ import {
     deleteSessionFileQuerySchema,
     renameSessionFileParamsSchema,
     renameSessionFileBodySchema,
+    sessionFolderParamsSchema,
+    createSessionFolderBodySchema,
+    deleteSessionFolderQuerySchema,
+    formatSessionFileParamsSchema,
+    formatSessionFileBodySchema,
     getSessionPullRequestsParamsSchema,
     createSessionPullRequestParamsSchema,
     getSessionPreviewPortParamsSchema,
@@ -432,7 +437,12 @@ export const getSessionFileContent = asyncHandler(async (req: Request, res: Resp
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
     const { id } = getSessionFileContentParamsSchema.parse(req.params)
-    const { path } = getSessionFileContentQuerySchema.parse(req.query)
+    const { path, raw } = getSessionFileContentQuerySchema.parse(req.query)
+
+    if (raw === '1') {
+        const picture = await sessionService.getSessionPicture({ userId, sessionId: id, path })
+        return sendSuccess(res, 'session picture fetched successfully', picture)
+    }
 
     const result = await sessionService.getSessionFileContent({
         userId,
@@ -476,6 +486,41 @@ export const renameSessionFile = asyncHandler(async (req: Request, res: Response
 
     const result = await sessionService.renameSessionFile({ userId, sessionId: id, from, to })
     return sendSuccess(res, 'session file renamed successfully', result)
+})
+
+export const createSessionFolder = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = sessionFolderParamsSchema.parse(req.params)
+    const { path } = createSessionFolderBodySchema.parse(req.body)
+
+    const result = await sessionService.createSessionFolder({ userId, sessionId: id, path })
+    return sendSuccess(res, 'session folder created successfully', result, 201)
+})
+
+export const deleteSessionFolder = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = sessionFolderParamsSchema.parse(req.params)
+    const { path } = deleteSessionFolderQuerySchema.parse(req.query)
+
+    const result = await sessionService.deleteSessionFolder({ userId, sessionId: id, path })
+    return sendSuccess(res, 'session folder deleted successfully', result)
+})
+
+export const formatSessionFile = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = formatSessionFileParamsSchema.parse(req.params)
+    const { path, content } = formatSessionFileBodySchema.parse(req.body)
+
+    const result = await sessionService.formatSessionFile({
+        userId,
+        sessionId: id,
+        path,
+        content,
+    })
+    return sendSuccess(res, 'session file formatted successfully', result)
 })
 
 export const getSessionPullRequests = asyncHandler(async (req: Request, res: Response) => {
@@ -634,6 +679,9 @@ export const sessionController = {
     saveSessionFile,
     deleteSessionFile,
     renameSessionFile,
+    createSessionFolder,
+    deleteSessionFolder,
+    formatSessionFile,
     getSessionPullRequests,
     createSessionPullRequest,
     getSessionPreviewPort,

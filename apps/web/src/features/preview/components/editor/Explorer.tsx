@@ -4,6 +4,7 @@ import {
     ChevronRight,
     Copy,
     FilePlus,
+    FolderPlus,
     MessageSquare,
     MoreHorizontal,
     Pencil,
@@ -34,6 +35,8 @@ import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cn } from '@/shared/lib/utils'
 
 const ROW_HEIGHT = 22
+// U5-B: roomier desktop rows (the phone keeps today's list)
+const DESKTOP_ROW_HEIGHT = 26
 // compact rows for the narrow sidebar: 8 px more per level, like VS Code
 const INDENT = 8
 const ROW_LEFT = 8
@@ -50,16 +53,19 @@ export const explorerIconButtonClass =
 const errorText = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
 
-/** a name typed into the tree: a new file or a rename (I7) */
-type Editing = { kind: 'create'; folder: string } | { kind: 'rename'; path: string }
+/** a name typed into the tree: a new file or folder, or a rename (I7, FL3-B) */
+type Editing =
+    | { kind: 'create'; folder: string; isFolder: boolean }
+    | { kind: 'rename'; path: string; isFolder: boolean }
 
 /** the box a new or renamed file's name is typed in; Enter keeps it, Esc leaves it */
 const NameInput: React.FC<{
     initial: string
     depth: number
+    isFolder: boolean
     onCommit: (name: string) => Promise<string | null>
     onCancel: () => void
-}> = ({ initial, depth, onCommit, onCancel }) => {
+}> = ({ initial, depth, isFolder, onCommit, onCancel }) => {
     const [value, setValue] = React.useState(initial)
     const [error, setError] = React.useState<string | null>(null)
     const [isPending, setIsPending] = React.useState(false)
@@ -70,9 +76,9 @@ const NameInput: React.FC<{
         if (!input) return
         input.focus()
         // a rename picks the name before its extension, like VS Code
-        const dot = initial.lastIndexOf('.')
+        const dot = isFolder ? -1 : initial.lastIndexOf('.')
         input.setSelectionRange(0, dot > 0 ? dot : initial.length)
-    }, [initial])
+    }, [initial, isFolder])
 
     const commit = async () => {
         const name = value.trim()
@@ -98,7 +104,7 @@ const NameInput: React.FC<{
             <input
                 ref={inputRef}
                 value={value}
-                aria-label="File name"
+                aria-label={isFolder ? 'Folder name' : 'File name'}
                 aria-invalid={error ? true : undefined}
                 disabled={isPending}
                 onChange={(event) => {
@@ -157,14 +163,20 @@ export interface ExplorerProps {
     onCreate: (path: string) => Promise<string | null>
     onRename: (from: string, to: string) => Promise<string | null>
     onDelete: (path: string) => Promise<string | null>
+    /** FL3-B: folders */
+    onCreateFolder: (path: string) => Promise<string | null>
+    onRenameFolder: (from: string, to: string) => Promise<string | null>
+    onDeleteFolder: (path: string) => Promise<string | null>
     onCopyPath: (path: string) => void
     onAddToChat?: (path: string) => void
+    /** New file / New folder from the command list: a new id each time */
+    createRequest?: { id: number; isFolder: boolean } | null
 }
 
 /**
  * The Explorer (I1, I2, I7): the files of the session machine as a tree with chevrons,
  * file icons, indent guides and the changed files' letters. Arrow keys move, Enter
- * opens. Right-click or ⋯: New file, Rename, Delete, Copy path, Add to chat.
+ * opens. Right-click or ⋯: New file, New folder, Rename, Delete, Copy path, Add to chat.
  */
 export const Explorer: React.FC<ExplorerProps> = ({
     variant,
@@ -187,8 +199,12 @@ export const Explorer: React.FC<ExplorerProps> = ({
     onCreate,
     onRename,
     onDelete,
+    onCreateFolder,
+    onRenameFolder,
+    onDeleteFolder,
     onCopyPath,
     onAddToChat,
+    createRequest,
 }) => {
     const isDesktop = variant === 'desktop'
     const hostRef = React.useRef<HTMLDivElement | null>(null)
@@ -200,7 +216,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
         isFolder: boolean
         point: EditorMenuPoint
     } | null>(null)
-    const [deleting, setDeleting] = React.useState<string | null>(null)
+    const [deleting, setDeleting] = React.useState<{ path: string; isFolder: boolean } | null>(null)
     const [deleteError, setDeleteError] = React.useState<string | null>(null)
     const [isDeleting, setIsDeleting] = React.useState(false)
     const closeMenu = React.useCallback(() => setMenu(null), [])
@@ -234,16 +250,28 @@ export const Explorer: React.FC<ExplorerProps> = ({
         return row?.node.isFolder ? path : folderOf(path)
     }
 
-    const startCreate = (folder: string) => {
+    const startCreate = (folder: string, isFolder = false) => {
         if (folder) onOpenFolders(new Set([...openFolders, folder, ...parentFolders(folder)]))
-        setEditing({ kind: 'create', folder })
+        setEditing({ kind: 'create', folder, isFolder })
     }
+
+    // the command list asks for a new file or folder where the focus is
+    const startCreateRef = React.useRef(startCreate)
+    startCreateRef.current = startCreate
+    const folderForRef = React.useRef(folderFor)
+    folderForRef.current = folderFor
+    const focusedRef = React.useRef(focusedPath)
+    focusedRef.current = focusedPath
+    React.useEffect(() => {
+        if (!createRequest) return
+        startCreateRef.current(folderForRef.current(focusedRef.current), createRequest.isFolder)
+    }, [createRequest])
 
     const commitEditing = async (name: string): Promise<string | null> => {
         if (!editing) return null
         if (editing.kind === 'create') {
             const path = editing.folder ? `${editing.folder}/${name}` : name
-            const failure = await onCreate(path)
+            const failure = await (editing.isFolder ? onCreateFolder(path) : onCreate(path))
             if (!failure) {
                 setEditing(null)
                 setFocusedPath(path)
@@ -252,7 +280,9 @@ export const Explorer: React.FC<ExplorerProps> = ({
         }
         const folder = folderOf(editing.path)
         const to = folder ? `${folder}/${name}` : name
-        const failure = await onRename(editing.path, to)
+        const failure = await (editing.isFolder
+            ? onRenameFolder(editing.path, to)
+            : onRename(editing.path, to))
         if (!failure) {
             setEditing(null)
             setFocusedPath(to)
@@ -321,16 +351,18 @@ export const Explorer: React.FC<ExplorerProps> = ({
                       icon: <FilePlus className={menuIconClass} />,
                       onClick: () => startCreate(isFolder ? path : folderOf(path)),
                   },
-                  ...(isFolder
-                      ? []
-                      : [
-                            {
-                                id: 'rename',
-                                label: 'Rename',
-                                icon: <Pencil className={menuIconClass} />,
-                                onClick: () => setEditing({ kind: 'rename', path }),
-                            },
-                        ]),
+                  {
+                      id: 'new-folder',
+                      label: 'New folder',
+                      icon: <FolderPlus className={menuIconClass} />,
+                      onClick: () => startCreate(isFolder ? path : folderOf(path), true),
+                  },
+                  {
+                      id: 'rename',
+                      label: 'Rename',
+                      icon: <Pencil className={menuIconClass} />,
+                      onClick: () => setEditing({ kind: 'rename', path, isFolder }),
+                  },
               ]
             : [],
         [
@@ -351,7 +383,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
                   ]
                 : []),
         ],
-        isReady && !isFolder
+        isReady
             ? [
                   {
                       id: 'delete',
@@ -360,7 +392,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
                       tone: 'danger' as const,
                       onClick: () => {
                           setDeleteError(null)
-                          setDeleting(path)
+                          setDeleting({ path, isFolder })
                       },
                   },
               ]
@@ -376,7 +408,9 @@ export const Explorer: React.FC<ExplorerProps> = ({
     const confirmDelete = async () => {
         if (!deleting) return
         setIsDeleting(true)
-        const failure = await onDelete(deleting)
+        const failure = await (deleting.isFolder
+            ? onDeleteFolder(deleting.path)
+            : onDelete(deleting.path))
         setIsDeleting(false)
         if (failure) setDeleteError(failure)
         else setDeleting(null)
@@ -403,6 +437,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
                     key={`rename:${node.path}`}
                     initial={node.name}
                     depth={depth}
+                    isFolder={node.isFolder}
                     onCommit={commitEditing}
                     onCancel={() => setEditing(null)}
                 />
@@ -430,15 +465,25 @@ export const Explorer: React.FC<ExplorerProps> = ({
                     event.preventDefault()
                     openMenuAt(node.path, node.isFolder, event.clientX, event.clientY)
                 }}
-                style={{ paddingLeft: ROW_LEFT + depth * INDENT, height: ROW_HEIGHT }}
+                style={{
+                    paddingLeft: ROW_LEFT + depth * INDENT,
+                    height: isDesktop ? DESKTOP_ROW_HEIGHT : ROW_HEIGHT,
+                }}
                 className={cn(
-                    'group relative flex items-center gap-[3px] pr-1 rounded-[5px] text-[12.5px] cursor-pointer select-none',
+                    'group relative flex items-center gap-[3px] pr-1 cursor-pointer select-none',
+                    isDesktop ? 'rounded-md text-[13px]' : 'rounded-[5px] text-[12.5px]',
                     isActive
                         ? 'bg-[#262626] text-white'
                         : marker
-                          ? cn(MARKER_CLASS[marker], 'hover:bg-white/[0.04]')
-                          : 'text-[#8E8D8C] hover:text-[#D6D5D4] hover:bg-white/[0.04]',
-                    isFocused && !isActive && 'bg-white/[0.04]',
+                          ? cn(
+                                MARKER_CLASS[marker],
+                                isDesktop ? 'hover:bg-white/[0.03]' : 'hover:bg-white/[0.04]'
+                            )
+                          : cn(
+                                'text-[#8E8D8C] hover:text-[#D6D5D4]',
+                                isDesktop ? 'hover:bg-white/[0.03]' : 'hover:bg-white/[0.04]'
+                            ),
+                    isFocused && !isActive && (isDesktop ? 'bg-white/[0.03]' : 'bg-white/[0.04]'),
                     isFocused && 'group-focus-within/tree:ring-1 ring-inset ring-white/[0.12]'
                 )}
             >
@@ -517,6 +562,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
                 key="create"
                 initial=""
                 depth={createDepth}
+                isFolder={editing?.kind === 'create' && editing.isFolder}
                 onCommit={commitEditing}
                 onCancel={() => setEditing(null)}
             />
@@ -587,42 +633,58 @@ export const Explorer: React.FC<ExplorerProps> = ({
     }
 
     return (
-        <div ref={hostRef} className="relative flex-1 min-h-0 flex flex-col">
-            <div className="h-9 shrink-0 flex items-center gap-0 pl-1 pr-1">
+        <div ref={hostRef} className="group/explorer relative flex-1 min-h-0 flex flex-col">
+            <div className="h-9 shrink-0 flex items-center gap-0 pl-2 pr-1.5">
                 {switcher}
                 <span className="flex-1" />
-                <button
-                    type="button"
-                    aria-label="New file"
-                    title="New file"
-                    disabled={!isReady || !hasList}
-                    onClick={() => startCreate(folderFor(focusedPath))}
-                    className={explorerIconButtonClass}
+                {/* U4-B: shown while the pointer is on the Explorer or focus is in it */}
+                <div
+                    data-testid="explorer-actions"
+                    className="flex items-center opacity-0 transition-opacity duration-150 group-hover/explorer:opacity-100 group-focus-within/explorer:opacity-100"
                 >
-                    <FilePlus className="w-[15px] h-[15px]" strokeWidth={1.75} />
-                </button>
-                <button
-                    type="button"
-                    aria-label="Refresh"
-                    title="Refresh"
-                    disabled={!isReady}
-                    onClick={onRefresh}
-                    className={explorerIconButtonClass}
-                >
-                    <RefreshCw className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                </button>
-                <button
-                    type="button"
-                    aria-label="Collapse all"
-                    title="Collapse all"
-                    onClick={() => onOpenFolders(new Set())}
-                    className={explorerIconButtonClass}
-                >
-                    <ChevronsDownUp className="w-[15px] h-[15px]" strokeWidth={1.75} />
-                </button>
+                    <button
+                        type="button"
+                        aria-label="New file"
+                        title="New file"
+                        disabled={!isReady || !hasList}
+                        onClick={() => startCreate(folderFor(focusedPath))}
+                        className={explorerIconButtonClass}
+                    >
+                        <FilePlus className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="New folder"
+                        title="New folder"
+                        disabled={!isReady || !hasList}
+                        onClick={() => startCreate(folderFor(focusedPath), true)}
+                        className={explorerIconButtonClass}
+                    >
+                        <FolderPlus className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="Refresh"
+                        title="Refresh"
+                        disabled={!isReady}
+                        onClick={onRefresh}
+                        className={explorerIconButtonClass}
+                    >
+                        <RefreshCw className="w-[14px] h-[14px]" strokeWidth={1.75} />
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="Collapse all"
+                        title="Collapse all"
+                        onClick={() => onOpenFolders(new Set())}
+                        className={explorerIconButtonClass}
+                    >
+                        <ChevronsDownUp className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                    </button>
+                </div>
             </div>
             {pausedHead}
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-1 pb-2 [scrollbar-width:thin]">
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 [scrollbar-width:thin]">
                 {body}
             </div>
             {menu && (
@@ -637,8 +699,12 @@ export const Explorer: React.FC<ExplorerProps> = ({
             <Modal
                 isOpen={deleting !== null}
                 onClose={() => setDeleting(null)}
-                title={`Delete ${deleting ? nameOf(deleting) : ''}?`}
-                description="You cannot undo this."
+                title={`Delete ${deleting ? nameOf(deleting.path) : ''}?`}
+                description={
+                    deleting?.isFolder
+                        ? 'This deletes the folder and everything in it. You cannot undo this.'
+                        : 'You cannot undo this.'
+                }
                 variant="premium"
                 showLogo={false}
                 sheetOnPhone

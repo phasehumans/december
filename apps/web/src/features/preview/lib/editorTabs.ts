@@ -39,10 +39,23 @@ export const pinEditorTab = (tabs: EditorTab[], path: string): EditorTab[] =>
         : tabs
 
 /** the tab that shows after `path` closes: the one on its right, else on its left */
-export const tabAfterClose = (tabs: EditorTab[], path: string): string | null => {
+export const tabAfterClose = (tabs: EditorTab[], path: string): string | null =>
+    tabAfterClosing(tabs, path, new Set([path]))
+
+/** the tab that shows after several close: the nearest one to `path` that stays */
+export const tabAfterClosing = (
+    tabs: EditorTab[],
+    path: string,
+    closing: Set<string>
+): string | null => {
     const at = tabs.findIndex((tab) => tab.path === path)
     if (at === -1) return null
-    return tabs[at + 1]?.path ?? tabs[at - 1]?.path ?? null
+    const after = tabs.slice(at + 1).find((tab) => !closing.has(tab.path))
+    const before = tabs
+        .slice(0, at)
+        .reverse()
+        .find((tab) => !closing.has(tab.path))
+    return after?.path ?? before?.path ?? null
 }
 
 /** a renamed file keeps its tab, at the same place */
@@ -170,3 +183,55 @@ export const writePhoneFilesShown = (sessionId: string | undefined, shown: boole
         console.warn('[Editor] could not save the Files setting', error)
     }
 }
+
+// ---------- kept for every session (this browser) ----------
+
+const problemsHeightKey = 'december:editor-problems-height'
+const autoSaveKey = 'december:editor-auto-save'
+
+export const PROBLEMS_MIN_HEIGHT = 100
+export const PROBLEMS_MAX_HEIGHT = 400
+export const PROBLEMS_DEFAULT_HEIGHT = 160
+
+export const clampProblemsHeight = (height: number) =>
+    Math.round(Math.min(Math.max(height, PROBLEMS_MIN_HEIGHT), PROBLEMS_MAX_HEIGHT))
+
+/** the Problems panel's height (LY1-B), 100-400 px, 160 at first */
+export const readProblemsHeight = () => {
+    try {
+        const raw = Number(window.localStorage.getItem(problemsHeightKey))
+        return raw ? clampProblemsHeight(raw) : PROBLEMS_DEFAULT_HEIGHT
+    } catch (error) {
+        console.warn('[Editor] could not read the Problems height', error)
+        return PROBLEMS_DEFAULT_HEIGHT
+    }
+}
+
+export const writeProblemsHeight = (height: number) => {
+    try {
+        window.localStorage.setItem(problemsHeightKey, String(clampProblemsHeight(height)))
+    } catch (error) {
+        console.warn('[Editor] could not keep the Problems height', error)
+    }
+}
+
+/** Auto save (FL6-A): off until turned on */
+export const readAutoSave = () => {
+    try {
+        return window.localStorage.getItem(autoSaveKey) === '1'
+    } catch (error) {
+        console.warn('[Editor] could not read the Auto save setting', error)
+        return false
+    }
+}
+
+export const writeAutoSave = (on: boolean) => {
+    try {
+        window.localStorage.setItem(autoSaveKey, on ? '1' : '0')
+    } catch (error) {
+        console.warn('[Editor] could not keep the Auto save setting', error)
+    }
+}
+
+/** how a tab shows its file: as text, as a picture (FL1) or rendered markdown (FL2) */
+export type TabMode = 'text' | 'picture' | 'preview'

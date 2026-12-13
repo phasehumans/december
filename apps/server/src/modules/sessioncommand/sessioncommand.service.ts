@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { getModelDetails } from '@december/providers'
 import {
     buildRestoreCommand,
@@ -9,8 +11,9 @@ import {
 import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
+import { claimOnce, takeFlag } from '../../shared/claim-once'
 import { cliDispatcher } from '../cli/cli.dispatcher'
-import { executeSandboxCommand } from '../platform/platform.utils'
+import { executeSandboxCommand, writeSandboxFile } from '../platform/platform.utils'
 import { sessionService } from '../session/session.service'
 import { usageService } from '../usage/usage.service'
 
@@ -23,8 +26,25 @@ import {
     FILES_COMMAND,
     TASKS_COMMAND,
     TITLE_SYSTEM_PROMPT,
+    CHECK_SCRIPT,
+    CHECK_TOTAL_SECONDS,
+    RESOLVE_CHECK_FILES_SCRIPT,
+    areGlobsValid,
     buildCodeSearchCommand,
     buildFileSearchCommand,
+    buildMatchRegExp,
+    buildReplaceCommand,
+    buildReplaceEnvs,
+    collectCheckFiles,
+    buildFileSearchEnvs,
+    isNoNodeOutput,
+    parseCheckProblems,
+    parseCheckSections,
+    parseReplaceOutput,
+    parseResolvedCheckFiles,
+    toCheckFileList,
+    toCheckProblems,
+    toMatchRegExp,
     buildStopTaskCommand,
     buildTaskLogCommand,
     buildTranscript,
@@ -40,8 +60,13 @@ import {
 
 import type {
     AskSideQuestion,
+    CheckResult,
     CompactSession,
     ContextUsage,
+    FileMatchOptions,
+    ReplaceResult,
+    ReplaceSessionFiles,
+    SessionFileList,
     GetCheck,
     ReadSessionTaskLog,
     RewindSession,
@@ -86,6 +111,7 @@ const runInSandbox = async (data: RunInSandbox) => {
         command,
         timeoutMs = env.SESSION_COMMAND_TIMEOUT_MS,
         allowPaused = true,
+        envs,
     } = data
     const hasMachine =
         session.vmId && (session.sandboxStatus === 'RUNNING' || session.sandboxStatus === 'PAUSED')
@@ -101,6 +127,7 @@ const runInSandbox = async (data: RunInSandbox) => {
         sessionId: session.id,
         command,
         timeoutMs,
+        ...(envs ? { envs } : {}),
     })
 }
 
@@ -400,8 +427,8 @@ const readTaskLog = async (data: ReadSessionTaskLog) => {
     return parseTaskLogOutput(result.stdout)
 }
 
-/** the Files tab: the files of the session machine */
-const listFiles = async (data: SessionRef) => {
+/** the Files tab and the Editor: the files of the session machine and its git branch */
+const listFiles = async (data: SessionRef): Promise<SessionFileList> => {
     const session = await loadSession(data)
     const result = await runInSandbox({
         session,
@@ -412,20 +439,129 @@ const listFiles = async (data: SessionRef) => {
     return parseFilesOutput(result.stdout)
 }
 
+/** a 400 for a pattern JS can not read or globs that are not valid (FL5) */
+const assertMatchOptions = async (data: FileMatchOptions) => {
+    const { regex, include, exclude } = data
+    if (regex && !buildMatchRegExp(data)) {
+        throw new AppError('The pattern is not valid', 400)
+    }
+    if (!areGlobsValid(include) || !areGlobsValid(exclude)) {
+        throw new AppError('A file pattern is not valid', 400)
+    }
+}
+
 /**
- * the Editor's Search view: fixed text in the files of the session machine, at most
- * FILE_SEARCH_LIMIT lines. a paused machine is not woken
+ * the Editor's Search view: fixed text or a regex, whole words, case and include/exclude
+ * globs in the files of the session machine, at most FILE_SEARCH_LIMIT lines (FL5). a
+ * paused machine is not woken
  */
 const searchFiles = async (data: SearchSessionFiles) => {
-    const { query, caseSensitive } = data
+    const { query, caseSensitive, regex, word, include, exclude } = data
+    const options = { query, caseSensitive, regex, word, include, exclude }
+    await assertMatchOptions(options)
     const session = await loadSession(data)
     const result = await runInSandbox({
         session,
-        command: buildFileSearchCommand({ query, caseSensitive }),
+        command: buildFileSearchCommand(options),
+        envs: buildFileSearchEnvs(options),
         timeoutMs: 30_000,
         allowPaused: false,
     })
-    return parseFileSearchOutput({ stdout: result.stdout, query, caseSensitive })
+    if (isNoNodeOutput(result.stdout)) {
+        throw new AppError('Search needs Node.js on the computer.', 422)
+    }
+    return parseFileSearchOutput({ ...options, stdout: result.stdout })
+}
+
+/**
+ * Replace all of the Search view (FL5): every match in every matching file of the session
+ * machine, at most REPLACE_FILE_LIMIT files, files over 1 MB left as they are. The web
+ * asks the user first. a paused machine is not woken
+ */
+const replaceInFiles = async (data: ReplaceSessionFiles): Promise<ReplaceResult> => {
+    const { query, replacement, caseSensitive, regex, word, include, exclude } = data
+    const options = { query, caseSensitive, regex, word, include, exclude }
+    await assertMatchOptions(options)
+    const { source, flags } = toMatchRegExp(options)
+    // a pattern that matches no text at all would put the replacement between every letter
+    if (new RegExp(source, flags.replace('g', '')).test('')) {
+        throw new AppError('The pattern matches empty text', 400)
+    }
+    const session = await loadSession(data)
+    const result = await runInSandbox({
+        session,
+        command: buildReplaceCommand(options),
+        envs: buildReplaceEnvs({ ...options, replacement }),
+        timeoutMs: 60_000,
+        allowPaused: false,
+    })
+    const parsed = parseReplaceOutput(result.stdout)
+    if (parsed === 'noNode') {
+        throw new AppError('Replace needs Node.js on the computer.', 422)
+    }
+    if (!parsed) {
+        console.warn('[SessionCommand] replace gave no answer', result.stderr.slice(0, 500))
+        throw new AppError('Could not replace in the files on the session machine.', 502)
+    }
+    return parsed
+}
+
+/** the key that keeps one check at a time per session (LS2) */
+const checkLockKey = (data: SessionRef) => `session_check:${data.sessionId}`
+
+/**
+ * the Problems panel (LS2): runs the project's own typecheck and lint in the session
+ * machine and reads their problems. One check at a time per session; a paused machine is
+ * not woken
+ */
+const runCheck = async (data: SessionRef): Promise<CheckResult> => {
+    const session = await loadSession(data)
+    const startedAt = Date.now()
+    const lockKey = checkLockKey(data)
+    if (!(await claimOnce(lockKey, CHECK_TOTAL_SECONDS + 60))) {
+        throw new AppError('A check is already running', 409)
+    }
+    try {
+        const nonce = randomUUID().replace(/-/g, '')
+        const result = await runInSandbox({
+            session,
+            command: CHECK_SCRIPT,
+            envs: { NONCE: nonce },
+            timeoutMs: (CHECK_TOTAL_SECONDS + 20) * 1000,
+            allowPaused: false,
+        })
+        const sections = parseCheckSections({ stdout: result.stdout, nonce })
+        const raw = sections.flatMap(parseCheckProblems)
+        const refs = collectCheckFiles(raw)
+
+        let found = new Map<number, string>()
+        if (refs.length > 0 && session.vmId) {
+            const listPath = `/tmp/december-check-${randomUUID()}`
+            await writeSandboxFile({
+                sandboxId: session.vmId,
+                path: listPath,
+                content: toCheckFileList(refs),
+            })
+            const resolved = await runInSandbox({
+                session,
+                command: RESOLVE_CHECK_FILES_SCRIPT,
+                envs: { ROOT: '/workspace', LIST: listPath },
+                timeoutMs: 30_000,
+                allowPaused: false,
+            })
+            found = parseResolvedCheckFiles(resolved.stdout)
+        }
+
+        const { problems, truncated } = toCheckProblems({ problems: raw, refs, found })
+        return {
+            problems,
+            ran: sections.map((section) => section.label),
+            truncated,
+            durationMs: Date.now() - startedAt,
+        }
+    } finally {
+        await takeFlag(lockKey)
+    }
 }
 
 /** /usage in a session: tokens and cost of this session */
@@ -528,6 +664,8 @@ export const sessionCommandService = {
     readTaskLog,
     listFiles,
     searchFiles,
+    replaceInFiles,
+    runCheck,
     getUsage,
     getCheck,
     startReview,

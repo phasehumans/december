@@ -505,6 +505,8 @@ export type SaveSessionFile = {
 export type FindWritableMachine = {
     userId: string
     sessionId: string
+    /** the 409 message when the machine is paused; the default asks to resume to save */
+    pausedMessage?: string
 }
 
 export type DeleteSessionFile = {
@@ -519,6 +521,58 @@ export type RenameSessionFile = {
     from: string
     to: string
 }
+
+/** a folder of the workspace for New folder and Delete in the Explorer (FL3) */
+export type SessionFolderRequest = {
+    userId: string
+    sessionId: string
+    path: string
+}
+
+/** a picture of the workspace for the Editor's image view (FL1) */
+export type GetSessionPicture = {
+    userId: string
+    sessionId: string
+    path: string
+}
+
+/** a picture of the workspace; size is in bytes */
+export interface WorkspacePicture {
+    path: string
+    size: number
+    mime: string
+    base64: string
+}
+
+/** what the picture script printed */
+export type WorkspacePictureRead =
+    | { kind: 'missing' }
+    | { kind: 'tooBig'; size: number }
+    | { kind: 'picture'; size: number; base64: string }
+
+/** the text of an Editor tab to format with the project's formatter (LS4) */
+export type FormatSessionFile = {
+    userId: string
+    sessionId: string
+    path: string
+    content: string
+}
+
+export type FormatterName = 'prettier' | 'ruff' | 'black' | 'gofmt' | 'rustfmt'
+
+/** the formatted text; the file itself is not written */
+export interface FormattedWorkspaceFile {
+    path: string
+    content: string
+    formatter: FormatterName
+}
+
+/** what the format script printed */
+export type FormatOutput =
+    | { kind: 'none' }
+    | { kind: 'broken' }
+    | { kind: 'formatted'; formatter: FormatterName; content: string }
+    | { kind: 'failed'; formatter: FormatterName; message: string }
 
 /** the file the Explorer renamed, both paths relative to /workspace */
 export interface RenamedWorkspaceFile {

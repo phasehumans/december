@@ -47,8 +47,12 @@ mock.module('../src/features/preview/api/sessionFiles', () => ({
             delete files[from]
             return { from, to }
         },
-        searchSessionFiles: async (sessionId: string, query: string, matchCase: boolean) => {
-            calls.push({ name: 'search', args: [sessionId, query, matchCase] })
+        searchSessionFiles: async (
+            sessionId: string,
+            query: string,
+            options: { matchCase: boolean }
+        ) => {
+            calls.push({ name: 'search', args: [sessionId, query, options.matchCase] })
             return { matches: searchMatches, truncated: false }
         },
     },
