@@ -28,9 +28,11 @@ import {
     turnDurationMs,
     type TurnItem,
 } from '@/features/chat/lib/turnItems'
+import { screenAPI } from '@/features/preview/api/screen'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useOfferedPushedBranch } from '@/features/preview/hooks/usePullRequestOffer'
 import { useReviewDrafts } from '@/features/preview/lib/changesState'
+import { openWhenScreenLive, showComputer } from '@/features/preview/lib/computerOpen'
 import { lastPlanFinisherId } from '@/features/preview/lib/pullRequestState'
 import { requestWorkspaceChanges } from '@/features/preview/lib/workspaceTabRequest'
 import { cn } from '@/shared/lib/utils'
@@ -70,13 +72,33 @@ const CreatePullRequestButton: React.FC<{ sessionId: string }> = ({ sessionId })
     )
 }
 
-/** CU14-A: asks the agent to try the change on the computer, next to the pull request offer */
+/**
+ * CU14-A + DV1-B: shows the Computer tab (which wakes or starts the computer), opens the
+ * app's port on the desktop when one is known, and asks the agent to test the change there
+ */
 export const TestTheAppButton: React.FC<{ sessionId: string }> = ({ sessionId }) => {
     const [failed, setFailed] = React.useState(false)
+    const appPort = useAppStore((state) =>
+        state.previewPorts?.sessionId === sessionId
+            ? (state.previewPorts.port ?? state.previewPorts.ports[0] ?? null)
+            : null
+    )
+    const testTheApp = () => {
+        showComputer(sessionId)
+        // the screen may still be starting: the open waits for it, the prompt does not. when
+        // it cannot open, the agent opens the app itself from the prompt
+        if (appPort) {
+            void openWhenScreenLive({
+                sessionId,
+                open: () => screenAPI.openPort(sessionId, appPort),
+            })
+        }
+        setFailed(!requestPromptSend(sessionId, TEST_APP_PROMPT))
+    }
     return (
         <button
             type="button"
-            onClick={() => setFailed(!requestPromptSend(sessionId, TEST_APP_PROMPT))}
+            onClick={testTheApp}
             title={failed ? 'Could not send. Try again from the prompt box.' : undefined}
             className={cn(
                 'shrink-0 rounded-[8px] border border-[#383736] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#242323] cursor-pointer transition-colors',

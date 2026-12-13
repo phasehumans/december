@@ -1,5 +1,15 @@
-import type { LLMProvider } from '@december/providers'
+import { normalizeSessionTitle, stripTitleMarkup } from '@december/shared'
+
+import type { LLMProvider, ProviderStreamChunk } from '@december/providers'
 import type { AgentMessage } from '@december/shared'
+
+// the titles that need no model live in @december/shared, so the server makes the same
+// prompt title as the terminal
+export {
+    MAX_SESSION_TITLE_LENGTH,
+    deriveTitleFromPrompt,
+    normalizeSessionTitle,
+} from '@december/shared'
 
 /**
  * how a session got its title. the order is also the priority:
@@ -13,8 +23,6 @@ export interface SessionMeta {
     titleSource?: SessionTitleSource
 }
 
-export const MAX_SESSION_TITLE_LENGTH = 80
-const PROMPT_TITLE_LENGTH = 50
 const TRANSCRIPT_CHAR_BUDGET = 2400
 const TITLE_TIMEOUT_MS = 15_000
 
@@ -24,57 +32,6 @@ Rules:
 - Reply with the title only. No quotes, no markdown, no trailing period.
 - Use sentence case, for example: Fix rewind snapshot ordering
 - Prefer concrete nouns from the conversation (files, features, bugs) over generic words like "help" or "question".`
-
-/** replaces ascii control characters (newlines, tabs, escapes) with spaces */
-function replaceControlChars(raw: string): string {
-    let out = ''
-    for (const ch of raw) {
-        const code = ch.charCodeAt(0)
-        out += code < 32 || code === 127 ? ' ' : ch
-    }
-    return out
-}
-
-function stripMarkup(raw: string): string {
-    return replaceControlChars(raw)
-        .replace(/<context_file[^>]*>[\s\S]*?<\/context_file>/gi, ' ')
-        .replace(/<piped_stdin>[\s\S]*?<\/piped_stdin>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/```[\s\S]*?```/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-}
-
-function truncateAtWord(text: string, max: number): string {
-    if (text.length <= max) return text
-    const cut = text.slice(0, max)
-    const lastSpace = cut.lastIndexOf(' ')
-    const base = lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut
-    return `${base.replace(/[\s,.;:!?-]+$/, '')}...`
-}
-
-/**
- * cleans a title that a person typed (for /rename or the /resume picker).
- * returns an empty string when nothing usable is left.
- */
-export function normalizeSessionTitle(raw: string): string {
-    const cleaned = replaceControlChars(raw || '')
-        .replace(/\s+/g, ' ')
-        .trim()
-    return cleaned.length > MAX_SESSION_TITLE_LENGTH
-        ? truncateAtWord(cleaned, MAX_SESSION_TITLE_LENGTH)
-        : cleaned
-}
-
-/**
- * instant, offline title from the first prompt. used until the llm title
- * arrives, and kept when the llm call fails.
- */
-export function deriveTitleFromPrompt(prompt: string): string {
-    const text = stripMarkup(prompt || '')
-    if (!text) return ''
-    return truncateAtWord(text, PROMPT_TITLE_LENGTH)
-}
 
 /**
  * cleans raw model output into a title. models sometimes add a label,
@@ -115,7 +72,7 @@ export function buildTitleTranscript(messages: AgentMessage[]): string {
     const lines: string[] = []
     for (const msg of messages) {
         if (msg.role !== 'user' && msg.role !== 'assistant') continue
-        const text = stripMarkup(messageText(msg))
+        const text = stripTitleMarkup(messageText(msg))
         if (!text) continue
         lines.push(`${msg.role === 'user' ? 'User' : 'Assistant'}: ${text.slice(0, 600)}`)
     }
@@ -130,6 +87,8 @@ export interface GenerateSessionTitleData {
     messages: AgentMessage[]
     modelOptions?: Record<string, any>
     signal?: AbortSignal
+    /** the token counts of the call, for a caller that pays for it (the cloud worker) */
+    onUsage?: (usage: Extract<ProviderStreamChunk, { type: 'usage' }>) => void
 }
 
 /**
@@ -138,7 +97,7 @@ export interface GenerateSessionTitleData {
  * their fallback title.
  */
 export async function generateSessionTitle(data: GenerateSessionTitleData): Promise<string> {
-    const { llm, messages, modelOptions, signal } = data
+    const { llm, messages, modelOptions, signal, onUsage } = data
     const transcript = buildTitleTranscript(messages)
     if (!transcript) return ''
 
@@ -161,6 +120,8 @@ export async function generateSessionTitle(data: GenerateSessionTitleData): Prom
             if (chunk.type === 'text') {
                 raw += chunk.text
                 if (raw.length > 400) break
+            } else if (chunk.type === 'usage') {
+                onUsage?.(chunk)
             }
         }
         return cleanGeneratedTitle(raw)

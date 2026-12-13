@@ -1,4 +1,12 @@
-import { Check, Download, Link2, MessageSquare, MoreHorizontal, Trash2 } from 'lucide-react'
+import {
+    Check,
+    Download,
+    Link2,
+    MessageSquare,
+    Monitor,
+    MoreHorizontal,
+    Trash2,
+} from 'lucide-react'
 import React from 'react'
 
 import {
@@ -15,7 +23,7 @@ import { cn } from '@/shared/lib/utils'
 // Copy link keeps the menu open a moment to show "Link copied", like the session menus
 const COPY_LINK = 'copy-link'
 
-/** the ⋯ menu of an open artifact: Download, Copy link, Add to chat, Delete */
+/** the ⋯ menu of an open artifact: Open on the computer, Download, Copy link, Add to chat, Delete */
 export const ArtifactMenu: React.FC<{
     name: string
     isPhone: boolean
@@ -24,8 +32,10 @@ export const ArtifactMenu: React.FC<{
     onCopyLink: () => Promise<boolean>
     /** none: the session has no prompt box to add to */
     onAddToChat?: () => void
+    /** ONE1-B: an HTML artifact while the session's computer runs; none hides the row */
+    onOpenOnComputer?: () => void
     onDelete: () => void
-}> = ({ name, isPhone, onDownload, onCopyLink, onAddToChat, onDelete }) => {
+}> = ({ name, isPhone, onDownload, onCopyLink, onAddToChat, onOpenOnComputer, onDelete }) => {
     const [isOpen, setIsOpen] = React.useState(false)
     const [isLinkCopied, setIsLinkCopied] = React.useState(false)
     const copiedTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -64,6 +74,18 @@ export const ArtifactMenu: React.FC<{
 
     // the rows run their action; the desktop menu closes first, the sheet closes itself
     const groups: MenuRowSpec[][] = [
+        ...(onOpenOnComputer
+            ? [
+                  [
+                      {
+                          id: 'open-on-computer',
+                          label: 'Open on the computer',
+                          icon: <Monitor className={menuIconClass} />,
+                          onClick: onOpenOnComputer,
+                      },
+                  ],
+              ]
+            : []),
         [
             {
                 id: 'download',

@@ -39,12 +39,14 @@ import {
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useSessionMenu } from '@/features/preview/hooks/useSessionMenu'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
+import { requestComputerStart } from '@/features/preview/lib/computerStartRequest'
 import {
     offeredPushedBranch,
     realPullRequestOf,
     toStoredPullRequest,
 } from '@/features/preview/lib/pullRequestState'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { useSessionTitleEvents } from '@/features/sessions/hooks/useSessionTitleEvents'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -107,6 +109,9 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         queryFn: () => (projectId ? sessionAPI.getSession(projectId) : null),
         enabled: Boolean(projectId),
     })
+
+    // the title the worker writes after the first run shows at once (SessionTitle)
+    useSessionTitleEvents(projectId)
 
     const displayProjectName = currentSession?.title || projectName
 
@@ -537,7 +542,11 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             ? `PR #${realPullRequest.number}`
                             : MOBILE_WORKSPACE_TABS[id].label
                     }
-                    onSelect={setMobileActiveTab}
+                    onSelect={(id) => {
+                        // AS3-A: a tap on Computer wakes a paused computer
+                        if (id === 'desktop') requestComputerStart(projectId)
+                        setMobileActiveTab(id)
+                    }}
                     addedTabs={mobileAddedTabs}
                     addableTabs={mobileAddableTabs}
                     onAdd={addMobileTab}

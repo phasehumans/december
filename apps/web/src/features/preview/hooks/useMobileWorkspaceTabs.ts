@@ -9,6 +9,7 @@ import {
     clearWorkspaceTabRequest,
     onWorkspaceTabRequest,
     peekWorkspaceArtifact,
+    peekWorkspaceChangesLine,
     peekWorkspaceChangesPath,
     peekWorkspaceFileLine,
     peekWorkspaceFilePath,
@@ -150,6 +151,12 @@ export const useMobileWorkspaceTabs = (artifactCount = 0, sessionId?: string | n
                 addTab('shell')
                 return
             }
+            // a review sent from Changes: back to the chat, where its card is (SN3-A)
+            if (requested === 'chat') {
+                clearWorkspaceTabRequest()
+                setActiveTab('chat')
+                return
+            }
             // a "Used the computer" row or one of its steps (DT2-B, DT4-A)
             if (requested === 'desktop') {
                 clearWorkspaceTabRequest()
@@ -160,7 +167,11 @@ export const useMobileWorkspaceTabs = (artifactCount = 0, sessionId?: string | n
             const path = peekWorkspaceChangesPath()
             focusIdRef.current += 1
             // no path ("Review"): the tab opens where it is, with no old file request
-            setChangesFocus(path ? { path, id: focusIdRef.current } : null)
+            setChangesFocus(
+                path
+                    ? { path, ...(peekWorkspaceChangesLine() ?? {}), id: focusIdRef.current }
+                    : null
+            )
             clearWorkspaceTabRequest()
             setActiveTab('changes')
         }

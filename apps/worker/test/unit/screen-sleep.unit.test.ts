@@ -309,6 +309,95 @@ describe('screen sleep in the sandbox', () => {
         }
     })
 
+    // Q10: nothing stops the desktop under an agent step or a viewer that came meanwhile
+    const sleepWith = (data: {
+        watches: string[]
+        redis?: ReturnType<typeof fakeRedis>
+        onShot?: (sleeper: ReturnType<typeof createSandboxScreenSleeper>) => void
+    }) => {
+        const clock = fakeTimers()
+        const redis = data.redis ?? fakeRedis()
+        const commands: string[] = []
+        const order: string[] = []
+        const watches = [...data.watches]
+        let sleeper: ReturnType<typeof createSandboxScreenSleeper>
+        const sandbox = {
+            sandboxId: 'sbx-1',
+            commands: {
+                run: async (command: string) => {
+                    commands.push(command)
+                    if (command === SCREEN_WATCH_SCRIPT) {
+                        return { stdout: `DECEMBER_SCREEN_WATCH:${watches.shift() ?? 'free'}\n` }
+                    }
+                    if (command.includes(SLEEP_SHOT_PATH)) {
+                        data.onShot?.(sleeper)
+                        return { stdout: 'DECEMBER_SCREEN_SHOT:none\n' }
+                    }
+                    if (command.includes('december-screen stop')) order.push('stop')
+                    return { stdout: '' }
+                },
+            },
+        }
+        const publish = redis.publish
+        redis.publish = async (channel: string, message: string) => {
+            order.push(channel === SCREEN_SIGNAL_CHANNEL ? 'closed' : 'event')
+            return publish(channel, message)
+        }
+        sleeper = createSandboxScreenSleeper({
+            getSandbox: () => sandbox,
+            redis,
+            now: clock.now,
+            setTimer: clock.setTimer,
+            clearTimer: clock.clearTimer,
+        })
+        return { clock, redis, commands, order, sleeper: () => sleeper }
+    }
+
+    const settle = async () => {
+        for (let i = 0; i < 50; i++) await Promise.resolve()
+    }
+
+    it('closes the sockets before the desktop stops, and holds the start lock (Q10)', async () => {
+        const redis = fakeRedis()
+        const locks: string[] = []
+        const set = redis.set
+        redis.set = async (key: string, value: string, ...rest: unknown[]) => {
+            if (key === screenKeys.startLock('s1')) locks.push(value)
+            return set(key, value, ...(rest as []))
+        }
+        const run = sleepWith({ watches: ['free', 'free'], redis })
+        run.sleeper().touch('s1')
+        await run.clock.advance(SCREEN_SLEEP_MS)
+        await settle()
+        expect(run.order).toEqual(['closed', 'stop', 'event'])
+        expect(locks).toHaveLength(1)
+    })
+
+    it('stays awake when an agent step comes while the picture is taken (Q10)', async () => {
+        const run = sleepWith({
+            watches: ['free', 'free'],
+            onShot: (sleeper) => sleeper.touch('s1'),
+        })
+        run.sleeper().touch('s1')
+        await run.clock.advance(SCREEN_SLEEP_MS)
+        await settle()
+        expect(run.order).not.toContain('stop')
+        expect(run.redis.values.has(screenKeys.sleeping('s1'))).toBe(false)
+        expect(run.sleeper().pending()).toEqual(['s1'])
+        run.sleeper().stop()
+    })
+
+    it('stays awake when a viewer connects while the picture is taken, and looks again (Q10)', async () => {
+        const run = sleepWith({ watches: ['free', 'viewed'] })
+        run.sleeper().touch('s1')
+        await run.clock.advance(SCREEN_SLEEP_MS)
+        await settle()
+        expect(run.order).not.toContain('stop')
+        expect(run.redis.values.has('screen_state:s1')).toBe(true)
+        expect(run.sleeper().pending()).toEqual(['s1'])
+        run.sleeper().stop()
+    })
+
     it('never reaches a sandbox this worker does not hold', async () => {
         const clock = fakeTimers()
         const sleeper = createSandboxScreenSleeper({

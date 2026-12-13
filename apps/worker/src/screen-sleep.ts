@@ -20,8 +20,11 @@ export type ScreenWatch = 'viewed' | 'free' | 'off'
 export type ScreenSleeperDeps = {
     /** whether someone watches the screen of the session now */
     watch: (sessionId: string) => Promise<ScreenWatch>
-    /** keeps the last picture, stops the desktop, tells the web */
-    sleep: (sessionId: string) => Promise<void>
+    /**
+     * keeps the last picture, stops the desktop, tells the web. `stillIdle` turns false when
+     * a step comes during the sleep (Q10); false back: it did not sleep, look again later
+     */
+    sleep: (sessionId: string, check: { stillIdle: () => boolean }) => Promise<boolean | void>
     now?: () => number
     setTimer?: (run: () => void, ms: number) => unknown
     clearTimer?: (handle: unknown) => void
@@ -96,12 +99,22 @@ export const createScreenSleeper = (deps: ScreenSleeperDeps): ScreenSleeper => {
                 return
             }
             entries.delete(sessionId)
-            await sleep(sessionId).catch((error: unknown) => {
+            // a step during the sleep adds a new entry: the screen then stays awake
+            const slept = await sleep(sessionId, {
+                stillIdle: () => !entries.has(sessionId),
+            }).catch((error: unknown) => {
                 console.warn(
                     `[ScreenSleep] could not put the screen of ${sessionId} to sleep:`,
                     error
                 )
+                return true
             })
+            // a viewer came while it went to sleep (Q10): look again later
+            if (slept === false && !entries.has(sessionId)) {
+                const again: Entry = { lastActive: now(), timer: null, busy: false }
+                entries.set(sessionId, again)
+                arm(sessionId, again, recheckMs)
+            }
         } finally {
             entry.busy = false
         }
@@ -157,8 +170,13 @@ export interface ScreenNowRedis {
 export const readScreenNow = async (data: {
     redis?: ScreenNowRedis | null
     sessionId: string
+    /**
+     * the sandbox the run uses: a live state of another (older) sandbox is not this
+     * screen (Q6), so the caller's ensureScreen starts it. Not given: any live state counts
+     */
+    sandboxId?: string | null
 }): Promise<{ live: boolean; size: ScreenDimensions }> => {
-    const { redis, sessionId } = data
+    const { redis, sessionId, sandboxId } = data
     if (!redis || typeof redis.get !== 'function') {
         return { live: false, size: parseScreenSize(null) }
     }
@@ -167,8 +185,9 @@ export const readScreenNow = async (data: {
             redis.get(screenKeys.state(sessionId)),
             redis.get(screenKeys.size(sessionId)),
         ])
+        const parsed = parseScreenState(state)
         return {
-            live: parseScreenState(state)?.status === 'live',
+            live: parsed?.status === 'live' && (!sandboxId || parsed.sandboxId === sandboxId),
             size: parseScreenSize(size),
         }
     } catch (error) {

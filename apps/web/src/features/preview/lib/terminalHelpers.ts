@@ -1,10 +1,12 @@
 import type { SandboxProcess } from '@/features/preview/api/terminal'
 
-/** TM3-B: one chip in the Terminal bar per dev server, e.g. "bun run dev · :3000" */
+/** TM3-B: one chip in the Terminal bar per dev server, e.g. "http.server :3000" (review U1-B) */
 export interface ProcessChip {
     /** the process the chip stands for: Stop ends it and its children */
     pid: number
     label: string
+    /** the whole command, for the chip's hover text */
+    command: string
     /** the ports of the process and its children, lowest first */
     ports: number[]
 }
@@ -17,6 +19,15 @@ const OWN_PROCESS =
 // the VNC screen, its websocket, the browser's devtools port, the sandbox daemon
 const OWN_PORTS = new Set([5900, 6080, 9222, 49982, 49983])
 const MAX_LABEL = 32
+// the program part of a chip: "next dev", "http.server"
+const MAX_CHIP_NAME = 24
+// runs a program named in its first argument: `python3 -m http.server`, `node server.js`
+const INTERPRETER = /^(python[\d.]*|node|deno|ruby|php|perl)$/
+
+const lastPart = (word: string): string => word.replace(/\/+$/, '').split('/').pop() || word
+
+const cut = (text: string, max: number): string =>
+    text.length > max ? `${text.slice(0, max - 1)}…` : text
 
 /** a short command: paths become their last part, long text ends with "…" */
 export const shortCommand = (command: string): string => {
@@ -28,6 +39,21 @@ export const shortCommand = (command: string): string => {
         )
         .join(' ')
     return short.length > MAX_LABEL ? `${short.slice(0, MAX_LABEL - 1)}…` : short
+}
+
+/**
+ * Review U1-B: what a chip calls a process, without the interpreter: `python3 -m http.server
+ * 8000` is "http.server", `node node_modules/.bin/vite` is "vite"; `bun run dev` stays as it is.
+ */
+export const chipName = (command: string): string => {
+    const words = command.trim().split(/\s+/).filter(Boolean)
+    if (words.length > 1 && INTERPRETER.test(lastPart(words[0] ?? ''))) {
+        const moduleAt = words.indexOf('-m')
+        const named =
+            moduleAt > 0 ? words[moduleAt + 1] : words.slice(1).find((w) => !w.startsWith('-'))
+        if (named) return cut(lastPart(named), MAX_CHIP_NAME)
+    }
+    return cut(shortCommand(command), MAX_CHIP_NAME)
 }
 
 /**
@@ -57,7 +83,8 @@ export const processChips = (tasks: SandboxProcess[]): ProcessChip[] => {
             const sorted = Array.from(ports).sort((a, b) => a - b)
             return {
                 pid: root.pid,
-                label: `${shortCommand(root.command)} · :${sorted[0]}`,
+                label: `${chipName(root.command)} :${sorted[0]}`,
+                command: root.command,
                 ports: sorted,
             }
         })
@@ -79,6 +106,9 @@ export const localhostPort = (uri: string): number | null => {
     const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80
     return Number.isInteger(port) && port > 0 && port < 65536 ? port : null
 }
+
+/** review U3-B: the Terminal's text size, 12px on a phone (about 52 columns at 390 wide) */
+export const terminalFontSize = (isPhone: boolean): number => (isPhone ? 12 : 13)
 
 /** TM5-A: the keys of the phone key row and what each sends to the shell */
 export const PHONE_KEYS: ReadonlyArray<{ id: string; label: string; name: string; send?: string }> =

@@ -278,7 +278,8 @@ describe('comments in the Changes tab', () => {
         renderTab()
         pickLines(3)
         const box = screen.getByRole('textbox', { name: 'Comment' })
-        expect(screen.getByText('Line 41')).not.toBeNull()
+        // the lines are in the placeholder (CB3-B)
+        expect(box.getAttribute('placeholder')).toBe('Comment on line 41')
         fireEvent.change(box, { target: { value: 'Keep the 404' } })
         fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
         expect(screen.getByTestId('review-draft').textContent).toContain('Keep the 404')
@@ -293,7 +294,9 @@ describe('comments in the Changes tab', () => {
     test('a drag over the line numbers picks a range', () => {
         renderTab()
         pickLines(1, 4)
-        expect(screen.getByText('Lines 40-42')).not.toBeNull()
+        expect(screen.getByRole('textbox', { name: 'Comment' }).getAttribute('placeholder')).toBe(
+            'Comment on lines 40-42'
+        )
     })
 
     test('Esc closes the box and keeps nothing', () => {
@@ -385,11 +388,140 @@ describe('comments in the Changes tab', () => {
         })
         fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
         const draft = screen.getByTestId('review-draft')
-        expect(draft.textContent).toContain('File')
+        expect(draft.textContent).toContain('Whole file')
         expect(useChangesState.getState().sessions[SESSION]!.drafts[0]).toMatchObject({
             path: 'src/page.tsx',
             text: 'Split this file',
         })
+    })
+})
+
+describe('comment section round 2 (5NgPzDaVfpEkD9d2u9jx98)', () => {
+    const typeIn = (text: string) =>
+        fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), {
+            target: { value: text },
+        })
+
+    test('Cancel with text asks first; Keep keeps it, Discard drops it (BX2-A)', () => {
+        renderTab()
+        pickLines(3)
+        typeIn('half a thought')
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        expect(screen.getByText('Discard this comment?')).not.toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Keep' }))
+        expect(
+            (screen.getByRole('textbox', { name: 'Comment' }) as HTMLTextAreaElement).value
+        ).toBe('half a thought')
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Comment' }), { key: 'Escape' })
+        fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+        expect(screen.queryByTestId('comment-box')).toBeNull()
+        expect(useChangesState.getState().sessions[SESSION]?.composing ?? {}).toEqual({})
+    })
+
+    test('typed text comes back after the file closes and opens (BX1)', async () => {
+        renderTab()
+        pickLines(3)
+        typeIn('keep me')
+        const chevron = () => fileOf('src/auth.ts').querySelector('button[aria-expanded]')!
+        fireEvent.click(chevron())
+        expect(screen.queryByTestId('comment-box')).toBeNull()
+        expect(
+            useChangesState.getState().sessions[SESSION]!.composing['src/auth.ts']
+        ).toMatchObject({ startLine: 41, text: 'keep me' })
+        fireEvent.click(chevron())
+        const box = screen.getByRole('textbox', { name: 'Comment' }) as HTMLTextAreaElement
+        expect(box.value).toBe('keep me')
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+        expect(useChangesState.getState().sessions[SESSION]!.composing).toEqual({})
+    })
+
+    test('Send now sends one comment, leaves it dimmed and says Sent (SN1-B, AF-B, SN3-A)', () => {
+        const sent: unknown[] = []
+        const stop = onReviewSendRequest(SESSION, (review) => sent.push(review))
+        renderTab()
+        pickLines(3)
+        typeIn('Keep the 404')
+        fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+        stop()
+        expect(sent).toHaveLength(1)
+        expect((sent[0] as { comments: unknown[] }).comments).toHaveLength(1)
+        expect(screen.queryByTestId('review-draft')).toBeNull()
+        const note = screen.getByTestId('review-sent')
+        expect(note.textContent).toContain('Keep the 404')
+        expect(note.textContent).toContain('Line 41 · Sent')
+        // a sent note has no actions
+        expect(within(note).queryByRole('button')).toBeNull()
+        expect(screen.getByRole('status').textContent).toBe('Sent')
+    })
+
+    test('Send now shows only while no review is started', () => {
+        renderTab()
+        pickLines(3)
+        typeIn('first')
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+        pickLines(1)
+        expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull()
+    })
+
+    test("a new review replaces the last review's sent notes (AF-B)", () => {
+        const stop = onReviewSendRequest(SESSION, () => {})
+        renderTab()
+        pickLines(3)
+        typeIn('old one')
+        fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+        pickLines(1)
+        typeIn('new one')
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+        fireEvent.click(screen.getByRole('button', { name: /^Review/ }))
+        fireEvent.click(screen.getByRole('button', { name: 'Send to December' }))
+        stop()
+        const notes = screen.getAllByTestId('review-sent')
+        expect(notes).toHaveLength(1)
+        expect(notes[0]!.textContent).toContain('new one')
+    })
+
+    test('Discard in the review panel asks, then drops every draft (SN2-A)', () => {
+        renderTab()
+        pickLines(3)
+        typeIn('x')
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+        fireEvent.click(screen.getByRole('button', { name: /^Review/ }))
+        fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+        expect(screen.getByText('Discard 1 comment?')).not.toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+        expect(screen.queryByTestId('review-draft')).toBeNull()
+        expect(screen.queryByRole('button', { name: /^Review/ })).toBeNull()
+    })
+
+    test('a place in the chat card asks Changes for its line (CH2)', async () => {
+        const { peekWorkspaceChangesLine, peekWorkspaceChangesPath, clearWorkspaceTabRequest } =
+            await import('../src/features/preview/lib/workspaceTabRequest')
+        render(
+            <ReviewCard
+                review={{
+                    comments: [
+                        { path: 'src/auth.ts', startLine: 41, side: 'new', text: 'a' },
+                        { path: 'src/page.tsx', text: 'b' },
+                    ],
+                }}
+            />
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'auth.ts:41' }))
+        expect(peekWorkspaceChangesPath()).toBe('src/auth.ts')
+        expect(peekWorkspaceChangesLine()).toEqual({ line: 41, side: 'new' })
+        fireEvent.click(screen.getByRole('button', { name: 'page.tsx · Whole file' }))
+        expect(peekWorkspaceChangesLine()).toBeNull()
+        clearWorkspaceTabRequest()
+    })
+
+    test('a line asked for opens its file and is marked (CH2)', () => {
+        const client = new QueryClient()
+        render(
+            <QueryClientProvider client={client}>
+                <ChangesWorkspace focus={{ path: 'src/auth.ts', line: 41, side: 'new', id: 7 }} />
+            </QueryClientProvider>
+        )
+        expect(lineRow(3).className).toContain('rgba(237,237,239,0.06)')
     })
 })
 
@@ -506,5 +638,18 @@ describe('phones', () => {
         fireEvent.click(lineRow(3).querySelectorAll('div')[2]!)
         expect(screen.getByRole('textbox', { name: 'Comment' })).not.toBeNull()
         expect(screen.getAllByText('Line 41').length).toBeGreaterThan(0)
+    })
+
+    test('the sheet takes one more line above or below (PH-B)', () => {
+        setPhone(true)
+        renderTab()
+        fireEvent.click(lineRow(3).querySelectorAll('div')[2]!)
+        // the line above is the deleted line 41: still line 41 on the new side
+        fireEvent.click(screen.getByRole('button', { name: 'Add the line above' }))
+        expect(screen.getAllByText('Line 41').length).toBeGreaterThan(0)
+        fireEvent.click(screen.getByRole('button', { name: 'Add the line above' }))
+        expect(screen.getAllByText('Lines 40-41').length).toBeGreaterThan(0)
+        fireEvent.click(screen.getByRole('button', { name: 'Add the line below' }))
+        expect(screen.getAllByText('Lines 40-42').length).toBeGreaterThan(0)
     })
 })

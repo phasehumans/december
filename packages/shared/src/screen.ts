@@ -99,6 +99,11 @@ export const screenKeys = {
     control: (sessionId: string) => `screen_control:${sessionId}`,
     /** when the user took the screen (ms), for the "You used the computer · N min" row */
     controlSince: (sessionId: string) => `screen_control_since:${sessionId}`,
+    /**
+     * when a take over ended with no Give back because the screen stopped (pause, stop):
+     * the sweep writes the row with this end, not 30 min after the last input (Q11)
+     */
+    controlEnded: (sessionId: string) => `screen_control_ended:${sessionId}`,
     /** set on give back; the agent's next computer or browser step reads and clears it */
     userUsed: (sessionId: string) => `screen_user_used:${sessionId}`,
     ticket: (ticket: string) => `screen_ticket:${ticket}`,
@@ -377,6 +382,8 @@ export interface ScreenStatusEvent {
     /** off after a failed start: the words for the tab */
     error?: string
     errorKind?: ScreenStartErrorKind
+    /** off because the computer pauses: the tab shows it paused, not Start screen */
+    reason?: 'pause'
 }
 
 /** the saved start error, or null when it is missing or broken */

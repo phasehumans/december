@@ -31,8 +31,8 @@ const ATTACHMENT_NAME_MAX_LENGTH = 100
 
 /**
  * Artifacts: what the agent shows the user in the Artifacts tab of a cloud session. The
- * same env keys as the attachment limits: ARTIFACT_MAX_MB, ARTIFACT_MAX_PER_SESSION and
- * ARTIFACT_MAX_SCREENSHOTS.
+ * same env keys as the attachment limits: ARTIFACT_MAX_MB, ARTIFACT_MAX_PER_SESSION,
+ * ARTIFACT_MAX_SCREENSHOTS and ARTIFACT_MAX_RECORDINGS.
  */
 /** one shared file, in MB and in bytes */
 export const ARTIFACT_MAX_MB = envLimit(() => process.env.ARTIFACT_MAX_MB, 20)
@@ -41,11 +41,13 @@ export const ARTIFACT_MAX_BYTES = ARTIFACT_MAX_MB * MB
 export const ARTIFACT_MAX_PER_SESSION = envLimit(() => process.env.ARTIFACT_MAX_PER_SESSION, 50)
 /** the screenshots kept for one session */
 export const ARTIFACT_MAX_SCREENSHOTS = envLimit(() => process.env.ARTIFACT_MAX_SCREENSHOTS, 30)
+/** the screen recordings kept for one session (computer tool, DV3-B) */
+export const ARTIFACT_MAX_RECORDINGS = envLimit(() => process.env.ARTIFACT_MAX_RECORDINGS, 10)
 
 /** one artifact as the API lists it and the `ArtifactShared` agent event carries it */
 export type SessionArtifactView = {
     id: string
-    kind: 'screenshot' | 'file'
+    kind: 'screenshot' | 'file' | 'recording'
     name: string
     title: string | null
     contentType: string
@@ -59,7 +61,7 @@ export type SessionArtifactView = {
 /** a stored artifact row (the server and the worker read it with prisma) as the API shows it */
 export const toSessionArtifactView = (row: {
     id: string
-    kind: 'SCREENSHOT' | 'FILE'
+    kind: 'SCREENSHOT' | 'FILE' | 'RECORDING'
     name: string
     title: string | null
     contentType: string
@@ -68,7 +70,8 @@ export const toSessionArtifactView = (row: {
     createdAt: Date
 }): SessionArtifactView => ({
     id: row.id,
-    kind: row.kind === 'SCREENSHOT' ? 'screenshot' : 'file',
+    kind:
+        row.kind === 'SCREENSHOT' ? 'screenshot' : row.kind === 'RECORDING' ? 'recording' : 'file',
     name: row.name,
     title: row.title,
     contentType: row.contentType,

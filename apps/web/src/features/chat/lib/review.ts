@@ -33,11 +33,20 @@ export const reviewPlace = (comment: Pick<ReviewComment, 'path' | 'startLine' | 
         : `${path}:${startLine}`
 }
 
-/** "Line 47", "Lines 46-48", "File" */
+/** "Line 47", "Lines 46-48", "Whole file" (BX5) */
 export const reviewLineLabel = (comment: Pick<ReviewComment, 'startLine' | 'endLine'>) => {
     const { startLine, endLine } = comment
-    if (!startLine) return 'File'
+    if (!startLine) return 'Whole file'
     return endLine && endLine !== startLine ? `Lines ${startLine}-${endLine}` : `Line ${startLine}`
+}
+
+/** the empty comment box (CB3-B): "Comment on line 47", "Comment on lines 46-48", "Comment on this file" */
+export const commentPlaceholder = (comment: Pick<ReviewComment, 'startLine' | 'endLine'>) => {
+    const { startLine, endLine } = comment
+    if (!startLine) return 'Comment on this file'
+    return endLine && endLine !== startLine
+        ? `Comment on lines ${startLine}-${endLine}`
+        : `Comment on line ${startLine}`
 }
 
 const QUOTE_LINES_MAX = 12

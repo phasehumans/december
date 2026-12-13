@@ -245,3 +245,74 @@ export const parseScreenSizeOutput = (output: string): ScreenSizeView | null => 
         .find((part) => part.startsWith(SIZE_MARKER))
     return parseScreenSizeLine(line?.slice(SIZE_MARKER.length))
 }
+
+/** IM1-B: a screen someone watches keeps its sandbox awake this long without input */
+export const WATCH_AWAKE_MS = 60 * 60 * 1000
+
+/**
+ * IM1-B: whether an open screen socket touches the sandbox's activity now. Watching keeps
+ * the computer awake, every `everyMs`, until 60 min after the later of the newest socket
+ * opening and the user's last key, click or clipboard.
+ */
+export const watchKeepsAwake = (data: {
+    now: number
+    openedAt: number[]
+    lastInputAt: number | null
+    lastTouchAt: number | null
+    everyMs: number
+}): boolean => {
+    const { now, openedAt, lastInputAt, lastTouchAt, everyMs } = data
+    if (openedAt.length === 0) return false
+    const since = Math.max(...openedAt, lastInputAt ?? 0)
+    if (now - since >= WATCH_AWAKE_MS) return false
+    return now - (lastTouchAt ?? 0) >= everyMs
+}
+
+/** the screen and computer events a Computer tab applies: each must name its session (Q1) */
+const SESSION_SCOPED_EVENTS = new Set([
+    'ScreenStatus',
+    'ScreenControl',
+    'ScreenSize',
+    'ComputerStep',
+    'SandboxStatus',
+])
+
+/**
+ * A screen or computer event relayed from `session_events:<id>` gets the session id of its
+ * channel when it has none. A page's socket stays in the room of every session it opened,
+ * so a tab of another session drops it by this id.
+ */
+export const withEventSessionId = (event: unknown, sessionId: string): unknown => {
+    if (!event || typeof event !== 'object' || Array.isArray(event)) return event
+    const record = event as Record<string, unknown>
+    if (typeof record.type !== 'string' || !SESSION_SCOPED_EVENTS.has(record.type)) return event
+    if (typeof record.sessionId === 'string' && record.sessionId) return event
+    return { ...record, sessionId }
+}
+
+/**
+ * A starting screen whose state was not written for this long is left over from a start
+ * that died (a worker that stopped): it counts as off, so Start queues a new one (Q5). A
+ * start writes its state on each step and holds its lock for 120 s.
+ */
+export const SCREEN_START_STALE_MS = 150_000
+
+export const isStaleStart = (state: { status: string; at: number }, now: number): boolean =>
+    state.status === 'starting' && now - state.at > SCREEN_START_STALE_MS
+
+/** the code of a screen route refused while the worker pauses the computer (E #1) */
+export const PAUSING_CODE = 'pausing'
+
+/**
+ * E #2: a start error saved before the sandbox last started or woke ran into the pause
+ * before it; the screen of this wake has not failed
+ */
+export const isOlderThanWake = (
+    failed: { at?: number },
+    session: { sandboxStartedAt?: Date | null }
+): boolean =>
+    Boolean(
+        session.sandboxStartedAt &&
+        typeof failed.at === 'number' &&
+        failed.at < session.sandboxStartedAt.getTime()
+    )

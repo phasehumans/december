@@ -78,7 +78,7 @@ const pageMatchMedia = window.matchMedia
 
 beforeEach(() => {
     window.matchMedia = mediaList(() => false)
-    useAppStore.setState({ messages: [] })
+    useAppStore.setState({ messages: [], isGenerating: false })
     sockets.length = 0
     processesSpy = spyOn(terminalAPI, 'getProcesses').mockResolvedValue([])
     logSpy = spyOn(terminalAPI, 'readProcessLog').mockResolvedValue({
@@ -399,7 +399,8 @@ describe('TM3-B: background processes', () => {
         await openReadyTerminal()
         await waitFor(() => expect(screen.getAllByTestId('process-chip')).toHaveLength(1))
         const chip = screen.getByTestId('process-chip')
-        expect(chip.textContent).toBe('bun run dev · :3000')
+        expect(chip.textContent).toBe('bun run dev :3000')
+        expect(chip.getAttribute('title')).toBe('bun run dev')
 
         fireEvent.click(chip)
         await waitFor(() => expect(logSpy).toHaveBeenCalledWith('s1', 340, undefined))
@@ -446,9 +447,27 @@ describe('TM3-B: background processes', () => {
                 },
             ])
         ).toEqual([
-            { pid: 11, label: 'npm run dev · :3000', ports: [3000, 3001] },
-            { pid: 13, label: 'python3 -m http.server 8000 · :8000', ports: [8000] },
+            { pid: 11, label: 'npm run dev :3000', command: 'npm run dev', ports: [3000, 3001] },
+            {
+                pid: 13,
+                label: 'http.server :8000',
+                command: 'python3 -m http.server 8000',
+                ports: [8000],
+            },
         ])
+    })
+})
+
+describe('review U1-B: chip names', () => {
+    it('drops the interpreter and keeps package runners', () => {
+        expect(helpers.chipName('python3 -m http.server 8000')).toBe('http.server')
+        expect(helpers.chipName('/usr/bin/node /workspace/node_modules/.bin/vite')).toBe('vite')
+        expect(helpers.chipName('node --inspect server.js')).toBe('server.js')
+        expect(helpers.chipName('bun run dev')).toBe('bun run dev')
+        expect(helpers.chipName('uvicorn app.main:app --reload --port 8000')).toBe(
+            'uvicorn app.main:app --…'
+        )
+        expect(helpers.chipName('python3')).toBe('python3')
     })
 })
 
@@ -499,5 +518,91 @@ describe('TM4 + TM5-A: shell basics', () => {
         expect(screen.getByRole('button', { name: 'Control' }).getAttribute('aria-pressed')).toBe(
             'true'
         )
+    })
+})
+
+describe('terminal review: a tab that looks alive', () => {
+    it('U4-B + K4-B: a failed command says exit 1 beside it; a running one has a blinking block', () => {
+        useAppStore.setState({
+            messages: [
+                {
+                    id: 'm1',
+                    role: 'assistant',
+                    content: '',
+                    blocks: [
+                        command(
+                            'c1',
+                            'bun run lint',
+                            'error',
+                            'error: script "lint" not found\nCommand failed with exit code 1'
+                        ),
+                        command('c2', 'bunx vitest run', 'running', ' RUN  v3.2.4'),
+                    ],
+                },
+            ] as any,
+        })
+        render(<TerminalWorkspace previewSessionId="s1" machineStatus="none" />)
+
+        expect(screen.getByTestId('agent-command-exit').textContent).toBe('exit 1')
+        expect(screen.getByText('error: script "lint" not found')).toBeDefined()
+        expect(screen.queryByText(/Command failed with exit code/)).toBeNull()
+        expect(screen.getAllByTestId('agent-command-exit')).toHaveLength(1)
+        expect(screen.getByTestId('agent-command-cursor').className).not.toContain('animate')
+    })
+
+    it('K5-B: a dot on Agent while the agent runs a command and a shell is shown', async () => {
+        useAppStore.setState({
+            isGenerating: true,
+            messages: [
+                {
+                    id: 'm1',
+                    role: 'assistant',
+                    content: '',
+                    blocks: [command('c1', 'bun install', 'running')],
+                },
+            ] as any,
+        })
+        await openReadyTerminal()
+        expect(screen.getByTestId('agent-busy-dot')).toBeDefined()
+
+        // the Agent view shows the command itself: no dot
+        fireEvent.click(screen.getByRole('button', { name: /^Agent/ }))
+        expect(screen.queryByTestId('agent-busy-dot')).toBeNull()
+
+        // a run that ended with the command still marked running leaves no dot
+        fireEvent.click(screen.getByRole('button', { name: 'Shell 1' }))
+        act(() => useAppStore.setState({ isGenerating: false }))
+        expect(screen.queryByTestId('agent-busy-dot')).toBeNull()
+    })
+
+    it('K3-B: a grey cursor blinks until the shell prints its prompt', async () => {
+        const socket = await openReadyTerminal()
+        expect(screen.getByTestId('terminal-waiting-cursor')).toBeDefined()
+        act(() => socket.fire('TERMINAL_DATA', { sessionId: 's1', shellId: 's1', data: '$ ' }))
+        expect(screen.queryByTestId('terminal-waiting-cursor')).toBeNull()
+    })
+
+    it('B5: a running process with no output says so, and the text replaces it', async () => {
+        processesSpy.mockResolvedValue([
+            { pid: 50, elapsedSeconds: 5, command: 'python3 -m http.server 3000', ports: [3000] },
+        ])
+        logSpy.mockResolvedValueOnce({
+            available: true,
+            running: true,
+            start: 0,
+            offset: 0,
+            data: '',
+        })
+        await openReadyTerminal()
+        await waitFor(() => expect(screen.getByTestId('process-chip')).toBeDefined())
+        expect(screen.getByTestId('process-chip').textContent).toBe('http.server :3000')
+        fireEvent.click(screen.getByTestId('process-chip'))
+        await waitFor(() => expect(screen.getByText('No output yet')).toBeDefined())
+        expect(screen.getAllByTestId('terminal-waiting-cursor').length).toBeGreaterThan(0)
+    })
+
+    it('U3-B: 12px text on a phone, 13px elsewhere', () => {
+        expect(helpers.terminalFontSize(true)).toBe(12)
+        expect(helpers.terminalFontSize(false)).toBe(13)
     })
 })

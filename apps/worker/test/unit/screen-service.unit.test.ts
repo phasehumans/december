@@ -1,4 +1,4 @@
-import { SCREEN_SIGNAL_CHANNEL, screenKeys } from '@december/shared'
+import { machinePausingKey, SCREEN_SIGNAL_CHANNEL, screenKeys } from '@december/shared'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
 import {
@@ -97,10 +97,15 @@ const fakeSandbox = (
     return { sandbox, commands, envs }
 }
 
+// every screen event names its session (Q1): checked here, then left out of the matches
 const events = (redis: ReturnType<typeof fakeRedis>) =>
     redis.published
         .filter((item) => item.channel === `session_events:${SESSION}`)
-        .map((item) => item.message)
+        .map((item) => {
+            const { sessionId, ...rest } = item.message
+            expect(sessionId).toBe(SESSION)
+            return rest
+        })
 
 describe('screen service', () => {
     let redis: ReturnType<typeof fakeRedis>
@@ -155,7 +160,7 @@ describe('screen service', () => {
             { type: 'ScreenStatus', status: 'starting', step: 'screen' },
             { type: 'ScreenStatus', status: 'starting', step: 'desktop' },
             // an older template prints no size: it started at 1024x768, the tab's to change
-            { type: 'ScreenSize', sessionId: SESSION, width: 1024, height: 768, source: 'tab' },
+            { type: 'ScreenSize', width: 1024, height: 768, source: 'tab' },
             { type: 'ScreenStatus', status: 'live', step: 'ready' },
         ])
         // the start lock is given back
@@ -190,7 +195,6 @@ describe('screen service', () => {
         })
         expect(events(redis)).toContainEqual({
             type: 'ScreenSize',
-            sessionId: SESSION,
             width: 1280,
             height: 880,
             source: 'user',
@@ -357,6 +361,55 @@ describe('screen service', () => {
         ])
     })
 
+    it('closes the sockets before the desktop stops, and keeps when the take over ended (Q4, Q11)', async () => {
+        const { sandbox } = fakeSandbox()
+        await ensureScreen(SESSION, sandbox)
+        redis.values[screenKeys.control(SESSION)] = 'user'
+        redis.values[screenKeys.sleeping(SESSION)] = '{"sandboxId":"old","at":1}'
+        redis.published.length = 0
+        let closedBeforeStop: boolean | null = null
+        const run = sandbox.commands.run
+        sandbox.commands.run = async (command: string, options?: any) => {
+            if (command === `${SCREEN_COMMAND} stop`) {
+                closedBeforeStop = redis.published.some(
+                    (item) => item.channel === SCREEN_SIGNAL_CHANNEL && item.message.closed
+                )
+            }
+            return run(command, options)
+        }
+
+        await ScreenService.stopScreen({ sessionId: SESSION, sandbox })
+
+        expect(closedBeforeStop).toBe(true)
+        // the server's sweep writes the row with this end (Q11)
+        const ended = Number(redis.values[screenKeys.controlEnded(SESSION)])
+        expect(Math.abs(ended - Date.now())).toBeLessThan(5000)
+        // an old sleep does not win over this stop (Q9)
+        expect(redis.values[screenKeys.sleeping(SESSION)]).toBeUndefined()
+    })
+
+    it('a verify job leaves a screen that was forgotten (paused, slept) alone (Q4)', async () => {
+        const { sandbox, commands } = fakeSandbox()
+        await ensureScreen(SESSION, sandbox)
+        await ScreenService.forgetScreen({ sessionId: SESSION })
+        const before = commands.length
+        const result = await ScreenService.handleScreenStartJob({
+            sessionId: SESSION,
+            getSandbox: async () => sandbox,
+            verify: true,
+        })
+        expect(result).toEqual({ status: 'SKIPPED' })
+        expect(commands.length).toBe(before)
+        expect(redis.values[screenKeys.error(SESSION)]).toBeUndefined()
+    })
+
+    it('a start that goes live drops an old sleep (Q9)', async () => {
+        const { sandbox } = fakeSandbox()
+        redis.values[screenKeys.sleeping(SESSION)] = '{"sandboxId":"sbx","at":1}'
+        await ensureScreen(SESSION, sandbox)
+        expect(redis.values[screenKeys.sleeping(SESSION)]).toBeUndefined()
+    })
+
     it('does nothing on a pause when no screen was on', async () => {
         const { sandbox, commands } = fakeSandbox()
         await ScreenService.stopScreen({ sessionId: SESSION, sandbox })
@@ -379,6 +432,155 @@ describe('screen service', () => {
             getSandbox: async () => sandbox,
         })
         expect(failed.status).toBe('FAILED')
+    })
+
+    it('a verify job asks the sandbox at once and starts a screen that died', async () => {
+        const options = { status: 'off' }
+        const { sandbox, commands } = fakeSandbox(options)
+        await ensureScreen(SESSION, sandbox)
+        const starts = () => commands.filter((command) => command.includes(' start')).length
+        expect(starts()).toBe(1)
+        // the screen runs; then Xvnc or websockify dies inside the sandbox
+        options.status = 'off'
+
+        // a plain start job trusts the check of a moment ago (30 s cache)
+        const before = commands.length
+        await ScreenService.handleScreenStartJob({
+            sessionId: SESSION,
+            getSandbox: async () => sandbox,
+        })
+        expect(commands.length).toBe(before)
+
+        // the proxy lost websockify: the verify job asks the sandbox and starts it again
+        const result = await ScreenService.handleScreenStartJob({
+            sessionId: SESSION,
+            getSandbox: async () => sandbox,
+            verify: true,
+        })
+        expect(result).toEqual({ status: 'LIVE' })
+        expect(commands.slice(before)).toContain(`${SCREEN_COMMAND} status`)
+        expect(starts()).toBe(2)
+        expect(events(redis)).toContainEqual({ type: 'ScreenStatus', status: 'starting' })
+        expect(events(redis).at(-1)).toMatchObject({ type: 'ScreenStatus', status: 'live' })
+    })
+
+    it('a verify job leaves a screen that still runs alone', async () => {
+        const options = { status: 'off' }
+        const { sandbox, commands } = fakeSandbox(options)
+        await ensureScreen(SESSION, sandbox)
+        options.status = 'live'
+        const before = commands.length
+        await ScreenService.handleScreenStartJob({
+            sessionId: SESSION,
+            getSandbox: async () => sandbox,
+            verify: true,
+        })
+        expect(commands.slice(before)).toEqual([`${SCREEN_COMMAND} status`])
+    })
+
+    it('E #3: the off event of a pause says pause', async () => {
+        const { sandbox } = fakeSandbox()
+        await ensureScreen(SESSION, sandbox)
+        redis.published.length = 0
+        await ScreenService.stopScreen({ sessionId: SESSION, sandbox, reason: 'pause' })
+        expect(events(redis)).toEqual([{ type: 'ScreenStatus', status: 'off', reason: 'pause' }])
+    })
+
+    it('E #1: a screen start while the computer pauses is skipped, with no start error', async () => {
+        const { sandbox, commands } = fakeSandbox()
+        await ScreenService.markPausing({ sessionId: SESSION })
+        expect(redis.values[machinePausingKey(SESSION)]).toBe('1')
+        let asked = false
+        const result = await ScreenService.handleScreenStartJob({
+            sessionId: SESSION,
+            getSandbox: async () => {
+                asked = true
+                return sandbox
+            },
+        })
+        expect(result).toEqual({ status: 'SKIPPED' })
+        expect(asked).toBe(false)
+        expect(commands).toEqual([])
+        expect(redis.values[screenKeys.error(SESSION)]).toBeUndefined()
+        expect(events(redis)).toEqual([{ type: 'ScreenStatus', status: 'off', reason: 'pause' }])
+
+        // the mark of another worker (Redis only) is read too
+        ScreenService.resetForTesting()
+        ScreenService.setMockRedis(redis)
+        const other = await ScreenService.handleScreenStartJob({
+            sessionId: SESSION,
+            getSandbox: async () => sandbox,
+        })
+        expect(other).toEqual({ status: 'SKIPPED' })
+
+        await ScreenService.clearPausing({ sessionId: SESSION })
+        expect(redis.values[machinePausingKey(SESSION)]).toBeUndefined()
+        const after = await ScreenService.handleScreenStartJob({
+            sessionId: SESSION,
+            getSandbox: async () => sandbox,
+        })
+        expect(after).toEqual({ status: 'LIVE' })
+    })
+
+    it('E #1: a start that runs into the pause saves no start error', async () => {
+        const { sandbox } = fakeSandbox()
+        const run = sandbox.commands.run
+        sandbox.commands.run = async (command: string, options?: any) => {
+            if (command === `${SCREEN_COMMAND} status`) {
+                // the pause begins while the start runs; E2B refuses the paused sandbox
+                await ScreenService.markPausing({ sessionId: SESSION })
+                throw new Error('400: sandbox is paused')
+            }
+            return run(command, options)
+        }
+        await expect(ensureScreen(SESSION, sandbox)).rejects.toThrow('sandbox is paused')
+        expect(redis.values[screenKeys.error(SESSION)]).toBeUndefined()
+        expect(redis.values[screenKeys.state(SESSION)]).toBeUndefined()
+        expect(events(redis).at(-1)).toEqual({
+            type: 'ScreenStatus',
+            status: 'off',
+            reason: 'pause',
+        })
+    })
+
+    it('E #1: a start that a pause forgot meanwhile does not go live or save an error', async () => {
+        const { sandbox } = fakeSandbox()
+        const run = sandbox.commands.run
+        sandbox.commands.run = async (command: string, options?: any) => {
+            if (command.startsWith(`${SCREEN_COMMAND} start`)) {
+                // the pause of another worker forgets the screen while it starts
+                await ScreenService.forgetScreen({ sessionId: SESSION, reason: 'pause' })
+            }
+            return run(command, options)
+        }
+        await expect(ensureScreen(SESSION, sandbox)).rejects.toThrow('stopped while it started')
+        expect(redis.values[screenKeys.error(SESSION)]).toBeUndefined()
+        expect(redis.values[screenKeys.state(SESSION)]).toBeUndefined()
+        expect(events(redis).some((event) => event.status === 'live')).toBe(false)
+        expect(events(redis).at(-1)).toEqual({
+            type: 'ScreenStatus',
+            status: 'off',
+            reason: 'pause',
+        })
+    })
+
+    it('E #2: a wake clears the start error and the pause mark', async () => {
+        redis.values[screenKeys.error(SESSION)] = JSON.stringify({
+            kind: 'failed',
+            error: 'The screen did not start.',
+            sandboxId: SANDBOX,
+            at: 1,
+        })
+        await ScreenService.markPausing({ sessionId: SESSION })
+        await ScreenService.clearStartError({ sessionId: SESSION })
+        expect(redis.values[screenKeys.error(SESSION)]).toBeUndefined()
+        expect(redis.values[machinePausingKey(SESSION)]).toBeUndefined()
+        const { sandbox } = fakeSandbox()
+        const result = await ScreenService.handleScreenStartJob({
+            sessionId: SESSION,
+            getSandbox: async () => sandbox,
+        })
+        expect(result).toEqual({ status: 'LIVE' })
     })
 })
 

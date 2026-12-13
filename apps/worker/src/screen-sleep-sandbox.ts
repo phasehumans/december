@@ -2,6 +2,7 @@ import { SCREEN_SIGNAL_CHANNEL, SCREEN_STATE_TTL_SECONDS, screenKeys } from '@de
 
 import { recordBrowserStep } from './browser-steps'
 import { createScreenSleeper } from './screen-sleep'
+import { releaseOwner, WORKER_ID } from './session-owner'
 
 import type { ComputerStepStore } from './browser-steps'
 import type { ScreenSleeper, ScreenSleeperDeps, ScreenWatch } from './screen-sleep'
@@ -50,7 +51,12 @@ export interface SleepRedis {
     del?: (...keys: string[]) => Promise<unknown>
     publish?: (channel: string, message: string) => Promise<unknown>
     rpush?: (key: string, value: string) => Promise<number>
+    eval?: (...args: any[]) => Promise<unknown>
+    status?: string
 }
+
+/** a sleep holds the screen's start lock as long as a start may (screen.service.ts) */
+const SLEEP_LOCK_TTL_SECONDS = 120
 
 export type SandboxScreenSleepDeps = {
     /** the sandbox this worker holds for the session; never one it would have to resume */
@@ -79,9 +85,35 @@ export const createSandboxScreenSleeper = (data: SandboxScreenSleepDeps): Screen
         return parseScreenWatch(await run(sandbox, SCREEN_WATCH_SCRIPT, 15_000))
     }
 
-    const sleep = async (sessionId: string): Promise<void> => {
+    /** one start or sleep of a screen at a time, across workers (Q10) */
+    const takeLock = async (sessionId: string): Promise<boolean> => {
+        if (!redis || typeof redis.set !== 'function') return true
+        const locked = await redis
+            .set(screenKeys.startLock(sessionId), WORKER_ID, 'EX', SLEEP_LOCK_TTL_SECONDS, 'NX')
+            .catch(() => null)
+        return locked === 'OK'
+    }
+
+    const sleep = async (
+        sessionId: string,
+        check?: { stillIdle: () => boolean }
+    ): Promise<boolean> => {
         const sandbox = getSandbox(sessionId)
-        if (!sandbox?.commands || typeof sandbox.commands.run !== 'function') return
+        if (!sandbox?.commands || typeof sandbox.commands.run !== 'function') return true
+        // a start runs: the screen is in use, look again later
+        if (!(await takeLock(sessionId))) return false
+        try {
+            return await sleepLocked(sessionId, sandbox, check)
+        } finally {
+            await releaseOwner({ redis, key: screenKeys.startLock(sessionId) })
+        }
+    }
+
+    const sleepLocked = async (
+        sessionId: string,
+        sandbox: any,
+        check?: { stillIdle: () => boolean }
+    ): Promise<boolean> => {
         const at = now()
 
         // the last picture, kept as a step so the tab and the strip show it after the sleep
@@ -111,9 +143,14 @@ export const createSandboxScreenSleeper = (data: SandboxScreenSleepDeps): Screen
             console.warn(`[ScreenSleep] could not keep the last picture of ${sessionId}:`, error)
         }
 
-        await run(sandbox, SCREEN_STOP_SCRIPT, 30_000)
+        // an agent step or a viewer came while the picture was taken: stay awake (Q10)
+        if (check && !check.stillIdle()) return false
+        if ((await watch(sessionId).catch(() => 'off' as const)) === 'viewed') return false
 
-        if (!redis) return
+        if (!redis) {
+            await run(sandbox, SCREEN_STOP_SCRIPT, 30_000)
+            return true
+        }
         const sleeping = JSON.stringify({
             sandboxId: String(sandbox.sandboxId ?? ''),
             at,
@@ -125,8 +162,9 @@ export const createSandboxScreenSleeper = (data: SandboxScreenSleepDeps): Screen
             status: 'sleeping',
             ...(stepId ? { stepId } : {}),
         })
+        // the sleep is saved and the sockets close as off (4001) before the desktop stops,
+        // so the server's proxy does not read the stop as a crash and start it again (Q10)
         try {
-            if (typeof redis.del === 'function') await redis.del(screenKeys.state(sessionId))
             if (typeof redis.set === 'function') {
                 await redis.set(
                     screenKeys.sleeping(sessionId),
@@ -135,16 +173,24 @@ export const createSandboxScreenSleeper = (data: SandboxScreenSleepDeps): Screen
                     SCREEN_STATE_TTL_SECONDS
                 )
             }
+            if (typeof redis.del === 'function') await redis.del(screenKeys.state(sessionId))
             if (typeof redis.publish === 'function') {
                 await redis.publish(
                     SCREEN_SIGNAL_CHANNEL,
                     JSON.stringify({ sessionId, closed: true })
                 )
-                await redis.publish(`session_events:${sessionId}`, event)
             }
         } catch (error) {
             console.warn(`[ScreenSleep] could not save the sleep of ${sessionId}:`, error)
         }
+        await run(sandbox, SCREEN_STOP_SCRIPT, 30_000)
+        if (typeof redis.publish === 'function') {
+            await redis.publish(`session_events:${sessionId}`, event).catch((error: unknown) => {
+                // the tab reads GET /screen (sleeping) when it connects again
+                console.warn(`[ScreenSleep] could not tell the tabs of ${sessionId}:`, error)
+            })
+        }
+        return true
     }
 
     return createScreenSleeper({ watch, sleep, now, ...timers })

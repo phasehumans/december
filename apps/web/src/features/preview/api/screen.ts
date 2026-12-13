@@ -54,6 +54,8 @@ export const screenAPI = {
             /** off after a start of this computer failed (10 min) */
             error?: string
             errorKind?: 'no_screen' | 'failed'
+            /** off because the computer pauses now: the tab shows it paused */
+            reason?: 'pause'
             /** the screen's size now (SZ1-C) */
             size?: ScreenSizeInfo
         }>(`/session/${enc(sessionId)}/screen`),
@@ -126,7 +128,7 @@ export const screenAPI = {
             body: JSON.stringify(size),
         }),
 
-    /** CT6-C: opens http://localhost:<port> in the screen's Chromium */
+    /** BAR2-A: opens http://localhost:<port> in the screen's Chromium */
     openPort: (sessionId: string, port: number) =>
         apiRequest<{ ok: true }>(`/session/${enc(sessionId)}/screen/open-port`, {
             method: 'POST',
@@ -139,4 +141,50 @@ export const screenAPI = {
             `/session/${enc(sessionId)}/screen/screenshot`,
             { method: 'POST' }
         ),
+}
+
+/** the session's computer (the sandbox), apart from its screen */
+export const machineAPI = {
+    /**
+     * AS2-B: starts a computer for a session with none (or a stopped one); a paused one wakes.
+     * Refusals carry a code (machineRefusalOf)
+     */
+    start: (sessionId: string) =>
+        apiRequest<{ sessionId: string; sandboxStatus: 'STARTING' | 'RUNNING' }>(
+            `/session/${enc(sessionId)}/machine/start`,
+            { method: 'POST', body: JSON.stringify({}) }
+        ),
+
+    /** AS1-B Cancel: stops a start or wake under way (cancelled false: nothing to cancel) */
+    pause: (sessionId: string) =>
+        apiRequest<{ sessionId: string; cancelled: boolean }>(
+            `/session/${enc(sessionId)}/machine/pause`,
+            { method: 'POST', body: JSON.stringify({}) }
+        ),
+}
+
+/** DV2-B: the Chromium logins kept for the session's repository */
+export interface BrowserProfileState {
+    saved: boolean
+    savedAt: string | null
+    sizeBytes?: number | null
+    repo?: string | null
+}
+
+export const browserProfileAPI = {
+    get: (sessionId: string) =>
+        apiRequest<BrowserProfileState>(`/session/${enc(sessionId)}/browser-profile`),
+
+    /** Keep logins: saves the screen's Chromium profile for the next sessions of this repo */
+    save: (sessionId: string) =>
+        apiRequest<BrowserProfileState>(`/session/${enc(sessionId)}/browser-profile`, {
+            method: 'POST',
+            body: JSON.stringify({}),
+        }),
+
+    /** Forget logins */
+    forget: (sessionId: string) =>
+        apiRequest<{ saved: false }>(`/session/${enc(sessionId)}/browser-profile`, {
+            method: 'DELETE',
+        }),
 }

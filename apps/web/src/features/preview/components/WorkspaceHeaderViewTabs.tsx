@@ -43,7 +43,7 @@ interface WorkspaceHeaderViewTabsProps {
 const TAB_HINTS: Partial<Record<WorkspaceTabId, string>> = {
     changes: 'Files the agent changed',
     editor: 'Open and change files',
-    desktop: "The agent's browser and the app preview",
+    desktop: "The session's computer, shared with the agent",
     shell: 'A shell in the sandbox',
     artifacts: 'Plans, screenshots and files the agent shared',
     pull_requests: "This session's pull request",

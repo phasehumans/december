@@ -13,6 +13,7 @@ import type { TerminalSocketState } from '@/features/preview/hooks/useTerminalSo
 import type { ProcessChip } from '@/features/preview/lib/terminalHelpers'
 import type { GeneratedProjectFile } from '@/features/preview/types'
 
+import { useAppStore } from '@/app/store'
 import { useProcessChips } from '@/features/preview/hooks/useProcessChips'
 import { MAX_SHELLS, useTerminalSocket } from '@/features/preview/hooks/useTerminalSocket'
 import { requestComputerPort } from '@/features/preview/lib/computerPortRequest'
@@ -74,7 +75,7 @@ const segClass = (active: boolean) =>
 
 const chipClass = (active: boolean) =>
     cn(
-        'px-2 py-0.5 rounded text-[11px] whitespace-nowrap transition-colors cursor-pointer outline-none',
+        'inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] whitespace-nowrap transition-colors cursor-pointer outline-none',
         active ? 'bg-[#2A2928] text-white' : 'text-[#6E6D6C] hover:text-[#B4B4B4]'
     )
 
@@ -109,6 +110,9 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
     const wantsNewShellRef = useRef(false)
     const knownShellIdsRef = useRef<string[]>(shells.map((shell) => shell.id))
     const commands = useAgentCommands()
+    const isGenerating = useAppStore((state) => state.isGenerating)
+    // review K5-B: the agent's last command still runs (a run that ended leaves no dot)
+    const isAgentBusy = isGenerating && commands[commands.length - 1]?.status === 'running'
 
     const shown: TerminalShownStatus = previewSessionId
         ? shownTerminalStatus(socket.socketState, socket.shellStatus, machineStatus)
@@ -197,9 +201,19 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                     type="button"
                     aria-pressed={view.kind === 'agent'}
                     onClick={() => setPickedView({ kind: 'agent' })}
-                    className={segClass(view.kind === 'agent')}
+                    className={cn(
+                        segClass(view.kind === 'agent'),
+                        'inline-flex items-center gap-1.5'
+                    )}
                 >
                     Agent
+                    {isAgentBusy && view.kind !== 'agent' && (
+                        <span
+                            data-testid="agent-busy-dot"
+                            aria-label="Running a command"
+                            className="w-[5px] h-[5px] rounded-full bg-[#4ADE80]"
+                        />
+                    )}
                 </button>
                 {shells.map((shell) =>
                     renamingId === shell.id ? (
@@ -248,8 +262,11 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                     data-testid="process-chip"
                     aria-pressed={openChip?.pid === chip.pid}
                     onClick={() => setPickedView({ kind: 'process', chip })}
+                    title={chip.command}
                     className={chipClass(openChip?.pid === chip.pid)}
                 >
+                    {/* review U1-B: the chips are the processes that run now */}
+                    <span className="w-[5px] h-[5px] rounded-full bg-[#4ADE80] shrink-0" />
                     {chip.label}
                 </button>
             ))}
@@ -359,6 +376,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                         sessionId={previewSessionId}
                         pid={openChip.pid}
                         isActive={isVisible && !coverShell}
+                        isPhone={isPhone}
                         onAddToChat={onAddToChat}
                         onOpenPort={openPortInComputer}
                     />

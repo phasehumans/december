@@ -374,6 +374,121 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         expect(TerminalBridgeService.getPtySession('term-cap')?.inputQueue).toEqual([big])
     })
 
+    describe('keys of a running shell (terminal review B2, B3)', () => {
+        /** a sendInput that waits until the test lets it go */
+        const slowSends = () => {
+            const sent: string[] = []
+            const waiting: Array<() => void> = []
+            mockSandbox.pty.sendInput = mock(
+                (_pid: number, data: Uint8Array) =>
+                    new Promise<void>((resolve) => {
+                        sent.push(Buffer.from(data).toString('utf-8'))
+                        waiting.push(resolve)
+                    })
+            )
+            const releaseOne = async () => {
+                waiting.shift()?.()
+                await new Promise((resolve) => setTimeout(resolve, 0))
+            }
+            return { sent, releaseOne }
+        }
+
+        const attach = async (sessionId: string) => {
+            E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+            await E2BSandboxService.provisionSandbox({ sessionId })
+            await TerminalBridgeService.handleTerminalAttach({ sessionId })
+        }
+
+        it('sends the keys typed during a send together in the next one, in order', async () => {
+            await attach('keys-batch')
+            const { sent, releaseOne } = slowSends()
+
+            const first = TerminalBridgeService.handleTerminalInput({
+                sessionId: 'keys-batch',
+                data: 'g',
+            })
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            for (const key of 'it status\r') {
+                void TerminalBridgeService.handleTerminalInput({
+                    sessionId: 'keys-batch',
+                    data: key,
+                })
+            }
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            expect(sent).toEqual(['g'])
+
+            await releaseOne()
+            expect(sent).toEqual(['g', 'it status\r'])
+            await releaseOne()
+            await first
+            expect(sent.join('')).toBe('git status\r')
+            expect(mockSandbox.pty.sendInput).toHaveBeenCalledTimes(2)
+        })
+
+        it('a new shell does not wait behind keys still on their way', async () => {
+            await attach('keys-create')
+            slowSends()
+            void TerminalBridgeService.handleTerminalInput({
+                sessionId: 'keys-create',
+                data: 'sleep 1\r',
+            })
+            await new Promise((resolve) => setTimeout(resolve, 0))
+
+            // the send above never ends: the + still makes Shell 2
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'keys-create',
+                action: 'create',
+            })
+            expect(TerminalBridgeService.listShells('keys-create').map((s) => s.id)).toEqual([
+                's1',
+                's2',
+            ])
+        })
+
+        it('drops the waiting keys of a closed shell', async () => {
+            await attach('keys-closed')
+            mockSandbox.pty.create = mock(async (opts: any) => ({
+                ...mockPtyHandle,
+                pid: opts.cwd ? 4321 + TerminalBridgeService.listShells('keys-closed').length : 1,
+            }))
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'keys-closed',
+                action: 'create',
+            })
+            const { sent, releaseOne } = slowSends()
+            void TerminalBridgeService.handleTerminalInput({
+                sessionId: 'keys-closed',
+                shellId: 's2',
+                data: 'a',
+            })
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            void TerminalBridgeService.handleTerminalInput({
+                sessionId: 'keys-closed',
+                shellId: 's2',
+                data: 'b',
+            })
+            await TerminalBridgeService.handleShellAction({
+                sessionId: 'keys-closed',
+                action: 'close',
+                shellId: 's2',
+            })
+            await releaseOne()
+            expect(sent).toEqual(['a'])
+        })
+
+        it('caps the waiting keys of a running shell at 64 KB', async () => {
+            await attach('keys-cap')
+            const { sent, releaseOne } = slowSends()
+            const big = 'x'.repeat(40 * 1024)
+            void TerminalBridgeService.handleTerminalInput({ sessionId: 'keys-cap', data: 'a' })
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            void TerminalBridgeService.handleTerminalInput({ sessionId: 'keys-cap', data: big })
+            void TerminalBridgeService.handleTerminalInput({ sessionId: 'keys-cap', data: big })
+            await releaseOne()
+            expect(sent).toEqual(['a', big])
+        })
+    })
+
     describe('shells (TM2-B)', () => {
         let nextPid: number
         let ends: Map<number, () => void>

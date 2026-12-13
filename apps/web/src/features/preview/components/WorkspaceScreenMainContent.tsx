@@ -20,10 +20,12 @@ import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useArtifactsCount } from '@/features/preview/hooks/useSessionArtifacts'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
+import { requestComputerStart } from '@/features/preview/lib/computerStartRequest'
 import {
     clearWorkspaceTabRequest,
     onWorkspaceTabRequest,
     peekWorkspaceArtifact,
+    peekWorkspaceChangesLine,
     peekWorkspaceChangesPath,
     peekWorkspaceFileLine,
     peekWorkspaceFilePath,
@@ -166,6 +168,14 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         [agentOnScreen.onScreen]
     )
     const showComputer = React.useCallback(() => setActiveTab('desktop'), [])
+    // AS3-A: a click on the Computer tab wakes a paused computer
+    const pickTab = React.useCallback(
+        (tab: WorkspaceTabId) => {
+            if (tab === 'desktop') requestComputerStart(sessionId)
+            setActiveTab(tab)
+        },
+        [sessionId]
+    )
 
     // a pull request row, a chat row or the /diff command asked for a tab. the pull request
     // tab waits until the session's pull request is loaded. on a phone the phone tabs show
@@ -177,6 +187,11 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
             if (!requested) return
             if (requested === 'pull_requests' && !hasPullRequest) return
             if (requested !== 'pull_requests' && readIsPhone()) return
+            // the Chat tab is a phone tab: on a desktop the chat is always beside
+            if (requested === 'chat') {
+                clearWorkspaceTabRequest()
+                return
+            }
             if (requested === 'artifacts') {
                 const target = peekWorkspaceArtifact()
                 artifactRequestIdRef.current += 1
@@ -202,7 +217,11 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                 const path = peekWorkspaceChangesPath()
                 focusIdRef.current += 1
                 // no path ("Review"): the tab opens where it is, with no old file request
-                setChangesFocus(path ? { path, id: focusIdRef.current } : null)
+                setChangesFocus(
+                    path
+                        ? { path, ...(peekWorkspaceChangesLine() ?? {}), id: focusIdRef.current }
+                        : null
+                )
             }
             clearWorkspaceTabRequest()
             setActiveTab(requested)
@@ -224,7 +243,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                 <WorkspaceHeaderViewTabs
                     openTabs={openTabs}
                     activeTab={shownTab}
-                    setActiveTab={setActiveTab}
+                    setActiveTab={pickTab}
                     onBack={onBack}
                     availablePrs={availablePrs}
                     counts={tabCounts}

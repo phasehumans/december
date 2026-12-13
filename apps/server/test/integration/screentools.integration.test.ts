@@ -7,8 +7,11 @@ import request from 'supertest'
 import app from '../../src/app'
 import { redisClient as serverRedis } from '../../src/config/redis'
 import { ensureStorageBucket } from '../../src/config/s3'
-import { setMockSandboxRunner } from '../../src/modules/platform/platform.utils'
-import { getBinaryFile } from '../../src/shared/project-storage'
+import {
+    setMockSandboxBytesWriter,
+    setMockSandboxRunner,
+} from '../../src/modules/platform/platform.utils'
+import { getBinaryFile, putBinaryFile } from '../../src/shared/project-storage'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
 
 import type { SandboxCommandOptions } from '../../src/modules/platform/platform.utils'
@@ -278,6 +281,60 @@ describe('screen tools routes', () => {
             expect(rows.map((row) => (row.blocks as any)[0].text)).toEqual([
                 'You restarted the screen',
             ])
+            // the answer says live (Q2); the chat row is told once (Q13)
+            expect(res.body.data.status).toBe('live')
+            expect(sessionEvents(session.id).filter((e) => e.type === 'ChatNotice')).toHaveLength(1)
+        })
+
+        it('holds the start lock and says starting while it restarts, live after the size (Q2, Q3)', async () => {
+            const session = await runningSession('screen-lock')
+            await markLive(session)
+            const seen: Array<{ state: any; lock: string | null }> = []
+            answer = (options) => {
+                if (options.command.includes('december-screen stop')) {
+                    return 'DECEMBER_RESTART:ok\n'
+                }
+                return ''
+            }
+            setMockSandboxRunner(async (options) => {
+                commands.push(options)
+                const [state, lock] = await redis().mget(
+                    screenKeys.state(session.id),
+                    screenKeys.startLock(session.id)
+                )
+                seen.push({ state: JSON.parse(state ?? 'null'), lock })
+                return { exitCode: 0, stdout: answer(options), stderr: '' }
+            })
+
+            const res = await as(owner.token).post(`/session/${session.id}/screen/restart`, {
+                target: 'screen',
+            })
+            expect(res.status).toBe(200)
+            // during the script: starting, and the lock is held (a worker start waits)
+            expect(seen[0]!.state.status).toBe('starting')
+            expect(seen[0]!.state.sandboxId).toBe(session.vmId)
+            expect(seen[0]!.lock).toMatch(/^server:/)
+            // the size is read on a live screen, before the live event goes out
+            expect(seen[1]!.state.status).toBe('live')
+            expect(JSON.parse((await redis().get(screenKeys.state(session.id)))!).status).toBe(
+                'live'
+            )
+            expect(await redis().get(screenKeys.startLock(session.id))).toBeNull()
+            await redis().del(screenKeys.state(session.id))
+        })
+
+        it('answers 409 while another start holds the lock, and runs nothing', async () => {
+            const session = await runningSession('screen-locked')
+            await markLive(session)
+            await redis().set(screenKeys.startLock(session.id), 'a-worker', 'EX', 60)
+            const res = await as(owner.token).post(`/session/${session.id}/screen/restart`, {
+                target: 'screen',
+            })
+            expect(res.status).toBe(409)
+            expect(res.body.message).toBe('The screen is starting. Try again in a moment.')
+            expect(commands).toHaveLength(0)
+            expect(await redis().get(screenKeys.startLock(session.id))).toBe('a-worker')
+            await redis().del(screenKeys.startLock(session.id), screenKeys.state(session.id))
         })
 
         it('a screen that does not come back is off, with no chat row', async () => {
@@ -571,6 +628,104 @@ describe('screen tools routes', () => {
             })
             expect(failed.status).toBe(502)
             await redis().del(`session_preview_port:${session.id}`)
+        })
+    })
+
+    // ONE1-B: an HTML artifact opened in the screen's Chromium
+    describe('POST /session/:id/artifacts/:artifactId/open', () => {
+        const written: Array<{ sandboxId?: string | null; path: string; content: Uint8Array }> = []
+
+        beforeEach(() => {
+            written.length = 0
+            setMockSandboxBytesWriter(async (options) => {
+                written.push(options)
+            })
+        })
+
+        afterEach(() => {
+            setMockSandboxBytesWriter(null)
+        })
+
+        const artifactOf = async (
+            sessionId: string,
+            name: string,
+            contentType: string,
+            body: string
+        ) => {
+            const id = crypto.randomUUID()
+            const fileKey = `sessions/${sessionId}/artifacts/${id}/${name}`
+            await putBinaryFile({ key: fileKey, content: Buffer.from(body), contentType })
+            return prisma.sessionArtifact.create({
+                data: {
+                    id,
+                    sessionId,
+                    kind: 'FILE',
+                    name,
+                    contentType,
+                    sizeBytes: body.length,
+                    fileKey,
+                },
+            })
+        }
+
+        it('writes the page into the machine and opens it in a new Chromium tab', async () => {
+            const session = await runningSession('open-artifact')
+            await markLive(session)
+            const artifact = await artifactOf(
+                session.id,
+                'my page.html',
+                'text/html',
+                '<h1>hi</h1>'
+            )
+            answer = () => 'DECEMBER_OPEN:ok\n'
+            const res = await as(owner.token).post(
+                `/session/${session.id}/artifacts/${artifact.id}/open`
+            )
+            expect(res.status).toBe(200)
+            const path = `/home/user/.december/artifacts/${artifact.id}/my_page.html`
+            expect(res.body.data).toEqual({ ok: true, path })
+            expect(written).toHaveLength(1)
+            expect(written[0]!.path).toBe(path)
+            expect(written[0]!.sandboxId).toBe(session.vmId)
+            expect(Buffer.from(written[0]!.content).toString()).toBe('<h1>hi</h1>')
+            expect(commands).toHaveLength(1)
+            expect(commands[0]!.envs).toEqual({ URL: `file://${path}` })
+            expect(commands[0]!.command).toContain('december-open chromium "$URL"')
+            expect(await redis().get(screenKeys.userUsed(session.id))).toBe('1')
+        })
+
+        it('refuses another file, another user, a missing one and a screen that is off', async () => {
+            const session = await runningSession('open-artifact-refusals')
+            const text = await artifactOf(session.id, 'notes.txt', 'text/plain', 'x')
+            const page = await artifactOf(session.id, 'a.html', 'text/html', '<p>')
+
+            let res = await as(owner.token).post(`/session/${session.id}/artifacts/${text.id}/open`)
+            expect(res.status).toBe(400)
+            expect(res.body.message).toBe('Only HTML files open on the computer.')
+            res = await as(stranger.token).post(`/session/${session.id}/artifacts/${page.id}/open`)
+            expect(res.status).toBe(404)
+            res = await as(owner.token).post(
+                `/session/${session.id}/artifacts/${crypto.randomUUID()}/open`
+            )
+            expect(res.status).toBe(404)
+            // no live screen: 409 with the words of the screen
+            res = await as(owner.token).post(`/session/${session.id}/artifacts/${page.id}/open`)
+            expect(res.status).toBe(409)
+            expect(commands).toHaveLength(0)
+            expect(written).toHaveLength(0)
+        })
+
+        it('answers 409 with no december-open and 502 when it fails', async () => {
+            const session = await runningSession('open-artifact-fails')
+            await markLive(session)
+            const page = await artifactOf(session.id, 'b.htm', 'text/plain', '<p>')
+            answer = () => 'DECEMBER_OPEN:none\n'
+            let res = await as(owner.token).post(`/session/${session.id}/artifacts/${page.id}/open`)
+            expect(res.status).toBe(409)
+            expect(res.body.message).toBe('This computer cannot open apps on its screen.')
+            answer = () => 'DECEMBER_OPEN:failed\n'
+            res = await as(owner.token).post(`/session/${session.id}/artifacts/${page.id}/open`)
+            expect(res.status).toBe(502)
         })
     })
 

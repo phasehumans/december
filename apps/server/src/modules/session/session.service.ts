@@ -4,6 +4,7 @@ import { prisma } from '@december/database'
 import {
     createRepoInstallationToken,
     DEFAULT_SESSION_RUN_CONFIG,
+    deriveTitleFromPrompt,
     isValidBranchName,
     joinRepoFullName,
     readPushedBranch,
@@ -13,6 +14,10 @@ import {
     interruptChannel,
     SPEND_LIMIT_CONTINUE,
     readSavedPreviewPort,
+    readSeenPorts,
+    SANDBOX_OWN_PORTS,
+    seenPortsKey,
+    toAppPorts,
     SPEND_LIMIT_STOP,
     WALLET_HELPER_MODEL,
     toIdleStopMinutes,
@@ -51,6 +56,7 @@ import { attachmentService } from '../attachment/attachment.service'
 import { byokService } from '../byok/byok.service'
 import { cliDispatcher } from '../cli/cli.dispatcher'
 import { integrationsService } from '../integration/integration.service'
+import { machineService } from '../machine/machine.service'
 import { notificationService } from '../notification/notification.service'
 import { executeSandboxCommand, writeSandboxFile } from '../platform/platform.utils'
 import { runtimeService } from '../runtime/runtime.service'
@@ -431,10 +437,15 @@ const createSession = async (data: CreateSession) => {
     const defaultTitle = githubRepoName
         ? `${githubRepoName}${issueNumber ? ` #${issueNumber}` : ''}`
         : 'New Session'
+    // a title the caller gives (a review, a github run) stays. with none, the first prompt
+    // names the session as in the terminal, and the worker writes a short one after the
+    // first turn (PROMPT -> AUTO)
+    const promptTitle = !title && prompt ? deriveTitleFromPrompt(prompt) : ''
 
     const session = await sessionRepository.createSession({
         userId,
-        title: title || defaultTitle,
+        title: title || promptTitle || defaultTitle,
+        ...(promptTitle ? { titleSource: 'PROMPT' as const } : {}),
         type: type || 'WEB',
         vmStatus: 'STOPPED',
         projectId,
@@ -741,8 +752,10 @@ const renameSession = async (data: RenameSession) => {
     const existing = await sessionRepository.findSessionById(sessionId, userId)
     if (!existing) throw new AppError('Session not found', 404)
     // the same updatedAt, so a rename does not move the session to the top of the list
+    // a renamed session is never named again by the worker
     const updated = await sessionRepository.updateSession(sessionId, userId, {
         title,
+        titleSource: 'MANUAL',
         updatedAt: existing.updatedAt,
     })
     await invalidateUserRecentSessions(userId)
@@ -2140,16 +2153,22 @@ const getSessionPreviewPort = async (
     let port: number | null = null
     let ports: number[] = []
     let previewUrl: string | null = null
+    let seen: number[] = []
 
     const redis = getSessionRedis()
     if (redis) {
         try {
             // a port of the sandbox itself (e.g. E2B's 49983), saved before those were
             // skipped, is not the app: readSavedPreviewPort drops it
-            const saved = readSavedPreviewPort(await redis.get(`session_preview_port:${sessionId}`))
+            const [savedRaw, seenRaw] = await redis.mget(
+                `session_preview_port:${sessionId}`,
+                seenPortsKey(sessionId)
+            )
+            const saved = readSavedPreviewPort(savedRaw)
             port = saved.port
             ports = saved.ports
             previewUrl = saved.previewUrl
+            seen = readSeenPorts(seenRaw).filter((value) => !SANDBOX_OWN_PORTS.includes(value))
         } catch {
             // Intentionally swallowed: Redis offline fallback handled
         }
@@ -2172,6 +2191,11 @@ const getSessionPreviewPort = async (
         port,
         ports,
         previewUrl,
+        // G4: the ⋯ menu shows a port that stopped greyed, as not running
+        apps: toAppPorts({
+            running: port && !ports.includes(port) ? [port, ...ports] : ports,
+            seen,
+        }),
     }
 }
 
@@ -2290,8 +2314,10 @@ const handleRunEvent = async (data: HandleRunEvent) => {
             await notifySessionOwner({ owner, kind: 'SESSION_FINISHED' })
             return
         }
-        case 'RunClosed': {
-            // sent after the worker saved the run status: Running and the counts change
+        case 'RunClosed':
+        case 'SessionTitle': {
+            // RunClosed: sent after the worker saved the run status, Running and the counts
+            // change. SessionTitle: the worker saved a model-written title
             const owner = await sessionRepository.findSessionOwner(sessionId)
             if (owner) await invalidateUserRecentSessions(owner.userId)
             return
@@ -2750,32 +2776,17 @@ const resumeSession = async (data: ResumeSession): Promise<ResumeSessionResult> 
         throw new AppError('There is nothing to resume. Send a message to start the computer.', 409)
     }
 
+    // AS4-A: no credits, or the running computers are at the limit: the tab says why
+    const saved = await sessionRepository.findSessionRunConfig(sessionId, userId)
+    await machineService.assertCanRunMachine({ userId, sessionId, config: saved?.config ?? null })
+
     // one resume at a time: a second click while the first one runs does nothing
     if (!(await claimOnce(`session_resume:${sessionId}`, 20))) {
         return { sessionId, sandboxStatus: 'STARTING' }
     }
 
-    let secrets: Array<{ key: string; value: string }> = []
-    try {
-        secrets = await secretsService.getAllDecryptedSecrets({ userId, sessionId })
-    } catch (error) {
-        // the computer still wakes; its secrets file keeps the values of the last run
-        console.warn('[Session] could not read the secrets for a resume', error)
-    }
-
-    try {
-        await enqueueJob('sandbox_control', {
-            taskType: 'sandbox_control',
-            action: 'resume',
-            sessionId,
-            userId,
-            sandboxId: session.vmId,
-            secrets,
-        })
-    } catch (error) {
-        console.error('[Session] could not queue the resume:', error)
-        throw new AppError('could not resume the computer. try again', 503)
-    }
+    // STARTING at once, then the worker wakes it with the secrets of today
+    await machineService.queueResume({ userId, sessionId, sandboxId: session.vmId })
     return { sessionId, sandboxStatus: 'STARTING' }
 }
 

@@ -14,6 +14,8 @@ export interface ProvisionSandboxInput {
     secrets?: Array<{ key: string; value: string }>
     envs?: Record<string, string>
     gitToken?: string
+    /** a start of the Computer tab (AS2-B): a failure is not a run failure */
+    withoutRun?: boolean
 }
 
 export interface ProvisionSandboxResult {

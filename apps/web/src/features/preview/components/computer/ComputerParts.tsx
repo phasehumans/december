@@ -128,6 +128,66 @@ export const ComputerStateBox: React.FC<{
     </ComputerWallpaperBox>
 )
 
+/** a button on the dark card over the screen (Reconnect, Resume, Start computer) */
+export const computerCoverButtonClass =
+    'h-7 px-3 rounded-md border border-[#383736] bg-[#262626] text-[12px] font-medium text-white hover:bg-[#2F2F2F] transition-colors cursor-pointer outline-none focus-visible:border-[#87B2F4] disabled:opacity-60 disabled:cursor-default'
+
+/** G1: the small spinner of Connecting */
+export const ComputerSpinner: React.FC = () => (
+    <span
+        data-testid="computer-spinner"
+        aria-hidden
+        className="block h-4 w-4 rounded-full border-2 border-[#444] border-t-[#DDD] motion-safe:animate-spin"
+    />
+)
+
+/**
+ * G1, G2, G6 and paused: the screen's last picture dimmed (the December wallpaper when there is
+ * none) with a small dark card in the middle. With `size` it is a box of the screen's size;
+ * without, it covers the box it is in (the live screen's frame)
+ */
+export const ComputerCover: React.FC<{
+    picture: string | null
+    size?: BoxSize
+    testId?: string
+    children?: React.ReactNode
+}> = ({ picture, size, testId, children }) => (
+    <div
+        data-testid={testId}
+        className={cn(
+            'overflow-hidden bg-black font-sans select-none',
+            size ? 'relative shrink-0 m-auto' : 'absolute inset-0 z-[12]'
+        )}
+        style={size ? { width: size.width, height: size.height } : undefined}
+    >
+        {picture ? (
+            <img
+                data-testid="computer-cover-picture"
+                src={picture}
+                alt=""
+                draggable={false}
+                className="absolute inset-0 h-full w-full object-contain opacity-40"
+            />
+        ) : (
+            <img
+                data-testid="computer-wallpaper"
+                src={computerWallpaper}
+                alt=""
+                draggable={false}
+                className="absolute inset-0 h-full w-full object-cover opacity-60"
+            />
+        )}
+        <div className="absolute inset-0 flex items-center justify-center p-4">
+            <div
+                role="status"
+                className="flex max-w-full flex-col items-center gap-2 rounded-lg bg-[#121212]/85 px-4 py-3 text-center text-[13px] text-[#E6E6E6]"
+            >
+                {children}
+            </div>
+        </div>
+    </div>
+)
+
 /**
  * RC2-A: the agent's pointer, drawn over the stream at its last mouse place, with a ring on
  * a click. The ring is keyed by the step, so each click draws it again.

@@ -9,6 +9,8 @@ import { env } from './env'
 import { checkSignedInSession } from './middleware/auth.middleware'
 import { attachmentService } from './modules/attachment/attachment.service'
 import { getTokenIssuedAtMs } from './modules/auth/auth.utils'
+import { SOCKET_IO_UPGRADE_OPTIONS } from './modules/screen/screen.proxy'
+import { withEventSessionId } from './modules/screen/screen.utils'
 import { secretsService } from './modules/secrets/secrets.service'
 import { sessionService } from './modules/session/session.service'
 import { mergeHeldRun, toPromptWithMentions, toReviewBlock } from './modules/session/session.utils'
@@ -71,6 +73,8 @@ export function initSocket(httpServer: any) {
             threshold: 1024, // only compress payloads larger than 1kb
         },
         adapter: createAdapter(pubClient, subClient),
+        // the screen's websocket shares this http server: socket.io must not end it
+        ...SOCKET_IO_UPGRADE_OPTIONS,
     })
 
     // subscribe to all session events & terminal streams from redis (worker)
@@ -91,7 +95,11 @@ export function initSocket(httpServer: any) {
         if (pattern === 'session_events:*') {
             const sessionId = channel.replace('session_events:', '')
             try {
-                const event = typeof message === 'string' ? JSON.parse(message) : message
+                // screen and computer events name their session for the tabs (Q1)
+                const event: any = withEventSessionId(
+                    typeof message === 'string' ? JSON.parse(message) : message,
+                    sessionId
+                )
                 console.log(
                     `[SERVER CORE -> CLIENT] Relaying event '${event.type || 'unknown'}' to room session:${sessionId}`
                 )
@@ -121,7 +129,9 @@ export function initSocket(httpServer: any) {
                     // a charge or a run start reached a spend limit: the session pauses (#638)
                     event?.type === 'SpendLimitReached' ||
                     // the worker saved the end of the run: the cached lists are old now
-                    event?.type === 'RunClosed'
+                    event?.type === 'RunClosed' ||
+                    // the worker named the session: the cached lists show the old title
+                    event?.type === 'SessionTitle'
                 ) {
                     // failed, finished and low credits reach the inbox, email and push (#636)
                     sessionService.handleRunEvent({ sessionId, event }).catch((error: unknown) => {

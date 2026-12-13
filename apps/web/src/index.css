@@ -26,6 +26,15 @@
     --animate-chat-rise: chatRise 180ms ease-out both;
 }
 
+/* a shell without the focus keeps a still grey line (xterm draws it in the cursor colour,
+   with !important, from a style it adds later: this rule is more specific) */
+.xterm
+    .xterm-screen
+    .xterm-rows:not(.xterm-focus)
+    .xterm-cursor.xterm-cursor-bar:not(.xterm-cursor-blink) {
+    box-shadow: 1px 0 0 #5e5d5c inset !important;
+}
+
 @keyframes chatRowIn {
     0% {
         opacity: 0;

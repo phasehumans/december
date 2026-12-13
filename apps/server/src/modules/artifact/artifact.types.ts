@@ -31,3 +31,15 @@ export type ContentDisposition = {
     name: string
     download: boolean
 }
+
+export type ByteRangeOf = {
+    /** the Range header, if any */
+    header: string | undefined
+    size: number
+}
+
+/** inclusive byte offsets */
+export type ByteRange = {
+    start: number
+    end: number
+}

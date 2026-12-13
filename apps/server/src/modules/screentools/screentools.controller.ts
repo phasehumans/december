@@ -3,6 +3,7 @@ import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
 
 import {
+    artifactOpenParamsSchema,
     openPortBodySchema,
     restartBodySchema,
     screenSizeBodySchema,
@@ -58,6 +59,13 @@ const openPort = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'port opened', result)
 })
 
+const openArtifact = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUserId(req)
+    const { id, artifactId } = artifactOpenParamsSchema.parse(req.params)
+    const result = await screenToolsService.openArtifact({ userId, sessionId: id, artifactId })
+    return sendSuccess(res, 'artifact opened', result)
+})
+
 const saveScreenshot = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUserId(req)
     const { id } = screenToolsParamsSchema.parse(req.params)
@@ -70,5 +78,6 @@ export const screenToolsController = {
     readClipboard,
     setSize,
     openPort,
+    openArtifact,
     saveScreenshot,
 }

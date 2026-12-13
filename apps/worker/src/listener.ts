@@ -48,6 +48,7 @@ import { mergeSessionConfig } from './pull-request-tool'
 import { publishWhenReady, subscribeWhenReady } from './redis-subscriber'
 import { moveMessagesToEnd } from './run-steering'
 import { closeStoppedTurn, createInterruptHub } from './run-stop'
+import { rememberSeenPorts } from './seen-ports'
 import { checkRunSpend, prismaSpendLimitStore, spendLimitEvent } from './spend-limits'
 
 import type { BillingSource } from './llm-source'
@@ -584,6 +585,8 @@ export async function updateSandboxListeningPort(
         void syncPortIcons({ sessionId, sandbox, ports })
         const pickedPort = pickWebPreviewPort(ports)
         if (pickedPort) {
+            // G4: the ⋯ menu shows a port that stops later as not running
+            await rememberSeenPorts({ redis: redisPub, sessionId, ports })
             const previewUrl = await E2BSandboxService.getPreviewUrl({
                 sessionId,
                 port: pickedPort,
@@ -1084,7 +1087,7 @@ export async function processGrpcStream(
 /** sends one event of a run to the server (redis `session_events:<sessionId>`) */
 export type PublishRunEvent = (sessionId: string, event: Record<string, unknown>) => Promise<void>
 
-const publishRunEvent: PublishRunEvent = async (sessionId, event) => {
+export const publishRunEvent: PublishRunEvent = async (sessionId, event) => {
     // waits while the connection opens: CreditsLow and SpendLimitReached are sent once
     await publishWhenReady({
         client: redisPub,

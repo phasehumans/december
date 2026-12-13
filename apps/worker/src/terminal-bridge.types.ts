@@ -30,7 +30,12 @@ export interface TerminalPtySession {
     attachedCount: number
     buffer: string
     isSpawning: boolean
+    /** keys typed while the shell starts */
     inputQueue: string[]
+    /** keys for the running shell that wait for the send on its way */
+    outbox: string
+    /** a send to the PTY is on its way: new keys wait in the outbox */
+    isSending: boolean
 }
 
 export interface HandleTerminalInputInput {

@@ -247,6 +247,8 @@ const newPtySession = (
     buffer: '',
     isSpawning: false,
     inputQueue: [],
+    outbox: '',
+    isSending: false,
 })
 
 const queueInput = (session: TerminalPtySession, input: string) => {
@@ -287,6 +289,43 @@ const sendInputToPty = async (
             // Intentionally swallowed: Handle sendStdin fallback
         })
     }
+}
+
+/** keys for a running shell, in the order they came; past 64 KB waiting they are dropped */
+const addKeys = (session: TerminalPtySession, input: string) => {
+    if (session.outbox.length + input.length > MAX_INPUT_QUEUE_LENGTH) return
+    session.outbox += input
+}
+
+/**
+ * Sends a shell's waiting keys. One send at a time per shell: the keys typed while a send
+ * is on its way go together in the next one, so fast typing costs a few trips to the
+ * sandbox and not one trip per key.
+ */
+const sendKeys = async (session: TerminalPtySession): Promise<void> => {
+    if (session.isSending) return
+    session.isSending = true
+    try {
+        while (session.outbox) {
+            const keys = session.outbox
+            session.outbox = ''
+            // a closed shell or a new PTY of the same shell: these keys are not for it
+            if (getShell(session.sessionId, session.shellId) !== session || session.pid <= 0) {
+                return
+            }
+            await sendInputToPty(session.sandbox, session.pid, session.handle, keys)
+        }
+    } finally {
+        session.isSending = false
+    }
+}
+
+/** terminal input is sandbox activity: it keeps the sandbox from the idle pause (the
+ * service itself calls E2B at most once a minute) */
+const keepAliveForInput = (sessionId: string) => {
+    void E2BSandboxService.keepSandboxAlive({ sessionId }).catch(() => {
+        // Intentionally swallowed: keep-alive is best effort
+    })
 }
 
 const killShell = async (session: TerminalPtySession): Promise<void> => {
@@ -405,13 +444,11 @@ const ensurePtySession = async (
         session.cols = effectiveCols
         session.rows = effectiveRows
 
-        // Flush any queued input that arrived while PTY was booting
+        // the keys typed while the shell started go first, in one send, before any new key
         if (session.inputQueue.length > 0) {
-            const queueToFlush = [...session.inputQueue]
+            addKeys(session, session.inputQueue.join(''))
             session.inputQueue = []
-            for (const item of queueToFlush) {
-                await sendInputToPty(sandbox, pid, handle, item)
-            }
+            await sendKeys(session)
         }
 
         if (pid > 0) {
@@ -436,19 +473,36 @@ const reportNoShell = async (sessionId: string) => {
     await releaseSession(sessionId)
 }
 
+/** a shell that takes keys now */
+const isRunning = (shell: TerminalPtySession): boolean => shell.pid > 0 && !shell.isSpawning
+
 const handleTerminalInput = async (data: HandleTerminalInputInput): Promise<void> => {
     const { sessionId, shellId = DEFAULT_SHELL_ID, data: inputData } = data
     if (!inputData || !SHELL_ID.test(shellId)) return
+
+    // a running shell: the keys skip the session's job queue, so a new shell, a resize or
+    // the keys of another shell never wait behind them (B3). They are added before any
+    // await, so they keep the order they came in.
+    const running = getShell(sessionId, shellId)
+    if (running && isRunning(running)) {
+        addKeys(running, inputData)
+        if (!(await isOwner(sessionId))) {
+            running.outbox = ''
+            return
+        }
+        keepAliveForInput(sessionId)
+        await sendKeys(running)
+        return
+    }
+
     await jobs.run(sessionId, async () => {
         if (!(await isOwner(sessionId))) return
-        // terminal input is sandbox activity: it keeps the sandbox from the idle pause
-        void E2BSandboxService.keepSandboxAlive({ sessionId }).catch(() => {
-            // Intentionally swallowed: keep-alive is best effort
-        })
+        keepAliveForInput(sessionId)
 
         const current = getShell(sessionId, shellId)
-        if (current && current.pid > 0 && !current.isSpawning) {
-            await sendInputToPty(current.sandbox, current.pid, current.handle, inputData)
+        if (current && isRunning(current)) {
+            addKeys(current, inputData)
+            await sendKeys(current)
             return
         }
 

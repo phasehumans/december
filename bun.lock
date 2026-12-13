@@ -324,6 +324,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "@novnc/novnc@1.7.0": "patches/@novnc%2Fnovnc@1.7.0.patch",
+  },
   "overrides": {
     "ioredis": "5.11.1",
     "path-to-regexp": "8.0.0",

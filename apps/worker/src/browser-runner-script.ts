@@ -177,6 +177,31 @@ const context = await playwright.chromium.launchPersistentContext(PROFILE_DIR, {
         '--remote-debugging-port=' + DEVTOOLS_PORT,
     ],
 })
+// "Keep logins" (DV2-B): a kept profile brings the cookies Chromium held in memory (also
+// the session cookies, which its Cookies file never has). They are added once, then the
+// file goes; the values are never printed
+const KEPT_COOKIES_PATH = path.join(PROFILE_DIR, 'december-cookies.json')
+if (fs.existsSync(KEPT_COOKIES_PATH)) {
+    let kept = []
+    try {
+        kept = JSON.parse(fs.readFileSync(KEPT_COOKIES_PATH, 'utf8'))
+    } catch {
+        process.stderr.write('december-browser-daemon: the kept cookies could not be read\n')
+    }
+    fs.rmSync(KEPT_COOKIES_PATH, { force: true })
+    if (Array.isArray(kept) && kept.length > 0) {
+        try {
+            await context.addCookies(kept)
+        } catch {
+            // one bad cookie fails the whole list: add them one by one
+            for (const cookie of kept) {
+                await context.addCookies([cookie]).catch(() => {
+                    // Intentionally swallowed: a cookie Chromium refuses is left out
+                })
+            }
+        }
+    }
+}
 for (const page of context.pages()) watch(page)
 context.on('page', watch)
 if (context.pages().length === 0) await context.newPage()

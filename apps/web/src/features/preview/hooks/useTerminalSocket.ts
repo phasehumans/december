@@ -2,7 +2,7 @@ import React from 'react'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
 
-import { API_BASE_URL } from '@/shared/api/client'
+import { getWebSocketUrl } from '@/shared/config/env'
 
 /** the socket to the shells: on the way, up, or lost */
 export type TerminalSocketState = 'connecting' | 'connected' | 'lost'
@@ -130,8 +130,8 @@ export const useTerminalSocket = (
         import('socket.io-client')
             .then(({ io }) => {
                 if (!isMounted) return
-                const baseUrl = API_BASE_URL.replace('/api/v1', '')
-                socket = io(baseUrl, {
+                // the socket server itself (:4000 locally), not the page's same-origin api proxy
+                socket = io(getWebSocketUrl(), {
                     path: '/socket.io/',
                     withCredentials: true,
                     // keep trying: a server restart or a deploy must not leave the terminal dead

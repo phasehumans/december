@@ -19,9 +19,12 @@ interface AddToPromptDetail {
     text: string
 }
 
-/** CU14-A: the prompt of the "Test the app" button */
+/**
+ * CU14-A + DV1-B: the prompt of the "Test the app" button. The agent tests in the
+ * computer's Chromium and records it (the computer tool's start_recording/stop_recording)
+ */
 export const TEST_APP_PROMPT =
-    'Start the app and try this change on the computer. Take screenshots of what you check and share them.'
+    'Test this change on the computer. Start the app if it is not running and open it in Chromium on the desktop. Start a screen recording with the computer tool, click through what changed, then stop the recording. Take screenshots of what you check and share them with the recording.'
 
 /** RC12-A: the words that go with a picture of the screen */
 export const SCREEN_AREA_TEXT = 'On the screen: '

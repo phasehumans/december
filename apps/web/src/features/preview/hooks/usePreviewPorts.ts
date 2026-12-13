@@ -26,10 +26,12 @@ export const previewUrlForPort = (
 /**
  * The ports of the session's app (B1): read once when the workspace opens, so the preview
  * link is back after a reload; the live PreviewPortDetected event keeps it fresh after that.
+ * `apps` (G4): every port the read saw, with running false for one that stopped listening
  */
 export const usePreviewPorts = (sessionId: string | null | undefined) => {
     const previewPorts = useAppStore((state) => state.previewPorts)
     const setPreviewPorts = useAppStore((state) => state.setPreviewPorts)
+    const [apps, setApps] = React.useState<{ sessionId: string; list: unknown[] } | null>(null)
 
     React.useEffect(() => {
         if (!sessionId) return
@@ -38,6 +40,8 @@ export const usePreviewPorts = (sessionId: string | null | undefined) => {
             .getSessionPreviewPort(sessionId)
             .then((res) => {
                 if (!isCurrent) return
+                const list = (res as { apps?: unknown }).apps
+                setApps({ sessionId, list: Array.isArray(list) ? list : [] })
                 setPreviewPorts({
                     sessionId,
                     port: res.port ?? null,
@@ -53,5 +57,8 @@ export const usePreviewPorts = (sessionId: string | null | undefined) => {
         }
     }, [sessionId, setPreviewPorts])
 
-    return previewPorts && previewPorts.sessionId === sessionId ? previewPorts : null
+    return {
+        ports: previewPorts && previewPorts.sessionId === sessionId ? previewPorts : null,
+        apps: apps && apps.sessionId === sessionId ? apps.list : [],
+    }
 }

@@ -10,6 +10,7 @@ import { appUrl } from '../../shared/urls'
 import { attachmentService } from '../attachment/attachment.service'
 import { auditService } from '../audit/audit.service'
 import { billingService } from '../billing/billing.service'
+import { browserProfileService } from '../browserprofile/browserprofile.service'
 import { notificationService } from '../notification/notification.service'
 import { sessionService } from '../session/session.service'
 
@@ -762,6 +763,11 @@ const deleteAccount = async (data: DeleteAccount) => {
     // when a stop cannot be queued, nothing is deleted and the user can try again
     await sessionService.stopAllSessions({ userId })
     await authRepository.deleteAccount(userId)
+    // kept logins (DV2-B) are secrets: their files go now, the rows went with the delete.
+    // a failure leaves them for the 90-day purge, which removes them again
+    await browserProfileService.deleteUserProfiles({ userId }).catch((error: unknown) => {
+        console.error(`[Auth] could not remove the kept logins of ${userId}:`, error)
+    })
     await sessionCache.invalidateUser(userId)
     await removeSignedOutPush({ userId })
 }
@@ -968,6 +974,7 @@ const purgeDeletedAccounts = async (data: PurgeDeletedAccounts) => {
             for (const project of account.projects) {
                 await deletePrefix(projectPrefix(project.id))
             }
+            await browserProfileService.deleteUserProfiles({ userId: account.id })
             const { count } = await authRepository.purgeAccount(account.id)
             purged += count
         } catch (error) {

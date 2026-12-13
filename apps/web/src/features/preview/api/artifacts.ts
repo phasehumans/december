@@ -47,7 +47,16 @@ const remove = (sessionId: string, artifactId: string) =>
         { method: 'DELETE' }
     )
 
-export const artifactsAPI = { list, contentBlob, downloadUrl, remove }
+/**
+ * ONE1-B: opens an HTML artifact in the Chromium of the session's computer. The server
+ * answers 409 with words when the screen is not live
+ */
+const openOnComputer = (sessionId: string, artifactId: string) =>
+    apiRequest<unknown>(`${artifactsPath(sessionId)}/${encodeURIComponent(artifactId)}/open`, {
+        method: 'POST',
+    })
+
+export const artifactsAPI = { list, contentBlob, downloadUrl, remove, openOnComputer }
 
 export const sessionArtifactsKey = (sessionId: string | null | undefined) =>
     ['session-artifacts', sessionId ?? null] as const

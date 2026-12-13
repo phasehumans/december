@@ -15,7 +15,12 @@ import { readJobAttachments } from './attachments'
 import { checkSavedMcpServer, readNameList } from './connections'
 import { E2BSandboxService } from './e2b-sandbox.service'
 import { startWorkerHeartbeat } from './heartbeat'
-import { processGrpcStream, subscribeToInterrupts } from './listener'
+import {
+    chargeRunUsage,
+    processGrpcStream,
+    publishRunEvent,
+    subscribeToInterrupts,
+} from './listener'
 import {
     loadOwnKeyProvider,
     loadWalletProvider,
@@ -25,6 +30,8 @@ import {
     tagOwnKeyErrors,
     WalletUnavailableError,
 } from './llm-source'
+import { readPreviousStatus, runMachineStart } from './machine-start'
+import { createMachineStartDeps } from './machine-start-deps'
 import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steering'
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
 import { IdleSandboxSweeper } from './sandbox-limits'
@@ -32,6 +39,7 @@ import { ScreenRelayService } from './screen-relay.service'
 import { screenSleep } from './screen-sleep'
 import { createSandboxScreenSleeper } from './screen-sleep-sandbox'
 import { ScreenService } from './screen.service'
+import { nameSessionAfterRun } from './session-title'
 import {
     checkRunSpend,
     clearStaleHeldRun,
@@ -127,17 +135,23 @@ export const worker = new Worker(
                     sessionId,
                     tz: job.data.tz,
                     getSandbox: () => E2BSandboxService.getSessionSandbox({ sessionId }),
+                    verify: job.data.verify === true,
                 })
             }
-            // the Resume button of the Computer and Terminal tabs
-            if (action === 'resume') {
+            // the Resume button of the Computer and Terminal tabs, and Start computer (AS2-B)
+            if (action === 'resume' || action === 'start') {
                 if (!sessionId) return { status: 'SKIPPED', reason: 'no session' }
-                const woken = await E2BSandboxService.wakeSandbox({
-                    sessionId,
-                    userId,
-                    secrets: Array.isArray(secrets) ? secrets : undefined,
-                })
-                return { status: woken.status }
+                return runMachineStart(
+                    {
+                        action,
+                        sessionId,
+                        userId,
+                        sandboxId: typeof sandboxId === 'string' ? sandboxId : null,
+                        previousStatus: readPreviousStatus(job.data.previousStatus),
+                        secrets: Array.isArray(secrets) ? secrets : undefined,
+                    },
+                    createMachineStartDeps(() => redisConnection)
+                )
             }
             // the pause that follows a stop (#637) must not pause the sandbox under an agent
             // that is still going to run: a prompt sent after the stop holds the session
@@ -564,9 +578,28 @@ export const worker = new Worker(
                 billingSource,
                 stop,
                 steering,
-            }).catch((e: any) =>
-                console.error(`[WORKER ENGINE] Stream failed for session ${sessionId}`, e)
-            )
+            })
+                .catch((e: any) =>
+                    console.error(`[WORKER ENGINE] Stream failed for session ${sessionId}`, e)
+                )
+                .then(async () => {
+                    // after the run, a session still on its prompt title gets a short
+                    // model-written one, as in the terminal. it is paid like a step of the run
+                    if (!runLlm || !runModel) return
+                    const llm = runLlm
+                    const titleModel = runModel
+                    await nameSessionAfterRun({
+                        sessionId,
+                        llm,
+                        model: titleModel,
+                        charge: (usage) =>
+                            chargeRunUsage(sessionId, usage, billingSource, publishRunEvent),
+                        publish: (event) => publishRunEvent(sessionId, event),
+                    })
+                })
+                .catch((error: unknown) =>
+                    console.warn(`[WORKER ENGINE] could not name session ${sessionId}`, error)
+                )
 
             return { status: 'RUNNING', sandboxId: provisionResult.sandboxId, token }
         } catch (e: any) {

@@ -85,6 +85,40 @@ describe('Session Integration Tests', () => {
         createdSessionId = res.body.data.session.id
     })
 
+    it('2b. POST /api/v1/session - with no title, the first prompt names the session', async () => {
+        const res = await request(app)
+            .post('/api/v1/session')
+            .set('x-forwarded-for', getRandomIP())
+            .set('Authorization', `Bearer ${user1Token}`)
+            .send({
+                type: 'WEB',
+                prompt: 'The computer tab crashes with object is not iterable when the preview ports load after a reload',
+            })
+
+        expect(res.status).toBe(201)
+        const { id, title, titleSource } = res.body.data.session
+        // cut at a word, as the terminal does; the worker writes a short one after the run
+        expect(title).toBe('The computer tab crashes with object is not...')
+        expect(titleSource).toBe('PROMPT')
+
+        // a rename is never named again by the worker
+        const renamed = await request(app)
+            .patch(`/api/v1/session/${id}/rename`)
+            .set('x-forwarded-for', getRandomIP())
+            .set('Authorization', `Bearer ${user1Token}`)
+            .send({ title: 'Ports crash' })
+        expect(renamed.status).toBe(200)
+        const row = await prisma.session.findUnique({ where: { id } })
+        expect(row?.title).toBe('Ports crash')
+        expect(row?.titleSource).toBe('MANUAL')
+    })
+
+    it('2c. POST /api/v1/session - a given title stays and is not marked for naming', async () => {
+        const row = await prisma.session.findUnique({ where: { id: createdSessionId } })
+        expect(row?.title).toBe('Integration Test Session')
+        expect(row?.titleSource).toBeNull()
+    })
+
     it('3. GET /api/v1/session - returns user sessions with pagination', async () => {
         const res = await request(app)
             .get('/api/v1/session')

@@ -70,6 +70,33 @@ export const OPEN_PORT_SCRIPT = [
     `if DISPLAY=:0 timeout 30 december-open chromium "http://localhost:$PORT" >/dev/null 2>&1; then echo ${OPEN_MARKER}ok; else echo ${OPEN_MARKER}failed; fi`,
 ].join('\n')
 
+/** where an HTML artifact is written in the sandbox to open it on the screen (ONE1-B) */
+export const ARTIFACT_OPEN_DIR = '/home/user/.december/artifacts'
+
+/** opens $URL (a file:// address of an artifact) in the screen's Chromium (ONE1-B) */
+export const OPEN_FILE_SCRIPT = [
+    `if ! command -v december-open >/dev/null 2>&1; then echo ${OPEN_MARKER}none; exit 0; fi`,
+    `if DISPLAY=:0 timeout 30 december-open chromium "$URL" >/dev/null 2>&1; then echo ${OPEN_MARKER}ok; else echo ${OPEN_MARKER}failed; fi`,
+].join('\n')
+
+/** an artifact the agent shared as a web page */
+export const isHtmlArtifact = (data: { name: string; contentType: string }): boolean => {
+    const { name, contentType } = data
+    const base = contentType.split(';')[0]!.trim().toLowerCase()
+    return base === 'text/html' || /\.html?$/i.test(name)
+}
+
+/** the sandbox path of an artifact opened on the screen: a safe name that ends in .html */
+export const artifactOpenPath = (data: { artifactId: string; safeName: string }): string => {
+    const { artifactId, safeName } = data
+    const name = /\.html?$/i.test(safeName) ? safeName : `${safeName}.html`
+    return `${ARTIFACT_OPEN_DIR}/${artifactId}/${name}`
+}
+
+/** the file:// address of a sandbox path, each part encoded */
+export const toFileUrl = (path: string): string =>
+    `file://${path.split('/').map(encodeURIComponent).join('/')}`
+
 export const SCREENSHOT_SCRIPT = [
     'SHOT=$(mktemp /tmp/december-screen-shot-XXXXXX.jpg)',
     `if DISPLAY=:0 timeout 15 import -window root -quality 85 "jpeg:$SHOT" >/dev/null 2>&1; then printf '${SHOT_MARKER}'; base64 -w 0 "$SHOT"; echo; fi`,

@@ -6,7 +6,7 @@ export type SubBarStatus = 'live' | 'waiting' | 'off' | 'error' | 'control'
 
 const DOT_COLOURS: Record<SubBarStatus, string> = {
     live: 'bg-[#4ADE80]',
-    waiting: 'bg-[#8E8D8C] motion-safe:animate-pulse',
+    waiting: 'bg-[#8E8D8C]',
     off: 'bg-[#5E5D5C]',
     error: 'bg-[#F87171]',
     // the user has the Computer's screen (DT1-B)

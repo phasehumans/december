@@ -25,6 +25,10 @@ export interface ComputerMenuRow {
     opensDownloads?: boolean
     /** opens a level of its own rows (⋯ > Screen size) */
     children?: ComputerMenuRow[]
+    /** greyed, does nothing (G4: an app port that does not listen now) */
+    disabled?: boolean
+    /** the first click shows these words and keeps the menu open; the second one runs it */
+    confirmLabel?: string
 }
 
 const formatSize = (bytes: number) => {
@@ -106,12 +110,15 @@ export const ComputerMenu: React.FC<{
     const [isOpen, setIsOpen] = React.useState(false)
     // main, downloads, or the id of a row with its own rows
     const [level, setLevel] = React.useState<string>('main')
+    // the row whose confirm words show (DV2-B Keep logins)
+    const [armed, setArmed] = React.useState<string | null>(null)
     const menuRef = React.useRef<HTMLDivElement | null>(null)
     const triggerRef = React.useRef<HTMLButtonElement | null>(null)
     const downloads = useDownloads(loadDownloads)
     const close = React.useCallback(() => {
         setIsOpen(false)
         setLevel('main')
+        setArmed(null)
     }, [])
 
     React.useEffect(() => {
@@ -126,6 +133,11 @@ export const ComputerMenu: React.FC<{
     useMenuKeys(isOpen && !isPhone, menuRef, triggerRef, close)
 
     const pick = (row: ComputerMenuRow) => {
+        if (row.disabled) return
+        if (row.confirmLabel && armed !== row.id) {
+            setArmed(row.id)
+            return
+        }
         if (row.children) {
             setLevel(row.id)
             return
@@ -148,16 +160,23 @@ export const ComputerMenu: React.FC<{
         level === 'main' || level === 'downloads'
             ? null
             : (shown.flat().find((row) => row.id === level && row.children) ?? null)
+    const labelOf = (row: ComputerMenuRow) =>
+        armed === row.id && row.confirmLabel ? row.confirmLabel : row.label
     const radioRow = (row: ComputerMenuRow) => (
         <button
             key={row.id}
             type="button"
             role={row.checked === undefined ? 'menuitem' : 'menuitemradio'}
             aria-checked={row.checked}
+            aria-disabled={row.disabled || undefined}
             onClick={() => pick(row)}
-            className={menuRowClass}
+            className={cn(
+                menuRowClass,
+                row.disabled &&
+                    'text-[#6E6D6C] cursor-default hover:bg-transparent hover:text-[#6E6D6C]'
+            )}
         >
-            <span className="truncate">{row.label}</span>
+            <span className="truncate">{labelOf(row)}</span>
             {row.checked && <Check className="ml-auto h-3.5 w-3.5 text-[#8E8D8C]" />}
             {row.children && <ChevronRight className="ml-auto h-3.5 w-3.5 text-[#8E8D8C]" />}
         </button>
@@ -258,7 +277,13 @@ export const ComputerMenu: React.FC<{
                         (levelRow ? levelRow.children! : shown.flat()).map((row) => (
                             <SheetRow
                                 key={row.id}
-                                label={row.label}
+                                label={
+                                    row.disabled ? (
+                                        <span className="text-[#6E6D6C]">{row.label}</span>
+                                    ) : (
+                                        labelOf(row)
+                                    )
+                                }
                                 active={row.checked}
                                 onClick={() => pick(row)}
                             />

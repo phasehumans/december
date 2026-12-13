@@ -14,11 +14,13 @@ import artifactRouter from './modules/artifact/artifact.routes'
 import attachmentRouter from './modules/attachment/attachment.routes'
 import authRouter from './modules/auth/auth.routes'
 import billingRouter from './modules/billing/billing.routes'
+import browserProfileRouter from './modules/browserprofile/browserprofile.routes'
 import byokRouter from './modules/byok/byok.routes'
 import cliRouter from './modules/cli/cli.routes'
 import connectionRouter from './modules/connection/connection.routes'
 import githubAppRouter from './modules/githubapp/githubapp.routes'
 import integrationsRouter from './modules/integration/integration.routes'
+import machineRouter from './modules/machine/machine.routes'
 import memoryRouter from './modules/memory/memory.routes'
 import notificationRouter from './modules/notification/notification.routes'
 import platformRouter from './modules/platform/platform.routes'
@@ -117,6 +119,9 @@ app.use('/api/v1/sessions', attachmentRouter)
 // screenshots and files the agent shared: GET/DELETE /session/:id/artifacts
 app.use('/api/v1/session', artifactRouter)
 app.use('/api/v1/sessions', artifactRouter)
+// "Keep logins" of the Computer tab (DV2-B): GET/POST/DELETE /session/:id/browser-profile
+app.use('/api/v1/session', browserProfileRouter)
+app.use('/api/v1/sessions', browserProfileRouter)
 // files in and out of the Computer tab's screen: /session/:id/screen/files, /screen/downloads
 app.use('/api/v1/session', screenFilesRouter)
 app.use('/api/v1/sessions', screenFilesRouter)
@@ -126,6 +131,9 @@ app.use('/api/v1/sessions', screenToolsRouter)
 // the Computer tab's real screen: /session/:id/screen, /screen/start, /screen/ticket, /screen/control
 app.use('/api/v1/session', screenRouter)
 app.use('/api/v1/sessions', screenRouter)
+// the Computer tab starts, wakes and pauses the computer: /session/:id/machine/start, /pause
+app.use('/api/v1/session', machineRouter)
+app.use('/api/v1/sessions', machineRouter)
 // the slash commands first: their /check and /review must not reach the /:id route
 app.use('/api/v1/session', sessionCommandRouter)
 app.use('/api/v1/sessions', sessionCommandRouter)

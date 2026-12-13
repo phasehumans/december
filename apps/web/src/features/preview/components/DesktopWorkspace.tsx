@@ -1,32 +1,35 @@
-import { Check, ChevronDown, Copy, ExternalLink, RotateCw } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { ComputerMenu, type ComputerMenuRow } from './computer/ComputerMenu'
 import {
     ComputerCaption,
+    ComputerCover,
     ComputerNote,
     ComputerPointerMark,
     ComputerPresencePill,
+    ComputerSpinner,
     ComputerStartScreen,
     ComputerStateBox,
     ComputerStepScrub,
     ComputerStepsButton,
     ComputerTakeOver,
+    computerCoverButtonClass,
     computerWallpaperButtonClass,
     computerWallpaperErrorClass,
     ComputerStepStrip,
     SelectAreaLayer,
 } from './computer/ComputerParts'
-import { WorkspaceEmptyState } from './WorkspaceEmptyState'
-import { WorkspaceSubBar, type SubBarStatus } from './WorkspaceSubBar'
+import { WorkspaceSubBar } from './WorkspaceSubBar'
 
 import type { BrowserStep, MachineStatus } from '@/features/preview/api/workspace'
 
 import { useAppStore } from '@/app/store'
 import { SCREEN_AREA_TEXT, requestAddToPrompt } from '@/features/chat/lib/promptRequest'
-import { screenAPI } from '@/features/preview/api/screen'
+import { browserProfileAPI, screenAPI } from '@/features/preview/api/screen'
 import { workspaceAPI } from '@/features/preview/api/workspace'
 import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
+import { useComputerMachine } from '@/features/preview/hooks/useComputerMachine'
 import {
     useComputerScreen,
     useComputerScreenState,
@@ -42,18 +45,23 @@ import {
     SCREEN_FILE_MAX_BYTES,
     SCREEN_FILE_MAX_MB,
     SCREEN_SIZE_PRESETS,
+    appPortUrl,
+    appPortsOf,
     fitScreen,
     onComputerStepRequest,
     pointerPlace,
     screenArea,
     screenPicture,
+    screenStartLimit,
     takeComputerStepRequest,
     updateComputerScreen,
 } from '@/features/preview/lib/computerScreen'
+import {
+    onComputerStartRequest,
+    takeComputerStartRequest,
+} from '@/features/preview/lib/computerStartRequest'
+import { AddCreditsModal } from '@/features/profile/components/AddCreditsModal'
 import { sessionAPI } from '@/features/sessions/api/session'
-import { listActionButtonClass } from '@/features/sessions/components/ListParts'
-import { Tooltip } from '@/shared/components/ui/Tooltip'
-import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -73,6 +81,7 @@ export interface DesktopWorkspaceProps {
     isVisible?: boolean
     /** the session's computer: off, starting, paused or ready */
     machineStatus?: MachineStatus
+    /** not used: the tab wakes the computer itself (AS1-B) so it can say why it could not */
     onResume?: () => void
     isResuming?: boolean
     /** puts text in the session's prompt box ("Ask the agent to fix") */
@@ -81,23 +90,23 @@ export interface DesktopWorkspaceProps {
     popout?: boolean
 }
 
-/** what the main view shows: the agent's computer, or the app on one port */
-type ViewPick = 'browser' | number | null
-
 /**
- * what the tab shows: the app's port, a state screen, or the real screen (live, lost). ended:
- * the sandbox is gone, the last pictures stay (DT14-A)
+ * what the tab shows. The computer (the sandbox): paused, waking (AS1-B), starting, refused
+ * (AS4-A), none yet (G3) or ended (G6). Its screen: starting, asleep, off, live or lost.
+ * SW1-B: the tab is always the desktop; the app opens in the desktop's Chromium (BAR2-A)
  */
 type ComputerView =
-    | 'preview'
     | 'paused'
+    | 'waking'
     | 'machine-starting'
+    | 'refused'
+    | 'no-machine'
+    | 'ended'
     | 'screen-starting'
     | 'sleeping'
     | 'live'
     | 'lost'
     | 'off'
-    | 'ended'
 
 const MAX_ERRORS_IN_PROMPT = 10
 const STRIP_STEPS = 10
@@ -106,6 +115,8 @@ const ALL_STEPS = 300
 const NOTE_MS = 3000
 /** CT2-B: the caption fades this long after a step */
 const CAPTION_MS = 3000
+/** AS3-A: a click while the session is still loading waits this long for its status */
+const START_REQUEST_WAIT_MS = 5000
 const CONTROL_HINT = 'Keys go to the computer · Esc twice to leave'
 
 const segClass = (active: boolean) =>
@@ -113,12 +124,6 @@ const segClass = (active: boolean) =>
         'px-2 py-0.5 rounded font-medium transition-colors cursor-pointer outline-none',
         active ? 'bg-[#2A2928] text-white' : 'text-[#8E8D8C] hover:text-white'
     )
-
-const iconButtonClass =
-    'p-1.5 text-[#8E8D8C] hover:text-white rounded hover:bg-white/5 transition-colors cursor-pointer'
-
-const timeAgo = (at?: number) =>
-    typeof at === 'number' && at > 0 ? formatRelativeTime(new Date(at).toISOString()) : null
 
 const errorText = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
@@ -155,16 +160,16 @@ const useElementSize = (element: HTMLElement | null) => {
     return size
 }
 
+const isFileDrag = (event: React.DragEvent) =>
+    Array.from(event.dataTransfer?.types ?? []).includes('Files')
+
 export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     sessionId,
     previewUrl,
     projectId,
-    iframeRef,
     isGenerating = false,
     isVisible = true,
     machineStatus = 'none' as MachineStatus,
-    onResume,
-    isResuming = false,
     onAskAgent,
     popout = false,
 }) => {
@@ -173,20 +178,19 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     const promptSessionId = projectId || sessionId
     const desktopViewport = useAppStore((state) => state.desktopViewport)
     const setDesktopViewport = useAppStore((state) => state.setDesktopViewport)
-    const previewPorts = usePreviewPorts(effectiveSessionId)
+    const { ports: previewPorts, apps: portStates } = usePreviewPorts(effectiveSessionId)
     const isPhone = useIsPhone()
     const isLandscapePhone = useIsLandscapePhone()
     // CU10-A: a phone only watches
     const watchOnly = isPhone || isLandscapePhone
     const screen = useComputerScreenState(effectiveSessionId)
+    const machine = useComputerMachine({ sessionId: promptSessionId, machineStatus })
 
     const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false)
     const [diagnosticsTab, setDiagnosticsTab] = useState<'console' | 'network'>('console')
-    const [copied, setCopied] = useState(false)
-    const [pick, setPick] = useState<ViewPick>(null)
-    // TM4 + TM3-B: a localhost:port link or "Open in Computer" in the Terminal shows that port
-    useEffect(() => onComputerPortRequest((port) => setPick(port)), [])
-    const [isPortMenuOpen, setIsPortMenuOpen] = useState(false)
+    // TM4 + TM3-B: a localhost:port link in the Terminal opens in the desktop's Chromium
+    const [pendingPort, setPendingPort] = useState<number | null>(null)
+    useEffect(() => onComputerPortRequest((port) => setPendingPort(port)), [])
     // every step the server keeps (CT4-B); the strip shows 10 of them
     const [allSteps, setAllSteps] = useState<BrowserStep[]>([])
     // a step picked in the strip: its picture shows until it is picked again
@@ -206,7 +210,23 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     const [isDragOver, setIsDragOver] = useState(false)
     const [uploading, setUploading] = useState(0)
     const [note, setNote] = useState<{ text: string; tone: 'blue' | 'plain' } | null>(null)
+    const [isCreditsOpen, setIsCreditsOpen] = useState(false)
     const stageSize = useElementSize(stage)
+
+    // Q #8: the tab is not mounted again for another session: nothing of the one before stays
+    const shownSessionRef = React.useRef(effectiveSessionId)
+    useEffect(() => {
+        if (shownSessionRef.current === effectiveSessionId) return
+        shownSessionRef.current = effectiveSessionId
+        setPendingPort(null)
+        setOpenStep(null)
+        setIsStripOpen(false)
+        setIsSelecting(false)
+        setIsDiagnosticsOpen(false)
+        setIsDragOver(false)
+        setNote(null)
+        setAllSteps([])
+    }, [effectiveSessionId])
 
     const showNote = useCallback((text: string, tone: 'blue' | 'plain' = 'plain') => {
         setNote({ text, tone })
@@ -313,58 +333,43 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
         return onComputerStepRequest(take)
     }, [effectiveSessionId, showStep])
 
-    // the app's ports: from /preview-port, or the one preview link a preview session has
-    const previewTargets = useMemo(() => {
-        const ports = new Set<number>()
-        if (previewPorts?.port) ports.add(previewPorts.port)
-        for (const port of previewPorts?.ports ?? []) ports.add(port)
-        if (typeof pick === 'number') ports.add(pick)
-        if (effectiveSessionId && ports.size > 0) {
-            return [...ports]
-                .sort((a, b) => a - b)
-                .map((port) => ({
-                    port,
-                    url: previewUrlForPort(
-                        effectiveSessionId,
-                        previewPorts?.previewUrl ?? previewUrl,
-                        port
-                    ),
-                }))
-        }
-        return previewUrl ? [{ port: null as number | null, url: previewUrl }] : []
-    }, [previewPorts, previewUrl, pick, effectiveSessionId])
+    // BAR2-A + G4: the app's ports, running ones first
+    const appPorts = useMemo(
+        () => appPortsOf(portStates, [previewPorts?.port ?? null, ...(previewPorts?.ports ?? [])]),
+        [portStates, previewPorts]
+    )
+    const appUrl = useCallback(
+        (port: number) => {
+            const base = previewPorts?.previewUrl ?? previewUrl ?? null
+            return (
+                appPortUrl(base, port) ??
+                (effectiveSessionId ? previewUrlForPort(effectiveSessionId, base, port) : '')
+            )
+        },
+        [previewPorts, previewUrl, effectiveSessionId]
+    )
 
     const isReady = machineStatus === 'ready'
     const lastPicture = screen.lastPicture || desktopViewport?.screenshot || null
-    // the real screen runs, starts or sleeps: it is the Computer's main view
-    const hasScreen =
-        isReady &&
-        (screen.status === 'live' ||
-            screen.status === 'starting' ||
-            screen.status === 'sleeping' ||
-            (screen.status === 'unknown' && isVisible))
     // the old picture feed of the agent's browser, while the real screen is off
-    const feed = useScreenFeed(effectiveSessionId, isVisible && isReady && screen.status === 'off')
+    const feed = useScreenFeed(
+        effectiveSessionId,
+        isVisible && isReady && screen.status === 'off' && !screen.pausing
+    )
     const isFeedLive = feed.status === 'live' && Boolean(feed.frame)
-    const hasBrowser = hasScreen || isFeedLive || Boolean(lastPicture)
 
-    // the view: what the user picked, else the computer when it has something, else the app
-    const pickedTarget =
-        typeof pick === 'number' ? previewTargets.find((t) => t.port === pick) : undefined
-    const previewTarget =
-        pick === 'browser'
-            ? undefined
-            : (pickedTarget ??
-              (pick === null &&
-              !hasBrowser &&
-              machineStatus !== 'paused' &&
-              machineStatus !== 'starting'
-                  ? previewTargets[0]
-                  : undefined))
-    const isPreview = Boolean(previewTarget)
+    // G6: the session had a computer (in this visit, or a picture or steps of one)
+    const [sawMachineOf, setSawMachineOf] = useState<string | null>(null)
+    useEffect(() => {
+        if (machineStatus !== 'none' && effectiveSessionId) setSawMachineOf(effectiveSessionId)
+    }, [machineStatus, effectiveSessionId])
+    const hadMachine =
+        (Boolean(effectiveSessionId) && sawMachineOf === effectiveSessionId) ||
+        Boolean(lastPicture) ||
+        allSteps.length > 0
 
     const hasControl = screen.control === 'user' && !watchOnly
-    const watch = isVisible && !isPreview && stageSize.width > 0 && stageSize.height > 0
+    const watch = isVisible && stageSize.width > 0 && stageSize.height > 0
     const computer = useComputerScreen({
         sessionId: effectiveSessionId,
         screen,
@@ -379,20 +384,67 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
         isPhone: watchOnly,
     })
 
+    // Q #5: a start that says starting for 2 min has failed; Try again starts it once more
+    const isScreenStarting = isReady && screen.status === 'starting'
+    const [startRound, setStartRound] = useState(0)
+    const [isStartStuck, setIsStartStuck] = useState(false)
+    useEffect(() => {
+        setIsStartStuck(false)
+        if (!isScreenStarting) return
+        const timer = setTimeout(() => setIsStartStuck(true), screenStartLimit.ms)
+        return () => clearTimeout(timer)
+    }, [isScreenStarting, effectiveSessionId, startRound])
+
     let view: ComputerView
-    if (isPreview) view = 'preview'
+    if (isReady) {
+        // E #3: the screen went off for a pause: Paused at once, before SandboxStatus PAUSED
+        if (screen.status === 'off' && screen.pausing) view = 'paused'
+        else if (screen.status === 'starting') view = 'screen-starting'
+        else if (screen.status === 'sleeping') view = 'sleeping'
+        else if (screen.status === 'off') view = 'off'
+        else if (computer.connection === 'lost') view = 'lost'
+        else view = 'live'
+    } else if (machine.phase === 'waking') view = 'waking'
+    else if (machine.phase === 'starting' || machineStatus === 'starting') {
+        view = 'machine-starting'
+    } else if (machine.refusal) view = 'refused'
     else if (machineStatus === 'paused') view = 'paused'
-    else if (machineStatus === 'starting') view = 'machine-starting'
-    else if (!isReady) view = 'ended'
-    else if (screen.status === 'starting') view = 'screen-starting'
-    else if (screen.status === 'sleeping') view = 'sleeping'
-    else if (screen.status === 'off') view = 'off'
-    else if (computer.connection === 'lost') view = 'lost'
-    else view = 'live'
+    else view = hadMachine ? 'ended' : 'no-machine'
 
     const isStream = view === 'live' || view === 'lost'
     const isConnected = view === 'live' && computer.connection === 'connected'
     const canAct = isConnected && !watchOnly
+
+    // AS1-B + AS3-A: a click on the Computer tab (or Test the app, Open on the computer) wakes a
+    // paused computer at once; a page load on the tab never does
+    const [startRequestAt, setStartRequestAt] = useState<number | null>(null)
+    useEffect(() => {
+        const take = () => {
+            if (takeComputerStartRequest([effectiveSessionId, promptSessionId])) {
+                setStartRequestAt(Date.now())
+            }
+        }
+        take()
+        return onComputerStartRequest(take)
+    }, [effectiveSessionId, promptSessionId])
+    const { wake: wakeMachine, clearRefusal } = machine
+    useEffect(() => {
+        if (startRequestAt === null) return
+        if (machineStatus === 'paused') {
+            setStartRequestAt(null)
+            // AS4-A: a new click asks again; nothing retries by itself
+            clearRefusal()
+            void wakeMachine()
+            return
+        }
+        if (machineStatus !== 'none') {
+            setStartRequestAt(null)
+            return
+        }
+        // the session may still be loading: its status comes in a moment
+        const timer = setTimeout(() => setStartRequestAt(null), START_REQUEST_WAIT_MS)
+        return () => clearTimeout(timer)
+    }, [startRequestAt, machineStatus, wakeMachine, clearRefusal])
 
     // DT2-B: the agent uses the screen (a step in the last 20 s, or its turn runs)
     const agent = useAgentOnScreen(effectiveSessionId, isGenerating)
@@ -475,7 +527,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
         return () => document.removeEventListener('keydown', onKey)
     }, [stripKeys, allSteps, openIndex, showStep, closeStrip])
 
-    // DT7-A: the hint when control starts
+    // DT7-A: the hint when control starts, said on the screen
     useEffect(() => {
         if (hasControl) showNote(CONTROL_HINT, 'blue')
     }, [hasControl, showNote])
@@ -490,29 +542,59 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     const zoom = usePinchZoom(watchOnly && isStream)
 
     const browserUrl = desktopViewport?.url || ''
-    const activeUrl = isPreview ? previewTarget!.url : browserUrl
-    const lastPictureAgo = timeAgo(desktopViewport?.timestamp)
-
     const consoleErrors = desktopViewport?.consoleErrors || []
     const networkErrors = desktopViewport?.networkErrors || []
     const totalErrors = consoleErrors.length + networkErrors.length
 
-    const handleCopyUrl = async () => {
-        if (!activeUrl) return
-        try {
-            await navigator.clipboard.writeText(activeUrl)
-            setCopied(true)
-            setTimeout(() => setCopied(false), 2000)
-        } catch {
-            // Intentionally swallowed: Clipboard copy fallback handled
-        }
-    }
+    const runAction = useCallback(
+        async (work: () => Promise<unknown>, fallback: string, done?: string) => {
+            try {
+                await work()
+                if (done) showNote(done)
+            } catch (error) {
+                showNote(errorText(error, fallback))
+            }
+        },
+        [showNote]
+    )
 
-    const handleRefresh = () => {
-        if (iframeRef?.current && previewTarget) {
-            iframeRef.current.src = previewTarget.url
+    // TM4: the port the Terminal asked for opens in the desktop's Chromium once it is live
+    useEffect(() => {
+        if (pendingPort === null || !isConnected || !effectiveSessionId) return
+        const port = pendingPort
+        setPendingPort(null)
+        void runAction(
+            () => screenAPI.openPort(effectiveSessionId, port),
+            `Could not open :${port}`
+        )
+    }, [pendingPort, isConnected, effectiveSessionId, runAction])
+
+    // DV2-B: whether logins of this repo are kept (Forget logins)
+    const [loginsSaved, setLoginsSaved] = useState<{ sessionId: string; saved: boolean } | null>(
+        null
+    )
+    const loginsReadRef = React.useRef<string | null>(null)
+    useEffect(() => {
+        if (!effectiveSessionId || !isVisible) return
+        if (loginsReadRef.current === effectiveSessionId) return
+        loginsReadRef.current = effectiveSessionId
+        let isCurrent = true
+        browserProfileAPI
+            .get(effectiveSessionId)
+            .then((state) => {
+                if (isCurrent) {
+                    setLoginsSaved({ sessionId: effectiveSessionId, saved: Boolean(state?.saved) })
+                }
+            })
+            .catch((error: unknown) => {
+                console.warn('[computer] could not read the kept logins', error)
+            })
+        return () => {
+            isCurrent = false
         }
-    }
+    }, [effectiveSessionId, isVisible])
+    const hasSavedLogins =
+        loginsSaved?.sessionId === effectiveSessionId && Boolean(loginsSaved?.saved)
 
     const handlePickStep = (step: BrowserStep) => {
         if (openStep?.id === step.id) {
@@ -576,26 +658,90 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
         }
     }
     const canDrop = canAct && Boolean(effectiveSessionId)
-    const isFileDrag = (event: React.DragEvent) =>
-        Array.from(event.dataTransfer?.types ?? []).includes('Files')
+    // IM5-B: a file dragged anywhere over the tab shows the drop target on the screen
+    const dropHandlers = canDrop
+        ? {
+              onDragEnter: (event: React.DragEvent) => {
+                  if (isFileDrag(event)) setIsDragOver(true)
+              },
+              onDragOver: (event: React.DragEvent) => {
+                  if (!isFileDrag(event)) return
+                  event.preventDefault()
+                  setIsDragOver(true)
+              },
+              onDragLeave: (event: React.DragEvent) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                      setIsDragOver(false)
+                  }
+              },
+              onDrop: (event: React.DragEvent) => void handleDrop(event),
+          }
+        : {}
+    // a drag that ends outside the window leaves no target behind
+    useEffect(() => {
+        if (!isDragOver) return
+        const clear = () => setIsDragOver(false)
+        window.addEventListener('dragend', clear)
+        window.addEventListener('drop', clear)
+        return () => {
+            window.removeEventListener('dragend', clear)
+            window.removeEventListener('drop', clear)
+        }
+    }, [isDragOver])
 
-    const runAction = useCallback(
-        async (work: () => Promise<unknown>, fallback: string, done?: string) => {
-            try {
-                await work()
-                if (done) showNote(done)
-            } catch (error) {
-                showNote(errorText(error, fallback))
-            }
-        },
-        [showNote]
+    const copyText = useCallback(
+        (text: string) =>
+            void runAction(() => navigator.clipboard.writeText(text), 'Could not copy', 'Copied'),
+        [runAction]
     )
 
-    // DT11-A, DT12-A, CT1-B: the ⋯ menu
+    // DT11-A, DT12-A, BAR2-A: the ⋯ menu
     const menuGroups: ComputerMenuRow[][] = []
-    if (effectiveSessionId && isReady) {
+    if (effectiveSessionId) {
         const sid = effectiveSessionId
-        if (screen.status === 'off' || screen.status === 'sleeping') {
+        // BAR2-A + SW2-A + G4: the app first. A phone opens it in its own browser (ONE4-B)
+        if (isReady && appPorts.length > 0) {
+            const running = appPorts.filter((app) => app.running)
+            const appRows: ComputerMenuRow[] = running.map((app) => ({
+                id: `open-${app.port}`,
+                label: `Open app :${app.port}`,
+                onClick: watchOnly
+                    ? () => void window.open(appUrl(app.port), '_blank', 'noopener,noreferrer')
+                    : () =>
+                          void runAction(
+                              () => screenAPI.openPort(sid, app.port),
+                              `Could not open :${app.port}`
+                          ),
+            }))
+            for (const app of appPorts.filter((item) => !item.running)) {
+                appRows.push({
+                    id: `stopped-${app.port}`,
+                    label: `App :${app.port} · not running`,
+                    disabled: true,
+                })
+            }
+            for (const app of running) {
+                if (!watchOnly) {
+                    appRows.push({
+                        id: `browser-${app.port}`,
+                        label: `Open :${app.port} in your browser`,
+                        onClick: () =>
+                            void window.open(appUrl(app.port), '_blank', 'noopener,noreferrer'),
+                    })
+                }
+                appRows.push({
+                    id: `copy-${app.port}`,
+                    label: running.length > 1 ? `Copy link :${app.port}` : 'Copy link',
+                    onClick: () => copyText(appUrl(app.port)),
+                })
+            }
+            menuGroups.push(appRows)
+        }
+        if (
+            isReady &&
+            !screen.pausing &&
+            (screen.status === 'off' || screen.status === 'sleeping')
+        ) {
             menuGroups.push([
                 {
                     id: 'start',
@@ -703,24 +849,54 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
             )
         }
         menuGroups.push(look)
-        menuGroups.push([{ id: 'downloads', label: 'Downloads', opensDownloads: true }])
-        // CT6-C: the app in the screen's Chromium
+        if (isReady)
+            menuGroups.push([{ id: 'downloads', label: 'Downloads', opensDownloads: true }])
+        // DV2-B: keep the screen's Chromium logins for the next sessions of this repo
+        const logins: ComputerMenuRow[] = []
         if (isConnected) {
-            menuGroups.push(
-                previewTargets
-                    .filter((target): target is { port: number; url: string } =>
-                        Boolean(target.port)
-                    )
-                    .map((target) => ({
-                        id: `open-${target.port}`,
-                        label: `Open :${target.port} in the desktop`,
-                        onClick: () =>
-                            void runAction(async () => {
-                                await screenAPI.openPort(sid, target.port)
-                                setPick('browser')
-                            }, `Could not open :${target.port}`),
-                    }))
-            )
+            logins.push({
+                id: 'keep-logins',
+                label: 'Keep logins',
+                confirmLabel: 'Keep logins for this repo? Click again',
+                onClick: () =>
+                    void runAction(
+                        async () => {
+                            await browserProfileAPI.save(sid)
+                            setLoginsSaved({ sessionId: sid, saved: true })
+                        },
+                        'Could not keep the logins',
+                        'Logins kept'
+                    ),
+            })
+        }
+        if (hasSavedLogins) {
+            logins.push({
+                id: 'forget-logins',
+                label: 'Forget logins',
+                confirmLabel: 'Forget logins? Click again',
+                onClick: () =>
+                    void runAction(
+                        async () => {
+                            await browserProfileAPI.forget(sid)
+                            setLoginsSaved({ sessionId: sid, saved: false })
+                        },
+                        'Could not forget the logins',
+                        'Logins forgotten'
+                    ),
+            })
+        }
+        menuGroups.push(logins)
+        // BAR1: the console and network errors open from here, not from the bar
+        if (totalErrors > 0) {
+            menuGroups.push([
+                {
+                    id: 'errors',
+                    label: isDiagnosticsOpen
+                        ? 'Hide errors'
+                        : `${totalErrors} ${totalErrors === 1 ? 'error' : 'errors'}`,
+                    onClick: () => setIsDiagnosticsOpen((open) => !open),
+                },
+            ])
         }
         if (isStream) {
             menuGroups.push([
@@ -736,20 +912,26 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 {
                     id: 'restart-screen',
                     label: 'Restart screen',
-                    onClick: () =>
+                    // Q #2: Starting before the call; the server's live event may come before
+                    // its answer, so the answer never sets the state back
+                    onClick: () => {
+                        updateComputerScreen(sid, { status: 'starting', step: null })
                         void runAction(async () => {
-                            await screenAPI.restart(sid, 'screen')
-                            updateComputerScreen(sid, { status: 'starting', step: null })
-                        }, 'Could not restart the screen'),
+                            try {
+                                await screenAPI.restart(sid, 'screen')
+                            } catch (error) {
+                                // GET /screen says what the screen is now
+                                updateComputerScreen(sid, { status: 'unknown', step: null })
+                                throw error
+                            }
+                        }, 'Could not restart the screen')
+                    },
                 },
             ])
         }
     }
+    const hasMenu = Boolean(effectiveSessionId) && menuGroups.some((group) => group.length > 0)
 
-    // CT6-C: Desktop | App :3000
-    const portLabel = (port: number | null) => (port ? `App :${port}` : 'App')
-    // the switch also leads back from the app to Start screen
-    const showSwitch = previewTargets.length > 0 && (hasBrowser || isReady)
     const stillPicture = isFeedLive ? feed.frame!.src : lastPicture
     const shownPicture = openStep ? openStep.src : stillPicture
     const hasStartFailure = Boolean(screen.startError || computer.startError)
@@ -758,54 +940,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     const isOffWallpaper =
         view === 'off' && !openStep && (computer.isStartPending || hasStartFailure || !shownPicture)
     const isAsleepWallpaper = view === 'sleeping' && !sleepPicture && !lastPicture
-    // SB1-C: paused, starting, asleep or nothing open is said once, by the screen; no bar
-    const isStateScreen =
-        isOffWallpaper ||
-        view === 'paused' ||
-        view === 'machine-starting' ||
-        view === 'screen-starting' ||
-        view === 'sleeping' ||
-        ((view === 'off' || view === 'ended') && !(shownPicture || openStep))
-
-    let status: SubBarStatus = 'off'
-    let label = 'Off'
-    if (view === 'preview') {
-        status = 'live'
-        label = 'Preview'
-    } else if (view === 'live') {
-        if (hasControl) {
-            status = 'control'
-            label = 'You have control'
-        } else if (computer.connection !== 'connected') {
-            status = 'waiting'
-            label = 'Connecting'
-        } else {
-            status = 'live'
-            // CT1-B: the last step's words while the agent works
-            label =
-                agent.onScreen && pointer?.label
-                    ? pointer.label
-                    : isGenerating
-                      ? 'Agent is using the computer'
-                      : 'Live'
-        }
-    } else if (view === 'lost') {
-        status = 'error'
-        label = 'Connection lost'
-    } else if (view === 'off' && isFeedLive) {
-        status = 'live'
-        label = 'Agent is browsing'
-    } else if (lastPicture) {
-        // CP3-B: the page's title goes in the bar, not on the picture
-        label = desktopViewport?.title ? `Last picture · ${desktopViewport.title}` : 'Last picture'
-    }
-    // CT4-B: a step picture in the scrub line says which
-    if (openStep && openIndex >= 0 && view !== 'preview') {
-        status = 'off'
-        label = `Step ${openIndex + 1} of ${allSteps.length}`
-    }
-    // CT1-B: the screen's Chromium page when known, else nothing
-    const address = isStream ? browserUrl || desktopViewport?.title || '' : activeUrl
 
     // SZ2-B: the screen fills the stage edge to edge; a phone keeps its margin (Q3)
     const hasMargin = watchOnly && !isLandscapePhone
@@ -821,6 +955,8 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
               )
     const pointerShown = isConnected && !hasControl && !openStep
     const hasPointerPlace = Boolean(pointerPlace(pointer, computer.screenSize))
+    // G5: the agent works on the screen now: a thin blue frame and its step at the bottom
+    const agentActing = pointerShown && agent.onScreen && Boolean(pointer || agent.lastStep)
     // CT5-B: an idle screen offers Take over on hover; never while the agent works
     const canTakeOver =
         isConnected &&
@@ -832,31 +968,32 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
         !agent.onScreen &&
         !isGenerating
 
+    const startButton = (testId?: string) => (
+        <button
+            type="button"
+            data-testid={testId}
+            onClick={() => void machine.start()}
+            className={computerCoverButtonClass}
+        >
+            Start computer
+        </button>
+    )
+
     const renderStream = () => (
         <div
             ref={setScreenFrame}
             data-testid="computer-screen"
             data-control={hasControl ? 'user' : 'agent'}
+            data-agent-acting={agentActing || undefined}
             className={cn(
                 'relative shrink-0 m-auto bg-black overflow-hidden',
                 hasMargin && 'rounded-[3px]',
-                hasControl && 'outline outline-2 -outline-offset-2 outline-[#87B2F4]'
+                hasControl && 'outline outline-2 -outline-offset-2 outline-[#87B2F4]',
+                !hasControl &&
+                    agentActing &&
+                    'outline outline-2 -outline-offset-2 outline-[#0066F5]'
             )}
             style={{ width: box.width, height: box.height }}
-            onDragOver={(event) => {
-                if (!canDrop || !isFileDrag(event)) return
-                event.preventDefault()
-                setIsDragOver(true)
-            }}
-            onDragLeave={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                    setIsDragOver(false)
-                }
-            }}
-            onDrop={(event) => {
-                if (!canDrop) return
-                void handleDrop(event)
-            }}
             {...zoom.handlers}
         >
             <div className="absolute inset-0" style={zoom.style}>
@@ -865,13 +1002,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                     data-testid="computer-vnc"
                     className={cn('absolute inset-0', openStep && 'invisible')}
                 />
-                {!isConnected && lastPicture && !openStep && (
-                    <img
-                        src={lastPicture}
-                        alt=""
-                        className="absolute inset-0 h-full w-full object-contain opacity-40 select-none"
-                    />
-                )}
                 {/* RC2-A: the arrow with its "December" pill; no place yet: the pill alone */}
                 {pointerShown && hasPointerPlace && (
                     <ComputerPointerMark pointer={pointer} screenSize={computer.screenSize} />
@@ -879,7 +1009,10 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
             </div>
             {pointerShown && !hasPointerPlace && agent.onScreen && <ComputerPresencePill />}
             {pointerShown && captionText && !watchOnly && (
-                <ComputerCaption text={captionText} isShown={captionStepId === pointerStepId} />
+                <ComputerCaption
+                    text={captionText}
+                    isShown={agentActing || captionStepId === pointerStepId}
+                />
             )}
             {canTakeOver && (
                 <ComputerTakeOver
@@ -887,8 +1020,28 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                     onTakeOver={() => void computer.setControl('user')}
                 />
             )}
+            {/* G1 + IM2-B: the last picture (or the wallpaper) while the stream opens */}
+            {view === 'live' && !isConnected && !openStep && (
+                <ComputerCover picture={lastPicture} testId="computer-connecting">
+                    <ComputerSpinner />
+                    <span>{computer.hasConnected ? 'Reconnecting' : 'Connecting'}</span>
+                </ComputerCover>
+            )}
+            {/* G2: the stream closed and its retries are over */}
+            {view === 'lost' && !openStep && (
+                <ComputerCover picture={lastPicture} testId="computer-lost">
+                    <span>Connection lost</span>
+                    <button
+                        type="button"
+                        onClick={computer.reconnect}
+                        className={computerCoverButtonClass}
+                    >
+                        Reconnect
+                    </button>
+                </ComputerCover>
+            )}
             {openStep && (
-                <div className="absolute inset-0 bg-black">
+                <div className="absolute inset-0 z-[13] bg-black">
                     {openStep.src ? (
                         <img
                             data-testid="desktop-screenshot-image"
@@ -919,7 +1072,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
         </div>
     )
 
-    const controlSwitch = isStream && !watchOnly && (
+    const controlSwitch = !watchOnly && (
         // DT1-B: who has the screen, one click either way; not on a phone (CU10-A)
         <div
             data-testid="computer-control-switch"
@@ -943,6 +1096,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 className={cn(
                     'px-2 py-0.5 rounded font-medium transition-colors cursor-pointer outline-none disabled:cursor-default',
                     hasControl ? 'bg-[#1F3354] text-[#CFE0FF]' : 'text-[#8E8D8C] hover:text-white',
+                    !hasControl && !isConnected && 'opacity-50',
                     computer.controlError && 'text-[#F87171]'
                 )}
             >
@@ -951,12 +1105,11 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
         </div>
     )
 
-    // CT1-B: left, who has the screen and what happens now; right, the address, the app
-    // switch and ⋯
-    const bar = !isStateScreen && (
+    // BAR1: the bar has Agent | You and ⋯, nothing else; the state is said on the screen
+    const bar = (Boolean(controlSwitch) || hasMenu) && (
         <WorkspaceSubBar
-            status={status}
-            label={label}
+            status={null}
+            label=""
             leading={controlSwitch}
             className={cn(
                 'z-20',
@@ -965,169 +1118,119 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
             )}
         >
             <span className="flex-1" />
-            {view === 'ended' && lastPictureAgo && shownPicture && (
-                <span className="text-[12px] text-[#8E8D8C] whitespace-nowrap">
-                    {lastPictureAgo}
-                </span>
+            {hasMenu && effectiveSessionId && (
+                <ComputerMenu
+                    groups={menuGroups}
+                    isPhone={isPhone}
+                    loadDownloads={() => screenAPI.downloads(effectiveSessionId)}
+                    downloadUrl={(name) => screenAPI.downloadUrl(effectiveSessionId, name)}
+                />
             )}
-            {address && (
-                <div className="min-w-0 flex items-center gap-1.5 text-[12px] text-[#8E8D8C]">
-                    <span
-                        data-testid="desktop-address-bar"
-                        className="truncate select-text max-w-[320px]"
-                        title={address}
-                    >
-                        {address}
-                    </span>
-                    {activeUrl && (
-                        <button
-                            type="button"
-                            onClick={handleCopyUrl}
-                            className="p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/5 transition-colors cursor-pointer shrink-0"
-                            title="Copy URL"
-                        >
-                            {copied ? (
-                                <Check className="w-3 h-3 text-[#4ADE80]" />
-                            ) : (
-                                <Copy className="w-3 h-3" />
-                            )}
-                        </button>
-                    )}
-                </div>
-            )}
-
-            <div className="flex items-center gap-1 shrink-0">
-                {totalErrors > 0 && !isPreview && (
-                    <button
-                        type="button"
-                        onClick={() => setIsDiagnosticsOpen((prev) => !prev)}
-                        className={cn(
-                            'px-1.5 py-0.5 rounded text-[12px] text-[#F87171] hover:bg-white/5 transition-colors cursor-pointer',
-                            isDiagnosticsOpen && 'bg-white/5'
-                        )}
-                        title="Console and network errors"
-                    >
-                        {totalErrors} {totalErrors === 1 ? 'error' : 'errors'}
-                    </button>
-                )}
-
-                {view === 'lost' && (
-                    <button
-                        type="button"
-                        onClick={computer.reconnect}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[#8E8D8C] hover:bg-white/5 hover:text-white transition-colors cursor-pointer outline-none"
-                        title="Reconnect to the screen"
-                    >
-                        <RotateCw className="w-3 h-3" />
-                        <span>Reconnect</span>
-                    </button>
-                )}
-
-                {showSwitch && (
-                    <div
-                        data-testid="computer-view-switch"
-                        className="relative flex items-center bg-[#1E1E1E] p-0.5 rounded text-[11px]"
-                    >
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setPick('browser')
-                                setIsPortMenuOpen(false)
-                            }}
-                            className={segClass(!isPreview)}
-                        >
-                            Desktop
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (isPreview && previewTargets.length > 1) {
-                                    setIsPortMenuOpen((open) => !open)
-                                    return
-                                }
-                                setPick(previewTargets[0]?.port ?? null)
-                                closeStrip()
-                            }}
-                            className={cn(segClass(isPreview), 'inline-flex items-center gap-0.5')}
-                        >
-                            {portLabel(previewTarget?.port ?? previewTargets[0]?.port ?? null)}
-                            {previewTargets.length > 1 && <ChevronDown className="w-3 h-3" />}
-                        </button>
-                        {isPortMenuOpen && (
-                            <div
-                                role="menu"
-                                className="absolute right-0 top-full mt-1 min-w-[96px] bg-[#1A1A1C] border border-[#2A2A2D] rounded-lg shadow-2xl z-50 p-1 flex flex-col"
-                            >
-                                {previewTargets.map((target) => (
-                                    <button
-                                        key={target.port ?? 'app'}
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={() => {
-                                            setPick(target.port)
-                                            setIsPortMenuOpen(false)
-                                        }}
-                                        className="px-2 py-1 rounded-md text-left text-[12px] text-[#D6D5D4] hover:bg-[#252528] cursor-pointer"
-                                    >
-                                        {portLabel(target.port)}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {isPreview && (
-                    <Tooltip content="Refresh" position="bottom" align="end">
-                        <button type="button" onClick={handleRefresh} className={iconButtonClass}>
-                            <RotateCw className="w-3.5 h-3.5" />
-                        </button>
-                    </Tooltip>
-                )}
-
-                {isPreview && activeUrl && (
-                    <Tooltip content="Open in new tab" position="bottom" align="end">
-                        <button
-                            type="button"
-                            onClick={() => window.open(activeUrl, '_blank', 'noopener,noreferrer')}
-                            className={iconButtonClass}
-                        >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                        </button>
-                    </Tooltip>
-                )}
-
-                {menuGroups.some((group) => group.length > 0) && effectiveSessionId && (
-                    <ComputerMenu
-                        groups={menuGroups}
-                        isPhone={isPhone}
-                        loadDownloads={() => screenAPI.downloads(effectiveSessionId)}
-                        downloadUrl={(name) => screenAPI.downloadUrl(effectiveSessionId, name)}
-                    />
-                )}
-            </div>
         </WorkspaceSubBar>
     )
 
+    const renderRefusal = () => {
+        const refusal = machine.refusal!
+        return (
+            <ComputerStateBox size={box} title={refusal.text} testId="computer-refused">
+                {refusal.kind === 'no_credits' && (
+                    <button
+                        type="button"
+                        onClick={() => setIsCreditsOpen(true)}
+                        className={computerWallpaperButtonClass}
+                    >
+                        Add credits
+                    </button>
+                )}
+                {refusal.kind === 'sandbox_limit' && (
+                    <a
+                        href="/sessions"
+                        className={cn(computerWallpaperButtonClass, 'inline-flex items-center')}
+                    >
+                        Stop another session
+                    </a>
+                )}
+                {refusal.kind === 'other' && (
+                    <button
+                        type="button"
+                        onClick={() =>
+                            void (machineStatus === 'paused' ? machine.wake() : machine.start())
+                        }
+                        className={computerWallpaperButtonClass}
+                    >
+                        Try again
+                    </button>
+                )}
+            </ComputerStateBox>
+        )
+    }
+
     const renderStage = () => {
         switch (view) {
-            case 'preview':
+            case 'waking':
+            case 'machine-starting': {
+                // AS1-B: the start screen with words; Cancel when this tab asked for it
+                const isWaking = view === 'waking'
                 return (
-                    <iframe
-                        ref={iframeRef}
-                        data-testid="desktop-preview-iframe"
-                        src={previewTarget!.url}
-                        className="w-full h-full border-0 bg-white rounded-md"
-                        title="Computer Preview"
-                    />
+                    <ComputerStateBox
+                        size={box}
+                        title={isWaking ? 'Waking your computer…' : 'Starting your computer…'}
+                        testId={isWaking ? 'computer-waking' : 'desktop-starting'}
+                    >
+                        {machine.phase !== 'idle' && (
+                            <button
+                                type="button"
+                                onClick={() => void machine.cancel()}
+                                disabled={machine.isCancelling}
+                                className={computerWallpaperButtonClass}
+                            >
+                                Cancel
+                            </button>
+                        )}
+                        {machine.cancelError && (
+                            <span className={computerWallpaperErrorClass}>
+                                {machine.cancelError}
+                            </span>
+                        )}
+                    </ComputerStateBox>
                 )
+            }
+            case 'refused':
+                return renderRefusal()
             case 'paused':
+                // a page load on a paused computer: one click wakes it (AS3-A)
+                return (
+                    <ComputerCover picture={lastPicture} size={box} testId="desktop-paused">
+                        <span>The computer is paused</span>
+                        {/* while it still pauses, a resume would find it running */}
+                        {machineStatus === 'paused' && (
+                            <button
+                                type="button"
+                                onClick={() => void machine.wake()}
+                                className={computerCoverButtonClass}
+                            >
+                                Resume
+                            </button>
+                        )}
+                    </ComputerCover>
+                )
+            case 'no-machine':
+                // G3 + AS2-B: no machine yet; one button really starts one
+                return (
+                    <ComputerStateBox size={box} title="No computer yet" testId="computer-none">
+                        <button
+                            type="button"
+                            onClick={() => void machine.start()}
+                            className={computerWallpaperButtonClass}
+                        >
+                            Start computer
+                        </button>
+                    </ComputerStateBox>
+                )
             case 'sleeping': {
-                const isAsleep = view === 'sleeping'
-                const action = isAsleep ? () => void computer.start() : onResume
-                const busy = isAsleep ? computer.isStartPending : isResuming
-                const dimPicture = isAsleep ? sleepPicture || lastPicture : lastPicture
-                if (isAsleep && !dimPicture) {
+                const busy = computer.isStartPending
+                const dimPicture = sleepPicture || lastPicture
+                if (!dimPicture) {
                     return (
                         <ComputerStateBox
                             size={box}
@@ -1151,66 +1254,60 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                     )
                 }
                 return (
-                    <div
-                        data-testid={isAsleep ? 'desktop-sleeping' : 'desktop-paused'}
-                        className="relative flex h-full w-full"
-                    >
-                        {dimPicture && (
-                            <img
-                                data-testid="desktop-dim-picture"
-                                src={dimPicture}
-                                alt=""
-                                className="absolute inset-0 m-auto max-w-full max-h-full object-contain opacity-15 select-none"
-                            />
-                        )}
-                        <WorkspaceEmptyState
-                            art="paused"
-                            title={isAsleep ? 'The screen is asleep' : 'The computer is paused'}
-                            className="bg-transparent relative"
+                    <ComputerCover picture={dimPicture} size={box} testId="desktop-sleeping">
+                        <span>The screen is asleep</span>
+                        <button
+                            type="button"
+                            onClick={() => void computer.start()}
+                            disabled={busy}
+                            className={computerCoverButtonClass}
                         >
-                            {action && (
-                                <button
-                                    type="button"
-                                    onClick={action}
-                                    disabled={busy}
-                                    className={cn(
-                                        listActionButtonClass,
-                                        'disabled:opacity-60 disabled:cursor-default'
-                                    )}
-                                >
-                                    {isAsleep
-                                        ? busy
-                                            ? 'Waking…'
-                                            : 'Wake'
-                                        : busy
-                                          ? 'Resuming…'
-                                          : 'Resume'}
-                                </button>
-                            )}
-                            {isAsleep && computer.startError && (
-                                <span className="text-[12px] text-[#F87171]">
-                                    {computer.startError}
-                                </span>
-                            )}
-                        </WorkspaceEmptyState>
-                    </div>
+                            {busy ? 'Waking…' : 'Wake'}
+                        </button>
+                        {computer.startError && (
+                            <span className="text-[12px] text-[#F87171]">
+                                {computer.startError}
+                            </span>
+                        )}
+                    </ComputerCover>
                 )
             }
-            case 'machine-starting':
-                return (
-                    <div data-testid="desktop-starting" className="flex h-full w-full">
-                        <WorkspaceEmptyState
-                            art="starting"
-                            title="Starting the computer…"
-                            className="bg-transparent"
-                        />
-                    </div>
-                )
             case 'screen-starting':
+                if (isStartStuck) {
+                    return (
+                        <ComputerStateBox
+                            size={box}
+                            title="The screen did not start."
+                            testId="computer-off"
+                        >
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setStartRound((round) => round + 1)
+                                    void computer.start()
+                                }}
+                                className={computerWallpaperButtonClass}
+                            >
+                                Try again
+                            </button>
+                        </ComputerStateBox>
+                    )
+                }
                 return <ComputerStartScreen step={screen.step} size={box} />
             case 'live':
             case 'lost':
                 return renderStream()
+            case 'ended':
+                // G6: the session's computer stopped; a step picked in the strip shows plain
+                if (!openStep) {
+                    return (
+                        <ComputerCover picture={lastPicture} size={box} testId="computer-ended">
+                            <span>Session ended · computer stopped</span>
+                            {startButton()}
+                        </ComputerCover>
+                    )
+                }
+                return renderPicture()
             default:
                 // off on a running computer: the wallpaper while it starts by itself, or
                 // why it did not start (Try again), or Start screen
@@ -1242,63 +1339,43 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                         </ComputerStateBox>
                     )
                 }
-                // off or ended: the last picture (read only), or the drawing
-                if (shownPicture || openStep) {
-                    return (
-                        <div className="relative max-w-full max-h-full flex flex-col items-center justify-center">
-                            <div className="relative border border-[#2B2A2D] rounded-lg shadow-2xl overflow-hidden bg-black max-w-full">
-                                {shownPicture ? (
-                                    <img
-                                        data-testid={
-                                            isFeedLive && !openStep
-                                                ? 'desktop-live-frame'
-                                                : 'desktop-screenshot-image'
-                                        }
-                                        src={shownPicture}
-                                        alt="The agent's screen"
-                                        className="max-w-full h-auto max-h-[calc(100vh/var(--zoom)-220px)] object-contain block select-none"
-                                    />
-                                ) : (
-                                    <div className="w-[480px] max-w-full aspect-[16/10] bg-[#1A1A1A] motion-safe:animate-pulse" />
-                                )}
-                            </div>
-                        </div>
-                    )
-                }
-                return (
-                    <div data-testid="desktop-empty-placeholder" className="flex h-full w-full">
-                        {/* nothing open yet: the browser drawing and one title (D3-A) */}
-                        <WorkspaceEmptyState
-                            art="browser"
-                            title="Nothing open yet"
-                            className="bg-transparent"
-                        >
-                            {effectiveSessionId && (
-                                <button
-                                    type="button"
-                                    onClick={() => void computer.start()}
-                                    disabled={computer.isStartPending}
-                                    className={cn(
-                                        listActionButtonClass,
-                                        'disabled:opacity-60 disabled:cursor-default'
-                                    )}
-                                >
-                                    {computer.isStartPending ? 'Starting…' : 'Start screen'}
-                                </button>
-                            )}
-                            {computer.startError && (
-                                <span className="text-[12px] text-[#F87171]">
-                                    {computer.startError}
-                                </span>
-                            )}
-                        </WorkspaceEmptyState>
-                    </div>
-                )
+                return renderPicture()
         }
     }
 
+    /** the last picture or a step's picture, read only */
+    const renderPicture = () => (
+        <div className="relative max-w-full max-h-full flex flex-col items-center justify-center">
+            <div className="relative border border-[#2B2A2D] rounded-lg shadow-2xl overflow-hidden bg-black max-w-full">
+                {shownPicture ? (
+                    <img
+                        data-testid={
+                            isFeedLive && !openStep
+                                ? 'desktop-live-frame'
+                                : 'desktop-screenshot-image'
+                        }
+                        src={shownPicture}
+                        alt="The agent's screen"
+                        className="max-w-full h-auto max-h-[calc(100vh/var(--zoom)-220px)] object-contain block select-none"
+                    />
+                ) : (
+                    <div className="w-[480px] max-w-full aspect-[16/10] bg-[#1A1A1A] motion-safe:animate-pulse" />
+                )}
+            </div>
+        </div>
+    )
+
     // the views drawn in the screen's own box (the size of the live stream)
-    const isBoxView = view === 'screen-starting' || isOffWallpaper || isAsleepWallpaper
+    const isBoxView =
+        view === 'screen-starting' ||
+        view === 'waking' ||
+        view === 'machine-starting' ||
+        view === 'refused' ||
+        view === 'paused' ||
+        view === 'no-machine' ||
+        (view === 'ended' && !openStep) ||
+        isOffWallpaper ||
+        view === 'sleeping'
 
     const showStrip =
         steps.length > 0 && (isStream || view === 'off' || view === 'ended' || view === 'sleeping')
@@ -1306,7 +1383,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     const isPhoneFullScreen = isLandscapePhone && isStream
 
     // CT3-B: on a desktop the strip is folded under "N steps"; a phone keeps it open (Q3)
-    const canFold = showStrip && !watchOnly && !isPreview
+    const canFold = showStrip && !watchOnly
 
     return (
         <div
@@ -1322,6 +1399,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                     'flex-1 relative min-h-0',
                     isPhoneFullScreen && 'fixed inset-0 z-[300] bg-black'
                 )}
+                {...dropHandlers}
             >
                 <div
                     ref={setStage}
@@ -1336,7 +1414,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 >
                     {renderStage()}
                 </div>
-                {note && isStream && <ComputerNote text={note.text} tone={note.tone} />}
+                {note && <ComputerNote text={note.text} tone={note.tone} />}
                 {canFold && !isStripOpen && (
                     <ComputerStepsButton
                         count={allSteps.length || steps.length}
@@ -1379,12 +1457,16 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                         </div>
                     </>
                 )}
+                {/* CT4-B: which step the scrub line shows, on the screen (BAR1) */}
+                {openStep && openIndex >= 0 && (
+                    <div
+                        data-testid="computer-step-place"
+                        className="pointer-events-none absolute left-2.5 top-2.5 z-30 rounded-[7px] bg-[#111114]/85 px-2 py-[3px] text-[11.5px] text-[#EDEDEF]"
+                    >
+                        Step {openIndex + 1} of {allSteps.length}
+                    </div>
+                )}
             </div>
-            {note && !isStream && (
-                <div className="shrink-0 px-3 py-1 text-[12px] text-[#8E8D8C]" role="status">
-                    {note.text}
-                </div>
-            )}
 
             {showStrip && !canFold && !isPhoneFullScreen && (
                 <ComputerStepStrip
@@ -1395,7 +1477,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 />
             )}
 
-            {totalErrors > 0 && isDiagnosticsOpen && !isPreview && (
+            {totalErrors > 0 && isDiagnosticsOpen && (
                 <div
                     data-testid="desktop-diagnostics-drawer"
                     className="h-44 border-t border-[#262626] bg-[var(--ws-bg,#191919)] flex flex-col shrink-0"
@@ -1458,6 +1540,8 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                     </div>
                 </div>
             )}
+
+            {isCreditsOpen && <AddCreditsModal onClose={() => setIsCreditsOpen(false)} />}
         </div>
     )
 }

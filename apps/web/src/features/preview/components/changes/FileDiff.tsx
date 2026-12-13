@@ -1,14 +1,14 @@
-import { Plus, UnfoldVertical } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, UnfoldVertical } from 'lucide-react'
 import React from 'react'
 
 import type { ReviewComment } from '@/features/chat/lib/review'
 import type { SessionFileContent } from '@/features/preview/api/sessionFiles'
 import type { MachineStatus } from '@/features/preview/api/workspace'
-import type { ReviewDraft } from '@/features/preview/lib/changesState'
+import type { ComposingText, ReviewDraft } from '@/features/preview/lib/changesState'
 import type { DiffLine, ParsedFileDiff } from '@/features/preview/utils/diffParser'
 import type { HiddenGap, SplitRow } from '@/features/preview/utils/diffView'
 
-import { reviewLineLabel } from '@/features/chat/lib/review'
+import { commentPlaceholder, reviewLineLabel } from '@/features/chat/lib/review'
 import { sessionFilesAPI } from '@/features/preview/api/sessionFiles'
 import { CodeText } from '@/features/preview/components/changes/CodeText'
 import { CommentBox, DraftCard } from '@/features/preview/components/changes/CommentBox'
@@ -28,6 +28,10 @@ import { cn } from '@/shared/lib/utils'
  * The lines of one changed file (review LA5EHhuK4r44iezhV4JbJT): unified or split (DV1),
  * word marks (DV2), comments on lines (CM1-A: + in the gutter, drag or shift-click for a
  * range), the hidden lines between hunks (VW4), and rows built as they scroll in (DV4).
+ * Review 5NgPzDaVfpEkD9d2u9jx98: the + in its own lane (BX3-A), comments at most 640px wide
+ * (BX4), the picked lines' marker down the open box (CB2-B), the box's text kept (BX1),
+ * the last review's comments dimmed (AF-B), Send now (SN1-B), a line asked for from the
+ * chat marked (CH2) and lines added from the phone sheet (PH-B).
  */
 
 export type DiffViewMode = 'unified' | 'split'
@@ -35,6 +39,19 @@ export type DiffViewMode = 'unified' | 'split'
 /** rows built at first, and how many more come when the end scrolls in */
 const ROWS_PER_STEP = 400
 const QUOTE_CHARS_MAX = 2000
+/** comments stop at this width on wide panes (BX4) */
+const COMMENT_MAX = 'max-w-[640px]'
+/** how long a line asked for from the chat keeps its mark (CH2) */
+const FLASH_MS = 1500
+const SEND_FAILED = 'Could not send. Open the chat and try again.'
+const LIMIT_REACHED = '50 comments at most in one review.'
+
+/** a line the chat asked for (CH2) */
+export interface LineFocus {
+    line: number
+    side?: 'old' | 'new'
+    id: number
+}
 
 interface FileDiffProps {
     file: ParsedFileDiff
@@ -43,12 +60,23 @@ interface FileDiffProps {
     isPhone: boolean
     machine: MachineStatus
     drafts: ReviewDraft[]
+    /** this file's comments of the last review sent (AF-B) */
+    sent?: ReviewDraft[]
     /** the whole-file comment box (Comment on file in the ⋯ menu) */
     fileComposer: boolean
     onCloseFileComposer: () => void
     onAddDraft: (comment: ReviewComment) => boolean
     onEditDraft: (id: string, text: string) => void
     onDeleteDraft: (id: string) => void
+    /** the kept text of the line box and of the whole-file box (BX1) */
+    composingText?: ComposingText | null
+    fileComposingText?: ComposingText | null
+    onComposingChange?: (kind: 'line' | 'file', value: ComposingText | null) => void
+    /** sends one comment to December at once; false when no chat took it (SN1-B) */
+    onSendNow?: (comment: ReviewComment) => boolean
+    /** a line to scroll to and mark, and the call that says it was handled (CH2) */
+    lineFocus?: LineFocus | null
+    onLineFocusDone?: (id: number) => void
 }
 
 const isCommentable = (line: DiffLine | undefined) =>
@@ -99,6 +127,31 @@ export const anchorIndexOf = (lines: DiffLine[], draft: ReviewComment): number =
     return -1
 }
 
+/** the index of a line by its number on a side; -1 when it is not in the diff */
+export const lineIndexOf = (lines: DiffLine[], line: number, side?: 'old' | 'new'): number =>
+    lines.findIndex((row) =>
+        side === 'old'
+            ? row.type === 'deleted' && row.oldLine === line
+            : row.type !== 'deleted' && isCommentable(row) && row.newLine === line
+    )
+
+/** where a kept comment box sits again: its first and last line, or null when they are gone */
+const rangeOf = (lines: DiffLine[], entry: ComposingText): { from: number; to: number } | null => {
+    if (!entry.startLine) return null
+    const from = lineIndexOf(lines, entry.startLine, entry.side)
+    const to = anchorIndexOf(lines, entry)
+    return from < 0 || to < 0 ? null : { from, to }
+}
+
+const sameRange = (a: Omit<ReviewComment, 'text'> | null, b: ComposingText | null | undefined) =>
+    Boolean(
+        a &&
+        b &&
+        a.startLine === b.startLine &&
+        (a.endLine ?? a.startLine) === (b.endLine ?? b.startLine) &&
+        (a.side ?? 'new') === (b.side ?? 'new')
+    )
+
 /** the width of the pane: comments under a wide line stay in view while the code scrolls */
 const usePaneWidth = (ref: React.RefObject<HTMLDivElement | null>) => {
     const [width, setWidth] = React.useState<number | null>(null)
@@ -147,6 +200,10 @@ const machineNotice = (machine: MachineStatus): string | null => {
 const pickedWash = 'bg-[image:linear-gradient(rgba(237,237,239,0.06),rgba(237,237,239,0.06))]'
 /** the 2px grey marker of a picked line, at the left of its gutter */
 const pickedMarker = 'shadow-[inset_2px_0_0_#8E8D8C]'
+
+/** the step buttons of the phone sheet (PH-B) */
+const stepButtonClass =
+    'flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#262626] text-[#D6D5D4] hover:text-white disabled:opacity-40 disabled:cursor-default cursor-pointer outline-none'
 
 const rowTone = (line: DiffLine, selected: boolean) => {
     const tone =
@@ -217,11 +274,18 @@ export const FileDiff: React.FC<FileDiffProps> = ({
     isPhone,
     machine,
     drafts,
+    sent = [],
     fileComposer,
     onCloseFileComposer,
     onAddDraft,
     onEditDraft,
     onDeleteDraft,
+    composingText = null,
+    fileComposingText = null,
+    onComposingChange,
+    onSendNow,
+    lineFocus = null,
+    onLineFocusDone,
 }) => {
     const lines = React.useMemo(() => withWordMarks(file.lines), [file.lines])
     const hash = React.useMemo(() => diffHash(file.diff), [file.diff])
@@ -232,6 +296,36 @@ export const FileDiff: React.FC<FileDiffProps> = ({
     const [selection, setSelection] = React.useState<{ from: number; to: number } | null>(null)
     const [composing, setComposing] = React.useState(false)
     const [limitNotice, setLimitNotice] = React.useState<string | null>(null)
+    // a kept box whose lines left the diff: it waits on top of the file (BX1)
+    const [staleComposing, setStaleComposing] = React.useState<ComposingText | null>(null)
+    // the text in the line box now, to keep it with a new range (PH-B)
+    const composerTextRef = React.useRef('')
+    // read when the file shows or its diff changes, not on every keystroke
+    const composingRef = React.useRef(composingText)
+    composingRef.current = composingText
+    // the kept text is written a moment after typing stops (a write shows every file again),
+    // at once for a clear, and before the file closes
+    const onComposingChangeRef = React.useRef(onComposingChange)
+    onComposingChangeRef.current = onComposingChange
+    const pendingWritesRef = React.useRef<Map<'line' | 'file', ComposingText | null>>(new Map())
+    const writeTimerRef = React.useRef<number | null>(null)
+    const flushWrites = React.useCallback(() => {
+        if (writeTimerRef.current !== null) window.clearTimeout(writeTimerRef.current)
+        writeTimerRef.current = null
+        const writes = pendingWritesRef.current
+        pendingWritesRef.current = new Map()
+        writes.forEach((value, kind) => onComposingChangeRef.current?.(kind, value))
+    }, [])
+    const writeComposing = (kind: 'line' | 'file', value: ComposingText | null) => {
+        pendingWritesRef.current.set(kind, value)
+        if (!value) {
+            flushWrites()
+            return
+        }
+        if (writeTimerRef.current !== null) window.clearTimeout(writeTimerRef.current)
+        writeTimerRef.current = window.setTimeout(flushWrites, 400)
+    }
+    React.useEffect(() => flushWrites, [flushWrites])
     const draggingRef = React.useRef(false)
     const selectedFrom = selection ? Math.min(selection.from, selection.to) : -1
     const selectedTo = selection ? Math.max(selection.from, selection.to) : -1
@@ -246,11 +340,15 @@ export const FileDiff: React.FC<FileDiffProps> = ({
         return () => document.removeEventListener('mouseup', onUp)
     }, [])
 
-    // a new diff of this file: a half-picked range would point at other code
+    // the file shows, or a new diff of it: a half-picked range would point at other code.
+    // a kept box opens again under its lines, or on top when they are gone (BX1)
     React.useEffect(() => {
-        setSelection(null)
-        setComposing(false)
-    }, [hash])
+        const entry = composingRef.current
+        const range = entry ? rangeOf(lines, entry) : null
+        setSelection(range)
+        setComposing(Boolean(range))
+        setStaleComposing(entry?.startLine && !range ? entry : null)
+    }, [hash, lines])
 
     const startPick = (index: number, extend: boolean) => {
         if (!isCommentable(lines[index])) return
@@ -270,34 +368,93 @@ export const FileDiff: React.FC<FileDiffProps> = ({
         if (!draggingRef.current || !isCommentable(lines[index])) return
         setSelection((current) => (current ? { from: current.from, to: index } : current))
     }
-    const cancelPick = () => {
+    // closes the box; its kept text stays (a phone sheet swiped away)
+    const closePick = () => {
         setSelection(null)
         setComposing(false)
         setLimitNotice(null)
     }
+    // Cancel, Discard, or the comment added or sent: the kept text goes too
+    const cancelPick = () => {
+        closePick()
+        composerTextRef.current = ''
+        writeComposing('line', null)
+    }
     const pickedComment = selection
         ? commentOfRange(lines, selection.from, selection.to, file.filePath)
         : null
+    const keepText = (comment: Omit<ReviewComment, 'text'> | null, text: string) => {
+        composerTextRef.current = text
+        if (comment) writeComposing('line', text.trim() ? { ...comment, text } : null)
+    }
     const submitPick = (text: string) => {
         if (!pickedComment) return
         if (!onAddDraft({ ...pickedComment, text })) {
-            setLimitNotice('50 comments at most in one review.')
+            setLimitNotice(LIMIT_REACHED)
             return
         }
         cancelPick()
     }
-
-    // drafts under their last line; a whole-file draft, or one whose lines changed, on top
-    const { byIndex, onTop } = React.useMemo(() => {
-        const map = new Map<number, ReviewDraft[]>()
-        const top: Array<{ draft: ReviewDraft; outdated: boolean }> = []
-        for (const draft of drafts) {
-            const index = anchorIndexOf(lines, draft)
-            if (index < 0) top.push({ draft, outdated: Boolean(draft.startLine) })
-            else map.set(index, [...(map.get(index) ?? []), draft])
+    const sendPick = (text: string) => {
+        if (!pickedComment || !onSendNow) return
+        if (!onSendNow({ ...pickedComment, text })) {
+            setLimitNotice(SEND_FAILED)
+            return
         }
+        cancelPick()
+    }
+    // the text a box opens with: the kept text of the same lines (BX1)
+    const composerInitial = sameRange(pickedComment, composingText) ? composingText!.text : ''
+
+    // the phone sheet takes one more line above or below (PH-B)
+    const canGrowUp = selection !== null && isCommentable(lines[selectedFrom - 1])
+    const canGrowDown = selection !== null && isCommentable(lines[selectedTo + 1])
+    const grow = (from: number, to: number) => {
+        setSelection({ from, to })
+        keepText(commentOfRange(lines, from, to, file.filePath), composerTextRef.current)
+    }
+
+    // a line the chat asked for (CH2): scrolled to the middle and marked for a moment
+    const [flashIndex, setFlashIndex] = React.useState(-1)
+    const handledFocusRef = React.useRef<number | null>(null)
+    const timersRef = React.useRef<number[]>([])
+    React.useEffect(() => {
+        if (!lineFocus || handledFocusRef.current === lineFocus.id) return
+        handledFocusRef.current = lineFocus.id
+        onLineFocusDone?.(lineFocus.id)
+        const index = lineIndexOf(lines, lineFocus.line, lineFocus.side)
+        if (index < 0) return
+        setFlashIndex(index)
+        // after the file itself scrolls in
+        timersRef.current.push(
+            window.setTimeout(() => {
+                outerRef.current
+                    ?.querySelector(`[data-line-index="${index}"]`)
+                    ?.scrollIntoView?.({ block: 'center' })
+            }, 80),
+            window.setTimeout(() => setFlashIndex(-1), FLASH_MS)
+        )
+    }, [lineFocus, lines, onLineFocusDone])
+    React.useEffect(() => {
+        const timers = timersRef.current
+        return () => timers.forEach((timer) => window.clearTimeout(timer))
+    }, [])
+
+    // drafts under their last line; a whole-file draft, or one whose lines changed, on top.
+    // the comments of the last review sent come first, dimmed (AF-B)
+    const { byIndex, onTop } = React.useMemo(() => {
+        type Placed = { draft: ReviewDraft; outdated: boolean; isSent: boolean }
+        const map = new Map<number, Placed[]>()
+        const top: Placed[] = []
+        const place = (draft: ReviewDraft, isSent: boolean) => {
+            const index = anchorIndexOf(lines, draft)
+            if (index < 0) top.push({ draft, outdated: Boolean(draft.startLine), isSent })
+            else map.set(index, [...(map.get(index) ?? []), { draft, outdated: false, isSent }])
+        }
+        for (const draft of sent) place(draft, true)
+        for (const draft of drafts) place(draft, false)
         return { byIndex: map, onTop: top }
-    }, [drafts, lines])
+    }, [drafts, sent, lines])
 
     // the hidden lines (VW4): read from the sandbox on the first click, never waking it
     const gaps = React.useMemo(() => {
@@ -380,33 +537,54 @@ export const FileDiff: React.FC<FileDiffProps> = ({
 
     const isSplit = view === 'split' && !isPhone
     const commentWidth = paneWidth ? { width: paneWidth } : undefined
+    // where the code text starts: after the bar, two numbers and the + lane (BX3-A)
+    const codeStart = isPhone ? 'pl-3 sm:pl-[99px]' : 'pl-3 sm:pl-[107px]'
     // a comment sits under its last line (CC5), lined up with the code text: in split view
-    // under the side it belongs to
-    const inlineCard = (key: string, node: React.ReactNode, side: 'old' | 'new' = 'new') =>
+    // under the side it belongs to. the open box keeps the picked lines' marker (CB2-B)
+    const inlineCard = (
+        key: string,
+        node: React.ReactNode,
+        side: 'old' | 'new' = 'new',
+        marked = false
+    ) =>
         isSplit ? (
             <div key={key} className="flex w-full">
-                <div className="w-1/2 border-r border-[#262626] py-1.5 pl-[52px] pr-3">
+                <div
+                    className={cn(
+                        'w-1/2 border-r border-[#262626] py-1.5 pl-[62px] pr-3',
+                        marked && side === 'old' && pickedMarker
+                    )}
+                >
                     {side === 'old' && node}
                 </div>
-                <div className="w-1/2 py-1.5 pl-[52px] pr-3">{side === 'new' && node}</div>
+                <div
+                    className={cn(
+                        'w-1/2 py-1.5 pl-[62px] pr-3',
+                        marked && side === 'new' && pickedMarker
+                    )}
+                >
+                    {side === 'new' && node}
+                </div>
             </div>
         ) : (
             <div
                 key={key}
-                className="sticky left-0 py-1.5 pl-3 pr-3 sm:pl-[99px]"
+                className={cn('sticky left-0 py-1.5 pr-3', codeStart, marked && pickedMarker)}
                 style={commentWidth}
             >
                 {node}
             </div>
         )
     const draftCards = (index: number) =>
-        (byIndex.get(index) ?? []).map((draft) =>
+        (byIndex.get(index) ?? []).map(({ draft, isSent }) =>
             inlineCard(
-                `draft-${draft.id}`,
+                `${isSent ? 'sent' : 'draft'}-${draft.id}`,
                 <DraftCard
                     draft={draft}
+                    sent={isSent}
                     onEdit={(text) => onEditDraft(draft.id, text)}
                     onDelete={() => onDeleteDraft(draft.id)}
+                    className={COMMENT_MAX}
                 />,
                 draft.side === 'old' ? 'old' : 'new'
             )
@@ -416,12 +594,18 @@ export const FileDiff: React.FC<FileDiffProps> = ({
             ? inlineCard(
                   'composer',
                   <CommentBox
-                      label={reviewLineLabel(pickedComment)}
+                      key={`${pickedComment.startLine}-${pickedComment.endLine ?? ''}-${pickedComment.side ?? ''}`}
+                      placeholder={commentPlaceholder(pickedComment)}
+                      initial={composerInitial}
                       notice={limitNotice}
                       onSubmit={submitPick}
                       onCancel={cancelPick}
+                      onTextChange={(text) => keepText(pickedComment, text)}
+                      onSendNow={onSendNow ? sendPick : undefined}
+                      className={COMMENT_MAX}
                   />,
-                  pickedComment.side === 'old' ? 'old' : 'new'
+                  pickedComment.side === 'old' ? 'old' : 'new',
+                  true
               )
             : null
 
@@ -436,7 +620,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
             if (isPhone) startPick(index, false)
         },
     })
-    const plusButton = (index: number, className: string) =>
+    const plusButton = (index: number) =>
         isPhone ? null : (
             <button
                 type="button"
@@ -449,8 +633,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     startPick(index, event.shiftKey)
                 }}
                 className={cn(
-                    'absolute top-[3px] z-[1] flex h-4 w-4 items-center justify-center rounded-[4px] bg-[#2A2928] text-[#EDEDEF] opacity-0 shadow-[0_0_0_1px_#3A3938] hover:bg-[#363534] group-hover/row:opacity-100 cursor-pointer',
-                    className
+                    'absolute left-[2px] top-[3px] z-[1] flex h-4 w-4 items-center justify-center rounded-[4px] bg-[#2A2928] text-[#EDEDEF] opacity-0 shadow-[0_0_0_1px_#3A3938] hover:bg-[#363534] group-hover/row:opacity-100 cursor-pointer'
                 )}
             >
                 <Plus className="h-3 w-3" strokeWidth={2.5} />
@@ -466,10 +649,12 @@ export const FileDiff: React.FC<FileDiffProps> = ({
             <div
                 key={key}
                 data-testid={commentable ? `diff-line-${index}` : undefined}
+                data-line-index={commentable ? index : undefined}
                 onMouseEnter={commentable ? () => extendPick(index) : undefined}
                 className={cn(
                     'group/row relative w-full flex items-stretch font-mono text-[12.5px] leading-[1.65] text-[#E6E4E3] select-text',
-                    tone.bg
+                    tone.bg,
+                    index >= 0 && index === flashIndex && pickedWash
                 )}
             >
                 <div className={cn('w-[3px] shrink-0', tone.bar)} />
@@ -485,8 +670,11 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                 >
                     {deleted ? '' : line.newLine}
                 </div>
-                {commentable && plusButton(index, 'left-[68px]')}
-                <div className="flex-1 px-3 py-[1px] whitespace-pre">
+                {/* the + has its own lane, so it never covers a number (BX3-A) */}
+                {!isPhone && (
+                    <div className="relative w-5 shrink-0">{commentable && plusButton(index)}</div>
+                )}
+                <div className={cn('flex-1 py-[1px] whitespace-pre', isPhone ? 'px-3' : 'pr-3')}>
                     <CodeText
                         text={line.content}
                         marks={line.highlightRanges}
@@ -536,11 +724,13 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                         : rowTone(line, selected)
                 return (
                     <div
+                        data-line-index={pickable ? index : undefined}
                         onMouseEnter={pickable ? () => extendPick(index) : undefined}
                         className={cn(
                             'group/row relative flex w-1/2 items-stretch',
                             tone.bg,
                             selected && pickedMarker,
+                            pickable && index === flashIndex && pickedWash,
                             side === 'left' && 'border-r border-[#262626]'
                         )}
                     >
@@ -550,8 +740,8 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                         >
                             {side === 'left' ? line.oldLine : line.newLine}
                         </div>
-                        {pickable && plusButton(index, 'left-[25px]')}
-                        <div className="flex-1 min-w-0 px-2.5 py-[1px] whitespace-pre-wrap break-all">
+                        <div className="relative w-5 shrink-0">{pickable && plusButton(index)}</div>
+                        <div className="flex-1 min-w-0 pr-2.5 py-[1px] whitespace-pre-wrap break-all">
                             <CodeText
                                 text={line.content}
                                 marks={line.highlightRanges}
@@ -646,13 +836,15 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     >
                         <div className="flex w-1/2 border-r border-[#262626]">
                             <div className={numberClass}>{line.oldLine}</div>
-                            <div className="flex-1 min-w-0 px-2.5 py-[1px] whitespace-pre-wrap break-all">
+                            <div className="w-5 shrink-0" />
+                            <div className="flex-1 min-w-0 pr-2.5 py-[1px] whitespace-pre-wrap break-all">
                                 <CodeText text={line.content} />
                             </div>
                         </div>
                         <div className="flex w-1/2">
                             <div className={numberClass}>{line.newLine}</div>
-                            <div className="flex-1 min-w-0 px-2.5 py-[1px] whitespace-pre-wrap break-all">
+                            <div className="w-5 shrink-0" />
+                            <div className="flex-1 min-w-0 pr-2.5 py-[1px] whitespace-pre-wrap break-all">
                                 <CodeText text={line.content} />
                             </div>
                         </div>
@@ -677,36 +869,93 @@ export const FileDiff: React.FC<FileDiffProps> = ({
 
     const { limit, sentinelRef } = useRowLimit(items.length, `${file.filePath}:${hash}:${view}`)
 
+    // the whole-file box: from the ⋯ menu, or kept from before (BX1)
+    const showFileComposer = fileComposer || Boolean(fileComposingText)
+    const closeFileComposer = () => {
+        setLimitNotice(null)
+        writeComposing('file', null)
+        onCloseFileComposer()
+    }
+
     return (
         <div
             ref={outerRef}
             className="w-full shrink-0 flex flex-col bg-[#1F1F1F] border-b border-[#262626]"
         >
-            {(onTop.length > 0 || fileComposer) && (
-                <div className="flex flex-col gap-3 bg-[var(--ws-bg,#191919)] py-2.5 pl-3 pr-3 sm:pl-[99px]">
-                    {onTop.map(({ draft, outdated }) => (
+            {(onTop.length > 0 || showFileComposer || staleComposing) && (
+                <div
+                    className={cn(
+                        'flex flex-col gap-3 bg-[var(--ws-bg,#191919)] py-2.5 pr-3',
+                        codeStart
+                    )}
+                >
+                    {onTop.map(({ draft, outdated, isSent }) => (
                         <DraftCard
-                            key={draft.id}
+                            key={`${isSent ? 'sent' : 'draft'}-${draft.id}`}
                             draft={draft}
                             outdated={outdated}
+                            sent={isSent}
                             onEdit={(text) => onEditDraft(draft.id, text)}
                             onDelete={() => onDeleteDraft(draft.id)}
+                            className={COMMENT_MAX}
                         />
                     ))}
-                    {fileComposer && (
+                    {staleComposing && (
                         <CommentBox
-                            label="File"
-                            notice={limitNotice}
+                            placeholder={commentPlaceholder(staleComposing)}
+                            initial={staleComposing.text}
+                            notice={
+                                limitNotice ?? `${reviewLineLabel(staleComposing)} · lines changed`
+                            }
                             onSubmit={(text) => {
-                                if (onAddDraft({ path: file.filePath, text })) {
-                                    setLimitNotice(null)
-                                    onCloseFileComposer()
-                                } else setLimitNotice('50 comments at most in one review.')
+                                if (!onAddDraft({ ...staleComposing, text })) {
+                                    setLimitNotice(LIMIT_REACHED)
+                                    return
+                                }
+                                setStaleComposing(null)
+                                setLimitNotice(null)
+                                writeComposing('line', null)
                             }}
                             onCancel={() => {
+                                setStaleComposing(null)
                                 setLimitNotice(null)
-                                onCloseFileComposer()
+                                writeComposing('line', null)
                             }}
+                            onTextChange={(text) =>
+                                writeComposing(
+                                    'line',
+                                    text.trim() ? { ...staleComposing, text } : null
+                                )
+                            }
+                            className={COMMENT_MAX}
+                        />
+                    )}
+                    {showFileComposer && (
+                        <CommentBox
+                            placeholder={commentPlaceholder({})}
+                            initial={fileComposingText?.text ?? ''}
+                            notice={limitNotice}
+                            onSubmit={(text) => {
+                                if (onAddDraft({ path: file.filePath, text })) closeFileComposer()
+                                else setLimitNotice(LIMIT_REACHED)
+                            }}
+                            onCancel={closeFileComposer}
+                            onTextChange={(text) =>
+                                writeComposing(
+                                    'file',
+                                    text.trim() ? { path: file.filePath, text } : null
+                                )
+                            }
+                            onSendNow={
+                                onSendNow
+                                    ? (text) => {
+                                          if (onSendNow({ path: file.filePath, text })) {
+                                              closeFileComposer()
+                                          } else setLimitNotice(SEND_FAILED)
+                                      }
+                                    : undefined
+                            }
+                            className={COMMENT_MAX}
                         />
                     )}
                 </div>
@@ -740,14 +989,34 @@ export const FileDiff: React.FC<FileDiffProps> = ({
             {isPhone && (
                 <BottomSheet
                     isOpen={composing && Boolean(pickedComment)}
-                    onClose={cancelPick}
+                    onClose={closePick}
                     ariaLabel="Comment"
                     avoidKeyboard
                 >
                     {pickedComment && (
                         <div className="flex flex-col gap-2 pb-2">
-                            <div className="px-1 text-[14px] font-semibold text-[#EDEDEF]">
-                                {reviewLineLabel(pickedComment)}
+                            <div className="flex items-center gap-1.5 px-1">
+                                <div className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#EDEDEF]">
+                                    {reviewLineLabel(pickedComment)}
+                                </div>
+                                <button
+                                    type="button"
+                                    aria-label="Add the line above"
+                                    disabled={!canGrowUp}
+                                    onClick={() => grow(selectedFrom - 1, selectedTo)}
+                                    className={stepButtonClass}
+                                >
+                                    <ArrowUp className="h-4 w-4" />
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-label="Add the line below"
+                                    disabled={!canGrowDown}
+                                    onClick={() => grow(selectedFrom, selectedTo + 1)}
+                                    className={stepButtonClass}
+                                >
+                                    <ArrowDown className="h-4 w-4" />
+                                </button>
                             </div>
                             {pickedComment.quote && (
                                 <div className="px-1 font-mono text-[12.5px] text-[#8E8D8C] truncate">
@@ -755,10 +1024,13 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                                 </div>
                             )}
                             <CommentBox
-                                label={file.fileName}
+                                placeholder="Leave a comment"
+                                initial={composerInitial}
                                 notice={limitNotice}
                                 onSubmit={submitPick}
                                 onCancel={cancelPick}
+                                onTextChange={(text) => keepText(pickedComment, text)}
+                                onSendNow={onSendNow ? sendPick : undefined}
                             />
                         </div>
                     )}

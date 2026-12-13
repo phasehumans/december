@@ -88,6 +88,8 @@ export interface RemotePlatformAdapterOptions {
     artifactStore?: ArtifactStore
     // starts the screen before the first browser step, so the kept browser opens headed on it
     ensureScreen?: () => Promise<unknown>
+    // the id of the sandbox the run uses now: a live screen of another sandbox is not its own
+    currentSandboxId?: () => string | null | undefined
 }
 
 export class RemotePlatformAdapter implements PlatformAdapter {
@@ -448,6 +450,7 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             const screen = await readScreenNow({
                 redis: sessionId ? this.options?.redisClient : null,
                 sessionId: sessionId ?? '',
+                sandboxId: this.options?.currentSandboxId?.(),
             })
             onScreen = screen.live
             if (!screen.live) {

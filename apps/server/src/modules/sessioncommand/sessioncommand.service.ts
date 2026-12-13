@@ -260,6 +260,8 @@ const forkSession = async (data: SessionRef) => {
         {
             userId,
             title: `${source.title || 'Session'} (fork)`.slice(0, 100),
+            // the fork keeps its "(fork)" title: the worker does not name it again
+            titleSource: source.titleSource === 'MANUAL' ? 'MANUAL' : 'AUTO',
             type: source.type,
             vmStatus: 'STOPPED',
             projectId: source.projectId,

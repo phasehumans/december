@@ -6,6 +6,7 @@ const SESSION_SELECT = {
     id: true,
     userId: true,
     title: true,
+    titleSource: true,
     type: true,
     vmId: true,
     vmStatus: true,

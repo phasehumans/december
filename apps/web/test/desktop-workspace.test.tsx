@@ -9,6 +9,7 @@ if (!globalThis.document) {
 const { render, screen, fireEvent, cleanup, waitFor } = await import('@testing-library/react')
 
 import { useAppStore } from '../src/app/store'
+import { browserProfileAPI } from '../src/features/preview/api/screen'
 import { workspaceAPI } from '../src/features/preview/api/workspace'
 import { DesktopWorkspace } from '../src/features/preview/components/DesktopWorkspace'
 import { previewUrlForPort } from '../src/features/preview/hooks/usePreviewPorts'
@@ -17,7 +18,10 @@ import { sessionAPI } from '../src/features/sessions/api/session'
 
 const spies: Array<{ mockRestore: () => void }> = []
 
-describe('Computer tab (CV-B, CP1-CP6)', () => {
+const openMenu = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'More for the computer' }))
+
+describe('Computer tab (CV-B, CP1-CP6, round 2 states)', () => {
     beforeEach(() => {
         useAppStore.setState({ desktopViewport: null, previewPorts: null })
         spies.push(
@@ -26,7 +30,9 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
                 port: null,
                 ports: [],
                 previewUrl: null,
-            })
+            }),
+            spyOn(workspaceAPI, 'getBrowserSteps').mockResolvedValue([]),
+            spyOn(browserProfileAPI, 'get').mockResolvedValue({ saved: false, savedAt: null })
         )
     })
 
@@ -35,25 +41,30 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
         spies.splice(0).forEach((spy) => spy.mockRestore())
     })
 
-    it('CP1 / SB1-C: nothing open shows the browser drawing and one title, no bar', () => {
+    it('G3: no machine yet says so with Start computer; BAR1: no status words, no address', () => {
         render(<DesktopWorkspace />)
 
-        expect(screen.getByTestId('desktop-empty-placeholder')).toBeDefined()
-        expect(screen.getByText('Nothing open yet')).toBeDefined()
+        expect(screen.getByTestId('computer-none')).toBeDefined()
+        expect(screen.getByText('No computer yet')).toBeDefined()
+        expect(screen.getByRole('button', { name: 'Start computer' })).toBeDefined()
+        expect(screen.queryByText('Nothing open yet')).toBeNull()
         expect(screen.queryByText('Off')).toBeNull()
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
         expect(screen.queryByTestId('desktop-address-bar')).toBeNull()
     })
 
-    it('CP2: a starting computer says so', () => {
+    it('AS1-B: a starting computer shows the start screen with words', () => {
         render(<DesktopWorkspace machineStatus="starting" />)
         expect(screen.getByTestId('desktop-starting')).toBeDefined()
-        expect(screen.getByText('Starting the computer…')).toBeDefined()
-        // SB1-C: said once, by the screen
+        expect(screen.getByText('Starting your computer…')).toBeDefined()
+        expect(screen.getByTestId('computer-wallpaper')).toBeDefined()
+        // BAR1: said once, by the screen
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
+        // this tab did not start it: nothing to cancel
+        expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
     })
 
-    it('the last picture of the agent, its page and title when the screen is not live', () => {
+    it('G6: a stopped computer: the last picture dimmed, Session ended and Start computer', () => {
         useAppStore.setState({
             desktopViewport: {
                 url: 'http://localhost:3000/settings',
@@ -67,17 +78,17 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
 
         render(<DesktopWorkspace />)
 
-        // CP3-B: the page title is in the bar, not on the picture
-        expect(screen.getByText('Last picture · Settings Page')).toBeDefined()
-        expect(screen.getByTestId('desktop-address-bar').textContent).toContain(
-            'http://localhost:3000/settings'
-        )
-        const img = screen.getByTestId('desktop-screenshot-image') as HTMLImageElement
+        expect(screen.getByTestId('computer-ended')).toBeDefined()
+        expect(screen.getByText('Session ended · computer stopped')).toBeDefined()
+        expect(screen.getByRole('button', { name: 'Start computer' })).toBeDefined()
+        const img = screen.getByTestId('computer-cover-picture') as HTMLImageElement
         expect(img.src).toBe('data:image/png;base64,mockPngBase64Payload')
-        expect(screen.queryByText('Settings Page')).toBeNull()
+        // BAR1: no "Last picture" words and no address
+        expect(screen.queryByText(/Last picture/)).toBeNull()
+        expect(screen.queryByTestId('desktop-address-bar')).toBeNull()
     })
 
-    it('CP5: paused shows the drawing, the dimmed picture and Resume', () => {
+    it('CP5: paused after a page load shows the dimmed picture and Resume, which wakes it', async () => {
         useAppStore.setState({
             desktopViewport: {
                 url: 'http://localhost:3000',
@@ -85,18 +96,24 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
                 timestamp: Date.now() - 12 * 60_000,
             },
         })
-        const onResume = mock(() => {})
-        render(<DesktopWorkspace machineStatus="paused" onResume={onResume} />)
+        const resume = spyOn(workspaceAPI, 'resume').mockResolvedValue({
+            sandboxStatus: 'STARTING',
+        })
+        spies.push(resume)
+        render(<DesktopWorkspace sessionId="s1" machineStatus="paused" />)
 
-        // SB1-C: no bar; CP1-A: the dimmed picture stays under the drawing
+        // AS3-A: a page load never wakes it by itself
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(resume).toHaveBeenCalledTimes(0)
         expect(screen.queryByText('Paused')).toBeNull()
         expect(screen.getByText('The computer is paused')).toBeDefined()
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
-        expect(onResume).toHaveBeenCalledTimes(1)
+        await waitFor(() => expect(resume).toHaveBeenCalledTimes(1))
+        expect(screen.getByText('Waking your computer…')).toBeDefined()
     })
 
-    it('CP6: a quiet errors drawer; "Ask the agent to fix" puts the errors in the prompt', () => {
+    it('CP6 + BAR1: the errors open from ⋯; "Ask the agent to fix" puts them in the prompt', () => {
         useAppStore.setState({
             desktopViewport: {
                 url: 'http://localhost:3000/app',
@@ -108,11 +125,13 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
         })
         const onAskAgent = mock((_text: string) => {})
 
-        render(<DesktopWorkspace onAskAgent={onAskAgent} />)
+        render(<DesktopWorkspace sessionId="s1" onAskAgent={onAskAgent} />)
 
-        const errorBtn = screen.getByRole('button', { name: '2 errors' })
+        // not in the bar
+        expect(screen.queryByRole('button', { name: '2 errors' })).toBeNull()
         expect(screen.queryByTestId('desktop-diagnostics-drawer')).toBeNull()
-        fireEvent.click(errorBtn)
+        openMenu()
+        fireEvent.click(screen.getByRole('menuitem', { name: '2 errors' }))
         expect(screen.getByTestId('desktop-diagnostics-drawer')).toBeDefined()
         expect(
             screen.getByText('TypeError: Cannot read properties of undefined (reading "map")')
@@ -126,55 +145,35 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
         const text = onAskAgent.mock.calls[0]![0]
         expect(text).toContain('http://localhost:3000/app')
         expect(text).toContain('- HTTP 500 POST /api/checkout')
+
+        openMenu()
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Hide errors' }))
+        expect(screen.queryByTestId('desktop-diagnostics-drawer')).toBeNull()
     })
 
-    it('CP4: the app preview when it runs and the agent has no picture', () => {
-        render(<DesktopWorkspace previewUrl="http://localhost:5173" />)
-
-        expect(screen.getByText('Preview')).toBeDefined()
-        expect(screen.getByTestId('desktop-address-bar').textContent).toContain(
-            'http://localhost:5173'
-        )
-        const iframe = screen.getByTestId('desktop-preview-iframe') as HTMLIFrameElement
-        expect(iframe.src).toContain('http://localhost:5173')
-    })
-
-    it('B1 / CT6-C: the ports are read on mount; Desktop | App :3000 switches between the two', async () => {
-        spies.splice(0).forEach((spy) => spy.mockRestore())
+    it('SW1-B: no app preview iframe and no Desktop | App switch, even with an app port', async () => {
         spies.push(
-            spyOn(sessionAPI, 'getSessionDesktopViewport').mockResolvedValue(null),
             spyOn(sessionAPI, 'getSessionPreviewPort').mockResolvedValue({
                 port: 3000,
                 ports: [3000],
                 previewUrl: 'https://api.example.com/api/v1/sessions/s1/preview/3000',
-            }),
-            spyOn(workspaceAPI, 'getBrowserSteps').mockResolvedValue([])
+            })
         )
-        useAppStore.setState({
-            desktopViewport: {
-                url: 'http://localhost:3000/login',
-                screenshot: 'data:image/png;base64,x',
-            },
-        })
+        render(<DesktopWorkspace sessionId="s1" previewUrl="http://localhost:5173" />)
 
-        render(<DesktopWorkspace sessionId="s1" />)
-
-        await waitFor(() => expect(screen.getByTestId('computer-view-switch')).toBeDefined())
-        // the agent's picture first
-        expect(screen.getByTestId('desktop-screenshot-image')).toBeDefined()
-        fireEvent.click(screen.getByRole('button', { name: 'App :3000' }))
-        const iframe = screen.getByTestId('desktop-preview-iframe') as HTMLIFrameElement
-        expect(iframe.src).toBe('https://api.example.com/api/v1/sessions/s1/preview/3000')
-        fireEvent.click(screen.getByRole('button', { name: 'Desktop' }))
-        expect(screen.getByTestId('desktop-screenshot-image')).toBeDefined()
+        await waitFor(() => expect(useAppStore.getState().previewPorts?.port).toBe(3000))
+        expect(screen.queryByTestId('desktop-preview-iframe')).toBeNull()
+        expect(screen.queryByTestId('computer-view-switch')).toBeNull()
+        expect(screen.queryByText('Preview')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'App :3000' })).toBeNull()
     })
 
     it("the strip of the agent's steps: a step shows its picture, again goes back", async () => {
+        ;(workspaceAPI.getBrowserSteps as any).mockResolvedValue([
+            { id: 'a', action: 'navigate', label: 'Opened /login', url: '', title: '', at: 1 },
+            { id: 'b', action: 'click', label: 'Clicked Sign in', url: '', title: '', at: 2 },
+        ])
         spies.push(
-            spyOn(workspaceAPI, 'getBrowserSteps').mockResolvedValue([
-                { id: 'a', action: 'navigate', label: 'Opened /login', url: '', title: '', at: 1 },
-                { id: 'b', action: 'click', label: 'Clicked Sign in', url: '', title: '', at: 2 },
-            ]),
             spyOn(workspaceAPI, 'getBrowserStepScreenshot').mockResolvedValue(
                 'data:image/jpeg;base64,step-a'
             )
@@ -201,7 +200,8 @@ describe('Computer tab (CV-B, CP1-CP6)', () => {
             )
         )
         fireEvent.click(screen.getByText('Opened /login'))
-        expect((screen.getByTestId('desktop-screenshot-image') as HTMLImageElement).src).toBe(
+        expect(screen.queryByTestId('desktop-screenshot-image')).toBeNull()
+        expect((screen.getByTestId('computer-cover-picture') as HTMLImageElement).src).toBe(
             'data:image/png;base64,last'
         )
     })

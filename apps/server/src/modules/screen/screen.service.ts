@@ -14,6 +14,9 @@ import {
     READ_SCREEN_SIZE_SCRIPT,
     SCREEN_OFF_MESSAGE,
     STARTING_MESSAGE,
+    PAUSING_CODE,
+    isOlderThanWake,
+    isStaleStart,
     parseScreenSizeOutput,
     screenNoticeForAgent,
     screenNoticeText,
@@ -37,6 +40,7 @@ import type {
     StartScreen,
     StartScreenResult,
     SyncScreenSize,
+    VerifyScreen,
 } from './screen.types'
 
 /** the session of this user, or 404 */
@@ -62,6 +66,10 @@ const requireScreenSession = async (
     if (!session.vmId || session.sandboxStatus !== 'RUNNING') {
         throw new AppError(NO_MACHINE_MESSAGE, 409)
     }
+    // E #1: the worker pauses it now; a start or a ticket would run into the pause
+    if (await screenRepository.isPausing(sessionId)) {
+        throw new AppError(PAUSED_MESSAGE, 409, PAUSING_CODE)
+    }
     return { ...session, vmId: session.vmId }
 }
 
@@ -79,10 +87,13 @@ const requireLiveScreen = async (data: SessionOfUser): Promise<LiveScreen> => {
 /** an agent event for the session's open tabs (relayed as `agent_event`) */
 const publishScreenEvent = async (data: { sessionId: string; event: Record<string, unknown> }) => {
     const { sessionId, event } = data
-    await publishEvent(`session_events:${sessionId}`, event).catch((error: unknown) => {
-        // the tab reads the state again on its next open; the action itself is done
-        console.error('[screen] could not publish the event:', error)
-    })
+    // every screen event names its session: a tab of another session drops it (Q1)
+    await publishEvent(`session_events:${sessionId}`, { sessionId, ...event }).catch(
+        (error: unknown) => {
+            // the tab reads the state again on its next open; the action itself is done
+            console.error('[screen] could not publish the event:', error)
+        }
+    )
 }
 
 /**
@@ -115,7 +126,10 @@ const startScreen = async (data: StartScreen): Promise<StartScreenResult> => {
     if (tz) await screenRepository.saveTimeZone(sessionId, tz)
 
     const state = await screenRepository.readState(sessionId)
-    if (state && state.sandboxId === session.vmId) return { status: state.status }
+    // a start left over from a worker that stopped is queued again (Q5)
+    if (state && state.sandboxId === session.vmId && !isStaleStart(state, Date.now())) {
+        return { status: state.status }
+    }
 
     // a second click while the first start is queued does nothing
     if (!(await claimOnce(`screen_start_request:${sessionId}`, 5))) return { status: 'starting' }
@@ -135,6 +149,28 @@ const startScreen = async (data: StartScreen): Promise<StartScreenResult> => {
     return { status: 'starting' }
 }
 
+/** a screen check in the sandbox, at most once in this many seconds per session */
+const VERIFY_EVERY_SECONDS = 20
+
+/**
+ * websockify of a screen that Redis calls live could not be reached, or closed: the
+ * worker checks the screen in the sandbox (no 30 s cache) and starts it again when it is
+ * off (Xvnc or websockify died). The tab sees starting, then live, and connects again;
+ * without this it showed Connection lost until the sandbox paused.
+ */
+const verifyScreen = async (data: VerifyScreen): Promise<void> => {
+    const { sessionId, userId, sandboxId } = data
+    if (!(await claimOnce(`screen_verify_request:${sessionId}`, VERIFY_EVERY_SECONDS))) return
+    await enqueueJob('sandbox_control', {
+        taskType: 'sandbox_control',
+        action: 'screen_start',
+        sessionId,
+        userId,
+        sandboxId,
+        verify: true,
+    })
+}
+
 /** what the Computer tab shows when it opens: the screen and who holds it */
 const getScreenStatus = async (data: SessionOfUser): Promise<ScreenStatusResult> => {
     const { userId, sessionId } = data
@@ -142,8 +178,13 @@ const getScreenStatus = async (data: SessionOfUser): Promise<ScreenStatusResult>
     const size = await readScreenSize({ sessionId })
     if (!session.vmId || session.sandboxStatus !== 'RUNNING')
         return { status: 'off', mode: 'agent', size }
+    // E #3: the computer pauses now: the tab shows it paused and starts nothing
+    if (await screenRepository.isPausing(sessionId)) {
+        return { status: 'off', mode: 'agent', reason: 'pause', size }
+    }
     const { state, mode } = await screenRepository.readStateAndControl(sessionId)
-    if (!state || state.sandboxId !== session.vmId) {
+    // a start left over from a worker that stopped reads as off, so the tab starts it (Q5)
+    if (!state || state.sandboxId !== session.vmId || isStaleStart(state, Date.now())) {
         // a screen that went to sleep shows its last picture and Wake (DT10-A)
         const sleep = await screenRepository.readSleep(sessionId)
         if (sleep && sleep.sandboxId === session.vmId) {
@@ -155,8 +196,9 @@ const getScreenStatus = async (data: SessionOfUser): Promise<ScreenStatusResult>
             }
         }
         // a start of this sandbox failed: the tab says why (no screen, or Try again)
+        // E #2: one from before the last wake ran into the pause; the tab starts it again
         const failed = await screenRepository.readStartError(sessionId)
-        if (failed && failed.sandboxId === session.vmId) {
+        if (failed && failed.sandboxId === session.vmId && !isOlderThanWake(failed, session)) {
             return { status: 'off', mode, error: failed.error, errorKind: failed.kind, size }
         }
         return { status: 'off', mode, size }
@@ -306,8 +348,13 @@ const expireControl = async (data: ExpireScreenControl): Promise<ScreenNoticeRow
     const { sessionId } = data
     const since = await screenRepository.claimExpiredControl(sessionId)
     if (since === null) return null
-    // the control runs out 30 min after the user's last key or click
-    const endedAt = Math.max(since, Date.now() - SCREEN_CONTROL_TTL_SECONDS * 1000)
+    // a screen that stopped under the user (pause) ended the take over then (Q11); else
+    // the control ran out 30 min after the user's last key or click
+    const stoppedAt = await screenRepository.takeControlEnded(sessionId)
+    const endedAt =
+        stoppedAt !== null && stoppedAt >= since
+            ? stoppedAt
+            : Math.max(since, Date.now() - SCREEN_CONTROL_TTL_SECONDS * 1000)
     await screenRepository.publishSignal({ sessionId, mode: 'agent' })
     return (await recordGiveBack({ sessionId, since, endedAt })) ?? null
 }
@@ -333,6 +380,7 @@ export const screenService = {
     publishScreenEvent,
     appendScreenNotice,
     startScreen,
+    verifyScreen,
     getScreenStatus,
     createTicket,
     setControl,

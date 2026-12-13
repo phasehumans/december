@@ -749,6 +749,11 @@ describe('stop and running sandboxes', () => {
             })
 
         it('queues a resume of a paused computer, once while it starts', async () => {
+            // a resume on credits needs a balance (AS4-A)
+            await prisma.user.update({
+                where: { id: owner.userId },
+                data: { creditBalance: 500 },
+            })
             const session = await pausedSession('resume', 'PAUSED', `vm-resume-${stamp}`)
 
             const res = await as(owner.token).post(`/session/${session.id}/resume`)

@@ -8,7 +8,7 @@ import {
     listArtifactsParamsSchema,
 } from './artifact.schema'
 import { artifactService } from './artifact.service'
-import { contentDisposition } from './artifact.utils'
+import { contentDisposition, parseByteRange } from './artifact.utils'
 
 import type { Request, Response } from 'express'
 
@@ -46,7 +46,19 @@ const getArtifactContent = asyncHandler(async (req: Request, res: Response) => {
         'Content-Disposition',
         contentDisposition({ name: content.name, download: download === '1' })
     )
-    return res.status(200).send(Buffer.from(content.body))
+    // a recording (video) seeks with Range requests
+    const body = Buffer.from(content.body)
+    res.setHeader('Accept-Ranges', 'bytes')
+    const range = parseByteRange({ header: req.headers.range, size: body.byteLength })
+    if (range === 'unsatisfiable') {
+        res.setHeader('Content-Range', `bytes */${body.byteLength}`)
+        return res.status(416).end()
+    }
+    if (range) {
+        res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${body.byteLength}`)
+        return res.status(206).send(body.subarray(range.start, range.end + 1))
+    }
+    return res.status(200).send(body)
 })
 
 const removeArtifact = asyncHandler(async (req: Request, res: Response) => {

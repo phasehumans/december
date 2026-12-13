@@ -48,6 +48,8 @@ const DESKTOP_PACKAGES = [
     'adwaita-icon-theme',
     'librsvg2-common',
     'xdg-utils',
+    // screen recordings of the computer tool (DV3-B): x11grab + libx264 into MP4
+    'ffmpeg',
 ]
 
 const GEIST_FILES = [

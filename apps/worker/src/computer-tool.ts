@@ -14,6 +14,9 @@
 import { randomUUID } from 'node:crypto'
 
 import {
+    ARTIFACT_MAX_BYTES,
+    ARTIFACT_MAX_MB,
+    ARTIFACT_MAX_RECORDINGS,
     DEFAULT_SCREEN_SIZE,
     SCREEN_SIZE_FILE,
     agentScreenSize,
@@ -22,17 +25,19 @@ import {
     toRealScreenPoint,
 } from '@december/shared'
 
+import { artifactSharedEvent, prismaArtifactStore, storeArtifact } from './artifacts'
 import { recordBrowserStep } from './browser-steps'
 import { readScreenNow } from './screen-sleep'
 import { shellQuote } from './shell-quote'
 
+import type { ArtifactStore } from './artifacts'
 import type { ScreenDimensions, ScreenSizeSource, Tool, ToolOutput } from '@december/shared'
 
 export const COMPUTER_TOOL_NAME = 'computer'
 
 /** the one line of the cloud run prompt about the tool */
 export const COMPUTER_PROMPT_LINE =
-    'Use browser_action for web pages first. Use computer for anything else on the screen (file pickers, dialogs, desktop apps).'
+    'Use browser_action for web pages first. Use computer for anything else on the screen (file pickers, dialogs, desktop apps). Record the screen (computer start_recording, then stop_recording) only when you test an app on the screen or the user asks for a recording.'
 
 export const SCREEN_WIDTH = 1024
 export const SCREEN_HEIGHT = 768
@@ -78,6 +83,8 @@ export const COMPUTER_ACTIONS = [
     'scroll',
     'wait',
     'open_app',
+    'start_recording',
+    'stop_recording',
 ] as const
 
 type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
@@ -98,6 +105,7 @@ export type ComputerInput = {
     seconds?: number
     app?: string
     target?: string
+    title?: string
 }
 
 /** the part of an ioredis client the tool needs (the step list needs its own part) */
@@ -119,6 +127,18 @@ export type ComputerToolDeps = {
     publish: (event: Record<string, unknown>) => Promise<void>
     redis?: ComputerRedis | null
     sleep?: (ms: number) => Promise<void>
+    /**
+     * the id of the sandbox the run uses now: a live screen state of another (older)
+     * sandbox is not this screen, so the screen starts (Q6)
+     */
+    sandboxId?: () => string | null | undefined
+    /** where recordings are kept; tests pass their own */
+    artifactStore?: ArtifactStore
+    /** a new recording id; tests pass their own */
+    newRecordingId?: () => string
+    now?: () => Date
+    /** a recording runs now (started, or one already running): the run's end keeps it */
+    onRecordingStart?: () => void
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -361,6 +381,10 @@ export const planComputerStep = (
                 settleMs: OPEN_APP_SETTLE_MS,
             }
         }
+        case 'start_recording':
+            return { label: 'Started a screen recording', settleMs: 0 }
+        case 'stop_recording':
+            return { label: 'Stopped the screen recording', settleMs: 0 }
         default:
             return { error: `Error: "action" is one of ${COMPUTER_ACTIONS.join(', ')}.` }
     }
@@ -373,7 +397,7 @@ const COMPUTER_SCHEMA = {
             type: 'string',
             enum: [...COMPUTER_ACTIONS],
             description:
-                'screenshot; left_click, double_click, right_click, move at x,y; drag from x,y to to_x,to_y; type text; key (xdotool keys, e.g. "ctrl+l", "Return"); scroll (direction, amount 1-10, at x,y if given); wait (seconds 1-10); open_app (app, and a url or path in target).',
+                'screenshot; left_click, double_click, right_click, move at x,y; drag from x,y to to_x,to_y; type text; key (xdotool keys, e.g. "ctrl+l", "Return"); scroll (direction, amount 1-10, at x,y if given); wait (seconds 1-10); open_app (app, and a url or path in target); start_recording and stop_recording (title) record the screen as a video.',
         },
         x: {
             type: 'number',
@@ -397,6 +421,10 @@ const COMPUTER_SCHEMA = {
         target: {
             type: 'string',
             description: 'For open_app: the url (chromium) or the path to open.',
+        },
+        title: {
+            type: 'string',
+            description: 'For stop_recording: a short title of what the recording shows.',
         },
     },
     required: ['action'],
@@ -427,15 +455,275 @@ export const parseSizeReading = (
     return { size, source: agrees ? saved.source : 'user' }
 }
 
+/**
+ * Screen recordings (DV3-B): ffmpeg grabs the X screen at 10 fps into an MP4 (H.264) in
+ * ~/.december/recordings, at most 10 minutes, with a bit rate that keeps 10 minutes inside
+ * the artifact size cap. stop_recording ends it and keeps it as a RECORDING artifact.
+ */
+export const RECORDINGS_DIR = '/home/user/.december/recordings'
+export const RECORDING_MAX_SECONDS = 600
+const RECORDING_FPS = 10
+const RECORDING_MARKER = 'DECEMBER_RECORDING:'
+const RECORDING_TITLE_MAX = 200
+
+/** bits a second so that the most minutes fit in 90% of the artifact cap */
+export const recordingBitRate = (maxBytes: number = ARTIFACT_MAX_BYTES): number =>
+    Math.min(2_000_000, Math.max(64_000, Math.floor((maxBytes * 8 * 0.9) / RECORDING_MAX_SECONDS)))
+
+/** the recording id is ours (a uuid); anything else is refused before it reaches a shell */
+const RECORDING_ID = /^[a-f0-9-]{8,64}$/
+
+/** starts ffmpeg in the background unless a recording runs; prints one marker line */
+export const startRecordingCommand = (id: string): string => {
+    if (!RECORDING_ID.test(id)) throw new Error('bad recording id')
+    const rate = Math.round(recordingBitRate() / 1000)
+    const ffmpeg = [
+        'ffmpeg -nostdin -loglevel error -y',
+        `-f x11grab -framerate ${RECORDING_FPS} -draw_mouse 1 -i :0`,
+        `-t ${RECORDING_MAX_SECONDS}`,
+        `-c:v libx264 -preset veryfast -crf 30 -maxrate ${rate}k -bufsize ${rate * 2}k`,
+        '-pix_fmt yuv420p -movflags +faststart',
+        `"$DIR/${id}.mp4"`,
+    ].join(' ')
+    return [
+        `DIR=${RECORDINGS_DIR}`,
+        'mkdir -p "$DIR" && chmod 700 "$DIR"',
+        'PIDF="$DIR/current"',
+        `if [ -f "$PIDF" ] && kill -0 "$(cut -d' ' -f1 "$PIDF")" 2>/dev/null; then echo '${RECORDING_MARKER}busy'; exit 0; fi`,
+        `if ! command -v ffmpeg >/dev/null 2>&1; then echo '${RECORDING_MARKER}noffmpeg'; exit 0; fi`,
+        `DISPLAY=:0 setsid nohup ${ffmpeg} >"$DIR/${id}.log" 2>&1 < /dev/null &`,
+        `echo "$! ${id} $(date +%s)" > "$PIDF"`,
+        'sleep 1',
+        `if kill -0 "$(cut -d' ' -f1 "$PIDF")" 2>/dev/null; then echo '${RECORDING_MARKER}started'; exit 0; fi`,
+        'rm -f "$PIDF"',
+        `echo "${RECORDING_MARKER}failed $(tail -n 2 "$DIR/${id}.log" 2>/dev/null | tr '\n' ' ')"`,
+        `rm -f "$DIR/${id}.mp4" "$DIR/${id}.log"`,
+        'exit 0',
+    ].join('\n')
+}
+
+/**
+ * Ends the running recording (ffmpeg finishes the file on SIGTERM) and prints its id, size
+ * and seconds. A recording that ended at 10 minutes is still there to keep.
+ */
+export const STOP_RECORDING_COMMAND = [
+    `DIR=${RECORDINGS_DIR}`,
+    'PIDF="$DIR/current"',
+    `if [ ! -f "$PIDF" ]; then echo '${RECORDING_MARKER}none'; exit 0; fi`,
+    'read -r PID ID START < "$PIDF"',
+    'rm -f "$PIDF"',
+    `case "$ID" in *[!a-f0-9-]*|'') echo '${RECORDING_MARKER}none'; exit 0;; esac`,
+    'if kill -0 "$PID" 2>/dev/null; then',
+    '  kill -TERM "$PID" 2>/dev/null',
+    '  for i in $(seq 1 75); do kill -0 "$PID" 2>/dev/null || break; sleep 0.2; done',
+    '  kill -0 "$PID" 2>/dev/null && kill -KILL "$PID" 2>/dev/null',
+    'fi',
+    'rm -f "$DIR/$ID.log"',
+    `if [ ! -s "$DIR/$ID.mp4" ]; then rm -f "$DIR/$ID.mp4"; echo '${RECORDING_MARKER}empty'; exit 0; fi`,
+    `echo "${RECORDING_MARKER}stopped $ID $(stat -c %s "$DIR/$ID.mp4") $(( $(date +%s) - START ))"`,
+    'exit 0',
+].join('\n')
+
+const recordingMarker = (output: string): string | null => {
+    const line = output
+        .split('\n')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(RECORDING_MARKER))
+    return line === undefined ? null : line.slice(RECORDING_MARKER.length)
+}
+
+export type StartRecordingOutcome =
+    | { kind: 'started' | 'busy' | 'noffmpeg' }
+    | { kind: 'failed'; reason: string }
+
+export const parseStartRecording = (output: string): StartRecordingOutcome => {
+    const value = recordingMarker(output)
+    if (value === 'started' || value === 'busy' || value === 'noffmpeg') return { kind: value }
+    const reason = value?.startsWith('failed') ? value.slice('failed'.length).trim() : ''
+    return { kind: 'failed', reason: clip(reason || tail(output), 200) }
+}
+
+export type StopRecordingOutcome =
+    | { kind: 'none' | 'empty' | 'failed' }
+    | { kind: 'stopped'; id: string; sizeBytes: number; seconds: number }
+
+export const parseStopRecording = (output: string): StopRecordingOutcome => {
+    const value = recordingMarker(output)
+    if (value === 'none' || value === 'empty') return { kind: value }
+    const match = value ? /^stopped ([a-f0-9-]+) (\d+) (-?\d+)$/.exec(value) : null
+    if (!match) return { kind: 'failed' }
+    return {
+        kind: 'stopped',
+        id: match[1] as string,
+        sizeBytes: Number(match[2]),
+        seconds: Math.max(0, Number(match[3])),
+    }
+}
+
+/** `recording-20261213-140502.mp4`, the time in UTC */
+export const recordingName = (at: Date): string => {
+    const pad = (value: number) => String(value).padStart(2, '0')
+    const date = `${at.getUTCFullYear()}${pad(at.getUTCMonth() + 1)}${pad(at.getUTCDate())}`
+    const time = `${pad(at.getUTCHours())}${pad(at.getUTCMinutes())}${pad(at.getUTCSeconds())}`
+    return `recording-${date}-${time}.mp4`
+}
+
+const durationText = (seconds: number) =>
+    seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`
+
+export type KeepRecordingInput = Pick<
+    ComputerToolDeps,
+    'sessionId' | 'exec' | 'readBytes' | 'publish'
+> & {
+    artifactStore?: ArtifactStore
+    now?: () => Date
+    /** the agent's title; anything but a string keeps no title */
+    title?: unknown
+}
+
+export type KeepRecordingOutcome =
+    | { kind: 'none' | 'empty' | 'failed' | 'over' | 'bad_bytes' | 'error' }
+    | { kind: 'saved'; seconds: number; artifactId: string }
+
+/**
+ * Stops the running recording and keeps it as a RECORDING artifact (with ArtifactShared),
+ * then removes the file. The same path for the agent's stop_recording and for the stop at
+ * the end of a run or before a pause. A store error is logged and comes back as `error`.
+ */
+export const stopAndKeepRecording = async (
+    data: KeepRecordingInput
+): Promise<KeepRecordingOutcome> => {
+    const {
+        sessionId,
+        exec,
+        readBytes,
+        publish,
+        artifactStore = prismaArtifactStore,
+        now = () => new Date(),
+        title: rawTitle,
+    } = data
+    const { output } = await exec(STOP_RECORDING_COMMAND)
+    const outcome = parseStopRecording(output)
+    if (outcome.kind !== 'stopped') return { kind: outcome.kind }
+
+    const path = `${RECORDINGS_DIR}/${outcome.id}.mp4`
+    try {
+        if (outcome.sizeBytes > ARTIFACT_MAX_BYTES) return { kind: 'over' }
+        const bytes = await readBytes(path)
+        if (bytes.byteLength === 0 || bytes.byteLength > ARTIFACT_MAX_BYTES) {
+            return { kind: 'bad_bytes' }
+        }
+        const title = typeof rawTitle === 'string' ? rawTitle.trim() : ''
+        const artifact = await storeArtifact({
+            store: artifactStore,
+            sessionId,
+            kind: 'RECORDING',
+            name: recordingName(now()),
+            title: title ? title.slice(0, RECORDING_TITLE_MAX) : null,
+            contentType: 'video/mp4',
+            bytes,
+            sourcePath: null,
+        })
+        await publish(artifactSharedEvent(sessionId, artifact)).catch((error: unknown) => {
+            console.warn(
+                '[ComputerTool] could not announce a recording:',
+                (error as Error)?.message
+            )
+        })
+        return { kind: 'saved', seconds: outcome.seconds, artifactId: artifact.id }
+    } catch (error) {
+        console.warn(
+            `[ComputerTool] could not keep a recording of session ${sessionId}:`,
+            (error as Error)?.message
+        )
+        return { kind: 'error' }
+    } finally {
+        await exec(`rm -f ${shellQuote(path)}`).catch((error: unknown) => {
+            console.warn(
+                '[ComputerTool] could not remove a recording file:',
+                (error as Error)?.message
+            )
+        })
+    }
+}
+
+/**
+ * The size of the last screenshot the agent got in this session (any run), so the first
+ * pointed action of a new run is checked too (Q7): its points come from a picture in the
+ * history. Kept a week, like the conversation it belongs to.
+ */
+export const agentShownKey = (sessionId: string) => `screen_agent_shown:${sessionId}`
+const AGENT_SHOWN_TTL_SECONDS = 7 * 24 * 60 * 60
+
 const sameSize = (a: ScreenDimensions, b: ScreenDimensions) =>
     a.width === b.width && a.height === b.height
 
 const sizeName = (size: ScreenDimensions) => `${size.width}x${size.height}`
 
 export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> => {
-    const { sessionId, exec, readBytes, ensureScreen, publish, redis, sleep = defaultSleep } = data
-    /** the size of the last screenshot the agent got in this run: its points are in it */
+    const {
+        sessionId,
+        exec,
+        readBytes,
+        ensureScreen,
+        publish,
+        redis,
+        sleep = defaultSleep,
+        sandboxId,
+        artifactStore = prismaArtifactStore,
+        newRecordingId = randomUUID,
+        now = () => new Date(),
+        onRecordingStart,
+    } = data
+    /**
+     * the size of the last screenshot the agent got: its points are in it. Read from Redis
+     * before the first pointed action of a run (an earlier run's picture, Q7)
+     */
     let lastShown: ScreenDimensions | null = null
+    let lastShownLoaded = false
+
+    const loadLastShown = async (): Promise<ScreenDimensions | null> => {
+        if (lastShownLoaded) return lastShown
+        lastShownLoaded = true
+        if (!redis || typeof redis.get !== 'function') return lastShown
+        try {
+            const raw = await redis.get(agentShownKey(sessionId))
+            const value = raw ? JSON.parse(raw) : null
+            if (
+                !lastShown &&
+                value &&
+                Number.isInteger(value.width) &&
+                Number.isInteger(value.height)
+            ) {
+                lastShown = { width: value.width, height: value.height }
+            }
+        } catch (error) {
+            console.warn(
+                '[ComputerTool] could not read the last screenshot size:',
+                (error as Error)?.message
+            )
+        }
+        return lastShown
+    }
+
+    const saveLastShown = async (shown: ScreenDimensions) => {
+        lastShown = shown
+        lastShownLoaded = true
+        if (!redis || typeof redis.set !== 'function') return
+        try {
+            await redis.set(
+                agentShownKey(sessionId),
+                JSON.stringify(shown),
+                'EX',
+                AGENT_SHOWN_TTL_SECONDS
+            )
+        } catch (error) {
+            console.warn(
+                '[ComputerTool] could not save the last screenshot size:',
+                (error as Error)?.message
+            )
+        }
+    }
 
     const takeScreenshot = async (screen: ScreenMap): Promise<Uint8Array> => {
         const { real, shown } = screen
@@ -528,6 +816,8 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
             : null
         await publish({
             type: 'ComputerStep',
+            // the tabs of other sessions in the same page drop it (Q1)
+            sessionId,
             stepId: saved?.id ?? randomUUID().slice(0, 12),
             toolCallId,
             action,
@@ -546,10 +836,68 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
     const shoot = async (screen: ScreenMap) => {
         try {
             const bytes = await takeScreenshot(screen)
-            lastShown = screen.shown
+            await saveLastShown(screen.shown)
             return { shot: { base64: Buffer.from(bytes).toString('base64'), bytes }, error: '' }
         } catch (error) {
             return { shot: undefined, error: (error as Error)?.message || String(error) }
+        }
+    }
+
+    const startRecording = async (live: boolean): Promise<string> => {
+        try {
+            if (!live) await ensureScreen()
+        } catch (error) {
+            return `Error: the screen could not start: ${(error as Error)?.message || error}`
+        }
+        const count = await artifactStore.countArtifacts({ sessionId, kind: 'RECORDING' })
+        if (count >= ARTIFACT_MAX_RECORDINGS) {
+            return `Error: this session already has ${ARTIFACT_MAX_RECORDINGS} recordings, the most it can have.`
+        }
+        const { output } = await exec(startRecordingCommand(newRecordingId()))
+        const outcome = parseStartRecording(output)
+        if (outcome.kind === 'started' || outcome.kind === 'busy') onRecordingStart?.()
+        switch (outcome.kind) {
+            case 'started':
+                return `Recording the screen (at most ${RECORDING_MAX_SECONDS / 60} minutes). Call stop_recording when the test is done, before you finish.`
+            case 'busy':
+                return 'A recording is already running. Call stop_recording first.'
+            case 'noffmpeg':
+                return 'Error: this computer cannot record the screen. Take screenshots instead.'
+            default:
+                return `Error: the recording did not start${outcome.reason ? `: ${outcome.reason}` : '.'}`
+        }
+    }
+
+    const stopRecording = async (rawTitle: unknown): Promise<string> => {
+        const kept = await stopAndKeepRecording({
+            sessionId,
+            exec,
+            readBytes,
+            publish,
+            artifactStore,
+            now,
+            title: rawTitle,
+        })
+        switch (kept.kind) {
+            case 'none':
+                return 'Error: no recording is running.'
+            case 'empty':
+                return 'Error: the recording has no video. Start a new one.'
+            case 'failed':
+                return 'Error: the recording could not be stopped.'
+            case 'over':
+                return `Error: the recording is over ${ARTIFACT_MAX_MB} MB and was not kept.`
+            case 'bad_bytes':
+                return `Error: the recording is empty or over ${ARTIFACT_MAX_MB} MB and was not kept.`
+            case 'error':
+                return 'Error: December could not keep the recording. Tell the user what you tested.'
+            default: {
+                const capped =
+                    kept.seconds >= RECORDING_MAX_SECONDS - 1
+                        ? ' It stopped at the 10 minute limit.'
+                        : ''
+                return `Saved the recording (${durationText(kept.seconds)}). The user sees it in the Artifacts tab.${capped}`
+            }
         }
     }
 
@@ -566,8 +914,11 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
         inputSchema: COMPUTER_SCHEMA,
         executionMode: 'sequential',
         execute: async (input, context): Promise<string | ToolOutput> => {
-            // one Redis read: whether the screen is live, and its saved size
-            const screen = await readScreenNow({ redis, sessionId })
+            // one Redis read: whether the screen is live (on this sandbox), and its saved size
+            const screen = await readScreenNow({ redis, sessionId, sandboxId: sandboxId?.() })
+            // recordings never touch the screen's input: they run while the user has it too
+            if (input?.action === 'start_recording') return startRecording(screen.live)
+            if (input?.action === 'stop_recording') return stopRecording(input.title)
             // the input is checked first (in the size the agent last saw), before any command
             const checked = planComputerStep(
                 input ?? {},
@@ -604,7 +955,8 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
             if ('error' in plan) return plan.error
 
             // the screen changed size since the agent's last screenshot: its point is stale
-            if (plan.pointed && lastShown && !sameSize(lastShown, map.shown)) {
+            const seen = plan.pointed ? await loadLastShown() : lastShown
+            if (plan.pointed && seen && !sameSize(seen, map.shown)) {
                 const { shot, error } = await shoot(map)
                 const text = withNotice(
                     `The screen changed size since your last screenshot: it is now ${sizeName(map.shown)}. Nothing was done; find the point again on this screenshot.`,

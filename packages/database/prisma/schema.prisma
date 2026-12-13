@@ -80,6 +80,7 @@ model User {
   gitConnections      GitConnection[]
   featureWaitlists    FeatureWaitlist[]
   announcementViews   AnnouncementView[]
+  browserProfiles     BrowserProfile[]
   creditRequests      CreditRequest[]
   pullRequestSettings PullRequestSettings?
   skills              UserSkill[]
@@ -255,6 +256,10 @@ model AuthSession {
 model Session {
   id                   String         @id @default(uuid())
   title                String?
+  // how the title was made: PROMPT (cut from the first prompt, the worker may replace it
+  // with a model-written AUTO title once), AUTO, or MANUAL (a rename, never replaced).
+  // empty: a title made another way (repo name, review, github run), left as it is
+  titleSource          SessionTitleSource?
   description          String?
   userId               String
   type                 SessionType    @default(WEB)
@@ -442,6 +447,12 @@ enum VmStatus {
 
 // #624 part 4: at most 10 STARTING or RUNNING sandboxes per user. PAUSED keeps the files
 // and memory and does not count; STOPPED is gone
+enum SessionTitleSource {
+  PROMPT
+  AUTO
+  MANUAL
+}
+
 enum SandboxStatus {
   STARTING
   RUNNING
@@ -517,6 +528,28 @@ model MessageAttachment {
 enum ArtifactKind {
   SCREENSHOT
   FILE
+  // a screen recording of the agent (computer tool start_recording / stop_recording), video/mp4
+  RECORDING
+}
+
+// "Keep logins" (DV2-B): the Chromium profile of the session's computer (cookies, local
+// storage, IndexedDB), kept per user and repository and put back into the next new sandbox
+// of that repository. the bytes are a private object in the file store under
+// users/<userId>/browser-profiles/. logins are secrets: removed at once when the account is
+// deleted
+model BrowserProfile {
+  id        String   @id @default(uuid())
+  userId    String
+  // the git host and the repository, lowercased: github/owner/name. "none" for sessions
+  // with no repository
+  repoKey   String
+  // users/<userId>/browser-profiles/<repoKey>.tar.gz
+  fileKey   String
+  sizeBytes Int
+  savedAt   DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, repoKey])
 }
 
 // what the agent shows the user in the Artifacts tab: screenshots it took on purpose and

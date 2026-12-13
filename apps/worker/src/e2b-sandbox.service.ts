@@ -14,6 +14,7 @@ import {
 } from './account-context'
 import { artifactSharedEvent } from './artifacts'
 import { readJobAttachments, writeTurnAttachments } from './attachments'
+import { restoreBrowserProfile } from './browser-profile'
 import { COMPUTER_PROMPT_LINE, computerToolFor } from './computer-tool'
 import {
     buildSkillRules,
@@ -27,6 +28,7 @@ import { envInt } from './env-number'
 import { resolveGitToken, resolveSessionGit, withGitToken } from './git-remote'
 import { getGithubRunToken, prepareGithubWorkspace } from './github-run'
 import { runModelConfig } from './llm-source'
+import { waitForMachineStart } from './machine-start'
 import { clearPendingQuestion } from './pending-question'
 import {
     activePlugins,
@@ -38,6 +40,7 @@ import {
 import { gitIdentityCommand } from './pr-opening'
 import { projectRules } from './project-rules'
 import { loadOpenPullRequestTool } from './pull-request-tool'
+import { finishRecording } from './recording-finish'
 import { publishWhenReady } from './redis-subscriber'
 import { RemotePlatformAdapter } from './remote-operations'
 import { failedRunEvents, runKillableCommand, stoppableRun } from './run-stop'
@@ -171,6 +174,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
         secrets,
         envs,
         gitToken,
+        withoutRun = false,
     } = data
     const delays = backoffDelays || [1000, 3000, 7000]
     let lastError: any = null
@@ -478,6 +482,9 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 // Intentionally swallowed: optional repo initialization fallback
             }
 
+            // "Keep logins" (DV2-B): the kept Chromium profile, before any browser opens
+            await restoreBrowserProfile({ sandbox, sessionId })
+
             await prisma.session
                 .update({
                     where: { id: sessionId },
@@ -511,24 +518,27 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
         }
     }
 
-    // Failure: status to FAILED and emit error event with code SANDBOX_PROVISION_FAILED
-    await prisma.session
-        .update({
-            where: { id: sessionId },
-            data: { vmStatus: 'FAILED' },
-        })
-        .catch(() => {})
-
     const errorMessage = lastError?.message || 'Sandbox provisioning failed after 3 attempts'
-    await emitRunFailure({
-        sessionId,
-        error: {
-            type: 'AgentError',
-            code: 'SANDBOX_PROVISION_FAILED',
-            error: errorMessage,
-            message: `Sandbox provisioning failed with code SANDBOX_PROVISION_FAILED: ${errorMessage}`,
-        },
-    })
+    // a start of the Computer tab has no run to fail: its caller says it on the tab
+    if (!withoutRun) {
+        // Failure: status to FAILED and emit error event with code SANDBOX_PROVISION_FAILED
+        await prisma.session
+            .update({
+                where: { id: sessionId },
+                data: { vmStatus: 'FAILED' },
+            })
+            .catch(() => {})
+
+        await emitRunFailure({
+            sessionId,
+            error: {
+                type: 'AgentError',
+                code: 'SANDBOX_PROVISION_FAILED',
+                error: errorMessage,
+                message: `Sandbox provisioning failed with code SANDBOX_PROVISION_FAILED: ${errorMessage}`,
+            },
+        })
+    }
 
     const provisionError: any = new Error(`SANDBOX_PROVISION_FAILED: ${errorMessage}`)
     provisionError.code = 'SANDBOX_PROVISION_FAILED'
@@ -538,16 +548,26 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
 const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
     const { sessionId, sandboxId } = data
     console.log(`[E2BSandboxService] Pausing sandbox for session ${sessionId}`)
+    // E #1: no screen start runs into the pause (the database says RUNNING until the end)
+    await ScreenService.markPausing({ sessionId })
 
     try {
         const sandbox =
             activeSandboxes.get(sessionId) ||
             (sandboxId ? activeSandboxes.get(sandboxId) : undefined)
 
-        // the screen stops with the pause (CU2-B); its sockets close. never throws
+        // a recording the agent left running is kept before the screen stops. never throws
+        await finishRecording({
+            sessionId,
+            sandbox: sandbox || remoteSandboxes.get(sessionId)?.sandbox,
+            publish: (event) => emitSessionEvent({ sessionId, event }),
+        })
+        // the screen stops with the pause (CU2-B); its sockets close. never throws. Its off
+        // event says pause, so the tab shows Paused at once, not Start screen (E #3)
         await ScreenService.stopScreen({
             sessionId,
             sandbox: sandbox || remoteSandboxes.get(sessionId)?.sandbox,
+            reason: 'pause',
         })
 
         if (sandbox) {
@@ -593,7 +613,14 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
         return true
     } catch (e: any) {
         console.error(`[E2BSandboxService] Error pausing sandbox for session ${sessionId}:`, e)
+        // the tab said Paused on the screen's off event: the computer runs, the screen is off
+        await emitSessionEvent({
+            sessionId,
+            event: { type: 'ScreenStatus', sessionId, status: 'off' },
+        })
         return false
+    } finally {
+        await ScreenService.clearPausing({ sessionId })
     }
 }
 
@@ -607,6 +634,8 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
             const sId = mockSandbox.sandboxId || snapshotId || `mock-sandbox-${sessionId}`
             activeSandboxes.set(sessionId, mockSandbox)
             activeSandboxes.set(sId, mockSandbox)
+            // E #2: a screen start that ran into the pause does not stop the next start
+            await ScreenService.clearStartError({ sessionId })
             void TerminalBridgeService.onSandboxReady({ sessionId, sandbox: mockSandbox })
 
             await prisma.session
@@ -634,6 +663,8 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
             })
             activeSandboxes.set(sessionId, sandbox)
             activeSandboxes.set(sandbox.sandboxId, sandbox)
+            // E #2: a screen start that ran into the pause does not stop the next start
+            await ScreenService.clearStartError({ sessionId })
             // the sandbox kept the secrets of the day it was made: write the ones of this run
             await applySecretsToSandbox({ sandbox, secrets })
             void TerminalBridgeService.onSandboxReady({ sessionId, sandbox })
@@ -672,6 +703,9 @@ const acquireSessionSandbox = async (
     data: AcquireSessionSandboxInput
 ): Promise<ProvisionSandboxResult> => {
     const { sessionId, userId, secrets } = data
+
+    // the Computer tab is starting this session's computer (AS2-B): wait and take it
+    await waitForMachineStart({ redis: getRedisPub(), sessionId })
 
     const previous = await prisma.session.findUnique({
         where: { id: sessionId },
@@ -771,6 +805,8 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
         activeSandboxes.set(sessionId, sandbox)
         activeSandboxes.set(sandboxId, sandbox)
         remoteSandboxes.delete(sessionId)
+        // E #2: a screen start that ran into the pause does not stop the start after the wake
+        await ScreenService.clearStartError({ sessionId })
         await applySecretsToSandbox({ sandbox, secrets })
         await prisma.session
             .update({
@@ -1022,6 +1058,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         sessionId,
         redisClient: getRedisPub(),
         ensureScreen: ensureRunScreen,
+        currentSandboxId: () => activeSandboxes.get(effectiveSandboxId)?.sandboxId,
         // the inbox item, the toast and the push come from the server's AskQuestionPrompt
         // handler (markQuestionAsked), which checks the user's level and an open tab
         onQuestionSettled: () => clearPendingQuestion(sessionId, getRedisPub()),
@@ -1100,6 +1137,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         : null
 
     // the screen with the mouse and the keyboard (CU4-B), only for models that read images
+    let recordingStarted = false
     const computerTool = sessionId
         ? computerToolFor({
               readsImages: modelReadsImages(model),
@@ -1113,6 +1151,10 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
               ensureScreen: ensureRunScreen,
               publish: (event) => emitSessionEvent({ sessionId, event }),
               redis: getRedisPub(),
+              sandboxId: () => activeSandboxes.get(effectiveSandboxId)?.sandboxId,
+              onRecordingStart: () => {
+                  recordingStarted = true
+              },
           })
         : null
 
@@ -1440,6 +1482,14 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             await disconnectAgentMcpServers(agent)
             // a run that ends (or is stopped) no longer waits for an answer
             await clearPendingQuestion(sessionId, getRedisPub())
+            // a recording the agent did not stop is kept now. never fails the run
+            if (recordingStarted) {
+                await finishRecording({
+                    sessionId,
+                    sandbox: activeSandboxes.get(effectiveSandboxId),
+                    publish: (event) => emitSessionEvent({ sessionId, event }),
+                })
+            }
         }
     })()
 

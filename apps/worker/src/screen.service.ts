@@ -2,9 +2,12 @@ import { randomBytes, randomInt } from 'node:crypto'
 
 import {
     isScreenTimeZone,
+    MACHINE_PAUSING_TTL_SECONDS,
+    machinePausingKey,
     parseScreenSizeLine,
     parseScreenSizeState,
     parseScreenState,
+    SCREEN_CONTROL_TTL_SECONDS,
     SCREEN_ERROR_TTL_SECONDS,
     SCREEN_SIGNAL_CHANNEL,
     SCREEN_START_ERROR_TEXT,
@@ -97,6 +100,10 @@ export interface ScreenCommandResult {
 let redisClient: Redis | null = null
 let redisOverride: ScreenRedis | null = null
 const inflight = new Map<string, Promise<ScreenStartResult>>()
+/** the sessions whose computer this worker pauses now (with the Redis mark for the others) */
+const pausingSessions = new Set<string>()
+/** how often this worker forgot each screen: a start that sees it change was stopped */
+const forgetCounts = new Map<string, number>()
 const verifiedAt = new Map<string, number>()
 let sleepFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -132,7 +139,8 @@ const readyRedis = async (): Promise<ScreenRedis> => {
 const emit = async (sessionId: string, event: Record<string, unknown>): Promise<void> => {
     try {
         const redis = await readyRedis()
-        await redis.publish(`session_events:${sessionId}`, JSON.stringify(event))
+        // every screen event names its session: a tab of another session drops it (Q1)
+        await redis.publish(`session_events:${sessionId}`, JSON.stringify({ sessionId, ...event }))
     } catch (error) {
         // the tab reads GET /screen when it opens; a lost event is not fatal
         console.warn('[Screen] could not send an event:', (error as Error)?.message || error)
@@ -402,8 +410,13 @@ const hostOf = (sandbox: ScreenSandbox): string | undefined => {
  * sockets close (the proxies get the signal), the tab shows the screen off. Run when the
  * sandbox pauses or stops, or a start failed.
  */
-const forgetScreen = async (data: { sessionId: string }): Promise<void> => {
-    const { sessionId } = data
+const forgetScreen = async (data: {
+    sessionId: string
+    /** pause: the tab shows the computer paused at once, not Start screen (E #3) */
+    reason?: 'pause'
+}): Promise<void> => {
+    const { sessionId, reason } = data
+    forgetCounts.set(sessionId, (forgetCounts.get(sessionId) ?? 0) + 1)
     verifiedAt.delete(sessionId)
     screenSleep.forget(sessionId)
     let redis: ScreenRedis
@@ -422,16 +435,30 @@ const forgetScreen = async (data: { sessionId: string }): Promise<void> => {
             screenKeys.state(sessionId),
             screenKeys.vncPass(sessionId),
             screenKeys.wsToken(sessionId),
-            screenKeys.control(sessionId)
+            screenKeys.control(sessionId),
+            // an old sleep must not win over this stop (Q9)
+            screenKeys.sleeping(sessionId)
         )
         await redis.publish(SCREEN_SIGNAL_CHANNEL, JSON.stringify({ sessionId, closed: true }))
         if (control === 'user') {
-            // the agent's next step says the user used the screen; the give back row is
-            // written when the user presses Give back (its start time is kept)
+            // the agent's next step says the user used the screen. the server's sweep writes
+            // the "You used the computer" row (its start time is kept) and ends it now (Q11)
             await redis.set(screenKeys.userUsed(sessionId), '1', 'EX', SCREEN_USER_USED_TTL_SECONDS)
+            await redis.set(
+                screenKeys.controlEnded(sessionId),
+                String(Date.now()),
+                'EX',
+                SCREEN_CONTROL_TTL_SECONDS + 600
+            )
             await emit(sessionId, { type: 'ScreenControl', mode: 'agent' })
         }
-        if (state) await emitStatus(sessionId, 'off')
+        if (state) {
+            await emit(sessionId, {
+                type: 'ScreenStatus',
+                status: 'off',
+                ...(reason ? { reason } : {}),
+            })
+        }
     } catch (error) {
         console.warn('[Screen] could not forget the screen:', (error as Error)?.message)
     }
@@ -441,8 +468,12 @@ const forgetScreen = async (data: { sessionId: string }): Promise<void> => {
  * Stops the screen in the sandbox (before a pause: CU2-B), then forgets it. Never throws:
  * a pause must not fail on the screen.
  */
-const stopScreen = async (data: { sessionId: string; sandbox?: ScreenSandbox | null }) => {
-    const { sessionId, sandbox } = data
+const stopScreen = async (data: {
+    sessionId: string
+    sandbox?: ScreenSandbox | null
+    reason?: 'pause'
+}) => {
+    const { sessionId, sandbox, reason } = data
     let hadScreen = false
     try {
         hadScreen = Boolean((await readState(sessionId)).state)
@@ -450,7 +481,11 @@ const stopScreen = async (data: { sessionId: string; sandbox?: ScreenSandbox | n
         // without Redis no screen was started (ensureScreen needs it): nothing to stop
         console.warn('[Screen] could not read the screen state:', (error as Error)?.message)
     }
-    if (hadScreen && sandbox?.commands && typeof sandbox.commands.run === 'function') {
+    if (!hadScreen) return
+    // forgotten first: the sockets close as off (4001), so the server's proxy does not read
+    // the stop as a crash and queue a screen check against the pausing sandbox (Q4)
+    await forgetScreen({ sessionId, reason })
+    if (sandbox?.commands && typeof sandbox.commands.run === 'function') {
         await runScreenCommand({ sandbox, args: 'stop', timeoutMs: SHORT_TIMEOUT_MS }).catch(
             (error: unknown) => {
                 // the next start restarts a screen that still runs, with a new password
@@ -458,7 +493,61 @@ const stopScreen = async (data: { sessionId: string; sandbox?: ScreenSandbox | n
             }
         )
     }
-    if (hadScreen) await forgetScreen({ sessionId })
+}
+
+/**
+ * The pause of this session's computer begins (E #1): a screen start from now on is
+ * skipped, and a start that fails meanwhile is not a start error. Set before the screen
+ * stops, removed by clearPausing when the pause is over. Never throws.
+ */
+const markPausing = async (data: { sessionId: string }): Promise<void> => {
+    const { sessionId } = data
+    pausingSessions.add(sessionId)
+    try {
+        const redis = await readyRedis()
+        await redis.set(machinePausingKey(sessionId), '1', 'EX', MACHINE_PAUSING_TTL_SECONDS)
+    } catch (error) {
+        // this worker still knows; the mark of another worker runs out in 2 min
+        console.warn('[Screen] could not mark the pause:', (error as Error)?.message)
+    }
+}
+
+/** the pause is over (paused, or it failed). Never throws */
+const clearPausing = async (data: { sessionId: string }): Promise<void> => {
+    const { sessionId } = data
+    pausingSessions.delete(sessionId)
+    try {
+        await (await readyRedis()).del(machinePausingKey(sessionId))
+    } catch (error) {
+        // the mark runs out by itself in 2 min
+        console.warn('[Screen] could not clear the pause:', (error as Error)?.message)
+    }
+}
+
+/** a worker pauses this session's computer now */
+const isPausing = async (sessionId: string): Promise<boolean> => {
+    if (pausingSessions.has(sessionId)) return true
+    try {
+        return Boolean(await (await readyRedis()).get(machinePausingKey(sessionId)))
+    } catch (error) {
+        console.warn('[Screen] could not read the pause:', (error as Error)?.message)
+        return false
+    }
+}
+
+/**
+ * The computer woke or started again (E #2): a start error of before (one that ran into
+ * the pause) no longer applies, so the tab starts the screen by itself. Never throws.
+ */
+const clearStartError = async (data: { sessionId: string }): Promise<void> => {
+    const { sessionId } = data
+    pausingSessions.delete(sessionId)
+    try {
+        await (await readyRedis()).del(screenKeys.error(sessionId), machinePausingKey(sessionId))
+    } catch (error) {
+        // the old error runs out in 10 min; GET /screen also skips one older than the wake
+        console.warn('[Screen] could not clear the start error:', (error as Error)?.message)
+    }
 }
 
 const isLive = (state: ScreenState | null, sandboxId: string) =>
@@ -480,6 +569,26 @@ const waitForOtherStart = async (sessionId: string, sandboxId: string) => {
     throw new Error('the screen took too long to start')
 }
 
+/**
+ * why a start ended early: the computer pauses now, or a pause or a stop forgot the start
+ * (forgetScreen told the tab then); null for a start that failed by itself
+ */
+const stopReason = async (data: {
+    sessionId: string
+    /** forgetCounts when the start began */
+    forgets: number
+}): Promise<'pausing' | 'forgotten' | null> => {
+    const { sessionId, forgets } = data
+    if (await isPausing(sessionId)) return 'pausing'
+    if ((forgetCounts.get(sessionId) ?? 0) !== forgets) return 'forgotten'
+    try {
+        return (await readState(sessionId)).state ? null : 'forgotten'
+    } catch (error) {
+        console.warn('[Screen] could not read the screen state:', (error as Error)?.message)
+        return null
+    }
+}
+
 /** the start itself, under the start lock */
 const startScreen = async (data: {
     sessionId: string
@@ -490,6 +599,7 @@ const startScreen = async (data: {
     const { sessionId, sandbox, sandboxId, tz } = data
     const redis = await readyRedis()
     const zone = await pickTimeZone(sessionId, tz)
+    const forgets = forgetCounts.get(sessionId) ?? 0
 
     await writeState(sessionId, { status: 'starting', sandboxId, at: Date.now() })
     await emitStatus(sessionId, 'starting')
@@ -531,7 +641,10 @@ const startScreen = async (data: {
                     buffer,
                     chunk,
                     onStep: (step) => {
-                        if (step === 'ready') return
+                        // a forgotten start writes no state again (E #1)
+                        if (step === 'ready' || (forgetCounts.get(sessionId) ?? 0) !== forgets) {
+                            return
+                        }
                         void writeState(sessionId, {
                             status: 'starting',
                             step,
@@ -550,6 +663,10 @@ const startScreen = async (data: {
                 `the screen did not start: ${tail(started.stderr) || tail(started.stdout) || `exit ${started.exitCode}`}`
             )
         }
+        // a pause or a stop forgot this start meanwhile: the screen is not live (E #1)
+        if (await stopReason({ sessionId, forgets })) {
+            throw new Error('the screen was stopped while it started')
+        }
 
         await writeState(sessionId, {
             status: 'live',
@@ -560,7 +677,8 @@ const startScreen = async (data: {
             at: Date.now(),
         })
         verifiedAt.set(sessionId, Date.now())
-        await redis.del(screenKeys.error(sessionId)).catch(() => {
+        // the screen is awake: an old error or sleep no longer applies (Q9)
+        await redis.del(screenKeys.error(sessionId), screenKeys.sleeping(sessionId)).catch(() => {
             // Intentionally swallowed: the old error expires by itself
         })
         await saveStartedSize({ sessionId, stdout: started.stdout, envs: sizeEnv })
@@ -569,6 +687,9 @@ const startScreen = async (data: {
         screenSleep.touch(sessionId)
         return { status: 'live' }
     } catch (error) {
+        // E #1: a start that a pause or a stop cut short is no start error. forgetScreen
+        // took the state and told the tab; a saved error would stop the start after a wake
+        const stopped = await stopReason({ sessionId, forgets })
         await redis
             .del(
                 screenKeys.state(sessionId),
@@ -578,7 +699,11 @@ const startScreen = async (data: {
             .catch(() => {
                 // Intentionally swallowed: the state expires by itself
             })
-        await reportStartError({ sessionId, sandboxId, error })
+        if (stopped === 'pausing') {
+            await emit(sessionId, { type: 'ScreenStatus', status: 'off', reason: 'pause' })
+        } else if (!stopped) {
+            await reportStartError({ sessionId, sandboxId, error })
+        }
         throw error
     }
 }
@@ -651,6 +776,17 @@ export const ensureScreen = async (
     return promise
 }
 
+/** Redis still calls the screen of this sandbox live (a check job's own question) */
+const isStillLive = async (sessionId: string, sandbox: ScreenSandbox): Promise<boolean> => {
+    try {
+        const { state } = await readState(sessionId)
+        return isLive(state, sandbox.sandboxId || sessionId)
+    } catch (error) {
+        console.warn('[Screen] could not read the screen state:', (error as Error)?.message)
+        return false
+    }
+}
+
 /**
  * The `screen_start` sandbox_control job (POST /session/:id/screen/start). The sandbox
  * comes from the caller (E2BSandboxService.getSessionSandbox: never wakes a paused one).
@@ -659,8 +795,19 @@ const handleScreenStartJob = async (data: {
     sessionId: string
     tz?: unknown
     getSandbox: () => Promise<ScreenSandbox | null>
+    /**
+     * the server's proxy lost websockify of a live screen: ask the sandbox now (not the 30 s
+     * cache), so a dead Xvnc or websockify starts again
+     */
+    verify?: boolean
 }): Promise<{ status: 'LIVE' | 'SKIPPED' | 'FAILED'; error?: string }> => {
-    const { sessionId, tz, getSandbox } = data
+    const { sessionId, tz, getSandbox, verify } = data
+    if (verify) verifiedAt.delete(sessionId)
+    // E #1: the computer pauses now. A start would run into the pause and save an error
+    if (await isPausing(sessionId)) {
+        if (!verify) await emit(sessionId, { type: 'ScreenStatus', status: 'off', reason: 'pause' })
+        return { status: 'SKIPPED' }
+    }
     const sandbox = await getSandbox().catch((error: unknown) => {
         console.warn('[Screen] no sandbox for the screen:', (error as Error)?.message)
         return null
@@ -669,6 +816,9 @@ const handleScreenStartJob = async (data: {
         await emitStatus(sessionId, 'off')
         return { status: 'SKIPPED' }
     }
+    // a check starts again only a screen still meant to be live: one that was stopped
+    // (pause, sleep, stop) is forgotten first, and is not started or failed here (Q4)
+    if (verify && !(await isStillLive(sessionId, sandbox))) return { status: 'SKIPPED' }
     try {
         await ensureScreen(sessionId, sandbox, isScreenTimeZone(tz) ? tz : undefined)
         return { status: 'LIVE' }
@@ -686,6 +836,8 @@ const setMockRedis = (mock: ScreenRedis | null) => {
 const resetForTesting = () => {
     redisOverride = null
     inflight.clear()
+    pausingSessions.clear()
+    forgetCounts.clear()
     verifiedAt.clear()
     sleepFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 }
@@ -698,6 +850,9 @@ export const ScreenService = {
     ensureScreen,
     stopScreen,
     forgetScreen,
+    markPausing,
+    clearPausing,
+    clearStartError,
     runScreenCommand,
     handleScreenStartJob,
     setMockRedis,

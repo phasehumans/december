@@ -4,24 +4,28 @@ import {
     ARTIFACT_MAX_SCREENSHOTS,
     SCREEN_SIGNAL_CHANNEL,
     SCREEN_VNC_PASS_PATH,
+    safeAttachmentName,
     toSessionArtifactView,
 } from '@december/shared'
 import { publishEvent } from '@december/shared/queue'
 
 import { AppError } from '../../shared/appError'
-import { deleteObject, putBinaryFile } from '../../shared/project-storage'
+import { deleteObject, getBinaryFile, putBinaryFile } from '../../shared/project-storage'
 import { artifactPrefix } from '../artifact/artifact.utils'
-import { executeSandboxCommand } from '../platform/platform.utils'
+import { executeSandboxCommand, writeSandboxBytes } from '../platform/platform.utils'
 import { screenService } from '../screen/screen.service'
 
 import { screenToolsRepository } from './screentools.repository'
 import {
     CLIPBOARD_SCRIPT,
+    OPEN_FILE_SCRIPT,
     OPEN_PORT_SCRIPT,
     RESTART_CHROMIUM_SCRIPT,
     RESTART_SCREEN_SCRIPT,
     SCREEN_SIZE_SCRIPT,
     SCREENSHOT_SCRIPT,
+    artifactOpenPath,
+    isHtmlArtifact,
     parseClipboardOutput,
     parseOpenOutput,
     parseRestartOutput,
@@ -29,10 +33,13 @@ import {
     parseSizeOutput,
     restartNotice,
     screenshotFileName,
+    toFileUrl,
 } from './screentools.utils'
 
 import type {
     ClipboardResult,
+    OpenArtifact,
+    OpenArtifactResult,
     OpenPort,
     OpenPortResult,
     RestartResult,
@@ -86,16 +93,12 @@ const saveRestartNotice = async (data: RestartScreenPart) => {
     const { sessionId, target } = data
     const { text, content } = restartNotice(target)
     try {
-        const notice = await screenService.appendScreenNotice({
+        // appendScreenNotice tells the open tabs (ChatNotice) itself (Q13)
+        return await screenService.appendScreenNotice({
             sessionId,
             content,
             block: { type: 'notice', kind: 'screen_restart', text },
         })
-        await screenService.publishScreenEvent({
-            sessionId,
-            event: { type: 'ChatNotice', sessionId, message: notice },
-        })
-        return notice
     } catch (error) {
         console.warn(`[ScreenTools] could not save the restart row of ${sessionId}:`, error)
         return null
@@ -124,7 +127,34 @@ const restart = async (data: RestartScreenPart): Promise<RestartResult> => {
             throw new AppError('Could not restart Chromium. Try again.', 502)
         }
     } else {
-        const { session } = await screenService.requireLiveScreen({ userId, sessionId })
+        await restartScreen({ userId, sessionId })
+    }
+
+    await screenToolsRepository.markUserUsed(sessionId)
+    const notice = await saveRestartNotice({ userId, sessionId, target })
+    return { ok: true, notice, ...(target === 'screen' ? { status: 'live' as const } : {}) }
+}
+
+/**
+ * Restart screen: `december-screen stop` and `start` with the same password. It holds the
+ * screen's start lock and writes the state starting, so nothing else starts the screen or
+ * hands out a ticket to it meanwhile (Q3). Live is written and told only when the screen
+ * and its real size are back (Q2).
+ */
+const restartScreen = async (data: ScreenToolsSessionRef): Promise<void> => {
+    const { userId, sessionId } = data
+    const { session, state } = await screenService.requireLiveScreen({ userId, sessionId })
+    const lock = { sessionId, owner: `server:${randomUUID()}` }
+    if (!(await screenToolsRepository.takeStartLock(lock))) {
+        throw new AppError('The screen is starting. Try again in a moment.', 409)
+    }
+    try {
+        const { step: _step, ...kept } = state
+        await screenToolsRepository.writeScreenState(sessionId, {
+            ...kept,
+            status: 'starting',
+            at: Date.now(),
+        })
         const tz = await screenToolsRepository.readTimeZone(sessionId)
         await screenService.publishScreenEvent({
             sessionId,
@@ -160,17 +190,21 @@ const restart = async (data: RestartScreenPart): Promise<RestartResult> => {
                 outcome === 'off' ? 409 : 502
             )
         }
+        await screenToolsRepository.writeScreenState(sessionId, {
+            ...kept,
+            status: 'live',
+            step: 'ready',
+            at: Date.now(),
+        })
+        // an older template starts at 1024x768 whatever was asked: the real size counts
+        await screenService.syncScreenSize({ sessionId })
         await screenService.publishScreenEvent({
             sessionId,
             event: { type: 'ScreenStatus', status: 'live', step: 'ready' },
         })
-        // an older template starts at 1024x768 whatever was asked: the real size counts
-        await screenService.syncScreenSize({ sessionId })
+    } finally {
+        await screenToolsRepository.releaseStartLock(lock)
     }
-
-    await screenToolsRepository.markUserUsed(sessionId)
-    const notice = await saveRestartNotice({ userId, sessionId, target })
-    return { ok: true, notice }
 }
 
 /** ⋯ > Copy from computer (DT8-A): the text on the computer's clipboard, at most 100 KB */
@@ -254,6 +288,53 @@ const openPort = async (data: OpenPort): Promise<OpenPortResult> => {
 }
 
 /**
+ * Open on the computer (ONE1-B): an HTML artifact of the session is written into the
+ * sandbox and opened in a new tab of the screen's Chromium, so its scripts and links run
+ * on the computer and not on December's page. Only on a live screen.
+ */
+const openArtifact = async (data: OpenArtifact): Promise<OpenArtifactResult> => {
+    const { userId, sessionId, artifactId } = data
+    await screenService.requireOwnedSession({ userId, sessionId })
+    const artifact = await screenToolsRepository.findOwnedArtifact({
+        sessionId,
+        userId,
+        artifactId,
+    })
+    if (!artifact) throw new AppError('Artifact not found', 404)
+    if (!isHtmlArtifact(artifact)) {
+        throw new AppError('Only HTML files open on the computer.', 400)
+    }
+    const { session } = await screenService.requireLiveScreen({ userId, sessionId })
+
+    const file = await getBinaryFile(artifact.fileKey)
+    if (!file) throw new AppError('Artifact not found', 404)
+    const path = artifactOpenPath({ artifactId, safeName: safeAttachmentName(artifact.name) })
+    try {
+        await writeSandboxBytes({ sandboxId: session.vmId, path, content: file.body })
+    } catch (error) {
+        console.warn(`[ScreenTools] could not write ${artifactId} into ${sessionId}:`, error)
+        throw new AppError('Could not open the file. Try again.', 502)
+    }
+    const outcome = parseOpenOutput(
+        await run({
+            sandboxId: session.vmId,
+            sessionId,
+            command: OPEN_FILE_SCRIPT,
+            envs: { URL: toFileUrl(path) },
+            timeoutMs: OPEN_TIMEOUT_MS,
+            failure: 'Could not open the file',
+        })
+    )
+    if (outcome === 'none') {
+        throw new AppError('This computer cannot open apps on its screen.', 409)
+    }
+    if (outcome === 'failed') throw new AppError('Could not open the file. Try again.', 502)
+    // a new tab in the agent's browser: its next step looks first
+    await screenToolsRepository.markUserUsed(sessionId)
+    return { ok: true, path }
+}
+
+/**
  * ⋯ > Screenshot to Artifacts (DT12-A): the screen as it is now, kept as a SCREENSHOT
  * artifact like the ones the agent takes, within the same cap.
  */
@@ -316,5 +397,6 @@ export const screenToolsService = {
     readClipboard,
     setSize,
     openPort,
+    openArtifact,
     saveScreenshot,
 }

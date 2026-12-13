@@ -972,6 +972,7 @@ describe('session detail routes', () => {
                 port: null,
                 ports: [],
                 previewUrl: null,
+                apps: [],
             })
         })
 
@@ -987,6 +988,8 @@ describe('session detail routes', () => {
                 port: 5173,
                 ports: [],
                 previewUrl: `https://5173-sbx${stamp}.e2b.dev/`,
+                // G4: the port listening now, for the Computer tab's menu
+                apps: [{ port: 5173, running: true }],
             })
         })
 

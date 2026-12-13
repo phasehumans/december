@@ -6,7 +6,12 @@ import { allowedOrigins, isLocalOrigin } from '../../shared/urls'
 
 import { screenRepository } from './screen.repository'
 import { screenService } from './screen.service'
-import { createRfbInputFilter, parseScreenWsPath, toScreenUpstreamUrl } from './screen.utils'
+import {
+    createRfbInputFilter,
+    parseScreenWsPath,
+    toScreenUpstreamUrl,
+    watchKeepsAwake,
+} from './screen.utils'
 
 import type { ScreenControlMode, ScreenSignal, ScreenState } from '@december/shared'
 import type { IncomingMessage, Server } from 'http'
@@ -41,6 +46,18 @@ export const SCREEN_CLOSE = {
     unavailable: 4503,
 } as const
 
+/**
+ * socket.io's options for a server that also has the screen's websocket. By default
+ * engine.io ends every upgrade of another path after 1 s when the socket wrote no bytes, and
+ * under Bun a socket that `ws` upgraded always reads 0 bytes written: every screen stream
+ * closed (1006) one second after it opened ("Connection lost"). Upgrades that neither
+ * socket.io nor the screen owns are closed by attachScreenProxy instead.
+ */
+export const SOCKET_IO_UPGRADE_OPTIONS = { destroyUpgrade: false } as const
+
+/** socket.io's own path: its upgrades are not ours to close */
+const SOCKET_IO_PATH = '/socket.io/'
+
 const PING_MS = 25_000
 const CHECK_MS = 2_000
 /** how often a take over that ran out (no Give back) gets its chat row */
@@ -55,12 +72,17 @@ interface ScreenConnection {
     sessionId: string
     sandboxId: string
     mode: ScreenControlMode
+    /** when the socket opened (IM1-B: watching keeps the sandbox awake from here) */
+    openedAt: number
     close: (code: number, reason: string) => void
 }
 
 const connections = new Map<string, Set<ScreenConnection>>()
 const lastTouch = new Map<string, number>()
 const lastControlRefresh = new Map<string, number>()
+/** IM1-B: the user's last key, click or clipboard, and the last touch of a watched screen */
+const lastInput = new Map<string, number>()
+const lastWatchTouch = new Map<string, number>()
 let checkTimer: ReturnType<typeof setInterval> | null = null
 let sweepTimer: ReturnType<typeof setInterval> | null = null
 let subscriber: ReturnType<typeof screenRepository.duplicateSubscriber> = null
@@ -113,9 +135,30 @@ const applySignal = (signal: ScreenSignal) => {
 const isLiveFor = (state: ScreenState | null, sandboxId: string) =>
     Boolean(state && state.status === 'live' && state.sandboxId === sandboxId)
 
+/**
+ * IM1-B: a screen someone watches keeps its sandbox awake (the idle pause waits), until
+ * 60 min after the newest socket opened or the user's last input. The web closes the
+ * socket when its page is hidden.
+ */
+const touchWatchedScreen = (sessionId: string, now: number) => {
+    const openedAt: number[] = []
+    forEachConnection(sessionId, (connection) => openedAt.push(connection.openedAt))
+    const keepsAwake = watchKeepsAwake({
+        now,
+        openedAt,
+        lastInputAt: lastInput.get(sessionId) ?? null,
+        lastTouchAt: lastWatchTouch.get(sessionId) ?? null,
+        everyMs: ACTIVITY_TOUCH_MS,
+    })
+    if (!keepsAwake) return
+    lastWatchTouch.set(sessionId, now)
+    void screenRepository.touchSandboxActivity(sessionId)
+}
+
 /** reads the control and the state of every open screen: a missed signal heals here */
 const checkConnections = async () => {
     for (const sessionId of Array.from(connections.keys())) {
+        touchWatchedScreen(sessionId, Date.now())
         try {
             const { state, mode } = await screenRepository.readStateAndControl(sessionId)
             let ranOut = false
@@ -180,12 +223,15 @@ const unregister = (connection: ScreenConnection) => {
         connections.delete(connection.sessionId)
         lastTouch.delete(connection.sessionId)
         lastControlRefresh.delete(connection.sessionId)
+        lastInput.delete(connection.sessionId)
+        lastWatchTouch.delete(connection.sessionId)
     }
 }
 
 /** the user's keys and clicks keep the sandbox awake and the control held */
 const onUserInput = (sessionId: string) => {
     const now = Date.now()
+    lastInput.set(sessionId, now)
     if (now - (lastTouch.get(sessionId) ?? 0) >= ACTIVITY_TOUCH_MS) {
         lastTouch.set(sessionId, now)
         void screenRepository.touchSandboxActivity(sessionId)
@@ -208,8 +254,9 @@ const pipeScreen = (data: {
     /** websockify's token; the url that holds it is never logged or sent to the browser */
     wsToken: string | null
     mode: ScreenControlMode
+    userId: string
 }) => {
-    const { client, sessionId, sandboxId, state, wsToken, mode } = data
+    const { client, sessionId, sandboxId, state, wsToken, mode, userId } = data
     const upstream = new WebSocket(toScreenUpstreamUrl(state.host, wsToken), ['binary'], {
         handshakeTimeout: UPSTREAM_CONNECT_MS,
         perMessageDeflate: false,
@@ -226,6 +273,7 @@ const pipeScreen = (data: {
         sessionId,
         sandboxId,
         mode,
+        openedAt: Date.now(),
         close: (code, reason) => {
             if (closed) return
             closed = true
@@ -242,6 +290,17 @@ const pipeScreen = (data: {
         },
     }
     register(connection)
+    // a take over between the first read and register() has no signal for this socket:
+    // read the control again now that signals reach it (Q12)
+    screenRepository
+        .readControl(sessionId)
+        .then((current) => {
+            if (!closed) connection.mode = current
+        })
+        .catch((error: unknown) => {
+            // the 2 s check reads it again
+            console.warn('[screen] could not read the control:', (error as Error)?.message)
+        })
 
     const pingTimer = setInterval(() => {
         // nginx and Cloudflare close a quiet socket; an idle screen sends nothing
@@ -276,10 +335,20 @@ const pipeScreen = (data: {
     upstream.on('message', (raw: RawData) => {
         if (client.readyState === WebSocket.OPEN) client.send(toBuffer(raw), { binary: true })
     })
-    upstream.on('close', () => connection.close(SCREEN_CLOSE.upstreamClosed, 'screen closed'))
+    // websockify closed or could not be reached while the screen is meant to be live: the
+    // worker checks the screen and starts it again if Xvnc or websockify died
+    const lostUpstream = () => {
+        if (closed) return
+        connection.close(SCREEN_CLOSE.upstreamClosed, 'screen closed')
+        screenService.verifyScreen({ sessionId, userId, sandboxId }).catch((error: unknown) => {
+            // the tab's Reconnect asks again
+            console.warn('[screen] could not queue a screen check:', (error as Error)?.message)
+        })
+    }
+    upstream.on('close', lostUpstream)
     upstream.on('error', (error: Error) => {
         console.warn(`[screen] websockify of ${sessionId}:`, error?.message || error)
-        connection.close(SCREEN_CLOSE.upstreamClosed, 'screen closed')
+        lostUpstream()
     })
     client.on('close', () => connection.close(1000, 'bye'))
     client.on('error', (error: Error) => {
@@ -296,8 +365,12 @@ const handleUpgrade = async (
     head: Buffer
 ) => {
     const target = parseScreenWsPath(req.url)
-    // socket.io's own upgrade (and anything else) is not ours
-    if (!target) return
+    if (!target) {
+        // socket.io answers its own; nobody answers any other, so it is closed here
+        // (socket.io runs with destroyUpgrade off, see SOCKET_IO_UPGRADE_OPTIONS)
+        if (!(req.url ?? '').startsWith(SOCKET_IO_PATH)) socket.destroy()
+        return
+    }
     socket.on('error', (error: Error) => {
         console.warn('[screen] upgrade socket:', error?.message || error)
     })
@@ -333,6 +406,7 @@ const handleUpgrade = async (
                 state: { ...state, host },
                 wsToken,
                 mode,
+                userId: ticket.userId,
             })
         })
     } catch (error) {
@@ -343,8 +417,8 @@ const handleUpgrade = async (
 
 /**
  * Adds the screen's websocket to the http server. socket.io keeps its own upgrades: this
- * handler answers only /api/v1/session(s)/:id/screen/ws, quickly (socket.io ends an upgrade
- * nobody answered within 1 s).
+ * handler answers only /api/v1/session(s)/:id/screen/ws and closes the rest. socket.io on
+ * the same server needs SOCKET_IO_UPGRADE_OPTIONS.
  */
 const attachScreenProxy = (httpServer: Server): WebSocketServer => {
     const wss = new WebSocketServer({

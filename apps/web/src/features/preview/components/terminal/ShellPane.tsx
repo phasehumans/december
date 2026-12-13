@@ -1,11 +1,12 @@
 import React from 'react'
 
+import { WaitingCursor } from './WaitingCursor'
 import { XtermView } from './XtermView'
 
 import type { TerminalSocket } from '@/features/preview/hooks/useTerminalSocket'
 import type { Terminal } from '@xterm/xterm'
 
-import { PHONE_KEYS, withCtrl } from '@/features/preview/lib/terminalHelpers'
+import { PHONE_KEYS, terminalFontSize, withCtrl } from '@/features/preview/lib/terminalHelpers'
 import { cn } from '@/shared/lib/utils'
 
 export interface ShellPaneHandle {
@@ -68,6 +69,10 @@ export const ShellPane = React.forwardRef<ShellPaneHandle, ShellPaneProps>(
         const xtermRef = React.useRef<Terminal | null>(null)
         const [isCtrlOn, setIsCtrlOn] = React.useState(false)
         const ctrlRef = React.useRef(false)
+        // the shell has printed its first text (the prompt): until then a cursor waits (K3-B)
+        const [hasOutput, setHasOutput] = React.useState(false)
+        const hasOutputRef = React.useRef(false)
+        const fontSize = terminalFontSize(isPhone)
         // the latest send, for the keys of a screen made once
         const sendRef = React.useRef(send)
         sendRef.current = send
@@ -81,6 +86,10 @@ export const ShellPane = React.forwardRef<ShellPaneHandle, ShellPaneProps>(
                     // the old output of a shell: the screen starts over, so a reconnect does not repeat it
                     if (replay) xterm.reset()
                     xterm.write(data)
+                    if (data && !hasOutputRef.current) {
+                        hasOutputRef.current = true
+                        setHasOutput(true)
+                    }
                 })
                 const keys = xterm.onData((data) => {
                     if (ctrlRef.current) {
@@ -131,7 +140,9 @@ export const ShellPane = React.forwardRef<ShellPaneHandle, ShellPaneProps>(
                         onAddToChat={onAddToChat}
                         onOpenPort={onOpenPort}
                         focusOnShow={!isPhone}
+                        fontSize={fontSize}
                     />
+                    {!hasOutput && <WaitingCursor fontSize={fontSize} />}
                 </div>
                 {isPhone && isActive && !isCovered && (
                     <KeyRow

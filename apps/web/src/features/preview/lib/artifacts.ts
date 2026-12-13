@@ -3,8 +3,9 @@ import type { SessionArtifactView } from '@december/shared/attachments'
 import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 
 /**
- * How the Artifacts tab shows one artifact. HTML runs only in a sandboxed frame with no
- * scripts, SVG only as a picture: neither is ever put in the page as markup.
+ * How the Artifacts tab shows one artifact. HTML runs only in a sandboxed frame with an
+ * opaque origin and a strict CSP (ONE2-B), SVG only as a picture: neither is ever put in the
+ * page as markup. A screen recording plays in a video player (DV3-B).
  */
 export type ArtifactViewer =
     | 'image'
@@ -13,6 +14,7 @@ export type ArtifactViewer =
     | 'csv'
     | 'pdf'
     | 'html'
+    | 'video'
     | 'text'
     | 'download'
 
@@ -24,6 +26,10 @@ const extensionOf = (name: string): string => {
 const TEXT_EXTENSIONS = new Set(['txt', 'log', 'json', 'jsonl', 'yaml', 'yml', 'xml', 'tsv'])
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp'])
 
+/** the video types the player takes, by extension too: recordings are mp4 (DV3-B) */
+const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', webm: 'video/webm' }
+const VIDEO_CONTENT_TYPES = new Set(Object.values(VIDEO_TYPES))
+
 export const artifactViewer = (
     artifact: Pick<SessionArtifactView, 'name' | 'contentType'>
 ): ArtifactViewer => {
@@ -34,6 +40,7 @@ export const artifactViewer = (
     if (type === 'text/markdown' || ext === 'md' || ext === 'markdown') return 'markdown'
     if (type === 'text/csv' || ext === 'csv') return 'csv'
     if (type === 'application/pdf' || ext === 'pdf') return 'pdf'
+    if (VIDEO_CONTENT_TYPES.has(type) || VIDEO_TYPES[ext]) return 'video'
     if (type === 'text/html' || ext === 'html' || ext === 'htm') return 'html'
     if (type.startsWith('text/') || type === 'application/json' || TEXT_EXTENSIONS.has(ext)) {
         return 'text'
@@ -44,6 +51,43 @@ export const artifactViewer = (
 /** the real type of a picture: the server sends svg as plain text */
 export const imageTypeOf = (artifact: Pick<SessionArtifactView, 'name' | 'contentType'>) =>
     artifactViewer(artifact) === 'svg' ? 'image/svg+xml' : artifact.contentType
+
+/** the type a video blob plays as: only mp4 or webm, never what the server says */
+export const videoTypeOf = (artifact: Pick<SessionArtifactView, 'name' | 'contentType'>) => {
+    const type = artifact.contentType.toLowerCase().split(';')[0]!.trim()
+    if (VIDEO_CONTENT_TYPES.has(type)) return type
+    return VIDEO_TYPES[extensionOf(artifact.name)] ?? 'video/mp4'
+}
+
+/**
+ * ONE2-B: what an HTML artifact may do in its frame. Scripts, styles, pictures and fonts
+ * may come from the page or a CDN over https, so common generated sites work. Nothing
+ * may call out (no fetch, XHR or websocket), post a form or change the base link.
+ */
+export const ARTIFACT_PAGE_CSP = [
+    "default-src 'none'",
+    "script-src 'unsafe-inline' https:",
+    "style-src 'unsafe-inline' https:",
+    'img-src data: blob: https:',
+    'font-src data: https:',
+    'media-src data: blob:',
+    "connect-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+].join('; ')
+
+const CSP_META = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_PAGE_CSP}">`
+
+/**
+ * the page with the CSP meta first, so it holds before any script of the page runs. After a
+ * doctype when there is one: a tag before the doctype puts the page in quirks mode
+ */
+export const withArtifactCsp = (html: string): string => {
+    const doctype = /^\uFEFF?\s*<!doctype[^>]*>/i.exec(html)
+    if (!doctype) return CSP_META + html
+    const end = doctype[0].length
+    return html.slice(0, end) + CSP_META + html.slice(end)
+}
 
 /** the short label on the thumbnail of a file with no picture: "md", "csv", "pdf" */
 export const artifactExtensionLabel = (name: string): string => {
@@ -58,11 +102,15 @@ export const formatArtifactSize = (bytes: number): string =>
           ? `${(bytes / 1024).toFixed(1)} KB`
           : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
-/** the grey kind under a row's name: "Screenshot", "File · 1.2 KB" */
-export const artifactKindText = (artifact: Pick<SessionArtifactView, 'kind' | 'sizeBytes'>) =>
-    artifact.kind === 'screenshot'
-        ? 'Screenshot'
-        : `File · ${formatArtifactSize(artifact.sizeBytes)}`
+/** the grey kind under a row's name: "Screenshot", "Recording · 2.1 MB", "File · 1.2 KB" */
+export const artifactKindText = (
+    artifact: Pick<SessionArtifactView, 'kind' | 'sizeBytes' | 'name' | 'contentType'>
+) => {
+    if (artifact.kind === 'screenshot') return 'Screenshot'
+    const isRecording = artifact.kind === 'recording' || artifactViewer(artifact) === 'video'
+    const label = isRecording ? 'Recording' : 'File'
+    return `${label} · ${formatArtifactSize(artifact.sizeBytes)}`
+}
 
 /**
  * The artifact a chat row asks for: by id when the chat knows it, else the newest with

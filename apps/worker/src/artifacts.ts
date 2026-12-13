@@ -18,7 +18,7 @@ import type { SessionArtifactView } from '@december/shared'
  * one through the `ArtifactShared` agent event.
  */
 
-export type ArtifactKindName = 'SCREENSHOT' | 'FILE'
+export type ArtifactKindName = 'SCREENSHOT' | 'FILE' | 'RECORDING'
 
 export type NewArtifactRow = {
     id: string
@@ -56,6 +56,8 @@ const CONTENT_TYPES: Record<string, string> = {
     png: 'image/png',
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
     gif: 'image/gif',
     webp: 'image/webp',
     svg: 'image/svg+xml',

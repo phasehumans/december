@@ -1,5 +1,6 @@
 import { prisma } from '@december/database'
 import {
+    machinePausingKey,
     parseScreenError,
     parseScreenSizeState,
     parseScreenSleep,
@@ -41,7 +42,7 @@ export async function findScreenSession(
 ): Promise<ScreenSession | null> {
     return prisma.session.findFirst({
         where: { id: sessionId, userId },
-        select: { id: true, vmId: true, sandboxStatus: true },
+        select: { id: true, vmId: true, sandboxStatus: true, sandboxStartedAt: true },
     })
 }
 
@@ -121,6 +122,15 @@ export async function readStartError(sessionId: string): Promise<ScreenStartErro
     return parseScreenError(await redis().get(screenKeys.error(sessionId)))
 }
 
+/**
+ * a worker pauses the session's computer now (E #1): the database says RUNNING until the
+ * pause is over. Redis offline reads as no pause (the screen routes then fail on Redis)
+ */
+export async function isPausing(sessionId: string): Promise<boolean> {
+    if (!redisClient || redisClient.status !== 'ready') return false
+    return Boolean(await redisClient.get(machinePausingKey(sessionId)))
+}
+
 /** the sleep the worker saved (DT10-A), or null */
 export async function readSleep(sessionId: string): Promise<ScreenSleepState | null> {
     return parseScreenSleep(await redis().get(screenKeys.sleeping(sessionId)))
@@ -197,7 +207,7 @@ export async function refreshControl(sessionId: string): Promise<void> {
 export async function releaseControl(sessionId: string): Promise<number | null> {
     const client = redis()
     const since = await client.getdel(screenKeys.controlSince(sessionId))
-    await client.del(screenKeys.control(sessionId))
+    await client.del(screenKeys.control(sessionId), screenKeys.controlEnded(sessionId))
     const ms = since === null ? NaN : Number(since)
     return Number.isFinite(ms) ? ms : null
 }
@@ -219,6 +229,13 @@ export async function claimExpiredControl(sessionId: string): Promise<number | n
         screenKeys.controlSince(sessionId)
     )
     const ms = typeof since === 'string' ? Number(since) : NaN
+    return Number.isFinite(ms) ? ms : null
+}
+
+/** when a stopped screen ended the user's take over (Q11), removed in the same step */
+export async function takeControlEnded(sessionId: string): Promise<number | null> {
+    const raw = await redis().getdel(screenKeys.controlEnded(sessionId))
+    const ms = raw === null ? NaN : Number(raw)
     return Number.isFinite(ms) ? ms : null
 }
 
@@ -284,6 +301,7 @@ export const screenRepository = {
     readStateAndControl,
     readSleep,
     readStartError,
+    isPausing,
     readVncPassword,
     readWsToken,
     saveTicket,
@@ -292,6 +310,7 @@ export const screenRepository = {
     refreshControl,
     releaseControl,
     claimExpiredControl,
+    takeControlEnded,
     findHeldControlSessions,
     markUserUsed,
     readScreenSize,

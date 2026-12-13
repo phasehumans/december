@@ -4,24 +4,56 @@ import { createPortal } from 'react-dom'
 
 import type { ReviewDraft } from '@/features/preview/lib/changesState'
 
-import { reviewLineLabel } from '@/features/chat/lib/review'
+import { commentPlaceholder, reviewLineLabel } from '@/features/chat/lib/review'
 import {
     menuIconClass,
     menuRowClass,
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
+import { Icons } from '@/shared/components/ui/Icons'
+import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
-/** the comment card (CC1): one box, the text box is the card itself */
+/**
+ * the comment card (CB1-B, review 5NgPzDaVfpEkD9d2u9jx98): the chat prompt box made small,
+ * one box that is itself the editor
+ */
 export const commentCardClass =
-    'rounded-lg border border-[#2A2928] bg-[#181818] font-sans transition-colors focus-within:border-[#3A3938] whitespace-normal'
+    'rounded-[14px] border border-[#313131] bg-[#1F1F1F] font-sans transition-colors focus-within:border-white/10 whitespace-normal'
 
 export const primaryButtonClass =
     'flex h-6 items-center rounded-[6px] bg-[#EDEDEF] px-2.5 text-[12px] font-medium text-[#141414] hover:bg-white disabled:cursor-default disabled:opacity-40 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#8E8D8C] max-md:h-8 max-md:px-3.5 max-md:text-[13px]'
 /** a plain grey word, no box */
 export const textButtonClass =
     'flex h-6 items-center rounded-[6px] px-1.5 text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF] max-md:h-8 max-md:px-2.5 max-md:text-[13px]'
+/** the red word of a discard ask (BX2-A, SN2-A) */
+export const dangerTextButtonClass =
+    'flex h-6 items-center rounded-[6px] px-1.5 text-[12px] text-[#F28B82] hover:text-[#F8B4AE] cursor-pointer outline-none focus-visible:text-[#F8B4AE] max-md:h-8 max-md:px-2.5 max-md:text-[13px]'
+
+/** the round send arrow of the chat prompt box, small (CB5-B): grey until there is text */
+const ArrowButton: React.FC<{ label: string; disabled: boolean; onClick: () => void }> = ({
+    label,
+    disabled,
+    onClick,
+}) => (
+    <Tooltip content={label} position="top" usePortal disabled={disabled}>
+        <button
+            type="button"
+            onClick={onClick}
+            disabled={disabled}
+            aria-label={label}
+            className={cn(
+                'flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors outline-none focus-visible:ring-1 focus-visible:ring-[#8E8D8C] max-md:h-8 max-md:w-8',
+                disabled
+                    ? 'bg-[#2C2C2E] text-[#4A4A4A] cursor-default'
+                    : 'bg-[#D6D5D4] text-black hover:bg-white cursor-pointer'
+            )}
+        >
+            <Icons.ArrowRight className="h-3.5 w-3.5 stroke-[2px]" />
+        </button>
+    </Tooltip>
+)
 
 /** the text box grows with the text: one line at first, then about ten */
 const useGrow = (ref: React.RefObject<HTMLTextAreaElement | null>, text: string) => {
@@ -35,20 +67,37 @@ const useGrow = (ref: React.RefObject<HTMLTextAreaElement | null>, text: string)
 }
 
 /**
- * The box to write a comment (CC1, CC2): the text, then the lines it is about at the left
- * and Cancel and Comment at the right. Enter adds, Shift+Enter is a new line, Esc cancels.
+ * The box to write a comment (CB1-B): the lines it is about in the placeholder (CB3-B),
+ * Cancel and the round arrow at the right (CB5-B). Enter adds, Shift+Enter is a new line,
+ * Esc cancels. With text, Cancel and Esc ask first (BX2-A). `onSendNow` adds "Send now",
+ * which sends this one comment to December at once (SN1-B).
  */
 export const CommentBox: React.FC<{
-    label: string
+    placeholder: string
     initial?: string
+    /** the arrow's name: "Comment", or "Save" for an edit */
     submitLabel?: string
-    /** a short grey line under the text (the 50 comments limit) */
+    /** a short grey line under the text (the 50 comments limit, a send that failed) */
     notice?: string | null
     onSubmit: (text: string) => void
     onCancel: () => void
+    /** every change of the text, so it can be kept (BX1) */
+    onTextChange?: (text: string) => void
+    onSendNow?: (text: string) => void
     className?: string
-}> = ({ label, initial = '', submitLabel = 'Comment', notice, onSubmit, onCancel, className }) => {
+}> = ({
+    placeholder,
+    initial = '',
+    submitLabel = 'Comment',
+    notice,
+    onSubmit,
+    onCancel,
+    onTextChange,
+    onSendNow,
+    className,
+}) => {
     const [text, setText] = React.useState(initial)
+    const [asking, setAsking] = React.useState(false)
     const ref = React.useRef<HTMLTextAreaElement | null>(null)
     useGrow(ref, text)
     React.useEffect(() => {
@@ -57,8 +106,14 @@ export const CommentBox: React.FC<{
         box.focus({ preventScroll: true })
         box.setSelectionRange(box.value.length, box.value.length)
     }, [])
+    const hasText = Boolean(text.trim())
+    const dirty = hasText && text !== initial
     const submit = () => {
-        if (text.trim()) onSubmit(text.trim())
+        if (hasText) onSubmit(text.trim())
+    }
+    const cancel = () => {
+        if (dirty) setAsking(true)
+        else onCancel()
     }
     return (
         <div
@@ -75,12 +130,17 @@ export const CommentBox: React.FC<{
             <textarea
                 ref={ref}
                 value={text}
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => {
+                    setText(event.target.value)
+                    setAsking(false)
+                    onTextChange?.(event.target.value)
+                }}
                 onKeyDown={(event) => {
                     if (event.key === 'Escape') {
                         event.preventDefault()
                         event.stopPropagation()
-                        onCancel()
+                        if (asking) setAsking(false)
+                        else cancel()
                     } else if (
                         event.key === 'Enter' &&
                         !event.shiftKey &&
@@ -90,27 +150,56 @@ export const CommentBox: React.FC<{
                         submit()
                     }
                 }}
-                placeholder="Leave a comment"
+                placeholder={placeholder}
                 aria-label="Comment"
                 rows={1}
-                className="block max-h-[214px] w-full resize-none overflow-y-auto bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none chat-scrollbar max-md:max-h-[262px] max-md:text-[16px]"
+                className="block max-h-[220px] w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-[11px] pb-0.5 text-[13.5px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none chat-scrollbar max-md:max-h-[262px] max-md:text-[16px]"
             />
-            {notice && <div className="px-3 pt-0.5 text-[11.5px] text-[#C4C3C2]">{notice}</div>}
-            <div className="flex items-center gap-1 pb-1.5 pl-3 pr-1.5 pt-1">
-                <span className="min-w-0 flex-1 truncate text-[11.5px] text-[#8E8D8C]">
-                    {label}
-                </span>
-                <button type="button" onClick={onCancel} className={textButtonClass}>
-                    Cancel
-                </button>
-                <button
-                    type="button"
-                    onClick={submit}
-                    disabled={!text.trim()}
-                    className={primaryButtonClass}
-                >
-                    {submitLabel}
-                </button>
+            {notice && <div className="px-3.5 pt-0.5 text-[11.5px] text-[#C4C3C2]">{notice}</div>}
+            <div className="flex items-center gap-1 pb-2 pl-3.5 pr-2 pt-1">
+                {asking ? (
+                    <>
+                        <span className="min-w-0 flex-1 truncate text-[11.5px] text-[#8E8D8C]">
+                            {initial ? 'Discard your edit?' : 'Discard this comment?'}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setAsking(false)
+                                ref.current?.focus()
+                            }}
+                            className={textButtonClass}
+                        >
+                            Keep
+                        </button>
+                        <button type="button" onClick={onCancel} className={dangerTextButtonClass}>
+                            Discard
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        <span className="flex-1" />
+                        <button type="button" onClick={cancel} className={textButtonClass}>
+                            Cancel
+                        </button>
+                        {onSendNow && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (hasText) onSendNow(text.trim())
+                                }}
+                                disabled={!hasText}
+                                className={cn(
+                                    textButtonClass,
+                                    'disabled:cursor-default disabled:opacity-40 disabled:hover:text-[#8E8D8C]'
+                                )}
+                            >
+                                Send now
+                            </button>
+                        )}
+                        <ArrowButton label={submitLabel} disabled={!hasText} onClick={submit} />
+                    </>
+                )}
             </div>
         </div>
     )
@@ -221,26 +310,46 @@ const DraftMenu: React.FC<{ onEdit: () => void; onDelete: () => void }> = ({
 
 /**
  * A saved draft comment (CC3): a quiet note with a thin rule at its left, the lines under
- * it, and a ⋯ with Edit and Delete on hover. A click on the text edits it.
+ * it, and a ⋯ with Edit and Delete on hover. A click on the text edits it. A comment of
+ * the last review sent (AF-B) is dimmer, says "Sent" and has no actions.
  */
 export const DraftCard: React.FC<{
     draft: ReviewDraft
     /** the place shown when the draft's lines are no longer in the diff */
     outdated?: boolean
-    onEdit: (text: string) => void
-    onDelete: () => void
+    /** a comment of the last review sent: read only */
+    sent?: boolean
+    onEdit?: (text: string) => void
+    onDelete?: () => void
     className?: string
-}> = ({ draft, outdated, onEdit, onDelete, className }) => {
+}> = ({ draft, outdated, sent, onEdit, onDelete, className }) => {
     const [editing, setEditing] = React.useState(false)
     const label = reviewLineLabel(draft)
+    const place = `${label}${sent ? ' · Sent' : ''}${outdated ? ' · lines changed' : ''}`
+    if (sent) {
+        return (
+            <div
+                data-testid="review-sent"
+                className={cn(
+                    'border-l-2 border-[#2A2928] pl-3 py-0.5 font-sans whitespace-normal',
+                    className
+                )}
+            >
+                <div className="whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-[#9A9998] max-md:text-[14px]">
+                    {draft.text}
+                </div>
+                <div className="pt-0.5 text-[11.5px] text-[#8E8D8C]">{place}</div>
+            </div>
+        )
+    }
     if (editing) {
         return (
             <CommentBox
-                label={label}
+                placeholder={commentPlaceholder(draft)}
                 initial={draft.text}
                 submitLabel="Save"
                 onSubmit={(text) => {
-                    onEdit(text)
+                    onEdit?.(text)
                     setEditing(false)
                 }}
                 onCancel={() => setEditing(false)}
@@ -265,12 +374,9 @@ export const DraftCard: React.FC<{
                 >
                     {draft.text}
                 </button>
-                <div className="pt-0.5 text-[11.5px] text-[#8E8D8C]">
-                    {label}
-                    {outdated && ' · lines changed'}
-                </div>
+                <div className="pt-0.5 text-[11.5px] text-[#8E8D8C]">{place}</div>
             </div>
-            <DraftMenu onEdit={() => setEditing(true)} onDelete={onDelete} />
+            <DraftMenu onEdit={() => setEditing(true)} onDelete={() => onDelete?.()} />
         </div>
     )
 }

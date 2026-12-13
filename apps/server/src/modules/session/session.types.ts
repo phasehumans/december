@@ -1,4 +1,5 @@
 import type {
+    AppPort,
     SessionEffort,
     SessionRunConfig,
     SessionSwitches,
@@ -674,6 +675,8 @@ export interface SessionPreviewPortResult {
     port: number | null
     ports: number[]
     previewUrl: string | null
+    /** G4: the ports listening now, then the ones seen before that are not listening now */
+    apps: AppPort[]
 }
 
 export interface SubmitQuestionAnswer {

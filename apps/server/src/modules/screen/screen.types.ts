@@ -11,6 +11,8 @@ export interface ScreenSession {
     id: string
     vmId: string | null
     sandboxStatus: string | null
+    /** when the sandbox started or woke last: a start error from before is old (E #2) */
+    sandboxStartedAt?: Date | null
 }
 
 export interface SessionOfUser {
@@ -20,6 +22,13 @@ export interface SessionOfUser {
 
 export interface StartScreen extends SessionOfUser {
     tz?: string
+}
+
+/** the proxy could not reach (or lost) websockify of a screen Redis calls live */
+export interface VerifyScreen {
+    sessionId: string
+    userId: string
+    sandboxId: string
 }
 
 export interface StartScreenResult {
@@ -35,6 +44,8 @@ export interface ScreenStatusResult {
     /** off after a start of this sandbox failed (10 min): the words for the tab */
     error?: string
     errorKind?: ScreenStartErrorKind
+    /** off because the computer pauses now (E #3): the tab shows it paused */
+    reason?: 'pause'
     /** the size of the screen (SZ1-C) and who set it; 1024x768 `tab` when none is saved */
     size: ScreenSizeView
 }

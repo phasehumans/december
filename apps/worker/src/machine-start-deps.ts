@@ -1,0 +1,35 @@
+import { prisma } from '@december/database'
+
+import { E2BSandboxService } from './e2b-sandbox.service'
+import { reserveSandboxSlot } from './sandbox-limits'
+
+import type { MachineStartDeps } from './machine-start'
+import type Redis from 'ioredis'
+
+/** the real sandbox work for runMachineStart: E2B, the slot limit and the session row */
+export const createMachineStartDeps = (redis: () => Redis | null): MachineStartDeps => ({
+    redis,
+    wake: (data) => E2BSandboxService.wakeSandbox(data),
+    reserveSlot: (data) => reserveSandboxSlot(data),
+    provision: (data) => E2BSandboxService.provisionSandbox(data),
+    pause: (data) => E2BSandboxService.pauseSandbox(data),
+    saveSession: async (data) => {
+        const { sessionId, fields, onlyWhileStarting = false } = data
+        await prisma.session
+            .updateMany({
+                where: {
+                    id: sessionId,
+                    ...(onlyWhileStarting ? { sandboxStatus: 'STARTING' } : {}),
+                },
+                data: fields,
+            })
+            .catch((error: unknown) => {
+                // the session may be gone; the tab reads the session again
+                console.warn(
+                    '[MachineStart] could not save the session:',
+                    (error as Error)?.message
+                )
+            })
+    },
+    emit: (data) => E2BSandboxService.emitSessionEvent(data),
+})

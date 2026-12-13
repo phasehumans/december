@@ -47,6 +47,11 @@ export interface ComputerScreenSnapshot {
     startError: ScreenStartFailure | null
     /** the screen's size and who set it (GET /screen, ScreenSize events); null: not known */
     size: ScreenSizeInfo | null
+    /**
+     * off because the computer pauses (the screen's off event or GET /screen said pause):
+     * the tab shows it paused before SandboxStatus PAUSED comes, never Start screen
+     */
+    pausing: boolean
 }
 
 /** no_screen: an old template (a new session gets a screen); failed: Try again */
@@ -76,6 +81,7 @@ const INITIAL: ComputerScreenSnapshot = {
     sleepStepId: null,
     startError: null,
     size: null,
+    pausing: false,
 }
 
 const sameSize = (a: ScreenSizeInfo | null, b: ScreenSizeInfo | null) =>
@@ -127,6 +133,12 @@ export const tabScreenSize = (stage: { width: number; height: number }) => {
     const height = clamp(round((width * stage.height) / stage.width), minHeight, maxHeight)
     return { width, height }
 }
+
+/**
+ * Q #5: a screen start that says starting longer than this has failed (a worker that died
+ * in the start leaves it there): the tab shows Try again. An object so tests can shorten it
+ */
+export const screenStartLimit = { ms: 120_000 }
 
 /** a size change smaller than this is not sent (SZ1-C) */
 export const SCREEN_SIZE_SLACK_PX = 16
@@ -182,8 +194,12 @@ export const applyScreenEvent = (sessionId: string, raw: unknown): boolean => {
         }
     }
     if (!event || typeof event !== 'object') return false
-    // the socket stays in the rooms of sessions opened before
-    if (typeof event.sessionId === 'string' && event.sessionId !== sessionId) return false
+    // the socket stays in the rooms of sessions opened before (Q #1): an event that names
+    // another session, at the top or in its data, is not this one's
+    const named = [event.sessionId, event.data?.sessionId].filter(
+        (value): value is string => typeof value === 'string' && value.length > 0
+    )
+    if (named.some((value) => value !== sessionId)) return false
 
     switch (event.type) {
         case 'ScreenStatus': {
@@ -194,17 +210,25 @@ export const applyScreenEvent = (sessionId: string, raw: unknown): boolean => {
                     step: null,
                     control: 'agent',
                     startError: startFailureOf(event),
+                    pausing: event.reason === 'pause',
                 })
             } else if (status === 'starting') {
                 updateComputerScreen(sessionId, {
                     startError: null,
                     status: 'starting',
                     step: isStartStep(event.step) ? event.step : null,
+                    pausing: false,
                 })
             } else if (status === 'live') {
-                updateComputerScreen(sessionId, { status: 'live', step: 'ready', startError: null })
+                updateComputerScreen(sessionId, {
+                    status: 'live',
+                    step: 'ready',
+                    startError: null,
+                    pausing: false,
+                })
             } else if (status === 'sleeping') {
                 updateComputerScreen(sessionId, {
+                    pausing: false,
                     status: 'sleeping',
                     step: null,
                     control: 'agent',
@@ -453,4 +477,84 @@ export const onComputerStepRequest = (handler: () => void) => {
     if (typeof window === 'undefined') return () => {}
     window.addEventListener(STEP_REQUEST_EVENT, handler)
     return () => window.removeEventListener(STEP_REQUEST_EVENT, handler)
+}
+
+/**
+ * AS4-A: why the computer could not start or wake. no_credits and sandbox_limit come from the
+ * server's code (the error's details); anything else keeps the server's words
+ */
+export interface MachineRefusal {
+    kind: 'no_credits' | 'sandbox_limit' | 'other'
+    text: string
+}
+
+/** E #1: the server refused a screen call because the worker pauses the computer now */
+export const isPausingRefusal = (error: unknown): boolean => {
+    const details = (error as { details?: unknown } | null)?.details
+    const code =
+        details && typeof details === 'object'
+            ? (details as { code?: unknown }).code
+            : (error as { code?: unknown } | null)?.code
+    return code === 'pausing'
+}
+
+export const machineRefusalOf = (error: unknown, fallback: string): MachineRefusal => {
+    const details = (error as { details?: unknown } | null)?.details
+    const code =
+        details && typeof details === 'object'
+            ? (details as { code?: unknown }).code
+            : (error as { code?: unknown } | null)?.code
+    const text = error instanceof Error && error.message ? error.message : fallback
+    if (code === 'no_credits') return { kind: 'no_credits', text }
+    if (code === 'sandbox_limit') return { kind: 'sandbox_limit', text }
+    return { kind: 'other', text }
+}
+
+/**
+ * SW2-A, ONE4-B: the app's public link on one port. The server gives the link of the main
+ * port (E2B's https://3000-<sandbox>.e2b.dev/ or a preview host with the port in it); another
+ * port changes the number in it. null with no link (the caller uses the API's preview path)
+ */
+export const appPortUrl = (previewUrl: string | null | undefined, port: number): string | null => {
+    if (previewUrl) {
+        const e2b = /^(https?:\/\/)\d+-/
+        if (e2b.test(previewUrl)) return previewUrl.replace(e2b, `$1${port}-`)
+        const host = /^(https?:\/\/session-[^/]*?-)\d+(\.preview\.)/
+        if (host.test(previewUrl)) return previewUrl.replace(host, `$1${port}$2`)
+        if (/\/preview\/\d+/.test(previewUrl)) {
+            return previewUrl.replace(/\/preview\/\d+/, `/preview/${port}`)
+        }
+    }
+    return null
+}
+
+/** one app port of the session and whether it listens now (G4) */
+export interface AppPort {
+    port: number
+    running: boolean
+}
+
+/**
+ * BAR2-A + G4: the app ports from GET /preview-port (`apps`, running first) and the ports the
+ * page knows to listen (the live PreviewPortDetected event). A port that listens is running
+ * even when the read said it did not
+ */
+export const appPortsOf = (
+    apps: unknown,
+    listening: Array<number | null | undefined>
+): AppPort[] => {
+    const byPort = new Map<number, AppPort>()
+    for (const port of listening) {
+        if (typeof port === 'number' && port > 0) byPort.set(port, { port, running: true })
+    }
+    if (Array.isArray(apps)) {
+        for (const raw of apps) {
+            const port = Number((raw as { port?: unknown } | null)?.port)
+            if (!Number.isInteger(port) || port <= 0 || byPort.has(port)) continue
+            byPort.set(port, { port, running: (raw as { running?: unknown }).running !== false })
+        }
+    }
+    return [...byPort.values()].sort((a, b) =>
+        a.running === b.running ? a.port - b.port : a.running ? -1 : 1
+    )
 }

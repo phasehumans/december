@@ -11,6 +11,8 @@ import {
     formatArtifactSize,
     parseCsv,
     TEXT_MAX_CHARS,
+    videoTypeOf,
+    withArtifactCsp,
 } from '@/features/preview/lib/artifacts'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { cn } from '@/shared/lib/utils'
@@ -154,6 +156,26 @@ const PdfView: React.FC<{ artifact: SessionArtifactView; blob: Blob }> = ({ arti
     )
 }
 
+/** DV3-B: a screen recording plays here, from a blob link of the bytes */
+const VideoView: React.FC<{ artifact: SessionArtifactView; blob: Blob }> = ({ artifact, blob }) => {
+    const url = useBlobUrl(blob, videoTypeOf(artifact))
+    return (
+        <div className="flex flex-1 min-h-0 items-center justify-center overflow-hidden bg-black p-2">
+            {url && (
+                <video
+                    data-testid="artifact-video"
+                    src={url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    aria-label={artifact.title || artifact.name}
+                    className="max-h-full max-w-full"
+                />
+            )}
+        </div>
+    )
+}
+
 const LongTextNote: React.FC<{ show: boolean }> = ({ show }) =>
     show ? (
         <div className="px-4 pt-3 font-sans text-[12px] text-[#8E8D8C]">
@@ -170,13 +192,14 @@ const TextView: React.FC<{ artifact: SessionArtifactView; text: string }> = ({
     const shown = isLong ? text.slice(0, TEXT_MAX_CHARS) : text
 
     if (viewer === 'html') {
-        // no allow-scripts and no allow-same-origin: the page shows, nothing in it runs
+        // ONE2-B: scripts run, in an opaque origin (never allow-same-origin): the page cannot
+        // read the app, its cookies or its storage. The CSP meta stops calls out and forms
         return (
             <iframe
                 data-testid="artifact-html"
                 title={artifact.name}
-                sandbox=""
-                srcDoc={text}
+                sandbox="allow-scripts"
+                srcDoc={withArtifactCsp(text)}
                 referrerPolicy="no-referrer"
                 className="flex-1 min-h-0 w-full border-0 bg-white"
             />
@@ -314,6 +337,8 @@ export const ArtifactViewer: React.FC<{
             return <ImageView artifact={artifact} blob={content.data} />
         case 'pdf':
             return <PdfView artifact={artifact} blob={content.data} />
+        case 'video':
+            return <VideoView artifact={artifact} blob={content.data} />
         default:
             return <TextContent artifact={artifact} blob={content.data} />
     }

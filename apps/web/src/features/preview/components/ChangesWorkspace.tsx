@@ -10,8 +10,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
 
+import type { ReviewComment } from '@/features/chat/lib/review'
 import type { MessageBlock } from '@/features/chat/types'
-import type { ReviewDraft } from '@/features/preview/lib/changesState'
+import type { LineFocus } from '@/features/preview/components/changes/FileDiff'
+import type { ComposingText, ReviewDraft } from '@/features/preview/lib/changesState'
 import type { SessionPullRequestFields } from '@/features/preview/lib/pullRequestState'
 import type { ParsedFileDiff } from '@/features/preview/utils/diffParser'
 
@@ -23,10 +25,18 @@ import { FileMenu } from '@/features/preview/components/changes/FileMenu'
 import { ReviewPanel } from '@/features/preview/components/changes/ReviewPanel'
 import { useCachedSession } from '@/features/preview/hooks/usePullRequestOffer'
 import { useWorkspaceFileDiffs } from '@/features/preview/hooks/useWorkspaceCounts'
-import { diffHash, useChangesState, useSessionChanges } from '@/features/preview/lib/changesState'
+import {
+    diffHash,
+    FILE_COMPOSER_SUFFIX,
+    useChangesState,
+    useSessionChanges,
+} from '@/features/preview/lib/changesState'
 import { machineStatusOf } from '@/features/preview/lib/machineStatus'
 import { pushedBranchOf, realPullRequestOf } from '@/features/preview/lib/pullRequestState'
-import { requestWorkspaceFile } from '@/features/preview/lib/workspaceTabRequest'
+import {
+    requestWorkspaceFile,
+    requestWorkspaceTab,
+} from '@/features/preview/lib/workspaceTabRequest'
 import { bulkyKindOf, findFileDiff } from '@/features/preview/utils/diffParser'
 import { fileLinks } from '@/features/preview/utils/diffView'
 import { sessionAPI } from '@/features/sessions/api/session'
@@ -69,6 +79,9 @@ const NewEditDot: React.FC = () => (
 /** a Changes request for one file's diff; a new id asks again for the same file */
 export interface ChangesFocus {
     path: string
+    /** a line to scroll to and mark (CH2): a place in a sent review */
+    line?: number
+    side?: 'old' | 'new'
     id: number
 }
 
@@ -218,6 +231,8 @@ export const ChangesWorkspace: React.FC<{
     const editDraft = useChangesState((state) => state.editDraft)
     const removeDraft = useChangesState((state) => state.removeDraft)
     const clearDrafts = useChangesState((state) => state.clearDrafts)
+    const markSent = useChangesState((state) => state.markSent)
+    const setComposingState = useChangesState((state) => state.setComposing)
     const setViewedState = useChangesState((state) => state.setViewed)
     const setOpenState = useChangesState((state) => state.setOpen)
     // with no session (never in the app) open and close still work for this page
@@ -273,6 +288,11 @@ export const ChangesWorkspace: React.FC<{
         null
     )
     const [scrollToPath, setScrollToPath] = useState<string | null>(null)
+    // a line of that file to scroll to and mark (CH2)
+    const [lineFocus, setLineFocus] = useState<(LineFocus & { path: string }) | null>(null)
+    const onLineFocusDone = React.useCallback((id: number) => {
+        setLineFocus((prev) => (prev?.id === id ? null : prev))
+    }, [])
     useEffect(() => {
         if (!focus) return
         const file = findFileDiff(fileDiffs, focus.path)
@@ -293,6 +313,9 @@ export const ChangesWorkspace: React.FC<{
         appliedFocusRef.current = { id: focus.id, filePath: file.filePath, withGitDiff }
         setOpen({ [file.filePath]: true })
         setScrollToPath(file.filePath)
+        if (focus.line) {
+            setLineFocus({ path: file.filePath, line: focus.line, side: focus.side, id: focus.id })
+        }
     }, [focus, fileDiffs, withGitDiff, diffSettled, onFocusApplied, setOpen])
 
     useEffect(() => {
@@ -338,6 +361,21 @@ export const ChangesWorkspace: React.FC<{
     useEffect(() => {
         if (drafts.length === 0) setReviewOpen(false)
     }, [drafts.length])
+    // "Sent" for a moment where the Review button was (SN3-A)
+    const [sentFlash, setSentFlash] = useState(0)
+    useEffect(() => {
+        if (!sentFlash) return
+        const timer = window.setTimeout(() => setSentFlash(0), 2000)
+        return () => window.clearTimeout(timer)
+    }, [sentFlash])
+    // a review went: the comments live in the chat message (CM4-A) and stay in the diff,
+    // dimmed, until the next review (AF-B); a phone goes back to the chat (SN3-A)
+    const afterSend = (comments: ReviewComment[]) => {
+        if (!sessionId) return
+        markSent(sessionId, comments)
+        setSentFlash(Date.now())
+        if (isPhone) requestWorkspaceTab('chat')
+    }
     const sendReview = () => {
         if (!sessionId || drafts.length === 0) return
         const comments = drafts.map(({ id: _id, createdAt: _createdAt, ...comment }) => comment)
@@ -347,11 +385,27 @@ export const ChangesWorkspace: React.FC<{
             setReviewError('Could not send. Open the chat and try again.')
             return
         }
-        // the comments now live in the chat message (CM4-A)
+        setReviewNote('')
+        setReviewError(null)
+        setReviewOpen(false)
+        afterSend(comments)
+    }
+    // one comment, sent at once while no review is started (SN1-B)
+    const sendNow = (comment: ReviewComment): boolean => {
+        if (!sessionId || !requestReviewSend(sessionId, { comments: [comment] })) return false
+        afterSend([comment])
+        return true
+    }
+    const discardReview = () => {
+        if (!sessionId) return
         clearDrafts(sessionId)
         setReviewNote('')
         setReviewError(null)
         setReviewOpen(false)
+    }
+    const keepComposing = (path: string, kind: 'line' | 'file', value: ComposingText | null) => {
+        if (!sessionId) return
+        setComposingState(sessionId, kind === 'file' ? path + FILE_COMPOSER_SUFFIX : path, value)
     }
     const jumpToDraft = (draft: ReviewDraft) => {
         setOpen({ [draft.path]: true })
@@ -481,6 +535,14 @@ export const ChangesWorkspace: React.FC<{
                         )}
                     </button>
                 </Tooltip>
+                {sessionId && drafts.length === 0 && sentFlash > 0 && (
+                    <span
+                        role="status"
+                        className="rounded-[7px] bg-[#262626] px-2.5 py-[3px] text-[12px] font-medium text-[#D6D5D4]"
+                    >
+                        Sent
+                    </span>
+                )}
                 {sessionId && drafts.length > 0 && (
                     <button
                         ref={reviewButtonRef}
@@ -506,6 +568,7 @@ export const ChangesWorkspace: React.FC<{
                     onNoteChange={setReviewNote}
                     onJump={jumpToDraft}
                     onSend={sendReview}
+                    onDiscard={discardReview}
                     onClose={closeReview}
                     error={reviewError}
                     isPhone={isPhone}
@@ -675,6 +738,24 @@ export const ChangesWorkspace: React.FC<{
                                         isPhone={isPhone}
                                         machine={machine}
                                         drafts={fileDrafts}
+                                        sent={kept.sent.filter(
+                                            (comment) => comment.path === file.filePath
+                                        )}
+                                        composingText={kept.composing[file.filePath] ?? null}
+                                        fileComposingText={
+                                            kept.composing[file.filePath + FILE_COMPOSER_SUFFIX] ??
+                                            null
+                                        }
+                                        onComposingChange={(kind, value) =>
+                                            keepComposing(file.filePath, kind, value)
+                                        }
+                                        onSendNow={
+                                            sessionId && drafts.length === 0 ? sendNow : undefined
+                                        }
+                                        lineFocus={
+                                            lineFocus?.path === file.filePath ? lineFocus : null
+                                        }
+                                        onLineFocusDone={onLineFocusDone}
                                         fileComposer={fileComposerPath === file.filePath}
                                         onCloseFileComposer={() => setFileComposerPath(null)}
                                         onAddDraft={(comment) =>

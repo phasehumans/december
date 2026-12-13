@@ -5,6 +5,11 @@ export const screenToolsParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
 
+export const artifactOpenParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+    artifactId: z.string().uuid('Invalid artifact ID'),
+})
+
 export const restartBodySchema = z.object({
     target: z.enum(['chromium', 'screen']),
 })

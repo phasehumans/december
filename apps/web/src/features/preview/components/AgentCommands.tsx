@@ -62,10 +62,21 @@ const PROMPT_TONE: Record<CommandBlock['status'], string> = {
 // the transcript follows new output while the reader is this close to the end
 const STICK_PX = 48
 
+// the worker's own last line of a failed command
+const EXIT_LINE = /\n?Command failed with exit code (\d+)\s*$/
+
+/** review U4-B: the output without the worker's "Command failed" line, and its exit code */
+export const splitExitCode = (output: string): { output: string; exitCode: string | null } => {
+    const match = EXIT_LINE.exec(output)
+    if (!match) return { output, exitCode: null }
+    return { output: output.slice(0, match.index), exitCode: match[1] ?? null }
+}
+
 const CommandRun: React.FC<{ item: AgentCommand; isOld: boolean }> = ({ item, isOld }) => {
     const [isOpen, setIsOpen] = React.useState(false)
     const isRunning = item.status === 'running'
-    const { text, hidden } = foldOutput(item.output, isRunning, isOpen)
+    const { output, exitCode } = splitExitCode(item.output)
+    const { text, hidden } = foldOutput(output, isRunning, isOpen)
     const more = hidden > 0 && (
         <button
             type="button"
@@ -89,14 +100,26 @@ const CommandRun: React.FC<{ item: AgentCommand; isOld: boolean }> = ({ item, is
                 >
                     $
                 </span>
-                <span className="min-w-0 whitespace-pre-wrap break-all">{item.command}</span>
+                <span className="min-w-0 flex-1 whitespace-pre-wrap break-all">{item.command}</span>
+                {exitCode && (
+                    <span
+                        data-testid="agent-command-exit"
+                        className="shrink-0 font-sans text-[11px] leading-[1.7] text-[#6E6D6C] select-none"
+                    >
+                        exit {exitCode}
+                    </span>
+                )}
             </div>
             {isRunning && more}
             {(text || isRunning) && (
                 <pre className="m-0 font-mono whitespace-pre-wrap break-all text-[#A1A1AA]">
                     {text}
                     {isRunning && (
-                        <span className="inline-block w-[7px] h-[13px] -mb-[2px] ml-px bg-[#8E8D8C] motion-safe:animate-pulse" />
+                        // a still thin grey line while the command runs (only a focused shell blinks)
+                        <span
+                            data-testid="agent-command-cursor"
+                            className="inline-block w-px h-[1.2em] align-[-0.25em] ml-0.5 bg-[#5E5D5C]"
+                        />
                     )}
                 </pre>
             )}

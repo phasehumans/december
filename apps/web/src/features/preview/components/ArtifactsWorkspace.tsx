@@ -24,6 +24,7 @@ import {
     type SessionArtifactView,
 } from '@/features/preview/api/artifacts'
 import { useSessionArtifacts, useSessionPlan } from '@/features/preview/hooks/useSessionArtifacts'
+import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import {
     artifactExtensionLabel,
     artifactKindText,
@@ -31,6 +32,7 @@ import {
     artifactViewer,
     findRequestedArtifact,
 } from '@/features/preview/lib/artifacts'
+import { openOnComputer } from '@/features/preview/lib/computerOpen'
 import { RelativeTime, listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { Modal } from '@/shared/components/ui/Modal'
 import { downloadBlob } from '@/shared/lib/downloadBlob'
@@ -237,6 +239,28 @@ const OpenArtifact: React.FC<{
         [onAskAgent, artifact.name]
     )
 
+    // ONE1-B: an HTML artifact opens in the computer's Chromium while the computer runs
+    const machine = useSessionMachine(sessionId)
+    const canOpenOnComputer =
+        Boolean(sessionId) && machine.status === 'ready' && artifactViewer(artifact) === 'html'
+    const handleOpenOnComputer = React.useMemo(() => {
+        if (!canOpenOnComputer || !sessionId) return undefined
+        return () => {
+            setActionError(null)
+            openOnComputer({
+                sessionId,
+                open: () => artifactsAPI.openOnComputer(sessionId, artifact.id),
+            }).catch((error: unknown) => {
+                console.warn('[Artifacts] could not open on the computer', error)
+                setActionError(
+                    error instanceof Error && error.message
+                        ? error.message
+                        : 'Could not open on the computer'
+                )
+            })
+        }
+    }, [canOpenOnComputer, sessionId, artifact.id])
+
     return (
         <div data-testid="artifact-open" className="flex flex-1 min-h-0 flex-col">
             <WorkspaceSubBar
@@ -270,6 +294,7 @@ const OpenArtifact: React.FC<{
                     onDownload={handleDownload}
                     onCopyLink={handleCopyLink}
                     onAddToChat={handleAddToChat}
+                    onOpenOnComputer={handleOpenOnComputer}
                     onDelete={() => setIsDeleteOpen(true)}
                 />
             </WorkspaceSubBar>

@@ -25,29 +25,32 @@ export interface XtermViewProps {
     onOpenPort?: (port: number) => void
     /** no focus on show: a phone opens its keyboard on focus */
     focusOnShow?: boolean
+    /** the text size in px: 13, or 12 on a phone (review U3) */
+    fontSize?: number
     className?: string
     children?: React.ReactNode
 }
 
+/** review U2: the 16 colours a touch softer than plain Tailwind, blue is the app's #87B2F4 */
 const THEME_COLOURS = {
     foreground: '#E4E4E7',
-    cursor: '#E4E4E7',
+    cursor: '#D6D5D4',
     selectionBackground: 'rgba(255, 255, 255, 0.18)',
     black: '#18181B',
-    red: '#EF4444',
-    green: '#22C55E',
-    yellow: '#EAB308',
-    blue: '#3B82F6',
-    magenta: '#A855F7',
-    cyan: '#06B6D4',
+    red: '#E57373',
+    green: '#6FB98A',
+    yellow: '#D9B46A',
+    blue: '#7AA5E8',
+    magenta: '#B79AE0',
+    cyan: '#6FBCC8',
     white: '#E4E4E7',
     brightBlack: '#71717A',
-    brightRed: '#F87171',
-    brightGreen: '#4ADE80',
-    brightYellow: '#FDE047',
-    brightBlue: '#60A5FA',
-    brightMagenta: '#C084FC',
-    brightCyan: '#38BDF8',
+    brightRed: '#F28B82',
+    brightGreen: '#7EC699',
+    brightYellow: '#E5C07B',
+    brightBlue: '#87B2F4',
+    brightMagenta: '#C9B1EC',
+    brightCyan: '#7FC8D4',
     brightWhite: '#FFFFFF',
 }
 
@@ -71,6 +74,7 @@ export const XtermView: React.FC<XtermViewProps> = ({
     onAddToChat,
     onOpenPort,
     focusOnShow = true,
+    fontSize = 13,
     className,
     children,
 }) => {
@@ -89,6 +93,8 @@ export const XtermView: React.FC<XtermViewProps> = ({
 
     // the latest handlers, so the terminal is made once
     const handlersRef = React.useRef({ onReady, onResize, onOpenPort, onAddToChat })
+    // the size the terminal is made with; a later change is set on it below
+    const fontSizeRef = React.useRef(fontSize)
     handlersRef.current = { onReady, onResize, onOpenPort, onAddToChat }
 
     const fit = React.useCallback(() => {
@@ -119,12 +125,14 @@ export const XtermView: React.FC<XtermViewProps> = ({
             fontFamily:
                 '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
             // the host undoes the page zoom (see below), so the font carries it instead
-            fontSize: Math.round(13 * pageZoom()),
+            fontSize: Math.round(fontSizeRef.current * pageZoom()),
             lineHeight: 1.4,
+            // a thin line that blinks only with the focus; without it a still grey line
+            // (the grey is in index.css, .xterm-rows:not(.xterm-focus))
             cursorBlink: !readOnly,
             cursorStyle: 'bar',
-            cursorWidth: 2,
-            cursorInactiveStyle: readOnly ? 'none' : 'outline',
+            cursorWidth: 1,
+            cursorInactiveStyle: readOnly ? 'none' : 'bar',
             disableStdin: readOnly,
             convertEol: true,
             allowProposedApi: true,
@@ -211,6 +219,15 @@ export const XtermView: React.FC<XtermViewProps> = ({
         }
     }, [readOnly, fit, openSearch])
 
+    // a new text size (a phone turned into a wide screen): the cells change, so fit again
+    React.useEffect(() => {
+        const xterm = xtermRef.current
+        if (!xterm || fontSizeRef.current === fontSize) return
+        fontSizeRef.current = fontSize
+        xterm.options.fontSize = Math.round(fontSize * pageZoom())
+        fit()
+    }, [fontSize, fit])
+
     // shown again: fit the box it has now, and take the keys
     React.useEffect(() => {
         if (!isActive) return
@@ -260,7 +277,7 @@ export const XtermView: React.FC<XtermViewProps> = ({
                 ref={hostRef}
                 // xterm maps the mouse with its own cell sizes, which a zoomed page throws
                 // off: the host is drawn at zoom 1 on wide screens too
-                className="absolute inset-0 px-3 py-2 overflow-hidden [zoom:calc(1/var(--zoom))]"
+                className="absolute inset-0 px-[calc(14px*var(--zoom,1))] py-[calc(8px*var(--zoom,1))] overflow-hidden [zoom:calc(1/var(--zoom))]"
             />
 
             {isSearchOpen && (

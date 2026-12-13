@@ -46,6 +46,15 @@ const openPortLimiter = createRateLimiter({
     keyBy: (req) => sessionKey(req),
 })
 
+// each open writes a page into the machine and adds a Chromium tab (ONE1-B)
+const openArtifactLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    limit: 10,
+    message: 'Too many requests to the computer. Try again in a minute.',
+    prefix: 'rl:screen-open-artifact:',
+    keyBy: (req) => sessionKey(req),
+})
+
 // each screenshot is stored in the file store
 const screenshotLimiter = createRateLimiter({
     windowMs: 60 * 1000,
@@ -82,6 +91,13 @@ screenToolsRouter.post(
     authMiddleware,
     openPortLimiter,
     screenToolsController.openPort
+)
+// ONE1-B: an HTML artifact opened in the screen's Chromium
+screenToolsRouter.post(
+    '/:id/artifacts/:artifactId/open',
+    authMiddleware,
+    openArtifactLimiter,
+    screenToolsController.openArtifact
 )
 screenToolsRouter.post(
     '/:id/screen/screenshot',

@@ -1,15 +1,16 @@
 import { createServer } from 'http'
 
 import { prisma } from '@december/database'
-import { SCREEN_SIGNAL_CHANNEL, screenKeys } from '@december/shared'
+import { machinePausingKey, SCREEN_SIGNAL_CHANNEL, screenKeys } from '@december/shared'
 import { getRedisClient, setAgentQueue } from '@december/shared/queue'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { Server as SocketIoServer } from 'socket.io'
 import request from 'supertest'
 import { WebSocket, WebSocketServer } from 'ws'
 
 import app from '../../src/app'
 import { redisClient as serverRedis } from '../../src/config/redis'
-import { screenProxy } from '../../src/modules/screen/screen.proxy'
+import { SOCKET_IO_UPGRADE_OPTIONS, screenProxy } from '../../src/modules/screen/screen.proxy'
 import { screenService } from '../../src/modules/screen/screen.service'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
 
@@ -26,6 +27,7 @@ describe('screen routes and websocket', () => {
     let owner: { userId: string; token: string }
     let stranger: { userId: string; token: string }
     let httpServer: ReturnType<typeof createServer>
+    let io: SocketIoServer
     let apiPort = 0
     let upstream: WebSocketServer
     let upstreamPort = 0
@@ -86,7 +88,10 @@ describe('screen routes and websocket', () => {
             screenKeys.controlSince(sessionId),
             screenKeys.userUsed(sessionId),
             screenKeys.timeZone(sessionId),
-            `screen_start_request:${sessionId}`
+            `screen_start_request:${sessionId}`,
+            `screen_verify_request:${sessionId}`,
+            screenKeys.error(sessionId),
+            machinePausingKey(sessionId)
         )
     }
 
@@ -169,6 +174,8 @@ describe('screen routes and websocket', () => {
         })
 
         httpServer = createServer(app)
+        // as in server.ts: socket.io shares the http server's upgrades with the screen
+        io = new SocketIoServer(httpServer, { ...SOCKET_IO_UPGRADE_OPTIONS })
         screenProxy.attachScreenProxy(httpServer)
         await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()))
         apiPort = (httpServer.address() as AddressInfo).port
@@ -176,6 +183,7 @@ describe('screen routes and websocket', () => {
 
     afterAll(async () => {
         await screenProxy.closeAllScreens()
+        io.close()
         httpServer.closeAllConnections?.()
         httpServer.close()
         for (const client of upstream.clients) client.terminate()
@@ -273,6 +281,46 @@ describe('screen routes and websocket', () => {
             expect(queued).toEqual([])
         })
 
+        it('queues a new start when a starting state is left over from a dead worker (Q5)', async () => {
+            const session = await runningSession('start-left-over')
+            const state = (at: number) =>
+                JSON.stringify({ status: 'starting', sandboxId: session.vmId, at })
+            // a start that runs now: nothing more is queued
+            await redis().set(screenKeys.state(session.id), state(Date.now() - 30_000))
+            let res = await as(owner.token).post(`/session/${session.id}/screen/start`)
+            expect(res.body.data).toEqual({ status: 'starting' })
+            expect(queued).toEqual([])
+            // no step for 3 min: the start died, the tab reads off and Start queues again
+            await redis().set(screenKeys.state(session.id), state(Date.now() - 3 * 60_000))
+            const status = await as(owner.token).get(`/session/${session.id}/screen`)
+            expect(status.body.data.status).toBe('off')
+            res = await as(owner.token).post(`/session/${session.id}/screen/start`)
+            expect(res.body.data).toEqual({ status: 'starting' })
+            expect(queued.length).toBe(1)
+            expect(queued[0]!.data.action).toBe('screen_start')
+        })
+
+        it('E #1: answers 409 pausing while the worker pauses the computer, and queues nothing', async () => {
+            // the other user's own session: the owner's starts are near the 10 a minute cap
+            const session = await runningSession('start-pausing', { userId: stranger.userId })
+            await redis().set(machinePausingKey(session.id), '1', 'EX', 120)
+            const res = await as(stranger.token).post(`/session/${session.id}/screen/start`)
+            expect(res.status).toBe(409)
+            expect(res.body.message).toBe('The computer is paused. Resume it to see this.')
+            expect(res.body.code).toBe('pausing')
+            expect(queued).toEqual([])
+            // the ticket too: no socket to a sandbox that is going away
+            await markLive(session)
+            const ticket = await as(stranger.token).post(`/session/${session.id}/screen/ticket`)
+            expect(ticket.status).toBe(409)
+            expect(ticket.body.code).toBe('pausing')
+
+            await redis().del(machinePausingKey(session.id))
+            const after = await as(stranger.token).post(`/session/${session.id}/screen/ticket`)
+            expect(after.status).toBe(200)
+            await redis().del(screenKeys.ticket(after.body.data.ticket))
+        })
+
         it('starts again when the saved screen is of an older sandbox', async () => {
             const session = await runningSession('start-stale')
             await markLive({ id: session.id, vmId: 'an-older-sandbox' })
@@ -334,6 +382,42 @@ describe('screen routes and websocket', () => {
             )
             res = await as(owner.token).get(`/session/${session.id}/screen`)
             expect(res.body.data).toEqual({ status: 'off', mode: 'agent', size: START_SIZE })
+        })
+
+        it('E #2: a start error from before the last wake is old: plain off, so the tab starts it', async () => {
+            const wokeAt = new Date()
+            const session = await runningSession('status-error-wake', { sandboxStartedAt: wokeAt })
+            const saveError = (at: number) =>
+                redis().set(
+                    screenKeys.error(session.id),
+                    JSON.stringify({
+                        kind: 'failed',
+                        error: 'The screen did not start.',
+                        sandboxId: session.vmId,
+                        at,
+                    })
+                )
+            await saveError(wokeAt.getTime() - 60_000)
+            let res = await as(owner.token).get(`/session/${session.id}/screen`)
+            expect(res.body.data).toEqual({ status: 'off', mode: 'agent', size: START_SIZE })
+
+            // one of this wake still counts
+            await saveError(wokeAt.getTime() + 1_000)
+            res = await as(owner.token).get(`/session/${session.id}/screen`)
+            expect(res.body.data.error).toBe('The screen did not start.')
+        })
+
+        it('E #3: off with reason pause while the worker pauses the computer', async () => {
+            const session = await runningSession('status-pausing')
+            await markLive(session)
+            await redis().set(machinePausingKey(session.id), '1', 'EX', 120)
+            const res = await as(owner.token).get(`/session/${session.id}/screen`)
+            expect(res.body.data).toEqual({
+                status: 'off',
+                mode: 'agent',
+                reason: 'pause',
+                size: START_SIZE,
+            })
         })
     })
 
@@ -402,7 +486,10 @@ describe('screen routes and websocket', () => {
             expect(await redis().get(screenKeys.control(session.id))).toBe('user')
             const ttl = await redis().ttl(screenKeys.control(session.id))
             expect(ttl).toBeGreaterThan(29 * 60)
-            expect(screenEvents(session.id)).toEqual([{ type: 'ScreenControl', mode: 'user' }])
+            // every screen event names its session (Q1)
+            expect(screenEvents(session.id)).toEqual([
+                { sessionId: session.id, type: 'ScreenControl', mode: 'user' },
+            ])
 
             // the user held it for 3 minutes
             await redis().set(screenKeys.controlSince(session.id), String(Date.now() - 3 * 60_000))
@@ -466,6 +553,31 @@ describe('screen routes and websocket', () => {
             await screenService.sweepExpiredControls()
             expect(await prisma.message.count({ where: { sessionId: session.id } })).toBe(1)
             await redis().del(screenKeys.control(held.id), screenKeys.controlSince(held.id))
+        })
+
+        it('a take over ended by a pause gets the minutes until the pause (Q11)', async () => {
+            const session = await runningSession('control-paused-under')
+            // took it 40 min ago, the screen stopped (pause) 5 min after that
+            const since = Date.now() - 40 * 60_000
+            await redis().set(screenKeys.controlSince(session.id), String(since))
+            await redis().set(screenKeys.controlEnded(session.id), String(since + 5 * 60_000))
+
+            await screenService.sweepExpiredControls()
+
+            const row = await prisma.message.findFirst({ where: { sessionId: session.id } })
+            expect((row!.blocks as any)[0].text).toBe('You used the computer · 5 min')
+            expect(await redis().get(screenKeys.controlEnded(session.id))).toBeNull()
+        })
+
+        it('a Give back forgets an end saved by a pause (Q11)', async () => {
+            const session = await runningSession('control-ended-give-back')
+            await markLive(session)
+            await redis().set(screenKeys.controlSince(session.id), String(Date.now() - 60_000))
+            await redis().set(screenKeys.controlEnded(session.id), String(Date.now()))
+            await as(owner.token)
+                .post(`/session/${session.id}/screen/control`)
+                .send({ mode: 'agent' })
+            expect(await redis().get(screenKeys.controlEnded(session.id))).toBeNull()
         })
 
         it('gives back even when the computer paused meanwhile', async () => {
@@ -597,6 +709,29 @@ describe('screen routes and websocket', () => {
             socket.close()
         })
 
+        it('keeps the sandbox of a watched screen awake (IM1-B)', async () => {
+            const session = await runningSession('ws-watch', {
+                vmLastActivityAt: new Date(Date.now() - 20 * 60_000),
+            })
+            await markLive(session)
+            const { wsPath } = await ticketFor(session.id)
+            const socket = await connectScreen(wsPath)
+            await waitFor(() => screenProxy.openScreenCount(session.id) === 1)
+            // the 2 s check touches the activity of a watched screen, with no input
+            const deadline = Date.now() + 5000
+            let touched = false
+            while (Date.now() < deadline && !touched) {
+                const row = await prisma.session.findUnique({
+                    where: { id: session.id },
+                    select: { vmLastActivityAt: true },
+                })
+                touched = (row?.vmLastActivityAt?.getTime() ?? 0) > Date.now() - 60_000
+                if (!touched) await sleep(200)
+            }
+            expect(touched).toBe(true)
+            socket.close()
+        })
+
         it('an open screen notices a take over that ran out and writes the row', async () => {
             const session = await runningSession('ws-ran-out')
             await markLive(session)
@@ -637,6 +772,83 @@ describe('screen routes and websocket', () => {
             const badClosed = new Promise<number>((resolve) => bad.on('close', resolve))
             bad.send(Buffer.from('SSH-2.0-not-vnc\n', 'latin1'))
             expect(await badClosed).toBe(4003)
+        })
+
+        it("stays open past socket.io's 1 s limit for upgrades it does not own", async () => {
+            const session = await runningSession('ws-steady')
+            await markLive(session)
+            const { wsPath } = await ticketFor(session.id)
+            const socket = await connectScreen(wsPath)
+            const fromScreen: Buffer[] = []
+            socket.on('message', (data) => fromScreen.push(Buffer.from(data as Buffer)))
+            let closedWith: number | null = null
+            socket.on('close', (code: number) => {
+                closedWith = code
+            })
+            // engine.io ended every other upgrade after 1000 ms (under Bun: 1006 at 1 s)
+            await sleep(1600)
+            expect(closedWith).toBeNull()
+            expect(socket.readyState).toBe(WebSocket.OPEN)
+            expect(Buffer.concat(fromScreen).toString('latin1')).toBe('RFB 003.008\n')
+            socket.close()
+        })
+
+        it('closes an upgrade that neither socket.io nor the screen owns', async () => {
+            const result = await new Promise<string>((resolve) => {
+                const socket = new WebSocket(`ws://127.0.0.1:${apiPort}/api/v1/nothing-here`)
+                const timer = setTimeout(() => resolve('hung'), 1500)
+                socket.on('open', () => resolve('open'))
+                socket.on('error', () => {
+                    clearTimeout(timer)
+                    resolve('closed')
+                })
+                socket.on('close', () => {
+                    clearTimeout(timer)
+                    resolve('closed')
+                })
+            })
+            expect(result).toBe('closed')
+        })
+
+        it('asks the worker to check the screen when websockify cannot be reached, once', async () => {
+            const session = await runningSession('ws-verify')
+            await markLive(session)
+            // the screen's websockify died: nothing listens on its port
+            const dead = new WebSocketServer({ port: 0, host: '127.0.0.1' })
+            await new Promise((resolve) => dead.once('listening', resolve))
+            const deadPort = (dead.address() as AddressInfo).port
+            await new Promise((resolve) => dead.close(resolve))
+            const state = JSON.parse((await redis().get(screenKeys.state(session.id)))!)
+            await redis().set(
+                screenKeys.state(session.id),
+                JSON.stringify({ ...state, host: `ws://127.0.0.1:${deadPort}` })
+            )
+
+            const first = await ticketFor(session.id)
+            const socket = await connectScreen(first.wsPath)
+            const code = await new Promise<number>((resolve) => socket.on('close', resolve))
+            expect(code).toBe(4002)
+            await waitFor(() => queued.some((job) => job.data?.sessionId === session.id))
+            const checks = () =>
+                queued.filter(
+                    (job) =>
+                        job.data?.sessionId === session.id && job.data?.action === 'screen_start'
+                )
+            expect(checks()).toHaveLength(1)
+            expect(checks()[0]!.data).toMatchObject({
+                taskType: 'sandbox_control',
+                action: 'screen_start',
+                userId: owner.userId,
+                sandboxId: session.vmId,
+                verify: true,
+            })
+
+            // a second lost stream soon after does not queue another check
+            const second = await ticketFor(session.id)
+            const again = await connectScreen(second.wsPath)
+            expect(await new Promise<number>((resolve) => again.on('close', resolve))).toBe(4002)
+            await sleep(100)
+            expect(checks()).toHaveLength(1)
         })
     })
 })

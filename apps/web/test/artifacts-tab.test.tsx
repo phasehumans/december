@@ -29,8 +29,16 @@ const { getSharedSocket } = await import('../src/features/generation/api/generat
 const { ToolStepRow } = await import('../src/features/chat/components/StepRows')
 const { classifyTool, sharedFileNameOf, stepFailed } =
     await import('../src/features/chat/lib/toolSteps')
-const { artifactViewer, findRequestedArtifact, parseCsv, artifactKindText } =
-    await import('../src/features/preview/lib/artifacts')
+const {
+    ARTIFACT_PAGE_CSP,
+    artifactViewer,
+    findRequestedArtifact,
+    parseCsv,
+    artifactKindText,
+    withArtifactCsp,
+} = await import('../src/features/preview/lib/artifacts')
+const { resetComputerStartRequest, takeComputerStartRequest } =
+    await import('../src/features/preview/lib/computerStartRequest')
 const {
     clearWorkspaceTabRequest,
     peekWorkspaceArtifact,
@@ -76,6 +84,15 @@ const LOGO = artifactOf({
     sourcePath: '/workspace/logo.svg',
 })
 
+const RECORDING = artifactOf({
+    id: 'a-rec',
+    kind: 'recording',
+    name: 'test-login.mp4',
+    contentType: 'video/mp4',
+    sizeBytes: 2_200_000,
+    sourcePath: '/home/user/.december/recordings/test-login.mp4',
+})
+
 const HTML_BODY = '<h1>Report</h1><script>window.ran = true</script>'
 const SVG_BODY =
     '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle r="4"/></svg>'
@@ -115,6 +132,7 @@ const shareBlock = (over: Record<string, unknown> = {}) =>
 const realList = artifactsAPI.list
 const realContent = artifactsAPI.contentBlob
 const realRemove = artifactsAPI.remove
+const realOpenOnComputer = artifactsAPI.openOnComputer
 const realGetSession = sessionAPI.getSession
 const realFetch = globalThis.fetch
 const realMatchMedia = window.matchMedia
@@ -161,6 +179,9 @@ beforeEach(() => {
         if (id === PAGE.id) return new Blob([HTML_BODY], { type: 'text/plain' })
         if (id === LOGO.id) return new Blob([SVG_BODY], { type: 'text/plain' })
         if (id === NOTE.id) return new Blob(['# Login fix\n\nWrong password now shows.'])
+        if (id === RECORDING.id) {
+            return new Blob([new Uint8Array([0, 0, 0, 24])], { type: 'application/octet-stream' })
+        }
         return new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' })
     })
     artifactsAPI.remove = mock(async (_session: string, id: string) => {
@@ -182,6 +203,8 @@ afterEach(() => {
     artifactsAPI.list = realList
     artifactsAPI.contentBlob = realContent
     artifactsAPI.remove = realRemove
+    artifactsAPI.openOnComputer = realOpenOnComputer
+    resetComputerStartRequest()
     sessionAPI.getSession = realGetSession
     globalThis.fetch = realFetch
     window.matchMedia = realMatchMedia
@@ -456,16 +479,19 @@ describe('the list', () => {
 })
 
 describe('viewers never run artifact markup', () => {
-    test('HTML shows in an iframe with an empty sandbox: no scripts, no same origin', async () => {
+    test('HTML runs its scripts in an opaque origin, under a strict CSP (ONE2-B)', async () => {
         listed = [PAGE]
         renderTab()
         fireEvent.click(await screen.findByTestId('artifact-row'))
         const frame = (await screen.findByTestId('artifact-html')) as HTMLIFrameElement
         expect(frame.tagName).toBe('IFRAME')
-        expect(frame.getAttribute('sandbox')).toBe('')
-        expect(frame.getAttribute('sandbox')).not.toContain('allow-scripts')
-        expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin')
-        expect(frame.getAttribute('srcdoc')).toBe(HTML_BODY)
+        // scripts only: never same origin, forms, popups or top navigation
+        expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+        const srcdoc = frame.getAttribute('srcdoc') ?? ''
+        // the CSP comes first, before any script of the page
+        expect(srcdoc.startsWith('<meta http-equiv="Content-Security-Policy"')).toBe(true)
+        expect(srcdoc).toContain(ARTIFACT_PAGE_CSP)
+        expect(srcdoc.endsWith(HTML_BODY)).toBe(true)
         // the page itself never gets the markup
         expect(document.body.querySelector('h1')).toBeNull()
         expect(document.body.querySelectorAll('script')).toHaveLength(0)
@@ -483,6 +509,110 @@ describe('viewers never run artifact markup', () => {
         expect(document.body.innerHTML).not.toContain('alert(1)')
         expect(document.body.querySelector('circle[r="4"]')).toBeNull()
         expect(document.body.querySelectorAll('script')).toHaveLength(0)
+    })
+})
+
+describe('the CSP of an HTML artifact (ONE2-B)', () => {
+    test('no calls out, no forms, no base; CDN scripts, styles and pictures allowed', () => {
+        expect(ARTIFACT_PAGE_CSP).toContain("default-src 'none'")
+        expect(ARTIFACT_PAGE_CSP).toContain("connect-src 'none'")
+        expect(ARTIFACT_PAGE_CSP).toContain("form-action 'none'")
+        expect(ARTIFACT_PAGE_CSP).toContain("base-uri 'none'")
+        expect(ARTIFACT_PAGE_CSP).toContain("script-src 'unsafe-inline' https:")
+        expect(ARTIFACT_PAGE_CSP).toContain('img-src data: blob: https:')
+    })
+
+    test('the meta goes after a doctype, else first', () => {
+        const page = '<!DOCTYPE html>\n<html><head><script>1</script></head></html>'
+        const out = withArtifactCsp(page)
+        expect(out.startsWith('<!DOCTYPE html><meta http-equiv="Content-Security-Policy"')).toBe(
+            true
+        )
+        expect(out.indexOf('Content-Security-Policy')).toBeLessThan(out.indexOf('<script>'))
+        expect(withArtifactCsp('<p>hi</p>').startsWith('<meta ')).toBe(true)
+        expect(withArtifactCsp('<p>hi</p>').endsWith('<p>hi</p>')).toBe(true)
+    })
+})
+
+describe('recordings (DV3-B)', () => {
+    test('a video artifact is a Recording row and plays in a <video controls>', async () => {
+        listed = [RECORDING]
+        renderTab()
+        const row = await screen.findByTestId('artifact-row')
+        expect(row.textContent).toContain('Recording · 2.1 MB')
+        expect(row.textContent).toContain('mp4')
+        fireEvent.click(row)
+        const video = (await screen.findByTestId('artifact-video')) as HTMLVideoElement
+        expect(video.tagName).toBe('VIDEO')
+        expect(video.hasAttribute('controls')).toBe(true)
+        await waitFor(() => expect(video.getAttribute('src')?.startsWith('blob:')).toBe(true))
+    })
+
+    test('the viewer of mp4 and webm, by type or extension', () => {
+        expect(artifactViewer({ name: 'a.mp4', contentType: 'video/mp4' })).toBe('video')
+        expect(artifactViewer({ name: 'a.webm', contentType: 'application/octet-stream' })).toBe(
+            'video'
+        )
+        expect(artifactViewer({ name: 'rec', contentType: 'video/webm' })).toBe('video')
+        expect(artifactViewer({ name: 'a.mov', contentType: 'video/quicktime' })).toBe('download')
+    })
+})
+
+describe('Open on the computer (ONE1-B)', () => {
+    const openMenu = async () => {
+        fireEvent.click(await screen.findByTestId('artifact-row'))
+        fireEvent.click(screen.getByRole('button', { name: 'More for report.html' }))
+    }
+
+    test('no row while the computer does not run, nor for a file that is not HTML', async () => {
+        listed = [PAGE]
+        renderTab()
+        await openMenu()
+        expect(screen.queryByRole('menuitem', { name: 'Open on the computer' })).toBeNull()
+        cleanup()
+
+        sessionAPI.getSession = mock(async () => ({ id: SESSION, sandboxStatus: 'RUNNING' })) as any
+        listed = [NOTE]
+        renderTab()
+        fireEvent.click(await screen.findByTestId('artifact-row'))
+        fireEvent.click(screen.getByRole('button', { name: 'More for login-fix.md' }))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(screen.queryByRole('menuitem', { name: 'Open on the computer' })).toBeNull()
+    })
+
+    test('the computer runs: opens the page there, then shows the Computer tab', async () => {
+        sessionAPI.getSession = mock(async () => ({ id: SESSION, sandboxStatus: 'RUNNING' })) as any
+        const opened: string[] = []
+        artifactsAPI.openOnComputer = mock(async (_session: string, id: string) => {
+            opened.push(id)
+            return { ok: true }
+        }) as any
+        listed = [PAGE]
+        renderTab()
+        fireEvent.click(await screen.findByTestId('artifact-row'))
+        fireEvent.click(screen.getByRole('button', { name: 'More for report.html' }))
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Open on the computer' }))
+        await waitFor(() => expect(opened).toEqual([PAGE.id]))
+        await waitFor(() => expect(peekWorkspaceTabRequest()).toBe('desktop'))
+        expect(takeComputerStartRequest([SESSION])).toBe(true)
+    })
+
+    test('a refusal other than "screen not live" shows its words and stays', async () => {
+        sessionAPI.getSession = mock(async () => ({ id: SESSION, sandboxStatus: 'RUNNING' })) as any
+        const { ApiError } = await import('../src/shared/api/client')
+        artifactsAPI.openOnComputer = mock(async () => {
+            throw new ApiError('Too many opens. Try again in a minute.', 429)
+        }) as any
+        listed = [PAGE]
+        renderTab()
+        fireEvent.click(await screen.findByTestId('artifact-row'))
+        fireEvent.click(screen.getByRole('button', { name: 'More for report.html' }))
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Open on the computer' }))
+        expect((await screen.findByRole('alert')).textContent).toBe(
+            'Too many opens. Try again in a minute.'
+        )
+        expect(peekWorkspaceTabRequest()).toBe(null)
+        expect(takeComputerStartRequest([SESSION])).toBe(false)
     })
 })
 
@@ -694,8 +824,11 @@ describe('artifact helpers', () => {
         expect(kind('a.log', 'text/plain')).toBe('text')
         expect(kind('a.json', 'application/json')).toBe('text')
         expect(kind('a.zip', 'application/octet-stream')).toBe('download')
-        expect(artifactKindText({ kind: 'file', sizeBytes: 1229 })).toBe('File · 1.2 KB')
-        expect(artifactKindText({ kind: 'screenshot', sizeBytes: 1 })).toBe('Screenshot')
+        const kindText = (kind: 'file' | 'screenshot', sizeBytes: number, name = 'a.md') =>
+            artifactKindText({ kind, sizeBytes, name, contentType: 'text/plain' })
+        expect(kindText('file', 1229)).toBe('File · 1.2 KB')
+        expect(kindText('screenshot', 1)).toBe('Screenshot')
+        expect(kindText('file', 2_200_000, 'run.mp4')).toBe('Recording · 2.1 MB')
     })
 
     test('CSV: quotes, commas and line breaks inside quotes, and a row cap', () => {
