@@ -24,6 +24,7 @@ import {
     TASKS_COMMAND,
     TITLE_SYSTEM_PROMPT,
     buildCodeSearchCommand,
+    buildFileSearchCommand,
     buildStopTaskCommand,
     buildTaskLogCommand,
     buildTranscript,
@@ -31,6 +32,7 @@ import {
     estimateTokens,
     messageText,
     parseCodeSearchOutput,
+    parseFileSearchOutput,
     parseFilesOutput,
     parseTaskLogOutput,
     parseTasksOutput,
@@ -46,6 +48,7 @@ import type {
     RunCommandPrompt,
     RunInSandbox,
     SearchSessionCode,
+    SearchSessionFiles,
     SessionRef,
     StartReview,
     StopSessionTask,
@@ -409,6 +412,22 @@ const listFiles = async (data: SessionRef) => {
     return parseFilesOutput(result.stdout)
 }
 
+/**
+ * the Editor's Search view: fixed text in the files of the session machine, at most
+ * FILE_SEARCH_LIMIT lines. a paused machine is not woken
+ */
+const searchFiles = async (data: SearchSessionFiles) => {
+    const { query, caseSensitive } = data
+    const session = await loadSession(data)
+    const result = await runInSandbox({
+        session,
+        command: buildFileSearchCommand({ query, caseSensitive }),
+        timeoutMs: 30_000,
+        allowPaused: false,
+    })
+    return parseFileSearchOutput({ stdout: result.stdout, query, caseSensitive })
+}
+
 /** /usage in a session: tokens and cost of this session */
 const getUsage = async (data: SessionRef) => {
     const session = await loadSession(data)
@@ -508,6 +527,7 @@ export const sessionCommandService = {
     stopTask,
     readTaskLog,
     listFiles,
+    searchFiles,
     getUsage,
     getCheck,
     startReview,

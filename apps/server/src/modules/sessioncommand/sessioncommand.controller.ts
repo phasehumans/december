@@ -6,6 +6,7 @@ import {
     checkQuerySchema,
     codeSearchQuerySchema,
     compactBodySchema,
+    fileSearchQuerySchema,
     reviewBodySchema,
     rewindBodySchema,
     sessionIdParamsSchema,
@@ -128,6 +129,19 @@ const listFiles = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'files fetched successfully', result)
 })
 
+const searchFiles = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { id } = sessionIdParamsSchema.parse(req.params)
+    const { q, case: matchCase } = fileSearchQuerySchema.parse(req.query)
+    const result = await sessionCommandService.searchFiles({
+        userId,
+        sessionId: id,
+        query: q,
+        caseSensitive: matchCase === '1',
+    })
+    return sendSuccess(res, 'files searched successfully', result)
+})
+
 const getUsage = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUser(req)
     const { id } = sessionIdParamsSchema.parse(req.params)
@@ -163,6 +177,7 @@ export const sessionCommandController = {
     stopTask,
     readTaskLog,
     listFiles,
+    searchFiles,
     getUsage,
     getCheck,
     startReview,

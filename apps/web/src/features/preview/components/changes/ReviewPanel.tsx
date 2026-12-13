@@ -4,15 +4,16 @@ import type { ReviewDraft } from '@/features/preview/lib/changesState'
 
 import { reviewPlace } from '@/features/chat/lib/review'
 import {
-    ghostButtonClass,
     primaryButtonClass,
+    textButtonClass,
 } from '@/features/preview/components/changes/CommentBox'
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
 import { cn } from '@/shared/lib/utils'
 
 /**
- * The Review panel (RV-A, RV1): the draft comments (a click goes to its file), a note, and
- * Send to December. A popover under the Review button; a bottom sheet on phones.
+ * The Review panel (RV-A, CC6): the count and Send to December on one line, the draft
+ * comments as plain rows (a click goes to the comment), and a note. A popover under the
+ * Review button; a bottom sheet on phones.
  */
 interface ReviewPanelProps {
     isOpen: boolean
@@ -29,6 +30,16 @@ interface ReviewPanelProps {
     triggerRef: React.RefObject<HTMLElement | null>
 }
 
+/** after the file opens and scrolls in, bring the comment itself into view */
+const scrollToDraft = (id: string) => {
+    window.setTimeout(() => {
+        const element = Array.from(document.querySelectorAll<HTMLElement>('[data-draft-id]')).find(
+            (item) => item.dataset.draftId === id
+        )
+        element?.scrollIntoView?.({ block: 'center' })
+    }, 80)
+}
+
 const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'triggerRef'>> = ({
     drafts,
     note,
@@ -39,42 +50,11 @@ const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'trigger
     error,
 }) => (
     <>
-        <div className="px-3.5 pt-3 text-[14px] font-semibold text-[#EDEDEF]">Review</div>
-        <div className="px-3.5 pb-2 text-[12.5px] text-[#8E8D8C]">
-            {drafts.length} {drafts.length === 1 ? 'comment' : 'comments'}
-        </div>
-        <div className="flex max-h-[240px] flex-col overflow-y-auto px-1.5 chat-scrollbar">
-            {drafts.map((draft) => (
-                <button
-                    key={draft.id}
-                    type="button"
-                    onClick={() => onJump(draft)}
-                    className="flex flex-col rounded-[7px] px-2 py-1.5 text-left hover:bg-[#262626] cursor-pointer outline-none focus-visible:bg-[#262626]"
-                >
-                    <span className="truncate font-mono text-[12px] text-[#8E8D8C]">
-                        {reviewPlace({ ...draft, path: draft.path.split('/').pop() || draft.path })}
-                    </span>
-                    <span className="truncate text-[13px] text-[#D6D5D4]">{draft.text}</span>
-                </button>
-            ))}
-        </div>
-        <textarea
-            value={note}
-            onChange={(event) => onNoteChange(event.target.value)}
-            onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                    event.preventDefault()
-                    onSend()
-                }
-            }}
-            placeholder="Add a note (optional)"
-            aria-label="Review note"
-            rows={3}
-            className="mx-3.5 mt-2 block w-[calc(100%-28px)] resize-none rounded-lg border border-[#333231] bg-[#151515] px-2.5 py-1.5 text-[13px] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none focus:border-[#4A4948] max-md:text-[16px]"
-        />
-        {error && <div className="px-3.5 pt-2 text-[12.5px] text-[#E57373]">{error}</div>}
-        <div className="flex justify-end gap-1.5 px-3.5 pb-3 pt-2.5">
-            <button type="button" onClick={onClose} className={ghostButtonClass}>
+        <div className="flex items-center gap-1 py-2 pl-3.5 pr-2 max-md:px-1 max-md:pb-2 max-md:pt-0">
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#EDEDEF] max-md:text-[15px]">
+                {drafts.length} {drafts.length === 1 ? 'comment' : 'comments'}
+            </span>
+            <button type="button" onClick={onClose} className={textButtonClass}>
                 Cancel
             </button>
             <button
@@ -86,6 +66,45 @@ const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'trigger
                 Send to December
             </button>
         </div>
+        <div className="flex max-h-[240px] flex-col overflow-y-auto px-1.5 pb-1 chat-scrollbar max-md:max-h-none max-md:px-0">
+            {drafts.map((draft) => (
+                <button
+                    key={draft.id}
+                    type="button"
+                    onClick={() => {
+                        onJump(draft)
+                        scrollToDraft(draft.id)
+                    }}
+                    className="flex flex-col gap-px rounded-md px-2 py-1.5 text-left hover:bg-[#262626] cursor-pointer outline-none focus-visible:bg-[#262626] max-md:py-2"
+                >
+                    <span className="truncate text-[11.5px] text-[#8E8D8C]">
+                        {reviewPlace({ ...draft, path: draft.path.split('/').pop() || draft.path })}
+                    </span>
+                    <span className="truncate text-[13px] text-[#D6D5D4] max-md:text-[14px]">
+                        {draft.text.split('\n')[0]}
+                    </span>
+                </button>
+            ))}
+        </div>
+        <div className="border-t border-[#2A2928]">
+            <textarea
+                value={note}
+                onChange={(event) => onNoteChange(event.target.value)}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                        event.preventDefault()
+                        onSend()
+                    }
+                }}
+                placeholder="Add a note"
+                aria-label="Review note"
+                rows={2}
+                className="block w-full resize-none bg-transparent px-3.5 py-2.5 text-[13px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none max-md:px-1 max-md:text-[16px]"
+            />
+        </div>
+        {error && (
+            <div className="px-3.5 pb-2.5 text-[12px] text-[#E57373] max-md:px-1">{error}</div>
+        )}
     </>
 )
 
@@ -130,7 +149,7 @@ export const ReviewPanel: React.FC<ReviewPanelProps> = ({
             role="dialog"
             aria-label="Review"
             className={cn(
-                'absolute right-3 top-9 z-40 w-[340px] max-w-[calc(100%-24px)] overflow-hidden rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-2xl font-sans'
+                'absolute right-3 top-9 z-40 w-[340px] max-w-[calc(100%-24px)] overflow-hidden rounded-xl border border-[#2A2928] bg-[#1C1C1C] shadow-2xl font-sans'
             )}
         >
             <PanelBody {...body} />

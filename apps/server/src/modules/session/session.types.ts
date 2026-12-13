@@ -497,6 +497,33 @@ export type SaveSessionFile = {
     sessionId: string
     path: string
     content: string
+    /** a new file: refused when the path is taken */
+    create?: boolean
+}
+
+/** the owner's session a file write goes to */
+export type FindWritableMachine = {
+    userId: string
+    sessionId: string
+}
+
+export type DeleteSessionFile = {
+    userId: string
+    sessionId: string
+    path: string
+}
+
+export type RenameSessionFile = {
+    userId: string
+    sessionId: string
+    from: string
+    to: string
+}
+
+/** the file the Explorer renamed, both paths relative to /workspace */
+export interface RenamedWorkspaceFile {
+    from: string
+    to: string
 }
 
 /** the file the Editor tab saved; size is in bytes */

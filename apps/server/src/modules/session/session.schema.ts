@@ -280,6 +280,25 @@ export const saveSessionFileParamsSchema = z.object({
 export const saveSessionFileBodySchema = z.object({
     path: z.string().min(1, 'path is required').max(1024, 'path is too long'),
     content: z.string({ error: 'content is required' }),
+    /** a new file of the Editor's Explorer: refused (409) when the path is taken */
+    create: z.boolean().optional(),
+})
+
+export const deleteSessionFileParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
+export const deleteSessionFileQuerySchema = z.object({
+    path: z.string().min(1, 'path is required').max(1024, 'path is too long'),
+})
+
+export const renameSessionFileParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
+export const renameSessionFileBodySchema = z.object({
+    from: z.string().min(1, 'from is required').max(1024, 'from is too long'),
+    to: z.string().min(1, 'to is required').max(1024, 'to is too long'),
 })
 
 export const getSessionPullRequestsParamsSchema = z.object({

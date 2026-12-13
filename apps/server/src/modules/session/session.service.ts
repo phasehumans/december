@@ -82,6 +82,9 @@ import {
     parseWorkspaceFileRead,
     READ_WORKSPACE_FILE_SCRIPT,
     WRITE_WORKSPACE_FILE_SCRIPT,
+    DELETE_WORKSPACE_FILE_SCRIPT,
+    RENAME_WORKSPACE_FILE_SCRIPT,
+    hasWorkspaceScriptLine,
     isWorkspaceFileSaved,
     MAX_OPEN_FILE_BYTES,
     parseBrowserSteps,
@@ -127,6 +130,10 @@ import type {
     WorkspaceFileContent,
     SaveSessionFile,
     SavedWorkspaceFile,
+    DeleteSessionFile,
+    FindWritableMachine,
+    RenameSessionFile,
+    RenamedWorkspaceFile,
     GetSessionPullRequests,
     SessionPullRequest,
     CreateSessionPullRequest,
@@ -1686,23 +1693,32 @@ const getSessionFileContent = async (
     return parseWorkspaceFileRead({ path: cleanPath, stdout })
 }
 
-/** saves the Editor tab's text over a file of the workspace in the session machine */
-const saveSessionFile = async (data: SaveSessionFile): Promise<SavedWorkspaceFile> => {
-    const { userId, sessionId, path, content } = data
+/**
+ * the session machine a file write goes to: the owner's session, with a running machine.
+ * a paused one is not woken
+ */
+const findWritableMachine = async (data: FindWritableMachine): Promise<{ vmId: string }> => {
+    const { userId, sessionId } = data
     const session = await sessionRepository.findSessionRunState(sessionId, userId)
     if (!session) {
         throw new AppError('Session not found', 404)
     }
-
-    const cleanPath = path.replace(/^\/+/, '')
     const hasMachine =
         session.vmId && (session.sandboxStatus === 'RUNNING' || session.sandboxStatus === 'PAUSED')
-    if (!hasMachine) {
+    if (!hasMachine || !session.vmId) {
         throw new AppError('This session has no machine. Send a message to start one.', 409)
     }
     if (session.sandboxStatus === 'PAUSED') {
         throw new AppError('The computer is paused. Resume it to save.', 409)
     }
+    return { vmId: session.vmId }
+}
+
+/** saves the Editor tab's text over a file of the workspace in the session machine */
+const saveSessionFile = async (data: SaveSessionFile): Promise<SavedWorkspaceFile> => {
+    const { userId, sessionId, path, content, create } = data
+    const session = await findWritableMachine({ userId, sessionId })
+    const cleanPath = path.replace(/^\/+/, '')
 
     const size = Buffer.byteLength(content, 'utf8')
     if (size > MAX_OPEN_FILE_BYTES) {
@@ -1717,17 +1733,79 @@ const saveSessionFile = async (data: SaveSessionFile): Promise<SavedWorkspaceFil
             sandboxId: session.vmId,
             sessionId,
             command: WRITE_WORKSPACE_FILE_SCRIPT,
-            envs: { ROOT: '/workspace', FILE_PATH: cleanPath, TMP: tmpPath },
+            envs: {
+                ROOT: '/workspace',
+                FILE_PATH: cleanPath,
+                TMP: tmpPath,
+                ...(create ? { CREATE: '1' } : {}),
+            },
             timeoutMs: env.WORKSPACE_FILE_READ_TIMEOUT_MS,
         }))
     } catch (error) {
         console.warn(`[Session] could not save ${cleanPath} in session ${sessionId}:`, error)
         throw new AppError('Could not save the file to the session machine.', 502)
     }
+    if (hasWorkspaceScriptLine(stdout, 'exists')) {
+        throw new AppError('A file with this name is already there.', 409)
+    }
     if (!isWorkspaceFileSaved(stdout)) {
         throw new AppError('Could not save this path.', 400)
     }
     return { path: cleanPath, size }
+}
+
+/** deletes one file of the workspace in the session machine (the Editor's Explorer) */
+const deleteSessionFile = async (data: DeleteSessionFile): Promise<{ path: string }> => {
+    const { userId, sessionId, path } = data
+    const session = await findWritableMachine({ userId, sessionId })
+    const cleanPath = path.replace(/^\/+/, '')
+
+    let stdout: string
+    try {
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: DELETE_WORKSPACE_FILE_SCRIPT,
+            envs: { ROOT: '/workspace', FILE_PATH: cleanPath },
+            timeoutMs: env.WORKSPACE_FILE_READ_TIMEOUT_MS,
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not delete ${cleanPath} in session ${sessionId}:`, error)
+        throw new AppError('Could not delete the file on the session machine.', 502)
+    }
+    if (!hasWorkspaceScriptLine(stdout, 'deleted')) {
+        throw new AppError('Could not delete this path.', 400)
+    }
+    return { path: cleanPath }
+}
+
+/** renames or moves one file of the workspace in the session machine (the Explorer) */
+const renameSessionFile = async (data: RenameSessionFile): Promise<RenamedWorkspaceFile> => {
+    const { userId, sessionId, from, to } = data
+    const session = await findWritableMachine({ userId, sessionId })
+    const cleanFrom = from.replace(/^\/+/, '')
+    const cleanTo = to.replace(/^\/+/, '')
+
+    let stdout: string
+    try {
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: RENAME_WORKSPACE_FILE_SCRIPT,
+            envs: { ROOT: '/workspace', FROM_PATH: cleanFrom, TO_PATH: cleanTo },
+            timeoutMs: env.WORKSPACE_FILE_READ_TIMEOUT_MS,
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not rename ${cleanFrom} in session ${sessionId}:`, error)
+        throw new AppError('Could not rename the file on the session machine.', 502)
+    }
+    if (hasWorkspaceScriptLine(stdout, 'exists')) {
+        throw new AppError('A file with this name is already there.', 409)
+    }
+    if (!hasWorkspaceScriptLine(stdout, 'renamed')) {
+        throw new AppError('Could not rename this path.', 400)
+    }
+    return { from: cleanFrom, to: cleanTo }
 }
 
 const getSessionPullRequests = async (
@@ -2731,6 +2809,8 @@ export const sessionService = {
     getSessionDiff,
     getSessionFileContent,
     saveSessionFile,
+    deleteSessionFile,
+    renameSessionFile,
     getSessionPullRequests,
     createSessionPullRequest,
     getSessionPreviewPort,

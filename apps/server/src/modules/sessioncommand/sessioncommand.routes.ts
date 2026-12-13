@@ -57,6 +57,12 @@ sessionCommandRouter.get(
     sessionCommandController.readTaskLog
 )
 sessionCommandRouter.get('/:id/files', machineCommandLimiter, sessionCommandController.listFiles)
+// the Editor's Search view: git grep in the machine, the same cap as the file list
+sessionCommandRouter.get(
+    '/:id/files/search',
+    machineCommandLimiter,
+    sessionCommandController.searchFiles
+)
 sessionCommandRouter.get('/:id/usage', sessionCommandController.getUsage)
 
 export default sessionCommandRouter

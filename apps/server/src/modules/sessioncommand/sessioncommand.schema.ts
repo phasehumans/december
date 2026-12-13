@@ -36,3 +36,13 @@ export const taskParamsSchema = z.object({
 export const taskLogQuerySchema = z.object({
     offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 })
+
+// the Editor's Search view: fixed text in the files of the session machine
+export const fileSearchQuerySchema = z.object({
+    q: z
+        .string()
+        .min(1, 'q is required')
+        .max(200, 'q is too long')
+        .regex(/^[^\r\n]*$/, 'q must be one line'),
+    case: z.enum(['0', '1']).optional(),
+})

@@ -76,6 +76,9 @@ sessionRouter.delete('/:id', sessionController.deleteSession)
 sessionRouter.get('/:id/diff', sessionController.getSessionDiff)
 sessionRouter.get('/:id/file', sessionController.getSessionFileContent)
 sessionRouter.put('/:id/file', saveFileLimiter, sessionController.saveSessionFile)
+// the Editor's Explorer: delete and rename one file, the same cap as a save
+sessionRouter.delete('/:id/file', saveFileLimiter, sessionController.deleteSessionFile)
+sessionRouter.post('/:id/file/rename', saveFileLimiter, sessionController.renameSessionFile)
 sessionRouter.get('/:id/pull-requests', sessionController.getSessionPullRequests)
 sessionRouter.post(
     '/:id/pull-request',

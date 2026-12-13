@@ -43,6 +43,8 @@ const { buildEditorTree, lineReference, parentFolders, quickOpenResults, scoreFi
     await import('../src/features/preview/lib/editorFiles')
 
 beforeEach(() => {
+    window.localStorage.clear()
+    window.sessionStorage.clear()
     for (const key of Object.keys(files)) delete files[key]
     files['src/app.ts'] = 'const a = 1\nconst b = 2\nexport { a, b }'
     files['src/lib/util.ts'] = 'export const util = true'
@@ -168,10 +170,13 @@ describe('Editor tab', () => {
         expect(screen.getByText('No sandbox running')).toBeTruthy()
     })
 
-    test('a requested file opens with its path', async () => {
+    test('a requested file opens as a kept tab, with its path under the tabs', async () => {
         renderEditor({ request: { path: '/src/app.ts', id: 1 } })
         await openedText(/const a = 1/)
-        expect(screen.getByTitle('src/app.ts').textContent).toBe('src/app.ts')
+        const tab = screen.getByRole('tab', { name: /app\.ts/ })
+        expect(tab.getAttribute('aria-selected')).toBe('true')
+        expect(tab.getAttribute('data-preview')).toBe(null)
+        expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toBe('srcapp.ts')
     })
 
     test('typing shows the unsaved dot; ⌘S saves to the sandbox and clears it', async () => {
@@ -238,17 +243,46 @@ describe('Editor tab', () => {
         await openedText(/export const util = true/)
     })
 
-    test('opening another file with unsaved text asks first', async () => {
+    test('opening another file keeps the unsaved one in its own tab', async () => {
         const { rerenderWith } = renderEditor({ request: { path: 'src/app.ts', id: 1 } })
         await openedText(/const a = 1/)
         act(() => {
             editorView().dispatch({ changes: { from: 0, insert: 'x' } })
         })
         rerenderWith({ request: { path: 'src/lib/util.ts', id: 2 } })
-        expect(screen.getByText('app.ts has unsaved changes')).toBeTruthy()
-        fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
         await openedText(/export const util = true/)
+        expect(screen.queryByText('app.ts has unsaved changes')).toBeNull()
+        // the unsaved tab keeps its text
+        fireEvent.click(screen.getByRole('tab', { name: /app\.ts/ }))
+        await openedText(/^xconst a = 1/)
         expect(saves).toHaveLength(0)
+    })
+
+    test('on a phone: one file, and opening another with unsaved text asks first', async () => {
+        const pageMatchMedia = window.matchMedia
+        window.matchMedia = ((query: string) => ({
+            matches: query.includes('max-width'),
+            media: query,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+        })) as never
+        try {
+            const { rerenderWith } = renderEditor({ request: { path: 'src/app.ts', id: 1 } })
+            await openedText(/const a = 1/)
+            // no tabs, the Files button of before
+            expect(screen.queryByRole('tablist', { name: 'Open files' })).toBeNull()
+            expect(screen.getByRole('button', { name: 'Files' })).toBeTruthy()
+            act(() => {
+                editorView().dispatch({ changes: { from: 0, insert: 'x' } })
+            })
+            rerenderWith({ request: { path: 'src/lib/util.ts', id: 2 } })
+            expect(screen.getByText('app.ts has unsaved changes')).toBeTruthy()
+            fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+            await openedText(/export const util = true/)
+            expect(saves).toHaveLength(0)
+        } finally {
+            window.matchMedia = pageMatchMedia
+        }
     })
 
     test('December edits the open file: it reloads, or asks when there is unsaved text', async () => {

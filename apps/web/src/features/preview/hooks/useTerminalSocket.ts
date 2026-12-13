@@ -134,9 +134,11 @@ export const useTerminalSocket = (
                 socket = io(baseUrl, {
                     path: '/socket.io/',
                     withCredentials: true,
+                    // keep trying: a server restart or a deploy must not leave the terminal dead
                     reconnection: true,
-                    reconnectionAttempts: 5,
-                    reconnectionDelay: 1500,
+                    reconnectionAttempts: Infinity,
+                    reconnectionDelay: 1000,
+                    reconnectionDelayMax: 5000,
                 })
                 socketRef.current = socket
 
@@ -173,12 +175,17 @@ export const useTerminalSocket = (
                     if (item) deliver(item.shellId, item.data, item.replay)
                 })
 
-                socket.on('disconnect', () => {
-                    if (isMounted) setSocketState('lost')
+                socket.on('disconnect', (reason: string) => {
+                    if (!isMounted) return
+                    // the server closed it on purpose: socket.io does not retry that by itself
+                    if (reason === 'io server disconnect') socket.connect()
+                    setSocketState('connecting')
                 })
 
                 socket.on('connect_error', () => {
-                    if (isMounted) setSocketState('lost')
+                    if (!isMounted) return
+                    // still retrying: say so, "lost" only when socket.io has given up
+                    setSocketState(socket.active ? 'connecting' : 'lost')
                 })
             })
             .catch(() => {

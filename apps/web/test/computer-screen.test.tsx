@@ -802,6 +802,14 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         expect(screen.getByText('Step 1 of 2')).toBeDefined()
     })
 
+    it('CT5-B: a click anywhere on an idle screen takes over', async () => {
+        await live()
+        fireEvent.click(screen.getByTestId('computer-take-over'))
+        await waitFor(() =>
+            expect((screenAPI.control as any).mock.calls[0]).toEqual(['s1', 'user'])
+        )
+    })
+
     it('CT5-B: an idle screen offers Take over; never while the agent works', async () => {
         const view = await live()
         expect(screen.getByTestId('computer-take-over')).toBeDefined()

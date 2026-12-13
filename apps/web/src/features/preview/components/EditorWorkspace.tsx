@@ -1,32 +1,57 @@
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight } from 'lucide-react'
 import React from 'react'
 
+import { EditorBar, EditorLoading } from './editor/EditorBar'
+import { EditorSidebar, type SidebarView } from './editor/EditorSidebar'
+import { Breadcrumb, EditorTabs } from './editor/EditorTabs'
+import { Explorer } from './editor/Explorer'
+import { PhoneBar } from './editor/PhoneBar'
+import { QuickOpen } from './editor/QuickOpen'
+import { StatusBar } from './editor/StatusBar'
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
 
 import { sessionFilesAPI, type SessionFileContent } from '@/features/preview/api/sessionFiles'
+import { useEditorFileActions } from '@/features/preview/hooks/useEditorFileActions'
 import { useWorkspaceFileDiffs } from '@/features/preview/hooks/useWorkspaceCounts'
 import {
     buildEditorTree,
+    changedFolders,
+    changeMarkers,
     cleanEditorPath,
+    detectIndent,
+    firstFileToOpen,
     lineReference,
+    nameOf,
     parentFolders,
     quickOpenResults,
-    type EditorTreeNode,
+    type EditorIndent,
 } from '@/features/preview/lib/editorFiles'
 import {
     createCompartments,
     editorExtensions,
+    indentExtension,
     languageFor,
     readOnlyExtension,
 } from '@/features/preview/lib/editorSetup'
+import {
+    openEditorTab,
+    pinEditorTab,
+    readExplorerLayout,
+    readPhoneFilesShown,
+    readStoredTabs,
+    renameEditorTab,
+    tabAfterClose,
+    writeExplorerLayout,
+    writePhoneFilesShown,
+    writeStoredTabs,
+    type EditorTab,
+} from '@/features/preview/lib/editorTabs'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
-import { Skeleton } from '@/shared/components/ui/Skeleton'
-import { cn } from '@/shared/lib/utils'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 /** a file asked for from outside the tab: /open, "Open in Editor" in Changes */
 export interface EditorRequest {
@@ -49,98 +74,45 @@ interface EditorWorkspaceProps {
 }
 
 const RECENT_LIMIT = 10
-const filesShownKey = (sessionId: string) => `december:editor-files:${sessionId}`
-
-const readFilesShown = (sessionId?: string) => {
-    if (!sessionId) return false
-    try {
-        return window.localStorage.getItem(filesShownKey(sessionId)) === '1'
-    } catch (error) {
-        console.warn('[Editor] could not read the Files setting', error)
-        return false
-    }
-}
-
-const writeFilesShown = (sessionId: string | undefined, shown: boolean) => {
-    if (!sessionId) return
-    try {
-        window.localStorage.setItem(filesShownKey(sessionId), shown ? '1' : '0')
-    } catch (error) {
-        console.warn('[Editor] could not save the Files setting', error)
-    }
-}
+const DEFAULT_INDENT: EditorIndent = { tabs: false, size: 2 }
 
 const errorText = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
 
-const barButtonClass =
-    'shrink-0 px-2 py-0.5 rounded-md text-[12px] font-medium text-[#D6D5D4] hover:text-white hover:bg-white/[0.06] transition-colors outline-none cursor-pointer'
+/** a tab's editor while another tab shows: its text, cursor and undo, and the saved text */
+interface ParkedDoc {
+    state: EditorState
+    saved: string
+    indent: EditorIndent
+}
 
-/** one row of the Files list; folders open and close */
-const TreeRows: React.FC<{
-    nodes: EditorTreeNode[]
-    depth: number
-    openFolders: Set<string>
-    toggleFolder: (path: string) => void
-    openPath: string | null
-    changed: Set<string>
-    onOpen: (path: string) => void
-}> = ({ nodes, depth, openFolders, toggleFolder, openPath, changed, onOpen }) => (
-    <>
-        {nodes.map((node) => {
-            const isOpen = openFolders.has(node.path)
-            return (
-                <React.Fragment key={`${node.isFolder ? 'd' : 'f'}:${node.path}`}>
-                    <button
-                        type="button"
-                        title={node.path}
-                        onClick={() =>
-                            node.isFolder ? toggleFolder(node.path) : onOpen(node.path)
-                        }
-                        style={{ paddingLeft: 8 + depth * 12 }}
-                        className={cn(
-                            'w-full flex items-center gap-1 pr-2 py-[3px] rounded-md text-left text-[12.5px] outline-none cursor-pointer',
-                            node.path === openPath
-                                ? 'bg-[#262626] text-white'
-                                : changed.has(node.path)
-                                  ? 'text-[#E8C08A] hover:bg-white/[0.04]'
-                                  : 'text-[#8E8D8C] hover:text-[#D6D5D4] hover:bg-white/[0.04]'
-                        )}
-                    >
-                        {node.isFolder ? (
-                            isOpen ? (
-                                <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
-                            ) : (
-                                <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
-                            )
-                        ) : (
-                            <span className="w-3 shrink-0" />
-                        )}
-                        <span className="truncate">{node.name}</span>
-                    </button>
-                    {node.isFolder && isOpen && (
-                        <TreeRows
-                            nodes={node.children}
-                            depth={depth + 1}
-                            openFolders={openFolders}
-                            toggleFolder={toggleFolder}
-                            openPath={openPath}
-                            changed={changed}
-                            onOpen={onOpen}
-                        />
-                    )}
-                </React.Fragment>
-            )
-        })}
-    </>
-)
+/** unsaved text asks first: before the tab closes, or (phone) before another file opens */
+interface UnsavedAsk {
+    path: string
+    then: { open: string; line?: number } | null
+}
 
 /**
- * The Editor tab (ED1-B): one file of the session workspace in CodeMirror. ⌘S saves it to
- * the sandbox, ⌘P opens another file, Files shows the list. It stays mounted while other
- * tabs show, so unsaved text is kept.
+ * The Editor tab: the session workspace like an IDE. The Explorer (or Search) on the left,
+ * the open files as tabs, CodeMirror, and a status bar. ⌘S saves to the sandbox, ⌘P opens
+ * a file, ⌘B shows the Explorer, ⌘⇧F searches. It stays mounted while other tabs show, so
+ * unsaved text is kept. A phone keeps one file and the Files list (I9).
  */
-export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
+export const EditorWorkspace: React.FC<EditorWorkspaceProps> = (props) => {
+    const { sessionId, request } = props
+    // a request made before this session showed belongs to the last session
+    const sessionRef = React.useRef(sessionId)
+    const staleRequestRef = React.useRef<number | null>(null)
+    if (sessionRef.current !== sessionId) {
+        sessionRef.current = sessionId
+        staleRequestRef.current = request?.id ?? null
+    }
+    const liveRequest = request && request.id !== staleRequestRef.current ? request : null
+    // a new session: nothing of the last one stays
+    return <EditorSession key={sessionId ?? 'none'} {...props} request={liveRequest} />
+}
+
+const EditorSession: React.FC<EditorWorkspaceProps> = ({
     sessionId,
     request,
     isVisible,
@@ -150,21 +122,32 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     onAddToChat,
 }) => {
     const queryClient = useQueryClient()
-    const [openPath, setOpenPath] = React.useState<string | null>(null)
+    const isPhone = useIsPhone()
+    const [initialTabs] = React.useState(() => readStoredTabs(sessionId))
+    const [tabs, setTabs] = React.useState<EditorTab[]>(initialTabs.tabs)
+    const [activePath, setActivePath] = React.useState<string | null>(initialTabs.activePath)
     const [pendingLine, setPendingLine] = React.useState<number | null>(null)
     const [recent, setRecent] = React.useState<string[]>([])
-    const [filesShown, setFilesShown] = React.useState(() => readFilesShown(sessionId))
-    const [openFolders, setOpenFolders] = React.useState<Set<string>>(() => new Set())
+    const [layout, setLayout] = React.useState(() => readExplorerLayout(sessionId))
+    const [phoneFilesShown, setPhoneFilesShown] = React.useState(() =>
+        readPhoneFilesShown(sessionId)
+    )
+    const [sidebarView, setSidebarView] = React.useState<SidebarView>('explorer')
+    const [searchFocus, setSearchFocus] = React.useState<{ id: number; seed: string } | null>(null)
+    const [openFolders, setOpenFolders] = React.useState<Set<string>>(
+        () => new Set(initialTabs.activePath ? parentFolders(initialTabs.activePath) : [])
+    )
     const [isQuickOpen, setIsQuickOpen] = React.useState(false)
     const [query, setQuery] = React.useState('')
     const [pickedIndex, setPickedIndex] = React.useState(0)
-    const [isDirty, setIsDirty] = React.useState(false)
+    const [dirtyPaths, setDirtyPaths] = React.useState<Set<string>>(() => new Set())
     const [isSaving, setIsSaving] = React.useState(false)
     const [saveError, setSaveError] = React.useState<string | null>(null)
     /** the file on the machine changed while there was unsaved text (ED7-A) */
     const [agentText, setAgentText] = React.useState<string | null>(null)
-    /** another file was asked for while this one has unsaved text */
-    const [leaveTo, setLeaveTo] = React.useState<{ path: string; line?: number } | null>(null)
+    const [ask, setAsk] = React.useState<UnsavedAsk | null>(null)
+    const [cursor, setCursor] = React.useState({ line: 1, column: 1 })
+    const [indent, setIndent] = React.useState<EditorIndent>(DEFAULT_INDENT)
     /** the picked lines and where "Add to chat" sits (ED8-B) */
     const [picked, setPicked] = React.useState<{
         from: number
@@ -177,30 +160,32 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     const mainRef = React.useRef<HTMLDivElement>(null)
     const viewRef = React.useRef<EditorView | null>(null)
     const compartmentsRef = React.useRef(createCompartments())
+    /** the other tabs' editors */
+    const docsRef = React.useRef(new Map<string, ParkedDoc>())
     /** the text the machine has, as far as the tab knows */
     const savedTextRef = React.useRef('')
+    const indentRef = React.useRef<EditorIndent>(DEFAULT_INDENT)
     /** the file whose text is in the editor (the ref for callbacks, the state to show it) */
     const loadedPathRef = React.useRef<string | null>(null)
     const [loadedPath, setLoadedPath] = React.useState<string | null>(null)
     const saveRef = React.useRef<() => void>(() => undefined)
+    // nothing opens by itself once a file was opened or asked for (I8)
+    const autoOpenDoneRef = React.useRef(initialTabs.tabs.length > 0 || Boolean(request))
+
+    const tabsRef = React.useRef(tabs)
+    tabsRef.current = tabs
+    const activePathRef = React.useRef(activePath)
+    activePathRef.current = activePath
+    const dirtyRef = React.useRef(dirtyPaths)
+    dirtyRef.current = dirtyPaths
+    const isPhoneRef = React.useRef(isPhone)
+    isPhoneRef.current = isPhone
 
     const isReady = machineStatus === 'ready'
     const hasMachine = machineStatus !== 'none'
-
-    // a new session: nothing of the last one stays
-    React.useEffect(() => {
-        setOpenPath(null)
-        setRecent([])
-        setFilesShown(readFilesShown(sessionId))
-        setIsDirty(false)
-        setAgentText(null)
-        setLeaveTo(null)
-        loadedPathRef.current = null
-        setLoadedPath(null)
-        savedTextRef.current = ''
-        viewRef.current?.destroy()
-        viewRef.current = null
-    }, [sessionId])
+    const isDirty = activePath ? dirtyPaths.has(activePath) : false
+    // the desktop sidebar always shows; a phone has its Files list (I9)
+    const sidebarShown = isPhone ? phoneFilesShown : true
 
     React.useEffect(
         () => () => {
@@ -210,10 +195,15 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         []
     )
 
+    // the open tabs are kept for this browser tab
+    React.useEffect(() => {
+        writeStoredTabs(sessionId, { tabs, activePath })
+    }, [sessionId, tabs, activePath])
+
     const fileQuery = useQuery({
-        queryKey: ['session-file', sessionId, openPath],
-        queryFn: () => sessionFilesAPI.getSessionFile(sessionId as string, openPath as string),
-        enabled: Boolean(sessionId && openPath && hasMachine),
+        queryKey: ['session-file', sessionId, activePath],
+        queryFn: () => sessionFilesAPI.getSessionFile(sessionId as string, activePath as string),
+        enabled: Boolean(sessionId && activePath && hasMachine),
         // the file is read from the session machine: a focus must not wake a paused one
         refetchOnWindowFocus: false,
     })
@@ -222,7 +212,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     const listQuery = useQuery({
         queryKey: ['session-files', sessionId],
         queryFn: () => sessionFilesAPI.listSessionFiles(sessionId as string),
-        enabled: Boolean(sessionId && isReady && (filesShown || isQuickOpen)),
+        enabled: Boolean(
+            sessionId &&
+            isReady &&
+            (sidebarShown || isQuickOpen || (!isPhone && !autoOpenDoneRef.current))
+        ),
         staleTime: 30_000,
         refetchOnWindowFocus: false,
     })
@@ -232,102 +226,222 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         () => diffs.filter((d) => d.action !== 'deleted').map((d) => cleanEditorPath(d.filePath)),
         [diffs]
     )
-    const changedSet = React.useMemo(() => new Set(changedPaths), [changedPaths])
+    const markers = React.useMemo(() => changeMarkers(diffs), [diffs])
+    const foldersWithChanges = React.useMemo(() => changedFolders(markers.keys()), [markers])
     const tree = React.useMemo(() => buildEditorTree(listQuery.data?.files ?? []), [listQuery.data])
 
     const isReadOnly = !isReady || Boolean(file?.binary) || Boolean(file?.truncated)
 
-    // ---------- opening a file ----------
-
-    const reallyOpen = React.useCallback((path: string, line?: number) => {
-        const clean = cleanEditorPath(path)
-        if (!clean) return
-        setOpenPath(clean)
-        setPendingLine(line ?? null)
-        setRecent((prev) => [clean, ...prev.filter((p) => p !== clean)].slice(0, RECENT_LIMIT))
-        setOpenFolders((prev) => new Set([...prev, ...parentFolders(clean)]))
-        setIsQuickOpen(false)
-        setLeaveTo(null)
-        setPicked(null)
+    const markDirty = React.useCallback((path: string, dirty: boolean) => {
+        setDirtyPaths((prev) => {
+            if (prev.has(path) === dirty) return prev
+            const next = new Set(prev)
+            if (dirty) next.add(path)
+            else next.delete(path)
+            return next
+        })
     }, [])
 
-    const isDirtyRef = React.useRef(isDirty)
-    isDirtyRef.current = isDirty
-    const openPathRef = React.useRef(openPath)
-    openPathRef.current = openPath
+    // ---------- opening a file ----------
 
     const openFile = React.useCallback(
-        (path: string, line?: number) => {
+        (path: string, options: { line?: number; preview?: boolean; force?: boolean } = {}) => {
+            const { line, preview = false, force = false } = options
             const clean = cleanEditorPath(path)
-            if (isDirtyRef.current && clean !== openPathRef.current) {
-                setIsQuickOpen(false)
-                setLeaveTo({ path: clean, line })
-                return
+            if (!clean) return
+            autoOpenDoneRef.current = true
+            const current = activePathRef.current
+            if (isPhoneRef.current) {
+                // one file on a phone: unsaved text asks before another file opens
+                if (!force && current && clean !== current && dirtyRef.current.has(current)) {
+                    setIsQuickOpen(false)
+                    setAsk({ path: current, then: { open: clean, line } })
+                    return
+                }
+                setTabs([{ path: clean, preview: false }])
+            } else {
+                setTabs((prev) =>
+                    openEditorTab({ tabs: prev, path: clean, preview, activePath: current })
+                )
             }
-            if (clean === openPathRef.current && line && viewRef.current) {
-                // the same file at another line: move there, keep the text
-                setPendingLine(line)
-                return
-            }
-            reallyOpen(clean, line)
+            setActivePath(clean)
+            setPendingLine(line ?? null)
+            setRecent((prev) => [clean, ...prev.filter((p) => p !== clean)].slice(0, RECENT_LIMIT))
+            setOpenFolders((prev) => new Set([...prev, ...parentFolders(clean)]))
+            setIsQuickOpen(false)
+            setAsk(null)
+            setPicked(null)
         },
-        [reallyOpen]
+        []
     )
 
     React.useEffect(() => {
-        if (request) openFile(request.path, request.line)
+        if (request) openFile(request.path, { line: request.line })
         // only a new ask opens a file
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [request?.id])
 
+    // I8: the first time, the README (or the first changed file) opens by itself
+    React.useEffect(() => {
+        if (autoOpenDoneRef.current || isPhone) return
+        const files = listQuery.data?.files
+        if (!files) return
+        autoOpenDoneRef.current = true
+        if (tabsRef.current.length > 0) return
+        const pick = firstFileToOpen({ files, changed: changedPaths })
+        if (pick) openFile(pick, { preview: true })
+    }, [listQuery.data, changedPaths, isPhone, openFile])
+
+    const closeTab = React.useCallback(
+        (path: string) => {
+            docsRef.current.delete(path)
+            markDirty(path, false)
+            const next = tabsRef.current.filter((tab) => tab.path !== path)
+            if (activePathRef.current === path) {
+                setActivePath(tabAfterClose(tabsRef.current, path))
+            }
+            setTabs(next)
+            setAsk((prev) => (prev?.path === path ? null : prev))
+        },
+        [markDirty]
+    )
+
+    /** × on a tab: unsaved text asks first, with the same bar as before */
+    const requestClose = (path: string) => {
+        if (dirtyPaths.has(path)) {
+            setActivePath(path)
+            setAsk({ path, then: null })
+            return
+        }
+        closeTab(path)
+    }
+
+    /** Close others: the tabs with unsaved text stay */
+    const closeOthers = (path: string) => {
+        const keep = tabs.filter((tab) => tab.path === path || dirtyPaths.has(tab.path))
+        for (const tab of tabs) {
+            if (!keep.includes(tab)) docsRef.current.delete(tab.path)
+        }
+        setTabs(keep)
+        setActivePath(path)
+    }
+
+    const copyPath = React.useCallback((path: string) => {
+        void navigator.clipboard?.writeText(path).catch((error: unknown) => {
+            console.warn('[Editor] could not copy the path', error)
+        })
+    }, [])
+
     // ---------- the editor ----------
 
-    const handleChange = React.useCallback((view: EditorView) => {
-        const doc = view.state.doc
-        const saved = savedTextRef.current
-        setIsDirty(doc.length !== saved.length || doc.toString() !== saved)
-        setPicked(null)
+    const readCursor = React.useCallback((view: EditorView) => {
+        const head = view.state.selection.main.head
+        const line = view.state.doc.lineAt(head)
+        setCursor({ line: line.number, column: head - line.from + 1 })
     }, [])
+
+    const handleChange = React.useCallback(
+        (view: EditorView) => {
+            const path = loadedPathRef.current
+            if (!path) return
+            const doc = view.state.doc
+            const saved = savedTextRef.current
+            const dirty = doc.length !== saved.length || doc.toString() !== saved
+            markDirty(path, dirty)
+            // an edit keeps a preview tab
+            if (dirty) setTabs((prev) => pinEditorTab(prev, path))
+            setPicked(null)
+        },
+        [markDirty]
+    )
 
     const putText = React.useCallback(
         (path: string, text: string, readOnly: boolean) => {
             const host = hostRef.current
             if (!host) return
             const compartments = compartmentsRef.current
+            const fileIndent = detectIndent(text)
             const state = EditorState.create({
                 doc: text,
                 extensions: editorExtensions({
                     compartments,
                     path,
                     readOnly,
+                    indent: fileIndent,
                     onSave: () => saveRef.current(),
                     onChange: handleChange,
+                    onCursor: readCursor,
                 }),
             })
             if (viewRef.current) viewRef.current.setState(state)
             else viewRef.current = new EditorView({ state, parent: host })
             savedTextRef.current = text
+            indentRef.current = fileIndent
             loadedPathRef.current = path
             setLoadedPath(path)
-            setIsDirty(false)
+            setIndent(fileIndent)
+            setCursor({ line: 1, column: 1 })
+            markDirty(path, false)
             setAgentText(null)
             setSaveError(null)
         },
-        [handleChange]
+        [handleChange, markDirty, readCursor]
     )
+
+    // another tab shows: the last one's editor is kept, the new one comes back or is read
+    React.useEffect(() => {
+        const view = viewRef.current
+        const loaded = loadedPathRef.current
+        if (loaded === activePath) return
+        if (view && loaded && tabsRef.current.some((tab) => tab.path === loaded)) {
+            docsRef.current.set(loaded, {
+                state: view.state,
+                saved: savedTextRef.current,
+                indent: indentRef.current,
+            })
+        }
+        setAgentText(null)
+        setSaveError(null)
+        setPicked(null)
+        const parked = activePath ? docsRef.current.get(activePath) : undefined
+        if (view && activePath && parked) {
+            docsRef.current.delete(activePath)
+            view.setState(parked.state)
+            savedTextRef.current = parked.saved
+            indentRef.current = parked.indent
+            loadedPathRef.current = activePath
+            setLoadedPath(activePath)
+            setIndent(parked.indent)
+            readCursor(view)
+            return
+        }
+        loadedPathRef.current = null
+        setLoadedPath(null)
+    }, [activePath, readCursor])
+
+    // the open file's folders open in the Explorer
+    React.useEffect(() => {
+        if (!activePath) return
+        setOpenFolders((prev) => {
+            const parents = parentFolders(activePath)
+            return parents.every((folder) => prev.has(folder))
+                ? prev
+                : new Set([...prev, ...parents])
+        })
+    }, [activePath])
 
     // the file came back: a new file goes in; the same file again is December's edit
     React.useEffect(() => {
-        if (!file || !openPath || cleanEditorPath(file.path) !== openPath) return
+        if (!file || !activePath || cleanEditorPath(file.path) !== activePath) return
         const text = file.content
-        if (loadedPathRef.current !== openPath) {
-            putText(openPath, text, isReadOnly)
+        if (loadedPathRef.current !== activePath) {
+            putText(activePath, text, isReadOnly)
             return
         }
         if (text === savedTextRef.current) return
         const view = viewRef.current
         if (!view) return
-        if (isDirtyRef.current) {
+        if (dirtyRef.current.has(activePath)) {
             setAgentText(text)
             return
         }
@@ -336,10 +450,10 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         savedTextRef.current = text
         view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } })
         view.scrollDOM.scrollTop = scroll
-        setIsDirty(false)
+        markDirty(activePath, false)
         // isReadOnly is applied by its own effect
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [file, openPath, putText])
+    }, [file, activePath, putText])
 
     // paused, binary or too big: no typing
     React.useEffect(() => {
@@ -348,28 +462,31 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         view.dispatch({
             effects: compartmentsRef.current.readOnly.reconfigure(readOnlyExtension(isReadOnly)),
         })
-    }, [isReadOnly, openPath, file])
+    }, [isReadOnly, activePath, loadedPath, file])
 
-    // the language follows the file
+    // the language and the indent follow the file
     React.useEffect(() => {
         const view = viewRef.current
-        if (!view || !openPath) return
+        if (!view || !loadedPath) return
         view.dispatch({
-            effects: compartmentsRef.current.language.reconfigure(languageFor(openPath)),
+            effects: [
+                compartmentsRef.current.language.reconfigure(languageFor(loadedPath)),
+                compartmentsRef.current.indent.reconfigure(indentExtension(indent)),
+            ],
         })
-    }, [openPath, file])
+    }, [loadedPath, indent])
 
     // a line asked for: the cursor goes there, in the middle of the view
     React.useEffect(() => {
         const view = viewRef.current
-        if (!view || !pendingLine || loadedPathRef.current !== openPath) return
+        if (!view || !pendingLine || loadedPathRef.current !== activePath) return
         const line = view.state.doc.line(Math.min(Math.max(pendingLine, 1), view.state.doc.lines))
         view.dispatch({
             selection: EditorSelection.cursor(line.from),
             effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
         })
         setPendingLine(null)
-    }, [pendingLine, openPath, file])
+    }, [pendingLine, activePath, loadedPath, file])
 
     // the host div is new after an empty screen (no sandbox): the editor moves into it
     React.useEffect(() => {
@@ -388,8 +505,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
     // ED7-A: December changed the open file (its diff moved): read it again
     const openDiff = React.useMemo(
-        () => diffs.find((d) => cleanEditorPath(d.filePath) === openPath)?.diff ?? '',
-        [diffs, openPath]
+        () => diffs.find((d) => cleanEditorPath(d.filePath) === activePath)?.diff ?? '',
+        [diffs, activePath]
     )
     const lastDiffRef = React.useRef<{ path: string | null; diff: string }>({
         path: null,
@@ -398,11 +515,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     const refetchFile = fileQuery.refetch
     React.useEffect(() => {
         const last = lastDiffRef.current
-        lastDiffRef.current = { path: openPath, diff: openDiff }
-        if (last.path !== openPath || last.diff === openDiff) return
-        if (loadedPathRef.current !== openPath) return
+        lastDiffRef.current = { path: activePath, diff: openDiff }
+        if (last.path !== activePath || last.diff === openDiff) return
+        if (loadedPathRef.current !== activePath) return
         void refetchFile()
-    }, [openDiff, openPath, refetchFile])
+    }, [openDiff, activePath, refetchFile])
 
     // ---------- saving ----------
 
@@ -420,9 +537,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         setSaveError(null)
         try {
             await sessionFilesAPI.saveSessionFile(sessionId, path, text)
-            savedTextRef.current = text
-            const stillDirty = view.state.doc.toString() !== text
-            setIsDirty(stillDirty)
+            // the tab may have changed while saving: only the saved file's state moves
+            const stillDirty = loadedPathRef.current === path && view.state.doc.toString() !== text
+            if (loadedPathRef.current === path) savedTextRef.current = text
+            else {
+                const parked = docsRef.current.get(path)
+                if (parked) docsRef.current.set(path, { ...parked, saved: text })
+            }
+            markDirty(path, stillDirty)
             setAgentText(null)
             queryClient.setQueryData<SessionFileContent>(
                 ['session-file', sessionId, path],
@@ -435,50 +557,101 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         } finally {
             setIsSaving(false)
         }
-    }, [isReadOnly, isReady, queryClient, sessionId])
+    }, [isReadOnly, isReady, markDirty, queryClient, sessionId])
 
     React.useEffect(() => {
         saveRef.current = () => void save()
     }, [save])
 
-    // ---------- ⌘P ----------
+    // ---------- the Explorer's file actions ----------
+
+    const onRenamed = React.useCallback((from: string, to: string) => {
+        setTabs((prev) => renameEditorTab(prev, from, to))
+        const parked = docsRef.current.get(from)
+        if (parked) {
+            docsRef.current.delete(from)
+            docsRef.current.set(to, parked)
+        }
+        setDirtyPaths((prev) => {
+            if (!prev.has(from)) return prev
+            const next = new Set(prev)
+            next.delete(from)
+            next.add(to)
+            return next
+        })
+        if (loadedPathRef.current === from) {
+            loadedPathRef.current = to
+            setLoadedPath(to)
+        }
+        if (activePathRef.current === from) setActivePath(to)
+        setRecent((prev) => prev.map((path) => (path === from ? to : path)))
+    }, [])
+
+    const onCreated = React.useCallback((path: string) => openFile(path), [openFile])
+    const { createFile, renameFile, deleteFile } = useEditorFileActions({
+        sessionId,
+        onCreated,
+        onRenamed,
+        onDeleted: closeTab,
+    })
+
+    // ---------- keys: ⌘P, ⌘B, ⌘⇧F ----------
+
+    const openQuickOpen = React.useCallback(() => {
+        setQuery('')
+        setPickedIndex(0)
+        setIsQuickOpen(true)
+    }, [])
+
+    /** the phone's Files button */
+    const togglePhoneFiles = React.useCallback(() => {
+        setPhoneFilesShown((shown) => {
+            writePhoneFilesShown(sessionId, !shown)
+            return !shown
+        })
+    }, [sessionId])
+
+    const openSearch = React.useCallback(() => {
+        const view = viewRef.current
+        let seed = ''
+        if (view && loadedPathRef.current) {
+            const range = view.state.selection.main
+            const text = view.state.sliceDoc(range.from, range.to)
+            if (text && !text.includes('\n')) seed = text.slice(0, 200)
+        }
+        setSidebarView('search')
+        setSearchFocus({ id: Date.now(), seed })
+    }, [])
 
     React.useEffect(() => {
         if (!isVisible) return
         const onKeyDown = (event: KeyboardEvent) => {
-            if (
-                (event.metaKey || event.ctrlKey) &&
-                !event.shiftKey &&
-                event.key.toLowerCase() === 'p'
-            ) {
+            if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+            const key = event.key.toLowerCase()
+            if (key === 'p' && !event.shiftKey) {
                 event.preventDefault()
-                setQuery('')
-                setPickedIndex(0)
-                setIsQuickOpen(true)
+                openQuickOpen()
+            } else if (key === 'f' && event.shiftKey && !isPhoneRef.current) {
+                event.preventDefault()
+                openSearch()
             }
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [isVisible])
+    }, [isVisible, openQuickOpen, openSearch])
 
     const results = React.useMemo(
         () =>
             isQuickOpen
                 ? quickOpenResults({
                       files: listQuery.data?.files ?? [],
-                      recent: recent.filter((p) => p !== openPath),
+                      recent: recent.filter((p) => p !== activePath),
                       changed: changedPaths,
                       query,
                   })
                 : [],
-        [isQuickOpen, listQuery.data, recent, openPath, changedPaths, query]
+        [isQuickOpen, listQuery.data, recent, activePath, changedPaths, query]
     )
-
-    const openQuickOpen = () => {
-        setQuery('')
-        setPickedIndex(0)
-        setIsQuickOpen(true)
-    }
 
     // ---------- picked lines (ED8-B) ----------
 
@@ -507,366 +680,267 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         })
     }, [onAddToChat])
 
-    const toggleFiles = () => {
-        const next = !filesShown
-        setFilesShown(next)
-        writeFilesShown(sessionId, next)
-        if (next && openPath)
-            setOpenFolders((prev) => new Set([...prev, ...parentFolders(openPath)]))
-    }
-
-    const toggleFolder = React.useCallback((path: string) => {
-        setOpenFolders((prev) => {
-            const next = new Set(prev)
-            if (next.has(path)) next.delete(path)
-            else next.add(path)
-            return next
-        })
-    }, [])
-
     // ---------- the screen ----------
 
     if (!hasMachine) {
         return <WorkspaceEmptyState art="terminal" title="No sandbox running" />
     }
-    if (machineStatus === 'starting' && !openPath) {
+    if (machineStatus === 'starting' && !activePath) {
         return <WorkspaceEmptyState art="starting" title="Starting the computer…" />
     }
 
-    const resumeButton = onResume && (
+    const showEditor = Boolean(activePath && loadedPath === activePath)
+    const readOnlyLabel = !isReady
+        ? machineStatus === 'paused'
+            ? 'Paused, read only'
+            : 'Read only'
+        : file?.binary || file?.truncated
+          ? 'Read only'
+          : null
+    const explorerProps = {
+        tree,
+        hasList: Boolean(listQuery.data),
+        isLoading: listQuery.isLoading,
+        error: listQuery.error,
+        isReady,
+        isStarting: machineStatus === 'starting',
+        onResume: machineStatus === 'paused' ? onResume : undefined,
+        isResuming,
+        activePath,
+        openFolders,
+        onOpenFolders: setOpenFolders,
+        markers,
+        foldersWithChanges,
+        onOpen: (path: string, preview: boolean) => openFile(path, { preview }),
+        onRefresh: () => void listQuery.refetch(),
+        onCreate: createFile,
+        onRename: renameFile,
+        onDelete: deleteFile,
+        onCopyPath: copyPath,
+        onAddToChat: onAddToChat ? (path: string) => onAddToChat(`Look at ${path}:`) : undefined,
+    }
+    const askName = ask ? nameOf(ask.path) : ''
+
+    const bars = (
+        <>
+            {ask && (
+                <EditorBar
+                    text={`${askName} has unsaved changes`}
+                    actions={[
+                        {
+                            label: 'Save',
+                            onClick: async () => {
+                                const next = ask
+                                if (!(await save())) return
+                                if (next.then) {
+                                    openFile(next.then.open, { line: next.then.line, force: true })
+                                } else closeTab(next.path)
+                            },
+                        },
+                        {
+                            label: 'Discard',
+                            onClick: () => {
+                                markDirty(ask.path, false)
+                                if (ask.then) {
+                                    openFile(ask.then.open, { line: ask.then.line, force: true })
+                                } else closeTab(ask.path)
+                            },
+                        },
+                        { label: 'Cancel', onClick: () => setAsk(null) },
+                    ]}
+                />
+            )}
+            {agentText !== null && (
+                <EditorBar
+                    text="December changed this file"
+                    actions={[
+                        {
+                            label: 'Reload',
+                            onClick: () => {
+                                if (activePath) putText(activePath, agentText, isReadOnly)
+                            },
+                        },
+                        {
+                            label: 'Keep mine',
+                            onClick: () => {
+                                // the next save writes over December's text
+                                savedTextRef.current = agentText
+                                setAgentText(null)
+                            },
+                        },
+                    ]}
+                />
+            )}
+            {isPhone && saveError && (
+                <EditorBar
+                    tone="error"
+                    text={saveError}
+                    actions={[{ label: 'Close', onClick: () => setSaveError(null) }]}
+                />
+            )}
+        </>
+    )
+
+    const editorArea = (
+        <div className="relative flex-1 min-h-0 flex flex-col">
+            {/* the editor stays in the page, hidden while nothing is loaded */}
+            <div
+                ref={hostRef}
+                data-testid="editor-host"
+                onMouseUp={readPicked}
+                onKeyUp={readPicked}
+                className={showEditor ? 'flex-1 min-h-0 overflow-hidden' : 'hidden'}
+            />
+            {!showEditor && !activePath && (
+                <WorkspaceEmptyState art="changes" title="No file open">
+                    <button type="button" onClick={openQuickOpen} className={listActionButtonClass}>
+                        Open a file
+                    </button>
+                </WorkspaceEmptyState>
+            )}
+            {!showEditor && activePath && (fileQuery.isLoading || fileQuery.isError) && (
+                <EditorLoading
+                    error={
+                        fileQuery.isError
+                            ? errorText(fileQuery.error, 'Could not load the file.')
+                            : null
+                    }
+                />
+            )}
+            {showEditor && file?.binary && (
+                <div className="absolute inset-0 flex items-center justify-center bg-[var(--ws-bg,#191919)] text-[13px] text-[#8E8D8C]">
+                    Binary file
+                </div>
+            )}
+        </div>
+    )
+
+    const addToChatButton = picked && onAddToChat && activePath && (
         <button
             type="button"
-            onClick={onResume}
-            disabled={isResuming}
-            className={cn(listActionButtonClass, 'disabled:opacity-60 disabled:cursor-default')}
+            data-testid="editor-add-to-chat"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+                onAddToChat(lineReference(activePath, picked.from, picked.to))
+                setPicked(null)
+            }}
+            style={{ top: picked.top, left: picked.left }}
+            className="absolute z-20 px-2.5 py-1 rounded-[7px] bg-[#262626] text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:bg-[#2E2E2E] outline-none cursor-pointer"
         >
-            {isResuming ? 'Resuming…' : 'Resume'}
+            Add to chat
         </button>
     )
 
-    const slash = openPath ? openPath.lastIndexOf('/') : -1
-    const folder = openPath && slash >= 0 ? openPath.slice(0, slash + 1) : ''
-    const name = openPath ? openPath.slice(slash + 1) : ''
-    const showEditor = Boolean(openPath && loadedPath === openPath)
+    const quickOpen = isQuickOpen && (
+        <QuickOpen
+            query={query}
+            onQueryChange={setQuery}
+            results={results}
+            pickedIndex={pickedIndex}
+            onPickedIndexChange={setPickedIndex}
+            emptyText={
+                !isReady && !query
+                    ? 'Resume the computer to search files'
+                    : listQuery.isLoading
+                      ? 'Loading…'
+                      : 'No matching files'
+            }
+            onOpen={(path) => openFile(path)}
+            onClose={() => setIsQuickOpen(false)}
+        />
+    )
+
+    if (isPhone) {
+        return (
+            <div
+                data-testid="editor-workspace"
+                className="flex-1 min-h-0 flex bg-[var(--ws-bg,#191919)] relative"
+            >
+                {phoneFilesShown && (
+                    <aside
+                        aria-label="Files"
+                        className="w-[200px] shrink-0 border-r border-[#242323] overflow-y-auto overflow-x-hidden py-2 px-1.5 [scrollbar-width:thin]"
+                    >
+                        <Explorer {...explorerProps} variant="phone" />
+                    </aside>
+                )}
+                <div ref={mainRef} className="flex-1 min-w-0 flex flex-col relative">
+                    <PhoneBar
+                        filesShown={phoneFilesShown}
+                        onToggleFiles={togglePhoneFiles}
+                        activePath={activePath}
+                        isDirty={isDirty}
+                        isSaving={isSaving}
+                        readOnlyLabel={readOnlyLabel}
+                        onResume={machineStatus === 'paused' ? onResume : undefined}
+                        isResuming={isResuming}
+                        onQuickOpen={openQuickOpen}
+                    />
+                    {bars}
+                    {editorArea}
+                    {addToChatButton}
+                </div>
+                {quickOpen}
+            </div>
+        )
+    }
+
+    const explorerHasResume = sidebarView === 'explorer'
 
     return (
         <div
             data-testid="editor-workspace"
             className="flex-1 min-h-0 flex bg-[var(--ws-bg,#191919)] relative"
         >
-            {filesShown && (
-                <aside
-                    aria-label="Files"
-                    className="w-[200px] shrink-0 border-r border-[#242323] overflow-y-auto overflow-x-hidden py-2 px-1.5 [scrollbar-width:thin]"
-                >
-                    {!isReady ? (
-                        <div className="px-2 flex flex-col items-start gap-2 text-[12.5px] text-[#8F8E8D]">
-                            The computer is paused
-                            {resumeButton}
-                        </div>
-                    ) : listQuery.isLoading ? (
-                        <div className="px-2 flex flex-col gap-2.5 pt-1" aria-busy="true">
-                            {[70, 52, 64, 40].map((width) => (
-                                <Skeleton
-                                    key={width}
-                                    className="h-2.5 bg-white/[0.05] rounded"
-                                    style={{ width: `${width}%` }}
-                                />
-                            ))}
-                        </div>
-                    ) : listQuery.isError ? (
-                        <div className="px-2 text-[12.5px] text-[#8F8E8D]">
-                            {errorText(listQuery.error, 'Could not list the files.')}
-                        </div>
-                    ) : (
-                        <TreeRows
-                            nodes={tree}
-                            depth={0}
-                            openFolders={openFolders}
-                            toggleFolder={toggleFolder}
-                            openPath={openPath}
-                            changed={changedSet}
-                            onOpen={openFile}
-                        />
-                    )}
-                </aside>
-            )}
+            <EditorSidebar
+                sessionId={sessionId}
+                view={sidebarView}
+                onViewChange={setSidebarView}
+                width={layout.width}
+                onWidthChange={(width, done) => {
+                    const next = { ...layout, width }
+                    setLayout(next)
+                    if (done) writeExplorerLayout(sessionId, next)
+                }}
+                explorer={explorerProps}
+                searchFocus={searchFocus}
+                onOpenMatch={(path, line) => openFile(path, { line, preview: true })}
+            />
 
             <div ref={mainRef} className="flex-1 min-w-0 flex flex-col relative">
-                <div className="h-9 shrink-0 flex items-center gap-2.5 pl-2 pr-2.5 border-b border-[#242323]">
-                    <button
-                        type="button"
-                        aria-pressed={filesShown}
-                        onClick={toggleFiles}
-                        className={cn(
-                            'shrink-0 px-2 py-0.5 rounded-md text-[12px] font-medium transition-colors outline-none cursor-pointer',
-                            filesShown
-                                ? 'bg-[#262626] text-white'
-                                : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
-                        )}
-                    >
-                        Files
-                    </button>
-                    <button
-                        type="button"
-                        onClick={openQuickOpen}
-                        title={openPath ?? 'Go to file'}
-                        className="flex-1 min-w-0 truncate text-left font-mono text-[12px] text-[#8F8E8D] outline-none cursor-pointer"
-                    >
-                        {openPath ? (
-                            <>
-                                {folder}
-                                <span className="text-[#D6D5D4]">{name}</span>
-                            </>
-                        ) : (
-                            'Go to file'
-                        )}
-                    </button>
-                    {isDirty && (
-                        <span
-                            data-testid="editor-unsaved"
-                            title="Not saved"
-                            className="w-[7px] h-[7px] rounded-full bg-[#EDEDEF] shrink-0"
-                        />
-                    )}
-                    {isSaving && (
-                        <span className="shrink-0 text-[12px] text-[#6B6A69]">Saving…</span>
-                    )}
-                    {openPath && !isReady && (
-                        <span className="shrink-0 text-[12px] text-[#6B6A69]">
-                            {machineStatus === 'paused' ? 'Paused, read only' : 'Read only'}
-                        </span>
-                    )}
-                    {openPath && isReady && (file?.binary || file?.truncated) && (
-                        <span className="shrink-0 text-[12px] text-[#6B6A69]">Read only</span>
-                    )}
-                    {openPath && machineStatus === 'paused' && onResume && (
-                        <button
-                            type="button"
-                            onClick={onResume}
-                            disabled={isResuming}
-                            className={barButtonClass}
-                        >
-                            {isResuming ? 'Resuming…' : 'Resume'}
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        onClick={openQuickOpen}
-                        aria-label="Go to file"
-                        className="shrink-0 font-mono text-[11px] text-[#6B6A69] border border-[#2A2A2A] rounded-[5px] px-1.5 hover:text-[#D6D5D4] outline-none cursor-pointer"
-                    >
-                        ⌘P
-                    </button>
-                </div>
-
-                {leaveTo && (
-                    <div className="shrink-0 flex items-center gap-2 px-3.5 py-1.5 text-[12.5px] text-[#8F8E8D] border-b border-[#242323] bg-[#1C1C1C]">
-                        <span className="flex-1 min-w-0 truncate">{name} has unsaved changes</span>
-                        <button
-                            type="button"
-                            className={barButtonClass}
-                            onClick={async () => {
-                                const next = leaveTo
-                                if (await save()) reallyOpen(next.path, next.line)
-                            }}
-                        >
-                            Save
-                        </button>
-                        <button
-                            type="button"
-                            className={barButtonClass}
-                            onClick={() => {
-                                setIsDirty(false)
-                                reallyOpen(leaveTo.path, leaveTo.line)
-                            }}
-                        >
-                            Discard
-                        </button>
-                        <button
-                            type="button"
-                            className={barButtonClass}
-                            onClick={() => setLeaveTo(null)}
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                )}
-
-                {agentText !== null && (
-                    <div className="shrink-0 flex items-center gap-2 px-3.5 py-1.5 text-[12.5px] text-[#8F8E8D] border-b border-[#242323] bg-[#1C1C1C]">
-                        <span className="flex-1 min-w-0 truncate">December changed this file</span>
-                        <button
-                            type="button"
-                            className={barButtonClass}
-                            onClick={() => {
-                                if (openPath) putText(openPath, agentText, isReadOnly)
-                            }}
-                        >
-                            Reload
-                        </button>
-                        <button
-                            type="button"
-                            className={barButtonClass}
-                            onClick={() => {
-                                // the next save writes over December's text
-                                savedTextRef.current = agentText
-                                setAgentText(null)
-                            }}
-                        >
-                            Keep mine
-                        </button>
-                    </div>
-                )}
-
-                {saveError && (
-                    <div
-                        role="alert"
-                        className="shrink-0 flex items-center gap-2 px-3.5 py-1.5 text-[12.5px] text-[#F87171] border-b border-[#242323]"
-                    >
-                        <span className="flex-1 min-w-0 truncate">{saveError}</span>
-                        <button
-                            type="button"
-                            className={barButtonClass}
-                            onClick={() => setSaveError(null)}
-                        >
-                            Close
-                        </button>
-                    </div>
-                )}
-
-                {/* the editor stays in the page, hidden while nothing is loaded */}
-                <div
-                    ref={hostRef}
-                    data-testid="editor-host"
-                    onMouseUp={readPicked}
-                    onKeyUp={readPicked}
-                    className={cn('flex-1 min-h-0 overflow-hidden', !showEditor && 'hidden')}
+                <EditorTabs
+                    tabs={tabs}
+                    activePath={activePath}
+                    dirtyPaths={dirtyPaths}
+                    onActivate={setActivePath}
+                    onPin={(path) => setTabs((prev) => pinEditorTab(prev, path))}
+                    onClose={requestClose}
+                    onCloseOthers={closeOthers}
+                    onCopyPath={copyPath}
+                    onQuickOpen={openQuickOpen}
                 />
-
-                {!showEditor &&
-                    (!openPath ? (
-                        <WorkspaceEmptyState art="changes" title="No file open">
-                            <button
-                                type="button"
-                                onClick={openQuickOpen}
-                                className={listActionButtonClass}
-                            >
-                                Open a file
-                            </button>
-                        </WorkspaceEmptyState>
-                    ) : fileQuery.isLoading ? (
-                        <div className="p-4 flex flex-col gap-2.5" aria-busy="true">
-                            {[52, 38, 64, 30, 46].map((width) => (
-                                <Skeleton
-                                    key={width}
-                                    className="h-2.5 bg-white/[0.05] rounded"
-                                    style={{ width: `${width}%` }}
-                                />
-                            ))}
-                        </div>
-                    ) : fileQuery.isError ? (
-                        <div className="p-4 text-[12.5px] text-[#8F8E8D]">
-                            {errorText(fileQuery.error, 'Could not load the file.')}
-                        </div>
-                    ) : null)}
-
-                {showEditor && file?.binary && (
-                    <div className="absolute inset-x-0 top-9 bottom-0 flex items-center justify-center bg-[var(--ws-bg,#191919)] text-[13px] text-[#8E8D8C]">
-                        Binary file
-                    </div>
+                {activePath && <Breadcrumb path={activePath} />}
+                {bars}
+                {editorArea}
+                {activePath && (
+                    <StatusBar
+                        path={activePath}
+                        cursor={cursor}
+                        indent={indent}
+                        isDirty={isDirty}
+                        isSaving={isSaving}
+                        saveError={saveError}
+                        readOnlyLabel={readOnlyLabel}
+                        onResume={
+                            machineStatus === 'paused' && !explorerHasResume ? onResume : undefined
+                        }
+                        isResuming={isResuming}
+                    />
                 )}
-
-                {picked && onAddToChat && openPath && (
-                    <button
-                        type="button"
-                        data-testid="editor-add-to-chat"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => {
-                            onAddToChat(lineReference(openPath, picked.from, picked.to))
-                            setPicked(null)
-                        }}
-                        style={{ top: picked.top, left: picked.left }}
-                        className="absolute z-20 px-2.5 py-1 rounded-[7px] bg-[#262626] text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:bg-[#2E2E2E] outline-none cursor-pointer"
-                    >
-                        Add to chat
-                    </button>
-                )}
+                {addToChatButton}
             </div>
 
-            {isQuickOpen && (
-                <>
-                    <div
-                        className="absolute inset-0 z-30"
-                        onMouseDown={() => setIsQuickOpen(false)}
-                        aria-hidden="true"
-                    />
-                    <div
-                        role="dialog"
-                        aria-label="Go to file"
-                        className="absolute left-1/2 top-11 z-40 -translate-x-1/2 w-[440px] max-w-[calc(100%-24px)] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 flex flex-col animate-in fade-in zoom-in-95 duration-150"
-                    >
-                        <input
-                            autoFocus
-                            value={query}
-                            placeholder="Go to file"
-                            onChange={(event) => {
-                                setQuery(event.target.value)
-                                setPickedIndex(0)
-                            }}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Escape') {
-                                    event.preventDefault()
-                                    setIsQuickOpen(false)
-                                } else if (event.key === 'ArrowDown') {
-                                    event.preventDefault()
-                                    setPickedIndex((i) => Math.min(i + 1, results.length - 1))
-                                } else if (event.key === 'ArrowUp') {
-                                    event.preventDefault()
-                                    setPickedIndex((i) => Math.max(i - 1, 0))
-                                } else if (event.key === 'Enter') {
-                                    event.preventDefault()
-                                    const pick = results[pickedIndex]
-                                    if (pick) openFile(pick)
-                                }
-                            }}
-                            className="w-full bg-transparent px-3 py-2 text-[13px] text-[#EDEDEF] placeholder-[#6B6A69] outline-none border-b border-[#2A2928] mb-1"
-                        />
-                        <div className="max-h-[300px] overflow-y-auto flex flex-col">
-                            {results.length === 0 ? (
-                                <div className="px-3 py-2 text-[12.5px] text-[#8F8E8D]">
-                                    {!isReady && !query
-                                        ? 'Resume the computer to search files'
-                                        : listQuery.isLoading
-                                          ? 'Loading…'
-                                          : 'No matching files'}
-                                </div>
-                            ) : (
-                                results.map((path, index) => {
-                                    const cut = path.lastIndexOf('/')
-                                    return (
-                                        <button
-                                            key={path}
-                                            type="button"
-                                            onMouseEnter={() => setPickedIndex(index)}
-                                            onClick={() => openFile(path)}
-                                            className={cn(
-                                                'flex items-baseline gap-2.5 px-3 py-1.5 rounded-xl text-left text-[12.5px] text-[#EDEDEF] outline-none cursor-pointer min-w-0',
-                                                pickedIndex === index && 'bg-[#252525]'
-                                            )}
-                                        >
-                                            <span className="shrink-0">{path.slice(cut + 1)}</span>
-                                            <span className="truncate text-[#8F8E8D]">
-                                                {cut > 0 ? path.slice(0, cut) : ''}
-                                            </span>
-                                        </button>
-                                    )
-                                })
-                            )}
-                        </div>
-                    </div>
-                </>
-            )}
+            {quickOpen}
         </div>
     )
 }

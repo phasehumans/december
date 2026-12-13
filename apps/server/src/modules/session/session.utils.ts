@@ -548,7 +548,8 @@ export const READ_WORKSPACE_FILE_SCRIPT = [
  * file first (too big for an env value); the path comes in as FILE_PATH, never in the
  * command text. realpath keeps the parent folder and any file that is there (or a link)
  * inside ROOT, and only a plain file is written over. cat keeps the file's mode. No
- * folder is made. TMP is removed on every exit. It prints "saved" or "missing".
+ * folder is made. TMP is removed on every exit. With CREATE=1 (a new file of the
+ * Explorer) a path that is taken is not written. It prints "saved", "exists" or "missing".
  */
 export const WRITE_WORKSPACE_FILE_SCRIPT = [
     `trap 'rm -f -- "$TMP"' EXIT`,
@@ -561,6 +562,7 @@ export const WRITE_WORKSPACE_FILE_SCRIPT = [
     '[ -d "$d" ] || { echo missing; exit 0; }',
     'f="$d/$name"',
     'if [ -e "$f" ] || [ -L "$f" ]; then',
+    '    [ "$CREATE" = 1 ] && { echo exists; exit 0; }',
     '    f=$(realpath -- "$f" 2>/dev/null) || { echo missing; exit 0; }',
     '    case "$f" in "$root"/*) ;; *) echo missing; exit 0 ;; esac',
     '    [ -f "$f" ] || { echo missing; exit 0; }',
@@ -569,9 +571,75 @@ export const WRITE_WORKSPACE_FILE_SCRIPT = [
     'echo saved',
 ].join('\n')
 
+/**
+ * Deletes one file of the workspace in the session machine (the Editor's Explorer). The
+ * path comes in as FILE_PATH, never in the command text. realpath keeps the parent folder
+ * inside ROOT; a link is removed only when it points at a plain file inside ROOT (the
+ * link goes, not the file it points at). No folder is deleted. It prints "deleted" or
+ * "missing".
+ */
+export const DELETE_WORKSPACE_FILE_SCRIPT = [
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
+    'target="$root/$FILE_PATH"',
+    'name=$(basename -- "$target")',
+    'case "$name" in ""|.|..|/) echo missing; exit 0 ;; esac',
+    'd=$(realpath -- "$(dirname -- "$target")" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$d" in "$root"|"$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    'f="$d/$name"',
+    '[ -e "$f" ] || [ -L "$f" ] || { echo missing; exit 0; }',
+    'if [ -L "$f" ]; then',
+    '    r=$(realpath -- "$f" 2>/dev/null) || { echo missing; exit 0; }',
+    '    case "$r" in "$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    '    [ -f "$r" ] || { echo missing; exit 0; }',
+    'else',
+    '    [ -f "$f" ] || { echo missing; exit 0; }',
+    'fi',
+    'rm -f -- "$f" 2>/dev/null || { echo missing; exit 0; }',
+    'echo deleted',
+].join('\n')
+
+/**
+ * Renames (or moves) one file of the workspace in the session machine. FROM_PATH and
+ * TO_PATH come in as env values, never in the command text. The file must be a plain file
+ * (or a link to one) inside ROOT; the new name goes in a folder that is there, inside
+ * ROOT, and is never written over. No folder is made or moved. It prints "renamed",
+ * "exists" or "missing".
+ */
+export const RENAME_WORKSPACE_FILE_SCRIPT = [
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
+    'src="$root/$FROM_PATH"',
+    'sname=$(basename -- "$src")',
+    'case "$sname" in ""|.|..|/) echo missing; exit 0 ;; esac',
+    'sd=$(realpath -- "$(dirname -- "$src")" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$sd" in "$root"|"$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    's="$sd/$sname"',
+    '[ -e "$s" ] || [ -L "$s" ] || { echo missing; exit 0; }',
+    'if [ -L "$s" ]; then',
+    '    r=$(realpath -- "$s" 2>/dev/null) || { echo missing; exit 0; }',
+    '    case "$r" in "$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    '    [ -f "$r" ] || { echo missing; exit 0; }',
+    'else',
+    '    [ -f "$s" ] || { echo missing; exit 0; }',
+    'fi',
+    'dst="$root/$TO_PATH"',
+    'dname=$(basename -- "$dst")',
+    'case "$dname" in ""|.|..|/) echo missing; exit 0 ;; esac',
+    'dd=$(realpath -- "$(dirname -- "$dst")" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$dd" in "$root"|"$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    '[ -d "$dd" ] || { echo missing; exit 0; }',
+    't="$dd/$dname"',
+    'if [ -e "$t" ] || [ -L "$t" ]; then echo exists; exit 0; fi',
+    'mv -- "$s" "$t" 2>/dev/null || { echo missing; exit 0; }',
+    'echo renamed',
+].join('\n')
+
+/** true when a workspace file script printed `word` on a line of its own */
+export const hasWorkspaceScriptLine = (stdout: string, word: string): boolean =>
+    stdout.split('\n').some((line) => line.trim() === word)
+
 /** true when the save script printed "saved" on a line of its own */
 export const isWorkspaceFileSaved = (stdout: string): boolean =>
-    stdout.split('\n').some((line) => line.trim() === 'saved')
+    hasWorkspaceScriptLine(stdout, 'saved')
 
 /** the file the read script printed; a binary file is not shown */
 export const parseWorkspaceFileRead = (data: ParseWorkspaceFileRead): WorkspaceFileContent => {

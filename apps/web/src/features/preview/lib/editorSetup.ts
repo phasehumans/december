@@ -9,6 +9,7 @@ import {
     bracketMatching,
     HighlightStyle,
     indentOnInput,
+    indentUnit,
     syntaxHighlighting,
 } from '@codemirror/language'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
@@ -144,16 +145,24 @@ const theme = EditorView.theme(
     { dark: true }
 )
 
-/** the parts that change per file: its language and whether it can be typed in */
+/** the parts that change per file: its language, its indent and whether it can be typed in */
 export interface EditorCompartments {
     language: Compartment
     readOnly: Compartment
+    indent: Compartment
 }
 
 export const createCompartments = (): EditorCompartments => ({
     language: new Compartment(),
     readOnly: new Compartment(),
+    indent: new Compartment(),
 })
+
+/** Tab and new lines indent the way the file does: a tab, or its number of spaces */
+export const indentExtension = (indent: { tabs: boolean; size: number }): Extension => [
+    indentUnit.of(indent.tabs ? '\t' : ' '.repeat(indent.size)),
+    EditorState.tabSize.of(indent.tabs ? 4 : indent.size),
+]
 
 export const readOnlyExtension = (readOnly: boolean): Extension => [
     EditorState.readOnly.of(readOnly),
@@ -165,10 +174,13 @@ export const editorExtensions = (data: {
     compartments: EditorCompartments
     path: string
     readOnly: boolean
+    indent: { tabs: boolean; size: number }
     onSave: () => void
     onChange: (view: EditorView) => void
+    /** the cursor moved or the text changed (the status bar's Ln, Col) */
+    onCursor?: (view: EditorView) => void
 }): Extension[] => {
-    const { compartments, path, readOnly, onSave, onChange } = data
+    const { compartments, path, readOnly, indent, onSave, onChange, onCursor } = data
     return [
         lineNumbers(),
         highlightActiveLineGutter(),
@@ -198,8 +210,10 @@ export const editorExtensions = (data: {
         ]),
         EditorView.updateListener.of((update) => {
             if (update.docChanged) onChange(update.view)
+            if (update.docChanged || update.selectionSet) onCursor?.(update.view)
         }),
         compartments.language.of(languageFor(path)),
         compartments.readOnly.of(readOnlyExtension(readOnly)),
+        compartments.indent.of(indentExtension(indent)),
     ]
 }

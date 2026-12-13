@@ -56,6 +56,23 @@ export type CodeSearchMatch = {
     preview: string
 }
 
+export type SearchSessionFiles = SessionRef & {
+    query: string
+    /** true: the letters must match in case */
+    caseSensitive: boolean
+}
+
+/** one line of a file that has the searched text (the Editor's Search view) */
+export type FileSearchMatch = {
+    path: string
+    line: number
+    /** the line, trimmed at the start, at most FILE_SEARCH_LINE_CHARS long */
+    preview: string
+    /** where the text starts in `preview`; -1 when it is cut off */
+    matchStart: number
+    matchLength: number
+}
+
 export type SandboxTask = {
     pid: number
     /** seconds since the process started */

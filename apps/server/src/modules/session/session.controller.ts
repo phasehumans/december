@@ -32,6 +32,10 @@ import {
     getSessionFileContentQuerySchema,
     saveSessionFileBodySchema,
     saveSessionFileParamsSchema,
+    deleteSessionFileParamsSchema,
+    deleteSessionFileQuerySchema,
+    renameSessionFileParamsSchema,
+    renameSessionFileBodySchema,
     getSessionPullRequestsParamsSchema,
     createSessionPullRequestParamsSchema,
     getSessionPreviewPortParamsSchema,
@@ -442,15 +446,36 @@ export const saveSessionFile = asyncHandler(async (req: Request, res: Response) 
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
     const { id } = saveSessionFileParamsSchema.parse(req.params)
-    const { path, content } = saveSessionFileBodySchema.parse(req.body)
+    const { path, content, create } = saveSessionFileBodySchema.parse(req.body)
 
     const result = await sessionService.saveSessionFile({
         userId,
         sessionId: id,
         path,
         content,
+        create,
     })
-    return sendSuccess(res, 'session file saved successfully', result)
+    return sendSuccess(res, 'session file saved successfully', result, create ? 201 : 200)
+})
+
+export const deleteSessionFile = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = deleteSessionFileParamsSchema.parse(req.params)
+    const { path } = deleteSessionFileQuerySchema.parse(req.query)
+
+    const result = await sessionService.deleteSessionFile({ userId, sessionId: id, path })
+    return sendSuccess(res, 'session file deleted successfully', result)
+})
+
+export const renameSessionFile = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = renameSessionFileParamsSchema.parse(req.params)
+    const { from, to } = renameSessionFileBodySchema.parse(req.body)
+
+    const result = await sessionService.renameSessionFile({ userId, sessionId: id, from, to })
+    return sendSuccess(res, 'session file renamed successfully', result)
 })
 
 export const getSessionPullRequests = asyncHandler(async (req: Request, res: Response) => {
@@ -607,6 +632,8 @@ export const sessionController = {
     getSessionDiff,
     getSessionFileContent,
     saveSessionFile,
+    deleteSessionFile,
+    renameSessionFile,
     getSessionPullRequests,
     createSessionPullRequest,
     getSessionPreviewPort,

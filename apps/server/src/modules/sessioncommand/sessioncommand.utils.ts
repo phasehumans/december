@@ -1,6 +1,11 @@
 import { WALLET_HELPER_MODEL } from '@december/shared'
 
-import type { CodeSearchMatch, SandboxTask, SandboxTaskLog } from './sessioncommand.types'
+import type {
+    FileSearchMatch,
+    CodeSearchMatch,
+    SandboxTask,
+    SandboxTaskLog,
+} from './sessioncommand.types'
 
 /**
  * The model behind the commands that need one on the server (/btw, /compact, titles):
@@ -246,4 +251,78 @@ export const parseFilesOutput = (stdout: string): { files: string[]; truncated: 
     )
     const truncated = paths.length > FILE_LIST_LIMIT
     return { files: paths.slice(0, FILE_LIST_LIMIT).sort(), truncated }
+}
+
+export const FILE_SEARCH_LIMIT = 300
+export const FILE_SEARCH_LINE_CHARS = 200
+// a minified file has lines of megabytes: the machine cuts each line before it is sent
+const FILE_SEARCH_LINE_BYTES = 2000
+
+/**
+ * the Editor's Search view: fixed text in /workspace. git's files (tracked and new, not
+ * ignored) when it is a git folder, else grep with node_modules and .git left out. The
+ * text is one quoted argument after -e, so it is never read as an option.
+ */
+export const buildFileSearchCommand = (data: { query: string; caseSensitive: boolean }) => {
+    const { query, caseSensitive } = data
+    const q = shellQuote(query)
+    const ignoreCase = caseSensitive ? '' : ' -i'
+    return [
+        `(if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then`,
+        `git -c core.quotepath=off grep --untracked -n -I --no-color -F${ignoreCase} -e ${q} --;`,
+        `else grep -rnIF${ignoreCase} --exclude-dir=node_modules --exclude-dir=.git -e ${q} -- .;`,
+        `fi) 2>/dev/null | head -n ${FILE_SEARCH_LIMIT + 1} | cut -c1-${FILE_SEARCH_LINE_BYTES}`,
+    ].join(' ')
+}
+
+/** one `path:line:text` line as a match, the text cut to show where it matched */
+const toFileSearchMatch = (data: {
+    path: string
+    line: number
+    text: string
+    query: string
+    caseSensitive: boolean
+}): FileSearchMatch => {
+    const { path, line, text, query, caseSensitive } = data
+    const trimmed = text.trimStart()
+    const at = caseSensitive
+        ? trimmed.indexOf(query)
+        : trimmed.toLowerCase().indexOf(query.toLowerCase())
+    // a match far along the line: the preview starts a little before it
+    const start = at > FILE_SEARCH_LINE_CHARS - 80 ? at - 40 : 0
+    const preview = trimmed.slice(start, start + FILE_SEARCH_LINE_CHARS)
+    const matchStart = at === -1 ? -1 : at - start
+    const fits = matchStart >= 0 && matchStart < preview.length
+    return {
+        path,
+        line,
+        preview,
+        matchStart: fits ? matchStart : -1,
+        matchLength: fits ? Math.min(query.length, preview.length - matchStart) : 0,
+    }
+}
+
+/** the matches of git grep or grep, at most FILE_SEARCH_LIMIT, and whether there were more */
+export const parseFileSearchOutput = (data: {
+    stdout: string
+    query: string
+    caseSensitive: boolean
+}): { matches: FileSearchMatch[]; truncated: boolean } => {
+    const { stdout, query, caseSensitive } = data
+    const rows = stdout
+        .split('\n')
+        .map((line) => line.match(/^(?:\.\/)?(.+?):(\d+):(.*)$/))
+        .filter((match): match is RegExpMatchArray => Boolean(match))
+    return {
+        matches: rows.slice(0, FILE_SEARCH_LIMIT).map((match) =>
+            toFileSearchMatch({
+                path: match[1] ?? '',
+                line: Number(match[2]),
+                text: match[3] ?? '',
+                query,
+                caseSensitive,
+            })
+        ),
+        truncated: rows.length > FILE_SEARCH_LIMIT,
+    }
 }

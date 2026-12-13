@@ -273,19 +273,28 @@ export const ComputerStepScrub: React.FC<{
     )
 }
 
-/** CT5-B: pointing at an idle screen shows Take over in the middle; one click */
+/** CT5-B: pointing at an idle screen shows Take over in the middle; a click anywhere on it takes over */
 export const ComputerTakeOver: React.FC<{ onTakeOver: () => void; isBusy: boolean }> = ({
     onTakeOver,
     isBusy,
 }) => (
     <div
         data-testid="computer-take-over"
-        className="group/take absolute inset-0 z-10 flex items-center justify-center"
+        onClick={() => {
+            if (!isBusy) onTakeOver()
+        }}
+        className={cn(
+            'group/take absolute inset-0 z-10 flex items-center justify-center',
+            !isBusy && 'cursor-pointer'
+        )}
     >
         <button
             type="button"
             disabled={isBusy}
-            onClick={onTakeOver}
+            onClick={(event) => {
+                event.stopPropagation()
+                onTakeOver()
+            }}
             className="rounded-md bg-[#0066F5] px-3 py-1.5 text-[12.5px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.5)] opacity-0 transition-opacity group-hover/take:opacity-100 focus-visible:opacity-100 cursor-pointer outline-none disabled:cursor-default"
         >
             Take over

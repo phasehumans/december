@@ -85,6 +85,51 @@ export const resolveSharePath = (raw: string): { path: string } | { error: strin
     return { path: resolved }
 }
 
+/** source code of the project: the user sees it in Changes and Editor, never in Artifacts */
+const CODE_EXTENSIONS = new Set([
+    'html',
+    'htm',
+    'css',
+    'scss',
+    'sass',
+    'less',
+    'js',
+    'mjs',
+    'cjs',
+    'jsx',
+    'ts',
+    'mts',
+    'cts',
+    'tsx',
+    'vue',
+    'svelte',
+    'astro',
+    'py',
+    'rb',
+    'go',
+    'rs',
+    'java',
+    'kt',
+    'swift',
+    'php',
+    'c',
+    'h',
+    'cc',
+    'cpp',
+    'hpp',
+    'cs',
+    'sh',
+    'sql',
+])
+
+/** a code file inside the workspace is part of what the agent builds, not an output to share */
+export const isWorkspaceCodeFile = (path: string): boolean => {
+    if (!path.startsWith(`${WORKSPACE_DIR}/`)) return false
+    const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase()
+    const dot = name.lastIndexOf('.')
+    return dot > 0 && CODE_EXTENSIONS.has(name.slice(dot + 1))
+}
+
 /** reads `%F|%s` of stat: the file type and the size in bytes */
 const parseStat = (output: string): { type: string; size: number } | null => {
     const line = output
@@ -108,7 +153,9 @@ export const createShareFileTool = (deps: ShareFileToolDeps): Tool<ShareFileInpu
         description:
             'Share a file from the sandbox with the user: a report, an image, a CSV, a PDF or an HTML page. ' +
             "It appears in the session's Artifacts tab. Use it for outputs the user asked to see, " +
-            'not for code changes (the user sees those in the diff).',
+            'not for code changes (the user sees those in the diff). Code files in /workspace are refused: ' +
+            'to show the app or site you build, run it and open it in the browser. ' +
+            'Write an HTML report for the user outside /workspace, for example in /home/user/reports.',
         inputSchema: SHARE_FILE_SCHEMA,
         executionMode: 'sequential',
         execute: async (input) => {
@@ -116,6 +163,12 @@ export const createShareFileTool = (deps: ShareFileToolDeps): Tool<ShareFileInpu
                 const target = resolveSharePath(String(input?.path ?? ''))
                 if ('error' in target) return target.error
                 const { path } = target
+                if (isWorkspaceCodeFile(path)) {
+                    return (
+                        `Error: ${path} is code of the project. The user sees it in Changes and Editor. ` +
+                        'To show a page, run it and open it in the browser.'
+                    )
+                }
 
                 const stat = await exec(`stat -L -c '%F|%s' -- ${shellQuote(path)}`)
                 if (stat.exitCode !== 0) return `Error: there is no file at ${path}.`

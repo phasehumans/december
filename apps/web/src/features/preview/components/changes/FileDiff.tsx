@@ -143,11 +143,19 @@ const machineNotice = (machine: MachineStatus): string | null => {
     return 'Sandbox not running'
 }
 
+/** picked lines (CC4): a soft light wash over the line's own colour, no strong colour */
+const pickedWash = 'bg-[image:linear-gradient(rgba(237,237,239,0.06),rgba(237,237,239,0.06))]'
+/** the 2px grey marker of a picked line, at the left of its gutter */
+const pickedMarker = 'shadow-[inset_2px_0_0_#8E8D8C]'
+
 const rowTone = (line: DiffLine, selected: boolean) => {
-    if (selected) return { bg: 'bg-[#253142]', bar: 'bg-[#87B2F4]' }
-    if (line.type === 'added') return { bg: 'bg-[#1D3027]', bar: 'bg-[#4ADE80]' }
-    if (line.type === 'deleted') return { bg: 'bg-[#382222]', bar: 'bg-[#F87171]' }
-    return { bg: 'bg-[#1F1F1F]', bar: 'bg-transparent' }
+    const tone =
+        line.type === 'added'
+            ? { bg: 'bg-[#1D3027]', bar: 'bg-[#4ADE80]' }
+            : line.type === 'deleted'
+              ? { bg: 'bg-[#382222]', bar: 'bg-[#F87171]' }
+              : { bg: 'bg-[#1F1F1F]', bar: 'bg-transparent' }
+    return selected ? { bg: cn(tone.bg, pickedWash), bar: pickedMarker } : tone
 }
 
 const numberClass =
@@ -370,12 +378,27 @@ export const FileDiff: React.FC<FileDiffProps> = ({
     const gapByHunk = new Map<number, HiddenGap>(gaps.map((gap) => [gap.hunkIndex, gap]))
     const endGap = gapByHunk.get(-1)
 
+    const isSplit = view === 'split' && !isPhone
     const commentWidth = paneWidth ? { width: paneWidth } : undefined
-    const inlineCard = (key: string, node: React.ReactNode) => (
-        <div key={key} className="sticky left-0 px-3 py-1.5 sm:pl-[90px]" style={commentWidth}>
-            {node}
-        </div>
-    )
+    // a comment sits under its last line (CC5), lined up with the code text: in split view
+    // under the side it belongs to
+    const inlineCard = (key: string, node: React.ReactNode, side: 'old' | 'new' = 'new') =>
+        isSplit ? (
+            <div key={key} className="flex w-full">
+                <div className="w-1/2 border-r border-[#262626] py-1.5 pl-[52px] pr-3">
+                    {side === 'old' && node}
+                </div>
+                <div className="w-1/2 py-1.5 pl-[52px] pr-3">{side === 'new' && node}</div>
+            </div>
+        ) : (
+            <div
+                key={key}
+                className="sticky left-0 py-1.5 pl-3 pr-3 sm:pl-[99px]"
+                style={commentWidth}
+            >
+                {node}
+            </div>
+        )
     const draftCards = (index: number) =>
         (byIndex.get(index) ?? []).map((draft) =>
             inlineCard(
@@ -384,7 +407,8 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     draft={draft}
                     onEdit={(text) => onEditDraft(draft.id, text)}
                     onDelete={() => onDeleteDraft(draft.id)}
-                />
+                />,
+                draft.side === 'old' ? 'old' : 'new'
             )
         )
     const composerAfter = (index: number) =>
@@ -396,7 +420,8 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                       notice={limitNotice}
                       onSubmit={submitPick}
                       onCancel={cancelPick}
-                  />
+                  />,
+                  pickedComment.side === 'old' ? 'old' : 'new'
               )
             : null
 
@@ -424,11 +449,11 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     startPick(index, event.shiftKey)
                 }}
                 className={cn(
-                    'absolute top-[1px] z-[1] flex h-[18px] w-[18px] items-center justify-center rounded-[5px] bg-[#3B82F6] text-white opacity-0 group-hover/row:opacity-100 cursor-pointer',
+                    'absolute top-[3px] z-[1] flex h-4 w-4 items-center justify-center rounded-[4px] bg-[#2A2928] text-[#EDEDEF] opacity-0 shadow-[0_0_0_1px_#3A3938] hover:bg-[#363534] group-hover/row:opacity-100 cursor-pointer',
                     className
                 )}
             >
-                <Plus className="h-3 w-3" strokeWidth={3} />
+                <Plus className="h-3 w-3" strokeWidth={2.5} />
             </button>
         )
 
@@ -460,7 +485,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                 >
                     {deleted ? '' : line.newLine}
                 </div>
-                {commentable && plusButton(index, 'left-[66px]')}
+                {commentable && plusButton(index, 'left-[68px]')}
                 <div className="flex-1 px-3 py-[1px] whitespace-pre">
                     <CodeText
                         text={line.content}
@@ -490,7 +515,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
 
     // the rows of the diff in order, with the hidden lines asked for
     const items: React.ReactNode[] = []
-    if (view === 'split' && !isPhone) {
+    if (isSplit) {
         const splitRows = toSplitRows(lines)
         const pairRow = (
             row: Extract<SplitRow, { kind: 'pair' }>,
@@ -515,6 +540,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                         className={cn(
                             'group/row relative flex w-1/2 items-stretch',
                             tone.bg,
+                            selected && pickedMarker,
                             side === 'left' && 'border-r border-[#262626]'
                         )}
                     >
@@ -524,7 +550,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                         >
                             {side === 'left' ? line.oldLine : line.newLine}
                         </div>
-                        {pickable && plusButton(index, 'left-[24px]')}
+                        {pickable && plusButton(index, 'left-[25px]')}
                         <div className="flex-1 min-w-0 px-2.5 py-[1px] whitespace-pre-wrap break-all">
                             <CodeText
                                 text={line.content}
@@ -613,7 +639,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
         const { extra, hidden, canExpand } = gapInfo(endGap)
         for (const line of extra) {
             items.push(
-                view === 'split' && !isPhone ? (
+                isSplit ? (
                     <div
                         key={`end-${line.newLine}`}
                         className="flex w-full font-mono text-[12.5px] leading-[1.65] text-[#E6E4E3] bg-[#1F1F1F]"
@@ -657,7 +683,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
             className="w-full shrink-0 flex flex-col bg-[#1F1F1F] border-b border-[#262626]"
         >
             {(onTop.length > 0 || fileComposer) && (
-                <div className="flex flex-col gap-2 bg-[var(--ws-bg,#191919)] px-3 py-2 sm:pl-[44px]">
+                <div className="flex flex-col gap-3 bg-[var(--ws-bg,#191919)] py-2.5 pl-3 pr-3 sm:pl-[99px]">
                     {onTop.map(({ draft, outdated }) => (
                         <DraftCard
                             key={draft.id}
@@ -695,17 +721,9 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                 </div>
             ) : (
                 <div
-                    className={cn(
-                        'py-0.5 w-full',
-                        view === 'split' && !isPhone ? '' : 'overflow-x-auto chat-scrollbar'
-                    )}
+                    className={cn('py-0.5 w-full', isSplit ? '' : 'overflow-x-auto chat-scrollbar')}
                 >
-                    <div
-                        className={cn(
-                            'min-w-full flex flex-col',
-                            !(view === 'split' && !isPhone) && 'w-max'
-                        )}
-                    >
+                    <div className={cn('min-w-full flex flex-col', !isSplit && 'w-max')}>
                         {items.slice(0, limit)}
                     </div>
                     {limit < items.length && <div ref={sentinelRef} className="h-px w-full" />}
@@ -741,7 +759,6 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                                 notice={limitNotice}
                                 onSubmit={submitPick}
                                 onCancel={cancelPick}
-                                className="border-0 bg-transparent"
                             />
                         </div>
                     )}

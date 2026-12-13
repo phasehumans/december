@@ -274,15 +274,17 @@ describe('the review text and its card', () => {
 })
 
 describe('comments in the Changes tab', () => {
-    test('a picked line gets a box; Add keeps a draft and shows Review with its count', () => {
+    test('a picked line gets a box; Comment keeps a draft and shows Review with its count', () => {
         renderTab()
         pickLines(3)
         const box = screen.getByRole('textbox', { name: 'Comment' })
         expect(screen.getByText('Line 41')).not.toBeNull()
         fireEvent.change(box, { target: { value: 'Keep the 404' } })
-        fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
         expect(screen.getByTestId('review-draft').textContent).toContain('Keep the 404')
-        expect(screen.getByTestId('review-draft').textContent).toContain('Pending')
+        // a quiet note (CC3): the text and its line, no Pending tag
+        expect(screen.getByTestId('review-draft').textContent).toContain('Line 41')
+        expect(screen.getByTestId('review-draft').textContent).not.toContain('Pending')
         expect(screen.getByRole('button', { name: /^Review/ }).textContent).toContain('1')
         // kept in this browser for the session (CM3-A)
         expect(window.localStorage.getItem(`december.changes.${SESSION}`)).toContain('Keep the 404')
@@ -308,14 +310,22 @@ describe('comments in the Changes tab', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), {
             target: { value: 'first' },
         })
-        fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-        fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+        fireEvent.click(screen.getByRole('button', { name: 'More for comment' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
         fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), {
             target: { value: 'second' },
         })
         fireEvent.click(screen.getByRole('button', { name: 'Save' }))
         expect(screen.getByTestId('review-draft').textContent).toContain('second')
-        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+        // a click on the text edits too
+        fireEvent.click(screen.getByRole('button', { name: 'second' }))
+        expect(
+            (screen.getByRole('textbox', { name: 'Comment' }) as HTMLTextAreaElement).value
+        ).toBe('second')
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        fireEvent.click(screen.getByRole('button', { name: 'More for comment' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
         expect(screen.queryByTestId('review-draft')).toBeNull()
         expect(screen.queryByRole('button', { name: /^Review/ })).toBeNull()
     })
@@ -328,7 +338,7 @@ describe('comments in the Changes tab', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), {
             target: { value: 'Keep the 404' },
         })
-        fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
         fireEvent.click(screen.getByRole('button', { name: /^Review/ }))
         fireEvent.change(screen.getByRole('textbox', { name: 'Review note' }), {
             target: { value: 'Run the tests' },
@@ -359,7 +369,7 @@ describe('comments in the Changes tab', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), {
             target: { value: 'x' },
         })
-        fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
         fireEvent.click(screen.getByRole('button', { name: /^Review/ }))
         fireEvent.click(screen.getByRole('button', { name: 'Send to December' }))
         expect(screen.getByText('Could not send. Open the chat and try again.')).not.toBeNull()
@@ -373,7 +383,7 @@ describe('comments in the Changes tab', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), {
             target: { value: 'Split this file' },
         })
-        fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
         const draft = screen.getByTestId('review-draft')
         expect(draft.textContent).toContain('File')
         expect(useChangesState.getState().sessions[SESSION]!.drafts[0]).toMatchObject({

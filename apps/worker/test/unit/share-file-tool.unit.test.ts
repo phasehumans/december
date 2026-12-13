@@ -4,6 +4,7 @@ import { describe, expect, it } from 'bun:test'
 import { artifactContentType } from '../../src/artifacts'
 import {
     createShareFileTool,
+    isWorkspaceCodeFile,
     resolveSharePath,
     SHARE_FILE_TOOL_NAME,
 } from '../../src/share-file-tool'
@@ -137,6 +138,25 @@ describe('share_file tool', () => {
         await run({ path: "/tmp/a'; rm -rf / #.txt" })
 
         expect(sandbox.commands).toEqual([`stat -L -c '%F|%s' -- '/tmp/a'\\''; rm -rf / #.txt'`])
+    })
+
+    it('refuses code of the project in /workspace and still shares an html report outside it', async () => {
+        const bytes = new TextEncoder().encode('<h1>hi</h1>')
+        const { run, rows } = setup({
+            '/workspace/index.html': { stat: 'regular file|11', bytes },
+            '/home/user/reports/summary.html': { stat: 'regular file|11', bytes },
+        })
+        expect(await run({ path: 'index.html' })).toStartWith(
+            'Error: /workspace/index.html is code of the project.'
+        )
+        expect(await run({ path: '/workspace/src/app.tsx' })).toStartWith('Error:')
+        expect(rows).toHaveLength(0)
+        expect(await run({ path: '/home/user/reports/summary.html' })).toStartWith(
+            'Shared summary.html'
+        )
+        expect(isWorkspaceCodeFile('/workspace/out/report.md')).toBe(false)
+        expect(isWorkspaceCodeFile('/workspace/out/data.csv')).toBe(false)
+        expect(isWorkspaceCodeFile('/workspace/site/style.css')).toBe(true)
     })
 
     it('refuses a folder', async () => {

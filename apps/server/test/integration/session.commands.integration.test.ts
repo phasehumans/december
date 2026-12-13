@@ -413,6 +413,92 @@ describe('Session commands (#632)', () => {
         })
     })
 
+    describe('Editor Search view', () => {
+        it('searches the files of the machine, grouped data per line', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = 'src/a.ts:3:  const hello = 1\nREADME.md:1:# Hello\n'
+            const res = await as(ownerToken)
+                .get(`/${session.id}/files/search`)
+                .query({ q: 'hello' })
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({
+                matches: [
+                    {
+                        path: 'src/a.ts',
+                        line: 3,
+                        preview: 'const hello = 1',
+                        matchStart: 6,
+                        matchLength: 5,
+                    },
+                    {
+                        path: 'README.md',
+                        line: 1,
+                        preview: '# Hello',
+                        matchStart: 2,
+                        matchLength: 5,
+                    },
+                ],
+                truncated: false,
+            })
+            const command = sandboxCommands[0]?.command ?? ''
+            expect(command).toContain(
+                'git -c core.quotepath=off grep --untracked -n -I --no-color -F -i'
+            )
+            expect(command).toContain("-e 'hello'")
+            expect(command).toContain('grep -rnIF -i --exclude-dir=node_modules --exclude-dir=.git')
+        })
+
+        it('match case leaves out -i; the text is quoted', async () => {
+            const session = await makeSession(1, machine)
+            const res = await as(ownerToken)
+                .get(`/${session.id}/files/search`)
+                .query({ q: "it's $(x)", case: '1' })
+            expect(res.status).toBe(200)
+            const command = sandboxCommands[0]?.command ?? ''
+            expect(command).not.toContain(' -i ')
+            expect(command).toContain(`-e 'it'\\''s $(x)'`)
+        })
+
+        it('says when there were more than 300 lines', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = Array.from({ length: 301 }, (_, i) => `a.ts:${i + 1}:x`).join('\n')
+            const res = await as(ownerToken).get(`/${session.id}/files/search`).query({ q: 'x' })
+            expect(res.body.data.matches).toHaveLength(300)
+            expect(res.body.data.truncated).toBe(true)
+        })
+
+        it('refuses a missing, long or two-line q (400)', async () => {
+            const session = await makeSession(1, machine)
+            for (const query of [
+                {},
+                { q: '' },
+                { q: 'x'.repeat(201) },
+                { q: 'a\nb' },
+                { q: 'a', case: '2' },
+            ]) {
+                const res = await as(ownerToken).get(`/${session.id}/files/search`).query(query)
+                expect(res.status).toBe(400)
+            }
+            expect(sandboxCommands).toHaveLength(0)
+        })
+
+        it('needs the owner and a running machine', async () => {
+            const session = await makeSession(1, machine)
+            expect(
+                (await as(otherToken).get(`/${session.id}/files/search`).query({ q: 'x' })).status
+            ).toBe(404)
+            const none = await makeSession(1)
+            expect(
+                (await as(ownerToken).get(`/${none.id}/files/search`).query({ q: 'x' })).status
+            ).toBe(409)
+            const paused = await makeSession(1, { vmId: 'sbx-paused', sandboxStatus: 'PAUSED' })
+            expect(
+                (await as(ownerToken).get(`/${paused.id}/files/search`).query({ q: 'x' })).status
+            ).toBe(409)
+            expect(sandboxCommands).toHaveLength(0)
+        })
+    })
+
     describe('Files tab', () => {
         it('lists the files of the machine, sorted', async () => {
             const session = await makeSession(1, machine)
