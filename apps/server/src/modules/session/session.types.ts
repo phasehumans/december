@@ -132,6 +132,8 @@ export type CreateSession = {
     openPullRequest?: boolean
     disabledPlugins?: string[]
     disabledMcps?: string[]
+    /** the web's new session: ask GitHub if December can see the repo and branch first */
+    checkRepo?: boolean
 }
 
 export type ResolveTurnConfig = {
@@ -613,6 +615,8 @@ export type ReadSessionPullRequest = {
 export type ResolvePullRequestUserToken = {
     userId: string
     gitProvider: 'GITHUB' | 'GITLAB'
+    /** the repo owner: picks the GitHub App installation on that account */
+    owner?: string
 }
 
 /** "Create pull request": opens the pull request of the branch a run already pushed */
@@ -918,4 +922,42 @@ export type RunningSandbox = {
 
 export type StopRunningSandboxes = {
     userId: string
+}
+
+/** a GitHub repo as one user's token sees it (repo + git flow, S2) */
+export type ReadGithubRepo = {
+    owner: string
+    name: string
+    /** null asks with no token: a public repo still answers */
+    token: string | null
+}
+
+/**
+ * GitHub's answer about a repo or a branch. `unknown`: GitHub is down, rate limited or
+ * unreachable, so the caller does not block on it
+ */
+export type GithubRepoRead =
+    | { state: 'found'; defaultBranch: string | null }
+    | { state: 'missing' }
+    | { state: 'unknown' }
+
+export type ReadGithubBranch = ReadGithubRepo & { branch: string }
+
+export type GithubBranchRead = { state: 'found' } | { state: 'missing' } | { state: 'unknown' }
+
+export type CheckRepoAccess = {
+    userId: string
+    owner: string
+    name: string
+    branch?: string
+}
+
+export type ClearSessionRepo = {
+    userId: string
+    sessionId: string
+}
+
+export type QueuePushWork = {
+    userId: string
+    sessionId: string
 }

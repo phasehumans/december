@@ -5,8 +5,10 @@ import { AssistantTurn } from './AssistantTurn'
 import { ChatMessage } from './ChatMessage'
 import { ChatPromptInput } from './ChatPromptInput'
 import { ChatScrollRuler, USER_MESSAGE_ATTR } from './ChatScrollRuler'
+import { ComputerChatLine } from './ComputerChatLine'
 import { LiveLine } from './LiveLine'
 import { PlanStrip } from './PlanStrip'
+import { NotPushedLine, PullRequestCard, useChatPullRequest } from './PullRequestCard'
 import { QueuedMessages } from './QueuedMessages'
 import { SpendLimitQuestionCard } from './SpendLimitQuestionCard'
 import { NoticeDivider } from './StepRows'
@@ -22,8 +24,9 @@ import {
     planInMessage,
     planProgress,
 } from '@/features/chat/lib/agentPlan'
-import { groupChatRows } from '@/features/chat/lib/turnItems'
+import { groupChatRows, pullRequestAnchorKey } from '@/features/chat/lib/turnItems'
 import { generationAPI } from '@/features/generation/api/generation'
+import { lastPlanFinisherId } from '@/features/preview/lib/pullRequestState'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cn } from '@/shared/lib/utils'
 
@@ -257,6 +260,25 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         lastPromptAt ??
         runStartRef.current
 
+    // PR2-C: the session's pull request as a card after the turn it opened in; while that
+    // turn still runs, or when no turn fits, at the end of the chat
+    const chatPullRequest = useChatPullRequest(projectId)
+    const pullRequestAnchor = React.useMemo(
+        () =>
+            chatPullRequest
+                ? pullRequestAnchorKey(rows, chatPullRequest.openedAt, lastPlanFinisherId(messages))
+                : null,
+        [chatPullRequest, rows, messages]
+    )
+    const pullRequestAfterRow =
+        pullRequestAnchor !== null &&
+        !(liveTurnIndex >= 0 && rows[liveTurnIndex]?.key === pullRequestAnchor)
+    const pullRequestCard = chatPullRequest ? (
+        <PullRequestCard pullRequest={chatPullRequest} />
+    ) : (
+        <NotPushedLine />
+    )
+
     const isWorking = isGenerating || isApplyingEdit
     const plan = React.useMemo(() => planProgress(latestPlan(messages)), [messages])
     const showPlanStrip = Boolean(isWorking && plan && !plan.allDone)
@@ -316,18 +338,22 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     }
                     const facts = turnFacts.get(row.key)
                     return (
-                        <AssistantTurn
-                            key={row.key}
-                            messages={row.messages}
-                            live={index === liveTurnIndex}
-                            planOpenBefore={facts?.planOpenBefore ?? false}
-                            promptCreatedAt={facts?.promptCreatedAt}
-                            finishesPlan={facts?.finishesPlan ?? false}
-                            sessionId={projectId}
-                            onRetry={
-                                index === lastTurnIndex && !isWorking ? handleRetry : undefined
-                            }
-                        />
+                        <React.Fragment key={row.key}>
+                            <AssistantTurn
+                                messages={row.messages}
+                                live={index === liveTurnIndex}
+                                planOpenBefore={facts?.planOpenBefore ?? false}
+                                promptCreatedAt={facts?.promptCreatedAt}
+                                finishesPlan={facts?.finishesPlan ?? false}
+                                sessionId={projectId}
+                                onRetry={
+                                    index === lastTurnIndex && !isWorking ? handleRetry : undefined
+                                }
+                            />
+                            {pullRequestAfterRow &&
+                                row.key === pullRequestAnchor &&
+                                pullRequestCard}
+                        </React.Fragment>
                     )
                 })
             )}
@@ -339,6 +365,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     turnStartedAt={turnStartedAt}
                 />
             )}
+            {!showSkeleton && !pullRequestAfterRow && pullRequestCard}
             {/* a session paused at a spend limit asks "Continue?" here (#638) */}
             {projectId && isAuthenticated && (
                 <SpendLimitQuestionCard sessionId={projectId} isRunning={isGenerating} />
@@ -368,6 +395,12 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                 </button>
             )}
             <QueuedMessages sessionId={projectId} isWorking={isWorking} />
+            {/* MB5-B: the agent uses the computer; phones only (the hidden desktop chat of a
+                phone page does not show it). It sits over the notice and the plan, which are
+                joined to the box */}
+            {mode === 'mobile' && (
+                <ComputerChatLine sessionId={projectId} isGenerating={isGenerating} />
+            )}
             {/* a notice and the plan sit on the box like the strip under the Home box: their
                 bottom edge tucks behind its top */}
             {notice}
@@ -435,7 +468,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                         onScroll={handleScroll}
                         className={cn(
                             'relative flex-1 overflow-y-auto overflow-x-hidden p-5 space-y-4 chat-scrollbar',
-                            isRulerShown && 'no-scrollbar pr-9'
+                            isRulerShown && 'no-scrollbar pr-6'
                         )}
                     >
                         <div

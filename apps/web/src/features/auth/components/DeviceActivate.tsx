@@ -57,7 +57,7 @@ type Status = 'idle' | 'verifying' | 'success' | 'used' | 'error'
 const BAD_CODE_MESSAGE = 'This code is not valid or has expired.'
 
 const codeInputClass =
-    'w-full h-11 bg-[#141414] border border-[#2A2A2A] rounded-md text-white text-center tracking-[0.25em] font-mono text-base outline-none focus:border-[#87b2f4] transition-colors placeholder-[#444444]'
+    'w-full h-11 bg-[#141414] border border-[#2A2A2A] rounded-md text-white text-center tracking-[0.25em] font-mono text-base outline-none focus:border-[#525252] transition-colors placeholder-[#7B7A79]'
 
 export const DeviceActivate: React.FC = () => {
     const queryClient = useQueryClient()
@@ -241,13 +241,13 @@ export const DeviceActivate: React.FC = () => {
     if (!profile) {
         return (
             <>
-                <AuthPageShell line="Log in to continue to December CLI">
+                <AuthPageShell line="Sign in to continue to December CLI">
                     <button
                         type="button"
                         onClick={() => setShowAuthModal(true)}
                         className={authPrimaryButtonClass}
                     >
-                        Log in
+                        Sign in
                     </button>
                 </AuthPageShell>
                 {authModal}
@@ -294,7 +294,10 @@ export const DeviceActivate: React.FC = () => {
                     />
 
                     {status === 'error' && (
-                        <p role="alert" className="font-sans text-xs text-red-400 px-1 text-center">
+                        <p
+                            role="alert"
+                            className="font-sans text-[13px] text-[#F87171] px-1 text-center"
+                        >
                             {errorMessage}
                         </p>
                     )}
@@ -304,11 +307,11 @@ export const DeviceActivate: React.FC = () => {
                         disabled={isVerifying || !isReady}
                         className={authPrimaryButtonClass}
                     >
-                        {isVerifying ? 'Authorizing...' : 'Authorize'}
+                        {isVerifying ? 'Authorizing…' : 'Authorize'}
                     </button>
                 </form>
 
-                <div className="mt-4 flex justify-center font-sans text-xs text-[#888888]">
+                <div className="mt-4 flex justify-center font-sans text-[13px] text-[#8F8E8D]">
                     <button
                         type="button"
                         onClick={() => void handleSwitchAccount()}

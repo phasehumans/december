@@ -2,6 +2,7 @@ import { Copy, MoreHorizontal, X, XCircle } from 'lucide-react'
 import React from 'react'
 
 import { EditorMenu, menuPointAt, type EditorMenuPoint } from './EditorMenu'
+import { FileIcon } from './FileIcon'
 
 import type { MenuRowSpec } from '@/features/sessions/components/SessionMenu'
 
@@ -16,7 +17,8 @@ const iconButtonClass =
 /**
  * The open files above the editor (I3): a single click opened a preview (italic name), a
  * double click or an edit keeps it. The dot is unsaved text; × closes, and so does a
- * middle click. Right-click or ⋯: Close, Close others, Copy path.
+ * middle click. Right-click: Close, Close others, Copy path. ⋯ (S3-B): the open file's rows
+ * and Copy path; Close stays on × and the right-click menu.
  */
 export const EditorTabs: React.FC<{
     tabs: EditorTab[]
@@ -27,7 +29,6 @@ export const EditorTabs: React.FC<{
     onClose: (path: string) => void
     onCloseOthers: (path: string) => void
     onCopyPath: (path: string) => void
-    onQuickOpen: () => void
     /** the open file's rows of the ⋯ menu: Format document, Word wrap, Auto save */
     editorRows?: MenuRowSpec[]
     /** buttons at the strip's end: Preview (FL2), Text / Picture (FL1) */
@@ -41,13 +42,17 @@ export const EditorTabs: React.FC<{
     onClose,
     onCloseOthers,
     onCopyPath,
-    onQuickOpen,
     editorRows = [],
     endActions,
 }) => {
     const hostRef = React.useRef<HTMLDivElement | null>(null)
     const stripRef = React.useRef<HTMLDivElement | null>(null)
-    const [menu, setMenu] = React.useState<{ path: string; point: EditorMenuPoint } | null>(null)
+    const [menu, setMenu] = React.useState<{
+        path: string
+        point: EditorMenuPoint
+        /** ⋯ has no Close rows (S3-B) */
+        fromMore: boolean
+    } | null>(null)
     const closeMenu = React.useCallback(() => setMenu(null), [])
     const hints = React.useMemo(() => tabFolderHints(tabs), [tabs])
 
@@ -88,27 +93,29 @@ export const EditorTabs: React.FC<{
         }
     }, [measureMore])
 
-    const openMenuAt = (path: string, clientX: number, clientY: number) => {
+    const openMenuAt = (path: string, clientX: number, clientY: number, fromMore = false) => {
         if (!hostRef.current) return
-        setMenu({ path, point: menuPointAt(hostRef.current, clientX, clientY) })
+        setMenu({ path, point: menuPointAt(hostRef.current, clientX, clientY), fromMore })
     }
 
-    const menuGroups = (path: string): MenuRowSpec[][] => [
+    const menuGroups = (path: string, fromMore: boolean): MenuRowSpec[][] => [
         path === activePath ? editorRows : [],
-        [
-            {
-                id: 'close',
-                label: 'Close',
-                icon: <X className={menuIconClass} />,
-                onClick: () => onClose(path),
-            },
-            {
-                id: 'close-others',
-                label: 'Close others',
-                icon: <XCircle className={menuIconClass} />,
-                onClick: () => onCloseOthers(path),
-            },
-        ],
+        fromMore
+            ? []
+            : [
+                  {
+                      id: 'close',
+                      label: 'Close',
+                      icon: <X className={menuIconClass} />,
+                      onClick: () => onClose(path),
+                  },
+                  {
+                      id: 'close-others',
+                      label: 'Close others',
+                      icon: <XCircle className={menuIconClass} />,
+                      onClick: () => onCloseOthers(path),
+                  },
+              ],
         [
             {
                 id: 'copy-path',
@@ -176,6 +183,7 @@ export const EditorTabs: React.FC<{
                                     : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
                             )}
                         >
+                            <FileIcon path={tab.path} className="mr-0.5" />
                             <span className={cn('truncate', tab.preview && 'italic')}>{name}</span>
                             {hint && (
                                 <span className="truncate text-[11.5px] font-normal text-[#6B6A69]">
@@ -224,27 +232,19 @@ export const EditorTabs: React.FC<{
                         aria-expanded={menu !== null}
                         onClick={(event) => {
                             const box = event.currentTarget.getBoundingClientRect()
-                            openMenuAt(activePath, box.right - 215, box.bottom + 4)
+                            openMenuAt(activePath, box.right - 215, box.bottom + 4, true)
                         }}
                         className={iconButtonClass}
                     >
                         <MoreHorizontal className="w-4 h-4" />
                     </button>
                 )}
-                <button
-                    type="button"
-                    onClick={onQuickOpen}
-                    aria-label="Go to file"
-                    className="shrink-0 font-mono text-[11px] text-[#6B6A69] border border-[#2A2A2A] rounded-[5px] px-1.5 hover:text-[#D6D5D4] outline-none cursor-pointer"
-                >
-                    ⌘P
-                </button>
             </div>
             {menu && (
                 <EditorMenu
                     label={nameOf(menu.path)}
                     point={menu.point}
-                    groups={menuGroups(menu.path)}
+                    groups={menuGroups(menu.path, menu.fromMore)}
                     onClose={closeMenu}
                     returnFocusRef={stripRef}
                 />
@@ -252,14 +252,3 @@ export const EditorTabs: React.FC<{
         </div>
     )
 }
-
-/** the path of the open file under the tabs (I4, U6-B): one plain line, like a Changes file */
-export const Breadcrumb: React.FC<{ path: string }> = ({ path }) => (
-    <nav
-        aria-label="Path"
-        title={path}
-        className="h-8 shrink-0 flex items-center px-3.5 border-b border-[#262626] font-sans text-[12.5px] text-[#D6D5D4] whitespace-nowrap overflow-hidden select-none"
-    >
-        <span className="truncate">{path}</span>
-    </nav>
-)

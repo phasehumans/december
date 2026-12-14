@@ -32,6 +32,8 @@ const MAX_SHELLS = 4
 const DEFAULT_SHELL_ID = 's1'
 const SHELL_ID = /^s[1-4]$/
 const MAX_SHELL_NAME_LENGTH = 32
+// W6: a terminal size from the web is a whole number from 1 to 1000
+const MAX_TERMINAL_SIZE = 1000
 
 /** session id to its shells, by shell id */
 const ptySessions = new Map<string, Map<string, TerminalPtySession>>()
@@ -177,12 +179,16 @@ const shellsOf = (sessionId: string): TerminalPtySession[] =>
         (a, b) => shellNumber(a.shellId) - shellNumber(b.shellId)
     )
 
+/** one shell for the shell switch, with its pid when it runs (V5) */
+const toShellInfo = (shell: TerminalPtySession): TerminalShellInfo => ({
+    id: shell.shellId,
+    name: shell.name,
+    ...(shell.pid > 0 && { pid: shell.pid }),
+})
+
 /** the shell switch of every open terminal of the session (TM2-B) */
 const publishShells = async (sessionId: string): Promise<void> => {
-    const shells: TerminalShellInfo[] = shellsOf(sessionId).map((shell) => ({
-        id: shell.shellId,
-        name: shell.name,
-    }))
+    const shells = shellsOf(sessionId).map(toShellInfo)
     await publish(`session_terminal_shells:${sessionId}`, JSON.stringify({ shells }))
 }
 
@@ -251,18 +257,28 @@ const newPtySession = (
     isSending: false,
 })
 
+/** W6: a size the PTY can take: a whole number from 1 to 1000 */
+const isTerminalSize = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_TERMINAL_SIZE
+
 const queueInput = (session: TerminalPtySession, input: string) => {
     const queued = session.inputQueue.reduce((sum, item) => sum + item.length, 0)
     if (queued + input.length > MAX_INPUT_QUEUE_LENGTH) return
     session.inputQueue.push(input)
 }
 
+/**
+ * Output of one PTY. Its own streaming decoder keeps a character that is split over two
+ * chunks (日, an emoji) whole: the first bytes wait for the rest (W2).
+ */
 const handleOutputChunk = async (
     sessionId: string,
     shellId: string,
-    chunk: Uint8Array | string
+    chunk: Uint8Array | string,
+    decoder: TextDecoder
 ): Promise<void> => {
-    const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf-8')
+    const text = typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
+    if (!text) return
     const session = getShell(sessionId, shellId)
     if (session) {
         session.buffer += text
@@ -273,6 +289,9 @@ const handleOutputChunk = async (
     await broadcastTerminalData(sessionId, shellId, text)
 }
 
+// the longest one send of keys may take; the SDK's own limit is a minute
+const SEND_INPUT_TIMEOUT_MS = 8_000
+
 const sendInputToPty = async (
     sandbox: any,
     pid: number,
@@ -281,9 +300,15 @@ const sendInputToPty = async (
 ): Promise<void> => {
     const payload = Buffer.from(input)
     if (sandbox?.pty && typeof sandbox.pty.sendInput === 'function') {
-        await sandbox.pty.sendInput(pid, payload).catch(() => {
-            // Intentionally swallowed: PTY sendInput fallback
-        })
+        // a slow trip to E2B (seen up to 2.5 s) must not hold every later key for a minute
+        await sandbox.pty
+            .sendInput(pid, payload, { requestTimeoutMs: SEND_INPUT_TIMEOUT_MS })
+            .catch((error: unknown) => {
+                console.warn(
+                    `[TerminalBridgeService] keys to pid ${pid} not sent:`,
+                    (error as Error)?.message || error
+                )
+            })
     } else if (handle && typeof handle.sendStdin === 'function') {
         await handle.sendStdin(input).catch(() => {
             // Intentionally swallowed: Handle sendStdin fallback
@@ -398,6 +423,10 @@ const ensurePtySession = async (
     }
 
     const session: TerminalPtySession = existing || newPtySession(sessionId, shellId, cols, rows)
+    // the first shell of the session: the terminal says it starts, then that it is ready
+    const startsTerminal = !shellsOf(sessionId).some(
+        (shell) => shell.shellId !== shellId && shell.pid > 0
+    )
 
     session.isSpawning = true
     putShell(session)
@@ -410,9 +439,11 @@ const ensurePtySession = async (
         let pid = 0
 
         if (sandbox.pty && typeof sandbox.pty.create === 'function') {
-            await publishStatus(sessionId, 'starting')
-            const openPty = (cwd: string) =>
-                sandbox.pty.create({
+            // F2: a new shell beside a running one does not cover the terminal with "starting"
+            if (startsTerminal) await publishStatus(sessionId, 'starting')
+            const openPty = (cwd: string) => {
+                const decoder = new TextDecoder('utf-8')
+                return sandbox.pty.create({
                     cols: effectiveCols,
                     rows: effectiveRows,
                     cwd,
@@ -423,9 +454,10 @@ const ensurePtySession = async (
                         COLORTERM: 'truecolor',
                     },
                     onData: (chunk: Uint8Array | string) => {
-                        void handleOutputChunk(sessionId, shellId, chunk)
+                        void handleOutputChunk(sessionId, shellId, chunk, decoder)
                     },
                 })
+            }
             // a session with no repository has no /workspace: the shell opens in the home folder
             handle = await openPty(WORKSPACE_DIR).catch((error: unknown) => {
                 console.warn(
@@ -452,12 +484,14 @@ const ensurePtySession = async (
         }
 
         if (pid > 0) {
-            await publishStatus(sessionId, 'ready')
+            if (startsTerminal) await publishStatus(sessionId, 'ready')
             watchShellEnd(sessionId, shellId, handle, pid)
         }
         return session
     } catch (err) {
         session.isSpawning = false
+        // W1: keys for a shell that did not start never run later
+        session.inputQueue = []
         console.error(
             `[TerminalBridgeService] Failed to create PTY ${shellId} for session ${sessionId}:`,
             err
@@ -466,8 +500,14 @@ const ensurePtySession = async (
     }
 }
 
-/** no shell can start now: say why, and give the session up */
+/**
+ * No shell can start now: say why, and give the session up. The keys that waited for a
+ * shell are dropped (W1): they must not run when the computer starts again, maybe days later.
+ */
 const reportNoShell = async (sessionId: string) => {
+    for (const shell of shellsOf(sessionId)) {
+        if (shell.pid <= 0) shell.inputQueue = []
+    }
     const state = await E2BSandboxService.readSandboxState(sessionId)
     await publishStatus(sessionId, toTerminalStatus(state))
     await releaseSession(sessionId)
@@ -523,6 +563,8 @@ const handleTerminalInput = async (data: HandleTerminalInputInput): Promise<void
 
 const handleTerminalResize = async (data: HandleTerminalResizeInput): Promise<void> => {
     const { sessionId, shellId = DEFAULT_SHELL_ID, cols, rows } = data
+    // W6: the server checks the size too; a bad one never reaches the saved size or the PTY
+    if (!isTerminalSize(cols) || !isTerminalSize(rows)) return
     await jobs.run(sessionId, async () => {
         const session = getShell(sessionId, shellId)
         if (!session) return
@@ -830,8 +872,7 @@ const getPtySession = (
 ): TerminalPtySession | undefined => getShell(sessionId, shellId)
 
 /** the shells of a session, for tests and the shell switch */
-const listShells = (sessionId: string): TerminalShellInfo[] =>
-    shellsOf(sessionId).map((shell) => ({ id: shell.shellId, name: shell.name }))
+const listShells = (sessionId: string): TerminalShellInfo[] => shellsOf(sessionId).map(toShellInfo)
 
 const resetForTesting = (): void => {
     ptySessions.clear()

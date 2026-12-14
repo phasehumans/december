@@ -165,18 +165,19 @@ describe('Editor tab', () => {
         expect(screen.getByRole('dialog', { name: 'Go to file' })).toBeTruthy()
     })
 
-    test('no sandbox: says so', () => {
+    test('no computer: says so', () => {
         renderEditor({ machineStatus: 'none' })
-        expect(screen.getByText('No sandbox running')).toBeTruthy()
+        expect(screen.getByText('No computer running')).toBeTruthy()
     })
 
-    test('a requested file opens as a kept tab, with its path under the tabs', async () => {
+    test('a requested file opens as a kept tab, its path on the tab (S1-B)', async () => {
         renderEditor({ request: { path: '/src/app.ts', id: 1 } })
         await openedText(/const a = 1/)
         const tab = screen.getByRole('tab', { name: /app\.ts/ })
         expect(tab.getAttribute('aria-selected')).toBe('true')
         expect(tab.getAttribute('data-preview')).toBe(null)
-        expect(screen.getByRole('navigation', { name: 'Path' }).textContent).toBe('src/app.ts')
+        expect(tab.getAttribute('title')).toBe('src/app.ts')
+        expect(screen.queryByRole('navigation', { name: 'Path' })).toBeNull()
     })
 
     test('typing shows the unsaved dot; ⌘S saves to the sandbox and clears it', async () => {
@@ -216,7 +217,7 @@ describe('Editor tab', () => {
         expect(screen.getByTestId('editor-unsaved')).toBeTruthy()
     })
 
-    test('paused: read only with Resume, and nothing is typed', async () => {
+    test('paused: the drawing with Resume covers a read only file (P1-A)', async () => {
         let resumed = 0
         renderEditor({
             request: { path: 'src/app.ts', id: 1 },
@@ -226,7 +227,7 @@ describe('Editor tab', () => {
             },
         })
         await openedText(/const a = 1/)
-        expect(screen.getByText('Paused, read only')).toBeTruthy()
+        expect(screen.getByText('The computer is paused')).toBeTruthy()
         expect(editorView().state.readOnly).toBe(true)
         fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
         expect(resumed).toBe(1)

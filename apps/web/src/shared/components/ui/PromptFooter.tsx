@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { BottomSheet, SheetHeader } from './BottomSheet'
 import { Icons } from './Icons'
+import { Spinner } from './Spinner'
 
 import type { BillingSource, ReasoningLevel } from '@/features/home/model-selection'
 import type { SlashCommand } from '@/features/home/slash/commands'
@@ -85,9 +86,9 @@ interface PromptFooterProps {
 }
 
 const iconButtonClass =
-    'flex items-center justify-center w-8 h-8 rounded-full text-[#8E8E8E] transition-all hover:bg-white/5 hover:text-white outline-none cursor-pointer touch-manipulation'
+    'flex items-center justify-center w-8 h-8 rounded-full text-[#8F8E8D] transition-colors hover:bg-white/[0.06] hover:text-white outline-none cursor-pointer touch-manipulation'
 const tooltipClass =
-    'absolute bottom-[calc(100%+6px)] z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none'
+    'absolute bottom-[calc(100%+6px)] z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-popover-in pointer-events-none'
 const plusIconClass = 'w-4 h-4 text-[#8F8E8D]'
 /** the filled circle of + and /: smaller than the 32px tap area */
 const circleClass =
@@ -381,16 +382,16 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     toggleListening()
                 }}
                 className={cn(
-                    'flex items-center justify-center rounded-full transition-all outline-none touch-manipulation',
+                    'flex items-center justify-center rounded-full transition-colors outline-none touch-manipulation',
                     buttonSize,
                     isListening
                         ? 'bg-white/10 text-white'
-                        : 'text-[#8E8E8E] hover:bg-white/5 hover:text-white'
+                        : 'text-[#8F8E8D] hover:bg-white/[0.06] hover:text-white'
                 )}
             >
                 <Icons.Microphone className="w-[14px] h-[14px] stroke-[2.5px] relative z-10" />
             </button>
-            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
+            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-popover-in pointer-events-none">
                 <span className="text-[12px] font-medium text-[#EDEDEF]">
                     {isListening ? 'Stop listening' : 'Record voice prompt'}
                 </span>
@@ -404,7 +405,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
             title="Stop"
             onClick={onStop}
             className={cn(
-                'flex items-center justify-center rounded-full bg-[#2C2C2E] text-[#D6D5D4] hover:bg-[#3A3A3C] transition-colors duration-200 outline-none touch-manipulation',
+                'flex items-center justify-center rounded-full bg-[#2A2928] text-[#D6D5D4] hover:bg-[#333231] transition-colors duration-200 outline-none touch-manipulation',
                 buttonSize
             )}
         >
@@ -422,22 +423,18 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     buttonSize,
                     hasInput && !sendBlocked
                         ? 'bg-[#D6D5D4] text-black hover:bg-white'
-                        : 'bg-[#2C2C2E] text-[#4A4A4A] cursor-not-allowed'
+                        : 'bg-[#2A2928] text-[#6E6D6C] cursor-not-allowed'
                 )}
             >
                 {sendBlocked ? (
-                    <div className="w-4 h-4 border-2 border-neutral-500 border-t-neutral-800 rounded-full animate-spin" />
+                    <Spinner className="text-[#8E8D8C]" />
                 ) : (
                     <Icons.ArrowRight className="w-4 h-4 stroke-[2px]" />
                 )}
             </button>
-            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/submitbtn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
+            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/submitbtn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-popover-in pointer-events-none">
                 <span className="text-[12px] font-medium text-[#EDEDEF]">
-                    {!hasInput
-                        ? 'Prompt required'
-                        : sendBlocked
-                          ? 'Generating...'
-                          : 'Enter to send'}
+                    {!hasInput ? 'Prompt required' : sendBlocked ? 'Generating…' : 'Enter to send'}
                 </span>
             </div>
         </div>

@@ -234,7 +234,7 @@ describe('status strip under the Home prompt box', () => {
     test('no credits: Add credits opens billing', () => {
         renderHome({ creditBalance: 0 })
         const strip = screen.getByTestId('home-status-strip')
-        expect(within(strip).getByText('Credits: $ 0.00')).not.toBeNull()
+        expect(within(strip).getByText('Credits: $0.00')).not.toBeNull()
         fireEvent.click(within(strip).getByText('Add credits'))
         expect(screen.getByTestId('location').textContent).toBe('/settings/billing')
     })
@@ -309,7 +309,7 @@ describe('tabs under the Home prompt box', () => {
     test('nothing runs: the newest sessions fill the rows', async () => {
         renderHome({ sessions: sessions.map((row) => ({ ...row, vmStatus: 'STOPPED' })) })
         const tabs = screen.getByTestId('home-tabs')
-        expect(await within(tabs).findByText('PR 412 · 2h ago')).not.toBeNull()
+        expect(await within(tabs).findByText('PR #412 · 2h ago')).not.toBeNull()
         expect(within(tabs).getByText('Search modal redesign')).not.toBeNull()
         expect(within(tabs).queryByText('Sixth session')).toBeNull()
         expect(within(tabs).queryByText('Old search')).toBeNull()
@@ -369,7 +369,7 @@ describe('tabs under the Home prompt box', () => {
             sessions: [session('m1', 'Merged work', 30, { prNumber: 5, prState: 'merged' })],
         })
         fireEvent.click(screen.getByRole('tab', { name: /Pull requests/ }))
-        expect(await screen.findByText('No open pull requests.')).not.toBeNull()
+        expect(await screen.findByText('No open pull requests')).not.toBeNull()
         expect(screen.queryByText('Merged work')).toBeNull()
         fireEvent.click(screen.getAllByText('View all')[0])
         expect(screen.getByTestId('location').textContent).toBe('/pull-requests')
@@ -378,15 +378,15 @@ describe('tabs under the Home prompt box', () => {
     test('no pull requests ever: one line, no View all', async () => {
         renderHome({ sessions: [session('x1', 'No pull request here', 30)] })
         fireEvent.click(screen.getByRole('tab', { name: /Pull requests/ }))
-        expect(await screen.findByText('No pull requests yet.')).not.toBeNull()
+        expect(await screen.findByText('No pull requests yet')).not.toBeNull()
         expect(screen.queryByText('View all')).toBeNull()
     })
 
     test('a failed load says so, and Try again reads the list again', async () => {
         let fails = true
         renderHome({ listFails: () => fails })
-        expect(await screen.findByText('Could not load sessions.')).not.toBeNull()
-        expect(screen.queryByText('No sessions yet.')).toBeNull()
+        expect(await screen.findByText('Could not load sessions')).not.toBeNull()
+        expect(screen.queryByText('No sessions yet')).toBeNull()
         fails = false
         fireEvent.click(screen.getByText('Try again'))
         expect(await screen.findByText('Fix login redirect loop')).not.toBeNull()
@@ -421,7 +421,7 @@ describe('tabs under the Home prompt box', () => {
 
     test('a new account sees one line', async () => {
         renderHome({ sessions: [] })
-        expect(await screen.findByText('No sessions yet.')).not.toBeNull()
+        expect(await screen.findByText('No sessions yet')).not.toBeNull()
         expect(screen.queryByText('View all')).toBeNull()
     })
 

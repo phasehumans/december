@@ -88,7 +88,10 @@ export type ReplaceResult = {
 
 /** the file list of the Editor, with the git branch of /workspace (LY5) */
 export type SessionFileList = {
+    /** every listed path, the ignored ones too */
     files: string[]
+    /** the paths of `files` that .gitignore leaves out (.env, dist/): greyed in the Editor */
+    ignored: string[]
     truncated: boolean
     /** null when /workspace is not a git folder or HEAD is not on a branch */
     branch: string | null
@@ -181,6 +184,12 @@ export type StopSessionTask = SessionRef & {
     pid: number
 }
 
+/** a process the Stop button or the log reader asks for (W9) */
+export type FindUserTask = {
+    session: RunInSandbox['session']
+    pid: number
+}
+
 export type RunInSandbox = {
     session: {
         id: string
@@ -193,4 +202,11 @@ export type RunInSandbox = {
     allowPaused?: boolean
     /** values the command reads as env values, never in the command text */
     envs?: Record<string, string>
+}
+
+/** where a /fork starts its clone: the parent's pushed task branch, else the parent's start */
+export type ForkStartRef = {
+    pushedBranch: string | null
+    prBranch: string | null
+    gitRef: string | null
 }

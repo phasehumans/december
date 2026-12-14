@@ -59,6 +59,7 @@ const originalFetch = globalThis.fetch
 let calls: Call[] = []
 let plugins: any[] = []
 let catalog: any[] = []
+let secrets: any[] = []
 let failNext: { match: string; method?: string; status: number; message: string } | null = null
 let failReads = false
 let updateChanged = true
@@ -87,6 +88,12 @@ const fakeServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
     }
     if (method === 'GET' && failReads) return reply(500, { message: 'down' })
 
+    if (path === '/secrets' && method === 'GET') return reply(200, { data: { secrets } })
+    if (path === '/secrets' && method === 'POST') {
+        const created = { id: `s-${body.name}`, note: null, createdAt: '', updatedAt: '', ...body }
+        secrets = [...secrets, created]
+        return reply(201, { data: { secret: created } })
+    }
     if (path === '/connections/plugins/marketplace') {
         return reply(200, {
             data: {
@@ -150,11 +157,11 @@ const rowOf = async (name: string) =>
     (await screen.findAllByText(name))
         .map((el) => el.closest('[role="button"]'))
         .find(Boolean) as HTMLElement
-/** the marketplace card or phone row of an entry */
+/** the marketplace card of an entry (MK1-A) */
 const cardOf = (name: string) =>
     within(screen.getByRole('region', { name: 'Marketplace' }))
         .getByText(name)
-        .closest('div') as HTMLElement
+        .closest('[role="button"]') as HTMLElement
 /** the dialog with this title: the closest box around its heading that holds a form */
 const dialog = (name: string) => {
     let el: HTMLElement | null = screen.getByRole('heading', { name })
@@ -179,6 +186,7 @@ beforeEach(() => {
         plugin('lint', { enabled: false, skills: [], mcpServers: [], updateAvailable: true }),
     ]
     catalog = [catalogEntry('playwright'), catalogEntry('github'), catalogEntry('release', true)]
+    secrets = []
     failNext = null
     failReads = false
     updateChanged = true
@@ -239,7 +247,8 @@ describe('plugins tab', () => {
     test('search filters both lists', async () => {
         renderAt('/settings/connections/plugins')
         await rowOf('release')
-        typeInto(screen.getByLabelText('Search plugins'), 'play')
+        // MK7-A: the search counts both lists (2 installed, 2 left in the marketplace)
+        typeInto(await screen.findByLabelText('Search 4 plugins'), 'play')
         await waitFor(() => expect(shows('release')).toBe(false))
         expect(screen.getByText('playwright')).toBeDefined()
         expect(screen.getByText('No plugins match')).toBeDefined()
@@ -268,15 +277,21 @@ describe('plugins tab', () => {
         expect(logo(await rowOf('release'))).toBe('letter')
     })
 
-    test('desktop shows 8 cards, then Show all with the real count', async () => {
+    test('desktop shows the whole marketplace up to 16 cards, then Show all (MK6-A)', async () => {
         catalog = Array.from({ length: 12 }, (_, i) => catalogEntry(`entry-${i + 1}`))
         renderAt('/settings/connections/plugins')
         await screen.findByText('entry-1')
-        expect(shows('entry-8')).toBe(true)
-        expect(shows('entry-9')).toBe(false)
-        fireEvent.click(screen.getByRole('button', { name: 'Show all 12' }))
         expect(shows('entry-12')).toBe(true)
-        expect(screen.queryByRole('button', { name: 'Show all 12' })).toBeNull()
+        expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull()
+        cleanup()
+        catalog = Array.from({ length: 20 }, (_, i) => catalogEntry(`entry-${i + 1}`))
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('entry-1')
+        expect(shows('entry-16')).toBe(true)
+        expect(shows('entry-17')).toBe(false)
+        fireEvent.click(screen.getByRole('button', { name: 'Show all 20' }))
+        expect(shows('entry-20')).toBe(true)
+        expect(screen.queryByRole('button', { name: 'Show all 20' })).toBeNull()
     })
 
     test('installs a marketplace plugin after a confirm that says plugins run commands', async () => {
@@ -379,11 +394,95 @@ describe('plugins tab', () => {
         ).toBe('false')
     })
 
+    test('a card opens its details, with what it adds and the secrets it needs (MK4-A)', async () => {
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('github')
+        fireEvent.click(cardOf('github'))
+        expect(screen.getByRole('heading', { name: 'github' })).toBeDefined()
+        expect(screen.getByText('Someone · 1.0.0')).toBeDefined()
+        expect(screen.getByText('What it adds')).toBeDefined()
+        expect(screen.getByText('MCP server')).toBeDefined()
+        expect(screen.getAllByText('GITHUB_PERSONAL_ACCESS_TOKEN').length).toBeGreaterThan(0)
+        expect(await screen.findByText('Not set')).toBeDefined()
+        // looking installs nothing
+        expect(writes()).toEqual([])
+    })
+
+    test('a card says which secret is missing before install (MK3-A)', async () => {
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('github')
+        expect(
+            await within(cardOf('github')).findByText('Needs GITHUB_PERSONAL_ACCESS_TOKEN')
+        ).toBeDefined()
+        expect(within(cardOf('playwright')).queryByText(/^Needs/)).toBeNull()
+        cleanup()
+        secrets = [{ id: '1', name: 'GITHUB_PERSONAL_ACCESS_TOKEN', repoFullName: null }]
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('github')
+        await waitFor(() => expect(calls.some((call) => call.path === '/secrets')).toBe(true))
+        expect(within(cardOf('github')).queryByText(/^Needs/)).toBeNull()
+    })
+
+    test('install with a missing secret asks for it next, with the name filled in (MK5-A)', async () => {
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('github')
+        await within(cardOf('github')).findByText('Needs GITHUB_PERSONAL_ACCESS_TOKEN')
+        fireEvent.click(within(cardOf('github')).getByRole('button', { name: 'Install' }))
+        const confirm = dialog('Install github?')
+        expect(within(confirm).getByText('Not set')).toBeDefined()
+        fireEvent.click(within(confirm).getByRole('button', { name: 'Install, add secrets next' }))
+        await waitFor(() =>
+            expect(writes()).toEqual([
+                { method: 'POST', path: '/connections/plugins', body: { source: 'github' } },
+            ])
+        )
+        const add = await screen.findByRole('heading', { name: 'Add secret' })
+        expect(add).toBeDefined()
+        expect(screen.getByDisplayValue('GITHUB_PERSONAL_ACCESS_TOKEN')).toBeDefined()
+    })
+
+    test('an installed plugin with a missing secret says so, with Add secret (IN2-A)', async () => {
+        plugins = [plugin('release', { env: ['RELEASE_TOKEN'] })]
+        renderAt('/settings/connections/plugins')
+        const row = await rowOf('release')
+        expect(await within(row).findByText('Needs a secret')).toBeDefined()
+        fireEvent.click(within(row).getByRole('button', { name: 'Add secret' }))
+        expect(await screen.findByRole('heading', { name: 'Add secret' })).toBeDefined()
+        expect(screen.getByDisplayValue('RELEASE_TOKEN')).toBeDefined()
+        // the button does not open the plugin page
+        expect(location()).toBe('/settings/connections/plugins')
+    })
+
+    test('category chips filter the marketplace on desktop (MK2-A)', async () => {
+        catalog = [
+            { ...catalogEntry('playwright'), category: 'Testing' },
+            { ...catalogEntry('postgres'), category: 'Database' },
+            { ...catalogEntry('sqlite'), category: 'Database' },
+        ]
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('playwright')
+        const chips = screen.getByRole('radiogroup', { name: 'Category' })
+        expect(
+            within(chips)
+                .getAllByRole('radio')
+                .map((chip) => chip.textContent)
+        ).toEqual(['All3', 'Testing1', 'Database2'])
+        fireEvent.click(within(chips).getByRole('radio', { name: /^Database/ }))
+        expect(shows('playwright')).toBe(false)
+        expect(shows('sqlite')).toBe(true)
+    })
+
+    test('when everything is installed the marketplace says so (MK7-A)', async () => {
+        catalog = [catalogEntry('release', true)]
+        renderAt('/settings/connections/plugins')
+        expect(await screen.findByText('Nothing left to install')).toBeDefined()
+    })
+
     test('uninstall asks first and names what goes with it', async () => {
         renderAt('/settings/connections/plugins')
         // every row has a ⋯ menu (CN1)
         fireEvent.click(within(await rowOf('release')).getByLabelText('release options'))
-        fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Uninstall' }))
         expect(screen.getByText('Uninstall release?')).toBeDefined()
         expect(screen.getByText('Its 2 skills, 1 MCP are removed too.')).toBeDefined()
         fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
@@ -414,14 +513,43 @@ describe('plugins tab on a phone', () => {
         window.matchMedia = originalMatchMedia
     })
 
-    test('the marketplace is one list of 5 rows, then a Show all row (U6-A)', async () => {
+    test('the marketplace shows 6 cards, then Show all (MK6-A)', async () => {
         catalog = Array.from({ length: 12 }, (_, i) => catalogEntry(`entry-${i + 1}`))
         renderAt('/settings/connections/plugins')
         await screen.findByText('entry-1')
-        expect(shows('entry-5')).toBe(true)
-        expect(shows('entry-6')).toBe(false)
+        expect(shows('entry-6')).toBe(true)
+        expect(shows('entry-7')).toBe(false)
         fireEvent.click(screen.getByRole('button', { name: 'Show all 12' }))
         expect(shows('entry-12')).toBe(true)
+    })
+})
+
+describe('plugins tab on a phone: no category chips (MK2-A)', () => {
+    const originalMatchMedia = window.matchMedia
+    beforeEach(() => {
+        window.matchMedia = ((query: string) => ({
+            matches: query.includes('max-width: 767px'),
+            media: query,
+            onchange: null,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            addListener: () => {},
+            removeListener: () => {},
+            dispatchEvent: () => false,
+        })) as unknown as typeof window.matchMedia
+    })
+    afterEach(() => {
+        window.matchMedia = originalMatchMedia
+    })
+
+    test('the chips are not there', async () => {
+        catalog = [
+            { ...catalogEntry('playwright'), category: 'Testing' },
+            { ...catalogEntry('postgres'), category: 'Database' },
+        ]
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('playwright')
+        expect(screen.queryByRole('radiogroup', { name: 'Category' })).toBeNull()
     })
 })
 
@@ -441,7 +569,28 @@ describe('plugin page', () => {
         expect(screen.getByText('GITHUB_PERSONAL_ACCESS_TOKEN')).toBeDefined()
         expect(screen.getByText('4 files · 2 KB')).toBeDefined()
         expect(screen.getByText('docs')).toBeDefined()
-        expect(screen.getByText('MCP (command)')).toBeDefined()
+        // IN3-A: what it adds first, with the command of each server
+        expect(screen.getByRole('heading', { name: 'What it adds' })).toBeDefined()
+        expect(screen.getByText('MCP server · node')).toBeDefined()
+        // the secret is not on the Secrets page: the server row and the secret say so
+        const secretsBox = screen.getByRole('region', { name: 'Secrets' })
+        expect(await within(secretsBox).findByText('Not set')).toBeDefined()
+        expect(screen.getByText('Needs a secret')).toBeDefined()
+        expect(within(secretsBox).getByRole('button', { name: 'Add secret' })).toBeDefined()
+    })
+
+    test('a secret on the Secrets page reads Set, or Set for its repository', async () => {
+        plugins = [plugin('github', { env: ['GITHUB_PERSONAL_ACCESS_TOKEN', 'OTHER_KEY'] })]
+        secrets = [
+            { id: '1', name: 'GITHUB_PERSONAL_ACCESS_TOKEN', repoFullName: null },
+            { id: '2', name: 'OTHER_KEY', repoFullName: 'acme/api' },
+        ]
+        renderAt('/settings/connections/plugins/github')
+        const secretsBox = await screen.findByRole('region', { name: 'Secrets' })
+        expect(await within(secretsBox).findByText('Set')).toBeDefined()
+        expect(within(secretsBox).getByText('Set for acme/api')).toBeDefined()
+        expect(within(secretsBox).queryByRole('button', { name: 'Add secret' })).toBeNull()
+        expect(screen.getByText('Ready')).toBeDefined()
     })
 
     test('update says when the plugin is up to date or updated', async () => {
@@ -466,7 +615,7 @@ describe('plugin page', () => {
     test('uninstall from the page goes back to the list', async () => {
         renderAt('/settings/connections/plugins/release')
         fireEvent.click(await screen.findByLabelText('Plugin options'))
-        fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Uninstall' }))
         fireEvent.click(
             within(dialog('Uninstall release?')).getByRole('button', { name: 'Uninstall' })
         )

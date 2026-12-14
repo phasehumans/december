@@ -45,6 +45,7 @@ import {
     realPullRequestOf,
     toStoredPullRequest,
 } from '@/features/preview/lib/pullRequestState'
+import { ReportSessionDialog } from '@/features/profile/components/ProfileFeedbackModal'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { useSessionTitleEvents } from '@/features/sessions/hooks/useSessionTitleEvents'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
@@ -110,7 +111,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         enabled: Boolean(projectId),
     })
 
-    // the title the worker writes after the first run shows at once (SessionTitle)
+    // the title the worker writes when the first run starts shows at once (SessionTitle)
     useSessionTitleEvents(projectId)
 
     const displayProjectName = currentSession?.title || projectName
@@ -485,7 +486,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         showLowCreditsWarning && !isOutOfCredits ? (
             <div
                 data-testid="low-credits-line"
-                className="-mb-[18px] flex items-center justify-between gap-3 rounded-t-[17px] border border-[#262626] bg-[#171717] px-5 pt-[5px] pb-[23px] text-[12px] leading-4 font-medium text-[#7B7A79] font-sans"
+                // R3: a menu of the box opens over this line, so the line steps aside for it
+                className="[*:has([data-prompt-box]_[data-prompt-menu])>&]:invisible -mb-[18px] flex items-center justify-between gap-3 rounded-t-[17px] border border-[#262626] bg-[#171717] px-5 pt-[5px] pb-[23px] text-[12px] leading-4 font-medium text-[#7B7A79] font-sans"
             >
                 <span className="truncate">Less than $0.10 left</span>
                 <button
@@ -501,7 +503,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     // the rest of the desktop ⋯ menu, for the phone sheet
     const mobileMenu = useSessionMenu(projectId)
 
-    const mobileTitle = displayProjectName ? displayProjectName.toLowerCase() : 'new session'
+    const mobileTitle = displayProjectName || 'New session'
     // a pinned session shows a pin after its title in the header; a click unpins (P5-A)
     const onUnpin = mobileMenu.isPinned && mobileMenu.sessionData ? mobileMenu.togglePin : undefined
 
@@ -682,6 +684,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                     request={mobileArtifactRequest}
                                     onRequestApplied={onMobileArtifactRequestApplied}
                                     onAskAgent={handleAskAgent}
+                                    isWorking={isGenerating || isApplyingEdit}
                                 />
                             </PanelErrorBoundary>
                         </div>
@@ -703,7 +706,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                 <MobileSessionActionsSheet
                     isOpen={isMobileActionsOpen}
                     onClose={() => setIsMobileActionsOpen(false)}
-                    title={displayProjectName || 'new session'}
+                    title={displayProjectName || 'New session'}
                     tag={sessionTag || null}
                     prLabel={mobilePrLabel}
                     onOpenPullRequest={handleOpenMobilePullRequest}
@@ -861,6 +864,9 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     )}
                 </div>
             </div>
+
+            {/* Report on an error card in the chat opens this, with the error attached */}
+            <ReportSessionDialog />
 
             {/* out of credits upgrade card overlay */}
             <OutOfCreditsModal

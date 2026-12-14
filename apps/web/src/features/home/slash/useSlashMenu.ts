@@ -36,7 +36,7 @@ import {
     OPEN_SESSION_EVENT,
     TOGGLE_VOICE_EVENT,
 } from '@/shared/lib/appEvents'
-import { formatTokenCount } from '@/shared/lib/format'
+import { formatTokenCount, formatUsd } from '@/shared/lib/format'
 
 /** one row of a list that a command shows in the menu (/model, /effort, /switch, /check) */
 export interface SlashPickOption {
@@ -224,7 +224,7 @@ export const useSlashMenu = ({
 
     const checkOptions = useMemo<SlashPickOption[]>(() => {
         if (subKind !== 'check') return []
-        const checking = 'Checking...'
+        const checking = 'Checking…'
         const rows: SlashPickOption[] = [
             {
                 id: 'github',
@@ -238,9 +238,7 @@ export const useSlashMenu = ({
             {
                 id: 'credits',
                 label: 'December credits',
-                hint: !check
-                    ? checking
-                    : `$ ${(Math.max(0, check.credits.balanceInCents) / 100).toFixed(2)}`,
+                hint: !check ? checking : formatUsd(Math.max(0, check.credits.balanceInCents)),
                 pick:
                     check && !check.credits.enoughToStart
                         ? () => onNavigate?.('/settings/billing')
@@ -248,7 +246,7 @@ export const useSlashMenu = ({
             },
             {
                 id: 'keys',
-                label: 'Your keys',
+                label: 'API keys',
                 hint: !check
                     ? checking
                     : check.keys.length === 0
@@ -279,7 +277,7 @@ export const useSlashMenu = ({
             const state = String(machineState).toLowerCase()
             rows.push({
                 id: 'machine',
-                label: 'Session machine',
+                label: 'Computer',
                 hint: state.charAt(0).toUpperCase() + state.slice(1),
             })
         }
@@ -296,7 +294,7 @@ export const useSlashMenu = ({
         if (subKind === 'check') return { title, options: checkOptions }
         return {
             title,
-            emptyLabel: 'No skills yet.',
+            emptyLabel: 'No skills yet',
             options: skills.map((skill) => ({
                 id: skill.name,
                 label: `/${skill.name}`,
@@ -389,11 +387,11 @@ export const useSlashMenu = ({
 
     const activeSessionId = () => useAppStore.getState().activeProjectId
 
-    /** shows a command's answer in the menu: "Loading..." first, then the rows */
+    /** shows a command's answer in the menu: "Loading…" first, then the rows */
     const showResult = (title: string, load: () => Promise<Omit<SlashSubMenu, 'title'>>) => {
         setSubKind(null)
         setSelectedIndex(0)
-        setResult({ title, options: [], loading: true, emptyLabel: 'Loading...' })
+        setResult({ title, options: [], loading: true, emptyLabel: 'Loading…' })
         load()
             .then((loaded) => setResult({ title, ...loaded }))
             .catch((error: unknown) => {
@@ -472,7 +470,7 @@ export const useSlashMenu = ({
         showResult('Rewind', async () => {
             const { turns } = await sessionAPI.getTurns(sessionId)
             return {
-                emptyLabel: 'No messages to go back to.',
+                emptyLabel: 'No messages to go back to',
                 options: turns.map((turn) => ({
                     id: `turn:${turn.sequence}`,
                     label: turn.prompt.replace(/\s+/g, ' '),
@@ -497,7 +495,7 @@ export const useSlashMenu = ({
         showResult('Tasks', async () => {
             const { tasks } = await sessionAPI.getTasks(sessionId)
             return {
-                emptyLabel: 'Nothing is running.',
+                emptyLabel: 'Nothing is running',
                 options: [
                     ...tasks.map((task) => ({
                         id: `task:${task.pid}`,
@@ -521,8 +519,8 @@ export const useSlashMenu = ({
                     { id: 'tokens', label: 'Tokens', hint: formatTokenCount(usage.totalTokens) },
                     {
                         id: 'cost',
-                        label: 'Credits',
-                        hint: `$ ${(usage.costInCents / 100).toFixed(2)}`,
+                        label: 'Spent',
+                        hint: formatUsd(usage.costInCents),
                     },
                     ...usage.byModel.map((row) => ({
                         id: `model:${row.model}:${row.billingSource}`,

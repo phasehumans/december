@@ -11,6 +11,7 @@ import { billingAPI, type BillingOverview } from '@/features/billing/api/billing
 import { billingQueryKeys } from '@/features/billing/hooks/useBillingData'
 import { onPromptSendRequest } from '@/features/chat/lib/promptRequest'
 import { formatReviewPrompt, onReviewSendRequest } from '@/features/chat/lib/review'
+import { setupStepOf } from '@/features/chat/lib/setupSteps'
 import { decideRunEnd, decideSubmit, useMessageQueue } from '@/features/chat/messageQueue'
 import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
 import {
@@ -245,6 +246,13 @@ export const useChatController = (
                 handleSteeringDelivered(event.data?.messages)
                 return true
             }
+            if (event.type === 'SetupStep') {
+                // the computer, the clone and the branch as rows of the answer (S3)
+                const step = setupStepOf(event.data)
+                const messageId = activeAssistantMessageIdRef.current
+                if (step && messageId) useAppStore.getState().setAssistantSetupStep(messageId, step)
+                return true
+            }
             if (
                 event.type === 'AgentInterrupt' ||
                 (event.type === 'AgentEnd' && event.data?.stopped === true)
@@ -253,7 +261,7 @@ export const useChatController = (
             }
             return false
         },
-        [handleSteeringDelivered]
+        [handleSteeringDelivered, activeAssistantMessageIdRef]
     )
 
     const startGeneration = React.useCallback(

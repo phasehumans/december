@@ -335,6 +335,11 @@ export const createSessionPullRequestParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
 
+// Start without repo and Retry push (repo + git flow)
+export const sessionRepoParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
 export const getSessionPreviewPortParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })

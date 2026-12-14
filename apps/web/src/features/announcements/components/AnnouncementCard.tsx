@@ -1,5 +1,6 @@
 import React from 'react'
 
+import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 // D2-A on review WBiqZmf1ixYrCt65iYkXzM: picture on top (340 x 186), title, one line, "Not now"
@@ -50,7 +51,10 @@ export const AnnouncementCard = React.forwardRef<
                 <button
                     type="button"
                     onClick={onAction}
-                    className="h-7 px-3 rounded-lg bg-[#E8E8E8] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87B2F4]"
+                    className={cn(
+                        primaryButtonClass,
+                        'h-7 px-3 outline-none focus-visible:ring-1 focus-visible:ring-[#87B2F4]'
+                    )}
                 >
                     {actionLabel}
                 </button>

@@ -15,9 +15,10 @@ import {
     listRowClass,
 } from '@/features/sessions/components/ListParts'
 import {
-    SESSION_MENU_WIDTH,
+    SESSION_MENU_FIT_WIDTH,
     SessionMenuItems,
     SessionSheetItems,
+    sessionMenuFitClass,
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
@@ -34,16 +35,17 @@ import {
 } from '@/features/sessions/lib/sessionLinks'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 const STATE_TAG_CLASS: Record<PullRequestState, string> = {
-    open: 'bg-emerald-500/10 text-emerald-400',
+    open: 'bg-[#4ADE80]/10 text-[#4ADE80]',
     draft: 'bg-[#262626] text-[#8F8E8D]',
     merged: 'bg-[#C084FC]/[0.12] text-[#C084FC]',
-    closed: 'bg-red-500/10 text-red-400',
+    closed: 'bg-[#F87171]/10 text-[#F87171]',
 }
 
 /** the room the menu needs below the pointer or the ⋯ before it opens up instead */
@@ -105,8 +107,8 @@ const PullRequestMeta: React.FC<{
             <>
                 <MetaDot />
                 <span className="shrink-0 font-mono text-[11.5px]">
-                    <span className="text-emerald-400/80">+{row.additions}</span>{' '}
-                    <span className="text-red-400/80">-{row.deletions}</span>
+                    <span className="text-[#4ADE80]/80">+{row.additions}</span>{' '}
+                    <span className="text-[#F87171]/80">-{row.deletions}</span>
                 </span>
             </>
         )}
@@ -219,9 +221,10 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
             aria-expanded={isMenuOpen}
             aria-label="Pull request options"
             className={cn(
-                'rounded-lg text-[#7B7A79] transition-all hover:bg-[#242323] hover:text-[#D6D5C9] shrink-0',
+                iconButtonClass,
+                'text-[#7B7A79] hover:text-[#D6D5C9] shrink-0',
                 padding,
-                isMenuOpen && 'bg-[#242323] text-[#D6D5C9]'
+                isMenuOpen && 'bg-white/[0.06] text-[#D6D5C9]'
             )}
         >
             <Icons.MoreHorizontal className="h-4 w-4" />
@@ -296,7 +299,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
         const viewport = viewportSize()
         const pointerX = toCssPx(event.clientX)
         const pointerY = toCssPx(event.clientY)
-        const x = Math.max(8, Math.min(pointerX, viewport.width - SESSION_MENU_WIDTH - 8))
+        const x = Math.max(8, Math.min(pointerX, viewport.width - SESSION_MENU_FIT_WIDTH - 8))
         const up = viewport.height - pointerY < MENU_ROOM && pointerY > MENU_ROOM
         setMenuPoint({
             left: x - box.left,
@@ -366,7 +369,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                     onClick={(event) => event.stopPropagation()}
                     onKeyDown={(event) => event.stopPropagation()}
                     className={cn(
-                        'p-1 rounded-md text-[#7B7A79] hover:text-white hover:bg-[#2E2E2E] transition-all shrink-0 focus-visible:opacity-100',
+                        'p-1 rounded-md text-[#7B7A79] hover:text-white hover:bg-white/[0.06] transition-[color,background-color,opacity] shrink-0 focus-visible:opacity-100',
                         isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                     )}
                 >
@@ -392,6 +395,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                             'absolute right-0',
                             menuDirection === 'up' ? 'bottom-9' : 'top-9',
                             sessionMenuPanelClass,
+                            sessionMenuFitClass,
                             'z-50'
                         )}
                     >
@@ -405,7 +409,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                 <div
                     ref={menuRef}
                     role="menu"
-                    className={cn('absolute', sessionMenuPanelClass, 'z-50')}
+                    className={cn('absolute', sessionMenuPanelClass, sessionMenuFitClass, 'z-50')}
                     style={menuPoint}
                     onClick={(event) => event.stopPropagation()}
                     onContextMenu={(event) => event.stopPropagation()}

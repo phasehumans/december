@@ -5,6 +5,7 @@ import React, { useState } from 'react'
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
 
 import { useAppStore } from '@/app/store'
+import { StateWord, toPrState } from '@/features/preview/components/pullrequest/PullRequestParts'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useSessionMenu, type SessionMenuDialog } from '@/features/preview/hooks/useSessionMenu'
 import { offeredPushedBranch, realPullRequestOf } from '@/features/preview/lib/pullRequestState'
@@ -12,10 +13,12 @@ import { sessionAPI } from '@/features/sessions/api/session'
 import { useArchiveConfirm } from '@/features/sessions/components/SessionArchiveModal'
 import {
     SessionMenuItems,
+    sessionMenuFitClass,
     sessionMenuPanelClass,
     type SessionMenuProps,
 } from '@/features/sessions/components/SessionMenu'
 import { Button } from '@/shared/components/ui/Button'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
@@ -78,7 +81,6 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
 
     const [isPrTooltipOpen, setIsPrTooltipOpen] = useState(false)
     const [isCopiedBranch, setIsCopiedBranch] = useState(false)
-    const [hoveredPrIcon, setHoveredPrIcon] = useState<'copy' | 'github' | null>(null)
     const prTimeoutRef = React.useRef<NodeJS.Timeout | null>(null)
 
     const handlePrMouseEnter = () => {
@@ -89,7 +91,6 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
     const handlePrMouseLeave = () => {
         prTimeoutRef.current = setTimeout(() => {
             setIsPrTooltipOpen(false)
-            setHoveredPrIcon(null)
         }, 150)
     }
 
@@ -273,23 +274,21 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                 >
                     <div
                         onClick={handleOpenPullRequest}
-                        className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1C1A22] border border-[#2E2838] text-[11px] font-mono text-[#C084FC] hover:bg-[#252030] hover:border-[#3E344A] transition-colors select-none ${prUrl ? 'cursor-pointer' : 'cursor-default'}`}
+                        className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[#333] text-[12px] text-[#A09F9D] hover:text-white hover:bg-white/[0.06] transition-colors select-none ${prUrl ? 'cursor-pointer' : 'cursor-default'}`}
                         title={
                             prUrl
                                 ? `Open pull request #${pullRequest.number}`
                                 : `Pull request #${pullRequest.number}`
                         }
                     >
-                        <Icons.GitPullRequest className="w-3.5 h-3.5 text-[#C084FC]" />
-                        <span className="font-medium tracking-tight text-[#C084FC]">
-                            #{pullRequest.number}
-                        </span>
+                        <Icons.GitPullRequest className="w-3.5 h-3.5 text-[#8E8D8C]" />
+                        <span>#{pullRequest.number}</span>
                     </div>
 
                     {/* PR Info Tooltip Popup */}
                     {isPrTooltipOpen && (
                         <div
-                            className="absolute right-0 top-full mt-1.5 z-50 flex w-[300px] flex-col rounded-xl border border-[#2F2F2F] bg-[#1E1E1E] px-2.5 py-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150 select-none font-sans"
+                            className="absolute right-0 top-full mt-1.5 z-50 flex w-[300px] flex-col rounded-xl border border-[#2F2F2F] bg-[#1E1E1E] px-2.5 py-1.5 shadow-2xl animate-popover-in select-none font-sans"
                             onMouseEnter={handlePrMouseEnter}
                             onMouseLeave={handlePrMouseLeave}
                             onClick={(e) => e.stopPropagation()}
@@ -300,7 +299,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                                     <button
                                         type="button"
                                         onClick={handleOpenPullRequest}
-                                        className="truncate text-left text-[12.5px] font-medium text-[#E1E1E1] hover:text-purple-300 transition-colors max-w-[190px] leading-snug cursor-pointer"
+                                        className="truncate text-left text-[12.5px] font-medium text-[#E1E1E1] hover:text-white transition-colors max-w-[190px] leading-snug cursor-pointer"
                                         title={pullRequest.title}
                                     >
                                         {pullRequest.title}
@@ -311,50 +310,46 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
 
                                 {(prBranch || prUrl) && (
                                     <div className="flex items-center gap-0.5 shrink-0 relative bg-[#262626]/90 border border-[#333333] rounded-md p-0.5">
-                                        {hoveredPrIcon && (
-                                            <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 pointer-events-none z-50">
-                                                <div className="rounded-md bg-[#181818] border border-[#333333] px-2 py-0.5 text-[10.5px] font-medium text-[#FFFFFF] shadow-xl whitespace-nowrap">
-                                                    {hoveredPrIcon === 'copy'
-                                                        ? isCopiedBranch
-                                                            ? 'Copied!'
-                                                            : 'Copy branch name'
-                                                        : 'Open pull request'}
-                                                </div>
-                                            </div>
-                                        )}
-
                                         {prBranch && (
-                                            <button
-                                                type="button"
-                                                onClick={handleCopyBranch}
-                                                onMouseEnter={() => setHoveredPrIcon('copy')}
-                                                onMouseLeave={() => setHoveredPrIcon(null)}
-                                                className={`flex h-5 w-5 items-center justify-center rounded text-[#999999] transition-colors hover:bg-[#333333] hover:text-[#FFFFFF] outline-none cursor-pointer ${
-                                                    isCopiedBranch
-                                                        ? 'bg-[#333333] text-emerald-400'
-                                                        : ''
-                                                }`}
-                                                aria-label="Copy branch name"
+                                            <Tooltip
+                                                content={
+                                                    isCopiedBranch ? 'Copied' : 'Copy branch name'
+                                                }
+                                                position="top"
                                             >
-                                                {isCopiedBranch ? (
-                                                    <Icons.Check className="h-3 w-3 text-emerald-400" />
-                                                ) : (
-                                                    <Icons.Copy className="h-3 w-3" />
-                                                )}
-                                            </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleCopyBranch}
+                                                    className={cn(
+                                                        iconButtonClass,
+                                                        'h-5 w-5 text-[#8F8E8D] hover:text-white outline-none',
+                                                        isCopiedBranch && 'text-[#EDEDED]'
+                                                    )}
+                                                    aria-label="Copy branch name"
+                                                >
+                                                    {isCopiedBranch ? (
+                                                        <Icons.Check className="h-3 w-3 text-[#EDEDED]" />
+                                                    ) : (
+                                                        <Icons.Copy className="h-3 w-3" />
+                                                    )}
+                                                </button>
+                                            </Tooltip>
                                         )}
 
                                         {prUrl && (
-                                            <button
-                                                type="button"
-                                                onClick={handleOpenPullRequest}
-                                                onMouseEnter={() => setHoveredPrIcon('github')}
-                                                onMouseLeave={() => setHoveredPrIcon(null)}
-                                                className="flex h-5 w-5 items-center justify-center rounded text-[#999999] transition-colors hover:bg-[#333333] hover:text-[#FFFFFF] outline-none cursor-pointer"
-                                                aria-label="Open pull request"
-                                            >
-                                                <Icons.Github className="h-3 w-3" />
-                                            </button>
+                                            <Tooltip content="Open pull request" position="top">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleOpenPullRequest}
+                                                    className={cn(
+                                                        iconButtonClass,
+                                                        'h-5 w-5 text-[#8F8E8D] hover:text-white outline-none'
+                                                    )}
+                                                    aria-label="Open pull request"
+                                                >
+                                                    <Icons.Github className="h-3 w-3" />
+                                                </button>
+                                            </Tooltip>
                                         )}
                                     </div>
                                 )}
@@ -362,21 +357,21 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
 
                             {/* Bottom Row: number, state and branch */}
                             <div className="mt-0.5 flex items-center gap-1 text-[11px] leading-tight pt-0.5">
-                                <Icons.GitPullRequest className="w-3 h-3 text-[#C084FC] shrink-0" />
+                                <Icons.GitPullRequest className="w-3 h-3 text-[#8E8D8C] shrink-0" />
                                 <span className="truncate text-[#999999] font-normal">
                                     #{pullRequest.number}
                                 </span>
                                 {pullRequest.state && (
                                     <>
-                                        <span className="text-[#555555] select-none">•</span>
-                                        <span className="font-medium text-[#10B981] text-[11px] capitalize">
-                                            {pullRequest.state}
+                                        <span className="text-[#555555] select-none">·</span>
+                                        <span className="text-[11px]">
+                                            <StateWord state={toPrState(pullRequest.state)} />
                                         </span>
                                     </>
                                 )}
                                 {prBranch && (
                                     <>
-                                        <span className="text-[#555555] select-none">•</span>
+                                        <span className="text-[#555555] select-none">·</span>
                                         <span
                                             className="truncate font-mono text-[10.5px] text-[#888888] max-w-[120px]"
                                             title={prBranch}
@@ -417,14 +412,15 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                         <div
                             role="menu"
                             className={cn(
-                                'absolute right-0 top-full mt-2 animate-in fade-in zoom-in-95 duration-100',
+                                'absolute right-0 top-full mt-2 animate-popover-in',
                                 sessionMenuPanelClass,
+                                sessionMenuFitClass,
                                 'z-50'
                             )}
                         >
                             <SessionMenuItems {...menuProps} />
                             {stopError && (
-                                <p className="px-2.5 pt-1 pb-1.5 text-[12px] text-red-400">
+                                <p className="px-2.5 pt-1 pb-1.5 text-[12px] text-[#F87171]">
                                     {stopError}
                                 </p>
                             )}

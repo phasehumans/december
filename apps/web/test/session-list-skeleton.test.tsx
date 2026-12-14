@@ -24,10 +24,11 @@ describe('SessionListSkeleton UI', () => {
         const rows = container.querySelectorAll('[data-skeleton-row]')
         expect(rows.length).toBe(7)
 
-        // Verify skeleton elements contain shimmer animation styling
+        // blocks stay still (no shimmer), on the faint surface
         const skeletons = container.querySelectorAll('.relative.overflow-hidden')
         expect(skeletons.length).toBeGreaterThan(20)
-        expect(skeletons[0].className).toContain('after:animate-[shimmer_2s_infinite]')
+        expect(skeletons[0].className).not.toContain('animate-[shimmer')
+        expect(skeletons[0].className).toContain('bg-white/[0.04]')
     })
 
     test('SessionListView renders SessionListSkeleton when isInitialLoading is true', () => {

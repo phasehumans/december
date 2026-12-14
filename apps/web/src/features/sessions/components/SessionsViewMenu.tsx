@@ -30,6 +30,9 @@ export const SessionsViewMenu: React.FC<SessionsViewMenuProps> = ({
         sort={view.sort}
         onSort={(sort) => onChange({ sort })}
         activeFilters={activeViewFilters(view)}
+        onClearFilters={() =>
+            onChange({ hasPr: false, needsAnswer: false, archived: false, repo: null, tag: null })
+        }
         toggles={[
             {
                 key: 'hasPr',

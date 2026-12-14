@@ -455,6 +455,23 @@ describe('screen routes and websocket', () => {
         })
     })
 
+    describe('the ticket limit (RN9)', () => {
+        it('counts per session: one busy session does not lock the others out', async () => {
+            const busy = await runningSession('ticket-limit-busy')
+            const quiet = await runningSession('ticket-limit-quiet')
+            await markLive(busy)
+            await markLive(quiet)
+            for (let i = 0; i < 30; i++) {
+                const res = await as(owner.token).post(`/session/${busy.id}/screen/ticket`)
+                expect(res.status).toBe(200)
+            }
+            const over = await as(owner.token).post(`/session/${busy.id}/screen/ticket`)
+            expect(over.status).toBe(429)
+            const other = await as(owner.token).post(`/session/${quiet.id}/screen/ticket`)
+            expect(other.status).toBe(200)
+        })
+    })
+
     describe('POST /session/:id/screen/control', () => {
         it('needs a live screen to take it, and only the owner', async () => {
             const session = await runningSession('control-off')
@@ -648,12 +665,44 @@ describe('screen routes and websocket', () => {
         it('refuses when the sandbox paused after the ticket', async () => {
             const session = await runningSession('ws-paused')
             await markLive(session)
-            const { wsPath } = await ticketFor(session.id)
+            const { ticket, wsPath } = await ticketFor(session.id)
             await prisma.session.update({
                 where: { id: session.id },
                 data: { sandboxStatus: 'PAUSED' },
             })
             expect((await openScreen(wsPath)).status).toBe(4409)
+            // RN9: the refused try did not use the ticket up
+            expect(await redis().exists(screenKeys.ticket(ticket))).toBe(1)
+            await prisma.session.update({
+                where: { id: session.id },
+                data: { sandboxStatus: 'RUNNING' },
+            })
+            expect((await openScreen(wsPath)).status).toBe(0)
+            expect(await redis().exists(screenKeys.ticket(ticket))).toBe(0)
+            expect((await openScreen(wsPath)).status).toBe(4401)
+        })
+
+        it('RN9: a screen that is not live yet keeps the ticket for the next try', async () => {
+            const session = await runningSession('ws-not-live-yet')
+            await markLive(session)
+            const { ticket, wsPath } = await ticketFor(session.id)
+            await redis().del(screenKeys.state(session.id))
+            expect((await openScreen(wsPath)).status).toBe(4409)
+            expect(await redis().exists(screenKeys.ticket(ticket))).toBe(1)
+            await markLive(session)
+            expect((await openScreen(wsPath)).status).toBe(0)
+        })
+
+        it('RN9: two sockets with one ticket, one opens', async () => {
+            const session = await runningSession('ws-two-takers')
+            await markLive(session)
+            for (let round = 0; round < 3; round++) {
+                const { wsPath } = await ticketFor(session.id)
+                const results = await Promise.all([openScreen(wsPath), openScreen(wsPath)])
+                expect(results.map((result) => result.status).sort((a, b) => a - b)).toEqual([
+                    0, 4401,
+                ])
+            }
         })
 
         it('pipes both ways, and drops keys and clicks until the user takes the screen', async () => {

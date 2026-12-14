@@ -239,7 +239,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         expect(await screen.findByText(/could not load the pull request/i)).not.toBeNull()
         expect(screen.queryByText(/no pull request yet/i)).toBeNull()
         await act(async () => {
-            screen.getByRole('button', { name: 'Retry' }).click()
+            screen.getByRole('button', { name: 'Try again' }).click()
         })
         expect(await screen.findByText('Back again')).not.toBeNull()
         expect(calls).toBe(2)

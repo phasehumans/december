@@ -1,7 +1,8 @@
 import { machinePausingKey, screenKeys } from '@december/shared'
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { NotFoundError } from 'e2b'
 
-import { E2BSandboxService } from '../../src/e2b-sandbox.service'
+import { E2BSandboxService, WAKE_FAILED_WORDS } from '../../src/e2b-sandbox.service'
 import { SCREEN_COMMAND, ScreenService } from '../../src/screen.service'
 
 /**
@@ -133,5 +134,33 @@ describe('pauseSandbox and the screen (E #1-#3)', () => {
         })
         await E2BSandboxService.resumeSandbox({ sessionId: SESSION, snapshotId: SANDBOX })
         expect(redis.values[screenKeys.error(SESSION)]).toBeUndefined()
+    })
+
+    // a session got a new empty sandbox while its own, with the files, was still paused
+    it('a resume that fails while the sandbox is still there keeps it (no new sandbox)', async () => {
+        let created = 0
+        E2BSandboxService.setMockClient({
+            resume: async () => {
+                throw new Error('socket hang up')
+            },
+            create: async () => {
+                created += 1
+                throw new Error('must not make a new sandbox')
+            },
+        })
+        await expect(
+            E2BSandboxService.resumeSandbox({ sessionId: SESSION, snapshotId: SANDBOX })
+        ).rejects.toThrow(WAKE_FAILED_WORDS)
+        expect(created).toBe(0)
+    })
+
+    it('only E2B saying not found counts as gone', () => {
+        const notFound = Object.assign(new Error('Paused sandbox x not found'), {
+            name: 'SandboxNotFoundError',
+        })
+        expect(E2BSandboxService.isSandboxGone(notFound)).toBe(true)
+        expect(E2BSandboxService.isSandboxGone(new NotFoundError('gone'))).toBe(true)
+        expect(E2BSandboxService.isSandboxGone(new Error('socket hang up'))).toBe(false)
+        expect(E2BSandboxService.isSandboxGone(new Error('request timed out'))).toBe(false)
     })
 })

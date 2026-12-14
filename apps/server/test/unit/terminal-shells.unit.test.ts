@@ -11,11 +11,13 @@ import {
     TASKS_PORTS_MARKER,
     TASK_LOG_MAX_BYTES,
     buildTaskLogCommand,
+    isDecemberProcess,
     parseTaskLogOutput,
     parseTasksOutput,
 } from '../../src/modules/sessioncommand/sessioncommand.utils'
 import {
     readTerminalShellId,
+    readTerminalSize,
     terminalShellChannel,
     toSocketDelivery,
     toTerminalDataDelivery,
@@ -69,6 +71,25 @@ describe('shells over the socket (TM2-B)', () => {
             event: 'TERMINAL_SHELLS',
             payload: { sessionId: 'a', shells: [{ id: 's1', name: 'Shell 1' }] },
         })
+        // V5: a running shell keeps its pid; a bad pid is left out, the row stays
+        const withPids = toSocketDelivery(
+            'session_terminal_shells:*',
+            'session_terminal_shells:a',
+            JSON.stringify({
+                shells: [
+                    { id: 's1', name: 'Shell 1', pid: 512 },
+                    { id: 's2', name: 'Shell 2' },
+                    { id: 's3', name: 'Shell 3', pid: '7' },
+                    { id: 's4', name: 'Shell 4', pid: -1 },
+                ],
+            })
+        )
+        expect((withPids?.payload as any).shells).toEqual([
+            { id: 's1', name: 'Shell 1', pid: 512 },
+            { id: 's2', name: 'Shell 2' },
+            { id: 's3', name: 'Shell 3' },
+            { id: 's4', name: 'Shell 4' },
+        ])
         expect(
             toSocketDelivery(
                 'session_terminal_replay:*',
@@ -76,6 +97,57 @@ describe('shells over the socket (TM2-B)', () => {
                 JSON.stringify({ socketId: 'k', data: 'old', shellId: 'bad' })
             )
         ).toBeNull()
+    })
+})
+
+describe('terminal size (W6)', () => {
+    it('takes only a whole number from 1 to 1000', () => {
+        expect(readTerminalSize(1)).toBe(1)
+        expect(readTerminalSize(120)).toBe(120)
+        expect(readTerminalSize(1000)).toBe(1000)
+        for (const bad of [0, -1, 1001, 1e9, 80.5, '80', null, undefined, Number.NaN, Infinity]) {
+            expect(readTerminalSize(bad)).toBeNull()
+        }
+    })
+})
+
+describe("December's own processes (W9)", () => {
+    it('knows the screen, the browser, recordings, the hands daemon and envd', () => {
+        for (const command of [
+            'Xvnc :0 -geometry 1280x800 -depth 24',
+            'Xvfb :99 -screen 0 1280x800x24',
+            'x11vnc -display :0 -forever',
+            'websockify --heartbeat=30 6080',
+            'xfwm4 --compositor=off',
+            'xfce4-panel',
+            'xfdesktop',
+            '/usr/lib/x86_64-linux-gnu/xfce4/notifyd/xfce4-notifyd',
+            'dbus-daemon --fork --session',
+            '/usr/bin/python3 /usr/local/bin/december-desktop',
+            '/bin/bash /usr/local/bin/december-screen start',
+            'node /tmp/december-browser-daemon.mjs',
+            'node /tmp/december-screencast.mjs',
+            '/opt/ms-playwright/chromium-1200/chrome-linux/chrome --headless',
+            'chromium --remote-debugging-port=9222',
+            'node /tmp/hands-daemon.mjs run op-1',
+            'ffmpeg -nostdin -loglevel error -y -f x11grab -framerate 10 -i :0 /x.mp4',
+            '/usr/bin/envd',
+        ]) {
+            expect(isDecemberProcess(command)).toBe(true)
+        }
+    })
+
+    it("leaves the user's own programs and the terminal's shells", () => {
+        for (const command of [
+            '/bin/bash -i -l',
+            'node server.js',
+            'bun run dev',
+            'ffmpeg -i in.mov out.mp4',
+            'vim src/envdata.ts',
+            'python3 -m http.server 8000',
+        ]) {
+            expect(isDecemberProcess(command)).toBe(false)
+        }
     })
 })
 

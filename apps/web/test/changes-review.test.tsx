@@ -15,15 +15,8 @@ const { useAppStore } = await import('../src/app/store')
 const { ChangesWorkspace } = await import('../src/features/preview/components/ChangesWorkspace')
 const { useChangesState, diffHash } = await import('../src/features/preview/lib/changesState')
 const { parseUnifiedGitDiff } = await import('../src/features/preview/utils/diffParser')
-const {
-    changedWords,
-    withWordMarks,
-    toSplitRows,
-    hiddenGaps,
-    gapLines,
-    gapHiddenCount,
-    fileLinks,
-} = await import('../src/features/preview/utils/diffView')
+const { changedWords, withWordMarks, hiddenGaps, gapLines, gapHiddenCount, fileLinks } =
+    await import('../src/features/preview/utils/diffView')
 const { commentOfRange, anchorIndexOf } =
     await import('../src/features/preview/components/changes/FileDiff')
 const { formatReviewPrompt, reviewOfBlocks, onReviewSendRequest, requestReviewSend } =
@@ -130,16 +123,6 @@ describe('diff parts', () => {
         expect(lines.find((line) => line.type === 'added')!.highlightRanges).toHaveLength(1)
     })
 
-    test('split rows: context on both sides, a deleted line beside its added line', () => {
-        const rows = toSplitRows(parseUnifiedGitDiff(EDIT)[0]!.lines)
-        expect(rows[0]!.kind).toBe('full')
-        const pair = rows[2]!
-        expect(pair.kind).toBe('pair')
-        if (pair.kind !== 'pair') return
-        expect(pair.left!.line.type).toBe('deleted')
-        expect(pair.right!.line.type).toBe('added')
-    })
-
     test('hidden lines: above a hunk next to it, after the last hunk from its end', () => {
         const lines = parseUnifiedGitDiff(EDIT)[0]!.lines
         const gaps = hiddenGaps(lines)
@@ -148,14 +131,29 @@ describe('diff parts', () => {
             { hunkIndex: -1, fromNew: 44, toNew: null, shift: 0 },
         ])
         const file = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`)
-        const above = gapLines(gaps[0]!, file, 20)
+        const above = gapLines(gaps[0]!, file, { up: 20, down: 0 }).bottom
         expect(above[0]!.newLine).toBe(20)
         expect(above[above.length - 1]!.newLine).toBe(39)
-        expect(gapHiddenCount(gaps[0]!, file.length, 20)).toBe(19)
-        const after = gapLines(gaps[1]!, file, 20)
+        expect(gapHiddenCount(gaps[0]!, file.length, { up: 20, down: 0 })).toBe(19)
+        const after = gapLines(gaps[1]!, file, { up: 0, down: 20 }).top
         expect(after.map((line) => line.newLine)).toEqual([44, 45, 46, 47, 48, 49, 50])
-        expect(gapHiddenCount(gaps[1]!, file.length, 20)).toBe(0)
-        expect(gapHiddenCount(gaps[1]!, null, 0)).toBeNull()
+        expect(gapHiddenCount(gaps[1]!, file.length, { up: 0, down: 20 })).toBe(0)
+        expect(gapHiddenCount(gaps[1]!, null, { up: 0, down: 0 })).toBeNull()
+    })
+
+    test('hidden lines from both ends never overlap (UF)', () => {
+        const gap = { hunkIndex: 5, fromNew: 10, toNew: 59, shift: 0 }
+        const file = Array.from({ length: 80 }, (_, i) => `line ${i + 1}`)
+        const { top, bottom } = gapLines(gap, file, { up: 20, down: 20 })
+        expect(top.map((line) => line.newLine)).toEqual(
+            Array.from({ length: 20 }, (_, i) => 10 + i)
+        )
+        expect(bottom[0]!.newLine).toBe(40)
+        expect(bottom.at(-1)!.newLine).toBe(59)
+        expect(gapHiddenCount(gap, 80, { up: 20, down: 20 })).toBe(10)
+        // asking for more than is hidden shows each line once
+        const all = gapLines(gap, file, { up: 40, down: 40 })
+        expect(all.top.length + all.bottom.length).toBe(50)
     })
 
     test('file links: GitHub and VS Code for the Web, GitLab, none before a push', () => {
@@ -283,9 +281,9 @@ describe('comments in the Changes tab', () => {
         fireEvent.change(box, { target: { value: 'Keep the 404' } })
         fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
         expect(screen.getByTestId('review-draft').textContent).toContain('Keep the 404')
-        // a quiet note (CC3): the text and its line, no Pending tag
-        expect(screen.getByTestId('review-draft').textContent).toContain('Line 41')
-        expect(screen.getByTestId('review-draft').textContent).not.toContain('Pending')
+        // the box turns read only (CM1-B): its state, not its line, which its place shows (CM2-B)
+        expect(screen.getByTestId('review-draft').textContent).toContain('Pending')
+        expect(screen.getByTestId('review-draft').textContent).not.toContain('Line 41')
         expect(screen.getByRole('button', { name: /^Review/ }).textContent).toContain('1')
         // kept in this browser for the session (CM3-A)
         expect(window.localStorage.getItem(`december.changes.${SESSION}`)).toContain('Keep the 404')
@@ -448,9 +446,14 @@ describe('comment section round 2 (5NgPzDaVfpEkD9d2u9jx98)', () => {
         expect(screen.queryByTestId('review-draft')).toBeNull()
         const note = screen.getByTestId('review-sent')
         expect(note.textContent).toContain('Keep the 404')
-        expect(note.textContent).toContain('Line 41 · Sent')
-        // a sent note has no actions
-        expect(within(note).queryByRole('button')).toBeNull()
+        expect(note.textContent).toContain('Sent')
+        expect(note.textContent).not.toContain('Line 41')
+        // a sent comment has no Edit or Delete, only View in chat (CM4-B)
+        expect(
+            within(note)
+                .getAllByRole('button')
+                .map((b) => b.textContent)
+        ).toEqual(['View in chat'])
         expect(screen.getByRole('status').textContent).toBe('Sent')
     })
 
@@ -480,13 +483,70 @@ describe('comment section round 2 (5NgPzDaVfpEkD9d2u9jx98)', () => {
         expect(notes[0]!.textContent).toContain('new one')
     })
 
+    test('the lines of a saved comment keep the grey marker (CM3-B)', () => {
+        renderTab()
+        pickLines(3)
+        typeIn('Keep the 404')
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+        const bar = lineRow(3).querySelector('div')!
+        expect(bar.className).toContain('shadow-[inset_2px_0_0_#8E8D8C]')
+        expect(lineRow(1).querySelector('div')!.className).not.toContain('inset_2px')
+    })
+
+    test('View in chat on a sent comment scrolls to its review card (CM4-B)', async () => {
+        const stop = onReviewSendRequest(SESSION, () => {})
+        const card = document.createElement('div')
+        card.setAttribute('data-testid', 'review-card')
+        card.textContent = 'Review · 1 comment Keep the 404'
+        let scrolled = false
+        card.scrollIntoView = () => {
+            scrolled = true
+        }
+        document.body.appendChild(card)
+        renderTab()
+        pickLines(3)
+        typeIn('Keep the 404')
+        fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+        stop()
+        fireEvent.click(screen.getByRole('button', { name: 'View in chat' }))
+        await new Promise((resolve) => setTimeout(resolve, 220))
+        expect(scrolled).toBe(true)
+        card.remove()
+    })
+
+    test('the review panel: × deletes one comment, Send sits under the note (RV2-B, RV3-B)', () => {
+        renderTab()
+        pickLines(3)
+        typeIn('first')
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+        pickLines(1)
+        typeIn('second')
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+        fireEvent.click(screen.getByRole('button', { name: /^Review/ }))
+        const panel = screen.getByRole('dialog', { name: 'Review' })
+        const buttons = within(panel).getAllByRole('button')
+        expect(buttons.at(-1)!.textContent).toBe('Send to December')
+        fireEvent.click(within(panel).getByRole('button', { name: 'Delete comment on auth.ts:41' }))
+        expect(screen.getAllByTestId('review-draft')).toHaveLength(1)
+        expect(screen.getByRole('button', { name: /^Review/ }).textContent).toBe('Review1')
+    })
+
+    test('the hunk row: only the name git gives, and the hidden-lines button (DB2-B, UF)', () => {
+        renderTab()
+        const hunk = within(fileOf('src/auth.ts')).getAllByTestId('diff-hunk')[0]!
+        expect(hunk.textContent).toBe('export const login')
+        // 39 lines above the first hunk: only up, 20 at a time
+        expect(within(hunk).getByRole('button', { name: 'Show 20 lines above' })).not.toBeNull()
+        expect(within(hunk).queryByRole('button', { name: 'Show 20 lines below' })).toBeNull()
+    })
+
     test('Discard in the review panel asks, then drops every draft (SN2-A)', () => {
         renderTab()
         pickLines(3)
         typeIn('x')
         fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
         fireEvent.click(screen.getByRole('button', { name: /^Review/ }))
-        fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Discard all' }))
         expect(screen.getByText('Discard 1 comment?')).not.toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
         expect(screen.queryByTestId('review-draft')).toBeNull()
@@ -607,7 +667,7 @@ describe('hidden lines', () => {
         renderTab({ id: SESSION, sandboxStatus: 'PAUSED' })
         const button = fileOf('src/auth.ts').querySelector('button[aria-label^="Show"]')!
         fireEvent.click(button)
-        expect(screen.getByText('Sandbox paused')).not.toBeNull()
+        expect(screen.getByText('Computer paused')).not.toBeNull()
         expect(read).not.toHaveBeenCalled()
         sessionFilesAPI.getSessionFile = real
     })

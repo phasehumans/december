@@ -389,7 +389,7 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         expect(screen.queryByText('Download ZIP')).toBeNull()
     })
 
-    test('a pinned session shows Unpin; a repo session shows New session in this repo', async () => {
+    test('a pinned session shows Unpin; a repo session shows New session in this repository', async () => {
         sessionAPI.getSession = mock(async () =>
             sessionRow({
                 pinnedAt: new Date().toISOString(),
@@ -400,7 +400,7 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         await openMenu()
 
         await waitFor(() => expect(itemLabels()).toContain('Unpin'))
-        expect(itemLabels()).toContain('New session in this repo')
+        expect(itemLabels()).toContain('New session in this repository')
         expect(itemLabels()).not.toContain('Pin')
     })
 
@@ -477,12 +477,12 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         try {
             await openMenu()
             fireEvent.click(await screen.findByRole('menuitem', { name: 'Report session' }))
-            const box = await screen.findByPlaceholderText('What went wrong...')
+            const box = await screen.findByPlaceholderText('What went wrong…')
             fireEvent.change(box, { target: { value: 'it got stuck' } })
-            // Submit turns on once the typed text is in state
+            // Send turns on once the typed text is in state
             await waitFor(() =>
                 expect(
-                    (screen.getByRole('button', { name: 'Submit' }) as HTMLButtonElement).disabled
+                    (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled
                 ).toBe(false)
             )
             fireEvent.submit(box.closest('form')!)

@@ -127,7 +127,7 @@ describe('pull requests settings page (#568, #637)', () => {
         expect(checked('Opened by')).toBe('You')
         expect(checked('Commits by')).toBe('December')
         expect(checked('Answer review comments')).toBe('All')
-        expect(checked('Review pull requests')).toBe('My PRs')
+        expect(checked('Review pull requests')).toBe('My pull requests')
         expect(
             screen
                 .getByRole('switch', { name: 'Fix failed checks on December pull requests' })
@@ -159,7 +159,7 @@ describe('pull requests settings page (#568, #637)', () => {
         )
         await waitFor(() => expect(saved[4]).toEqual({ fixFailedChecks: false }))
 
-        fireEvent.click(screen.getByRole('radio', { name: 'My PRs' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'My pull requests' }))
         await waitFor(() => expect(saved[5]).toEqual({ autoReview: 'mine' }))
     })
 
@@ -172,7 +172,7 @@ describe('pull requests settings page (#568, #637)', () => {
         const disabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled
         expect(disabled(radio('Answer review comments', 'All'))).toBe(true)
         expect(disabled(radio('Review pull requests', 'All'))).toBe(true)
-        expect(disabled(screen.getByRole('radio', { name: 'My PRs' }))).toBe(true)
+        expect(disabled(screen.getByRole('radio', { name: 'My pull requests' }))).toBe(true)
         expect(
             disabled(
                 screen.getByRole('switch', { name: 'Fix failed checks on December pull requests' })
@@ -186,7 +186,7 @@ describe('pull requests settings page (#568, #637)', () => {
         await waitFor(() =>
             expect(screen.queryByText('Replies, reviews and check fixes are paused')).toBeNull()
         )
-        expect(disabled(screen.getByRole('radio', { name: 'My PRs' }))).toBe(false)
+        expect(disabled(screen.getByRole('radio', { name: 'My pull requests' }))).toBe(false)
     })
 
     test('the branch prefix saves when the field is left or on Enter, not on every key', async () => {

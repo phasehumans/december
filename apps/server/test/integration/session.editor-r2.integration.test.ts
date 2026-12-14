@@ -192,6 +192,14 @@ describe('Editor round 1.1 routes', () => {
             expect(text.body.data.content).toBe('<svg/>')
         })
 
+        it('a text read of a file that is not there is a 404, never an empty file', async () => {
+            const res = await as(ownerToken).get(`/${runningId}/file?path=src/gone.ts&raw=0`)
+            expect(res.status).toBe(404)
+            expect(res.body.message).toBe(
+                'This file is not there. It was deleted, or it links outside the project.'
+            )
+        })
+
         it('refuses a file that is not a picture (400) without running anything', async () => {
             const res = await as(ownerToken).get(`/${runningId}/file?path=a.txt&raw=1`)
             expect(res.status).toBe(400)

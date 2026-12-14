@@ -186,6 +186,7 @@ describe('files of the machine', () => {
     it('sorts the paths and leaves out blanks and parents', () => {
         expect(parseFilesOutput('src/b.ts\n./README.md\n\nsrc/a.ts\n../x\nsrc/a.ts\n')).toEqual({
             files: ['README.md', 'src/a.ts', 'src/b.ts'],
+            ignored: [],
             truncated: false,
             branch: null,
         })

@@ -1,5 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, Inbox, Trash2 } from 'lucide-react'
+import {
+    ArrowUpRight,
+    CheckCheck,
+    Inbox,
+    Mail,
+    MailOpen,
+    MoreHorizontal,
+    Settings,
+    Trash2,
+} from 'lucide-react'
 import React from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 
@@ -13,13 +22,20 @@ import { getViewForPath } from '@/app/types'
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { notificationAPI } from '@/features/notification/api/notification'
 import { useInbox } from '@/features/notification/hooks/useInbox'
-import { openLabelForLink } from '@/features/notification/lib/notificationLinks'
+import {
+    KIND_ICON,
+    actionLabel,
+    groupByDay,
+    notificationKind,
+} from '@/features/notification/lib/notificationKind'
+import { openLabelForLink, shortTime } from '@/features/notification/lib/notificationLinks'
 import { profileAPI } from '@/features/profile/api/profile'
 import {
     FROM_SETTINGS_SHEET,
     MobileSettingsLevel,
 } from '@/features/profile/components/MobileSettingsLevel'
 import { ProfileFeedbackModal } from '@/features/profile/components/ProfileFeedbackModal'
+import { LetterAvatar } from '@/features/profile/components/ProfileSettingsContent'
 import { ListArt } from '@/features/sessions/components/ListParts'
 import { SessionSheetItems } from '@/features/sessions/components/SessionMenu'
 import { useCopySessionLink } from '@/features/sessions/hooks/useCopySessionLink'
@@ -28,12 +44,20 @@ import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { useSessions } from '@/features/sessions/hooks/useSessions'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import {
+    SUPER_CREW_SHEET_CLASS,
+    SuperCrewSheetBody,
+    SuperCrewSheetHeader,
+    superCrewBack,
+} from '@/features/supercrew/components/SuperCrewSheetLevel'
+import { useSuperCrewIntro } from '@/features/supercrew/hooks/useSuperCrewIntro'
+import {
     BottomSheet,
     SheetHeader,
     SheetRow,
     useBottomSheet,
 } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
+import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -41,7 +65,7 @@ import { cn } from '@/shared/lib/utils'
 // with the inbox bell. settings, the inbox and one notification slide in as levels of the
 // same sheet. holding a Recent row opens its options as a level too (P3-b).
 
-type Level = 'menu' | 'settings' | 'inbox' | 'note' | 'session'
+type Level = 'menu' | 'settings' | 'inbox' | 'note' | 'session' | 'supercrew'
 
 type SessionActions = ReturnType<typeof useSessionActions>
 
@@ -62,20 +86,6 @@ interface MobileMenuSheetProps {
 }
 
 const RECENT_LIMIT = 5
-
-const relativeTime = (iso?: string) => {
-    if (!iso) return ''
-    const date = new Date(iso)
-    if (isNaN(date.getTime())) return ''
-    const mins = Math.floor(Math.max(0, Date.now() - date.getTime()) / 60000)
-    if (mins < 1) return 'now'
-    if (mins < 60) return `${mins}m`
-    const hours = Math.floor(mins / 60)
-    if (hours < 24) return `${hours}h`
-    const days = Math.floor(hours / 24)
-    if (days < 7) return `${days}d`
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
 
 const LONG_PRESS_MS = 500
 
@@ -140,7 +150,7 @@ const RecentSheetRow: React.FC<{
                 <span
                     className={cn(
                         'w-1.5 h-1.5 rounded-full shrink-0',
-                        starting ? 'bg-amber-400' : 'bg-emerald-400'
+                        starting ? 'bg-[#E5B567]' : 'bg-[#4ADE80]'
                     )}
                 />
             )}
@@ -154,7 +164,7 @@ const RecentSheetRow: React.FC<{
                 )}
             </span>
             <span className="text-[11.5px] text-[#7B7A79] shrink-0">
-                {relativeTime(session.updatedAt)}
+                {formatRelativeTime(session.updatedAt)}
             </span>
         </button>
     )
@@ -165,6 +175,7 @@ const MenuLevel: React.FC<
         onOpenSearch: () => void
         onOpenInbox: () => void
         onOpenSettings: () => void
+        onOpenSuperCrew: () => void
         onHoldSession: (held: HeldSession) => void
         actions: SessionActions
     }
@@ -177,6 +188,7 @@ const MenuLevel: React.FC<
     onOpenAuth,
     onOpenSearch,
     onOpenSettings,
+    onOpenSuperCrew,
     onHoldSession,
     actions,
 }) => {
@@ -250,7 +262,7 @@ const MenuLevel: React.FC<
             <div
                 key="action-notice"
                 role="status"
-                className="h-9 px-2.5 flex items-center text-[13px] text-amber-400"
+                className="h-9 px-2.5 flex items-center text-[13px] text-[#E5B567]"
             >
                 {actions.notice}
             </div>
@@ -297,18 +309,17 @@ const MenuLevel: React.FC<
                 icon={<Icons.CrewDots className="w-[17px] h-[17px]" />}
                 label="Super Crew"
                 trailing={
-                    <span className="text-[10px] font-medium text-[#919191] border border-[#383735] rounded-full px-1.5 leading-4">
+                    <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4">
                         Soon
                     </span>
                 }
                 active={isSuperCrewActive}
+                // E1-A: Super Crew is a level of this sheet, like Settings
                 onClick={() =>
-                    requireAuth(() =>
-                        closeThen(() => {
-                            setIsSuperCrewOpen(false)
-                            navigate('/super-crew')
-                        })
-                    )
+                    requireAuth(() => {
+                        setIsSuperCrewOpen(false)
+                        onOpenSuperCrew()
+                    })
                 }
             />
             <SheetRow
@@ -332,7 +343,7 @@ const MenuLevel: React.FC<
 
             {isAuthenticated && (isLoading || isError || recent.length > 0 || actions.undo) && (
                 <>
-                    <div className="px-2.5 pt-3 pb-1 text-[11.5px] font-semibold text-[#8F8E8D]">
+                    <div className="px-2.5 pt-3 pb-1 text-[11px] font-medium text-[#8F8E8D]">
                         Recent
                     </div>
                     {isLoading && !sessionsData ? (
@@ -346,8 +357,8 @@ const MenuLevel: React.FC<
                             </div>
                         ))
                     ) : isError && !sessionsData ? (
-                        <div className="h-9 px-2.5 flex items-center justify-between text-[13px] text-[#919191]">
-                            Couldn&apos;t load sessions
+                        <div className="h-9 px-2.5 flex items-center justify-between text-[13px] text-[#8F8E8D]">
+                            Could not load sessions
                             <button
                                 type="button"
                                 onClick={() => void refetch()}
@@ -385,9 +396,7 @@ const AccountRow: React.FC<{ onOpenInbox: () => void; unread: boolean }> = ({
                 onClick={() => closeThen(() => navigate('/settings/account'))}
                 className="flex-1 min-w-0 flex items-center gap-2 h-10 px-1.5 rounded-[10px] text-left active:bg-[#242424] outline-none cursor-pointer"
             >
-                <span className="w-6 h-6 rounded-full bg-[#2F3B4F] text-[#CFE0FF] text-[10.5px] font-semibold flex items-center justify-center shrink-0">
-                    {name.trim().charAt(0).toUpperCase() || 'A'}
-                </span>
+                <LetterAvatar name={name} className="w-6 h-6 text-[10.5px]" />
                 <span className="text-[13px] text-[#CBCACA] truncate">{name}</span>
             </button>
             <button
@@ -405,6 +414,224 @@ const AccountRow: React.FC<{ onOpenInbox: () => void; unread: boolean }> = ({
     )
 }
 
+/** M4-B: the inbox header's ⋯ menu, the same items as the desktop popover */
+const InboxMenu: React.FC<{
+    onMarkAllRead: () => void
+    onClearRead: () => void
+    onSettings: () => void
+}> = ({ onMarkAllRead, onClearRead, onSettings }) => {
+    const [isOpen, setIsOpen] = React.useState(false)
+    const ref = React.useRef<HTMLDivElement | null>(null)
+    React.useEffect(() => {
+        if (!isOpen) return
+        const onDown = (e: PointerEvent) => {
+            if (ref.current && !ref.current.contains(e.target as Node)) setIsOpen(false)
+        }
+        document.addEventListener('pointerdown', onDown)
+        return () => document.removeEventListener('pointerdown', onDown)
+    }, [isOpen])
+    const items = [
+        { label: 'Mark all read', icon: CheckCheck, run: onMarkAllRead },
+        { label: 'Clear read', icon: Trash2, run: onClearRead },
+        { label: 'Settings', icon: Settings, run: onSettings },
+    ]
+    return (
+        <div ref={ref} className="relative">
+            <button
+                type="button"
+                aria-label="Inbox options"
+                aria-expanded={isOpen}
+                onClick={() => setIsOpen((v) => !v)}
+                className="w-7 h-7 -mr-1 flex items-center justify-center rounded-lg text-[#919191] active:text-[#D6D5D4] active:bg-[#262626] outline-none cursor-pointer"
+            >
+                <MoreHorizontal className="w-4 h-4" strokeWidth={2} />
+            </button>
+            {isOpen && (
+                <div
+                    role="menu"
+                    className="absolute right-0 top-8 z-20 w-[200px] rounded-[14px] border border-[#2E2D2C] bg-[#1E1E1E] shadow-2xl p-1 flex flex-col animate-popover-in"
+                >
+                    {items.map(({ label, icon: ItemIcon, run }) => (
+                        <button
+                            key={label}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                                setIsOpen(false)
+                                run()
+                            }}
+                            className="flex items-center gap-2.5 px-2.5 py-2.5 rounded-[10px] text-left text-[13.5px] text-[#CBCACA] active:bg-[#262626] outline-none cursor-pointer"
+                        >
+                            <ItemIcon className="w-[15px] h-[15px]" strokeWidth={1.7} />
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    )
+}
+
+const SWIPE_PX = 80
+
+/**
+ * One inbox row on the phone (M1-B, M3-B, M6-B): the kind icon, two lines, the time and the
+ * unread dot. Swipe left deletes, swipe right marks read or unread; a short swipe snaps back.
+ */
+const InboxRow: React.FC<{
+    n: Notification
+    onPick: (n: Notification) => void
+    onToggleRead: (n: Notification) => void
+    onDelete: (n: Notification) => void
+}> = ({ n, onPick, onToggleRead, onDelete }) => {
+    const [dx, setDx] = React.useState(0)
+    // the live offset: pointerup can run before the render that holds the last move
+    const dxRef = React.useRef(0)
+    const startRef = React.useRef<{ x: number; y: number; id: number } | null>(null)
+    const swipingRef = React.useRef(false)
+    // a swipe ends with a click on the row; this skips that click
+    const skipClickRef = React.useRef(false)
+    const Icon = KIND_ICON[notificationKind(n)]
+    const action = actionLabel(n)
+
+    const end = () => {
+        const moved = dxRef.current
+        dxRef.current = 0
+        startRef.current = null
+        if (swipingRef.current) {
+            skipClickRef.current = true
+            if (moved <= -SWIPE_PX) onDelete(n)
+            else if (moved >= SWIPE_PX) onToggleRead(n)
+        }
+        swipingRef.current = false
+        setDx(0)
+    }
+
+    return (
+        <div className="relative overflow-hidden rounded-[10px]">
+            {dx < 0 && (
+                <div className="absolute inset-0 flex items-center justify-end pr-4 bg-[#3A2321] text-[#F2B8B3] text-[12.5px] font-medium gap-1.5">
+                    <Trash2 className="w-[15px] h-[15px]" strokeWidth={1.8} />
+                    Delete
+                </div>
+            )}
+            {dx > 0 && (
+                <div className="absolute inset-0 flex items-center pl-4 bg-[#1E2A3A] text-[#B5CFF8] text-[12.5px] font-medium gap-1.5">
+                    {n.isRead ? (
+                        <Mail className="w-[15px] h-[15px]" strokeWidth={1.8} />
+                    ) : (
+                        <MailOpen className="w-[15px] h-[15px]" strokeWidth={1.8} />
+                    )}
+                    {n.isRead ? 'Unread' : 'Read'}
+                </div>
+            )}
+            <div
+                role="button"
+                tabIndex={0}
+                data-testid="inbox-row"
+                onPointerDown={(e) => {
+                    if (e.pointerType === 'mouse') return
+                    startRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId }
+                    swipingRef.current = false
+                }}
+                onPointerMove={(e) => {
+                    const start = startRef.current
+                    if (!start) return
+                    const x = e.clientX - start.x
+                    const y = e.clientY - start.y
+                    if (!swipingRef.current) {
+                        if (Math.abs(x) < 8 || Math.abs(x) < Math.abs(y)) return
+                        swipingRef.current = true
+                        try {
+                            e.currentTarget.setPointerCapture(start.id)
+                        } catch {
+                            // Intentionally swallowed: the pointer is already gone; the swipe still ends on pointerup
+                        }
+                    }
+                    dxRef.current = Math.max(-140, Math.min(140, x))
+                    setDx(dxRef.current)
+                }}
+                onPointerUp={end}
+                onPointerCancel={end}
+                onClick={() => {
+                    if (skipClickRef.current) {
+                        skipClickRef.current = false
+                        return
+                    }
+                    onPick(n)
+                }}
+                onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        onPick(n)
+                    }
+                }}
+                style={{
+                    transform: dx ? `translateX(${dx}px)` : undefined,
+                    touchAction: 'pan-y',
+                }}
+                className={cn(
+                    'relative w-full flex items-start gap-2.5 px-2.5 py-2.5 rounded-[10px] text-left bg-[#1E1E1E] active:bg-[#242424] outline-none cursor-pointer',
+                    !dx && 'transition-transform duration-150'
+                )}
+            >
+                <Icon
+                    aria-hidden="true"
+                    className={cn(
+                        'w-4 h-4 shrink-0 mt-[1px]',
+                        n.isRead ? 'text-[#7B7A79]' : 'text-[#CBCACA]'
+                    )}
+                    strokeWidth={1.8}
+                />
+                <span className="flex-1 min-w-0">
+                    <span className="flex items-center justify-between gap-2">
+                        {/* read titles go grey so unread ones stand out (L2) */}
+                        <span
+                            className={cn(
+                                'text-[13.5px] font-medium truncate',
+                                n.isRead ? 'text-[#A3A2A1]' : 'text-[#EDEDED]'
+                            )}
+                        >
+                            {n.title}
+                        </span>
+                        <span className="shrink-0 flex items-center gap-[5px]">
+                            <span className="text-[11px] text-[#7B7A79]">
+                                {shortTime(n.createdAt)}
+                            </span>
+                            {!n.isRead && (
+                                <span
+                                    aria-label="Unread"
+                                    className="w-1.5 h-1.5 rounded-full bg-[#87B2F4]"
+                                />
+                            )}
+                        </span>
+                    </span>
+                    {/* two lines of the message, most fit whole (L1) */}
+                    <span className="block text-[12.5px] leading-[1.4] text-[#919191] line-clamp-2">
+                        {n.message}
+                    </span>
+                    {action && (
+                        <span className="block">
+                            <button
+                                type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                    e.stopPropagation()
+                                    onPick(n)
+                                }}
+                                className="mt-1.5 h-8 px-3 rounded-lg border border-[#2E2D2C] bg-[#252525] active:bg-[#2C2C2C] text-[12.5px] font-medium text-[#E8E8E8] outline-none cursor-pointer"
+                            >
+                                {action}
+                            </button>
+                        </span>
+                    )}
+                </span>
+            </div>
+        </div>
+    )
+}
+
 const InboxList: React.FC<{
     emptyText?: string
     items: Notification[]
@@ -412,7 +639,20 @@ const InboxList: React.FC<{
     hasMore: boolean
     onMore: () => void
     onPick: (n: Notification) => void
-}> = ({ emptyText = 'No notifications', items, isLoading, hasMore, onMore, onPick }) => {
+    onToggleRead: (n: Notification) => void
+    onDelete: (n: Notification) => void
+}> = ({
+    emptyText = 'No notifications',
+    items,
+    isLoading,
+    hasMore,
+    onMore,
+    onPick,
+    onToggleRead,
+    onDelete,
+}) => {
+    const { closeThen } = useBottomSheet()
+    const navigate = useNavigate()
     if (isLoading)
         return (
             <div className="flex flex-col gap-3 px-3 py-2">
@@ -431,38 +671,35 @@ const InboxList: React.FC<{
                 <div className="text-[15px] font-medium text-[#D6D5C9]">{emptyText}</div>
             </div>
         )
+    // M2-B: a row with a link opens it; the message view is for rows with no link
+    const open = (n: Notification) => {
+        const link = n.link
+        if (!link) {
+            onPick(n)
+            return
+        }
+        if (!n.isRead) onToggleRead(n)
+        if (link.startsWith('/')) closeThen(() => navigate(link))
+        else window.open(link, '_blank', 'noopener,noreferrer')
+    }
     return (
         <div className="flex flex-col pb-2">
-            {items.map((n) => (
-                <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => onPick(n)}
-                    className="w-full flex items-start gap-2 px-2.5 py-2.5 rounded-[10px] text-left active:bg-[#242424] outline-none cursor-pointer"
-                >
-                    <span
-                        className={cn(
-                            'mt-[6px] w-1.5 h-1.5 rounded-full shrink-0',
-                            n.isRead ? 'bg-transparent' : 'bg-[#87B2F4]'
-                        )}
-                    />
-                    <span className="flex-1 min-w-0">
-                        {/* read titles go grey so unread ones stand out (L2) */}
-                        <span
-                            className={cn(
-                                'block text-[13px] font-medium truncate',
-                                n.isRead ? 'text-[#A3A2A1]' : 'text-[#EDEDED]'
-                            )}
-                        >
-                            {n.title}
-                        </span>
-                        {/* two lines of the message, most fit whole (L1) */}
-                        <span className="text-[12px] text-[#919191] line-clamp-2">{n.message}</span>
-                    </span>
-                    <span className="text-[11px] text-[#7B7A79] shrink-0">
-                        {relativeTime(n.createdAt)}
-                    </span>
-                </button>
+            {groupByDay<Notification>(items).map((group) => (
+                <div key={group.label} className="flex flex-col">
+                    {/* M7-B: Today, Yesterday, Earlier */}
+                    <div className="px-2.5 pt-2.5 pb-0.5 text-[11.5px] font-medium text-[#8F8E8D]">
+                        {group.label}
+                    </div>
+                    {group.items.map((n) => (
+                        <InboxRow
+                            key={n.id}
+                            n={n}
+                            onPick={open}
+                            onToggleRead={onToggleRead}
+                            onDelete={onDelete}
+                        />
+                    ))}
+                </div>
             ))}
             {hasMore && (
                 <button
@@ -589,6 +826,8 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
     const [held, setHeld] = React.useState<HeldSession | null>(null)
     const [isSearchOpen, setIsSearchOpen] = React.useState(false)
     const [isFeedbackOpen, setIsFeedbackOpen] = React.useState(false)
+    // the Super Crew level's screens; they start again each time the level opens
+    const superCrew = useSuperCrewIntro(isOpen && level === 'supercrew')
 
     // archiving or deleting the session on screen closes the sheet and lands on home (M4-a)
     const actions = useSessionActions(() => {
@@ -640,6 +879,10 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
     const close = React.useCallback(() => setIsOpen(false), [setIsOpen])
 
     const goBack = React.useCallback(() => {
+        // K1-A: one screen back, then the menu (or close, when it opened on Super Crew)
+        if (level === 'supercrew') {
+            return superCrewBack(superCrew, start === 'menu' ? () => setLevel('menu') : undefined)
+        }
         if (level === 'note') {
             setLevel('inbox')
             return true
@@ -651,7 +894,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
             return true
         }
         return false
-    }, [level, start])
+    }, [level, start, superCrew])
 
     const pickNote = (n: Notification) => {
         if (!n.isRead) inbox.markAsRead.mutate(n.id)
@@ -672,6 +915,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 }}
                 onOpenInbox={() => setLevel('inbox')}
                 onOpenSettings={() => setLevel('settings')}
+                onOpenSuperCrew={() => setLevel('supercrew')}
                 onHoldSession={(next) => {
                     setHeld(next)
                     setLevel('session')
@@ -706,23 +950,27 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 onSendFeedback={() => setIsFeedbackOpen(true)}
             />
         )
+    } else if (level === 'supercrew') {
+        header = (
+            <SuperCrewSheetHeader
+                intro={superCrew}
+                onMenu={start === 'menu' ? () => setLevel('menu') : undefined}
+            />
+        )
+        body = <SuperCrewSheetBody intro={superCrew} />
     } else if (level === 'inbox') {
-        const hasRead = inbox.notifications.some((n) => n.isRead)
+        const unreadMentions = unreadData?.mentions ?? 0
         header = (
             <>
                 <SheetHeader
                     title="Inbox"
                     onBack={start === 'menu' ? () => setLevel('menu') : undefined}
                     action={
-                        hasRead ? (
-                            <button
-                                type="button"
-                                onClick={() => inbox.clearRead.mutate()}
-                                className="text-[12px] font-medium text-[#919191] active:text-[#D6D5D4] outline-none cursor-pointer"
-                            >
-                                Clear read
-                            </button>
-                        ) : null
+                        <InboxMenu
+                            onMarkAllRead={() => inbox.markAllAsRead.mutate()}
+                            onClearRead={() => inbox.clearRead.mutate()}
+                            onSettings={() => setLevel('settings')}
+                        />
                     }
                 />
                 <div className="flex items-center gap-1 px-3.5 pb-1.5">
@@ -733,13 +981,19 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                             onClick={() => setInboxFilter(value)}
                             aria-pressed={inboxFilter === value}
                             className={cn(
-                                'pr-2 py-0.5 text-[12.5px] font-medium outline-none cursor-pointer',
+                                'pr-2.5 py-0.5 text-[13px] font-medium outline-none cursor-pointer',
                                 inboxFilter === value
                                     ? 'text-[#EDEDED]'
                                     : 'text-[#7B7A79] active:text-[#D6D5D4]'
                             )}
                         >
                             {value === 'all' ? 'All' : 'Mentions'}
+                            {/* M5-C: unread mentions */}
+                            {value === 'mentions' && unreadMentions > 0 && (
+                                <span className="ml-1 text-[11.5px] text-[#87B2F4]">
+                                    {unreadMentions > 99 ? '99+' : unreadMentions}
+                                </span>
+                            )}
                         </button>
                     ))}
                 </div>
@@ -754,6 +1008,10 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                     hasMore={!!inbox.hasNextPage}
                     onMore={() => inbox.fetchNextPage()}
                     onPick={pickNote}
+                    onToggleRead={(n) =>
+                        n.isRead ? inbox.markAsUnread.mutate(n.id) : inbox.markAsRead.mutate(n.id)
+                    }
+                    onDelete={(n) => inbox.remove.mutate(n.id)}
                 />
             </PanelErrorBoundary>
         )
@@ -791,6 +1049,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 onBack={goBack}
                 header={header}
                 footer={footer}
+                className={level === 'supercrew' ? SUPER_CREW_SHEET_CLASS : undefined}
                 ariaLabel={
                     level === 'menu'
                         ? 'Menu'
@@ -798,7 +1057,9 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                           ? 'Settings'
                           : level === 'session'
                             ? 'Session options'
-                            : 'Inbox'
+                            : level === 'supercrew'
+                              ? 'Super Crew'
+                              : 'Inbox'
                 }
             >
                 {body}

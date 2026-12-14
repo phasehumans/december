@@ -3,6 +3,7 @@ import React, { useState } from 'react'
 
 import { getSharedSocket } from '@/features/generation/api/generation'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 export interface QuestionItem {
@@ -218,7 +219,10 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                     type="button"
                                     disabled={picked.length === 0 || isSubmitting}
                                     onClick={() => handleMultiSubmit(qIdx)}
-                                    className="shrink-0 rounded-[8px] border border-[#EDEDED] bg-[#EDEDED] px-2.5 py-1 text-[12px] font-medium text-[#141414] hover:bg-white cursor-pointer transition-colors disabled:cursor-default disabled:opacity-40 disabled:hover:bg-[#EDEDED]"
+                                    className={cn(
+                                        primaryButtonClass,
+                                        'shrink-0 border border-[#EDEDED] disabled:opacity-40'
+                                    )}
                                 >
                                     {isSubmitting ? 'Sending…' : 'Submit'}
                                 </button>

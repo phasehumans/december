@@ -236,10 +236,15 @@ describe('Session commands (#632)', () => {
                 githubRepoOwner: 'acme',
                 githubRepoName: 'shop',
                 repoUrl: 'https://github.com/acme/shop',
+                branch: 'main',
+                prBranch: 'december/k3f9',
                 contextStartSequence: 3,
             })
             await prisma.sessionSettings.create({
-                data: { sessionId: source.id, config: { planFirst: true, effort: 'fast' } },
+                data: {
+                    sessionId: source.id,
+                    config: { planFirst: true, effort: 'fast', pushedBranch: 'december/k3f9' },
+                },
             })
 
             const res = await as(ownerToken).post(`/${source.id}/fork`)
@@ -249,13 +254,39 @@ describe('Session commands (#632)', () => {
             expect(fork.title).toBe('checkout flow (fork)')
             // the worker does not name a fork again: it keeps "(fork)"
             expect(fork.titleSource).toBe('AUTO')
-            expect(fork.branch).toBe(`december/${source.id}`)
+            // the base stays the parent's base; the clone starts from the pushed task branch
+            expect(fork.branch).toBe('main')
+            expect(fork.gitRef).toBe('december/k3f9')
             expect(fork.contextStartSequence).toBe(3)
             expect(await prisma.message.count({ where: { sessionId: fork.id } })).toBe(4)
             const settings = await prisma.sessionSettings.findUnique({
                 where: { sessionId: fork.id },
             })
-            expect(settings?.config).toEqual({ planFirst: true, effort: 'fast' })
+            expect(settings?.config).toEqual({
+                planFirst: true,
+                effort: 'fast',
+                pushedBranch: 'december/k3f9',
+            })
+        })
+
+        it("starts from the parent's start point when no task branch was pushed", async () => {
+            const source = await makeSession(1, {
+                githubRepoOwner: 'acme',
+                githubRepoName: 'shop',
+                repoUrl: 'https://github.com/acme/shop',
+                branch: 'develop',
+                gitRef: 'abc123',
+                prBranch: 'december/k3f9',
+            })
+            // a pushed branch that is not this session's task branch does not count
+            await prisma.sessionSettings.create({
+                data: { sessionId: source.id, config: { pushedBranch: 'someone/else' } },
+            })
+
+            const res = await as(ownerToken).post(`/${source.id}/fork`)
+            expect(res.status).toBe(201)
+            expect(res.body.data.session.branch).toBe('develop')
+            expect(res.body.data.session.gitRef).toBe('abc123')
         })
     })
 
@@ -359,6 +390,40 @@ describe('Session commands (#632)', () => {
             expect(word.status).toBe(400)
         })
 
+        it("refuses December's own processes: screen, browser, recordings, hands daemon (W9)", async () => {
+            const session = await makeSession(1, machine)
+            const own = [
+                'Xvnc :0 -geometry 1280x800 -depth 24',
+                'websockify --heartbeat=30 --token-plugin TokenFile 6080',
+                'xfwm4 --compositor=off',
+                'xfce4-panel',
+                '/usr/bin/python3 /usr/local/bin/december-desktop',
+                'node /tmp/december-browser-daemon.mjs',
+                'node /tmp/december-screencast.mjs',
+                '/opt/ms-playwright/chromium-1200/chrome-linux/chrome --headless',
+                'node /tmp/hands-daemon.mjs run op-1',
+                'ffmpeg -nostdin -loglevel error -y -f x11grab -framerate 10 -i :0 out.mp4',
+                'Xvfb :99',
+                'x11vnc -display :0',
+            ]
+            sandboxStdout = own
+                .map((command, index) => `  ${500 + index}     60 ${command}`)
+                .join('\n')
+            for (let index = 0; index < own.length; index += 1) {
+                const res = await as(ownerToken).post(`/${session.id}/tasks/${500 + index}/stop`)
+                expect(res.status).toBe(403)
+            }
+            // only the process list ran, never a kill
+            expect(sandboxCommands.every((item) => !item.command.includes('kill -TERM'))).toBe(true)
+        })
+
+        it("the user's own ffmpeg and the terminal's shell can be stopped (W9)", async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = '  340     120 ffmpeg -i in.mov out.mp4\n  341     100 /bin/bash -i -l'
+            expect((await as(ownerToken).post(`/${session.id}/tasks/340/stop`)).status).toBe(200)
+            expect((await as(ownerToken).post(`/${session.id}/tasks/341/stop`)).status).toBe(200)
+        })
+
         it('keeps the stop to the owner', async () => {
             const session = await makeSession(1, machine)
             sandboxStdout = '  340     120 node server.js'
@@ -371,7 +436,8 @@ describe('Session commands (#632)', () => {
     describe('Terminal: process log (TM3-B)', () => {
         it('reads the log of a process from an offset', async () => {
             const session = await makeSession(1, machine)
-            sandboxStdout = '__DECEMBER_LOG__ 1 120 160\n  Local: http://localhost:3000/\n'
+            sandboxStdout =
+                '  340     120 node server.js\n__DECEMBER_LOG__ 1 120 160\n  Local: http://localhost:3000/\n'
             const res = await as(ownerToken).get(`/${session.id}/tasks/340/log`).query({
                 offset: 120,
             })
@@ -383,13 +449,14 @@ describe('Session commands (#632)', () => {
                 offset: 160,
                 data: '  Local: http://localhost:3000/\n',
             })
-            expect(sandboxCommands[0]?.command).toContain('p=340;')
-            expect(sandboxCommands[0]?.command).toContain('o=120')
+            // the process list first (W9), then the log
+            expect(sandboxCommands[1]?.command).toContain('p=340;')
+            expect(sandboxCommands[1]?.command).toContain('o=120')
         })
 
         it('says when the output goes to no file', async () => {
             const session = await makeSession(1, machine)
-            sandboxStdout = '__DECEMBER_LOG__ 1 none\n'
+            sandboxStdout = '  340     120 node server.js\n__DECEMBER_LOG__ 1 none\n'
             const res = await as(ownerToken).get(`/${session.id}/tasks/340/log`)
             expect(res.body.data).toEqual({
                 available: false,
@@ -398,7 +465,24 @@ describe('Session commands (#632)', () => {
                 offset: 0,
                 data: '',
             })
-            expect(sandboxCommands[0]?.command).toContain('o=-1')
+            expect(sandboxCommands[1]?.command).toContain('o=-1')
+        })
+
+        it('reads only a running process of the list, never one of December (W9)', async () => {
+            const session = await makeSession(1, machine)
+            sandboxStdout = [
+                '  340     120 node server.js',
+                '  341     110 node /tmp/hands-daemon.mjs run op-1',
+                '  342     100 Xvnc :0 -geometry 1280x800',
+            ].join('\n')
+            expect((await as(ownerToken).get(`/${session.id}/tasks/999/log`)).status).toBe(404)
+            expect((await as(ownerToken).get(`/${session.id}/tasks/341/log`)).status).toBe(403)
+            expect((await as(ownerToken).get(`/${session.id}/tasks/342/log`)).status).toBe(403)
+            // only the process lists ran, never the log read
+            expect(sandboxCommands).toHaveLength(3)
+            expect(
+                sandboxCommands.every((item) => !item.command.includes('__DECEMBER_LOG__'))
+            ).toBe(true)
         })
 
         it('keeps it to the owner, a whole pid and a running machine', async () => {
@@ -702,6 +786,46 @@ describe('Session commands (#632)', () => {
             })
             expect(notMine).toBeNull()
             expect(await prisma.message.count({ where: { sessionId } })).toBe(3)
+        })
+
+        it('name a session made with no prompt from its first prompt, once', async () => {
+            const created = await as(ownerToken).post('', {})
+            const sessionId = created.body.data.session.id
+            expect(created.body.data.session.title).toBe('New Session')
+
+            await sessionService.recordUserPrompt({
+                userId: ownerId,
+                sessionId,
+                prompt: 'Fix the flaky login test in the auth module',
+            })
+            let row = await prisma.session.findUnique({ where: { id: sessionId } })
+            expect(row?.title).toBe('Fix the flaky login test in the auth module')
+            // the worker turns a PROMPT title into a short one when the run starts
+            expect(row?.titleSource).toBe('PROMPT')
+
+            await prisma.message.create({
+                data: { sessionId, role: 'ASSISTANT', content: 'done', sequence: 2 },
+            })
+            await sessionService.recordUserPrompt({
+                userId: ownerId,
+                sessionId,
+                prompt: 'now the signup test',
+            })
+            row = await prisma.session.findUnique({ where: { id: sessionId } })
+            expect(row?.title).toBe('Fix the flaky login test in the auth module')
+        })
+
+        it('never names a renamed session from a later prompt', async () => {
+            const created = await as(ownerToken).post('', {})
+            const sessionId = created.body.data.session.id
+            await prisma.session.update({
+                where: { id: sessionId },
+                data: { title: 'New Session', titleSource: 'MANUAL' },
+            })
+            await sessionService.recordUserPrompt({ userId: ownerId, sessionId, prompt: 'hello' })
+            const row = await prisma.session.findUnique({ where: { id: sessionId } })
+            expect(row?.title).toBe('New Session')
+            expect(row?.titleSource).toBe('MANUAL')
         })
 
         it('keep a review from the Changes tab as a block, and the messages route gives it back', async () => {

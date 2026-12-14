@@ -121,10 +121,22 @@ export const LiveLine: React.FC<LiveLineProps> = ({
                     </span>
                 )}
                 {view.reason && (
-                    <span className="shrink-0 truncate text-[#5E5D5C]">· {view.reason}</span>
+                    <span
+                        className={cn(
+                            'shrink-0 truncate',
+                            view.warn ? 'text-[#A09F9D]' : 'text-[#7B7A79]'
+                        )}
+                    >
+                        · {view.reason}
+                    </span>
                 )}
                 {view.meta && (
-                    <span className="shrink-0 font-mono text-[12.5px] text-[#5E5D5C]">
+                    <span
+                        className={cn(
+                            'shrink-0 font-mono text-[12.5px]',
+                            view.warn ? 'text-[#A09F9D]' : 'text-[#7B7A79]'
+                        )}
+                    >
                         {view.meta}
                     </span>
                 )}

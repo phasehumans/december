@@ -459,6 +459,8 @@ const findUserDetails = async (userId: string) => {
                 feedback: true,
                 kind: true,
                 sessionId: true,
+                reason: true,
+                error: true,
                 createdAt: true,
             },
             orderBy: { createdAt: 'desc' },

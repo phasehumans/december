@@ -1,5 +1,6 @@
-import { Check, ChevronLeft, MoreHorizontal, Search, Trash2 } from 'lucide-react'
+import { Check, ChevronLeft, MoreHorizontal, Search, Trash2, type LucideIcon } from 'lucide-react'
 import React from 'react'
+import { createPortal } from 'react-dom'
 
 import { BRAND_LOGOS, logoFill, type LogoKey } from '../lib/brandLogos'
 
@@ -7,12 +8,22 @@ import {
     listBoxClass,
     listHeaderClass,
     listRowsClass,
+    pageTitleClass,
 } from '@/features/profile/components/settingsStyles'
-import { ListArt, type ListArtKind } from '@/features/sessions/components/ListParts'
+import { ListArt, ListEmptyState, type ListArtKind } from '@/features/sessions/components/ListParts'
+import {
+    MenuRow,
+    menuIconClass,
+    sessionMenuPanelClass,
+    useMenuKeys,
+} from '@/features/sessions/components/SessionMenu'
+import { BottomSheet, SheetRow } from '@/shared/components/ui/BottomSheet'
 import { Modal, ModalSheetContext } from '@/shared/components/ui/Modal'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { Spinner } from '@/shared/components/ui/Spinner'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
-import { cssRect } from '@/shared/lib/pageZoom'
+import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 // shared parts for the Connections page. every style here is copied from an existing
@@ -20,12 +31,12 @@ import { cn } from '@/shared/lib/utils'
 
 export const fieldLabelClass = 'text-[12px] font-medium text-[#8F8E8D]'
 export const inputClass =
-    'w-full bg-white/[0.03] border border-[#2B2A27] rounded-lg px-3.5 py-2.5 text-white text-[13px] focus:outline-none transition-[border-color,box-shadow] duration-200 placeholder:text-[#4A4948]'
+    'w-full bg-[#1a1a1a] border border-[#333231] rounded-lg px-3.5 py-2.5 text-white text-[13px] focus:outline-none focus:border-[#5A5A5A] transition-colors placeholder:text-[#7B7A79]'
 export const textareaClass = cn(inputClass, 'font-mono resize-none leading-relaxed')
 const ghostButtonClass =
-    'bg-transparent text-white hover:bg-white/5 active:scale-95 transition-[transform,background-color,border-color,color] duration-200 text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 cursor-pointer'
+    'bg-transparent text-white hover:bg-white/5 transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 cursor-pointer'
 const whiteButtonClass =
-    'bg-white text-black hover:bg-neutral-200 active:scale-95 transition-[transform,background-color,border-color,color] duration-200 text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center cursor-pointer whitespace-nowrap'
+    'bg-[#EDEDED] text-[#141414] hover:bg-white transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center cursor-pointer whitespace-nowrap'
 
 export const ListBox: React.FC<{ children: React.ReactNode; className?: string }> = ({
     children,
@@ -72,17 +83,31 @@ export const EmptyRow: React.FC<{
     children: React.ReactNode
     action?: React.ReactNode
     art?: ListArtKind
-}> = ({ children, action, art }) => (
-    <div className="flex flex-col items-center justify-center gap-3 text-center min-h-[220px] p-6">
-        {art && (
-            <div className="h-[105px] w-[120px] text-[#8A8987]">
-                <ListArt kind={art} strokePx={2.2} widthPx={120} />
-            </div>
-        )}
-        <h3 className="text-[14px] font-medium text-[#D6D5C9]">{children}</h3>
-        {action}
-    </div>
-)
+    /** a tab that is one list (Skills, MCPs): the same empty state as the Sessions page */
+    page?: boolean
+}> = ({ children, action, art, page }) =>
+    // with a drawing, the row is marked data-list-empty, so the box around it shows no box
+    // (see listBoxClass); a "could not load" row keeps its box
+    page && art ? (
+        <div data-list-empty>
+            <ListEmptyState art={art} title={children}>
+                {action}
+            </ListEmptyState>
+        </div>
+    ) : (
+        <div
+            data-list-empty={art ? '' : undefined}
+            className="flex flex-col items-center justify-center gap-3 text-center min-h-[220px] p-6"
+        >
+            {art && (
+                <div className="h-[105px] w-[120px] text-[#8A8987]">
+                    <ListArt kind={art} strokePx={2.2} widthPx={120} />
+                </div>
+            )}
+            <h3 className="text-[14px] font-medium text-[#D6D5C9]">{children}</h3>
+            {action}
+        </div>
+    )
 
 /** rows that stand in for a list while it loads, like the Apps tab */
 export const ListSkeleton: React.FC = () => (
@@ -119,7 +144,9 @@ export const Switch: React.FC<{
     label: string
     disabled?: boolean
     disabledReason?: string
-}> = ({ checked, onChange, label, disabled, disabledReason }) => {
+    /** sm: a 16px tall switch for dense rows */
+    size?: 'sm'
+}> = ({ checked, onChange, label, disabled, disabledReason, size }) => {
     const button = (
         <button
             type="button"
@@ -132,15 +159,19 @@ export const Switch: React.FC<{
                 onChange(!checked)
             }}
             className={cn(
-                'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+                'relative inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+                size === 'sm' ? 'h-4 w-7' : 'h-5 w-9',
                 // off: a grey track with a light knob, so it does not disappear in a dark box
                 checked ? 'bg-[#87B2F4]' : 'bg-[#333231]'
             )}
         >
             <span
                 className={cn(
-                    'pointer-events-none inline-block h-4 w-4 transform rounded-full shadow ring-0 transition duration-200 ease-in-out',
-                    checked ? 'translate-x-4 bg-[#100E12]' : 'translate-x-0 bg-[#A3A2A0]'
+                    'pointer-events-none inline-block transform rounded-full shadow ring-0 transition duration-200 ease-in-out',
+                    size === 'sm' ? 'h-3 w-3' : 'h-4 w-4',
+                    checked
+                        ? cn(size === 'sm' ? 'translate-x-3' : 'translate-x-4', 'bg-[#100E12]')
+                        : 'translate-x-0 bg-[#A3A2A0]'
                 )}
             />
         </button>
@@ -164,10 +195,11 @@ export const Pill: React.FC<{ tone?: PillTone; children: React.ReactNode }> = ({
     <span
         className={cn(
             'inline-flex items-center rounded-full px-2 py-px text-[10.5px] font-medium whitespace-nowrap shrink-0',
-            tone === 'ok' && 'bg-emerald-500/20 text-emerald-300',
-            tone === 'warn' && 'bg-amber-400/15 text-amber-400',
-            tone === 'err' && 'bg-red-500/10 text-red-400',
-            tone === 'muted' && 'border border-[#383735] text-[#919191]'
+            // one status palette (C3): "Connected" reads as the quiet grey, amber and red only
+            // for what needs a look
+            (tone === 'ok' || tone === 'muted') && 'border border-[#383735] text-[#8F8E8D]',
+            tone === 'warn' && 'bg-[#2E2516] text-[#E5B567]',
+            tone === 'err' && 'bg-[#2E1A1A] text-[#F87171]'
         )}
     >
         {children}
@@ -175,14 +207,14 @@ export const Pill: React.FC<{ tone?: PillTone; children: React.ReactNode }> = ({
 )
 
 export const SoonPill: React.FC = () => (
-    <span className="text-[10px] font-medium text-[#919191] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
+    <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
         Soon
     </span>
 )
 
 /** marks a part that runs on sample values: there is no server behind it yet */
 export const DemoPill: React.FC = () => (
-    <span className="text-[10px] font-medium text-[#919191] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
+    <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
         Demo
     </span>
 )
@@ -249,7 +281,7 @@ export const LogoTile: React.FC<{ logo?: LogoKey; name: string; large?: boolean 
         {logo ? (
             <BrandLogo logo={logo} className={large ? 'w-[22px] h-[22px]' : 'w-[18px] h-[18px]'} />
         ) : (
-            <span className="text-[12px] font-semibold text-[#8F8E8D] uppercase">
+            <span className="text-[12px] font-medium text-[#8F8E8D] uppercase">
                 {name.charAt(0)}
             </span>
         )}
@@ -274,7 +306,7 @@ export const SearchInput: React.FC<{
     </div>
 )
 
-/** the blue add button beside a search, on every width (U2-A) */
+/** the white add button beside a search, on every width (U2-A, Q2-B) */
 export const PrimaryButton: React.FC<{
     onClick: () => void
     children: React.ReactNode
@@ -283,46 +315,12 @@ export const PrimaryButton: React.FC<{
     <button
         type="button"
         onClick={onClick}
-        className="flex px-4 py-1.5 rounded-lg bg-[#87B2F4] text-[#100E12] hover:bg-[#A3C7FF] text-[13px] font-medium transition-colors items-center justify-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+        className="flex px-4 py-1.5 rounded-lg bg-[#EDEDED] text-[#141414] hover:bg-white text-[13px] font-medium transition-colors items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
     >
         <span>{children}</span>
         {trailing}
     </button>
 )
-
-/** phones: one blue "+ Add" that opens a small menu of what to add (CN2-A) */
-export const AddMenuButton: React.FC<{ items: MenuItem[] }> = ({ items }) => {
-    const [open, setOpen] = React.useState(false)
-    return (
-        <div className="relative shrink-0">
-            <PrimaryButton onClick={() => setOpen((v) => !v)}>Add</PrimaryButton>
-            {open && (
-                <>
-                    <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-                    <div
-                        role="menu"
-                        className="absolute right-0 top-full mt-1.5 z-50 w-40 bg-[#1C1C1C] border border-[#2B2A27] rounded-xl shadow-2xl p-1 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100"
-                    >
-                        {items.map((item) => (
-                            <button
-                                key={item.label}
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                    setOpen(false)
-                                    item.onClick()
-                                }}
-                                className="flex items-center w-full px-2.5 py-1.5 rounded-lg text-[12px] text-left text-[#D6D5C9] hover:text-white hover:bg-[#282828] transition-colors cursor-pointer"
-                            >
-                                {item.label}
-                            </button>
-                        ))}
-                    </div>
-                </>
-            )}
-        </div>
-    )
-}
 
 export const SecondaryButton: React.FC<{
     onClick?: () => void
@@ -352,18 +350,12 @@ export const SecondaryButton: React.FC<{
     </button>
 )
 
-export const Spinner: React.FC<{ dark?: boolean }> = ({ dark }) => (
-    <span
-        className={cn(
-            'w-3.5 h-3.5 border-2 border-t-transparent rounded-full animate-spin',
-            dark ? 'border-black' : 'border-[#D6D5C9]'
-        )}
-    />
-)
+// the shared spinner (K3), kept here so the connections imports stay the same
+export { Spinner }
 
-/** short green confirmation next to a control, like "Copied" on Secrets */
+/** short confirmation next to a control, like "Copied" on Secrets: a white check (Q1-A) */
 export const DoneHint: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-    <span className="flex items-center gap-1 text-[12.5px] font-medium text-[#34D399] whitespace-nowrap">
+    <span className="flex items-center gap-1 text-[12.5px] font-medium text-[#EDEDED] whitespace-nowrap">
         <Check className="w-3.5 h-3.5" />
         {children}
     </span>
@@ -390,71 +382,198 @@ export const useFlash = (): [boolean, () => void] => {
 export interface MenuItem {
     label: string
     onClick: () => void
+    /** the grey icon at the start of the row. a danger row without one gets the bin */
+    icon?: LucideIcon
     danger?: boolean
     hidden?: boolean
     /** the picked one of a choice in the menu: a check mark shows beside it */
     checked?: boolean
 }
 
-/** ⋯ button with a small menu, like the Secrets row menu. every row has one (CN1) */
-export const MoreMenu: React.FC<{ items: MenuItem[]; label: string }> = ({ items, label }) => {
+const ROW_HEIGHT = 28
+
+/**
+ * the one row menu of the settings and connections pages, in the look of the Recent menu in
+ * the sidebar: the same panel, 13px rows with a grey 16px icon and red delete rows, the same
+ * keys. desktop: drawn over the page (a list box clips its rows), under the button or above
+ * it when the space below is short. phones: the same rows in a bottom sheet.
+ */
+const RowMenu: React.FC<{
+    items: MenuItem[]
+    label: string
+    /** the button that opens the menu, given its click handler */
+    trigger: (toggle: (event?: React.MouseEvent) => void, isOpen: boolean) => React.ReactNode
+}> = ({ items, label, trigger }) => {
+    const isPhone = useIsPhone()
     const [open, setOpen] = React.useState(false)
+    const [position, setPosition] = React.useState<React.CSSProperties>({})
+    const anchorRef = React.useRef<HTMLSpanElement>(null)
+    const buttonRef = React.useRef<HTMLElement | null>(null)
+    const menuRef = React.useRef<HTMLDivElement>(null)
     const visible = items.filter((item) => !item.hidden)
-    if (visible.length === 0) return null
+    const count = visible.length
+
+    const close = React.useCallback(() => setOpen(false), [])
+
+    const place = React.useCallback(() => {
+        if (!anchorRef.current) return
+        const rect = cssRect(anchorRef.current)
+        const viewport = viewportSize()
+        const menuHeight = count * ROW_HEIGHT + 10
+        const below = viewport.height - rect.bottom
+        const openUp = below < menuHeight + 12 && rect.top > below
+        setPosition({
+            right: Math.max(8, viewport.width - rect.right),
+            ...(openUp ? { bottom: viewport.height - rect.top + 4 } : { top: rect.bottom + 4 }),
+        })
+    }, [count])
+
+    React.useLayoutEffect(() => {
+        if (open && !isPhone) place()
+    }, [open, isPhone, place])
+
+    useMenuKeys(open && !isPhone, menuRef, buttonRef, close)
+
+    React.useEffect(() => {
+        if (!open || isPhone) return
+        const onDown = (event: MouseEvent | TouchEvent) => {
+            const target = event.target as Node
+            if (menuRef.current?.contains(target) || anchorRef.current?.contains(target)) return
+            setOpen(false)
+        }
+        // the page scrolls under the menu: close it rather than float away
+        const onScroll = (event: Event) => {
+            if (menuRef.current?.contains(event.target as Node)) return
+            setOpen(false)
+        }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('touchstart', onDown)
+        window.addEventListener('scroll', onScroll, true)
+        window.addEventListener('resize', place)
+        return () => {
+            document.removeEventListener('mousedown', onDown)
+            document.removeEventListener('touchstart', onDown)
+            window.removeEventListener('scroll', onScroll, true)
+            window.removeEventListener('resize', place)
+        }
+    }, [open, isPhone, place])
+
+    if (count === 0) return null
+
+    const toggle = (event?: React.MouseEvent) => {
+        event?.stopPropagation()
+        buttonRef.current = anchorRef.current?.querySelector('button') ?? null
+        setOpen((v) => !v)
+    }
+    const pick = (item: MenuItem) => {
+        setOpen(false)
+        item.onClick()
+    }
+    const iconOf = (item: MenuItem) => {
+        const Icon = item.icon ?? (item.danger ? Trash2 : null)
+        return Icon ? <Icon className={menuIconClass} /> : null
+    }
+
     return (
-        <div className="relative shrink-0">
+        // clicks inside the menu or the sheet never reach the row under it
+        <span
+            ref={anchorRef}
+            className="relative inline-flex shrink-0"
+            onClick={(e) => e.stopPropagation()}
+        >
+            {trigger(toggle, open)}
+            {open &&
+                !isPhone &&
+                createPortal(
+                    <div
+                        ref={menuRef}
+                        role="menu"
+                        aria-label={label}
+                        style={position}
+                        onClick={(e) => e.stopPropagation()}
+                        className={cn(sessionMenuPanelClass, 'fixed z-[10001] animate-popover-in')}
+                    >
+                        {visible.map((item) => (
+                            <MenuRow
+                                key={item.label}
+                                row={{
+                                    id: item.label,
+                                    label: item.label,
+                                    icon: iconOf(item),
+                                    tone: item.danger ? 'danger' : undefined,
+                                    checked: item.checked,
+                                    onClick: (event) => {
+                                        event?.stopPropagation()
+                                        pick(item)
+                                    },
+                                }}
+                            />
+                        ))}
+                    </div>,
+                    document.body
+                )}
+            {isPhone && (
+                <BottomSheet isOpen={open} onClose={close} ariaLabel={label}>
+                    {visible.map((item) => (
+                        <SheetRow
+                            key={item.label}
+                            icon={iconOf(item)}
+                            label={item.label}
+                            danger={item.danger}
+                            trailing={
+                                item.checked ? (
+                                    <Check className="h-4 w-4 shrink-0 text-white" />
+                                ) : undefined
+                            }
+                            onClick={() => pick(item)}
+                        />
+                    ))}
+                </BottomSheet>
+            )}
+        </span>
+    )
+}
+
+/** ⋯ button with a small menu, like the Recent row menu. every row has one (CN1) */
+export const MoreMenu: React.FC<{ items: MenuItem[]; label: string }> = ({ items, label }) => (
+    <RowMenu
+        items={items}
+        label={label}
+        trigger={(toggle, isOpen) => (
             <button
                 type="button"
                 aria-label={label}
-                onClick={(e) => {
-                    e.stopPropagation()
-                    setOpen((v) => !v)
-                }}
-                className="p-1 rounded text-[#7B7A79] hover:text-white hover:bg-[#202020] active:scale-95 transition-all cursor-pointer flex items-center justify-center"
+                aria-haspopup="menu"
+                aria-expanded={isOpen}
+                onClick={toggle}
+                className={cn(
+                    'p-1 rounded text-[#7B7A79] hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center justify-center',
+                    isOpen && 'text-white bg-white/10'
+                )}
             >
                 <MoreHorizontal className="w-4 h-4" />
             </button>
-            {open && (
-                <>
-                    <div
-                        className="fixed inset-0 z-40"
-                        onClick={(e) => {
-                            e.stopPropagation()
-                            setOpen(false)
-                        }}
-                    />
-                    <div className="absolute right-0 top-full mt-1.5 z-50 w-40 bg-[#1C1C1C] border border-[#2B2A27] rounded-xl shadow-2xl p-1 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100">
-                        {visible.map((item) => (
-                            <button
-                                key={item.label}
-                                type="button"
-                                role={item.checked === undefined ? undefined : 'menuitemradio'}
-                                aria-checked={item.checked}
-                                onClick={(e) => {
-                                    e.stopPropagation()
-                                    setOpen(false)
-                                    item.onClick()
-                                }}
-                                className={cn(
-                                    'flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-lg text-[12px] transition-colors text-left cursor-pointer',
-                                    item.danger
-                                        ? 'text-red-400 hover:text-red-300 hover:bg-red-500/10'
-                                        : 'text-[#D6D5C9] hover:text-white hover:bg-[#282828]'
-                                )}
-                            >
-                                {item.danger && <Trash2 className="w-3.5 h-3.5" />}
-                                <span className="flex-1 min-w-0">{item.label}</span>
-                                {item.checked && (
-                                    <Check className="w-3.5 h-3.5 text-[#D6D5C9] shrink-0" />
-                                )}
-                            </button>
-                        ))}
-                    </div>
-                </>
-            )}
-        </div>
-    )
-}
+        )}
+    />
+)
+
+/** phones: one white "+ Add" that opens a small menu of what to add (CN2-A) */
+export const AddMenuButton: React.FC<{
+    items: MenuItem[]
+    /** the button text, "Add" by default ("Add MCP" opens a menu too, MC3-A) */
+    label?: string
+    trailing?: React.ReactNode
+}> = ({ items, label = 'Add', trailing }) => (
+    <RowMenu
+        items={items}
+        label={label}
+        trigger={(toggle) => (
+            <PrimaryButton onClick={toggle} trailing={trailing}>
+                {label}
+            </PrimaryButton>
+        )}
+    />
+)
 
 /** choice buttons, same as the All / Running filter on Sessions */
 export function ChoiceGroup<T extends string>({
@@ -505,7 +624,7 @@ export function ChoiceGroup<T extends string>({
                     disabled={disabled}
                     onClick={() => onChange(option.value)}
                     className={cn(
-                        'px-2.5 py-1 text-[12px] font-medium rounded-md transition-all whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                        'px-2.5 py-1 text-[12px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
                         fill && 'flex-1 md:flex-initial',
                         value === option.value
                             ? 'bg-[#282828] text-white shadow-sm'
@@ -540,8 +659,10 @@ export const DetailHeader: React.FC<{
         {logo}
         <h1
             className={cn(
-                'text-[20px] md:text-[24px] font-medium tracking-[-0.025em] text-[#D6D5C9] truncate min-w-0',
-                mono && 'font-mono text-[18px] md:text-[20px] tracking-normal'
+                // the one page title of the settings pages (M3, Q8-A)
+                pageTitleClass,
+                'mb-0 truncate min-w-0',
+                mono && 'font-mono tracking-normal'
             )}
         >
             {title}
@@ -556,7 +677,7 @@ export const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children
 
 export const FormError: React.FC<{ children?: React.ReactNode }> = ({ children }) =>
     children ? (
-        <p role="alert" className="text-[12.5px] text-red-500 font-medium">
+        <p role="alert" className="text-[12.5px] text-[#F87171]">
             {children}
         </p>
     ) : null
@@ -571,7 +692,7 @@ export const ModalActions: React.FC<{
 }> = ({ onCancel, submitLabel, submitDisabled, leading, danger, isPending }) => {
     const inSheet = React.useContext(ModalSheetContext)
     const submitClass = danger
-        ? 'bg-[#EF4444] text-white hover:bg-red-600 active:scale-[0.97] transition-[transform,background-color,border-color,color] duration-200 text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 cursor-pointer whitespace-nowrap flex items-center justify-center'
+        ? 'bg-[#DC4A4A] text-white hover:bg-[#E85C5C] transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 cursor-pointer whitespace-nowrap flex items-center justify-center'
         : cn(whiteButtonClass, 'min-w-[100px]')
 
     // phones: the dialog is a bottom sheet. one full-width button, back and drag close it

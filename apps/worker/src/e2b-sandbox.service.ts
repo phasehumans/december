@@ -3,7 +3,7 @@ import { prisma } from '@december/database'
 import { modelReadsImages } from '@december/providers'
 import { isGithubRun } from '@december/shared'
 import { AskQuestionTool, CORE_TOOLS, DEFERRED_TOOLS } from '@december/tools'
-import { Sandbox } from 'e2b'
+import { NotFoundError, Sandbox } from 'e2b'
 import Redis from 'ioredis'
 
 import {
@@ -25,7 +25,13 @@ import {
     pickTurnSkills,
 } from './connections'
 import { envInt } from './env-number'
-import { resolveGitToken, resolveSessionGit, withGitToken } from './git-remote'
+import {
+    gitAuthEnv,
+    resolveGitToken,
+    resolveSessionGit,
+    toRepoPath,
+    withGitToken,
+} from './git-remote'
 import { getGithubRunToken, prepareGithubWorkspace } from './github-run'
 import { runModelConfig } from './llm-source'
 import { waitForMachineStart } from './machine-start'
@@ -43,7 +49,9 @@ import { loadOpenPullRequestTool } from './pull-request-tool'
 import { finishRecording } from './recording-finish'
 import { publishWhenReady } from './redis-subscriber'
 import { RemotePlatformAdapter } from './remote-operations'
+import { cloneRepo, RepoCloneError } from './repo-clone'
 import { failedRunEvents, runKillableCommand, stoppableRun } from './run-stop'
+import { CONNECT_RETRY_WAITS_MS, retryUnlessGone } from './sandbox-connect'
 import { E2B_SANDBOX_TIMEOUT_MS, reserveSandboxSlot, touchSandboxActivity } from './sandbox-limits'
 import { applySecretsToSandbox, secretEnvsOf, toSecretEnvs } from './sandbox-secrets'
 import {
@@ -55,6 +63,7 @@ import { ScreenService } from './screen.service'
 import { buildDenyRulesHook, buildTurnPrompt, createTurnCheckpoint } from './session-commands'
 import { createShareFileTool, SHARE_FILE_PROMPT_LINE } from './share-file-tool'
 import { shellQuote } from './shell-quote'
+import { settleTaskBranch, withSandboxNote } from './task-branch'
 import { TerminalBridgeService } from './terminal-bridge.service'
 
 import type {
@@ -66,8 +75,10 @@ import type {
     DestroySandboxInput,
     EmitSessionEventInput,
     EmitRunFailureInput,
+    OpenSandboxForBackupInput,
     PauseSandboxInput,
     ResumeSandboxInput,
+    SandboxStillThereInput,
     AcquireSessionSandboxInput,
     ExtendSandboxTimeoutInput,
     KeepSandboxAliveInput,
@@ -179,6 +190,15 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
     const delays = backoffDelays || [1000, 3000, 7000]
     let lastError: any = null
 
+    // the sandbox this session had before, read before the new id is saved (null: this is
+    // its first). a sandbox that replaces another gets the pushed task branch back
+    const previousSandboxId = await prisma.session
+        .findUnique({ where: { id: sessionId }, select: { vmId: true } })
+        .then(
+            (row) => row?.vmId ?? null,
+            () => null
+        )
+
     // Construct unified environment variable map
     const envsMap: Record<string, string> = {}
     if (envs) {
@@ -186,6 +206,28 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
     }
     // the same names as the secrets file: no name a shell cannot export, no system name
     Object.assign(envsMap, toSecretEnvs(secrets))
+
+    // S3: the start of a run as step rows in the chat (computer, clone, branch). a start of
+    // the Computer tab has no run and no chat rows
+    const setupStep = async (
+        step: 'computer' | 'clone' | 'branch',
+        state: 'running' | 'done' | 'failed',
+        label: string,
+        ms?: number
+    ) => {
+        if (withoutRun) return
+        await emitSessionEvent({
+            sessionId,
+            event: { type: 'SetupStep', step, state, label, ...(ms === undefined ? {} : { ms }) },
+        }).catch((error: unknown) => {
+            console.warn(
+                `[E2BSandboxService] could not send the setup step of ${sessionId}:`,
+                error
+            )
+        })
+    }
+    const computerStarted = Date.now()
+    if (!mockClientOverride) await setupStep('computer', 'running', 'Starting computer')
 
     for (let attempt = 1; attempt <= 3; attempt++) {
         try {
@@ -252,6 +294,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                     provider: gitProvider,
                 })
 
+                let sandboxNote: string | null = null
                 if (mockSandbox?.commands?.run) {
                     await mockSandbox.commands
                         .run(gitIdentityCommand(author, true), { cwd: '/workspace' })
@@ -275,6 +318,19 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                                 // Intentionally swallowed: Git clone mock fallback
                             })
 
+                        // the pushed task branch of the session, when the git host has it
+                        sandboxNote = await settleTaskBranch({
+                            sandbox: mockSandbox,
+                            sessionId,
+                            sandboxId: sId,
+                            previousSandboxId,
+                            hasRepo: true,
+                            branch: taskBranch,
+                            baseBranch: targetBranch || 'main',
+                            runFollows: !withoutRun,
+                            publish: (event) => emitSessionEvent({ sessionId, event }),
+                        })
+
                         await mockSandbox.commands
                             .run(
                                 `${gitIdentityCommand(author)} && git checkout -B ${shellQuote(taskBranch)}`,
@@ -294,6 +350,17 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                             .catch(() => {
                                 // Intentionally swallowed: Git greenfield checkout mock fallback
                             })
+                        sandboxNote = await settleTaskBranch({
+                            sandbox: mockSandbox,
+                            sessionId,
+                            sandboxId: sId,
+                            previousSandboxId,
+                            hasRepo: false,
+                            branch: taskBranch,
+                            baseBranch: 'main',
+                            runFollows: !withoutRun,
+                            publish: (event) => emitSessionEvent({ sessionId, event }),
+                        })
                     }
                 }
 
@@ -308,6 +375,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 return {
                     sandboxId: sId,
                     isMock: true,
+                    ...(sandboxNote ? { sandboxNote } : {}),
                 }
             }
 
@@ -383,9 +451,14 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
             void TerminalBridgeService.onSandboxReady({ sessionId, sandbox })
 
             // Initialize sandbox workspace strictly via repository clone and task branch
+            await setupStep('computer', 'done', 'Started computer', Date.now() - computerStarted)
+            let sandboxNote: string | null = null
             try {
                 const targetRepo = sessionRecord?.repoUrl || sessionRecord?.githubRepoUrl
-                const targetBranch = sessionRecord?.branch || sessionRecord?.gitRef
+                // R8: gitRef is where the work starts (a fork: the parent's pushed branch);
+                // branch stays the base of the diff and the pull request
+                const targetBranch = sessionRecord?.gitRef || sessionRecord?.branch
+                let baseBranch = sessionRecord?.branch || sessionRecord?.gitRef
                 const effectiveUserId = userId || sessionRecord?.userId
 
                 // the job's and the env's tokens are github tokens: never use them for another host
@@ -394,10 +467,18 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 const githubRun = isGithubRun(sessionRecord?.githubRun)
                     ? sessionRecord.githubRun
                     : null
+                const repoPath = toRepoPath({ repoUrl: targetRepo, provider: gitProvider })
+                // S1: on GitHub a token of the user's own App install for this repo first
                 const effectiveToken =
                     (githubRun ? await getGithubRunToken(githubRun) : undefined) ||
                     (gitProvider === 'GITHUB' ? gitToken || envsMap['GITHUB_TOKEN'] : undefined) ||
-                    (await resolveGitToken({ userId: effectiveUserId, provider: gitProvider }))
+                    (await resolveGitToken({
+                        userId: effectiveUserId,
+                        provider: gitProvider,
+                        repoPath,
+                    }))
+                // R4: the token goes with each git command, never into .git/config
+                const authEnvs = gitAuthEnv({ token: effectiveToken, provider: gitProvider })
 
                 // the branch and the commit author from the user's settings (#637)
                 const { taskBranch, author } = await resolveSessionGit({
@@ -415,56 +496,104 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                         })
 
                     if (targetRepo) {
-                        const cloneUrl = withGitToken({
-                            repoUrl: targetRepo,
-                            token: effectiveToken,
-                            provider: gitProvider,
-                        })
+                        // a GitHub App run keeps its token in the url: github-run.ts sets
+                        // origin back to the plain url after its own fetches
+                        const cloneUrl = githubRun
+                            ? withGitToken({
+                                  repoUrl: targetRepo,
+                                  token: effectiveToken,
+                                  provider: gitProvider,
+                              })
+                            : targetRepo
+                        const repoLabel = repoPath ?? targetRepo
                         console.log(
                             `[E2BSandboxService] Initializing sandbox workspace from repository: ${targetRepo}`
                         )
-                        // quoted: a branch name may hold ; $ | and other shell characters
-                        const branchFlag = targetBranch ? ` -b ${shellQuote(targetBranch)}` : ''
-                        let cloneSuccess = false
-                        try {
-                            const cloneRes = await sandbox.commands.run(
-                                `git clone${branchFlag} -- ${shellQuote(cloneUrl)} /workspace`,
-                                { cwd: '/workspace' }
-                            )
-                            if (cloneRes.exitCode === 0) {
-                                cloneSuccess = true
-                            }
-                        } catch {
-                            // Intentionally swallowed: clone with branch fallback
-                        }
-
-                        if (!cloneSuccess && targetBranch) {
-                            await sandbox.commands
-                                .run(`git clone -- ${shellQuote(cloneUrl)} /workspace`, {
-                                    cwd: '/workspace',
+                        const cloneStarted = Date.now()
+                        await setupStep(
+                            'clone',
+                            'running',
+                            `Cloning ${repoLabel}${targetBranch ? ` on ${targetBranch}` : ''}`
+                        )
+                        // S3: a failed clone stops the run with a card (RepoCloneError)
+                        const cloned = await cloneRepo({
+                            sandbox,
+                            cloneUrl,
+                            repoLabel,
+                            branch: targetBranch,
+                            envs: githubRun ? gitAuthEnv({ provider: gitProvider }) : authEnvs,
+                            token: effectiveToken,
+                        })
+                        await setupStep(
+                            'clone',
+                            'done',
+                            `Cloned ${repoLabel}${cloned.branch ? ` on ${cloned.branch}` : ''}`,
+                            Date.now() - cloneStarted
+                        )
+                        // R7: a session with no base yet gets the repo's default branch
+                        if (!sessionRecord?.branch && !sessionRecord?.gitRef && cloned.branch) {
+                            baseBranch = cloned.branch
+                            await prisma.session
+                                .update({
+                                    where: { id: sessionId },
+                                    data: { branch: cloned.branch },
                                 })
-                                .catch((e: any) => {
+                                .catch((error: unknown) => {
                                     console.warn(
-                                        `[E2BSandboxService] Git clone fallback warning for session ${sessionId}:`,
-                                        e
+                                        `[E2BSandboxService] could not save the base branch of ${sessionId}:`,
+                                        error
                                     )
                                 })
                         }
 
+                        // the pushed task branch of the session, when the git host has it:
+                        // the checkout below then changes nothing
+                        const settleBranch = (branch: string) =>
+                            settleTaskBranch({
+                                sandbox,
+                                sessionId,
+                                sandboxId,
+                                previousSandboxId,
+                                hasRepo: true,
+                                branchStepDone: Boolean(githubRun),
+                                branch,
+                                baseBranch: baseBranch || 'main',
+                                runFollows: !withoutRun,
+                                publish: (event) => emitSessionEvent({ sessionId, event }),
+                                envs: authEnvs,
+                            })
                         if (githubRun) {
-                            await prepareGithubWorkspace({ sandbox, sessionId, run: githubRun })
+                            const workBranch = await prepareGithubWorkspace({
+                                sandbox,
+                                sessionId,
+                                run: githubRun,
+                            })
+                            sandboxNote = await settleBranch(workBranch)
                         } else {
-                            await sandbox.commands
+                            await setupStep('branch', 'running', `Making branch ${taskBranch}`)
+                            sandboxNote = await settleBranch(taskBranch)
+                            const onBranch = await sandbox.commands
                                 .run(
                                     `${gitIdentityCommand(author)} && git checkout -B ${shellQuote(taskBranch)}`,
                                     { cwd: '/workspace' }
                                 )
-                                .catch((e: any) => {
-                                    console.warn(
-                                        `[E2BSandboxService] Task branch checkout warning for session ${sessionId}:`,
-                                        e
-                                    )
-                                })
+                                .then(
+                                    (res: { exitCode?: number }) => !res?.exitCode,
+                                    (e: any) => {
+                                        console.warn(
+                                            `[E2BSandboxService] Task branch checkout warning for session ${sessionId}:`,
+                                            e
+                                        )
+                                        return false
+                                    }
+                                )
+                            await setupStep(
+                                'branch',
+                                onBranch ? 'done' : 'failed',
+                                onBranch
+                                    ? `On branch ${taskBranch}`
+                                    : `Could not make branch ${taskBranch}`
+                            )
                         }
                     } else {
                         // Greenfield workspace: initialize local repo and checkout task branch
@@ -476,9 +605,32 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                             .catch(() => {
                                 // Intentionally swallowed: Greenfield git init fallback
                             })
+                        sandboxNote = await settleTaskBranch({
+                            sandbox,
+                            sessionId,
+                            sandboxId,
+                            previousSandboxId,
+                            hasRepo: false,
+                            branch: taskBranch,
+                            baseBranch: 'main',
+                            runFollows: !withoutRun,
+                            publish: (event) => emitSessionEvent({ sessionId, event }),
+                        })
                     }
                 }
-            } catch {
+            } catch (repoError) {
+                // a failed clone ends the run with its own card; the rest stays optional
+                if (repoError instanceof RepoCloneError) {
+                    await sandbox.kill().catch((killError: unknown) => {
+                        console.warn(
+                            `[E2BSandboxService] could not stop the sandbox of a failed clone (${sessionId}):`,
+                            killError
+                        )
+                    })
+                    activeSandboxes.delete(sessionId)
+                    activeSandboxes.delete(sandboxId)
+                    throw repoError
+                }
                 // Intentionally swallowed: optional repo initialization fallback
             }
 
@@ -504,8 +656,24 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 event: { type: 'AgentStatus', message: `E2B Sandbox provisioned (${sandboxId})` },
             })
 
-            return { sandboxId, isMock: false }
+            return { sandboxId, isMock: false, ...(sandboxNote ? { sandboxNote } : {}) }
         } catch (err: any) {
+            // S3: a clone that failed is not a sandbox that failed: no retry, its own card
+            if (err instanceof RepoCloneError) {
+                await setupStep('clone', 'failed', err.message.split('. ')[0])
+                if (!withoutRun) {
+                    await emitRunFailure({
+                        sessionId,
+                        error: {
+                            type: 'AgentError',
+                            code: err.code,
+                            error: err.message,
+                            message: err.message,
+                        },
+                    })
+                }
+                throw err
+            }
             lastError = err
             console.error(
                 `[E2BSandboxService] Attempt ${attempt}/3 failed for session ${sessionId}: ${err?.message || err}`
@@ -624,13 +792,57 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
     }
 }
 
+/** the words of a wake that failed while the sandbox is still on E2B */
+export const WAKE_FAILED_WORDS = 'Could not wake the computer. Try again.'
+
+/**
+ * true only when E2B says the sandbox is not there (killed, or past its paused
+ * retention). A timeout, a network error or a busy E2B is not that: the sandbox and the
+ * session's files are still there, and a new empty sandbox in its place would hide them
+ */
+const isSandboxGone = (error: unknown): boolean => {
+    if (error instanceof NotFoundError) return true
+    const name = (error as { name?: string } | null)?.name ?? ''
+    return name === 'SandboxNotFoundError' || name === 'NotFoundError'
+}
+
+/**
+ * whether a sandbox of a stopped session is still on E2B (paused or running). A session
+ * marked stopped by a wake that failed for a passing reason gets its own sandbox back,
+ * not a new empty one. When E2B cannot say, the sandbox counts as there
+ */
+const sandboxStillThere = async (data: SandboxStillThereInput): Promise<boolean> => {
+    const { sandboxId } = data
+    if (!sandboxId || sandboxId.startsWith('mock-')) return false
+    if (mockClientOverride) {
+        return typeof mockClientOverride.stillThere === 'function'
+            ? Boolean(await mockClientOverride.stillThere({ sandboxId }))
+            : false
+    }
+    if (!process.env.E2B_API_KEY) return false
+    try {
+        await Sandbox.getInfo(sandboxId, { apiKey: process.env.E2B_API_KEY })
+        return true
+    } catch (error) {
+        if (isSandboxGone(error)) return false
+        console.warn(`[E2BSandboxService] could not check sandbox ${sandboxId}:`, error)
+        return true
+    }
+}
+
 const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandboxResult> => {
     const { sessionId, snapshotId, userId, secrets } = data
     console.log(`[E2BSandboxService] Resuming sandbox for session ${sessionId}`)
 
     try {
         if (mockClientOverride && typeof mockClientOverride.resume === 'function') {
-            const mockSandbox = await mockClientOverride.resume({ sessionId, snapshotId })
+            const mockClient = mockClientOverride
+            // a passing error is tried again, like the real connect below (no wait in tests)
+            const mockSandbox = await retryUnlessGone<any>({
+                run: () => mockClient.resume({ sessionId, snapshotId }),
+                isGone: isSandboxGone,
+                waitsMs: CONNECT_RETRY_WAITS_MS.map(() => 0),
+            })
             const sId = mockSandbox.sandboxId || snapshotId || `mock-sandbox-${sessionId}`
             activeSandboxes.set(sessionId, mockSandbox)
             activeSandboxes.set(sId, mockSandbox)
@@ -656,10 +868,20 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
         }
 
         if (snapshotId && process.env.E2B_API_KEY) {
-            // connect resumes a paused sandbox with its files and memory
-            const sandbox = await Sandbox.connect(snapshotId, {
-                apiKey: process.env.E2B_API_KEY,
-                timeoutMs: SANDBOX_TIMEOUT_MS,
+            // connect resumes a paused sandbox with its files and memory. a timeout or a
+            // network error is tried again: the sandbox is still there
+            const sandbox = await retryUnlessGone({
+                run: () =>
+                    Sandbox.connect(snapshotId, {
+                        apiKey: process.env.E2B_API_KEY,
+                        timeoutMs: SANDBOX_TIMEOUT_MS,
+                    }),
+                isGone: isSandboxGone,
+                onRetry: (error, attempt) =>
+                    console.warn(
+                        `[E2BSandboxService] resume of ${sessionId} failed (try ${attempt}), trying again:`,
+                        (error as Error)?.message || error
+                    ),
             })
             activeSandboxes.set(sessionId, sandbox)
             activeSandboxes.set(sandbox.sandboxId, sandbox)
@@ -688,9 +910,22 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
 
         return provisionSandbox({ sessionId, userId, secrets })
     } catch (e: any) {
-        // the sandbox is gone (killed, or past E2B's paused retention): start a new one
         console.error(`[E2BSandboxService] Error resuming sandbox ${sessionId}:`, e)
-        return provisionSandbox({ sessionId, userId, secrets })
+        // the sandbox is gone (killed, or past E2B's paused retention): start a new one.
+        // any other failure keeps it: a new empty sandbox would hide the session's files
+        if (isSandboxGone(e)) return provisionSandbox({ sessionId, userId, secrets })
+        // the run ends here with the error in the chat, like a sandbox that did not start.
+        // the sandbox stays paused with its files, and the next prompt resumes it
+        await emitRunFailure({
+            sessionId,
+            error: {
+                type: 'AgentError',
+                code: 'SANDBOX_RESUME_FAILED',
+                error: WAKE_FAILED_WORDS,
+                message: WAKE_FAILED_WORDS,
+            },
+        })
+        throw new Error(WAKE_FAILED_WORDS, { cause: e })
     }
 }
 
@@ -756,7 +991,11 @@ const acquireSessionSandbox = async (
     const canResume =
         vmId &&
         !vmId.startsWith('mock-') &&
-        (previous?.sandboxStatus === 'PAUSED' || previous?.sandboxStatus === 'RUNNING')
+        (previous?.sandboxStatus === 'PAUSED' ||
+            previous?.sandboxStatus === 'RUNNING' ||
+            // marked stopped, but its sandbox is still on E2B: it has the session's files
+            (previous?.sandboxStatus === 'STOPPED' &&
+                (await sandboxStillThere({ sandboxId: vmId }))))
     if (canResume) {
         return resumeSandbox({ sessionId, snapshotId: vmId, userId, secrets })
     }
@@ -829,8 +1068,26 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
         })
         return { status: 'RUNNING', sandboxId }
     } catch (error) {
-        // killed, or past E2B's paused retention: the next prompt starts a new sandbox
         console.error(`[E2BSandboxService] could not wake the sandbox of ${sessionId}:`, error)
+        if (!isSandboxGone(error)) {
+            // still on E2B (a timeout, a network error): it stays paused, with its files,
+            // and the next wake tries again
+            await prisma.session
+                .update({ where: { id: sessionId }, data: { sandboxStatus: 'PAUSED' } })
+                .catch(() => {
+                    // Intentionally swallowed: the session may be gone
+                })
+            await emitSessionEvent({
+                sessionId,
+                event: {
+                    type: 'SandboxStatus',
+                    sandboxStatus: 'PAUSED',
+                    error: WAKE_FAILED_WORDS,
+                },
+            })
+            return { status: 'FAILED' }
+        }
+        // killed, or past E2B's paused retention: the next prompt starts a new sandbox
         await prisma.session
             .update({ where: { id: sessionId }, data: { sandboxStatus: 'STOPPED' } })
             .catch(() => {
@@ -1427,7 +1684,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             })
             // the loop starts at its first read. with a stop watch (#637), a stop ends the
             // run at once, and a stop that came before this point never starts the agent
-            const agentLoop = runAgentLoop(agent, turnPrompt)
+            // a sandbox that replaced another: the agent learns that the old files are gone
+            const agentLoop = runAgentLoop(agent, withSandboxNote(turnPrompt, data.sandboxNote))
             const runEvents = data.stop
                 ? stoppableRun({ events: agentLoop, stop: data.stop, abort: () => agent.abort() })
                 : agentLoop
@@ -1638,6 +1896,33 @@ const getSessionSandbox = async (data: { sessionId: string }): Promise<any | nul
     }
 }
 
+/**
+ * A handle to a sandbox that is about to be stopped, to save its work first: the one in
+ * memory, or a connection by its id. The connect wakes a paused sandbox, which is wanted
+ * here: its files are read one last time. null when the sandbox cannot be reached.
+ */
+const openSandboxForBackup = async (data: OpenSandboxForBackupInput): Promise<any | null> => {
+    const { sessionId, sandboxId } = data
+    const local = activeSandboxes.get(sessionId) || activeSandboxes.get(sandboxId)
+    if (local) return local
+    if (sandboxId.startsWith('mock-')) return null
+    try {
+        if (mockClientOverride) {
+            return typeof mockClientOverride.connectById === 'function'
+                ? await mockClientOverride.connectById(sandboxId)
+                : null
+        }
+        if (!process.env.E2B_API_KEY) return null
+        return await Sandbox.connect(sandboxId, { apiKey: process.env.E2B_API_KEY })
+    } catch (error) {
+        console.warn(
+            `[E2BSandboxService] could not open sandbox ${sandboxId} for a backup:`,
+            (error as Error)?.message || error
+        )
+        return null
+    }
+}
+
 /** forgets a connection made by getSessionSandbox (the sandbox paused or stopped) */
 const forgetSessionSandbox = (sessionId: string) => {
     remoteSandboxes.delete(sessionId)
@@ -1662,6 +1947,8 @@ export const E2BSandboxService = {
     emitSessionEvent,
     emitRunFailure,
     provisionSandbox,
+    sandboxStillThere,
+    isSandboxGone,
     pauseSandbox,
     resumeSandbox,
     acquireSessionSandbox,
@@ -1674,6 +1961,7 @@ export const E2BSandboxService = {
     getPreviewUrl,
     getActiveSandbox,
     getSessionSandbox,
+    openSandboxForBackup,
     forgetSessionSandbox,
     readSandboxState,
     runAgentSession,

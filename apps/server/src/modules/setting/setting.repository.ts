@@ -236,6 +236,8 @@ async function createFeedback(data: {
     feedback: string
     kind: string
     sessionId: string | null
+    reason?: string
+    error?: Prisma.InputJsonValue
 }) {
     return prisma.feedback.create({ data })
 }

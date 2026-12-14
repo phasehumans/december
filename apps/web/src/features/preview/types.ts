@@ -1,6 +1,5 @@
 import type { PromptInputSubmitOptions } from '@/features/home/types'
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
-import type { RefObject } from 'react'
 
 export type PreviewTab = 'preview' | 'code' | 'terminal'
 export type GeneratedFileStatus = 'queued' | 'building' | 'done' | 'error'
@@ -93,20 +92,6 @@ export interface WorkspaceHeaderProps {
 }
 
 export type OutputHeaderProps = WorkspaceHeaderProps
-
-export interface PreviewAreaProps {
-    isGenerating: boolean
-    onMessage: (event: MessageEvent) => void
-    iframeRef: RefObject<HTMLIFrameElement>
-    fullscreen?: boolean
-    showStructureOnly?: boolean
-    previewUrl?: string | null
-    previewState?: PreviewRuntimeLifecycleState | null
-    previewError?: PreviewSessionError | null
-    previewSessionError?: string | null
-    projectType?: 'generated' | 'github' | 'zip'
-    projectId?: string | null
-}
 
 export interface PreviewWindowProps {
     code: string

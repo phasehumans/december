@@ -20,10 +20,12 @@ import {
     TERMINAL_SHELL_ACTIONS,
     WORKER_STREAM_PATTERNS,
     readTerminalShellId,
+    readTerminalSize,
     terminalShellChannel,
     toSocketDelivery,
     toTerminalDataDelivery,
 } from './shared/socket-delivery'
+import { createSocketRateLimiter } from './shared/socket-rate-limit'
 import { allowedOrigins, billingUrl, isLocalOrigin } from './shared/urls'
 
 import type { TokenPayload } from './modules/auth/auth.types'
@@ -202,6 +204,15 @@ export function initSocket(httpServer: any) {
         if (socket.data.userId) {
             socket.join(`user:${socket.data.userId}`)
         }
+        // W6: the terminal events of this socket, each with its own limit
+        const rateLimiter = createSocketRateLimiter()
+        const overLimit = (event: string): boolean => {
+            if (rateLimiter.allow(event)) return false
+            if (env.NODE_ENV !== 'production') {
+                console.debug(`[Socket] ${event} over the limit on socket ${socket.id}: dropped`)
+            }
+            return true
+        }
 
         socket.on('join_session', async (sessionId: string) => {
             if (!(await canUseSession(socket, sessionId))) return
@@ -218,6 +229,7 @@ export function initSocket(httpServer: any) {
         })
 
         socket.on('join_session_terminal', async (data: { sessionId: string } | string) => {
+            if (overLimit('join_session_terminal')) return
             const sId = typeof data === 'string' ? data : data?.sessionId
             if (sId && (await canUseSession(socket, sId))) {
                 console.log(
@@ -285,6 +297,7 @@ export function initSocket(httpServer: any) {
         socket.on(
             'TERMINAL_INPUT',
             async (data: { sessionId: string; shellId?: string; data: string }) => {
+                if (overLimit('TERMINAL_INPUT')) return
                 const shellId = readTerminalShellId(data?.shellId)
                 if (
                     data?.sessionId &&
@@ -308,20 +321,24 @@ export function initSocket(httpServer: any) {
         socket.on(
             'TERMINAL_RESIZE',
             async (data: { sessionId: string; shellId?: string; cols: number; rows: number }) => {
+                if (overLimit('TERMINAL_RESIZE')) return
                 const shellId = readTerminalShellId(data?.shellId)
+                // W6: whole numbers from 1 to 1000 only
+                const cols = readTerminalSize(data?.cols)
+                const rows = readTerminalSize(data?.rows)
                 if (
                     data?.sessionId &&
                     shellId &&
-                    data?.cols &&
-                    data?.rows &&
+                    cols &&
+                    rows &&
                     (await canUseSession(socket, data.sessionId))
                 ) {
                     await pubClient
                         .publish(
                             `session_terminal_resize:${data.sessionId}`,
                             JSON.stringify({
-                                cols: data.cols,
-                                rows: data.rows,
+                                cols,
+                                rows,
                                 ...(data.shellId !== undefined && { shellId }),
                             })
                         )
@@ -341,6 +358,7 @@ export function initSocket(httpServer: any) {
                 shellId?: string
                 name?: string
             }) => {
+                if (overLimit('TERMINAL_SHELL')) return
                 const action = TERMINAL_SHELL_ACTIONS.find((item) => item === data?.action)
                 const shellId =
                     data?.shellId === undefined ? undefined : readTerminalShellId(data.shellId)

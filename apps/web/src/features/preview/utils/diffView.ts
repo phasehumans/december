@@ -2,7 +2,8 @@ import type { DiffLine } from '@/features/preview/utils/diffParser'
 
 /**
  * The parts of the Changes tab's diff (review LA5EHhuK4r44iezhV4JbJT): word marks (DV2),
- * split rows (DV1), the hidden lines between hunks (VW4) and the links of a file (OP1, OP2).
+ * the hidden lines between hunks (VW4) and the links of a file (OP1, OP2). Review
+ * CaB4w3o48ULcjs1vjC6vMb: unified only (DB1), hidden lines shown up or down (UF).
  */
 
 export interface Range {
@@ -86,48 +87,6 @@ export const withWordMarks = (lines: DiffLine[]): DiffLine[] => {
     return result
 }
 
-/** one row of the split view: a whole-width row (hunk, note), or old on the left and new on the right */
-export type SplitRow =
-    | { kind: 'full'; line: DiffLine; index: number }
-    | {
-          kind: 'pair'
-          left: { line: DiffLine; index: number } | null
-          right: { line: DiffLine; index: number } | null
-      }
-
-/** the split view rows: context on both sides, deleted lines beside the added lines after them */
-export const toSplitRows = (lines: DiffLine[]): SplitRow[] => {
-    const rows: SplitRow[] = []
-    let i = 0
-    while (i < lines.length) {
-        const line = lines[i]!
-        if (line.type === 'hunk' || line.type === 'note') {
-            rows.push({ kind: 'full', line, index: i })
-            i++
-            continue
-        }
-        if (line.type === 'context') {
-            rows.push({ kind: 'pair', left: { line, index: i }, right: { line, index: i } })
-            i++
-            continue
-        }
-        const deleted: Array<{ line: DiffLine; index: number }> = []
-        const added: Array<{ line: DiffLine; index: number }> = []
-        while (i < lines.length && lines[i]!.type === 'deleted') {
-            deleted.push({ line: lines[i]!, index: i })
-            i++
-        }
-        while (i < lines.length && lines[i]!.type === 'added') {
-            added.push({ line: lines[i]!, index: i })
-            i++
-        }
-        for (let k = 0; k < Math.max(deleted.length, added.length); k++) {
-            rows.push({ kind: 'pair', left: deleted[k] ?? null, right: added[k] ?? null })
-        }
-    }
-    return rows
-}
-
 /** the lines git did not show above a hunk, or after the last one (VW4) */
 export interface HiddenGap {
     /** the index of the hunk line the gap sits above; -1 for the gap after the last hunk */
@@ -168,33 +127,59 @@ export const hiddenGaps = (lines: DiffLine[]): HiddenGap[] => {
 /** how many hidden lines one click shows */
 export const EXPAND_STEP = 20
 
+/** the hidden lines asked for in a gap: up from the hunk under it, down from the one above */
+export interface GapShown {
+    /** lines right above the hunk (the end gap has none) */
+    up: number
+    /** lines right under the hunk above (the gap after the last hunk only grows down) */
+    down: number
+}
+
+export const NO_GAP_SHOWN: GapShown = { up: 0, down: 0 }
+
 /**
- * The context lines a gap shows after `shown` lines were asked for: the lines next to the
- * hunk (above it), or the first ones after the last hunk. `fileLines` is the new file.
+ * The context lines a gap shows: `top` right under the hunk above (or the first ones after
+ * the last hunk), `bottom` right above the hunk under it. The two never overlap. `fileLines`
+ * is the new file.
  */
-export const gapLines = (gap: HiddenGap, fileLines: string[], shown: number): DiffLine[] => {
+export const gapLines = (
+    gap: HiddenGap,
+    fileLines: string[],
+    shown: GapShown
+): { top: DiffLine[]; bottom: DiffLine[] } => {
     const end = gap.toNew ?? fileLines.length
-    if (end < gap.fromNew || shown <= 0) return []
-    const first = gap.hunkIndex === -1 ? gap.fromNew : Math.max(gap.fromNew, end - shown + 1)
-    const last = gap.hunkIndex === -1 ? Math.min(end, gap.fromNew + shown - 1) : end
-    const result: DiffLine[] = []
-    for (let newLine = first; newLine <= last; newLine++) {
+    const total = Math.max(0, end - gap.fromNew + 1)
+    const down = Math.min(Math.max(0, shown.down), total)
+    const up = gap.hunkIndex === -1 ? 0 : Math.min(Math.max(0, shown.up), total - down)
+    const lineAt = (newLine: number): DiffLine | null => {
         const content = fileLines[newLine - 1]
-        if (content === undefined) break
-        result.push({ type: 'context', content, newLine, oldLine: newLine - gap.shift })
+        if (content === undefined) return null
+        return { type: 'context', content, newLine, oldLine: newLine - gap.shift }
     }
-    return result
+    const top: DiffLine[] = []
+    for (let newLine = gap.fromNew; newLine < gap.fromNew + down; newLine++) {
+        const line = lineAt(newLine)
+        if (!line) break
+        top.push(line)
+    }
+    const bottom: DiffLine[] = []
+    for (let newLine = end - up + 1; newLine <= end; newLine++) {
+        const line = lineAt(newLine)
+        if (!line) break
+        bottom.push(line)
+    }
+    return { top, bottom }
 }
 
 /** the number of lines a gap still hides, or null when the file's length is not known */
 export const gapHiddenCount = (
     gap: HiddenGap,
     fileLineCount: number | null,
-    shown: number
+    shown: GapShown
 ): number | null => {
     const end = gap.toNew ?? fileLineCount
     if (end === null) return null
-    return Math.max(0, end - gap.fromNew + 1 - shown)
+    return Math.max(0, end - gap.fromNew + 1 - shown.up - shown.down)
 }
 
 /** the web address of a repository on GitHub or GitLab, from its clone address */

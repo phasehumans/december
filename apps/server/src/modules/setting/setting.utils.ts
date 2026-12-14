@@ -4,9 +4,38 @@ import { env } from '../../env'
 
 import { preferencesSchema } from './setting.schema'
 
-import type { OnboardingStep, Preferences, SandboxSettings } from './setting.types'
+import type {
+    FeedbackError,
+    FeedbackReason,
+    OnboardingStep,
+    Preferences,
+    SandboxSettings,
+} from './setting.types'
 
 const ONBOARDING_STEPS: OnboardingStep[] = ['github', 'start', 'models']
+
+/** the words of each report reason, as the dialog shows them */
+export const FEEDBACK_REASON_LABELS: Record<FeedbackReason, string> = {
+    wrong_result: 'Wrong result',
+    stuck: 'Stuck or slow',
+    error: 'Error',
+    broke_code: 'Broke my code',
+    other: 'Other',
+}
+
+// the most of an error's text a report keeps
+export const FEEDBACK_ERROR_TEXT_MAX = 2000
+
+/** the error of a report as it is saved: set fields only, the text capped */
+export const toFeedbackError = (error: FeedbackError): FeedbackError => {
+    const out: FeedbackError = { title: error.title }
+    if (error.code) out.code = error.code
+    if (error.provider) out.provider = error.provider
+    if (error.providerName) out.providerName = error.providerName
+    const text = error.text?.trim()
+    if (text) out.text = text.slice(0, FEEDBACK_ERROR_TEXT_MAX)
+    return out
+}
 
 /** a saved step name, or null for anything that is not a current step */
 export const toOnboardingStep = (value: string | null): OnboardingStep | null =>

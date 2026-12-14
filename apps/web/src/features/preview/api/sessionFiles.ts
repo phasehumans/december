@@ -13,8 +13,10 @@ export interface SessionFileContent {
 }
 
 export interface SessionFileList {
-    /** paths relative to /workspace, sorted: git's files (tracked and new, not ignored) */
+    /** paths relative to /workspace, sorted: git's files, then the ignored ones */
     files: string[]
+    /** the paths of `files` that .gitignore leaves out (.env, dist/): greyed in the Explorer */
+    ignored?: string[]
     truncated: boolean
     /** the checked out branch; null when not a git folder or detached (LY5) */
     branch?: string | null
@@ -87,70 +89,6 @@ const renameSessionFile = async (
         { method: 'POST', body: JSON.stringify({ from, to }) }
     )
     return data || { from, to }
-}
-
-/** one line of a file that has the searched text */
-export interface SessionFileSearchMatch {
-    path: string
-    line: number
-    /** the line, trimmed at the start and cut near the match */
-    preview: string
-    /** where the text starts in `preview`; -1 when it is cut off */
-    matchStart: number
-    matchLength: number
-}
-
-export interface SessionFileSearch {
-    matches: SessionFileSearchMatch[]
-    /** there were more than 300 lines */
-    truncated: boolean
-}
-
-/** how the Search view searches (FL5): whole words, a regex, and globs, comma separated */
-export interface SessionFileSearchOptions {
-    matchCase: boolean
-    word?: boolean
-    regex?: boolean
-    include?: string
-    exclude?: string
-}
-
-/** text in the files of the session workspace (the Search view). needs a running machine */
-const searchSessionFiles = async (
-    sessionId: string,
-    query: string,
-    options: SessionFileSearchOptions
-): Promise<SessionFileSearch> => {
-    const { matchCase, word = false, regex = false, include = '', exclude = '' } = options
-    const params = new URLSearchParams({ q: query, case: matchCase ? '1' : '0' })
-    if (word) params.set('word', '1')
-    if (regex) params.set('regex', '1')
-    if (include.trim()) params.set('include', include.trim())
-    if (exclude.trim()) params.set('exclude', exclude.trim())
-    const data = await apiRequest<SessionFileSearch>(
-        `/session/${sessionId}/files/search?${params.toString()}`
-    )
-    return data || { matches: [], truncated: false }
-}
-
-/** replaces every match in the files of the workspace (FL5); the web asks first */
-const replaceInSessionFiles = async (
-    sessionId: string,
-    body: {
-        query: string
-        replacement: string
-        matchCase: boolean
-        regex: boolean
-        word: boolean
-        include?: string
-        exclude?: string
-    }
-): Promise<{ files: number; replacements: number; paths: string[] }> => {
-    const data = await apiRequest<{ files: number; replacements: number; paths: string[] }>(
-        `/session/${sessionId}/files/replace`,
-        { method: 'POST', body: JSON.stringify(body) }
-    )
-    return data || { files: 0, replacements: 0, paths: [] }
 }
 
 /** a picture of the workspace as base64 (FL1); 400 when not a picture, 413 over 5 MB */
@@ -229,8 +167,6 @@ export const sessionFilesAPI = {
     createSessionFile,
     deleteSessionFile,
     renameSessionFile,
-    searchSessionFiles,
-    replaceInSessionFiles,
     getSessionPicture,
     createSessionFolder,
     deleteSessionFolder,

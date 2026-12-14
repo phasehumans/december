@@ -9,21 +9,62 @@ import {
     type MenuRowSpec,
 } from '@/features/sessions/components/SessionMenu'
 import { BottomSheet, SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
-/** TM2-B: the ⋯ menu of a shell: Rename, Clear, Close (not on the last shell) */
+/** the words of the Close row once it asks (review V5-B): "Stop npm and close?" */
+export const closeQuestion = (program: string): string => `Stop ${program} and close?`
+
+/**
+ * TM2-B: the ⋯ menu of a shell: Rename, Clear, Close (not on the last shell). Review V5-B:
+ * when a program runs in the shell, Close first turns into "Stop npm and close?" in its own
+ * row (y or a second click closes, n or Esc keeps the shell).
+ */
 export const ShellMenu: React.FC<{
     name: string
     isPhone: boolean
     canClose: boolean
+    /** the program running in the shell, e.g. "npm"; null when it waits at its prompt */
+    running?: string | null
     onRename: () => void
     onClear: () => void
     onClose: () => void
-}> = ({ name, isPhone, canClose, onRename, onClear, onClose }) => {
+}> = ({ name, isPhone, canClose, running = null, onRename, onClear, onClose }) => {
     const [isOpen, setIsOpen] = React.useState(false)
+    // Close was pressed once while a program runs: the row asks
+    const [isAsking, setIsAsking] = React.useState(false)
     const menuRef = React.useRef<HTMLDivElement | null>(null)
     const triggerRef = React.useRef<HTMLButtonElement | null>(null)
-    const close = React.useCallback(() => setIsOpen(false), [])
+    const close = React.useCallback(() => {
+        setIsOpen(false)
+        setIsAsking(false)
+    }, [])
+
+    // the question takes y and n while it shows (desktop; the sheet is tapped)
+    React.useEffect(() => {
+        if (!isAsking || isPhone) return
+        const onKey = (event: KeyboardEvent) => {
+            const key = event.key.toLowerCase()
+            if (key === 'y') {
+                event.preventDefault()
+                close()
+                onClose()
+            } else if (key === 'n') {
+                event.preventDefault()
+                setIsAsking(false)
+            }
+        }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener('keydown', onKey)
+    }, [isAsking, isPhone, close, onClose])
+
+    const askOrClose = (): boolean => {
+        if (running && !isAsking) {
+            setIsAsking(true)
+            return false
+        }
+        return true
+    }
 
     React.useEffect(() => {
         if (!isOpen || isPhone) return
@@ -55,10 +96,11 @@ export const ShellMenu: React.FC<{
             ? [
                   {
                       id: 'close',
-                      label: 'Close',
+                      label: isAsking && running ? closeQuestion(running) : 'Close',
                       icon: <X className={menuIconClass} />,
                       onClick: onClose,
                       tone: 'danger',
+                      ...(isAsking && !isPhone && { keys: 'y / n' }),
                   },
               ]
             : [],
@@ -72,10 +114,14 @@ export const ShellMenu: React.FC<{
                 aria-label={`More for ${name}`}
                 aria-haspopup="menu"
                 aria-expanded={isOpen}
-                onClick={() => setIsOpen((value) => !value)}
+                onClick={() => {
+                    if (isOpen) close()
+                    else setIsOpen(true)
+                }}
                 className={cn(
-                    'p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer outline-none focus-visible:bg-white/10',
-                    isOpen && 'bg-white/10 text-white'
+                    iconButtonClass,
+                    'w-6 h-6 text-[#8E8D8C] hover:text-white outline-none focus-visible:bg-white/[0.06]',
+                    isOpen && 'bg-white/[0.06] text-white'
                 )}
             >
                 <MoreHorizontal className="h-4 w-4" />
@@ -95,6 +141,7 @@ export const ShellMenu: React.FC<{
                             group.map((row) => ({
                                 ...row,
                                 onClick: () => {
+                                    if (row.id === 'close' && !askOrClose()) return
                                     close()
                                     row.onClick()
                                 },
@@ -105,14 +152,18 @@ export const ShellMenu: React.FC<{
             )}
             {isPhone && (
                 <BottomSheet isOpen={isOpen} onClose={close} ariaLabel={name}>
-                    <SheetRows groups={groups} />
+                    <SheetRows groups={groups} isAsking={isAsking} askOrClose={askOrClose} />
                 </BottomSheet>
             )}
         </div>
     )
 }
 
-const SheetRows: React.FC<{ groups: MenuRowSpec[][] }> = ({ groups }) => {
+const SheetRows: React.FC<{
+    groups: MenuRowSpec[][]
+    isAsking: boolean
+    askOrClose: () => boolean
+}> = ({ groups, isAsking, askOrClose }) => {
     const { closeThen } = useBottomSheet()
     return (
         <>
@@ -121,8 +172,13 @@ const SheetRows: React.FC<{ groups: MenuRowSpec[][] }> = ({ groups }) => {
                     key={row.id}
                     icon={row.icon}
                     label={row.label}
-                    danger={row.tone === 'danger'}
-                    onClick={() => closeThen(() => row.onClick())}
+                    danger={row.tone === 'danger' && !(row.id === 'close' && isAsking)}
+                    confirm={row.id === 'close' && isAsking}
+                    onClick={() => {
+                        // the first tap on Close asks when a program runs; the second closes
+                        if (row.id === 'close' && !askOrClose()) return
+                        closeThen(() => row.onClick())
+                    }}
                 />
             ))}
         </>

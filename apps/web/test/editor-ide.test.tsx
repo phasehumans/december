@@ -356,7 +356,7 @@ describe('tabs', () => {
         expect(tabOf('package.json').getAttribute('aria-selected')).toBe('true')
     })
 
-    test('the status bar: line and column, indent, language, saved', async () => {
+    test('the status bar: line and column and saved; no indent or language (S2-B)', async () => {
         renderEditor({ request: { path: 'package.json', id: 1 } })
         await openedText(/"name"/)
         const view = editorView()
@@ -365,9 +365,9 @@ describe('tabs', () => {
         })
         const bar = screen.getByTestId('editor-status-bar')
         expect(bar.textContent).toContain('Ln 2, Col 5')
-        expect(bar.textContent).toContain('Spaces: 4')
-        expect(bar.textContent).toContain('JSON')
         expect(bar.textContent).toContain('Saved')
+        expect(bar.textContent).not.toContain('Spaces')
+        expect(bar.textContent).not.toContain('JSON')
     })
 })
 
@@ -395,56 +395,6 @@ describe('first open (I8)', () => {
         await openedText(/util/)
         await waitFor(() => expect(row('README.md')).toBeTruthy())
         expect(tabNames()).toEqual(['src/lib/util.ts'])
-    })
-})
-
-describe('Search view', () => {
-    test('⌘⇧F opens it; results grouped by file open the file at that line', async () => {
-        searchMatches = [
-            { path: 'src/app.ts', line: 2, preview: 'const b = 2', matchStart: 6, matchLength: 1 },
-            {
-                path: 'src/app.ts',
-                line: 3,
-                preview: 'export { a, b }',
-                matchStart: 12,
-                matchLength: 1,
-            },
-            {
-                path: 'package.json',
-                line: 2,
-                preview: '"name": "x"',
-                matchStart: 1,
-                matchLength: 1,
-            },
-        ]
-        renderEditor()
-        fireEvent.keyDown(window, { key: 'f', metaKey: true, shiftKey: true })
-        const input = await screen.findByRole('textbox', { name: 'Search in files' })
-        fireEvent.change(input, { target: { value: 'b' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await waitFor(() => expect(screen.getAllByTestId('search-file')).toHaveLength(2))
-        expect(calls.find((call) => call.name === 'search')?.args).toEqual([
-            'session-1',
-            'b',
-            false,
-        ])
-        const appGroup = screen.getAllByTestId('search-file')[0]
-        expect(appGroup.textContent).toContain('2')
-        expect(within(appGroup).getAllByText('b')[0].tagName).toBe('MARK')
-
-        fireEvent.click(screen.getByRole('button', { name: 'Match case' }))
-        await waitFor(() =>
-            expect(calls.filter((call) => call.name === 'search').at(-1)?.args).toEqual([
-                'session-1',
-                'b',
-                true,
-            ])
-        )
-
-        fireEvent.click(screen.getByTitle('src/app.ts:3'))
-        await openedText(/const a = 1/)
-        const view = editorView()
-        expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(3)
     })
 })
 
@@ -530,13 +480,16 @@ describe('Explorer menu', () => {
         expect(added).toEqual(['Look at package.json:'])
     })
 
-    test('paused: the last list shows greyed, only Copy path and Add to chat', async () => {
-        const { rerenderWith } = renderEditor({ onResume: () => undefined })
+    test('paused: the drawing and Resume cover the tab; the list under it is greyed', async () => {
+        let resumed = 0
+        const { rerenderWith } = renderEditor({ onResume: () => (resumed += 1) })
         await waitFor(() => expect(row('src')).toBeTruthy())
-        rerenderWith({ machineStatus: 'paused', onResume: () => undefined })
+        rerenderWith({ machineStatus: 'paused', onResume: () => (resumed += 1) })
+        const cover = screen.getByTestId('editor-cover')
+        expect(within(cover).getByText('The computer is paused')).toBeTruthy()
+        fireEvent.click(within(cover).getByRole('button', { name: 'Resume' }))
+        expect(resumed).toBe(1)
         expect(tree().className).toContain('opacity-60')
-        expect(screen.getByText('Paused')).toBeTruthy()
-        expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy()
         fireEvent.contextMenu(row('package.json'), { clientX: 30, clientY: 30 })
         const items = screen.getAllByRole('menuitem').map((item) => item.textContent)
         expect(items).toEqual(['Copy path'])

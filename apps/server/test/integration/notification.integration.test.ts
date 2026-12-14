@@ -197,4 +197,70 @@ describe('Notification Integration Tests', () => {
         })
         expect(unread).toBe(0)
     })
+
+    it('10. PATCH /api/v1/notification/:id/unread - marks a read item unread again', async () => {
+        const seeded = await notificationService.sendNotificationToUser({
+            userId: testUserId,
+            title: 'Credits added',
+            message: '$5.00 is in your wallet.',
+        })
+        await prisma.notification.update({ where: { id: seeded.id }, data: { isRead: true } })
+        const res = await request(app)
+            .patch(`/api/v1/notification/${seeded.id}/unread`)
+            .set('x-forwarded-for', getRandomIP())
+            .set('Authorization', `Bearer ${accessToken}`)
+        expect(res.status).toBe(200)
+        expect(res.body.data.isRead).toBe(false)
+    })
+
+    it("11. PATCH /api/v1/notification/:id/unread - another user's item is 404", async () => {
+        const other = await prisma.user.create({
+            data: {
+                email: `notif-other-${Date.now()}@example.com`,
+                name: 'Other User',
+                emailVerified: true,
+            },
+        })
+        try {
+            const theirs = await notificationService.sendNotificationToUser({
+                userId: other.id,
+                title: 'Theirs',
+                message: 'not yours',
+            })
+            await prisma.notification.update({ where: { id: theirs.id }, data: { isRead: true } })
+            const res = await request(app)
+                .patch(`/api/v1/notification/${theirs.id}/unread`)
+                .set('x-forwarded-for', getRandomIP())
+                .set('Authorization', `Bearer ${accessToken}`)
+            expect(res.status).toBe(404)
+            const after = await prisma.notification.findUnique({ where: { id: theirs.id } })
+            expect(after?.isRead).toBe(true)
+        } finally {
+            await prisma.notification.deleteMany({ where: { userId: other.id } })
+            await cleanupTestUser({ id: other.id })
+        }
+    })
+
+    it('12. GET /api/v1/notification/unread-count - questions counts session warnings only', async () => {
+        await notificationService.sendNotificationToUser({
+            userId: testUserId,
+            title: 'December needs your input',
+            message: 'Fix login: Keep the old cookie name?',
+            type: 'WARNING',
+            link: '/sessions/abc',
+        })
+        await notificationService.sendNotificationToUser({
+            userId: testUserId,
+            title: 'Your credits are low',
+            message: 'Add credits so your sessions keep running.',
+            type: 'WARNING',
+            link: '/settings/billing',
+        })
+        const count = await request(app)
+            .get('/api/v1/notification/unread-count')
+            .set('x-forwarded-for', getRandomIP())
+            .set('Authorization', `Bearer ${accessToken}`)
+        expect(count.status).toBe(200)
+        expect(count.body.data.questions).toBe(1)
+    })
 })

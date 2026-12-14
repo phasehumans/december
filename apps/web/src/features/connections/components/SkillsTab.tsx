@@ -1,3 +1,4 @@
+import { Bot, Copy, Pencil, User } from 'lucide-react'
 import React from 'react'
 
 import { connectionErrorMessage, useSkills } from '../hooks/useConnectionsData'
@@ -112,6 +113,7 @@ const SkillsList: React.FC = () => {
                 ) : visible.length === 0 ? (
                     <EmptyRow
                         art="skills"
+                        page
                         action={
                             <div className="flex items-center gap-2">
                                 <SecondaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
@@ -124,7 +126,9 @@ const SkillsList: React.FC = () => {
                         No skills yet
                     </EmptyRow>
                 ) : filtered.length === 0 ? (
-                    <EmptyRow>No results for "{query.trim()}"</EmptyRow>
+                    <EmptyRow art="noResults" page>
+                        No skills match
+                    </EmptyRow>
                 ) : (
                     <ListRows>
                         {filtered.map((skill) => (
@@ -161,10 +165,12 @@ const SkillsList: React.FC = () => {
                                         items={[
                                             {
                                                 label: 'Edit',
+                                                icon: Pencil,
                                                 onClick: () => toItem('skills', skill.name),
                                             },
                                             ...(['agent', 'user'] as const).map((runs) => ({
                                                 label: RUNNER_LABEL[runs],
+                                                icon: runs === 'agent' ? Bot : User,
                                                 checked: skill.runs === runs,
                                                 onClick: () => {
                                                     if (skill.runs === runs) return
@@ -373,6 +379,7 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
                         items={[
                             {
                                 label: 'Duplicate',
+                                icon: Copy,
                                 onClick: () =>
                                     run(async () => {
                                         const copy = await saveSkill({
@@ -475,7 +482,7 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
                             id="skill-body"
                             value={draft.body}
                             rows={14}
-                            placeholder={'# Steps\n1. ...'}
+                            placeholder={'# Steps\n1. …'}
                             onChange={(e) => update({ body: e.target.value })}
                             className={textareaClass}
                         />

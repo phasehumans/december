@@ -444,6 +444,8 @@ describe('Pull requests page', () => {
         expect(titles()).toEqual(['fix: login redirect loop', 'feat: csv export'])
 
         fireEvent.click(screen.getByRole('button', { name: 'Sort and filter' }))
+        // the sorts are a second list under Sort by
+        fireEvent.click(screen.getByRole('menuitem', { name: /Sort by/ }))
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Newest' }))
         // one for each of the 2 rows (the hover text with the full date matches too)
         await waitFor(() => expect(screen.getAllByText(/Opened/).length).toBeGreaterThanOrEqual(2))
@@ -490,7 +492,7 @@ describe('Pull requests page', () => {
 
         // api has no merged pull request
         fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Merged' }))
-        expect(await screen.findByText('No pull requests found')).not.toBeNull()
+        expect(await screen.findByText('No pull requests match')).not.toBeNull()
         expect(lastRequest()).toMatchObject({ repo: 'acme/api', state: 'merged' })
         fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
         expect(await screen.findByText('feat: csv export')).not.toBeNull()
@@ -514,7 +516,7 @@ describe('Pull requests page', () => {
         expect(lastRequest().search).toBe('#409')
 
         typeInto(search, 'nothing like this')
-        expect(await screen.findByText('No pull requests found')).not.toBeNull()
+        expect(await screen.findByText('No pull requests match')).not.toBeNull()
         // search alone is not a filter to clear
         expect(screen.queryAllByRole('button', { name: 'Clear filters' }).length).toBe(0)
     })
@@ -625,7 +627,8 @@ describe('Pull requests page', () => {
         expect(title.tagName).toBe('H2')
         expect(screen.getByText('Connect GitHub').tagName).toBe('A')
         expect(container.querySelector('svg feDisplacementMap')).not.toBeNull()
-        // the toolbar stays
-        expect(screen.getByRole('textbox', { name: 'Search pull requests' })).not.toBeNull()
+        // R9: no search, filter or sort before GitHub is connected, like Repositories
+        expect(screen.queryByRole('textbox', { name: 'Search pull requests' })).toBeNull()
+        expect(screen.queryByText('Last updated')).toBeNull()
     })
 })

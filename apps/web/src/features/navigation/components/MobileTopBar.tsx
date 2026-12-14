@@ -38,7 +38,7 @@ const Dot: React.FC<{ tone: 'unread' | 'running' }> = ({ tone }) => (
     <span
         className={cn(
             'absolute top-[6px] right-[6px] w-[7px] h-[7px] rounded-full border-[1.5px] border-[#141414]',
-            tone === 'unread' ? 'bg-[#87B2F4]' : 'bg-emerald-400'
+            tone === 'unread' ? 'bg-[#87B2F4]' : 'bg-[#4ADE80]'
         )}
     />
 )

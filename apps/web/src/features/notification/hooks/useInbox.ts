@@ -7,6 +7,7 @@ import {
     type Notification,
     type UnreadCount,
 } from '../api/notification'
+import { notificationKind } from '../lib/notificationKind'
 
 type NotificationPage = { notifications: Notification[] }
 type NotificationCache = { pages: NotificationPage[] } | undefined
@@ -60,30 +61,41 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
         queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] })
     }
 
+    // moves one item between read and unread in every cached list and in the unread counts,
+    // keeping the { count, mentions, questions } shape the bell reads
+    const setRead = (id: string, isRead: boolean) => {
+        const cached = findCached(queryClient, id)
+        const changes = cached ? cached.isRead !== isRead : isRead
+        queryClient.setQueriesData({ queryKey: ['notifications'] }, (old: NotificationCache) =>
+            mapPages(old, (list) => list.map((n) => (n.id === id ? { ...n, isRead } : n)))
+        )
+        if (!changes) return
+        const step = isRead ? -1 : 1
+        const isMention = cached?.category === 'MENTION'
+        const kind = cached ? notificationKind(cached) : null
+        const isQuestion = kind === 'question' || kind === 'paused'
+        queryClient.setQueryData(['notifications-unread-count'], (old: UnreadCount | undefined) =>
+            old
+                ? {
+                      count: Math.max(0, old.count + step),
+                      mentions: isMention ? Math.max(0, (old.mentions ?? 0) + step) : old.mentions,
+                      questions: isQuestion
+                          ? Math.max(0, (old.questions ?? 0) + step)
+                          : old.questions,
+                  }
+                : old
+        )
+    }
+
     const markAsRead = useMutation({
         mutationFn: notificationAPI.markAsRead,
-        onMutate: (id: string) => {
-            const cached = findCached(queryClient, id)
-            const wasUnread = cached ? !cached.isRead : true
-            queryClient.setQueriesData({ queryKey: ['notifications'] }, (old: NotificationCache) =>
-                mapPages(old, (list) => list.map((n) => (n.id === id ? { ...n, isRead: true } : n)))
-            )
-            if (!wasUnread) return
-            // keep the { count, mentions } shape: the badge reads .count
-            queryClient.setQueryData(
-                ['notifications-unread-count'],
-                (old: UnreadCount | undefined) =>
-                    old
-                        ? {
-                              count: Math.max(0, old.count - 1),
-                              mentions:
-                                  cached?.category === 'MENTION'
-                                      ? Math.max(0, (old.mentions ?? 0) - 1)
-                                      : old.mentions,
-                          }
-                        : old
-            )
-        },
+        onMutate: (id: string) => setRead(id, true),
+        onSettled: refresh,
+    })
+
+    const markAsUnread = useMutation({
+        mutationFn: notificationAPI.markAsUnread,
+        onMutate: (id: string) => setRead(id, false),
         onSettled: refresh,
     })
 
@@ -93,7 +105,11 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
             queryClient.setQueriesData({ queryKey: ['notifications'] }, (old: NotificationCache) =>
                 mapPages(old, (list) => list.map((n) => ({ ...n, isRead: true })))
             )
-            queryClient.setQueryData(['notifications-unread-count'], { count: 0, mentions: 0 })
+            queryClient.setQueryData(['notifications-unread-count'], {
+                count: 0,
+                mentions: 0,
+                questions: 0,
+            })
         },
         onSettled: refresh,
     })
@@ -125,6 +141,7 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
         fetchNextPage: query.fetchNextPage,
         isFetchingNextPage: query.isFetchingNextPage,
         markAsRead,
+        markAsUnread,
         markAllAsRead,
         remove,
         clearRead,

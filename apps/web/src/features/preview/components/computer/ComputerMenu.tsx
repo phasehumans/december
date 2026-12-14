@@ -4,12 +4,12 @@ import React from 'react'
 import type { ScreenDownload } from '@/features/preview/api/screen'
 
 import {
-    menuGap,
     menuRowClass,
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
 import { BottomSheet, SheetHeader, SheetRow } from '@/shared/components/ui/BottomSheet'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 /** one row of the Computer ⋯ menu (DT12-A) */
@@ -106,8 +106,19 @@ export const ComputerMenu: React.FC<{
     loadDownloads: () => Promise<ScreenDownload[]>
     downloadUrl: (name: string) => string
     isPhone: boolean
-}> = ({ groups, loadDownloads, downloadUrl, isPhone }) => {
+    /** MB3-B: in the bar at the bottom of the sideways view the menu opens upwards */
+    placement?: 'down' | 'up'
+    /** MB3-B: the sideways bar stays while its menu is open */
+    onOpenChange?: (isOpen: boolean) => void
+}> = ({ groups, loadDownloads, downloadUrl, isPhone, placement = 'down', onOpenChange }) => {
     const [isOpen, setIsOpen] = React.useState(false)
+    const onOpenChangeRef = React.useRef(onOpenChange)
+    React.useEffect(() => {
+        onOpenChangeRef.current = onOpenChange
+    }, [onOpenChange])
+    React.useEffect(() => {
+        onOpenChangeRef.current?.(isOpen)
+    }, [isOpen])
     // main, downloads, or the id of a row with its own rows
     const [level, setLevel] = React.useState<string>('main')
     // the row whose confirm words show (DV2-B Keep logins)
@@ -128,8 +139,14 @@ export const ComputerMenu: React.FC<{
             if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) close()
         }
         document.addEventListener('mousedown', onDown)
-        return () => document.removeEventListener('mousedown', onDown)
-    }, [isOpen, isPhone, close])
+        // MB3-B: a touch on the screen makes no mousedown (noVNC takes the touch), so the
+        // sideways view's menu also closes on the pointer event, which noVNC leaves alone
+        if (placement === 'up') document.addEventListener('pointerdown', onDown)
+        return () => {
+            document.removeEventListener('mousedown', onDown)
+            document.removeEventListener('pointerdown', onDown)
+        }
+    }, [isOpen, isPhone, placement, close])
     useMenuKeys(isOpen && !isPhone, menuRef, triggerRef, close)
 
     const pick = (row: ComputerMenuRow) => {
@@ -192,8 +209,9 @@ export const ComputerMenu: React.FC<{
                 aria-expanded={isOpen}
                 onClick={() => (isOpen ? close() : setIsOpen(true))}
                 className={cn(
-                    'p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/5 transition-colors cursor-pointer outline-none focus-visible:bg-white/10',
-                    isOpen && 'bg-white/10 text-white'
+                    iconButtonClass,
+                    'w-6 h-6 text-[#8E8D8C] hover:text-white outline-none focus-visible:bg-white/[0.06]',
+                    isOpen && 'bg-white/[0.06] text-white'
                 )}
             >
                 <MoreHorizontal className="h-4 w-4" />
@@ -203,7 +221,9 @@ export const ComputerMenu: React.FC<{
                     ref={menuRef}
                     role="menu"
                     className={cn(
-                        'absolute right-0 top-8',
+                        placement === 'up'
+                            ? 'absolute right-0 bottom-8 max-h-[calc(min(100dvh,100dvw)_-_64px)] overflow-y-auto'
+                            : 'absolute right-0 top-8',
                         sessionMenuPanelClass,
                         'z-50 w-[260px]'
                     )}
@@ -239,12 +259,7 @@ export const ComputerMenu: React.FC<{
                             />
                         </>
                     ) : (
-                        shown.map((group, index) => (
-                            <React.Fragment key={group[0]!.id}>
-                                {index > 0 && menuGap}
-                                {group.map(radioRow)}
-                            </React.Fragment>
-                        ))
+                        shown.flat().map(radioRow)
                     )}
                 </div>
             )}

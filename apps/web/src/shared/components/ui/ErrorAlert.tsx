@@ -1,5 +1,7 @@
-import { X } from 'lucide-react'
+import { AlertCircle, X } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
+
+import { iconButtonClass } from './buttonStyles'
 
 import { cn } from '@/shared/lib/utils'
 
@@ -26,18 +28,27 @@ export const ErrorAlert: React.FC<ErrorAlertProps> = ({ message, className, onCl
         }
     }
 
+    // the same flat card as the notification toasts (C2): red only on the icon
     return (
         <div
+            role="alert"
             className={cn(
-                'fixed top-6 right-6 z-[9999] inline-flex items-center gap-2 rounded-full border border-red-500/20 bg-[#140D0E]/95 backdrop-blur-md px-3.5 py-1 text-[11.5px] text-red-300 font-medium animate-in fade-in slide-in-from-top-3 duration-200',
+                'fixed top-6 right-6 z-[9999] flex items-center gap-2 rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-lg pl-3 pr-1.5 py-2 font-sans animate-popover-in',
                 className
             )}
         >
-            <span className="truncate max-w-[280px]">{message}</span>
+            <AlertCircle
+                aria-hidden="true"
+                className="w-[15px] h-[15px] shrink-0 text-[#F87171]"
+                strokeWidth={1.8}
+            />
+            <span className="truncate max-w-[280px] text-[12.5px] text-[#E1E1E1]">{message}</span>
             <button
+                type="button"
                 onClick={handleDismiss}
-                className="shrink-0 ml-0.5 p-0.5 rounded-full text-red-400/60 hover:text-red-200 hover:bg-red-500/10 transition-colors"
+                aria-label="Dismiss"
                 title="Dismiss"
+                className={cn(iconButtonClass, 'shrink-0 w-6 h-6 text-[#8E8D8C] hover:text-white')}
             >
                 <X className="h-3.5 w-3.5" />
             </button>

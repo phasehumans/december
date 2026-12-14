@@ -13,6 +13,7 @@ export const createMachineStartDeps = (redis: () => Redis | null): MachineStartD
     reserveSlot: (data) => reserveSandboxSlot(data),
     provision: (data) => E2BSandboxService.provisionSandbox(data),
     pause: (data) => E2BSandboxService.pauseSandbox(data),
+    stillThere: (data) => E2BSandboxService.sandboxStillThere(data),
     saveSession: async (data) => {
         const { sessionId, fields, onlyWhileStarting = false } = data
         await prisma.session

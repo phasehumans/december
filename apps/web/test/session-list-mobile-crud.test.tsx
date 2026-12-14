@@ -109,7 +109,7 @@ describe('SessionListRow', () => {
         expect(handlers.onOpenDelete).toHaveBeenCalled()
     })
 
-    test('desktop menu has four groups: open, edit, session, end', () => {
+    test('desktop menu is one flat list: open, edit, session, end', () => {
         renderRow({}, true, { onOpenDialog: mock() })
         const menu = screen.getByRole('menu')
         const rows = within(menu)
@@ -117,7 +117,7 @@ describe('SessionListRow', () => {
             .map((item) => item.textContent?.trim())
         expect(rows).toEqual([
             'Open pull request',
-            'New session in this repo',
+            'New session in this repository',
             'Copy link',
             'Rename',
             'Edit tags',
@@ -128,8 +128,8 @@ describe('SessionListRow', () => {
             'Archive',
             'Delete',
         ])
-        // groups are split by a small gap, not a line (D1-B)
-        expect(menu.querySelectorAll('.h-1\\.5').length).toBe(3)
+        // one flat list: no gaps, lines or headings between the groups
+        expect(menu.querySelectorAll('.h-1\\.5').length).toBe(0)
         expect(menu.querySelectorAll('.h-px').length).toBe(0)
         // a new tab is ctrl, cmd or middle click on the row, not a menu row
         expect(within(menu).queryByRole('menuitem', { name: 'Open in new tab' })).toBeNull()
@@ -210,7 +210,7 @@ describe('SessionListRow', () => {
             // the same rows and order as the desktop menu
             expect(rows).toEqual([
                 'Open pull request',
-                'New session in this repo',
+                'New session in this repository',
                 'Copy link',
                 'Rename',
                 'Edit tags',

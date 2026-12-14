@@ -82,14 +82,6 @@ const getProfile = () => {
     return apiRequest<BackendProfile>('/setting')
 }
 
-// currentPassword only when the account has a password. every other sign-in ends
-const changePassword = (data: { currentPassword?: string; newPassword: string }) => {
-    return apiRequest<{ hasPassword: boolean }>('/setting/password', {
-        method: 'PATCH',
-        body: JSON.stringify(data),
-    })
-}
-
 const updateName = (data: UpdateNameInput) => {
     return apiRequest<BackendProfile>('/setting/name', {
         method: 'PATCH',
@@ -312,6 +304,16 @@ const submitFeedback = (data: {
     kind?: 'feedback' | 'report'
     /** the session it is sent from */
     sessionId?: string
+    /** a report: the kind of problem the user picked */
+    reason?: 'wrong_result' | 'stuck' | 'error' | 'broke_code' | 'other'
+    /** a report from an error card; its text cleaned of keys, emails and paths */
+    error?: {
+        code?: string
+        provider?: string
+        providerName?: string
+        title: string
+        text?: string
+    }
 }) => {
     return apiRequest<{ message: string }>('/setting/feedback', {
         method: 'POST',
@@ -320,7 +322,6 @@ const submitFeedback = (data: {
 }
 
 export const profileAPI = {
-    changePassword,
     getProfile,
     updateName,
     updateNotifications,

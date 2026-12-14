@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { useInbox } from '../hooks/useInbox'
 import { useMarkSessionRead } from '../hooks/useMarkSessionRead'
 import { useNotificationLive } from '../hooks/useNotificationLive'
+import { KIND_ICON, notificationKind } from '../lib/notificationKind'
 
 import { useAppStore } from '@/app/store'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -40,20 +41,28 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
         else window.open(link, '_blank', 'noopener,noreferrer')
     }
 
+    // Q4: the same kind icon as the inbox row
+    const Icon = KIND_ICON[notificationKind(toast)]
+
     return createPortal(
         <div
             role="status"
             aria-live="polite"
             className={
                 isPhone
-                    ? 'fixed z-[120] left-2 right-2 top-[calc(env(safe-area-inset-top,0px)+8px)] animate-in fade-in slide-in-from-top-2 duration-200'
-                    : 'fixed z-[210] right-4 bottom-4 w-[300px] animate-in fade-in slide-in-from-bottom-2 duration-200'
+                    ? 'fixed z-[120] left-2 right-2 top-[calc(env(safe-area-inset-top,0px)+8px)] animate-popover-in'
+                    : 'fixed z-[210] right-4 bottom-4 w-[300px] animate-popover-in'
             }
             style={
                 !isPhone && cornerCardHeight > 0 ? { bottom: 16 + cornerCardHeight + 8 } : undefined
             }
         >
             <div className="flex items-start gap-2 rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-lg pl-3 pr-1.5 py-2.5 font-sans">
+                <Icon
+                    aria-hidden="true"
+                    className="w-[15px] h-[15px] shrink-0 mt-[1px] text-[#CBCACA]"
+                    strokeWidth={1.8}
+                />
                 <button
                     type="button"
                     onClick={open}

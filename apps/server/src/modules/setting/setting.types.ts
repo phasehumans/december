@@ -86,12 +86,25 @@ export type Unsubscribe = {
     token: string
 }
 
+export type FeedbackReason = 'wrong_result' | 'stuck' | 'error' | 'broke_code' | 'other'
+
+/** the error card a session report was sent from */
+export type FeedbackError = {
+    code?: string
+    provider?: string
+    providerName?: string
+    title: string
+    text?: string
+}
+
 export type SubmitFeedback = {
     userId: string
     rating: 'sad' | 'neutral' | 'happy' | null
     feedback: string
     kind: 'feedback' | 'report'
     sessionId?: string
+    reason?: FeedbackReason
+    error?: FeedbackError
 }
 
 export type GetPullRequestSettings = {

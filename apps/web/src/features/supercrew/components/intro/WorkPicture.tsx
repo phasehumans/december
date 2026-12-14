@@ -208,10 +208,11 @@ const Output: React.FC<{ lines: NonNullable<WorkStep['output']> }> = ({ lines })
 const BODY_MASK = 'linear-gradient(transparent, #000 26px)'
 
 /** rows fill from the top; once the box is full they slide up so the newest row stays in view */
-const BoxRows: React.FC<{ rows: Row[]; fading: boolean; reduced: boolean }> = ({
+const BoxRows: React.FC<{ rows: Row[]; fading: boolean; reduced: boolean; height: number }> = ({
     rows,
     fading,
     reduced,
+    height,
 }) => {
     const outerRef = React.useRef<HTMLDivElement | null>(null)
     const innerRef = React.useRef<HTMLDivElement | null>(null)
@@ -227,8 +228,8 @@ const BoxRows: React.FC<{ rows: Row[]; fading: boolean; reduced: boolean }> = ({
     return (
         <div
             ref={outerRef}
-            className="relative h-[186px] overflow-hidden"
-            style={{ WebkitMaskImage: BODY_MASK, maskImage: BODY_MASK }}
+            className="relative overflow-hidden"
+            style={{ height, WebkitMaskImage: BODY_MASK, maskImage: BODY_MASK }}
         >
             <div
                 ref={innerRef}
@@ -239,13 +240,7 @@ const BoxRows: React.FC<{ rows: Row[]; fading: boolean; reduced: boolean }> = ({
                 style={{ transform: shift ? `translateY(${-shift}px)` : undefined }}
             >
                 {rows.map((row) => (
-                    <div
-                        key={row.id}
-                        className={cn(
-                            'min-w-0',
-                            !reduced && 'animate-[chatRise_300ms_ease-out_both]'
-                        )}
-                    >
+                    <div key={row.id} className={cn('min-w-0', !reduced && 'animate-chat-rise')}>
                         {row.kind === 'step' ? (
                             <StepLine step={row.step} live={row.live} reduced={reduced} />
                         ) : (
@@ -258,24 +253,29 @@ const BoxRows: React.FC<{ rows: Row[]; fading: boolean; reduced: boolean }> = ({
     )
 }
 
-// desktop: three equal boxes in a row. phones: two on top and the third under them
-const PHONE_PLACES = [
-    { left: 8, top: 0 },
-    { left: 226, top: 0 },
-    { left: 110, top: 250 },
-]
+// desktop: three equal boxes in a row. phones: the three boxes one under the other, as wide as the
+// screen, each with a shorter body, so the text keeps its size
+const PHONE_WIDTH = 370
+const PHONE_BOX_BODY = 104
+const PHONE_BOX_GAP = 10
+const PHONE_BOX_HEIGHT = 32 + PHONE_BOX_BODY + 2
 
 export const WorkPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => {
     const [reduced] = React.useState(prefersReducedMotion)
     const { boxes, fading } = useWorkScene(reduced)
 
     return (
-        <Stage width={isPhone ? 447 : 600} height={isPhone ? 500 : 300}>
+        <Stage
+            width={isPhone ? PHONE_WIDTH : 600}
+            height={isPhone ? WORK_BOXES.length * (PHONE_BOX_HEIGHT + PHONE_BOX_GAP) : 300}
+        >
             {WORK_BOXES.map((box, i) => {
                 const state = boxes[i]
-                const place = isPhone ? PHONE_PLACES[i] : { left: 14 + i * 194, top: 42 }
+                const place = isPhone
+                    ? { left: 10, right: 10, top: i * (PHONE_BOX_HEIGHT + PHONE_BOX_GAP) }
+                    : { left: 14 + i * 194, top: 42, width: 184 }
                 return (
-                    <PictureWindow key={box.name} className="w-[184px]" style={place}>
+                    <PictureWindow key={box.name} style={place}>
                         <WindowHeader>
                             <CrewSprite role={ROLE_OF[box.name]} className="h-5 w-[18px]" />
                             {box.name}
@@ -290,7 +290,12 @@ export const WorkPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => {
                                 )}
                             </span>
                         </WindowHeader>
-                        <BoxRows rows={state.rows} fading={fading} reduced={reduced} />
+                        <BoxRows
+                            rows={state.rows}
+                            fading={fading}
+                            reduced={reduced}
+                            height={isPhone ? PHONE_BOX_BODY : 186}
+                        />
                     </PictureWindow>
                 )
             })}

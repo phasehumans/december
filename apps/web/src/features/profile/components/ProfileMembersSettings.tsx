@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
+import { ListPager } from './ListPager'
 import {
     PAGE_SUBTITLES,
     listEmptyClass,
@@ -63,7 +64,7 @@ const AUDIT_LABELS: Record<string, string> = {
     'secret.created': 'Secret saved',
     'secret.deleted': 'Secret deleted',
     'key.created': 'API key saved',
-    'key.deleted': 'API key deleted',
+    'key.deleted': 'API key removed',
     'billing.top_up': 'Credits added',
 }
 
@@ -91,14 +92,16 @@ const formatDateTime = (iso: string) => {
 }
 
 const AuditLogModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
-    const [page, setPage] = React.useState(1)
+    // the pager of every settings list (ListPager, L6): "Show 10" and the arrows
+    const [limit, setLimit] = React.useState(10)
+    const [offset, setOffset] = React.useState(0)
+    const page = Math.floor(offset / limit) + 1
     const { data, isLoading, isError } = useQuery({
-        queryKey: [...AUDIT_QUERY_KEY, page],
-        queryFn: () => teamAPI.getAudit(page),
+        queryKey: [...AUDIT_QUERY_KEY, page, limit],
+        queryFn: () => teamAPI.getAudit(page, limit),
         enabled: isOpen,
     })
     const events = data?.events ?? []
-    const totalPages = data?.pagination.totalPages ?? 1
 
     return (
         <Modal
@@ -138,30 +141,20 @@ const AuditLogModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isO
                         </ListRows>
                     )}
                 </ListBox>
-                <div className="flex items-center justify-between gap-2.5 flex-wrap">
+                <ListPager
+                    total={data?.pagination.total ?? 0}
+                    limit={limit}
+                    offset={offset}
+                    onOffsetChange={setOffset}
+                    onLimitChange={(next) => {
+                        setLimit(next)
+                        setOffset(0)
+                    }}
+                />
+                <div className="flex items-center">
                     <a href={teamAPI.auditExportUrl()} className={outlineButtonClass}>
                         Export CSV
                     </a>
-                    {totalPages > 1 && (
-                        <div className="flex items-center gap-2.5">
-                            <button
-                                type="button"
-                                disabled={page <= 1}
-                                onClick={() => setPage((p) => p - 1)}
-                                className={`${outlineButtonClass} disabled:opacity-40 disabled:cursor-default`}
-                            >
-                                Newer
-                            </button>
-                            <button
-                                type="button"
-                                disabled={page >= totalPages}
-                                onClick={() => setPage((p) => p + 1)}
-                                className={`${outlineButtonClass} disabled:opacity-40 disabled:cursor-default`}
-                            >
-                                Older
-                            </button>
-                        </div>
-                    )}
                 </div>
             </div>
         </Modal>

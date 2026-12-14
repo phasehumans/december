@@ -1,6 +1,6 @@
 import React from 'react'
 
-import { terminalAPI } from '@/features/preview/api/terminal'
+import { terminalAPI, type SandboxProcess } from '@/features/preview/api/terminal'
 import { processChips, type ProcessChip } from '@/features/preview/lib/terminalHelpers'
 
 const PROCESS_POLL_MS = 5000
@@ -20,10 +20,13 @@ const sameChips = (a: ProcessChip[], b: ProcessChip[]) =>
  */
 export const useProcessChips = (sessionId: string | null | undefined, enabled: boolean) => {
     const [chips, setChips] = React.useState<ProcessChip[]>([])
+    // every process, for what runs in a shell (review V5)
+    const [tasks, setTasks] = React.useState<SandboxProcess[]>([])
     const [readCount, setReadCount] = React.useState(0)
 
     React.useEffect(() => {
         setChips([])
+        setTasks([])
     }, [sessionId])
 
     React.useEffect(() => {
@@ -34,12 +37,16 @@ export const useProcessChips = (sessionId: string | null | undefined, enabled: b
             try {
                 const tasks = await terminalAPI.getProcesses(sessionId)
                 if (!isCurrent) return
+                setTasks(tasks)
                 const next = processChips(tasks)
                 setChips((prev) => (sameChips(prev, next) ? prev : next))
             } catch (error) {
                 // paused or no computer (409): the chips wait for the next status change
                 console.warn('[useProcessChips] could not read the processes', error)
-                if (isCurrent) setChips([])
+                if (isCurrent) {
+                    setChips([])
+                    setTasks([])
+                }
                 return
             }
             if (isCurrent) timer = window.setTimeout(() => void read(), PROCESS_POLL_MS)
@@ -67,5 +74,5 @@ export const useProcessChips = (sessionId: string | null | undefined, enabled: b
         [sessionId, refresh]
     )
 
-    return { chips, stop, refresh }
+    return { chips, tasks, stop, refresh }
 }

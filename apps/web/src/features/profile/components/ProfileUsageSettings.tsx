@@ -10,7 +10,6 @@ import {
     toolbarOutlineButtonClass,
 } from './settingsStyles'
 import { SettingsPage } from './SettingsUi'
-import { UsageByModel } from './UsageByModel'
 import { UsageSummary } from './UsageSummary'
 
 import type { UsageEvent } from '@/features/billing/api/billing'
@@ -180,7 +179,7 @@ export const ProfileUsageSettings: React.FC = () => {
                             disabled={exporting}
                             className={`ml-auto ${toolbarOutlineButtonClass} disabled:opacity-50 disabled:cursor-default`}
                         >
-                            {exporting ? 'Exporting...' : 'Export CSV'}
+                            {exporting ? 'Exporting…' : 'Export CSV'}
                         </button>
                     )}
                 </div>
@@ -197,10 +196,6 @@ export const ProfileUsageSettings: React.FC = () => {
                                 : `Last ${timeRange.replace('d', '')} days`
                         }
                     />
-                )}
-
-                {!isLoading && !error && history?.models && (
-                    <UsageByModel models={history.models} />
                 )}
 
                 {/* table / loader / error */}

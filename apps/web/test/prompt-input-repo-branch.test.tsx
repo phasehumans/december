@@ -7,7 +7,8 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { renderHook, act } = await import('@testing-library/react')
+const { renderHook, act, waitFor } = await import('@testing-library/react')
+const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { usePromptInputController } =
     await import('../src/features/home/hooks/usePromptInputController')
 const { useModelSelection } = await import('../src/features/home/model-selection')
@@ -27,8 +28,18 @@ describe('usePromptInputController - repository and branch onboarding', () => {
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     )
 
-    it('should select repository and default branch, and submit options', () => {
+    it('should select repository and default branch, and submit options', async () => {
         const onSubmit = mock((prompt: string, options?: any) => {})
+        // a new session with a repo is made by the box first, so a refused repo keeps the box (S2)
+        const originalCreate = sessionAPI.createSession
+        sessionAPI.createSession = mock(async () => ({
+            id: 's-1',
+            title: null,
+            type: 'WEB' as const,
+            createdAt: '2026-12-14T09:00:00.000Z',
+            updatedAt: '2026-12-14T09:00:00.000Z',
+            lastMessage: null,
+        }))
 
         const { result } = renderHook(
             () =>
@@ -72,20 +83,23 @@ describe('usePromptInputController - repository and branch onboarding', () => {
             result.current.handleSubmit()
         })
 
-        expect(onSubmit).toHaveBeenCalledTimes(1)
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+        sessionAPI.createSession = originalCreate
         const [submittedPrompt, submittedOptions] = onSubmit.mock.calls[0]
         expect(submittedPrompt).toContain('https://github.com/phasehumans/december')
         expect(submittedPrompt).toContain('Implement repository onboarding #583')
         expect(submittedOptions).toEqual({
             repoUrl: 'https://github.com/phasehumans/december',
             branch: 'feature/auth-v2',
-            issueNumber: 583,
+            // a stray "#583" is not an issue: only a full issue link is (S6)
+            issueNumber: undefined,
             // on December credits the server picks the model, so the browser names none
             model: 'claude-opus-5-5',
             provider: 'anthropic',
             billingSource: 'CREDITS',
             // the session configuration goes with the prompt (#632)
             runConfig: { planFirst: false, effort: 'medium' },
+            session: expect.objectContaining({ id: 's-1' }),
         })
     })
 

@@ -66,7 +66,7 @@ export const TrailingChevron: React.FC<{ open: boolean; always?: boolean }> = ({
             open && 'rotate-90',
             open || always
                 ? 'opacity-100'
-                : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+                : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
         )}
     >
         ›
@@ -180,7 +180,7 @@ const StepRow: React.FC<StepRowProps> = ({
 
 /** the output of a command, opened by a click on its row, never by itself */
 const OutputBox: React.FC<{ output: string }> = ({ output }) => (
-    <pre className="my-1 ml-[13px] max-h-56 overflow-auto rounded-[8px] border border-[#222225] bg-[#101010] px-2.5 py-2 font-mono text-[12.5px] leading-[1.55] text-[#A1A09F] whitespace-pre-wrap break-words select-text">
+    <pre className="my-1 ml-[13px] max-h-56 overflow-auto rounded-[8px] border border-[#242323] bg-[#101010] px-2.5 py-2 font-mono text-[12.5px] leading-[1.55] text-[#A1A09F] whitespace-pre-wrap break-words select-text">
         {output.trim()}
     </pre>
 )
@@ -434,7 +434,10 @@ export const ExploreStepRow: React.FC<{ blocks: CommandBlock[]; active: boolean 
 )
 ExploreStepRow.displayName = 'ExploreStepRow'
 
-/** update_plan: "Planned · 3 steps", later "Updated plan · 2 of 3"; a click opens its steps */
+/**
+ * update_plan: "Planned · 3 steps", later "Updated plan · 2 of 3 · <the step it moved to>"
+ * (PU5-B, review CaB4w3o48ULcjs1vjC6vMb); a click opens its steps
+ */
 export const PlanStepRow: React.FC<{ block: CommandBlock; items: PlanItem[]; first: boolean }> =
     React.memo(({ block, items, first }) => {
         const railClass = useRailClass()
@@ -449,7 +452,11 @@ export const PlanStepRow: React.FC<{ block: CommandBlock; items: PlanItem[]; fir
                     target={
                         first
                             ? `· ${plural(total, 'step', 'steps')}`
-                            : `· ${progress?.done ?? 0} of ${total}`
+                            : `· ${progress?.done ?? 0} of ${total}${
+                                  progress?.current && !progress.allDone
+                                      ? ` · ${progress.current.text}`
+                                      : ''
+                              }`
                     }
                     onClick={progress ? () => setOpen((value) => !value) : undefined}
                     expanded={open}

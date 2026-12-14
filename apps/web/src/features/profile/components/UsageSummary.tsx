@@ -92,7 +92,7 @@ export const UsageSummary: React.FC<{
         if (ownKey.some((value) => value > 0)) {
             lines.push({
                 key: 'own-key',
-                label: 'Your keys tokens',
+                label: 'Tokens on your keys',
                 color: CHART_COLORS.green,
                 values: ownKey,
                 axis: 'left',

@@ -16,6 +16,12 @@ import { onAddToPromptRequest } from '@/features/chat/lib/promptRequest'
 import { attachmentAPI } from '@/features/generation/api/attachments'
 import { generationAPI } from '@/features/generation/api/generation'
 import {
+    gitlabRepoIn,
+    parsePromptRefs,
+    repoRefusalOf,
+    type RepoRefusalCode,
+} from '@/features/home/lib/promptRefs'
+import {
     DEFAULT_SELECTION,
     levelsForModel,
     useModelSelection,
@@ -132,6 +138,12 @@ export const usePromptInputController = ({
     /** the session made for the files of a first prompt. a retry stores its files there */
     const pendingSessionRef = useRef<{ key: string; session: { id: string } } | null>(null)
     const attachmentNoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    /** S2: POST /session refused the repo or the branch. the box keeps its text and chips */
+    const [repoNote, setRepoNote] = useState<{ code: RepoRefusalCode; message: string } | null>(
+        null
+    )
+    /** S6: the issue link whose chip was closed. its number is not sent */
+    const [dismissedIssueUrl, setDismissedIssueUrl] = useState<string | null>(null)
     useEffect(
         () => () => {
             if (attachmentNoteTimerRef.current) clearTimeout(attachmentNoteTimerRef.current)
@@ -254,6 +266,12 @@ export const usePromptInputController = ({
                 void attachmentAPI.remove(targetId, file.id).catch((cleanupError: unknown) => {
                     console.warn('[PromptBox] could not remove a stored file:', cleanupError)
                 })
+            }
+            // the session itself was refused (S2): the line under the box says why
+            const refusal = repoRefusalOf(error)
+            if (refusal) {
+                setRepoNote(refusal)
+                return null
             }
             const reason =
                 error instanceof Error && error.message ? error.message : 'Upload failed.'
@@ -391,7 +409,7 @@ export const usePromptInputController = ({
             if (prefill.prompt !== undefined) handleInputChange(prefill.prompt)
             if (prefill.repo) {
                 setSelectedRepos([prefill.repo])
-                setSelectedBranch(prefill.branch || prefill.repo.defaultBranch || 'main')
+                setSelectedBranch(prefill.branch || prefill.repo.defaultBranch || '')
             }
             // after the new-session reset and its own focus call
             setTimeout(() => {
@@ -547,7 +565,7 @@ export const usePromptInputController = ({
             credits,
             {
                 id: 'keys',
-                label: 'Your keys',
+                label: 'API keys',
                 hint: remembered.model.split('/').pop(),
                 selected: !isOnCredits,
                 pick: pickModel(remembered.model, remembered.provider),
@@ -617,9 +635,10 @@ export const usePromptInputController = ({
         enabled: isReposTriggered && !!isAuthenticated,
         isGithubConnected: hasGithub,
     })
-    // a picked repository starts on its default branch; the branch picker changes it
+    // a picked repository starts on its default branch; the branch picker changes it. an
+    // unknown default stays empty: the server saves the repo's real default branch (S4)
     const startBranchFor = (repo: { defaultBranch?: string | null }) =>
-        setSelectedBranch(repo.defaultBranch || 'main')
+        setSelectedBranch(repo.defaultBranch || '')
     // the "Connect GitHub" hint shows only without GitHub
     const isGithubConnected = hasGithub
 
@@ -628,6 +647,34 @@ export const usePromptInputController = ({
             repo.name.toLowerCase().includes(repoSearchQuery) ||
             repo.owner.login.toLowerCase().includes(repoSearchQuery)
     )
+
+    // S6: a full issue link shows as a chip. with a repo picked, only an issue of that repo
+    const typedIssue = parsePromptRefs(input || '').issue
+    const pickedRepo = selectedRepos[0]
+    const issueOfPickedRepo =
+        !pickedRepo ||
+        (typedIssue &&
+            `${typedIssue.owner}/${typedIssue.repo}`.toLowerCase() ===
+                `${pickedRepo.owner?.login}/${pickedRepo.name}`.toLowerCase())
+    const issueChip =
+        typedIssue && issueOfPickedRepo && typedIssue.url !== dismissedIssueUrl
+            ? {
+                  label: `Issue #${typedIssue.number}`,
+                  url: typedIssue.url,
+                  number: typedIssue.number,
+              }
+            : null
+    const dismissIssue = () => {
+        if (typedIssue) setDismissedIssueUrl(typedIssue.url)
+    }
+
+    // S7: the web picks GitHub repos only. a GitLab link is not read as the repo
+    const gitlabNote = gitlabRepoIn(input || '') ? 'GitLab repos work from the CLI.' : null
+
+    // a new repo or branch is a new try: the last refusal no longer holds
+    useEffect(() => {
+        setRepoNote(null)
+    }, [selectedRepos, selectedBranch])
 
     const { data: sessionsData, isLoading: isSessionsLoading } = useQuery({
         queryKey: ['sessions', 'mention'],
@@ -740,11 +787,10 @@ export const usePromptInputController = ({
     const handleSelectRepo = (repo: any) => {
         const newValue = (input || '').replace(/@repos?:[^\s]*$/, '')
         handleInputChange(newValue)
+        // one repo per session (S5): another pick replaces the chip and its branch
         if (!selectedRepos.some((r) => repoKey(r) === repoKey(repo))) {
-            setSelectedRepos((prev) => [...prev, repo])
-            if (!selectedBranch) {
-                startBranchFor(repo)
-            }
+            setSelectedRepos([repo])
+            startBranchFor(repo)
         }
         textareaRef.current?.focus()
     }
@@ -783,6 +829,21 @@ export const usePromptInputController = ({
         insertMention(/@secrets?:[^\s]*$/, `@secret:${secret.name} `)
     }
 
+    // the lists open from the text before the caret, so a picked "@secrets:" (or repos:,
+    // sessions:) puts the caret after it. the text alone left the caret where "@" was typed
+    /** a row of the @ menu: its "@repos:" in place of the "@word" being typed */
+    const handlePickProvider = (trigger: string) => {
+        const next = (input || '').replace(/@[a-zA-Z0-9_-]*$/, `@${trigger}`)
+        setInputAt(next, next.length)
+    }
+
+    /** a row of the + menu: its "@repos:" after the text */
+    const handleOptionSelect = (trigger: string) => {
+        const text = input || ''
+        const next = `${text}${text && !text.endsWith(' ') ? ' ' : ''}@${trigger}`
+        setInputAt(next, next.length)
+    }
+
     const handleSubmit = (event?: React.FormEvent) => {
         event?.preventDefault()
         handleAuthCheck(() => {
@@ -819,7 +880,8 @@ export const usePromptInputController = ({
             if (selectedRepos.length > 0) {
                 const primaryRepo = selectedRepos[0]
                 repoUrl = primaryRepo.htmlUrl || primaryRepo.cloneUrl
-                branch = selectedBranch.trim() || primaryRepo.defaultBranch || 'main'
+                // empty: the server picks the repo's default branch (S4)
+                branch = selectedBranch.trim() || undefined
                 const repoUrls = selectedRepos
                     .map((r) => r.htmlUrl || r.cloneUrl || r.name)
                     .join('\n')
@@ -831,15 +893,10 @@ export const usePromptInputController = ({
                 }
             }
 
-            const branchMatch = input.match(/(?:@branch:|--branch\s+|-b\s+)([\w./-]+)/i)
-            if (branchMatch) {
-                branch = branchMatch[1]
-            }
-
-            const issueMatch = input.match(/(?:#|issue\s+|issue\s+#)(\d+)/i)
-            if (issueMatch) {
-                issueNumber = parseInt(issueMatch[1], 10)
-            }
+            // only clear forms (S6): @branch:x and the issue whose chip shows
+            const typedBranch = parsePromptRefs(input || '').branch
+            if (typedBranch) branch = typedBranch
+            if (issueChip) issueNumber = issueChip.number
 
             const config = usePromptConfig.getState()
             const configValues = config.values
@@ -887,6 +944,8 @@ export const usePromptInputController = ({
                 setAttachments([])
                 setRefusedAttachment(null)
                 setAttachmentNote(null)
+                setRepoNote(null)
+                setDismissedIssueUrl(null)
                 if (!isControlled) setInternalInput('')
                 onChange?.('')
                 setSelectedRepos([])
@@ -898,8 +957,40 @@ export const usePromptInputController = ({
                 if (textareaRef.current) textareaRef.current.style.height = 'auto'
             }
 
-            if (attachments.length === 0) {
+            setRepoNote(null)
+            if (attachments.length === 0 && !(isNewSession && repoUrl)) {
                 send(submitOptions)
+                return
+            }
+
+            // S2: a new session with a repo is made here first, so a repo or branch the server
+            // refuses keeps the text and chips, with one line under the box
+            if (attachments.length === 0) {
+                isUploadingRef.current = true
+                setIsUploading(true)
+                void sessionForFiles(finalPrompt, submitOptions)
+                    .then(
+                        (target) => {
+                            pendingSessionRef.current = null
+                            send({
+                                ...submitOptions,
+                                ...(target.created ? { session: target.created } : {}),
+                            })
+                        },
+                        (error: unknown) => {
+                            const refusal = repoRefusalOf(error)
+                            if (refusal) {
+                                setRepoNote(refusal)
+                                return
+                            }
+                            // any other failure is shown the usual way, after the send
+                            send(submitOptions)
+                        }
+                    )
+                    .finally(() => {
+                        isUploadingRef.current = false
+                        setIsUploading(false)
+                    })
                 return
             }
 
@@ -963,13 +1054,7 @@ export const usePromptInputController = ({
                     if (secret) handleSelectSecret(secret)
                 } else if (isAtTriggered) {
                     const provider = filteredProviders[selectedIndex]
-                    if (provider) {
-                        const newValue = (input || '').replace(
-                            /@[a-zA-Z0-9_-]*$/,
-                            `@${provider.trigger}`
-                        )
-                        handleInputChange(newValue)
-                    }
+                    if (provider) handlePickProvider(provider.trigger)
                 }
                 return
             }
@@ -1024,6 +1109,10 @@ export const usePromptInputController = ({
         selectedBranch,
         setSelectedBranch,
         handleRemoveRepo,
+        repoNote,
+        gitlabNote,
+        issueChip,
+        dismissIssue,
         forceClose,
         dropdownPosition,
         isAtTriggered,
@@ -1043,6 +1132,8 @@ export const usePromptInputController = ({
         handleSelectRepo,
         handleSelectSession,
         handleSelectSecret,
+        handlePickProvider,
+        handleOptionSelect,
         handleInputChange,
         handleSelect,
         handleSubmit,

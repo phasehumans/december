@@ -307,6 +307,7 @@ describe('file list branch (LY5)', () => {
         const out = bash({ script: FILES_COMMAND, cwd: repo }).stdout
         expect(parseFilesOutput(out)).toEqual({
             files: ['a.ts'],
+            ignored: [],
             truncated: false,
             branch: 'feature/x',
         })
@@ -320,7 +321,94 @@ describe('file list branch (LY5)', () => {
             null
         )
         const result = parseFilesOutput(bash({ script: FILES_COMMAND, cwd: plain }).stdout)
-        expect(result).toEqual({ files: ['b.ts'], truncated: false, branch: null })
+        expect(result).toEqual({ files: ['b.ts'], ignored: [], truncated: false, branch: null })
+    })
+})
+
+describe('file list: what the Editor could not show (real E2B probe, 2026-12-14)', () => {
+    const repo = join(scratch, 'list-repo')
+    mkdirSync(join(repo, 'my-app', 'src'), { recursive: true })
+    const run = (cwd: string, ...args: string[]) =>
+        Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+            cwd,
+            env: { PATH: process.env.PATH, HOME: scratch },
+        })
+    run(repo, 'init', '-q', '-b', 'main')
+    writeFileSync(join(repo, 'tracked.ts'), 'a')
+    writeFileSync(join(repo, 'gone.ts'), 'b')
+    writeFileSync(join(repo, '.gitignore'), 'dist\n')
+    run(repo, 'add', '-A')
+    run(repo, 'commit', '-q', '-m', 'one')
+    rmSync(join(repo, 'gone.ts'))
+    writeFileSync(join(repo, 'we"ird.ts'), 'q')
+    writeFileSync(join(repo, 'ta\tb.ts'), 't')
+    writeFileSync(join(repo, 'café.ts'), 'c')
+    // a scaffolded app with its own git repo, as create-next-app makes it
+    writeFileSync(join(repo, 'my-app', 'package.json'), '{}')
+    writeFileSync(join(repo, 'my-app', 'src', 'App.tsx'), 'export default 1')
+    writeFileSync(join(repo, 'my-app', '.gitignore'), 'node_modules\n')
+    mkdirSync(join(repo, 'my-app', 'node_modules', 'x'), { recursive: true })
+    writeFileSync(join(repo, 'my-app', 'node_modules', 'x', 'i.js'), '')
+    run(join(repo, 'my-app'), 'init', '-q', '-b', 'main')
+
+    it("lists a nested repo's files, odd names as they are, and no deleted file", () => {
+        const { files } = parseFilesOutput(bash({ script: FILES_COMMAND, cwd: repo }).stdout)
+        expect(files).toEqual(
+            [
+                '.gitignore',
+                'café.ts',
+                'my-app/.gitignore',
+                'my-app/package.json',
+                'my-app/src/App.tsx',
+                'ta\tb.ts',
+                'tracked.ts',
+                'we"ird.ts',
+            ].sort()
+        )
+    })
+
+    it('ignored files come greyed, without installs and caches; links outside are left out', () => {
+        const ig = join(scratch, 'list-ignored')
+        mkdirSync(join(ig, 'dist'), { recursive: true })
+        mkdirSync(join(ig, 'node_modules', 'x'), { recursive: true })
+        mkdirSync(join(ig, '.next'), { recursive: true })
+        mkdirSync(join(ig, 'vendor', 'node_modules', 'y'), { recursive: true })
+        writeFileSync(join(ig, '.gitignore'), 'dist\n.env\nnode_modules\n.next\n')
+        writeFileSync(join(ig, 'a.ts'), 'a')
+        writeFileSync(join(ig, '.env'), 's')
+        writeFileSync(join(ig, 'dist', 'out.js'), 'x')
+        writeFileSync(join(ig, 'node_modules', 'x', 'i.js'), 'x')
+        writeFileSync(join(ig, '.next', 'cache.js'), 'x')
+        writeFileSync(join(ig, 'vendor', 'node_modules', 'y', 'j.js'), 'x')
+        writeFileSync(join(scratch, 'outside.txt'), 'o')
+        symlinkSync(join(scratch, 'outside.txt'), join(ig, 'out-link'))
+        symlinkSync('a.ts', join(ig, 'in-link'))
+        run(ig, 'init', '-q', '-b', 'main')
+        const result = parseFilesOutput(bash({ script: FILES_COMMAND, cwd: ig }).stdout)
+        expect(result.files).toEqual(
+            ['.env', '.gitignore', 'a.ts', 'dist/out.js', 'in-link'].sort()
+        )
+        expect(result.ignored).toEqual(['.env', 'dist/out.js'])
+    })
+
+    it('a tracked file stays listed even in a cache-named folder', () => {
+        const tracked = join(scratch, 'list-tracked')
+        mkdirSync(join(tracked, 'target'), { recursive: true })
+        writeFileSync(join(tracked, 'target', 'keep.ts'), 'k')
+        run(tracked, 'init', '-q', '-b', 'main')
+        run(tracked, 'add', '-A')
+        run(tracked, 'commit', '-q', '-m', 'one')
+        writeFileSync(join(tracked, 'target', 'new.ts'), 'n')
+        const { files } = parseFilesOutput(bash({ script: FILES_COMMAND, cwd: tracked }).stdout)
+        expect(files).toEqual(['target/keep.ts'])
+    })
+
+    it('a nested folder that is not a repo of its own is listed by find', () => {
+        const plain = join(scratch, 'list-plain')
+        mkdirSync(join(plain, 'a'), { recursive: true })
+        writeFileSync(join(plain, 'a', 'b.ts'), 'b')
+        const { files } = parseFilesOutput(bash({ script: FILES_COMMAND, cwd: plain }).stdout)
+        expect(files).toEqual(['a/b.ts'])
     })
 })
 

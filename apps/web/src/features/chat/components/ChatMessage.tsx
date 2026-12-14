@@ -42,7 +42,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             {review ? (
                 <ReviewCard review={review} />
             ) : (
-                <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[14.5px] leading-relaxed text-[#EDEDED] selection:bg-blue-500/20 shadow-sm max-w-[95%] break-words whitespace-pre-wrap border-none">
+                <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[14px] leading-relaxed text-[#EDEDED] selection:bg-white/[0.18] max-w-[95%] break-words whitespace-pre-wrap border-none">
                     {/* the clamp is on the text, not the bubble: its padding must not show a 7th line */}
                     <div ref={bubbleRef} className={cn(!expanded && 'line-clamp-6')}>
                         {content}

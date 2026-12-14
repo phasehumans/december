@@ -1,7 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
-import { sectionBoxClass, sectionTitleClass } from '@/features/profile/components/settingsStyles'
+import {
+    boxSurfaceClass,
+    sectionBoxClass,
+    sectionTitleClass,
+} from '@/features/profile/components/settingsStyles'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { cn } from '@/shared/lib/utils'
 
@@ -21,7 +25,7 @@ export const shortDate = (iso?: string | null) =>
         : '-'
 
 export const adminInputClass =
-    'bg-white/[0.03] border border-[#2B2A27] rounded-lg px-3 py-1.5 text-[13px] text-white focus:outline-none placeholder:text-[#4A4948]'
+    'bg-white/[0.03] border border-[#2B2A27] rounded-lg px-3 py-1.5 text-[13px] text-white focus:outline-none focus:border-[#5A5A5A] transition-colors placeholder:text-[#7B7A79]'
 
 export const AdminButton: React.FC<{
     onClick?: () => void
@@ -36,9 +40,10 @@ export const AdminButton: React.FC<{
         disabled={disabled}
         className={cn(
             'shrink-0 px-3 py-1.5 rounded-lg text-[13px] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default',
-            tone === 'primary' && 'bg-[#87B2F4] text-[#100E12] hover:bg-[#A3C7FF] font-medium',
+            tone === 'primary' &&
+                'bg-[#EDEDED] text-[#141414] hover:bg-white font-medium disabled:hover:bg-[#EDEDED]',
             tone === 'outline' && 'border border-[#383736] text-[#D6D5C9] hover:bg-[#242323]',
-            tone === 'danger' && 'border border-[#5A2A2A] text-[#F28B82] hover:bg-[#2A1C1C]'
+            tone === 'danger' && 'border border-[#5A2A2A] text-[#F87171] hover:bg-[#2A1C1C]'
         )}
     >
         {children}
@@ -71,7 +76,7 @@ export const AdminList: React.FC<{ empty: string; children: React.ReactNode[] }>
     empty,
     children,
 }) => (
-    <div className="bg-[#191919] border border-[#242323] rounded-xl overflow-hidden flex flex-col divide-y divide-[#242323]">
+    <div className={cn(boxSurfaceClass, 'overflow-hidden flex flex-col divide-y divide-[#2A2A2A]')}>
         {children.length === 0 ? (
             <div className="px-4 py-6 text-[13px] text-[#7B7A79]">{empty}</div>
         ) : (
@@ -106,8 +111,8 @@ export const Tag: React.FC<{ tone?: 'warn' | 'ok' | 'plain'; children: React.Rea
     <span
         className={cn(
             'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11.5px]',
-            tone === 'warn' && 'bg-[#3A2A14] text-[#F2C07B]',
-            tone === 'ok' && 'bg-[#16301F] text-[#7FD49A]',
+            tone === 'warn' && 'bg-[#E5B567]/10 text-[#E5B567]',
+            tone === 'ok' && 'bg-[#4ADE80]/10 text-[#4ADE80]',
             tone === 'plain' && 'bg-[#262625] text-[#9A9998]'
         )}
     >
@@ -137,17 +142,18 @@ export const AdminDialog: React.FC<{
             role="dialog"
             aria-modal="true"
             aria-label={label}
-            className="fixed inset-0 z-50 bg-black/60 flex items-end md:items-center justify-center md:p-4"
+            className="fixed inset-0 z-50 bg-black/40 flex items-end md:items-center justify-center md:p-4"
             onClick={onClose}
         >
             {/* a bottom sheet on a phone, a centered card on a computer */}
             <div
                 className={cn(
-                    'bg-[#1A1A1A] border border-[#2B2A27] w-full overflow-y-auto',
+                    // the surface and corners of the app dialog (Modal premium, L5)
+                    'bg-[#1E1E1E] border border-[#272727] shadow-2xl w-full overflow-y-auto',
                     // it still scrolls (wheel, touch, keys); only the wide bar is hidden
                     '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-                    'rounded-t-2xl border-b-0 max-h-[92dvh] pb-[env(safe-area-inset-bottom)]',
-                    'md:rounded-xl md:border-b md:max-h-[calc(88vh/var(--zoom))] md:pb-0',
+                    'rounded-t-2xl border-b-0 max-h-[92dvh] pb-[env(safe-area-inset-bottom)] animate-sheet-in',
+                    'md:rounded-[20px] md:border-b md:max-h-[calc(88vh/var(--zoom))] md:pb-0 md:animate-popover-in',
                     className
                 )}
                 onClick={(e) => e.stopPropagation()}
@@ -160,7 +166,7 @@ export const AdminDialog: React.FC<{
 
 export const ErrorLine: React.FC<{ error: unknown }> = ({ error }) =>
     error ? (
-        <p role="alert" className="text-[12.5px] text-red-400">
+        <p role="alert" className="text-[12.5px] text-[#F87171]">
             {(error as Error)?.message || 'Something went wrong'}
         </p>
     ) : null
@@ -190,14 +196,11 @@ export const AdminSkeleton: React.FC<{ rows?: number; tiles?: boolean }> = ({
         {tiles && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                 {Array.from({ length: 4 }, (_, i) => (
-                    <div
-                        key={i}
-                        className="h-[78px] rounded-xl bg-[#1C1C1C] border border-[#242323]"
-                    />
+                    <div key={i} className={cn(boxSurfaceClass, 'h-[78px]')} />
                 ))}
             </div>
         )}
-        <div className="rounded-xl bg-[#191919] border border-[#242323] divide-y divide-[#242323]">
+        <div className={cn(boxSurfaceClass, 'divide-y divide-[#2A2A2A]')}>
             {Array.from({ length: rows }, (_, i) => (
                 <div key={i} className="px-4 py-3.5 flex items-center justify-between gap-4">
                     <div className="h-3 w-1/3 rounded bg-[#262625]" />

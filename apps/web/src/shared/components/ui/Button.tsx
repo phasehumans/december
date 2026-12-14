@@ -1,5 +1,6 @@
-import { Loader2 } from 'lucide-react'
 import React from 'react'
+
+import { Spinner } from './Spinner'
 
 import { cn } from '@/shared/lib/utils'
 
@@ -22,26 +23,26 @@ export const Button: React.FC<ButtonProps> = ({
     disabled,
     ...props
 }) => {
+    // the house buttons (D2): hex greys, no shadow, no press-to-shrink
     const variants = {
-        primary: 'bg-[#E8E8E6] text-[#141414] hover:bg-white shadow-sm',
-        secondary: 'bg-[#2C2C2E] text-white hover:bg-[#3A3A3C] border border-white/5',
-        ghost: 'bg-transparent text-neutral-400 hover:text-white hover:bg-white/5',
-        danger: 'bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20',
-        outline:
-            'bg-transparent border border-white/10 text-neutral-300 hover:bg-white/5 hover:text-white',
+        primary: 'bg-[#EDEDED] text-[#141414] hover:bg-white',
+        secondary: 'bg-[#2A2928] text-[#D6D5C9] hover:bg-[#333231]',
+        ghost: 'bg-transparent text-[#8F8E8D] hover:text-white hover:bg-white/[0.06]',
+        danger: 'bg-transparent border border-[#5A2A2A] text-[#F87171] hover:bg-[#F87171]/[0.06]',
+        outline: 'bg-transparent border border-[#383736] text-[#D6D5C9] hover:bg-white/[0.04]',
     }
 
     const sizes = {
-        sm: 'h-8 px-3 text-xs',
-        md: 'h-10 px-4 text-[13px]',
-        lg: 'h-12 px-6 text-sm',
-        icon: 'h-9 w-9 p-0 flex items-center justify-center',
+        sm: 'h-7 px-2.5 text-[12px] rounded-[8px]',
+        md: 'h-8 px-3 text-[13px] rounded-[8px]',
+        lg: 'h-9 px-4 text-[13px] rounded-[8px]',
+        icon: 'h-7 w-7 p-0 rounded-md',
     }
 
     return (
         <button
             className={cn(
-                'inline-flex items-center justify-center rounded-lg font-medium transition-all duration-200 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none disabled:active:scale-100',
+                'inline-flex items-center justify-center gap-1.5 font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none',
                 variants[variant],
                 sizes[size],
                 className
@@ -49,10 +50,10 @@ export const Button: React.FC<ButtonProps> = ({
             disabled={disabled || isLoading}
             {...props}
         >
-            {isLoading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-            {!isLoading && leftIcon && <span className="mr-2">{leftIcon}</span>}
+            {isLoading && <Spinner dark={variant === 'primary'} />}
+            {!isLoading && leftIcon && <span className="flex shrink-0">{leftIcon}</span>}
             {children}
-            {!isLoading && rightIcon && <span className="ml-2">{rightIcon}</span>}
+            {!isLoading && rightIcon && <span className="flex shrink-0">{rightIcon}</span>}
         </button>
     )
 }

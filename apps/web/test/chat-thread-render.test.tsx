@@ -246,7 +246,8 @@ describe('a finished turn', () => {
         expect(screen.getByText('Planned')).not.toBeNull()
         expect(screen.getByText('· 3 steps')).not.toBeNull()
         expect(screen.getByText('Updated plan')).not.toBeNull()
-        expect(screen.getByText('· 1 of 3')).not.toBeNull()
+        // PU5-B: the step it moved to after the count
+        expect(screen.getByText('· 1 of 3 · Step 2')).not.toBeNull()
         expect(document.querySelector('[data-plan-checklist]')).toBeNull()
         fireEvent.click(screen.getByText('Updated plan'))
         const steps = document.querySelector('[data-plan-checklist]')!
@@ -423,11 +424,11 @@ describe('chat details', () => {
         expect(screen.queryByText('The model provider stopped the request.')).toBeNull()
         fireEvent.click(screen.getByRole('button', { name: /Details/ }))
         expect(screen.getByText('The model provider stopped the request.')).not.toBeNull()
-        fireEvent.click(screen.getByText('Retry'))
+        fireEvent.click(screen.getByText('Try again'))
         expect(sent).toEqual(['add a rate limit'])
         // the button says it works on it, and a second click sends nothing
-        expect(screen.getByText('Retrying…')).not.toBeNull()
-        fireEvent.click(screen.getByText('Retrying…'))
+        expect(screen.getByText('Trying again…')).not.toBeNull()
+        fireEvent.click(screen.getByText('Trying again…'))
         expect(sent).toEqual(['add a rate limit'])
     })
 

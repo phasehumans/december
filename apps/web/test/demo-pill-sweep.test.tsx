@@ -224,7 +224,7 @@ describe('with the preview flag on, each part on sample values shows the Demo pi
         try {
             page(<SessionBox />)
             const el = typeInBox('/')
-            await screen.findByText('Skills')
+            await screen.findByText(/write-tests/)
             expect(shows('Demo')).toBe(false)
 
             typeInBox('/check')
@@ -243,7 +243,7 @@ describe('with the preview flag on, each part on sample values shows the Demo pi
         await screen.findByRole('radio', { name: '10 min' })
 
         // the pill sits beside the section heading
-        const heading = screen.getByRole('heading', { name: 'Machine size' })
+        const heading = screen.getByRole('heading', { name: 'Computer size' })
         const headingRow = heading.parentElement?.parentElement as HTMLElement
         expect(within(headingRow).queryByText('Demo') !== null).toBe(true)
         expect(count('Demo')).toBe(1)
@@ -327,7 +327,7 @@ describe('with the preview flag off, the same parts show nothing or "Soon"', () 
         try {
             page(<SessionBox />)
             const el = typeInBox('/')
-            await screen.findByText('Skills')
+            await screen.findByText(/write-tests/)
             expect(shows('Demo')).toBe(false)
 
             typeInBox('/check')
@@ -344,7 +344,7 @@ describe('with the preview flag off, the same parts show nothing or "Soon"', () 
         page(<ProfileSandboxSettings />)
         await screen.findByRole('radio', { name: '10 min' })
 
-        expect(shows('Machine size')).toBe(false)
+        expect(shows('Computer size')).toBe(false)
         expect(shows('Demo')).toBe(false)
         expect(shows('Soon')).toBe(false)
     })
@@ -385,7 +385,8 @@ describe('parts that are connected to the server have no preview gate', () => {
             setConnectionsDemo(flag)
             page(<ProfileModelKeysSettings />)
             await screen.findByText('No keys yet')
-            expect(screen.getByLabelText('Search keys')).toBeTruthy()
+            // an empty list has no search over it (R4)
+            expect(screen.queryByLabelText('Search keys')).toBeNull()
 
             expect(shows('Model source')).toBe(false)
             expect(shows('Demo')).toBe(false)

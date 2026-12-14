@@ -133,7 +133,7 @@ const checkOutput = (check: PrCheck): string => {
     const summary = check.summary?.trim()
     if (summary) {
         parts.push(
-            summary.length > OUTPUT_CHARS_MAX ? `${summary.slice(0, OUTPUT_CHARS_MAX)}...` : summary
+            summary.length > OUTPUT_CHARS_MAX ? `${summary.slice(0, OUTPUT_CHARS_MAX)}…` : summary
         )
     }
     for (const note of check.annotations.slice(0, ANNOTATIONS_MAX)) {

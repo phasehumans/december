@@ -146,7 +146,7 @@ export const useSessionListMutations = ({
             updateSingleSessionCache(sessionId, (session) => ({ ...session, isArchived }))
         },
         onError: (error) => {
-            setActionError(getErrorMessage(error, 'Failed to update session archive status'))
+            setActionError(getErrorMessage(error, 'Could not update the session'))
         },
         onSuccess: () => {
             setActionError(null)
@@ -176,7 +176,7 @@ export const useSessionListMutations = ({
             }))
         },
         onError: (error) => {
-            setActionError(getErrorMessage(error, 'Failed to pin session'))
+            setActionError(getErrorMessage(error, 'Could not pin the session'))
         },
         onSuccess: () => {
             setActionError(null)
@@ -211,7 +211,7 @@ export const useSessionListMutations = ({
             onRenameMutate()
         },
         onError: (error) => {
-            setActionError(getErrorMessage(error, 'Failed to rename session'))
+            setActionError(getErrorMessage(error, 'Could not rename the session'))
         },
         onSuccess: () => {
             setActionError(null)
@@ -235,7 +235,7 @@ export const useSessionListMutations = ({
             onDeleteMutate()
         },
         onError: (error) => {
-            setActionError(getErrorMessage(error, 'Failed to delete session'))
+            setActionError(getErrorMessage(error, 'Could not delete the session'))
         },
         onSuccess: () => {
             setActionError(null)
@@ -259,7 +259,7 @@ export const useSessionListMutations = ({
             updateSingleSessionCache(sessionId, (session) => ({ ...session, tags }))
         },
         onError: (error) => {
-            setActionError(getErrorMessage(error, 'Failed to update tags'))
+            setActionError(getErrorMessage(error, 'Could not update the tags'))
         },
         onSuccess: () => {
             setActionError(null)

@@ -10,6 +10,7 @@ import type {
 } from '@/features/sessions/api/session'
 
 import { useAppStore } from '@/app/store'
+import { setupStepOf } from '@/features/chat/lib/setupSteps'
 import { getModelSelection } from '@/features/home/model-selection'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { ApiError, refreshAuthSession } from '@/shared/api/client'
@@ -62,6 +63,11 @@ export type GenerationStreamEvent =
           data: {
               message: string
           }
+      }
+    | {
+          // the start of a cloud run: computer, clone, branch (S3)
+          type: 'SetupStep'
+          data: import('@/features/chat/lib/setupSteps').SetupStep
       }
     | {
           type: 'ThinkingChunk'
@@ -500,6 +506,11 @@ export function normalizeAgentStreamEvent(raw: any): GenerationStreamEvent {
                 type: 'AgentStatus',
                 data: { message: String(message) },
             }
+        }
+        case 'SetupStep': {
+            const step = setupStepOf(typeof innerData === 'object' ? innerData : payload)
+            if (!step) return { type: 'SetupStep', data: innerData } as any
+            return { type: 'SetupStep', data: step }
         }
         case 'AgentError': {
             const error =

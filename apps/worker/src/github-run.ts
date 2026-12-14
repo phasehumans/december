@@ -12,6 +12,7 @@ import {
 
 import { envInt } from './env-number'
 import { shellQuote as sh } from './shell-quote'
+import { restoreTaskBranch } from './task-branch'
 
 import type { GithubRun, ReviewLineComment } from '@december/shared'
 
@@ -143,16 +144,26 @@ export const prepareGithubWorkspace = async (data: {
         workBranch = githubRun.headRef || ''
         await run(sandbox, `git checkout ${sh(workBranch)}`)
     } else {
-        workBranch = toBranchName(settings.branchPrefix, `issue-${githubRun.number}`)
-        const exists = await run(
-            sandbox,
-            `git ls-remote --exit-code --heads origin ${sh(workBranch)}`
-        )
-        if (exists.exitCode === 0) {
-            // an earlier run left this branch: never overwrite it
-            workBranch = `${workBranch}-${sessionId.slice(0, 6)}`
+        // a sandbox that replaced another of this session: the branch this session pushed
+        // comes back from github. without it the work starts again from the base
+        const savedBranch = (githubRun as GithubRun & { workBranch?: string }).workBranch
+        const restored =
+            Boolean(savedBranch) &&
+            (await restoreTaskBranch({ sandbox, branch: savedBranch as string })) === 'restored'
+        if (restored) {
+            workBranch = savedBranch as string
+        } else {
+            workBranch = toBranchName(settings.branchPrefix, `issue-${githubRun.number}`)
+            const exists = await run(
+                sandbox,
+                `git ls-remote --exit-code --heads origin ${sh(workBranch)}`
+            )
+            if (exists.exitCode === 0) {
+                // an earlier run left this branch: never overwrite it
+                workBranch = `${workBranch}-${sessionId.slice(0, 6)}`
+            }
+            await run(sandbox, `git checkout -B ${sh(workBranch)}`)
         }
-        await run(sandbox, `git checkout -B ${sh(workBranch)}`)
     }
 
     await run(sandbox, `git remote set-url origin ${sh(plainRemote(githubRun.repoFullName))}`)

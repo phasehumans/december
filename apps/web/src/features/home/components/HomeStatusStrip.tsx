@@ -5,6 +5,7 @@ import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
 import { useModelSelection } from '@/features/home/model-selection'
 import { useByokList } from '@/features/profile/hooks/useByokData'
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
+import { formatUsd } from '@/shared/lib/format'
 
 interface HomeAction {
     label: string
@@ -58,7 +59,7 @@ export const HomeStatusStrip: React.FC = () => {
         (overview.creditBalance ?? 0) <= 0
     ) {
         status = {
-            text: 'Credits: $ 0.00',
+            text: `Credits: ${formatUsd(0)}`,
             actions: [
                 ...((byokData?.credentials.length ?? 0) > 0
                     ? [{ label: 'Use your key', onClick: switchToOwnKey }]
@@ -76,7 +77,8 @@ export const HomeStatusStrip: React.FC = () => {
     return (
         <div
             data-testid="home-status-strip"
-            className="-mt-[18px] flex items-center justify-between gap-3 rounded-b-[17px] border border-[#262626] bg-[#171717] px-5 pt-[23px] pb-[5px] text-[12px] leading-4 font-medium text-[#7B7A79]"
+            // R3: a menu of the box opens over this line, so the line steps aside for it
+            className="[*:has([data-prompt-box]_[data-prompt-menu])>&]:invisible -mt-[18px] flex items-center justify-between gap-3 rounded-b-[17px] border border-[#262626] bg-[#171717] px-5 pt-[23px] pb-[5px] text-[12px] leading-4 font-medium text-[#7B7A79]"
         >
             <span className="truncate">{status.text}</span>
             <span className="flex shrink-0 items-center gap-4">

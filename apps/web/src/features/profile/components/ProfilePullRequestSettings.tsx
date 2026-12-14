@@ -15,7 +15,7 @@ const OPEN_AS = pick(['draft', 'Draft'], ['ready', 'Ready'])
 const AUTHOR = pick(['december', 'December'], ['user', 'You'])
 const COMMIT_AUTHOR = pick(['both', 'You and December'], ['december', 'December'])
 const REPLIES = pick(['all', 'All'], ['mention', 'Only @trydecember'], ['off', 'Off'])
-const REVIEW = pick(['asked', 'When asked'], ['mine', 'My PRs'], ['all', 'All'])
+const REVIEW = pick(['asked', 'When asked'], ['mine', 'My pull requests'], ['all', 'All'])
 
 // the same rule as the server: <prefix><session id> must be a branch name git allows
 const PREFIX_MAX_LENGTH = 40
@@ -156,20 +156,24 @@ export const ProfilePullRequestSettings: React.FC = () => {
                         />
                     </div>
                 </SettingsRow>
-                <SettingsRow label="Open as" hint={errorFor('prDraft')}>
+                {/* phones: every choice sits under its label, full width, and every switch
+                    sits on the right of its row: one row layout (R11) */}
+                <SettingsRow label="Open as" hint={errorFor('prDraft')} stackOnPhone>
                     <ChoiceGroup
                         label="Open as"
                         options={OPEN_AS}
                         value={settings.prDraft ? 'draft' : 'ready'}
                         onChange={(value) => set({ prDraft: value === 'draft' })}
+                        fill
                     />
                 </SettingsRow>
-                <SettingsRow label="Opened by" hint={errorFor('prAuthor')}>
+                <SettingsRow label="Opened by" hint={errorFor('prAuthor')} stackOnPhone>
                     <ChoiceGroup
                         label="Opened by"
                         options={AUTHOR}
                         value={settings.prAuthor}
                         onChange={(value) => set({ prAuthor: value })}
+                        fill
                     />
                 </SettingsRow>
                 <SettingsRow label="Commits by" hint={errorFor('commitAuthor')} stackOnPhone>

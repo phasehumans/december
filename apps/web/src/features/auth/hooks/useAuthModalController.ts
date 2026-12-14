@@ -84,10 +84,10 @@ export const useAuthModalController = ({
             setStep('forgot-reset')
         },
         onPasswordReset: () => {
-            // every sign-in ended: log in again with the new password
+            // every sign-in ended: sign in again with the new password
             setPassword('')
             setAuthMode('login')
-            setNotice('Password updated. Log in with your new password.')
+            setNotice('Password updated. Sign in with your new password.')
             setStep('auth')
         },
         setErrorMessage,

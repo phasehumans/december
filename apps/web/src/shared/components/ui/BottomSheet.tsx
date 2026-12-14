@@ -1,6 +1,8 @@
 import React from 'react'
 import { createPortal } from 'react-dom'
 
+import { iconButtonClass } from './buttonStyles'
+
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { cn } from '@/shared/lib/utils'
 
@@ -115,7 +117,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     return createPortal(
         <BottomSheetContext.Provider value={contextValue}>
             <div
-                className="md:hidden fixed inset-0 z-[170] bg-black/55 animate-in fade-in duration-200"
+                className="md:hidden fixed inset-0 z-[170] bg-black/55"
                 onClick={() => onCloseRef.current()}
             />
             <div
@@ -123,7 +125,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 aria-modal="true"
                 aria-label={ariaLabel}
                 className={cn(
-                    'md:hidden fixed inset-x-0 bottom-0 z-[171] flex flex-col max-h-[85dvh] rounded-t-[18px] border-t border-[#2A2928] bg-[#1E1E1E] font-sans animate-in slide-in-from-bottom-4 fade-in duration-200',
+                    'md:hidden fixed inset-x-0 bottom-0 z-[171] flex flex-col max-h-[85dvh] rounded-t-[18px] border-t border-[#2A2928] bg-[#1E1E1E] font-sans animate-sheet-in',
                     dragStartRef.current === null && 'transition-transform duration-200',
                     className
                 )}
@@ -178,7 +180,10 @@ export const SheetHeader: React.FC<SheetHeaderProps> = ({ title, onBack, action 
                     onClick={onBack}
                     onPointerDown={(e) => e.stopPropagation()}
                     aria-label="Back"
-                    className="-ml-1.5 w-7 h-7 flex items-center justify-center rounded-lg text-[#919191] hover:text-[#D6D5D4] cursor-pointer outline-none"
+                    className={cn(
+                        iconButtonClass,
+                        '-ml-1.5 w-7 h-7 text-[#8F8E8D] hover:text-[#D6D5D4] outline-none'
+                    )}
                 >
                     <svg
                         viewBox="0 0 24 24"
@@ -193,7 +198,7 @@ export const SheetHeader: React.FC<SheetHeaderProps> = ({ title, onBack, action 
                     </svg>
                 </button>
             )}
-            <span className="text-[14px] font-semibold text-[#EDEDED] truncate">{title}</span>
+            <span className="text-[16px] font-medium text-white truncate">{title}</span>
         </div>
         {action && <div onPointerDown={(e) => e.stopPropagation()}>{action}</div>}
     </div>
@@ -233,7 +238,7 @@ export const SheetRow: React.FC<SheetRowProps> = ({
             <span
                 className={cn(
                     'flex items-center justify-center shrink-0',
-                    danger || confirm ? 'text-[#E57373]' : 'text-[#919191]'
+                    danger || confirm ? 'text-[#E57373]' : 'text-[#8F8E8D]'
                 )}
             >
                 {icon}

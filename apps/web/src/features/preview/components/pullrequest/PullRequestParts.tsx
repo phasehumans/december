@@ -4,6 +4,7 @@ import React from 'react'
 import type { PrActor, PrState } from '@/features/pullrequests/types'
 
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
+import { primaryButtonClass as sharedPrimaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 /** small parts the views of the pull request tab share: buttons, avatar, state word, marks */
@@ -18,8 +19,7 @@ export const buttonClass = cn(
 export const smallButtonClass = cn(buttonClass, 'px-2.5 py-[3px] text-[12px]')
 
 /** the white button of the one main action */
-export const primaryButtonClass =
-    'rounded-lg border border-[#EDEDEF] bg-[#EDEDEF] px-3 py-1 text-[12.5px] font-medium text-[#111] whitespace-nowrap transition-colors hover:bg-white cursor-pointer disabled:opacity-45 disabled:cursor-default disabled:hover:bg-[#EDEDEF]'
+export const primaryButtonClass = cn(sharedPrimaryButtonClass, 'whitespace-nowrap')
 
 export const smallPrimaryButtonClass = cn(primaryButtonClass, 'px-2.5 py-[3px] text-[12px]')
 
@@ -27,7 +27,7 @@ export const smallPrimaryButtonClass = cn(primaryButtonClass, 'px-2.5 py-[3px] t
 export const cardClass = 'rounded-[10px] border border-[#262626] bg-[var(--ws-bg,#191919)]'
 
 export const textAreaClass =
-    'w-full resize-y rounded-[8px] border border-[#333] bg-[var(--ws-bg,#191919)] px-2.5 py-2 text-[13px] text-[#EDEDEF] placeholder:text-[#6B7280] outline-none focus:border-[#4A4A4A] font-sans'
+    'w-full resize-y rounded-[8px] border border-[#333] bg-[var(--ws-bg,#191919)] px-2.5 py-2 text-[13px] text-[#EDEDEF] placeholder:text-[#7B7A79] outline-none focus:border-[#4A4A4A] font-sans'
 
 /** a plain 20 px circle; the December app gets the ✱ mark on white. no initials */
 export const Avatar: React.FC<{ actor: PrActor | null | undefined; size?: number }> = ({
@@ -144,7 +144,7 @@ export const FixButton: React.FC<{
 /** the error of a refused write, as the server words it */
 export const WriteError: React.FC<{ message: string | null }> = ({ message }) =>
     message ? (
-        <span role="alert" className="text-[12px] text-rose-300">
+        <span role="alert" className="text-[12px] text-[#F87171]">
             {message}
         </span>
     ) : null

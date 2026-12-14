@@ -10,7 +10,9 @@ import type { SidebarProps } from '@/features/navigation/types'
 import { useAppStore } from '@/app/store'
 import { getViewForPath } from '@/app/types'
 import { useSessions } from '@/features/sessions/hooks/useSessions'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
+import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { OPEN_SEARCH_EVENT } from '@/shared/lib/appEvents'
 import { cn } from '@/shared/lib/utils'
 
@@ -183,7 +185,7 @@ const Sidebar: React.FC<
                 <div className="relative flex items-center justify-center">
                     <Icons.Folder className="w-[17px] h-[17px]" />
                     {hasActiveRunningSessions && (
-                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400 animate-pulse border border-[#1E1E1E]" />
+                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#4ADE80] border border-[#191919]" />
                     )}
                 </div>
             ),
@@ -209,32 +211,34 @@ const Sidebar: React.FC<
     return (
         <div
             className={cn(
-                'hidden md:flex flex-col h-screen min-[1800px]:h-full bg-sidebar border-r border-white/5 pt-0 pb-0 z-[60] font-sans transition-all duration-300',
+                'hidden md:flex flex-col h-screen min-[1800px]:h-full bg-sidebar border-r border-white/5 pt-0 pb-0 z-[60] font-sans transition-[width] duration-200 ease-out',
                 isCollapsed ? 'w-[56px] items-center' : 'w-[200px]'
             )}
         >
             {isCollapsed ? (
                 <div className="px-2 mb-2 mt-0 z-30 relative">
                     <div className="flex items-center justify-center w-full h-11 mb-2 mt-0">
-                        <button
-                            type="button"
-                            aria-label="Open sidebar"
-                            className="flex items-center justify-center w-[32px] h-[32px] relative group/expand cursor-pointer rounded-[10px] text-[#919191] hover:text-[#D4D4D8] hover:bg-[#252525] transition-colors outline-none"
-                            onClick={(e) => {
-                                e.stopPropagation()
-                                onExpand?.()
-                            }}
+                        <Tooltip
+                            content="Open sidebar"
+                            shortcut="Ctrl ."
+                            position="right"
+                            usePortal
                         >
-                            <Icons.SidebarToggle className="w-4 h-4 rotate-180" />
-                            <div className="absolute top-1/2 left-[calc(100%+12px)] -translate-y-1/2 z-50 hidden group-hover/expand:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
-                                <span className="text-[12px] font-medium text-[#EDEDEF]">
-                                    Open sidebar{' '}
-                                    <span className="text-[#919191] ml-1 text-[10px] border border-[#333] rounded px-1 py-0.5 bg-[#252525]">
-                                        Ctrl .
-                                    </span>
-                                </span>
-                            </div>
-                        </button>
+                            <button
+                                type="button"
+                                aria-label="Open sidebar"
+                                className={cn(
+                                    iconButtonClass,
+                                    'w-7 h-7 text-[#8F8E8D] hover:text-[#E1E1E1] outline-none'
+                                )}
+                                onClick={(e) => {
+                                    e.stopPropagation()
+                                    onExpand?.()
+                                }}
+                            >
+                                <Icons.SidebarToggle className="w-4 h-4 rotate-180" />
+                            </button>
+                        </Tooltip>
                     </div>
                     <div className="flex flex-col gap-[2px] relative items-center">
                         {navItems.map((item, idx) => {
@@ -242,34 +246,37 @@ const Sidebar: React.FC<
                             const accessibleLabel =
                                 item.id === 'new' ? 'Create new session' : item.label
                             return (
-                                <button
+                                <Tooltip
                                     key={item.id}
-                                    type="button"
-                                    aria-label={accessibleLabel}
-                                    onClick={item.onClick}
-                                    className={cn(
-                                        'relative flex items-center justify-center w-[32px] h-[32px] rounded-[9px] transition-all group outline-none cursor-pointer',
-                                        activeIndex === idx ? 'bg-[#1F1F1F]' : 'hover:bg-[#1C1C1C]'
-                                    )}
+                                    content={accessibleLabel}
+                                    position="right"
+                                    usePortal
                                 >
-                                    <div
+                                    <button
+                                        type="button"
+                                        aria-label={accessibleLabel}
+                                        onClick={item.onClick}
                                         className={cn(
-                                            'transition-colors flex items-center justify-center',
-                                            isNew
-                                                ? ''
-                                                : activeIndex === idx
-                                                  ? 'text-[#D6D5D4]'
-                                                  : 'text-[#919191] group-hover:text-[#D6D5D4]'
+                                            'relative flex items-center justify-center w-[32px] h-[32px] rounded-[9px] transition-colors group outline-none cursor-pointer',
+                                            activeIndex === idx
+                                                ? 'bg-[#1F1F1F]'
+                                                : 'hover:bg-[#1C1C1C]'
                                         )}
                                     >
-                                        {item.icon}
-                                    </div>
-                                    <div className="absolute top-1/2 left-[calc(100%+12px)] -translate-y-1/2 z-50 hidden group-hover:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
-                                        <span className="text-[12px] font-medium text-[#EDEDEF]">
-                                            {accessibleLabel}
-                                        </span>
-                                    </div>
-                                </button>
+                                        <div
+                                            className={cn(
+                                                'transition-colors flex items-center justify-center',
+                                                isNew
+                                                    ? ''
+                                                    : activeIndex === idx
+                                                      ? 'text-[#D6D5D4]'
+                                                      : 'text-[#8F8E8D] group-hover:text-[#D6D5D4]'
+                                            )}
+                                        >
+                                            {item.icon}
+                                        </div>
+                                    </button>
+                                </Tooltip>
                             )
                         })}
                     </div>
@@ -279,72 +286,83 @@ const Sidebar: React.FC<
                     <div className="flex items-center justify-between px-2 h-11 mb-2 mt-0">
                         <Icons.DecemberLogo className="w-6 h-6 text-[#D6D5D4]" />
                         {onCollapse && (
-                            <div
-                                className="flex items-center justify-center text-[#919191] hover:text-[#D4D4D8] group/collapse p-1 rounded-md hover:bg-[#252525] transition-colors cursor-pointer relative"
-                                onClick={(e) => {
-                                    e.stopPropagation()
-                                    onCollapse()
-                                }}
+                            <Tooltip
+                                content="Close sidebar"
+                                shortcut="Ctrl ."
+                                position="right"
+                                usePortal
                             >
-                                <Icons.SidebarToggle className="w-4 h-4" />
-                                <div className="absolute top-1/2 left-[calc(100%+12px)] -translate-y-1/2 z-50 hidden group-hover/collapse:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
-                                    <span className="text-[12px] font-medium text-[#EDEDEF]">
-                                        Close sidebar{' '}
-                                        <span className="text-[#919191] ml-1 text-[10px] border border-[#333] rounded px-1 py-0.5 bg-[#252525]">
-                                            Ctrl .
-                                        </span>
-                                    </span>
-                                </div>
-                            </div>
+                                <button
+                                    type="button"
+                                    aria-label="Close sidebar"
+                                    className={cn(
+                                        iconButtonClass,
+                                        'w-6 h-6 text-[#8F8E8D] hover:text-[#E1E1E1] outline-none'
+                                    )}
+                                    onClick={(e) => {
+                                        e.stopPropagation()
+                                        onCollapse()
+                                    }}
+                                >
+                                    <Icons.SidebarToggle className="w-4 h-4" />
+                                </button>
+                            </Tooltip>
                         )}
                     </div>
                     <div className="flex flex-col gap-[1px] relative">
-                        {navItems.map((item, idx) => (
-                            <button
-                                key={item.id}
-                                type="button"
-                                onClick={item.onClick}
-                                className={cn(
-                                    'relative flex items-center justify-between w-full px-2.5 h-[30px] rounded-[9px] transition-all group outline-none cursor-pointer',
-                                    activeIndex === idx ? 'bg-[#1F1F1F]' : 'hover:bg-[#1C1C1C]'
-                                )}
-                            >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                    <div
-                                        className={cn(
-                                            'transition-colors flex items-center justify-center shrink-0',
-                                            activeIndex === idx
-                                                ? 'text-[#D6D5D4]'
-                                                : 'text-[#919191] group-hover:text-[#D6D5D4]'
-                                        )}
-                                    >
-                                        {item.icon}
-                                    </div>
-                                    <span
-                                        className={cn(
-                                            'font-medium text-[13.5px] tracking-tight transition-colors truncate',
-                                            activeIndex === idx
-                                                ? 'text-[#D6D5D4]'
-                                                : 'text-[#919191] group-hover:text-[#D6D5D4]'
-                                        )}
-                                    >
-                                        {item.label}
-                                    </span>
-                                </div>
-                                {item.id === 'supercrew' && (
-                                    <span className="text-[10px] font-medium text-[#919191] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
-                                        Soon
-                                    </span>
-                                )}
-                                {item.id === 'new' && (
-                                    <div className="absolute top-1/2 left-[calc(100%+12px)] -translate-y-1/2 z-50 hidden group-hover:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-md whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
-                                        <span className="text-[12px] font-medium text-[#EDEDEF]">
-                                            Create new session
+                        {navItems.map((item, idx) => {
+                            const row = (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={item.onClick}
+                                    className={cn(
+                                        'relative flex items-center justify-between w-full px-2.5 h-[30px] rounded-[9px] transition-colors group outline-none cursor-pointer',
+                                        activeIndex === idx ? 'bg-[#1F1F1F]' : 'hover:bg-[#1C1C1C]'
+                                    )}
+                                >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <div
+                                            className={cn(
+                                                'transition-colors flex items-center justify-center shrink-0',
+                                                activeIndex === idx
+                                                    ? 'text-[#D6D5D4]'
+                                                    : 'text-[#8F8E8D] group-hover:text-[#D6D5D4]'
+                                            )}
+                                        >
+                                            {item.icon}
+                                        </div>
+                                        <span
+                                            className={cn(
+                                                'font-medium text-[13.5px] tracking-tight transition-colors truncate',
+                                                activeIndex === idx
+                                                    ? 'text-[#D6D5D4]'
+                                                    : 'text-[#8F8E8D] group-hover:text-[#D6D5D4]'
+                                            )}
+                                        >
+                                            {item.label}
                                         </span>
                                     </div>
-                                )}
-                            </button>
-                        ))}
+                                    {item.id === 'supercrew' && (
+                                        <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
+                                            Soon
+                                        </span>
+                                    )}
+                                </button>
+                            )
+                            if (item.id !== 'new') return row
+                            return (
+                                <Tooltip
+                                    key={item.id}
+                                    content="Create new session"
+                                    position="right"
+                                    usePortal
+                                    className="w-full"
+                                >
+                                    {row}
+                                </Tooltip>
+                            )
+                        })}
                     </div>
                 </div>
             )}

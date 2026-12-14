@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, UnfoldVertical } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, UnfoldVertical } from 'lucide-react'
 import React from 'react'
 
 import type { ReviewComment } from '@/features/chat/lib/review'
@@ -6,7 +6,7 @@ import type { SessionFileContent } from '@/features/preview/api/sessionFiles'
 import type { MachineStatus } from '@/features/preview/api/workspace'
 import type { ComposingText, ReviewDraft } from '@/features/preview/lib/changesState'
 import type { DiffLine, ParsedFileDiff } from '@/features/preview/utils/diffParser'
-import type { HiddenGap, SplitRow } from '@/features/preview/utils/diffView'
+import type { GapShown, HiddenGap } from '@/features/preview/utils/diffView'
 
 import { commentPlaceholder, reviewLineLabel } from '@/features/chat/lib/review'
 import { sessionFilesAPI } from '@/features/preview/api/sessionFiles'
@@ -18,23 +18,25 @@ import {
     gapHiddenCount,
     gapLines,
     hiddenGaps,
-    toSplitRows,
+    NO_GAP_SHOWN,
     withWordMarks,
 } from '@/features/preview/utils/diffView'
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
+import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
 /**
- * The lines of one changed file (review LA5EHhuK4r44iezhV4JbJT): unified or split (DV1),
- * word marks (DV2), comments on lines (CM1-A: + in the gutter, drag or shift-click for a
- * range), the hidden lines between hunks (VW4), and rows built as they scroll in (DV4).
+ * The lines of one changed file (review LA5EHhuK4r44iezhV4JbJT): word marks (DV2),
+ * comments on lines (CM1-A: + in the gutter, drag or shift-click for a range), the hidden
+ * lines between hunks (VW4), and rows built as they scroll in (DV4).
  * Review 5NgPzDaVfpEkD9d2u9jx98: the + in its own lane (BX3-A), comments at most 640px wide
  * (BX4), the picked lines' marker down the open box (CB2-B), the box's text kept (BX1),
  * the last review's comments dimmed (AF-B), Send now (SN1-B), a line asked for from the
  * chat marked (CH2) and lines added from the phone sheet (PH-B).
+ * Review CaB4w3o48ULcjs1vjC6vMb: unified only (DB1), the hunk row shows only the name git
+ * gives (DB2-B) with the hidden-line buttons (UF), long lines wrap on phones (DB3-B), and
+ * the lines of a comment keep the grey marker (CM3-B).
  */
-
-export type DiffViewMode = 'unified' | 'split'
 
 /** rows built at first, and how many more come when the end scrolls in */
 const ROWS_PER_STEP = 400
@@ -56,7 +58,6 @@ export interface LineFocus {
 interface FileDiffProps {
     file: ParsedFileDiff
     sessionId: string | null
-    view: DiffViewMode
     isPhone: boolean
     machine: MachineStatus
     drafts: ReviewDraft[]
@@ -77,6 +78,8 @@ interface FileDiffProps {
     /** a line to scroll to and mark, and the call that says it was handled (CH2) */
     lineFocus?: LineFocus | null
     onLineFocusDone?: (id: number) => void
+    /** opens the review card in the chat for a sent comment (CM4-B) */
+    onViewInChat?: (comment: ReviewDraft) => void
 }
 
 const isCommentable = (line: DiffLine | undefined) =>
@@ -191,9 +194,9 @@ const useRowLimit = (total: number, resetKey: string) => {
 
 const machineNotice = (machine: MachineStatus): string | null => {
     if (machine === 'ready') return null
-    if (machine === 'paused') return 'Sandbox paused'
-    if (machine === 'starting') return 'Sandbox starting'
-    return 'Sandbox not running'
+    if (machine === 'paused') return 'Computer paused'
+    if (machine === 'starting') return 'Computer starting'
+    return 'Computer not running'
 }
 
 /** picked lines (CC4): a soft light wash over the line's own colour, no strong colour */
@@ -205,31 +208,107 @@ const pickedMarker = 'shadow-[inset_2px_0_0_#8E8D8C]'
 const stepButtonClass =
     'flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#262626] text-[#D6D5D4] hover:text-white disabled:opacity-40 disabled:cursor-default cursor-pointer outline-none'
 
-const rowTone = (line: DiffLine, selected: boolean) => {
+const rowTone = (line: DiffLine, selected: boolean, marked = false) => {
     const tone =
         line.type === 'added'
             ? { bg: 'bg-[#1D3027]', bar: 'bg-[#4ADE80]' }
             : line.type === 'deleted'
               ? { bg: 'bg-[#382222]', bar: 'bg-[#F87171]' }
               : { bg: 'bg-[#1F1F1F]', bar: 'bg-transparent' }
-    return selected ? { bg: cn(tone.bg, pickedWash), bar: pickedMarker } : tone
+    if (selected) return { bg: cn(tone.bg, pickedWash), bar: pickedMarker }
+    // the lines of a saved comment keep the grey marker of the pick (CM3-B)
+    return marked ? { bg: tone.bg, bar: pickedMarker } : tone
+}
+
+/** the spaces a line starts with, so a wrapped line keeps its indent on phones (DB3-B) */
+const indentOf = (text: string): number => {
+    let width = 0
+    for (const char of text) {
+        if (char === ' ') width += 1
+        else if (char === '\t') width += 4
+        else break
+    }
+    return Math.min(width, 24)
 }
 
 const numberClass =
-    'w-[42px] shrink-0 select-none text-right pr-2 text-[#6B7280] text-[12px] py-[1px]'
+    'w-[42px] shrink-0 select-none text-right pr-2 text-[#6E6D6C] text-[12px] py-[1px]'
 
-/** the hunk row: the line range, the function git names, and the button for hidden lines */
-const HunkRow: React.FC<{
-    line: DiffLine
-    gapControl?: React.ReactNode
-}> = ({ line, gapControl }) => (
+/** what a hidden-lines row offers (UF): all its lines at once, or 20 up or down */
+type GapAction = { kind: 'all'; count: number } | { kind: 'up' } | { kind: 'down' }
+
+const gapActions = (gap: HiddenGap, hidden: number | null): GapAction[] => {
+    if (hidden === 0) return []
+    if (hidden !== null && hidden <= EXPAND_STEP) return [{ kind: 'all', count: hidden }]
+    // after the last hunk lines only come down; above the first hunk only up
+    if (gap.hunkIndex === -1) return [{ kind: 'down' }]
+    if (gap.fromNew === 1) return [{ kind: 'up' }]
+    return [{ kind: 'down' }, { kind: 'up' }]
+}
+
+const gapLabel = (action: GapAction, isEnd: boolean): string => {
+    if (action.kind === 'all') {
+        return `Show ${action.count} hidden ${action.count === 1 ? 'line' : 'lines'}`
+    }
+    if (isEnd) return `Show ${EXPAND_STEP} more lines`
+    return action.kind === 'up'
+        ? `Show ${EXPAND_STEP} lines above`
+        : `Show ${EXPAND_STEP} lines below`
+}
+
+/** one hidden-lines button (UF): a grey icon with no box, a box only on hover */
+const GapButton: React.FC<{ action: GapAction; isEnd: boolean; onClick: () => void }> = ({
+    action,
+    isEnd,
+    onClick,
+}) => {
+    const label = gapLabel(action, isEnd)
+    const Icon =
+        action.kind === 'all' ? UnfoldVertical : action.kind === 'up' ? ChevronUp : ChevronDown
+    return (
+        <Tooltip content={label} position="top" usePortal>
+            <button
+                type="button"
+                onClick={onClick}
+                aria-label={label}
+                className="flex h-5 w-6 items-center justify-center rounded-[5px] text-[#8E8D8C] hover:bg-[#2A2928] hover:text-[#EDEDEF] focus-visible:bg-[#2A2928] focus-visible:text-[#EDEDEF] outline-none cursor-pointer max-md:h-7 max-md:w-8"
+            >
+                <Icon className="h-3.5 w-3.5" strokeWidth={2.25} />
+            </button>
+        </Tooltip>
+    )
+}
+
+/**
+ * The row between hunks (DB2-B, UF): the hidden-line buttons in the number gutter, then only
+ * the name git gives the hunk (its function or line), no "@@ -4,10 +4,39 @@" numbers
+ */
+const GapRow: React.FC<{
+    section?: string
+    actions: GapAction[]
+    isEnd?: boolean
+    isPhone: boolean
+    onAction: (action: GapAction) => void
+}> = ({ section, actions, isEnd = false, isPhone, onAction }) => (
     <div
         data-testid="diff-hunk"
-        className="relative w-full font-mono text-[11.5px] leading-[1.9] text-[#8E8D8C] bg-[#1F1F1F] pl-[87px] pr-3 whitespace-pre select-text"
+        className="flex h-[26px] w-full items-center bg-[#1B1B1B] font-mono text-[11.5px] text-[#9A9998] select-text max-md:h-[32px]"
     >
-        {gapControl}
-        {line.content}
-        {line.section && <span className="text-[#B9B8B6]"> {line.section}</span>}
+        <div className="flex w-[87px] shrink-0 items-center justify-center gap-1">
+            {actions.map((action) => (
+                <GapButton
+                    key={action.kind}
+                    action={action}
+                    isEnd={isEnd}
+                    onClick={() => onAction(action)}
+                />
+            ))}
+        </div>
+        {section && (
+            <span className={cn('truncate whitespace-pre pr-3', isPhone ? 'pl-3' : 'pl-5')}>
+                {section}
+            </span>
+        )}
     </div>
 )
 
@@ -242,35 +321,9 @@ const NoteRow: React.FC<{ line: DiffLine }> = ({ line }) => (
     </div>
 )
 
-const GapButton: React.FC<{
-    hidden: number | null
-    onClick: () => void
-    className?: string
-}> = ({ hidden, onClick, className }) => {
-    const label =
-        hidden === null
-            ? 'Show more lines'
-            : `Show ${Math.min(hidden, EXPAND_STEP)} more ${hidden === 1 ? 'line' : 'lines'}`
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            aria-label={label}
-            title={label}
-            className={cn(
-                'flex h-[18px] w-[30px] items-center justify-center rounded-[4px] bg-[#2A2928] text-[#D6D5D4] hover:bg-[#363534] hover:text-white cursor-pointer',
-                className
-            )}
-        >
-            <UnfoldVertical className="h-3 w-3" />
-        </button>
-    )
-}
-
 export const FileDiff: React.FC<FileDiffProps> = ({
     file,
     sessionId,
-    view,
     isPhone,
     machine,
     drafts,
@@ -286,6 +339,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
     onSendNow,
     lineFocus = null,
     onLineFocusDone,
+    onViewInChat,
 }) => {
     const lines = React.useMemo(() => withWordMarks(file.lines), [file.lines])
     const hash = React.useMemo(() => diffHash(file.diff), [file.diff])
@@ -462,7 +516,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
         const all = hiddenGaps(lines)
         return file.action === 'created' ? all.filter((gap) => gap.hunkIndex !== -1) : all
     }, [lines, file.binary, file.action])
-    const [shown, setShown] = React.useState<Record<number, number>>({})
+    const [shown, setShown] = React.useState<Record<number, GapShown>>({})
     const [wantFile, setWantFile] = React.useState(false)
     const [gapNotice, setGapNotice] = React.useState<string | null>(null)
     React.useEffect(() => {
@@ -512,7 +566,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
     const fileUnusable = Boolean(
         fileQuery.data && (fileQuery.data.binary || fileQuery.data.truncated)
     )
-    const expandGap = (gap: HiddenGap) => {
+    const expandGap = (gap: HiddenGap, action: GapAction) => {
         const notice = machineNotice(machine)
         if (notice && !fileLines) {
             setGapNotice(notice)
@@ -520,61 +574,61 @@ export const FileDiff: React.FC<FileDiffProps> = ({
         }
         setGapNotice(null)
         setWantFile(true)
-        setShown((current) => ({
-            ...current,
-            [gap.hunkIndex]: (current[gap.hunkIndex] ?? 0) + EXPAND_STEP,
-        }))
+        setShown((current) => {
+            const now = current[gap.hunkIndex] ?? NO_GAP_SHOWN
+            const isEnd = gap.hunkIndex === -1
+            const next: GapShown =
+                action.kind === 'all'
+                    ? isEnd
+                        ? { ...now, down: now.down + action.count }
+                        : { ...now, up: now.up + action.count }
+                    : action.kind === 'up'
+                      ? { ...now, up: now.up + EXPAND_STEP }
+                      : { ...now, down: now.down + EXPAND_STEP }
+            return { ...current, [gap.hunkIndex]: next }
+        })
     }
     const gapInfo = (gap: HiddenGap) => {
-        const count = shown[gap.hunkIndex] ?? 0
-        const extra = fileLines ? gapLines(gap, fileLines, count) : []
-        const hidden = gapHiddenCount(gap, fileLines ? fileLines.length : null, count)
-        const canExpand = !fileUnusable && (hidden === null || hidden > 0)
-        return { extra, hidden, canExpand }
+        const now = shown[gap.hunkIndex] ?? NO_GAP_SHOWN
+        const { top, bottom } = fileLines
+            ? gapLines(gap, fileLines, now)
+            : { top: [] as DiffLine[], bottom: [] as DiffLine[] }
+        const hidden = gapHiddenCount(gap, fileLines ? fileLines.length : null, now)
+        const actions = fileUnusable ? [] : gapActions(gap, hidden)
+        return { top, bottom, actions }
     }
     const gapByHunk = new Map<number, HiddenGap>(gaps.map((gap) => [gap.hunkIndex, gap]))
     const endGap = gapByHunk.get(-1)
 
-    const isSplit = view === 'split' && !isPhone
+    // the lines of each saved comment still in the diff keep the pick's grey marker (CM3-B)
+    const commentedIndexes = React.useMemo(() => {
+        const marked = new Set<number>()
+        for (const comment of [...sent, ...drafts]) {
+            if (!comment.startLine) continue
+            const from = lineIndexOf(lines, comment.startLine, comment.side)
+            const to = anchorIndexOf(lines, comment)
+            if (from < 0 || to < 0) continue
+            for (let i = Math.min(from, to); i <= Math.max(from, to); i++) marked.add(i)
+        }
+        return marked
+    }, [sent, drafts, lines])
+
+    // a comment is as wide as the pane, not as the widest line, so it fits in view
     const commentWidth = paneWidth ? { width: paneWidth } : undefined
-    // where the code text starts: after the bar, two numbers and the + lane (BX3-A)
-    const codeStart = isPhone ? 'pl-3 sm:pl-[99px]' : 'pl-3 sm:pl-[107px]'
-    // a comment sits under its last line (CC5), lined up with the code text: in split view
-    // under the side it belongs to. the open box keeps the picked lines' marker (CB2-B)
-    const inlineCard = (
-        key: string,
-        node: React.ReactNode,
-        side: 'old' | 'new' = 'new',
-        marked = false
-    ) =>
-        isSplit ? (
-            <div key={key} className="flex w-full">
-                <div
-                    className={cn(
-                        'w-1/2 border-r border-[#262626] py-1.5 pl-[62px] pr-3',
-                        marked && side === 'old' && pickedMarker
-                    )}
-                >
-                    {side === 'old' && node}
-                </div>
-                <div
-                    className={cn(
-                        'w-1/2 py-1.5 pl-[62px] pr-3',
-                        marked && side === 'new' && pickedMarker
-                    )}
-                >
-                    {side === 'new' && node}
-                </div>
-            </div>
-        ) : (
-            <div
-                key={key}
-                className={cn('sticky left-0 py-1.5 pr-3', codeStart, marked && pickedMarker)}
-                style={commentWidth}
-            >
-                {node}
-            </div>
-        )
+    // comments start under the new-line numbers (after the bar and the old-line numbers),
+    // and scroll sideways with the code
+    const commentStart = 'pl-[45px]'
+    // a comment sits under its last line (CC5); the open box and a saved comment keep the
+    // lines' marker down to their edge (CB2-B, CM3-B)
+    const inlineCard = (key: string, node: React.ReactNode, marked = false) => (
+        <div
+            key={key}
+            className={cn('py-1.5 pr-3', commentStart, marked && pickedMarker)}
+            style={isPhone ? undefined : commentWidth}
+        >
+            {node}
+        </div>
+    )
     const draftCards = (index: number) =>
         (byIndex.get(index) ?? []).map(({ draft, isSent }) =>
             inlineCard(
@@ -584,9 +638,10 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     sent={isSent}
                     onEdit={(text) => onEditDraft(draft.id, text)}
                     onDelete={() => onDeleteDraft(draft.id)}
+                    onViewInChat={onViewInChat ? () => onViewInChat(draft) : undefined}
                     className={COMMENT_MAX}
                 />,
-                draft.side === 'old' ? 'old' : 'new'
+                true
             )
         )
     const composerAfter = (index: number) =>
@@ -604,7 +659,6 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                       onSendNow={onSendNow ? sendPick : undefined}
                       className={COMMENT_MAX}
                   />,
-                  pickedComment.side === 'old' ? 'old' : 'new',
                   true
               )
             : null
@@ -642,9 +696,11 @@ export const FileDiff: React.FC<FileDiffProps> = ({
 
     const unifiedRow = (line: DiffLine, index: number, key: string, commentable: boolean) => {
         const selected = commentable && index >= selectedFrom && index <= selectedTo
-        const tone = rowTone(line, selected)
+        const tone = rowTone(line, selected, commentable && commentedIndexes.has(index))
         const added = line.type === 'added'
         const deleted = line.type === 'deleted'
+        // phones wrap long lines, and the wrapped part keeps the line's indent (DB3-B)
+        const indent = isPhone ? indentOf(line.content) : 0
         return (
             <div
                 key={key}
@@ -674,7 +730,20 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                 {!isPhone && (
                     <div className="relative w-5 shrink-0">{commentable && plusButton(index)}</div>
                 )}
-                <div className={cn('flex-1 py-[1px] whitespace-pre', isPhone ? 'px-3' : 'pr-3')}>
+                <div
+                    className={cn(
+                        'flex-1 min-w-0 py-[1px]',
+                        isPhone ? 'px-3 whitespace-pre-wrap break-words' : 'pr-3 whitespace-pre'
+                    )}
+                    style={
+                        indent > 0
+                            ? {
+                                  paddingLeft: `calc(12px + ${indent}ch)`,
+                                  textIndent: `-${indent}ch`,
+                              }
+                            : undefined
+                    }
+                >
                     <CodeText
                         text={line.content}
                         marks={line.highlightRanges}
@@ -685,189 +754,75 @@ export const FileDiff: React.FC<FileDiffProps> = ({
         )
     }
 
-    const gapControlFor = (index: number) => {
-        const gap = gapByHunk.get(index)
-        if (!gap) return { before: null, control: undefined }
-        const { extra, hidden, canExpand } = gapInfo(gap)
-        return {
-            before: extra,
-            control: canExpand ? (
-                <GapButton
-                    hidden={hidden}
-                    onClick={() => expandGap(gap)}
-                    className="absolute left-[44px] top-[3px]"
-                />
-            ) : undefined,
-        }
-    }
-
-    // the rows of the diff in order, with the hidden lines asked for
+    // the rows of the diff in order, with the hidden lines asked for (UF): lines shown down
+    // from the hunk above, the row with the buttons, lines shown up from the hunk under it
     const items: React.ReactNode[] = []
-    if (isSplit) {
-        const splitRows = toSplitRows(lines)
-        const pairRow = (
-            row: Extract<SplitRow, { kind: 'pair' }>,
-            key: string,
-            commentable: boolean
-        ) => {
-            const half = (
-                entry: { line: DiffLine; index: number } | null,
-                side: 'left' | 'right'
-            ) => {
-                if (!entry) return <div className="w-1/2 bg-[#1A1A1A]" />
-                const { line, index } = entry
-                const pickable = commentable && (side === 'right' || line.type === 'deleted')
-                const selected = pickable && index >= selectedFrom && index <= selectedTo
-                const tone =
-                    line.type === 'context' && !selected
-                        ? { bg: 'bg-[#1F1F1F]' }
-                        : rowTone(line, selected)
-                return (
-                    <div
-                        data-line-index={pickable ? index : undefined}
-                        onMouseEnter={pickable ? () => extendPick(index) : undefined}
-                        className={cn(
-                            'group/row relative flex w-1/2 items-stretch',
-                            tone.bg,
-                            selected && pickedMarker,
-                            pickable && index === flashIndex && pickedWash,
-                            side === 'left' && 'border-r border-[#262626]'
-                        )}
-                    >
-                        <div
-                            className={cn(numberClass, pickable && 'cursor-pointer')}
-                            {...(pickable ? gutterProps(index) : {})}
-                        >
-                            {side === 'left' ? line.oldLine : line.newLine}
-                        </div>
-                        <div className="relative w-5 shrink-0">{pickable && plusButton(index)}</div>
-                        <div className="flex-1 min-w-0 pr-2.5 py-[1px] whitespace-pre-wrap break-all">
-                            <CodeText
-                                text={line.content}
-                                marks={line.highlightRanges}
-                                tone={
-                                    line.type === 'added'
-                                        ? 'added'
-                                        : line.type === 'deleted'
-                                          ? 'deleted'
-                                          : undefined
-                                }
-                            />
-                        </div>
-                    </div>
-                )
-            }
-            return (
-                <div
-                    key={key}
-                    className="flex w-full font-mono text-[12.5px] leading-[1.65] text-[#E6E4E3]"
-                >
-                    {half(row.left, 'left')}
-                    {half(row.right, 'right')}
-                </div>
-            )
-        }
-        for (const row of splitRows) {
-            if (row.kind === 'full') {
-                const { before, control } =
-                    row.line.type === 'hunk'
-                        ? gapControlFor(row.index)
-                        : { before: null, control: undefined }
-                for (const extra of before ?? []) {
+    lines.forEach((line, index) => {
+        if (line.type === 'hunk') {
+            const gap = gapByHunk.get(index)
+            if (!gap) {
+                if (line.section) {
                     items.push(
-                        pairRow(
-                            {
-                                kind: 'pair',
-                                left: { line: extra, index: -1 },
-                                right: { line: extra, index: -1 },
-                            },
-                            `gap-${row.index}-${extra.newLine}`,
-                            false
-                        )
+                        <GapRow
+                            key={`row-${index}`}
+                            section={line.section}
+                            actions={[]}
+                            isPhone={isPhone}
+                            onAction={() => {}}
+                        />
                     )
                 }
+                return
+            }
+            const { top, bottom, actions } = gapInfo(gap)
+            for (const extra of top) {
+                items.push(unifiedRow(extra, -1, `gap-${index}-${extra.newLine}`, false))
+            }
+            // all hidden lines shown: the two hunks join and the row goes (UF)
+            if (actions.length > 0) {
                 items.push(
-                    row.line.type === 'hunk' ? (
-                        <HunkRow key={`row-${row.index}`} line={row.line} gapControl={control} />
-                    ) : (
-                        <NoteRow key={`row-${row.index}`} line={row.line} />
-                    )
-                )
-                continue
-            }
-            const indexes = [row.left?.index, row.right?.index].filter(
-                (value): value is number => typeof value === 'number'
-            )
-            items.push(pairRow(row, `row-${indexes.join('-')}`, true))
-            for (const index of [...new Set(indexes)]) {
-                items.push(...draftCards(index))
-                const composer = composerAfter(index)
-                if (composer) items.push(composer)
-            }
-        }
-    } else {
-        lines.forEach((line, index) => {
-            if (line.type === 'hunk') {
-                const { before, control } = gapControlFor(index)
-                for (const extra of before ?? []) {
-                    items.push(unifiedRow(extra, -1, `gap-${index}-${extra.newLine}`, false))
-                }
-                items.push(<HunkRow key={`row-${index}`} line={line} gapControl={control} />)
-                return
-            }
-            if (line.type === 'note') {
-                items.push(<NoteRow key={`row-${index}`} line={line} />)
-                return
-            }
-            items.push(unifiedRow(line, index, `row-${index}`, true))
-            items.push(...draftCards(index))
-            const composer = composerAfter(index)
-            if (composer) items.push(composer)
-        })
-    }
-    if (endGap) {
-        const { extra, hidden, canExpand } = gapInfo(endGap)
-        for (const line of extra) {
-            items.push(
-                isSplit ? (
-                    <div
-                        key={`end-${line.newLine}`}
-                        className="flex w-full font-mono text-[12.5px] leading-[1.65] text-[#E6E4E3] bg-[#1F1F1F]"
-                    >
-                        <div className="flex w-1/2 border-r border-[#262626]">
-                            <div className={numberClass}>{line.oldLine}</div>
-                            <div className="w-5 shrink-0" />
-                            <div className="flex-1 min-w-0 pr-2.5 py-[1px] whitespace-pre-wrap break-all">
-                                <CodeText text={line.content} />
-                            </div>
-                        </div>
-                        <div className="flex w-1/2">
-                            <div className={numberClass}>{line.newLine}</div>
-                            <div className="w-5 shrink-0" />
-                            <div className="flex-1 min-w-0 pr-2.5 py-[1px] whitespace-pre-wrap break-all">
-                                <CodeText text={line.content} />
-                            </div>
-                        </div>
-                    </div>
-                ) : (
-                    unifiedRow(line, -1, `end-${line.newLine}`, false)
-                )
-            )
-        }
-        if (canExpand) {
-            items.push(
-                <div key="end-gap" className="relative h-[24px] w-full bg-[#1F1F1F]">
-                    <GapButton
-                        hidden={hidden}
-                        onClick={() => expandGap(endGap)}
-                        className="absolute left-[44px] top-[3px]"
+                    <GapRow
+                        key={`row-${index}`}
+                        section={line.section}
+                        actions={actions}
+                        isPhone={isPhone}
+                        onAction={(action) => expandGap(gap, action)}
                     />
-                </div>
+                )
+            }
+            for (const extra of bottom) {
+                items.push(unifiedRow(extra, -1, `gap-${index}-${extra.newLine}`, false))
+            }
+            return
+        }
+        if (line.type === 'note') {
+            items.push(<NoteRow key={`row-${index}`} line={line} />)
+            return
+        }
+        items.push(unifiedRow(line, index, `row-${index}`, true))
+        items.push(...draftCards(index))
+        const composer = composerAfter(index)
+        if (composer) items.push(composer)
+    })
+    if (endGap) {
+        const { top, actions } = gapInfo(endGap)
+        for (const line of top) {
+            items.push(unifiedRow(line, -1, `end-${line.newLine}`, false))
+        }
+        if (actions.length > 0) {
+            items.push(
+                <GapRow
+                    key="end-gap"
+                    actions={actions}
+                    isEnd
+                    isPhone={isPhone}
+                    onAction={(action) => expandGap(endGap, action)}
+                />
             )
         }
     }
 
-    const { limit, sentinelRef } = useRowLimit(items.length, `${file.filePath}:${hash}:${view}`)
+    const { limit, sentinelRef } = useRowLimit(items.length, `${file.filePath}:${hash}`)
 
     // the whole-file box: from the ⋯ menu, or kept from before (BX1)
     const showFileComposer = fileComposer || Boolean(fileComposingText)
@@ -886,7 +841,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                 <div
                     className={cn(
                         'flex flex-col gap-3 bg-[var(--ws-bg,#191919)] py-2.5 pr-3',
-                        codeStart
+                        commentStart
                     )}
                 >
                     {onTop.map(({ draft, outdated, isSent }) => (
@@ -897,6 +852,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                             sent={isSent}
                             onEdit={(text) => onEditDraft(draft.id, text)}
                             onDelete={() => onDeleteDraft(draft.id)}
+                            onViewInChat={onViewInChat ? () => onViewInChat(draft) : undefined}
                             className={COMMENT_MAX}
                         />
                     ))}
@@ -969,10 +925,9 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                           : 'No lines changed.'}
                 </div>
             ) : (
-                <div
-                    className={cn('py-0.5 w-full', isSplit ? '' : 'overflow-x-auto chat-scrollbar')}
-                >
-                    <div className={cn('min-w-full flex flex-col', !isSplit && 'w-max')}>
+                <div className={cn('py-0.5 w-full', !isPhone && 'overflow-x-auto no-scrollbar')}>
+                    {/* long lines still scroll sideways (trackpad, Shift + wheel), no scrollbar */}
+                    <div className={cn('min-w-full flex flex-col', !isPhone && 'w-max')}>
                         {items.slice(0, limit)}
                     </div>
                     {limit < items.length && <div ref={sentinelRef} className="h-px w-full" />}
@@ -996,7 +951,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     {pickedComment && (
                         <div className="flex flex-col gap-2 pb-2">
                             <div className="flex items-center gap-1.5 px-1">
-                                <div className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#EDEDEF]">
+                                <div className="min-w-0 flex-1 truncate text-[14px] font-medium text-[#EDEDEF]">
                                     {reviewLineLabel(pickedComment)}
                                 </div>
                                 <button

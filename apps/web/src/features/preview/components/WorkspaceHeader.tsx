@@ -31,10 +31,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     const [isTagModalOpen, setIsTagModalOpen] = useState(false)
     const [isUpdatingTag, setIsUpdatingTag] = useState(false)
 
-    const currentTitle = projectName ? projectName.toLowerCase() : 'new session'
+    const currentTitle = projectName || 'New session'
 
     const startEditingTitle = () => {
-        setTitleInput(projectName || 'new session')
+        setTitleInput(projectName || 'New session')
         setIsEditingTitle(true)
     }
 
@@ -126,13 +126,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                             if (e.key === 'Escape') setIsEditingTitle(false)
                         }}
                         onBlur={handleSaveTitle}
-                        className="text-[13px] font-normal text-white bg-[#141414] border border-[#3A3A3D] rounded-md px-2 py-0.5 outline-none max-w-[280px] sm:max-w-[400px] selection:bg-[#3A3A3D] selection:text-white"
+                        className="text-[13px] font-normal text-white bg-[#141414] border border-[#383736] rounded-md px-2 py-0.5 outline-none [field-sizing:content] min-w-[120px] max-w-[280px] sm:max-w-[400px] selection:bg-[#383736] selection:text-white"
                     />
                 ) : (
                     <Tooltip content="Double-click to rename" position="bottom" align="start">
                         <span
                             onDoubleClick={startEditingTitle}
-                            className="text-[13px] font-normal lowercase text-[#D6D5D4] hover:text-white hover:bg-[#222225] px-2 py-1 rounded-md transition-colors cursor-pointer truncate max-w-[280px] sm:max-w-[400px] tracking-tight select-none block"
+                            className="text-[13px] font-normal text-[#D6D5D4] hover:text-white hover:bg-[#242323] px-2 py-1 rounded-md transition-colors cursor-pointer truncate max-w-[280px] sm:max-w-[400px] tracking-tight select-none block"
                         >
                             {currentTitle}
                         </span>
@@ -160,7 +160,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                         <button
                             type="button"
                             onClick={() => setIsTagModalOpen(true)}
-                            className="text-[11px] font-mono font-medium text-[#71717A] hover:text-[#949494] hover:bg-[#222225] px-1.5 py-0.5 rounded-md transition-colors cursor-pointer"
+                            className="text-[11px] font-mono font-medium text-[#7B7A79] hover:text-[#949494] hover:bg-[#242323] px-1.5 py-0.5 rounded-md transition-colors cursor-pointer"
                         >
                             + tag
                         </button>

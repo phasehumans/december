@@ -29,7 +29,7 @@ export const createGithubAppJwt = (data: { appId: string; privateKey: string; no
 export async function createInstallationToken(
     params: InstallationTokenParams
 ): Promise<{ token: string; expiresAt: string }> {
-    const { appId, privateKey, installationId } = params
+    const { appId, privateKey, installationId, repositories } = params
     const appJwt = createGithubAppJwt({ appId, privateKey })
 
     const response = await fetch(
@@ -41,7 +41,9 @@ export async function createInstallationToken(
                 Accept: 'application/vnd.github+json',
                 'X-GitHub-Api-Version': '2022-11-28',
                 'User-Agent': 'December-App',
+                ...(repositories?.length ? { 'Content-Type': 'application/json' } : {}),
             },
+            ...(repositories?.length ? { body: JSON.stringify({ repositories }) } : {}),
         }
     )
 
@@ -60,6 +62,30 @@ export async function createInstallationToken(
  * A token of the December GitHub App for one repository (owner/name), or null when the app
  * is not installed on it or GitHub does not answer. It opens a pull request as December.
  */
+/**
+ * The id of the December GitHub App install that holds one repository (owner/name), or
+ * null when the app is not on it. It throws when GitHub does not answer.
+ */
+export const findRepoInstallationId = async (data: {
+    appId: string
+    privateKey: string
+    repoPath: string
+}): Promise<string | null> => {
+    const { appId, privateKey, repoPath } = data
+    const res = await fetch(`https://api.github.com/repos/${repoPath}/installation`, {
+        headers: {
+            Authorization: `Bearer ${createGithubAppJwt({ appId, privateKey })}`,
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'User-Agent': 'December-App',
+        },
+    })
+    // 404: the app is not installed on this repository
+    if (!res.ok) return null
+    const installationId = ((await res.json()) as { id?: number | string } | null)?.id
+    return installationId ? String(installationId) : null
+}
+
 export const createRepoInstallationToken = async (data: {
     appId: string
     privateKey: string
@@ -67,22 +93,12 @@ export const createRepoInstallationToken = async (data: {
 }): Promise<string | null> => {
     const { appId, privateKey, repoPath } = data
     try {
-        const res = await fetch(`https://api.github.com/repos/${repoPath}/installation`, {
-            headers: {
-                Authorization: `Bearer ${createGithubAppJwt({ appId, privateKey })}`,
-                Accept: 'application/vnd.github+json',
-                'X-GitHub-Api-Version': '2022-11-28',
-                'User-Agent': 'December-App',
-            },
-        })
-        // 404: the app is not installed on this repository
-        if (!res.ok) return null
-        const installationId = ((await res.json()) as { id?: number | string } | null)?.id
+        const installationId = await findRepoInstallationId({ appId, privateKey, repoPath })
         if (!installationId) return null
         const { token } = await createInstallationToken({
             appId,
             privateKey,
-            installationId: String(installationId),
+            installationId,
         })
         return token
     } catch (error) {

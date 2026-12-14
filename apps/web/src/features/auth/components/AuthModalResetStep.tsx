@@ -18,12 +18,10 @@ export const AuthModalResetStep: React.FC<AuthModalResetStepProps> = ({
     <div className="flex flex-col">
         <div className="flex flex-col items-center text-center mb-6">
             <AuthModalBrand />
-            <h2 className="mt-3 font-sans text-[13px] font-medium text-white">
+            <h2 className="mt-3 font-sans text-[16px] font-medium text-white">
                 Set a new password
             </h2>
-            <p className="mt-1 font-sans text-xs sm:text-[13px] text-[#888888]">
-                At least 8 characters.
-            </p>
+            <p className="mt-1 font-sans text-[13px] text-[#8F8E8D]">At least 8 characters.</p>
         </div>
 
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2.5">
@@ -56,7 +54,9 @@ export const AuthModalResetStep: React.FC<AuthModalResetStepProps> = ({
             />
 
             {errorMessage && (
-                <p className="font-sans text-xs text-red-400 px-1 text-center">{errorMessage}</p>
+                <p className="font-sans text-[13px] text-[#F87171] px-1 text-center">
+                    {errorMessage}
+                </p>
             )}
 
             <button
@@ -64,7 +64,7 @@ export const AuthModalResetStep: React.FC<AuthModalResetStepProps> = ({
                 disabled={isPending || !newPassword || !confirmPassword}
                 className={`${authPrimaryButtonClass} mt-0.5`}
             >
-                {isPending ? 'Saving...' : 'Update password'}
+                {isPending ? 'Saving…' : 'Update password'}
             </button>
         </form>
 
@@ -72,7 +72,7 @@ export const AuthModalResetStep: React.FC<AuthModalResetStepProps> = ({
             type="button"
             onClick={onBack}
             disabled={isPending}
-            className="mt-5 self-center font-sans text-xs text-[#888888] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+            className="mt-5 self-center font-sans text-[13px] text-[#8F8E8D] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
         >
             Back
         </button>

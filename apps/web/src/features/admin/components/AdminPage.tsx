@@ -11,7 +11,7 @@ import { AdminSystem } from './AdminSystem'
 import { AdminButton } from './AdminUi'
 import { AdminUsers } from './AdminUsers'
 
-import { pageTitleClass } from '@/features/profile/components/settingsStyles'
+import { pageSubtitleClass, pageTitleClass } from '@/features/profile/components/settingsStyles'
 import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/lib/utils'
 
@@ -73,7 +73,7 @@ class SectionBoundaryClass extends Component<{ children: React.ReactNode }, { fa
     render() {
         if (!this.state.failed) return this.props.children
         return (
-            <p role="alert" className="text-[13px] text-red-400">
+            <p role="alert" className="text-[13px] text-[#F87171]">
                 This section could not be shown. Refresh the page to try again.
             </p>
         )
@@ -170,9 +170,11 @@ export const AdminPage: React.FC = () => {
 
     return (
         <div className="fixed inset-0 overflow-y-auto bg-[#141414] text-[#D6D5C9] font-sans">
-            <div className="mx-auto w-full max-w-[1040px] px-4 md:px-6 py-5 md:py-8 flex flex-col gap-5">
-                <div className="flex items-center gap-2">
-                    <h1 className={cn(pageTitleClass, 'mb-0')}>Admin</h1>
+            <div className="mx-auto w-full max-w-[1040px] px-4 md:px-6 py-5 md:pt-16 md:pb-8 flex flex-col gap-5">
+                {/* the heading of every settings page: the name and one grey line (L5) */}
+                <div className="flex flex-col">
+                    <h1 className={pageTitleClass}>Admin</h1>
+                    <p className={pageSubtitleClass}>Users, credits and system.</p>
                 </div>
 
                 {isLoading ? null : !me && isHidden(error) ? (
@@ -180,7 +182,7 @@ export const AdminPage: React.FC = () => {
                 ) : !me ? (
                     // B5: a server or network error is not "you are not the admin"
                     <div className="flex items-center gap-3 flex-wrap">
-                        <p role="alert" className="text-[13px] text-red-400">
+                        <p role="alert" className="text-[13px] text-[#F87171]">
                             {(error as Error)?.message || 'Could not load the admin panel'}
                         </p>
                         <AdminButton disabled={meFetching} onClick={() => void refetchMe()}>
@@ -211,7 +213,7 @@ export const AdminPage: React.FC = () => {
                                 >
                                     {t.label}
                                     {(badges[t.id] ?? 0) > 0 && (
-                                        <span className="text-[11px] px-1.5 rounded-full bg-[#3A2A14] text-[#F2C07B] tabular-nums">
+                                        <span className="text-[11px] px-1.5 rounded-full bg-[#E5B567]/10 text-[#E5B567] tabular-nums">
                                             {badges[t.id]}
                                         </span>
                                     )}

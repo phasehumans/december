@@ -20,6 +20,7 @@ notificationRouter.patch('/read-all', notificationController.markAllAsRead)
 notificationRouter.patch('/read-session/:sessionId', notificationController.markSessionRead)
 notificationRouter.get('/:id', notificationController.getNotificationById)
 notificationRouter.patch('/:id/read', notificationController.markAsRead)
+notificationRouter.patch('/:id/unread', notificationController.markAsUnread)
 notificationRouter.delete('/', notificationController.deleteAllReadNotification)
 notificationRouter.delete('/:id', notificationController.deleteNotification)
 

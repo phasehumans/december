@@ -294,7 +294,7 @@ const getCreditsHistory = async (data: CreditsHistory) => {
     const hourBuckets = usageHourBuckets(range)
 
     // the list is one page. the totals, the days and the hours are for every event of the range
-    const [events, total, totals, daySums, hourSums, modelSums] = await Promise.all([
+    const [events, total, totals, daySums, hourSums] = await Promise.all([
         billingRepository.findManyUsageEvents(where, offset, limit),
         billingRepository.countUsageEvents(where),
         billingRepository.sumUsage(filter),
@@ -306,7 +306,6 @@ const getCreditsHistory = async (data: CreditsHistory) => {
             filter,
             (hourBuckets ?? []).map((bucket) => bucket.startsAt)
         ),
-        billingRepository.sumUsageByModel(filter),
     ])
 
     return {
@@ -320,11 +319,6 @@ const getCreditsHistory = async (data: CreditsHistory) => {
         offset,
         totals,
         days: toUsageDays(dayBuckets, daySums),
-        // spend of each model over the whole range, not only this page
-        models: modelSums.map((sum) => ({
-            ...sum,
-            modelLabel: findMetadataModelName(sum.model) ?? null,
-        })),
         ...(hourBuckets ? { hours: toUsageHours(hourBuckets, hourSums) } : {}),
     }
 }

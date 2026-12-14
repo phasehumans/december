@@ -4,6 +4,7 @@ import { authMiddleware } from '../../middleware/auth.middleware'
 import { createRateLimiter } from '../../middleware/rate-limiter'
 
 import { screenController } from './screen.controller'
+import { toTicketLimitKey } from './screen.utils'
 
 // each start queues a worker job that runs the desktop in the sandbox
 const screenStartLimiter = createRateLimiter({
@@ -13,12 +14,14 @@ const screenStartLimiter = createRateLimiter({
     prefix: 'rl:screen-start:',
 })
 
-// one ticket per socket; a tab that reconnects asks again
+// one ticket per socket; a tab that reconnects asks again. RN9: counted per user and
+// session, so one session that reconnects does not use up the tickets of the other tabs
 const screenTicketLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     limit: 30,
     message: 'Too many screen connections. Try again in a minute.',
     prefix: 'rl:screen-ticket:',
+    keyBy: (req) => toTicketLimitKey({ userId: req.user?.userId, sessionId: req.params.id }),
 })
 
 // Take over and Give back

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { MotionConfig } from 'framer-motion'
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -16,6 +17,7 @@ import {
 import { PanelErrorBoundary } from './features/errors/components/PanelErrorBoundary'
 import { OnboardingPage } from './features/onboarding/components/OnboardingPage'
 import { profileAPI } from './features/profile/api/profile'
+import { AddKeyDialog } from './features/profile/components/AddKeyModal'
 import { useFinishSound } from './features/profile/hooks/useFinishSound'
 import { SuperCrewCard } from './features/supercrew/components/SuperCrewCard'
 
@@ -184,6 +186,9 @@ const App: React.FC = () => {
                 <SuperCrewCard />
                 <AnnouncementHost isHome={isHome && !isUnknownPath} />
 
+                {/* Add key, opened from the prompt box and the error cards of the chat */}
+                {isAuthenticated && <AddKeyDialog />}
+
                 <AuthModal
                     isOpen={showAuthModal}
                     onClose={() => setShowAuthModal(false)}
@@ -237,4 +242,11 @@ const App: React.FC = () => {
     )
 }
 
-export default App
+/** framer-motion follows the system "reduce motion" setting, like the css animations (A5) */
+const AppWithMotionConfig: React.FC = () => (
+    <MotionConfig reducedMotion="user">
+        <App />
+    </MotionConfig>
+)
+
+export default AppWithMotionConfig

@@ -968,6 +968,11 @@ model Feedback {
   // the session it was sent from (the workspace menu). no relation: it stays when the
   // session is deleted
   sessionId String?
+  // a report: the kind of problem the user picked (wrong_result, stuck, error, broke_code, other)
+  reason    String?
+  // a report sent from an error card: { code?, provider?, providerName?, title, text? }.
+  // the web cleans keys, emails and paths out of the text
+  error     Json?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

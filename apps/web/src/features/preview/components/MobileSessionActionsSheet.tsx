@@ -212,43 +212,45 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
         )
     } else {
         header = (
-            <div className="flex flex-col gap-2 px-3.5 pb-2.5">
-                <span className="text-[14px] font-semibold text-[#EDEDED] truncate">{title}</span>
-                <div className="flex items-center justify-between gap-2">
-                    {tag ? (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono text-[#949494] border border-[#2A2928] truncate">
-                            {tag}
-                        </span>
-                    ) : (
-                        <span />
-                    )}
-                    {prLabel && (
-                        <button
-                            type="button"
-                            onClick={onOpenPullRequest}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1C1A22] border border-[#2E2838] text-[11px] font-mono font-medium text-[#C084FC] cursor-pointer outline-none shrink-0"
-                        >
-                            <svg
-                                viewBox="0 0 16 16"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.3"
-                                className="w-3 h-3 shrink-0"
+            <div className="flex flex-col">
+                <SheetHeader title={title} />
+                {(tag || prLabel) && (
+                    <div className="flex items-center justify-between gap-2 px-3.5 pb-2.5">
+                        {tag ? (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono text-[#949494] border border-[#2A2928] truncate">
+                                {tag}
+                            </span>
+                        ) : (
+                            <span />
+                        )}
+                        {prLabel && (
+                            <button
+                                type="button"
+                                onClick={onOpenPullRequest}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                className="flex items-center gap-1 px-2 py-0.5 rounded-md border border-[#333] text-[12px] text-[#A09F9D] cursor-pointer outline-none shrink-0"
                             >
-                                <circle cx="5" cy="4" r="1.5" />
-                                <circle cx="5" cy="12" r="1.5" />
-                                <circle cx="11" cy="6" r="1.5" />
-                                <path
-                                    d="M5 5.5v5M11 7.5v1.5a3 3 0 0 1-3 3H6.5"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                            </svg>
-                            {prLabel}
-                        </button>
-                    )}
-                </div>
+                                <svg
+                                    viewBox="0 0 16 16"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.3"
+                                    className="w-3 h-3 shrink-0"
+                                >
+                                    <circle cx="5" cy="4" r="1.5" />
+                                    <circle cx="5" cy="12" r="1.5" />
+                                    <circle cx="11" cy="6" r="1.5" />
+                                    <path
+                                        d="M5 5.5v5M11 7.5v1.5a3 3 0 0 1-3 3H6.5"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                </svg>
+                                {prLabel}
+                            </button>
+                        )}
+                    </div>
+                )}
             </div>
         )
         body = (
@@ -279,7 +281,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                             }}
                         />
                         {createPullRequestError && (
-                            <p role="alert" className="px-2.5 pb-1 text-[12px] text-[#E57373]">
+                            <p role="alert" className="px-2.5 pb-1 text-[12px] text-[#F87171]">
                                 {createPullRequestError}
                             </p>
                         )}
@@ -288,7 +290,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                 {onNewInRepo && (
                     <SheetRow
                         icon={<GitBranchPlus className={rowIcon} />}
-                        label="New session in this repo"
+                        label="New session in this repository"
                         onClick={() => {
                             onClose()
                             onNewInRepo()
@@ -299,7 +301,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                     <SheetRow
                         icon={
                             isLinkCopied ? (
-                                <Check className={`${rowIcon} text-emerald-400`} />
+                                <Check className={`${rowIcon} text-[#EDEDED]`} />
                             ) : (
                                 <Link2 className={rowIcon} />
                             )
@@ -372,7 +374,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                             }}
                         />
                         {stopError && (
-                            <p role="alert" className="px-2.5 pb-1 text-[12px] text-[#E57373]">
+                            <p role="alert" className="px-2.5 pb-1 text-[12px] text-[#F87171]">
                                 {stopError}
                             </p>
                         )}

@@ -489,6 +489,9 @@ const controlSandbox = async (data: SandboxAction) => {
         action,
         sessionId,
         sandboxId: session.vmId,
+        // the session stays after an admin stop: the worker pushes its work to the task
+        // branch before the sandbox is gone
+        ...(action === 'stop' ? { backup: true } : {}),
     })
     await audit({
         adminUserId,

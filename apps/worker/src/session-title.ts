@@ -1,5 +1,7 @@
 import { generateSessionTitle } from '@december/agent'
 import { prisma } from '@december/database'
+import { anthropicProvider } from '@december/providers'
+import { WALLET_HELPER_MODEL } from '@december/shared'
 
 import type { LLMProvider } from '@december/providers'
 import type { AgentMessage } from '@december/shared'
@@ -49,55 +51,44 @@ export const prismaSessionTitleStore: SessionTitleStore = {
     },
 }
 
-/** the token counts of the title call, with the model, as an AgentUsage event has them */
-export type TitleUsage = {
-    model: string
-    promptTokens: number
-    completionTokens: number
-    cacheCreationInputTokens?: number
-    cacheReadInputTokens?: number
-    promptTokensExcludeCache?: boolean
-}
-
-export interface NameSessionAfterRun {
+export interface NameSessionAtRunStart {
     sessionId: string
-    llm: LLMProvider
-    model: string
-    /** pays for the call like a step of the run (credits or the user's own key) */
-    charge: (usage: TitleUsage) => Promise<void>
+    /** December's Anthropic key. With none the session keeps its prompt title */
+    apiKey?: string
     /** sends an event to the session's open pages */
     publish: (event: Record<string, unknown>) => Promise<void>
+    /** the model client. Tests pass a fake; the run uses Anthropic with apiKey */
+    llm?: LLMProvider
     store?: SessionTitleStore
 }
 
 /**
- * Names a cloud session as the terminal does (upgradeAutoTitle): after a run, a session that
- * still has the title cut from its first prompt asks the run's model for a short title of
- * 3 to 6 words. It runs once: the saved title is AUTO from then on. A session someone
- * renamed (MANUAL), or one with a title made another way (empty), is never named.
- * Returns the new title, or null when there was none.
+ * Names a cloud session when its run starts, in parallel with the run: a session that
+ * still has the title cut from its first prompt asks a small model (Claude Haiku on
+ * December's key, never charged to the user) for a short title of 3 to 6 words, from the
+ * prompt alone. It runs once: the saved title is AUTO from then on. A session someone
+ * renamed (MANUAL), or one with a title made another way (empty), is never named. When
+ * the call fails the next run tries again. Returns the new title, or null when there was none.
  */
-export const nameSessionAfterRun = async (data: NameSessionAfterRun): Promise<string | null> => {
-    const { sessionId, llm, model, charge, publish, store = prismaSessionTitleStore } = data
+export const nameSessionAtRunStart = async (
+    data: NameSessionAtRunStart
+): Promise<string | null> => {
+    const { sessionId, apiKey, publish, llm, store = prismaSessionTitleStore } = data
+
+    const key = apiKey?.trim()
+    if (!llm && !key) return null
 
     const state = await store.readTitleState(sessionId)
     if (state?.titleSource !== 'PROMPT') return null
 
     const messages = await store.readConversation(sessionId)
-    // a run that failed before any answer: the next run names it
-    if (!messages.some((message) => message.role === 'assistant')) return null
+    if (!messages.some((message) => message.role === 'user')) return null
 
-    let usage: TitleUsage | null = null
     const title = await generateSessionTitle({
-        llm,
+        llm: llm ?? anthropicProvider(undefined, key),
         messages,
-        modelOptions: { model },
-        onUsage: (chunk) => {
-            usage = { ...chunk, model }
-        },
+        modelOptions: { model: WALLET_HELPER_MODEL },
     })
-    // the call is paid for even when no usable title came back
-    if (usage) await charge(usage)
     if (!title) return null
 
     const saved = await store.saveAutoTitle({ sessionId, title, updatedAt: state.updatedAt })

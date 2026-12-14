@@ -61,7 +61,7 @@ const CopyBox: React.FC<{ text: string; label: string }> = ({ text, label }) => 
                 aria-label={copied ? 'Copied' : label}
                 title={copied ? 'Copied' : 'Copy'}
             >
-                {copied ? <Check size={13} className="text-[#4fc98a]" /> : <Copy size={13} />}
+                {copied ? <Check size={13} className="text-[#EDEDED]" /> : <Copy size={13} />}
             </button>
         </div>
     )
@@ -89,7 +89,7 @@ export const OnboardingStartStep: React.FC<OnboardingStartStepProps> = ({
                 </div>
                 <div className="flex flex-col flex-1 gap-2.5 p-3.5">
                     <span className="text-[13.5px] font-medium text-white">December CLI</span>
-                    <p className="text-xs text-[#888888] leading-relaxed">
+                    <p className="text-xs text-[#8F8E8D] leading-relaxed">
                         Runs in any terminal. Can use your ChatGPT or Claude plan.
                     </p>
                     <CopyBox text={CLI_INSTALL_COMMAND} label="Copy install command" />
@@ -102,7 +102,7 @@ export const OnboardingStartStep: React.FC<OnboardingStartStepProps> = ({
                 </div>
                 <div className="flex flex-col flex-1 gap-2.5 p-3.5">
                     <span className="text-[13.5px] font-medium text-white">December on GitHub</span>
-                    <p className="text-xs text-[#888888] leading-relaxed">
+                    <p className="text-xs text-[#8F8E8D] leading-relaxed">
                         Comment @trydecember on an issue. December opens a pull request.
                     </p>
                     {isGithubConnected ? (
@@ -117,9 +117,7 @@ export const OnboardingStartStep: React.FC<OnboardingStartStepProps> = ({
                             <div className="absolute left-3.5 w-4 h-4 flex items-center justify-center">
                                 <AuthModalGithubIcon />
                             </div>
-                            <span>
-                                {isConnectingGithub ? 'Opening GitHub...' : 'Connect GitHub'}
-                            </span>
+                            <span>{isConnectingGithub ? 'Opening GitHub…' : 'Connect GitHub'}</span>
                         </button>
                     )}
                 </div>
@@ -133,7 +131,7 @@ export const OnboardingStartStep: React.FC<OnboardingStartStepProps> = ({
                     <span className="text-[13.5px] font-medium text-white">
                         December on the web
                     </span>
-                    <p className="text-xs text-[#888888] leading-relaxed">
+                    <p className="text-xs text-[#8F8E8D] leading-relaxed">
                         Nothing to install. Live preview, diffs and terminal in one place.
                     </p>
                     <button

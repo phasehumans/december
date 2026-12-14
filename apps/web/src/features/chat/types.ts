@@ -1,4 +1,5 @@
 import type { ReviewPayload } from '@/features/chat/lib/review'
+import type { SetupStep } from '@/features/chat/lib/setupSteps'
 import type { PromptInputSubmitOptions } from '@/features/home/types'
 import type { ReactNode } from 'react'
 
@@ -56,6 +57,8 @@ export interface Message {
     statusMessage?: string
     /** when the status message came, for the countdown of a retry */
     statusSetAt?: number
+    /** the start of a cloud run: computer, clone, branch (S3). live only, never saved */
+    setupSteps?: SetupStep[]
     /** an answer this tab made for a run it streams (not read from the server) */
     local?: boolean
     tokensUsed?: number

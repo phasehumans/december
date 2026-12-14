@@ -20,8 +20,11 @@ import {
     type ReasoningLevel,
 } from '@/features/home/model-selection'
 import { useByokList } from '@/features/profile/hooks/useByokData'
+import { useAddKeyDialog } from '@/features/profile/lib/addKeyDialog'
+import { menuRowClass, sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
 import { useBottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
+import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
@@ -50,10 +53,8 @@ const SEARCH_FROM = 9
 
 // no padding: the active pill touches the border. 28px segments keep the switch 30px tall
 const groupClass = 'inline-flex items-center ml-1 rounded-full border border-white/5'
-const tooltipClass =
-    'absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 z-50 hidden group-hover/seg:flex bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg whitespace-nowrap pointer-events-none text-[12px] font-medium text-[#EDEDEF]'
-const rowClass =
-    'flex items-center justify-between gap-3 px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#EDEDEF] hover:bg-[#252525] transition-colors outline-none w-full min-w-0 cursor-pointer'
+// the rows of the ⋯ menus (T4)
+const rowClass = cn(menuRowClass, 'justify-between gap-3 min-w-0')
 
 const shortName = (model: string) => model.split('/').pop() || model
 
@@ -90,10 +91,6 @@ const LevelList: React.FC<ModelControlProps & { onPicked?: () => void }> = (prop
     if (levels.length === 0) return null
     return (
         <div role="group" aria-label="Reasoning" className="flex flex-col">
-            <div className="mx-2 my-1 border-t border-[#2A2928]" />
-            <div className="px-3 pt-1 pb-0.5 text-[11.5px] font-medium text-[#8F8E8D]">
-                Reasoning
-            </div>
             {levels.map((level) => (
                 <button
                     key={level}
@@ -161,9 +158,7 @@ const KeyModelList: React.FC<{
                 <ListSearch value={query} onChange={setQuery} label="Search models" />
             )}
             {models.length === 0 ? (
-                <div className="px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]">
-                    No models found.
-                </div>
+                <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">No models match</div>
             ) : (
                 models.map((model) => (
                     <button
@@ -228,20 +223,20 @@ const useModelSource = (props: ModelControlProps) => {
 const segmentClass = (isActive: boolean) =>
     cn(
         'flex items-center justify-center w-8 h-7 rounded-full transition-colors outline-none cursor-pointer touch-manipulation',
-        isActive ? 'bg-white/10 text-[#EDEDEF]' : 'text-[#8E8E8E] hover:text-[#EDEDEF]'
+        isActive ? 'bg-white/10 text-[#EDEDEF]' : 'text-[#8F8E8D] hover:text-[#EDEDEF]'
     )
-/** a segment with a word in it: Credits | Your keys */
+/** a segment with a word in it: Credits | API keys */
 const wordSegmentClass = (isActive: boolean) =>
     cn(
         'px-2.5 h-7 rounded-full text-[12px] font-medium transition-colors outline-none cursor-pointer touch-manipulation',
-        isActive ? 'bg-white/10 text-[#EDEDEF]' : 'text-[#8E8E8E] hover:text-[#EDEDEF]'
+        isActive ? 'bg-white/10 text-[#EDEDEF]' : 'text-[#8F8E8D] hover:text-[#EDEDEF]'
     )
 const configRowClass =
     'flex items-center justify-between gap-3 px-3 rounded-xl font-medium text-[#EDEDEF] min-w-0'
 
 /**
  * The switch between December credits and your own keys. With no key saved, the key
- * side opens the keys page.
+ * side opens the Add key dialog.
  * - `icons` (desktop): it sits left of the mic.
  * - `words` (phones): it is the "Run on" row of Configuration.
  */
@@ -249,8 +244,7 @@ export const SourceSwitch: React.FC<
     ModelControlProps & { onOpenAuth?: () => void; variant?: 'icons' | 'words' }
 > = (props) => {
     const { isAuthenticated, onOpenAuth, variant = 'icons' } = props
-    const navigate = useNavigate()
-    // inside a sheet, the keys page opens after the sheet has closed
+    // inside a sheet, the Add key dialog opens after the sheet has closed
     const { closeThen } = useBottomSheet()
     const { hasKeys, isOnKey, switchToCredits, switchToKey } = useModelSource(props)
 
@@ -263,7 +257,7 @@ export const SourceSwitch: React.FC<
             return
         }
         if (!hasKeys) {
-            closeThen(() => navigate('/settings/models'))
+            closeThen(() => useAddKeyDialog.getState().show({}))
             return
         }
         if (!isOnKey) switchToKey()
@@ -293,7 +287,7 @@ export const SourceSwitch: React.FC<
                     onClick={pickKey}
                     className={wordSegmentClass(isOnKey)}
                 >
-                    Your keys
+                    API keys
                 </button>
             </div>
         )
@@ -305,7 +299,7 @@ export const SourceSwitch: React.FC<
             aria-label="Model source"
             className="inline-flex items-center rounded-full border border-white/5"
         >
-            <div className="relative group/seg">
+            <Tooltip position="top" content="December credits">
                 <button
                     type="button"
                     role="radio"
@@ -316,21 +310,19 @@ export const SourceSwitch: React.FC<
                 >
                     <Icons.DecemberLogo className="w-3.5 h-3.5" strokeWidth={1} />
                 </button>
-                <span className={tooltipClass}>December credits</span>
-            </div>
-            <div className="relative group/seg">
+            </Tooltip>
+            <Tooltip position="top" content={hasKeys ? 'API keys' : 'Add a key'}>
                 <button
                     type="button"
                     role="radio"
                     aria-checked={isOnKey}
-                    aria-label="Your keys"
+                    aria-label="API keys"
                     onClick={pickKey}
                     className={segmentClass(isOnKey)}
                 >
                     <KeyRound className="w-3 h-3" />
                 </button>
-                <span className={tooltipClass}>{hasKeys ? 'Your keys' : 'Add a key'}</span>
-            </div>
+            </Tooltip>
         </div>
     )
 }
@@ -364,7 +356,7 @@ export const ModelConfigRow: React.FC<ModelControlProps & { onOpen: () => void }
             )}
         >
             <span>Model</span>
-            <span className="flex items-center gap-1.5 min-w-0 text-[12.5px] font-normal text-[#8F8E8D]">
+            <span className="flex items-center gap-1.5 min-w-0 text-[12.5px] text-[#8F8E8D]">
                 <span className="truncate max-w-[180px]">{text}</span>
                 <ChevronRight className="w-3.5 h-3.5 shrink-0" />
             </span>
@@ -389,7 +381,7 @@ export const PhoneModelText: React.FC<
     return (
         <button
             type="button"
-            aria-label="Select Model"
+            aria-label="Select model"
             onClick={() => {
                 if (!isAuthenticated && onOpenAuth) {
                     onOpenAuth()
@@ -397,7 +389,7 @@ export const PhoneModelText: React.FC<
                 }
                 onOpenModels()
             }}
-            className="flex items-center gap-1 h-8 px-2 rounded-full text-[12px] font-medium text-[#8E8E8E] active:bg-white/5 transition-colors outline-none cursor-pointer touch-manipulation min-w-0"
+            className="flex items-center gap-1 h-8 px-2 rounded-full text-[12px] font-medium text-[#8F8E8D] active:bg-white/5 transition-colors outline-none cursor-pointer touch-manipulation min-w-0"
         >
             <span className="truncate max-w-[120px]">{text}</span>
             <Icons.ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
@@ -409,7 +401,10 @@ const ManageKeysRow: React.FC<{ onPick: () => void }> = ({ onPick }) => (
     <button
         type="button"
         onClick={onPick}
-        className="px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#8F8E8D] hover:text-[#D6D5D4] hover:bg-[#252525] transition-colors outline-none w-full cursor-pointer"
+        className={cn(
+            menuRowClass,
+            'text-[#8F8E8D] hover:text-[#D6D5D4] focus-visible:text-[#D6D5D4]'
+        )}
     >
         Manage keys
     </button>
@@ -468,7 +463,7 @@ const PhoneModelsList: React.FC<
                         className={rowClass}
                     >
                         <span className="truncate">{group.name}</span>
-                        <span className="shrink-0 text-[12px] font-normal text-[#8F8E8D]">
+                        <span className="shrink-0 text-[12px] text-[#8F8E8D]">
                             {group.models.length} {group.models.length === 1 ? 'model' : 'models'}
                         </span>
                     </button>
@@ -574,7 +569,7 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
         <div className="relative ml-1 min-w-0" ref={menuRef}>
             <button
                 type="button"
-                aria-label="Select Model"
+                aria-label="Select model"
                 aria-expanded={isMenuOpen}
                 onClick={(event) => {
                     if (!isMenuOpen) {
@@ -586,7 +581,7 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                     }
                     setIsMenuOpen(!isMenuOpen)
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8E8E8E] hover:text-[#EDEDEF] hover:bg-white/5 transition-all outline-none cursor-pointer touch-manipulation border border-white/5 min-w-0 max-w-full"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8F8E8D] hover:text-[#EDEDEF] hover:bg-white/5 transition-colors outline-none cursor-pointer touch-manipulation border border-white/5 min-w-0 max-w-full"
             >
                 <span className="truncate max-w-[180px]">{text}</span>
                 <Icons.ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
@@ -598,8 +593,10 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                     <div
                         role="menu"
                         aria-label="Models"
+                        data-prompt-menu
                         className={cn(
-                            'absolute left-0 z-50 w-[230px] max-w-[calc(100vw-32px)] max-h-[320px] overflow-y-auto no-scrollbar bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 flex flex-col animate-in fade-in zoom-in-95 duration-150',
+                            sessionMenuPanelClass,
+                            'absolute left-0 z-50 w-[230px] max-w-[calc(100vw-32px)] max-h-[320px] overflow-y-auto no-scrollbar animate-popover-in',
                             menuPlacement === 'top'
                                 ? 'bottom-[calc(100%+8px)]'
                                 : 'top-[calc(100%+8px)]'
@@ -616,7 +613,7 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                 ) : (
                     <CascadeMenu
                         items={providerItems}
-                        ariaLabel="Your keys"
+                        ariaLabel="API keys"
                         placement={menuPlacement}
                         onClose={closeMenu}
                         footer={

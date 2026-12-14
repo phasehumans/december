@@ -117,7 +117,7 @@ export const writeErrorOf = (error: unknown): string | null =>
     error
         ? error instanceof Error && error.message
             ? error.message
-            : 'Something went wrong.'
+            : 'Something went wrong. Try again.'
         : null
 
 /** line comments waiting for "Submit review", kept per session and pull request */

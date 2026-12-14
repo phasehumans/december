@@ -10,10 +10,15 @@ import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
 import { notificationAPI } from '@/features/notification/api/notification'
 import { OnboardingTerminalMock } from '@/features/onboarding/components/OnboardingTerminalMock'
 import { profileAPI } from '@/features/profile/api/profile'
+import { LetterAvatar } from '@/features/profile/components/ProfileSettingsContent'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
+import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
 // the fade of the Super Crew card picture (SuperCrewCard.tsx FADE_MASK)
 const CLI_FADE_MASK = 'radial-gradient(125% 105% at 50% 38%, #000 58%, transparent 99%)'
+// the terminal is wider than the card: fade its right edge out, so it is not cut (R11)
+const CLI_RIGHT_FADE_MASK = 'linear-gradient(to right, #000 80%, transparent 98%)'
 
 export const SidebarFooter: React.FC<
     SidebarFooterProps & { user?: { name?: string }; onSignOut?: () => void }
@@ -65,6 +70,8 @@ export const SidebarFooter: React.FC<
     const { data: overview } = useBillingOverview(isAuthenticated)
     const isPro = (overview as any)?.plan === 'PRO'
     const hasUnread = (unreadData?.count ?? 0) > 0
+    // D10-B: questions and mentions show as a number; other unread items keep the dot
+    const waitingCount = (unreadData?.questions ?? 0) + (unreadData?.mentions ?? 0)
 
     const handleMouseEnter = () => {
         if (hideTimeoutRef.current) {
@@ -82,6 +89,16 @@ export const SidebarFooter: React.FC<
     }
 
     const CLI_INSTALL_COMMAND = 'npm install -g @trydecember/cli'
+
+    // the profile button shows its name in a tooltip only when the sidebar is closed
+    const wrapProfileTooltip = (button: React.ReactElement) =>
+        isCollapsed ? (
+            <Tooltip content="Profile" position="right" usePortal>
+                {button}
+            </Tooltip>
+        ) : (
+            button
+        )
 
     const handleCopy = (e: React.MouseEvent) => {
         e.stopPropagation()
@@ -111,17 +128,10 @@ export const SidebarFooter: React.FC<
                         border: isCollapsed ? 'none' : '1px solid #383735',
                     }}
                 >
+                    <span className={isCollapsed ? 'text-[18px]' : 'text-[12px]'}>✱</span>
                     <span
                         className={cn(
-                            isCollapsed ? 'text-[18px]' : 'text-[12px]',
-                            'transition-all duration-300'
-                        )}
-                    >
-                        ✱
-                    </span>
-                    <span
-                        className={cn(
-                            'transition-all duration-300 ease-in-out overflow-hidden whitespace-nowrap',
+                            'transition-[max-width,opacity] duration-200 ease-out overflow-hidden whitespace-nowrap',
                             isCollapsed
                                 ? 'max-w-0 opacity-0 ml-0'
                                 : 'max-w-[120px] opacity-100 ml-1'
@@ -136,7 +146,7 @@ export const SidebarFooter: React.FC<
                     // then one 28px control. no title or text
                     <div
                         id="cli-popover-card"
-                        className="absolute bottom-11 left-3 w-[286px] z-[100] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl shadow-lg shadow-black/40 overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-2 duration-200"
+                        className="absolute bottom-11 left-3 w-[286px] z-[100] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl shadow-lg shadow-black/40 overflow-hidden flex flex-col animate-popover-in"
                     >
                         <a
                             href="https://www.npmjs.com/package/@trydecember/cli"
@@ -147,11 +157,19 @@ export const SidebarFooter: React.FC<
                             style={{ WebkitMaskImage: CLI_FADE_MASK, maskImage: CLI_FADE_MASK }}
                         >
                             {/* the same terminal mock as the onboarding CLI card, on a neutral grey ground */}
-                            <OnboardingTerminalMock
-                                stage={500}
-                                marginLeft={0.056}
-                                marginTop={0.09}
-                            />
+                            <div
+                                className="absolute inset-0"
+                                style={{
+                                    WebkitMaskImage: CLI_RIGHT_FADE_MASK,
+                                    maskImage: CLI_RIGHT_FADE_MASK,
+                                }}
+                            >
+                                <OnboardingTerminalMock
+                                    stage={500}
+                                    marginLeft={0.056}
+                                    marginTop={0.09}
+                                />
+                            </div>
                         </a>
                         <div className="flex flex-col px-2.5 pt-2 pb-2.5">
                             {/* Command box with copy button */}
@@ -167,11 +185,14 @@ export const SidebarFooter: React.FC<
                                 <button
                                     type="button"
                                     onClick={handleCopy}
-                                    className="w-[22px] h-[22px] flex items-center justify-center text-[#7B7A79] hover:text-[#D6D5C9] transition-colors rounded-md hover:bg-[#2A2928] outline-none shrink-0 cursor-pointer"
+                                    className={cn(
+                                        iconButtonClass,
+                                        'w-[22px] h-[22px] text-[#7B7A79] hover:text-[#D6D5C9] outline-none shrink-0'
+                                    )}
                                     title="Copy command"
                                 >
                                     {isCopied ? (
-                                        <Check className="w-3.5 h-3.5 text-[#87B2F4]" />
+                                        <Check className="w-3.5 h-3.5 text-[#EDEDED]" />
                                     ) : (
                                         <Copy className="w-3.5 h-3.5" />
                                     )}
@@ -199,80 +220,88 @@ export const SidebarFooter: React.FC<
                                 isCollapsed ? 'flex-col-reverse gap-[2px]' : 'gap-0 justify-between'
                             )}
                         >
-                            <button
-                                ref={anchorRef}
-                                onClick={() => {
-                                    if (onProfile) onProfile()
-                                }}
-                                className={cn(
-                                    'flex items-center justify-center rounded-[10px] hover:bg-[#252525] transition-colors group outline-none min-w-0 relative',
-                                    isCollapsed ? 'w-[32px] h-[32px]' : 'gap-2 px-1.5 py-[7px]'
-                                )}
-                                style={isCollapsed ? {} : { maxWidth: 'calc(100% - 28px)' }}
-                            >
-                                {/* the letter avatar, the same as Account and the phone menu */}
-                                <div
-                                    aria-hidden="true"
+                            {wrapProfileTooltip(
+                                <button
+                                    ref={anchorRef}
+                                    aria-label={isCollapsed ? 'Profile' : undefined}
+                                    onClick={() => {
+                                        if (onProfile) onProfile()
+                                    }}
                                     className={cn(
-                                        'flex items-center justify-center rounded-full bg-[#2F3B4F] text-[#CFE0FF] font-semibold select-none shrink-0',
-                                        isCollapsed
-                                            ? 'w-[26px] h-[26px] text-[11px]'
-                                            : 'w-[24px] h-[24px] text-[10.5px]'
+                                        'flex items-center justify-center rounded-[10px] hover:bg-[#252525] transition-colors group outline-none min-w-0 relative',
+                                        isCollapsed ? 'w-[32px] h-[32px]' : 'gap-2 px-1.5 py-[7px]'
                                     )}
+                                    style={isCollapsed ? {} : { maxWidth: 'calc(100% - 28px)' }}
                                 >
-                                    {(user?.name || profile?.name || quickInfo?.fullName || 'A')
-                                        .trim()
-                                        .charAt(0)
-                                        .toUpperCase() || 'A'}
-                                </div>
-                                {!isCollapsed && (
-                                    <span className="font-medium text-[13px] text-[#8F8E8D] group-hover:text-[#CBCACA] transition-colors truncate tracking-tight text-left">
-                                        {user?.name ||
+                                    {/* the letter avatar, the same as Account and the phone menu */}
+                                    <LetterAvatar
+                                        name={
+                                            user?.name ||
                                             profile?.name ||
                                             quickInfo?.fullName ||
-                                            'Profile'}
-                                    </span>
-                                )}
-                                {isCollapsed && (
-                                    <div className="absolute top-1/2 left-[calc(100%+8px)] -translate-y-1/2 z-50 hidden group-hover:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none">
-                                        <span className="text-[12px] font-medium text-[#EDEDEF]">
-                                            Profile
-                                        </span>
-                                    </div>
-                                )}
-                            </button>
-                            <button
-                                ref={notifAnchorRef}
-                                onClick={() => setIsNotifPopoverOpen(!isNotifPopoverOpen)}
-                                className={cn(
-                                    'flex items-center justify-center rounded-[10px] hover:bg-[#252525] text-[#E8E8E8] transition-colors shrink-0 outline-none relative group/notif',
-                                    isCollapsed ? 'w-[32px] h-[32px]' : 'w-7 h-7 -ml-1'
-                                )}
-                            >
-                                <Inbox
-                                    className={cn(
-                                        isCollapsed ? 'w-[15px] h-[15px]' : 'w-[13px] h-[13px]'
-                                    )}
-                                    strokeWidth={2}
-                                />
-                                {hasUnread && (
-                                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-[#87B2F4] rounded-full border border-[#141414]" />
-                                )}
-                                {!isNotifPopoverOpen && (
-                                    <div
-                                        className={cn(
-                                            'absolute z-50 hidden group-hover/notif:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2.5 py-1 rounded-lg shadow-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150 pointer-events-none',
+                                            'A'
+                                        }
+                                        className={
                                             isCollapsed
-                                                ? 'top-1/2 left-[calc(100%+8px)] -translate-y-1/2'
-                                                : 'bottom-[calc(100%+6px)] left-1/2'
-                                        )}
-                                    >
-                                        <span className="text-[12px] font-medium text-[#EDEDEF]">
-                                            Notifications
+                                                ? 'w-[26px] h-[26px] text-[11px]'
+                                                : 'w-[24px] h-[24px] text-[10.5px]'
+                                        }
+                                    />
+                                    {!isCollapsed && (
+                                        <span className="font-medium text-[13px] text-[#8F8E8D] group-hover:text-[#CBCACA] transition-colors truncate tracking-tight text-left">
+                                            {user?.name ||
+                                                profile?.name ||
+                                                quickInfo?.fullName ||
+                                                'Profile'}
                                         </span>
-                                    </div>
-                                )}
-                            </button>
+                                    )}
+                                </button>
+                            )}
+                            <Tooltip
+                                content="Inbox"
+                                position={isCollapsed ? 'right' : 'top'}
+                                usePortal
+                                disabled={isNotifPopoverOpen}
+                            >
+                                <button
+                                    ref={notifAnchorRef}
+                                    onClick={() => setIsNotifPopoverOpen(!isNotifPopoverOpen)}
+                                    aria-label={
+                                        waitingCount > 0
+                                            ? `Inbox, ${waitingCount} waiting`
+                                            : 'Inbox'
+                                    }
+                                    className={cn(
+                                        iconButtonClass,
+                                        'text-[#E8E8E8] shrink-0 outline-none relative',
+                                        isCollapsed ? 'w-[32px] h-[32px]' : 'w-7 h-7 -ml-1'
+                                    )}
+                                >
+                                    <Inbox
+                                        className={cn(
+                                            isCollapsed ? 'w-[15px] h-[15px]' : 'w-[13px] h-[13px]'
+                                        )}
+                                        strokeWidth={2}
+                                    />
+                                    {waitingCount > 0 ? (
+                                        <span
+                                            data-testid="inbox-count"
+                                            className={cn(
+                                                'absolute min-w-[14px] h-[14px] px-[3px] rounded-full bg-[#87B2F4] border-[1.5px] border-[#141414] text-[#101010] text-[9px] font-semibold leading-none flex items-center justify-center',
+                                                isCollapsed
+                                                    ? 'top-0.5 right-0'
+                                                    : '-top-0.5 -right-1'
+                                            )}
+                                        >
+                                            {waitingCount > 9 ? '9+' : waitingCount}
+                                        </span>
+                                    ) : (
+                                        hasUnread && (
+                                            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-[#87B2F4] rounded-full border border-[#141414]" />
+                                        )
+                                    )}
+                                </button>
+                            </Tooltip>
                         </div>
 
                         <NotificationsPopover

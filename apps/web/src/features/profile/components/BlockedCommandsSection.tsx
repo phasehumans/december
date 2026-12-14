@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React, { useState } from 'react'
 
-import { listBoxClass, listRowNoteClass, listRowsClass, outlineButtonClass } from './settingsStyles'
+import {
+    listBoxClass,
+    listRowClass,
+    listRowNoteClass,
+    listRowsClass,
+    outlineButtonClass,
+} from './settingsStyles'
 import { SettingsEmptyArt, SettingsSection } from './SettingsUi'
 
 import {
@@ -101,7 +107,7 @@ const AddRuleModal: React.FC<{
 }
 
 /**
- * Sandbox: the tool calls December never makes in cloud sessions (/permissions in the prompt
+ * Computer: the tool calls December never makes in cloud sessions (/permissions in the prompt
  * box saves the same list). The worker blocks a call that matches a rule.
  */
 export const BlockedCommandsSection: React.FC = () => {
@@ -157,15 +163,13 @@ export const BlockedCommandsSection: React.FC = () => {
             )
         }
         if (rules.length === 0) {
-            return <SettingsEmptyArt art="sandbox" title="Nothing is blocked" small />
+            // the rules drawing, not the computer one the Running now list uses (R8)
+            return <SettingsEmptyArt art="rules" title="Nothing is blocked" small />
         }
         return (
             <div className={listRowsClass}>
                 {rules.map((rule) => (
-                    <div
-                        key={rule}
-                        className="flex items-center justify-between gap-3 px-3.5 md:px-4 py-2.5 text-[13px]"
-                    >
+                    <div key={rule} className={`${listRowClass} justify-between`}>
                         <span className="font-mono text-[12.5px] text-[#D6D5C9] truncate min-w-0">
                             {rule}
                         </span>
@@ -188,7 +192,7 @@ export const BlockedCommandsSection: React.FC = () => {
         >
             <div className={listBoxClass}>{body()}</div>
             {save.isError && !isAdding && (
-                <span role="alert" className={`${listRowNoteClass} text-red-400`}>
+                <span role="alert" className={`${listRowNoteClass} text-[#F87171]`}>
                     {errorText(save.error, 'Could not save. Try again.')}
                 </span>
             )}

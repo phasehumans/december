@@ -130,6 +130,49 @@ export interface ScreenTicket {
     sandboxId: string
 }
 
+/** RN11: who closed a screen stream first */
+export type ScreenClosedBy = 'client' | 'upstream' | 'server'
+
+/** RN11: the log line of one closed stream */
+export interface ScreenCloseRecord {
+    sessionId: string
+    /** the close code the browser got, or the one it sent when it closed first */
+    code: number
+    by: ScreenClosedBy
+    /** how long the stream was up */
+    upMs: number
+    /** the code websockify closed with, when it closed first */
+    upstreamCode?: number
+}
+
+/** RN7: the close code and reason for every open stream (1001, "server stops" when left out) */
+export interface CloseAllScreens {
+    code?: number
+    reason?: string
+}
+
+/** the proxy's waits, shorter in tests */
+export interface ScreenProxyTiming {
+    /** between two pings (25 s) */
+    pingMs?: number
+    /** from the stale close to the drop of a link that did not answer it (5 s) */
+    staleDropMs?: number
+}
+
+/** RN9: what the ticket limit counts by */
+export interface TicketLimitKey {
+    userId?: string
+    sessionId?: unknown
+}
+
+/** RN8: counts the pings a socket did not answer */
+export interface PongWatch {
+    /** before each ping: false when the pings before it got no answer (the link is dead) */
+    beat: () => boolean
+    /** a pong, or anything else the socket sent */
+    heard: () => void
+}
+
 export interface ScreenProxyCheck {
     sessionId: string
     ticket: string | null

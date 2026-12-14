@@ -82,6 +82,20 @@ const markAsRead = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'notification marked as read', result)
 })
 
+const markAsUnread = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId as string | undefined
+
+    if (!userId) {
+        throw new AppError('unauthorized', 401)
+    }
+
+    const parsedParams = NotificationParamsSchema.parse(req.params)
+    const { id } = parsedParams
+
+    const result = await notificationService.markAsUnread({ userId, id })
+    return sendSuccess(res, 'notification marked as unread', result)
+})
+
 const deleteNotification = asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.userId as string | undefined
 
@@ -188,6 +202,7 @@ export const notificationController = {
     getUnreadCount,
     getNotificationById,
     markAsRead,
+    markAsUnread,
     deleteNotification,
     deleteAllReadNotification,
     markAllAsRead,

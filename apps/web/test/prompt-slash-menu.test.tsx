@@ -20,6 +20,7 @@ const { PromptInput } = await import('../src/features/home/components/PromptInpu
 const { useModelSelection } = await import('../src/features/home/model-selection')
 const { BASE_PROMPT_CONFIG, usePromptConfig } = await import('../src/features/home/promptConfig')
 const { profileAPI } = await import('../src/features/profile/api/profile')
+const { useAddKeyDialog } = await import('../src/features/profile/lib/addKeyDialog')
 const { usePreferences } = await import('../src/features/profile/lib/preferences')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { PromptFooter } = await import('../src/shared/components/ui/PromptFooter')
@@ -216,14 +217,14 @@ describe('home prompt box placeholder', () => {
     test('desktop shows the CLI line', () => {
         wrap(<HomeBox />)
         expect(box().placeholder).toBe(
-            'Ask December to build features, fix bugs, or work on your code...'
+            'Ask December to build features, fix bugs, or work on your code…'
         )
     })
 
     test('a phone shows the short line', () =>
         onPhone(() => {
             wrap(<HomeBox />)
-            expect(box().placeholder).toBe('Ask December to build or fix bugs...')
+            expect(box().placeholder).toBe('Ask December to build or fix bugs…')
         }))
 
     test('with a repo picked the text asks for the change', () => {
@@ -257,13 +258,13 @@ describe('home prompt box placeholder', () => {
         fireEvent.click(screen.getByLabelText('Add'))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Repositories' }))
         fireEvent.click(screen.getByText('december'))
-        expect(screen.getByLabelText('Target Branch')).not.toBeNull()
-        expect(box().placeholder).toBe('Describe the change...')
+        expect(screen.getByLabelText('Target branch')).not.toBeNull()
+        expect(box().placeholder).toBe('Describe the change…')
     })
 
     test('a session asks for a follow-up', () => {
         wrap(<SessionBox />)
-        expect(box().placeholder).toBe('Ask a follow-up...')
+        expect(box().placeholder).toBe('Ask a follow-up…')
     })
 })
 
@@ -296,7 +297,7 @@ describe('slash menu on Home', () => {
         expect(list().queryByText('/docs')).toBeNull()
 
         type('/xyz')
-        expect(screen.getByText('No commands found.')).not.toBeNull()
+        expect(screen.getByText('No commands match')).not.toBeNull()
         press('Enter')
         expect(onSubmit).toHaveBeenCalledTimes(1)
         expect(onSubmit.mock.calls[0][0]).toBe('/xyz')
@@ -324,7 +325,7 @@ describe('slash menu on Home', () => {
         press('Enter')
         // the model button in the footer follows
         expect(useModelSelection.getState().level).toBe('high')
-        expect(screen.getByRole('button', { name: 'Select Model' }).textContent).toContain(
+        expect(screen.getByRole('button', { name: 'Select model' }).textContent).toContain(
             'Opus 5.5 · High'
         )
         expect(onModelChange).not.toHaveBeenCalled()
@@ -367,7 +368,7 @@ describe('slash menu on Home', () => {
         wrap(<HomeBox />, { keys: true })
         type('/switch')
         press('Enter')
-        fireEvent.click(list().getByText('Your keys'))
+        fireEvent.click(list().getByText('API keys'))
         expect(useModelSelection.getState()).toMatchObject({
             source: 'OWN_KEY',
             model: 'claude-sonnet-5',
@@ -418,7 +419,7 @@ describe('slash menu on Home', () => {
         press('Enter')
         expect(list().getByText('GitHub')).not.toBeNull()
         expect(await list().findByText('Connected')).not.toBeNull()
-        expect(list().getByText('$ 12.50')).not.toBeNull()
+        expect(list().getByText('$12.50')).not.toBeNull()
         expect(list().getByText('None saved')).not.toBeNull()
         // an answer with no MCP servers in it adds no rows
         expect(list().queryByText(/^MCP:/)).toBeNull()
@@ -602,7 +603,6 @@ describe('skills and MCP servers from the server', () => {
 
         expect(await list().findByText('/ship-notes')).not.toBeNull()
         expect(list().getByText('Write the release notes')).not.toBeNull()
-        expect(list().getByText('Skills')).not.toBeNull()
         // the sample skills of the preview are not here
         expect(list().queryByText('/pr-summary')).toBeNull()
         expect(get).toHaveBeenCalledTimes(1)
@@ -764,8 +764,8 @@ describe('skills and MCP servers from the server', () => {
         wrap(<SessionSender sessionId="session-1" />, { keys: true })
 
         // to the saved key, then Low in the model menu
-        fireEvent.click(screen.getByRole('radio', { name: 'Your keys' }))
-        fireEvent.click(screen.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'API keys' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Select model' }))
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Low' }))
         expect(useModelSelection.getState().level).toBe('low')
 
@@ -795,12 +795,12 @@ describe('slash menu with saved skills', () => {
         promptBoxSeed = noConnections
     })
 
-    test('skills follow the commands under small labels', () => {
+    test('skills follow the commands in one list with no group labels', () => {
         wrap(<HomeBox />)
         type('/')
-        expect(list().getByText('Commands')).not.toBeNull()
-        expect(list().getByText('Skills')).not.toBeNull()
-        expect(list().getByText('release-kit')).not.toBeNull()
+        expect(list().queryByText('Commands')).toBeNull()
+        expect(list().queryByText('Skills')).toBeNull()
+        expect(list().queryByText('release-kit')).toBeNull()
         expect(list().getByText('/write-tests')).not.toBeNull()
         expect(screen.queryByRole('tablist')).toBeNull()
     })
@@ -872,7 +872,7 @@ describe('slash menu in a session', () => {
         type('/usage')
         press('Enter')
         expect(await screen.findByText('84k')).not.toBeNull()
-        expect(screen.getByText('$ 0.31')).not.toBeNull()
+        expect(screen.getByText('$0.31')).not.toBeNull()
         expect(usage).toHaveBeenCalledWith('session-1')
         usage.mockRestore()
         useAppStore.setState({ activeProjectId: null })
@@ -939,12 +939,12 @@ describe('model control', () => {
     test('with no saved key the source switch still shows, and there is no GitHub icon', () => {
         const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})
         footer({ onSelectModel })
-        expect(screen.getByRole('button', { name: 'Select Model' })).not.toBeNull()
+        expect(screen.getByRole('button', { name: 'Select model' })).not.toBeNull()
         expect(screen.getByRole('radiogroup', { name: 'Model source' })).not.toBeNull()
         expect(screen.queryByText('Attach repo')).toBeNull()
 
         // the key side opens the keys page instead of switching
-        fireEvent.click(screen.getByRole('radio', { name: 'Your keys' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'API keys' }))
         expect(onSelectModel).not.toHaveBeenCalled()
     })
 
@@ -954,7 +954,7 @@ describe('model control', () => {
             footer({ onSelectModel }, { keys: true })
             // the footer has no switch: only the text
             expect(screen.queryByRole('radiogroup', { name: 'Model source' })).toBeNull()
-            const text = screen.getByRole('button', { name: 'Select Model' })
+            const text = screen.getByRole('button', { name: 'Select model' })
             expect(text.textContent).toBe('Opus 5.5')
 
             // on credits the text opens the Claude models, with the levels under them
@@ -972,7 +972,7 @@ describe('model control', () => {
             expect(sheet.queryByText('Plan first')).toBeNull()
             expect(sheet.queryByText('Set as default')).toBeNull()
 
-            fireEvent.click(sheet.getByRole('radio', { name: 'Your keys' }))
+            fireEvent.click(sheet.getByRole('radio', { name: 'API keys' }))
             expect(onSelectModel).toHaveBeenCalledWith('claude-sonnet-5', 'anthropic', 'OWN_KEY')
             // the sheet stays open after the source changes
             expect(screen.getByRole('dialog', { name: 'Configuration' })).not.toBeNull()
@@ -990,7 +990,7 @@ describe('model control', () => {
                 },
                 { keys: true }
             )
-            const text = screen.getByRole('button', { name: 'Select Model' })
+            const text = screen.getByRole('button', { name: 'Select model' })
             expect(text.textContent).toBe('claude-sonnet-5')
 
             fireEvent.click(text)
@@ -1022,7 +1022,7 @@ describe('model control', () => {
                 },
                 { keys: true }
             )
-            fireEvent.click(screen.getByRole('button', { name: 'Select Model' }))
+            fireEvent.click(screen.getByRole('button', { name: 'Select model' }))
             const models = within(screen.getByRole('dialog', { name: 'Models' }))
             // two keys: a key first, then its models. Back goes up one step at a time
             fireEvent.click(models.getByText('OpenAI'))
@@ -1041,23 +1041,27 @@ describe('model control', () => {
             expect(onSelectModel).not.toHaveBeenCalled()
         }))
 
-    test('on a phone with no saved key, Your keys opens the keys page', () =>
+    test('on a phone with no saved key, Your keys opens the Add key dialog (K1-A)', () =>
         onPhone(async () => {
+            useAddKeyDialog.setState({ open: false })
             const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})
             footer({ onSelectModel })
+            const before = screen.getByTestId('location').textContent
             fireEvent.click(screen.getByRole('button', { name: 'Configuration' }))
-            fireEvent.click(screen.getByRole('radio', { name: 'Your keys' }))
+            fireEvent.click(screen.getByRole('radio', { name: 'API keys' }))
             expect(onSelectModel).not.toHaveBeenCalled()
-            await waitFor(() =>
-                expect(screen.getByTestId('location').textContent).toBe('/settings/models')
-            )
+            // the sheet closes first, then the dialog opens; the page stays
+            await waitFor(() => expect(useAddKeyDialog.getState().open).toBe(true))
+            expect(useAddKeyDialog.getState().provider).toBeNull()
+            expect(screen.getByTestId('location').textContent).toBe(before)
+            useAddKeyDialog.setState({ open: false })
         }))
 
     test('the source switch moves between credits and a saved key', () => {
         const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})
         footer({ onSelectModel }, { keys: true })
 
-        fireEvent.click(screen.getByRole('radio', { name: 'Your keys' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'API keys' }))
         expect(onSelectModel).toHaveBeenCalledWith('claude-sonnet-5', 'anthropic', 'OWN_KEY')
     })
 
@@ -1073,7 +1077,7 @@ describe('model control', () => {
             },
             { keys: true }
         )
-        const button = screen.getByRole('button', { name: 'Select Model' })
+        const button = screen.getByRole('button', { name: 'Select model' })
         expect(button.textContent).toBe('claude-sonnet-5 · High')
         fireEvent.click(button)
         const levels = within(screen.getByRole('group', { name: 'Reasoning' }))
@@ -1098,7 +1102,7 @@ describe('model control', () => {
             { keys: true }
         )
         // no star or key icon text on the button
-        const button = screen.getByRole('button', { name: 'Select Model' })
+        const button = screen.getByRole('button', { name: 'Select model' })
         expect(button.textContent).toBe('claude-sonnet-5 · Medium')
 
         fireEvent.click(button)
@@ -1139,7 +1143,7 @@ describe('prompt footer menus', () => {
 
         // with no plugin installed, the list links to the plugins page
         fireEvent.click(screen.getByText('Plugins'))
-        expect(screen.getByText('No plugins installed.')).not.toBeNull()
+        expect(screen.getByText('No plugins installed')).not.toBeNull()
         fireEvent.click(screen.getByText('Browse plugins'))
         expect(screen.getByTestId('location').textContent).toBe('/settings/connections/plugins')
     })

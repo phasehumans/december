@@ -13,6 +13,7 @@ import type {
     SandboxTask,
     SandboxTaskLog,
     SessionFileList,
+    ForkStartRef,
 } from './sessioncommand.types'
 
 /**
@@ -20,6 +21,16 @@ import type {
  * a small call on December credits, Claude Haiku 5.5
  */
 export const COMMAND_MODEL = WALLET_HELPER_MODEL
+
+/**
+ * The start point of a /fork: the task branch the parent pushed (`pushedBranch` when it is
+ * the parent's `prBranch`, so a pushed branch of another session never counts), else the
+ * parent's own start point
+ */
+export const toForkStartRef = (data: ForkStartRef): string | null => {
+    const { pushedBranch, prBranch, gitRef } = data
+    return pushedBranch && pushedBranch === prBranch ? pushedBranch : gitRef
+}
 
 /** a rough count: about 4 characters per token */
 export const estimateTokens = (text: string): number => Math.ceil(text.length / 4)
@@ -114,6 +125,18 @@ export const TASKS_COMMAND = `ps -eo pid=,etimes=,args= --sort=start_time; echo 
 // processes of the machine itself, not started by the agent or the terminal
 const SYSTEM_PROCESS =
     /^(\[|\/sbin\/init|\/usr\/bin\/envd|envd|ps |sudo |\/bin\/sh -c ps |sh -c ps |systemd|tini)/
+
+/**
+ * December's own processes (W9): the screen of the Computer tab (Xvnc, websockify, Xfce,
+ * dbus), the agent's browser and its scripts, screen recordings (ffmpeg of the X screen),
+ * the agent's hands daemon and envd. They are listed, but the Stop button and the log
+ * reader refuse them. The PTY shells of the Terminal are the user's own and can be stopped.
+ */
+export const DECEMBER_PROCESS =
+    /december-(browser-daemon|screencast|screen|desktop|sysload)|hands-daemon|\bXvfb\b|\bXvnc\b|\bXtigervnc\b|x11vnc|websockify|xfce|xfwm|xfdesktop|\bdbus-(daemon|launch)\b|\benvd\b|chrom(e|ium)|ms-playwright|\bffmpeg\b.*\bx11grab\b/i
+
+/** true for a process December runs itself, which the user may not stop or read */
+export const isDecemberProcess = (command: string): boolean => DECEMBER_PROCESS.test(command)
 
 /** pid to listening ports, from `ss -ltnpH` lines such as `LISTEN 0 511 *:3000 *:* users:(("node",pid=340,fd=19))` */
 export const parseListeningPorts = (stdout: string): Map<number, number[]> => {
@@ -243,35 +266,107 @@ export const FILE_LIST_LIMIT = 5000
 /** the first line of the file list: the git branch of /workspace (LY5), empty when none */
 export const BRANCH_MARKER = '__DECEMBER_BRANCH__'
 
+/** the entry after which the files .gitignore leaves out are listed (greyed in the Editor) */
+export const IGNORED_MARKER = '__DECEMBER_IGNORED__'
+
 /**
- * the files of /workspace: git's list (tracked and new, not ignored), else find. The first
- * line is the branch: `git symbolic-ref` prints nothing on a detached HEAD or outside git
+ * folders that are never listed, ignored or not: installs, builds caches and envs. They
+ * hold thousands of files that would push the code out of the FILE_LIST_LIMIT
+ */
+export const HEAVY_FOLDERS = [
+    'node_modules',
+    '.git',
+    '.next',
+    '.nuxt',
+    '.svelte-kit',
+    '.turbo',
+    '.cache',
+    '.parcel-cache',
+    '.pnpm-store',
+    '.gradle',
+    '.venv',
+    'venv',
+    '__pycache__',
+    'target',
+]
+
+const HEAVY_PRUNE = HEAVY_FOLDERS.map((name) => `-name ${name}`).join(' -o ')
+const HEAVY_CASE = HEAVY_FOLDERS.join('|')
+const HEAVY_INSIDE = HEAVY_FOLDERS.map((name) => `*/${name}/*`).join('|')
+
+/**
+ * the files of /workspace. The first line is the branch (`git symbolic-ref` prints nothing
+ * on a detached HEAD or outside git); the paths after it are NUL-separated (`-z`), so a
+ * name with a quote or a tab is not quoted by git.
+ * - git's files: every tracked one, and the new ones outside the HEAVY_FOLDERS (an install
+ *   with no .gitignore); a folder that is a git repo of its own
+ *   (create-next-app, `npm create vite` and git init) is one "app/" entry in git's list,
+ *   so its own files are listed in its place
+ * - then IGNORED_MARKER and the files .gitignore leaves out (.env, dist/), without the
+ *   HEAVY_FOLDERS
+ * - outside git: find, without the HEAVY_FOLDERS
+ * Only plain files are listed: a tracked file that was deleted, and a link that points
+ * outside /workspace, are left out, so no row opens a file that is not there
  */
 export const FILES_COMMAND = [
     `echo "${BRANCH_MARKER} $(git symbolic-ref --short -q HEAD 2>/dev/null)";`,
-    `(git -c core.quotepath=off ls-files --cached --others --exclude-standard 2>/dev/null`,
-    `|| find . -type f -not -path './.git/*' -not -path '*/node_modules/*' 2>/dev/null)`,
-    `| head -n ${FILE_LIST_LIMIT + 1}`,
+    `root=$(pwd -P);`,
+    `files() { git -c core.quotepath=off ls-files -z --cached 2>/dev/null;`,
+    `git -c core.quotepath=off ls-files -z --others --exclude-standard 2>/dev/null`,
+    `| while IFS= read -r -d '' p; do case "/$p" in ${HEAVY_INSIDE}) ;; *) printf '%s\\0' "$p" ;; esac; done; };`,
+    `found() { find "\${1:-.}" \\( ${HEAVY_PRUNE} \\) -prune -o \\( -type f -o -type l \\) -print0 2>/dev/null; };`,
+    `inside() { git rev-parse --is-inside-work-tree >/dev/null 2>&1; };`,
+    `keep() { if [ -L "$1" ]; then r=$(realpath -- "$1" 2>/dev/null) || return 0;`,
+    `case "$r" in "$root"/*) [ -f "$r" ] && printf '%s\\0' "$1" ;; esac;`,
+    `elif [ -f "$1" ]; then printf '%s\\0' "$1"; fi; return 0; };`,
+    `{ if inside; then files | while IFS= read -r -d '' p; do case "$p" in`,
+    `*/) (cd -- "$p" 2>/dev/null && if inside; then files; else found; fi)`,
+    `| while IFS= read -r -d '' q; do keep "$p\${q#./}"; done ;;`,
+    `*) keep "$p" ;; esac; done;`,
+    `printf '%s\\0' "${IGNORED_MARKER}";`,
+    `git -c core.quotepath=off ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null`,
+    `| while IFS= read -r -d '' p; do case "$p" in`,
+    `*/) d=\${p%/}; case "\${d##*/}" in ${HEAVY_CASE}) ;;`,
+    `*) found "$d" | while IFS= read -r -d '' q; do keep "$q"; done ;; esac ;;`,
+    `*) keep "$p" ;; esac; done;`,
+    `else found | while IFS= read -r -d '' q; do keep "\${q#./}"; done; fi; }`,
+    `| head -z -n ${FILE_LIST_LIMIT + 2}`,
 ].join(' ')
 
-/** sorted paths relative to /workspace, at most FILE_LIST_LIMIT, and the git branch */
+/** the paths after the branch line: NUL-separated from FILES_COMMAND, one a line before */
+const listedPaths = (body: string): string[] =>
+    body.includes('\0')
+        ? body.split('\0').map((path) => path.replace(/^\.\//, ''))
+        : body.split('\n').map((line) => line.trim().replace(/^\.\//, ''))
+
+const isListedPath = (path: string) =>
+    path.length > 0 && !path.startsWith('../') && !path.endsWith('/')
+
+/**
+ * sorted paths relative to /workspace, at most FILE_LIST_LIMIT (git's files first, so the
+ * ignored ones are the ones cut), the ignored ones among them, and the git branch
+ */
 export const parseFilesOutput = (stdout: string): SessionFileList => {
-    const lines = stdout.split('\n')
-    const branchAt = lines.findIndex((line) => line.startsWith(`${BRANCH_MARKER} `))
-    const branchName =
-        branchAt === -1 ? '' : (lines[branchAt] ?? '').slice(BRANCH_MARKER.length).trim()
-    const paths = Array.from(
-        new Set(
-            lines
-                .filter((_, index) => index !== branchAt)
-                .map((line) => line.trim().replace(/^\.\//, ''))
-                .filter((line) => line.length > 0 && !line.startsWith('../'))
-        )
+    const newline = stdout.indexOf('\n')
+    const firstLine = newline === -1 ? stdout : stdout.slice(0, newline)
+    const hasBranch = firstLine.startsWith(`${BRANCH_MARKER} `)
+    const branchName = hasBranch ? firstLine.slice(BRANCH_MARKER.length).trim() : ''
+    const entries = listedPaths(hasBranch ? stdout.slice(firstLine.length + 1) : stdout)
+    const markerAt = entries.indexOf(IGNORED_MARKER)
+    const own = (markerAt === -1 ? entries : entries.slice(0, markerAt)).filter(isListedPath)
+    const ownSet = new Set(own)
+    const ignored = (markerAt === -1 ? [] : entries.slice(markerAt + 1)).filter(
+        (path) => isListedPath(path) && !ownSet.has(path)
     )
-    const truncated = paths.length > FILE_LIST_LIMIT
+    const all = Array.from(new Set([...own, ...ignored]))
+    const kept = all.slice(0, FILE_LIST_LIMIT)
+    const keptSet = new Set(kept)
     return {
-        files: paths.slice(0, FILE_LIST_LIMIT).sort(),
-        truncated,
+        files: kept.sort(),
+        ignored: Array.from(new Set(ignored))
+            .filter((path) => keptSet.has(path))
+            .sort(),
+        truncated: all.length > FILE_LIST_LIMIT,
         branch: branchName && branchName !== 'HEAD' ? branchName : null,
     }
 }

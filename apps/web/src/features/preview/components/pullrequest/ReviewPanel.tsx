@@ -89,7 +89,7 @@ export const ReviewPanel: React.FC<{
 
     return (
         <div data-testid="review-panel" className={cn('flex flex-col gap-2.5', className)}>
-            <div className="text-[13px] font-semibold text-[#EDEDEF]">Finish your review</div>
+            <div className="text-[13px] font-medium text-[#EDEDEF]">Finish your review</div>
             <textarea
                 aria-label="Review comment"
                 placeholder="Leave a comment"

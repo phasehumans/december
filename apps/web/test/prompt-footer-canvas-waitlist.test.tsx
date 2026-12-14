@@ -167,8 +167,8 @@ describe('PromptFooter & PromptInput: Mention Dropdown & Back Navigation', () =>
             </QueryClientProvider>
         )
 
-        // "Repositories" header is shown
-        expect(screen.getByText('Repositories')).not.toBeNull()
+        // a flat list: no "Repositories" heading
+        expect(screen.queryByText('Repositories')).toBeNull()
 
         // "Connect GitHub" should be rendered as a link with href, once the GitLab status is in
         const connectLink = await screen.findByRole('link', { name: /Connect GitHub/i })
@@ -179,7 +179,7 @@ describe('PromptFooter & PromptInput: Mention Dropdown & Back Navigation', () =>
         expect(connectLink.getAttribute('href')).toContain('state=')
 
         // Suffix text should be visible
-        expect(screen.getByText(/to see repos\./i)).not.toBeNull()
+        expect(screen.getByText(/to see repositories/i)).not.toBeNull()
     })
 
     test('@sessions: in PromptInput searches and selects sessions', async () => {
@@ -223,8 +223,8 @@ describe('PromptFooter & PromptInput: Mention Dropdown & Back Navigation', () =>
             </QueryClientProvider>
         )
 
-        // Dropdown shows Sessions header and loaded session titles
-        expect(screen.getByText('Sessions')).not.toBeNull()
+        // a flat list of session titles, no "Sessions" heading
+        expect(screen.queryByText('Sessions')).toBeNull()
         expect(await screen.findByText('Dashboard Redesign')).not.toBeNull()
         expect(await screen.findByText('Authentication Flow')).not.toBeNull()
 
@@ -273,8 +273,8 @@ describe('PromptFooter & PromptInput: Mention Dropdown & Back Navigation', () =>
             </QueryClientProvider>
         )
 
-        // Dropdown shows Secrets header and secrets list
-        expect(screen.getByText('Secrets')).not.toBeNull()
+        // a flat list of secrets, no "Secrets" heading
+        expect(screen.queryByText('Secrets')).toBeNull()
         expect(await screen.findByText('OPENAI_API_KEY')).not.toBeNull()
         expect(await screen.findByText('DATABASE_URL')).not.toBeNull()
 

@@ -63,7 +63,7 @@ afterEach(() => {
 })
 
 describe('model picker with own keys', () => {
-    it('shows a source switch when a key is saved, and "Your keys" selects that key as OWN_KEY', async () => {
+    it('shows a source switch when a key is saved, and "API keys" selects that key as OWN_KEY', async () => {
         spies.push(
             spyOn(byokAPI, 'list').mockImplementation(async () => ({
                 providers: PROVIDERS,
@@ -88,7 +88,7 @@ describe('model picker with own keys', () => {
         expect(screen.getByRole('button', { name: /Select Model/i }).textContent).toContain(
             'Sonnet 5.5'
         )
-        const yourKeys = await screen.findByRole('radio', { name: 'Your keys' })
+        const yourKeys = await screen.findByRole('radio', { name: 'API keys' })
 
         fireEvent.click(yourKeys)
         expect(onSelectModel).toHaveBeenCalledWith(GROQ.defaultModel, 'groq', 'OWN_KEY')
@@ -110,7 +110,7 @@ describe('model picker with own keys', () => {
                 isAuthenticated
             />
         )
-        const keys = await screen.findByRole('radio', { name: 'Your keys' })
+        const keys = await screen.findByRole('radio', { name: 'API keys' })
         expect(keys.getAttribute('aria-checked')).toBe('false')
         // credits always have a model to pick: the Claude models
         expect(screen.getByRole('button', { name: /Select Model/i })).toBeDefined()

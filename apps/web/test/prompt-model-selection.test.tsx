@@ -166,7 +166,7 @@ describe('model, reasoning level and provider routing', () => {
 
         // no Fast | Deep switch any more
         expect(screen.queryByRole('radio', { name: 'Fast' })).toBeNull()
-        const button = screen.getByRole('button', { name: /Select Model/i })
+        const button = screen.getByRole('button', { name: /Select model/i })
         expect(button.textContent).toContain('Sonnet 5.5 · Medium')
 
         fireEvent.click(button)
@@ -188,7 +188,7 @@ describe('model, reasoning level and provider routing', () => {
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Claude Opus 5.5' }))
         expect(onSelectModel).toHaveBeenCalledWith('claude-opus-5-5', 'anthropic', 'CREDITS')
 
-        fireEvent.click(screen.getByRole('button', { name: /Select Model/i }))
+        fireEvent.click(screen.getByRole('button', { name: /Select model/i }))
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Extra high' }))
         expect(onSelectLevel).toHaveBeenCalledWith('xhigh')
     })
@@ -211,7 +211,7 @@ describe('model, reasoning level and provider routing', () => {
             </MemoryRouter>
         )
         const box = within(container)
-        const button = box.getByRole('button', { name: /Select Model/i })
+        const button = box.getByRole('button', { name: /Select model/i })
         expect(button.textContent).not.toContain('Medium')
         fireEvent.click(button)
         expect(box.queryByRole('group', { name: 'Reasoning' })).toBeNull()

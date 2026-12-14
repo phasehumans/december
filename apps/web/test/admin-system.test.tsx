@@ -313,7 +313,7 @@ describe('admin system tab', () => {
         expect(card).toContain('4,530 requests · 5 5xx · 63 blocked · 24% cached')
         expect(card).toContain('1.1 s · 97% good')
         // a slow web app (4.6 s) shows in red
-        expect(view.getByText('4.6 s').className).toContain('F28B82')
+        expect(view.getByText('4.6 s').className).toContain('F87171')
     })
 
     test('C4, C5: a Cloudflare error shows its own text', async () => {

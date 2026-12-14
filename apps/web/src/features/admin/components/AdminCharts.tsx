@@ -4,11 +4,12 @@ import { cn } from '@/shared/lib/utils'
 
 // small charts for the admin panel, drawn as plain SVG (no chart library in the bundle)
 
+// green, amber and red are the one status palette of the app (Q1-A)
 export const CHART_COLORS = {
     blue: '#87B2F4',
-    green: '#7FD49A',
-    amber: '#F2C07B',
-    red: '#F28B82',
+    green: '#4ADE80',
+    amber: '#E5B567',
+    red: '#F87171',
     grey: '#6B6A68',
     violet: '#B9A6F2',
 } as const
@@ -30,9 +31,9 @@ export const StatusDot: React.FC<{ status: 'ok' | 'warn' | 'down'; className?: s
         aria-label={status}
         className={cn(
             'inline-block w-2 h-2 rounded-full shrink-0',
-            status === 'ok' && 'bg-[#7FD49A]',
-            status === 'warn' && 'bg-[#F2C07B]',
-            status === 'down' && 'bg-[#F28B82]',
+            status === 'ok' && 'bg-[#4ADE80]',
+            status === 'warn' && 'bg-[#E5B567]',
+            status === 'down' && 'bg-[#F87171]',
             className
         )}
     />
@@ -52,7 +53,7 @@ export const StatTile: React.FC<{
             type={onClick ? 'button' : undefined}
             onClick={onClick}
             className={cn(
-                'bg-[#191919] border border-[#242323] rounded-xl px-3.5 py-3 flex flex-col gap-1 min-w-0 text-left',
+                'bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl px-3.5 py-3 flex flex-col gap-1 min-w-0 text-left',
                 onClick && 'hover:bg-[#1E1E1E] cursor-pointer'
             )}
         >
@@ -79,7 +80,7 @@ export const ChartBox: React.FC<{
 }> = ({ title, action, legend, className, children }) => (
     <div
         className={cn(
-            'bg-[#191919] border border-[#242323] rounded-xl p-3.5 flex flex-col gap-2.5 min-w-0',
+            'bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl p-3.5 flex flex-col gap-2.5 min-w-0',
             className
         )}
     >
@@ -412,15 +413,16 @@ export const DualAxisLineChart: React.FC<{
 
                     {labels.map((label, i) =>
                         // counted back from the newest day, so it always has a label and
-                        // two labels never run into each other
+                        // two labels never run into each other. a label near the right edge
+                        // ends at the edge, so a phone does not cut it ("Dec 1" for "Dec 14")
                         (n - 1 - i) % every === 0 ? (
                             <text
                                 key={label + i}
-                                x={xAt(i)}
+                                x={xAt(i) > width - 24 ? width - 2 : xAt(i)}
                                 y={height - 5}
                                 fill="#7B7A79"
                                 fontSize={10}
-                                textAnchor="middle"
+                                textAnchor={xAt(i) > width - 24 ? 'end' : 'middle'}
                             >
                                 {label}
                             </text>

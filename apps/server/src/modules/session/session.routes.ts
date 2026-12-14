@@ -93,6 +93,9 @@ sessionRouter.post(
 // the pull request tab (GitHub): detail, timeline, files, commits, checks and review
 // writes. after the create route above, so POST /:id/pull-request still opens one
 sessionRouter.use('/:id/pull-request', pullRequestRouter)
+// Start without repo, and Retry push (the service lets one push through each 30 s)
+sessionRouter.delete('/:id/repo', sessionController.clearSessionRepo)
+sessionRouter.post('/:id/push', sessionController.pushSessionWork)
 sessionRouter.get('/:id/preview-port', sessionController.getSessionPreviewPort)
 sessionRouter.post('/:id/preview-activity', sessionController.recordPreviewActivity)
 sessionRouter.post('/:id/stop', stopLimiter, sessionController.stopSession)

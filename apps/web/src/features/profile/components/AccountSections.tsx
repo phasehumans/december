@@ -146,13 +146,13 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
             <ProfileDeleteAccountModal
                 isOpen={confirmDeleteSessions}
                 isPending={deleteSessions.isPending}
-                title="Delete all sessions"
+                title="Delete all sessions?"
                 description={
                     deleteSessions.error
                         ? errorMessage(deleteSessions.error, 'Could not delete the sessions')
-                        : 'Every session and its sandbox is deleted. You cannot undo this.'
+                        : 'Every session and its computer is deleted. You cannot undo this.'
                 }
-                submitLabel="Delete all sessions"
+                submitLabel="Delete"
                 onConfirm={() => deleteSessions.mutate()}
                 onClose={() => setConfirmDeleteSessions(false)}
             />

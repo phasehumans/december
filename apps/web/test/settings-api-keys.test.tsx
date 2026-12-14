@@ -144,11 +144,12 @@ describe('API keys page: the list', () => {
         // the section heading is gone: a toolbar like Secrets stands above the list
         expect(screen.queryByText('Saved keys')).toBeNull()
         expect(screen.queryByText('Keys December can run on.')).toBeNull()
+        // the toolbar shows once there is a key to search (R4)
+        await screen.findByTestId('byok-row-groq')
         expect((screen.getByLabelText('Search keys') as HTMLInputElement).placeholder).toBe(
             'Search keys'
         )
         expect(screen.getByRole('button', { name: 'Add key' })).toBeDefined()
-        await screen.findByTestId('byok-row-groq')
         expect(screen.queryByText('Model source')).toBeNull()
         expect(screen.queryByRole('radio')).toBeNull()
     })
@@ -428,22 +429,34 @@ describe('API keys page: add a key', () => {
         const title = await screen.findByRole('heading', { name: 'No keys yet' })
         const box = title.parentElement!
         expect(box.querySelector('svg')).not.toBeNull()
+        // an empty list has no toolbar: its own Add key is the only one (R4)
         const buttons = screen.getAllByRole('button', { name: 'Add key' })
-        expect(buttons.length).toBe(2)
-        fireEvent.click(buttons[1]!)
+        expect(buttons.length).toBe(1)
+        fireEvent.click(buttons[0]!)
         expect(await screen.findByLabelText('Search providers')).toBeDefined()
     })
 })
+
+/** the rows of the open ⋯ menu: a menu over the page on desktop, a bottom sheet on phones.
+ * either way it is outside the row (a list box clips its rows) */
+const openMenuItems = (label: string): HTMLElement[] => {
+    const menu = screen.queryByRole('menu', { name: label })
+    if (menu) return within(menu).getAllByRole('menuitem')
+    return within(screen.getByRole('dialog', { name: label })).getAllByRole('button')
+}
+
+/** one item of the open ⋯ menu */
+const openMenuItem = (label: string, item: string) => {
+    const button = openMenuItems(label).find((b) => b.textContent === item)
+    if (!button) throw new Error(`no menu item ${item}`)
+    return button
+}
 
 /** phones: the row's one ⋯ menu (R4), then one of its items */
 const choosePhone = (label: string) => {
     const row = screen.getByTestId('byok-row-groq')
     fireEvent.click(within(row).getByRole('button', { name: 'Options for Groq key' }))
-    const item = within(row)
-        .getAllByRole('button', { name: label })
-        .find((button) => !button.getAttribute('aria-label'))
-    if (!item) throw new Error(`no menu item ${label}`)
-    fireEvent.click(item)
+    fireEvent.click(openMenuItem('Options for Groq key', label))
 }
 
 describe('API keys page: check again', () => {
@@ -458,7 +471,7 @@ describe('API keys page: check again', () => {
 
         await waitFor(() => expect(refreshSpy).toHaveBeenCalledWith('groq'))
         await waitFor(() =>
-            expect(screen.getByTestId('byok-row-groq').textContent).toContain('Checking...')
+            expect(screen.getByTestId('byok-row-groq').textContent).toContain('Checking…')
         )
         // the ⋯ menu is a spinner while the check runs, so nothing sends a second one
         expect(
@@ -487,7 +500,7 @@ describe('API keys page: check again', () => {
         await screen.findByTestId('byok-row-groq')
         choosePhone('Check again')
         expect(await screen.findByText('Groq says this account has no credits.')).toBeDefined()
-        expect(screen.getByTestId('byok-row-groq').textContent).not.toContain('Checking...')
+        expect(screen.getByTestId('byok-row-groq').textContent).not.toContain('Checking…')
     })
 
     it('loads the list again after a check fails, so a removed key goes away', async () => {
@@ -572,11 +585,7 @@ describe('API keys page: desktop rows', () => {
     const choose = (provider: string, name: string, label: string) => {
         const row = screen.getByTestId(`byok-desktop-row-${provider}`)
         fireEvent.click(within(row).getByRole('button', { name: `Options for ${name} key` }))
-        const item = within(row)
-            .getAllByRole('button', { name: label })
-            .find((button) => !button.getAttribute('aria-label'))
-        if (!item) throw new Error(`no menu item ${label}`)
-        fireEvent.click(item)
+        fireEvent.click(openMenuItem(`Options for ${name} key`, label))
     }
 
     it('shows one Usage grid row per key under a header band, and the phone row only on phones', async () => {
@@ -638,16 +647,14 @@ describe('API keys page: desktop rows', () => {
         await screen.findByTestId('byok-desktop-row-groq')
         const row = screen.getByTestId('byok-desktop-row-groq')
         fireEvent.click(within(row).getByRole('button', { name: 'Options for Groq key' }))
-        expect(
-            within(row)
-                .getAllByRole('button')
-                .filter((button) => !button.getAttribute('aria-label'))
-                .map((button) => button.textContent)
-        ).toEqual(['Check again', 'Remove'])
-        fireEvent.click(within(row).getByRole('button', { name: 'Check again' }))
+        expect(openMenuItems('Options for Groq key').map((button) => button.textContent)).toEqual([
+            'Check again',
+            'Remove',
+        ])
+        fireEvent.click(openMenuItem('Options for Groq key', 'Check again'))
 
         await waitFor(() => expect(refreshSpy).toHaveBeenCalledWith('groq'))
-        await waitFor(() => expect(row.textContent).toContain('Checking...'))
+        await waitFor(() => expect(row.textContent).toContain('Checking…'))
         choose('groq', 'Groq', 'Check again')
         expect(refreshSpy).toHaveBeenCalledTimes(1)
         // Remove waits for the check
@@ -691,23 +698,17 @@ describe('API keys page on a phone', () => {
         const row = screen.getByTestId('byok-row-groq')
         expect(within(row).queryByRole('button', { name: 'Check Groq key again' })).toBeNull()
         fireEvent.click(within(row).getByRole('button', { name: 'Options for Groq key' }))
-        expect(
-            within(row)
-                .getAllByRole('button')
-                .filter((button) => !button.getAttribute('aria-label'))
-                .map((button) => button.textContent)
-        ).toEqual(['Check again', 'Remove'])
+        expect(openMenuItems('Options for Groq key').map((button) => button.textContent)).toEqual([
+            'Check again',
+            'Remove',
+        ])
         // the Add key button shows on phones too, beside the search
         const add = screen.getByRole('button', { name: 'Add key' })
         expect(add.className.split(/\s+/)).not.toContain('hidden')
         expect(add.textContent).toBe('Add key')
         expect(screen.getByLabelText('Search keys')).toBeDefined()
 
-        fireEvent.click(
-            within(row)
-                .getAllByRole('button', { name: 'Remove' })
-                .find((button) => !button.getAttribute('aria-label'))!
-        )
+        fireEvent.click(openMenuItem('Options for Groq key', 'Remove'))
         const submit = (await screen.findByRole('button', { name: 'Remove' })) as HTMLButtonElement
         expect(submit.className).toContain('w-full')
         expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
@@ -719,11 +720,10 @@ describe('API keys page on a phone', () => {
         mockList()
         renderPage()
         await screen.findByText('No keys yet')
-        // the toolbar button (the first one) opens the dialog; the empty state has its own
-        const [toolbarAdd] = screen.getAllByRole('button', { name: 'Add key' })
-        expect(screen.getAllByRole('button', { name: 'Add key' })).toHaveLength(2)
-        expect(toolbarAdd.className.split(/\s+/)).not.toContain('hidden')
-        fireEvent.click(toolbarAdd)
+        // an empty list has no toolbar: the Add key of the empty state opens the dialog (R4)
+        const [emptyAdd] = screen.getAllByRole('button', { name: 'Add key' })
+        expect(screen.getAllByRole('button', { name: 'Add key' })).toHaveLength(1)
+        fireEvent.click(emptyAdd)
         fireEvent.click(await screen.findByRole('button', { name: /^Groq$/ }))
         const { form } = dialogForm()
         const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement

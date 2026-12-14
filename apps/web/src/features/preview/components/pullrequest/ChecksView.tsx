@@ -11,6 +11,7 @@ import {
     formatDuration,
 } from '@/features/preview/lib/pullRequestReview'
 import { webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 const MARKS = {
@@ -87,7 +88,10 @@ export const ChecksView: React.FC<{
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     aria-label={`Open ${check.name} on GitHub`}
-                                    className="shrink-0 rounded p-1 text-[#8E8D8C] hover:bg-white/10 hover:text-white"
+                                    className={cn(
+                                        iconButtonClass,
+                                        'w-6 h-6 shrink-0 text-[#8E8D8C] hover:text-white'
+                                    )}
                                 >
                                     <ExternalLink className="h-3.5 w-3.5" />
                                 </a>

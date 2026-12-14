@@ -11,6 +11,8 @@ export type TerminalSocketState = 'connecting' | 'connected' | 'lost'
 export interface TerminalShell {
     id: string
     name: string
+    /** the shell's process on the computer, once it runs (review V5: what runs in it) */
+    pid?: number
 }
 
 export type ShellAction = 'create' | 'rename' | 'clear' | 'close'
@@ -27,6 +29,11 @@ const SHELL_ID = /^s[1-4]$/
 const MAX_PENDING_BYTES = 16 * 1024
 // output of a shell whose screen is not in the page yet (a new Shell 2)
 const MAX_BACKLOG_BYTES = 256 * 1024
+// review F3: this long without a link, the bar says "Connection lost" (retries go on)
+export const LOST_AFTER_MS = 15_000
+// review F6: shell actions (+, rename, close) made while the link is down, sent when it is back
+const MAX_PENDING_ACTIONS = 8
+const PENDING_ACTION_MS = 15_000
 
 export interface TerminalSocket {
     socketState: TerminalSocketState
@@ -65,13 +72,24 @@ export const readTerminalData = (
 export const readTerminalShells = (payload: unknown): TerminalShell[] | null => {
     const shells = (payload as { shells?: unknown })?.shells
     if (!Array.isArray(shells)) return null
-    return shells.filter(
-        (shell): shell is TerminalShell =>
-            Boolean(shell) &&
-            typeof shell.id === 'string' &&
-            SHELL_ID.test(shell.id) &&
-            typeof shell.name === 'string'
-    )
+    return shells
+        .filter(
+            (shell): shell is TerminalShell =>
+                Boolean(shell) &&
+                typeof shell.id === 'string' &&
+                SHELL_ID.test(shell.id) &&
+                typeof shell.name === 'string'
+        )
+        .map((shell) => ({
+            id: shell.id,
+            name: shell.name,
+            ...(Number.isInteger(shell.pid) && (shell.pid as number) > 0 && { pid: shell.pid }),
+        }))
+}
+
+interface PendingAction {
+    payload: { action: ShellAction; shellId?: string; name?: string }
+    at: number
 }
 
 /**
@@ -93,6 +111,9 @@ export const useTerminalSocket = (
     const pendingRef = React.useRef<Array<{ shellId: string; data: string }>>([])
     const pendingBytesRef = React.useRef(0)
     const sizesRef = React.useRef(new Map<string, { cols: number; rows: number }>())
+    const actionsRef = React.useRef<PendingAction[]>([])
+    // the terminal of this socket is joined: shell actions can go (the server checks it)
+    const joinedRef = React.useRef(false)
 
     // the saved session changed (a resume, a pause): its state wins until the shell speaks
     React.useEffect(() => {
@@ -122,6 +143,29 @@ export const useTerminalSocket = (
         setShellStatus(null)
         let socket: any = null
         let isMounted = true
+        let lostTimer: number | undefined
+        joinedRef.current = false
+
+        // review F3: while socket.io retries, "Connecting" for 15 s, then "Connection lost"
+        const waitThenLost = () => {
+            if (lostTimer !== undefined) return
+            lostTimer = window.setTimeout(() => {
+                lostTimer = undefined
+                if (isMounted && !socket?.connected) setSocketState('lost')
+            }, LOST_AFTER_MS)
+        }
+        const stopLostTimer = () => {
+            if (lostTimer !== undefined) window.clearTimeout(lostTimer)
+            lostTimer = undefined
+        }
+        waitThenLost()
+
+        const flushActions = () => {
+            const now = Date.now()
+            const due = actionsRef.current.filter((item) => now - item.at <= PENDING_ACTION_MS)
+            actionsRef.current = []
+            for (const item of due) socket?.emit('TERMINAL_SHELL', { sessionId, ...item.payload })
+        }
 
         const emitSize = (shellId: string, size: { cols: number; rows: number }) => {
             socket?.emit('TERMINAL_RESIZE', { sessionId, shellId, ...size })
@@ -144,6 +188,8 @@ export const useTerminalSocket = (
 
                 socket.on('connect', () => {
                     if (!isMounted) return
+                    stopLostTimer()
+                    joinedRef.current = false
                     // "connected" is only the socket: the bar waits for TERMINAL_STATUS (B2)
                     setSocketState('connected')
                     socket.emit('join_session_terminal', { sessionId })
@@ -160,6 +206,11 @@ export const useTerminalSocket = (
                     if (payload?.sessionId && payload.sessionId !== sessionId) return
                     const next = payload?.status
                     if (TERMINAL_STATUSES.includes(next)) setShellStatus(next)
+                    // the first word after a join: the server knows this socket's terminal now
+                    if (!joinedRef.current) {
+                        joinedRef.current = true
+                        flushActions()
+                    }
                 })
 
                 socket.on('TERMINAL_SHELLS', (payload: any) => {
@@ -167,6 +218,10 @@ export const useTerminalSocket = (
                     if (payload?.sessionId && payload.sessionId !== sessionId) return
                     const shells = readTerminalShells(payload)
                     if (shells) setShellList(shells)
+                    if (!joinedRef.current) {
+                        joinedRef.current = true
+                        flushActions()
+                    }
                 })
 
                 socket.on('TERMINAL_DATA', (payload: unknown) => {
@@ -179,13 +234,20 @@ export const useTerminalSocket = (
                     if (!isMounted) return
                     // the server closed it on purpose: socket.io does not retry that by itself
                     if (reason === 'io server disconnect') socket.connect()
+                    joinedRef.current = false
                     setSocketState('connecting')
+                    waitThenLost()
                 })
 
                 socket.on('connect_error', () => {
                     if (!isMounted) return
-                    // still retrying: say so, "lost" only when socket.io has given up
-                    setSocketState(socket.active ? 'connecting' : 'lost')
+                    // still retrying: "Connecting" until 15 s have gone, then "lost"
+                    if (!socket.active) {
+                        stopLostTimer()
+                        setSocketState('lost')
+                        return
+                    }
+                    waitThenLost()
                 })
             })
             .catch(() => {
@@ -194,6 +256,8 @@ export const useTerminalSocket = (
 
         return () => {
             isMounted = false
+            joinedRef.current = false
+            stopLostTimer()
             if (socket) {
                 socket.emit('leave_session_terminal', { sessionId })
                 socket.disconnect()
@@ -209,6 +273,7 @@ export const useTerminalSocket = (
         sizesRef.current.clear()
         pendingRef.current = []
         pendingBytesRef.current = 0
+        actionsRef.current = []
     }, [sessionId])
 
     const send = React.useCallback(
@@ -239,12 +304,20 @@ export const useTerminalSocket = (
 
     const shellAction = React.useCallback(
         (action: ShellAction, shellId?: string, name?: string) => {
-            socketRef.current?.emit('TERMINAL_SHELL', {
-                sessionId,
+            const payload = {
                 action,
                 ...(shellId && { shellId }),
                 ...(name !== undefined && { name }),
-            })
+            }
+            const socket = socketRef.current
+            if (socket?.connected && joinedRef.current) {
+                socket.emit('TERMINAL_SHELL', { sessionId, ...payload })
+                return
+            }
+            // review F6: the link is down; the action goes when it is back, like keys do
+            if (actionsRef.current.length < MAX_PENDING_ACTIONS) {
+                actionsRef.current.push({ payload, at: Date.now() })
+            }
         },
         [sessionId]
     )

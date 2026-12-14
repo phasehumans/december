@@ -1,8 +1,16 @@
+import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import React from 'react'
+import { useLocation } from 'react-router-dom'
 
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
 import { usePlugins } from '../hooks/usePlugins'
-import { logoForCatalogName, logoForPlugin } from '../lib/brandLogos'
+import {
+    usePluginSecrets,
+    needsSecretsLabel,
+    secretStateLabel,
+    secretStateOf,
+} from '../hooks/usePluginSecrets'
+import { logoForPlugin, logoForUrl, shortUrl } from '../lib/brandLogos'
 
 import {
     BackLink,
@@ -13,7 +21,6 @@ import {
     FactsBox,
     FormError,
     ListBox,
-    ListHeader,
     ListRow,
     ListRows,
     ListSkeleton,
@@ -30,11 +37,18 @@ import {
     inputClass,
     matchesQuery,
 } from './ConnectionsUi'
+import {
+    InstallPluginModal,
+    MarketplaceSection,
+    PluginDetailsModal,
+    RUNS_COMMANDS,
+} from './Marketplace'
+import { PluginSecretModal } from './PluginSecretModal'
 
 import type { ApiMarketplacePlugin, ApiPlugin } from '../api/plugins'
 
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
-import { listEmptyClass } from '@/features/profile/components/settingsStyles'
+import { listEmptyClass, sectionGapClass } from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
 import { apiErrorMessage } from '@/shared/lib/apiErrorMessage'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -43,8 +57,6 @@ import { cn } from '@/shared/lib/utils'
 // plugins in the cli's format (plugin.json, skills/, mcp.json), from the built-in
 // marketplace or a public github repository. cloud sessions get their files, skills and
 // mcp servers in the sandbox
-
-const RUNS_COMMANDS = 'Plugins can run commands in your sessions.'
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
@@ -74,15 +86,17 @@ export const PluginsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     )
 }
 
-/** marketplace rows shown before "Show all": 5 on a phone, 8 on desktop (U6-A) */
-const MARKETPLACE_FIRST = { phone: 5, desktop: 8 }
-
 /** "Drive a real browser... · 1 MCP": the grey line of an installed plugin (G1) */
 const pluginLine = (plugin: ApiPlugin) =>
     [plugin.description || plugin.source, describeContents(plugin)].filter(Boolean).join(' · ')
 
+/** the amber words of a row whose plugin misses a secret (IN2) */
+const needsWords = (missing: string[]) =>
+    missing.length === 1 ? 'Needs a secret' : 'Needs secrets'
+
 const PluginsList: React.FC = () => {
     const { toItem, openAdd } = useConnectionsNav()
+    const location = useLocation()
     const isPhone = useIsPhone()
     const {
         plugins,
@@ -96,13 +110,15 @@ const PluginsList: React.FC = () => {
         uninstall,
         update,
     } = usePlugins({ withMarketplace: true })
+    const { secrets, missingFor } = usePluginSecrets()
     const [query, setQuery] = React.useState('')
     const [uninstalling, setUninstalling] = React.useState<ApiPlugin | null>(null)
+    const [details, setDetails] = React.useState<ApiMarketplacePlugin | null>(null)
     const [installing, setInstalling] = React.useState<ApiMarketplacePlugin | null>(null)
+    const [addingSecret, setAddingSecret] = React.useState<string | null>(null)
     const [busy, setBusy] = React.useState<string | null>(null)
     const [justInstalled, setJustInstalled] = React.useState<string | null>(null)
     const [actionError, setActionError] = React.useState<string | null>(null)
-    const [showAll, setShowAll] = React.useState(false)
 
     /** runs a change from a row; a change the server refuses shows above the list */
     const run = async (name: string, change: () => Promise<unknown>, fallback: string) => {
@@ -130,213 +146,217 @@ const PluginsList: React.FC = () => {
     const catalog = notInstalled.filter((entry) =>
         matchesQuery(query, entry.name, entry.description, entry.category)
     )
-    const first = isPhone ? MARKETPLACE_FIRST.phone : MARKETPLACE_FIRST.desktop
-    // a search shows every match
-    const isCut = !showAll && !query.trim() && catalog.length > first
-    const shown = isCut ? catalog.slice(0, first) : catalog
+    // MK7-A: the search covers both lists, so it counts both
+    const searchCount = plugins.length + notInstalled.length
 
-    /** Install. an installed plugin leaves the list, its row in Installed says "Installed" */
-    const installControl = (entry: ApiMarketplacePlugin) => {
-        return (
-            <SecondaryButton small disabled={busy !== null} onClick={() => setInstalling(entry)}>
-                {busy === entry.name ? (
-                    <>
-                        <Spinner />
-                        Installing
-                    </>
-                ) : (
-                    'Install'
-                )}
-            </SecondaryButton>
+    // MC3-A: "From marketplace" on the MCPs tab opens this tab at the marketplace
+    React.useEffect(() => {
+        if (location.hash !== '#marketplace' || marketplaceLoading) return
+        document.getElementById('marketplace')?.scrollIntoView({ block: 'start' })
+    }, [location.hash, marketplaceLoading])
+
+    const confirmInstall = (entry: ApiMarketplacePlugin) => {
+        const missing = missingFor(entry.env)
+        setInstalling(null)
+        setDetails(null)
+        void run(entry.name, () => install(entry.name), 'Could not install the plugin').then(
+            (ok) => {
+                if (!ok) return
+                setJustInstalled(entry.name)
+                // MK5-A: "Install, add secrets next" asks for the first missing secret
+                if (missing.length > 0) setAddingSecret(missing[0])
+            }
         )
     }
-
-    const showAllLabel = `Show all ${catalog.length}`
 
     return (
         <div className="flex flex-col gap-4">
             <div className="flex items-center gap-2">
-                <SearchInput value={query} onChange={setQuery} placeholder="Search plugins" />
+                <SearchInput
+                    value={query}
+                    onChange={setQuery}
+                    placeholder={
+                        searchCount > 0 ? `Search ${searchCount} plugins` : 'Search plugins'
+                    }
+                />
                 <span className="hidden md:block flex-1" />
                 <PrimaryButton onClick={() => openAdd('repo')}>Add plugin</PrimaryButton>
             </div>
             <FormError>{actionError}</FormError>
 
-            {/* G3: no empty box. the installed list shows once there is a plugin */}
-            {(isLoading || loadFailed || plugins.length > 0) && (
-                <section className="flex flex-col" aria-label="Installed">
-                    <SettingsSectionHeading title="Installed" />
-                    <ListBox>
-                        {isLoading ? (
-                            <ListSkeleton />
-                        ) : loadFailed ? (
-                            <EmptyRow>Could not load plugins</EmptyRow>
-                        ) : filtered.length === 0 ? (
-                            <div className={listEmptyClass}>No plugins match</div>
-                        ) : (
-                            <ListRows>
-                                {filtered.map((plugin) => (
-                                    <ListRow
-                                        key={plugin.name}
-                                        onClick={() => toItem('plugins', plugin.name)}
-                                    >
-                                        <span className={cn(!plugin.enabled && 'opacity-50')}>
-                                            <LogoTile
-                                                logo={logoForPlugin(plugin)}
-                                                name={plugin.name}
-                                            />
-                                        </span>
-                                        <span className="flex-1 min-w-0 flex flex-col">
-                                            <span
-                                                className={cn(
-                                                    'truncate',
-                                                    plugin.enabled
-                                                        ? 'text-[#D6D5C9]'
-                                                        : 'text-[#7B7A79]'
-                                                )}
+            {/* L3: 28px between sections, 16px only under the toolbar */}
+            <div className={cn('flex flex-col', sectionGapClass)}>
+                {/* G3: no empty box. the installed list shows once there is a plugin */}
+                {(isLoading || loadFailed || plugins.length > 0) && (
+                    <section className="flex flex-col" aria-label="Installed">
+                        <SettingsSectionHeading title="Installed" />
+                        <ListBox>
+                            {isLoading ? (
+                                <ListSkeleton />
+                            ) : loadFailed ? (
+                                <EmptyRow>Could not load plugins</EmptyRow>
+                            ) : filtered.length === 0 ? (
+                                <div className={listEmptyClass}>No plugins match</div>
+                            ) : (
+                                <ListRows>
+                                    {filtered.map((plugin) => {
+                                        const missing = plugin.enabled ? missingFor(plugin.env) : []
+                                        return (
+                                            <ListRow
+                                                key={plugin.name}
+                                                onClick={() => toItem('plugins', plugin.name)}
                                             >
-                                                {plugin.name}
-                                            </span>
-                                            <span className="text-[12px] text-[#7B7A79] truncate">
-                                                {pluginLine(plugin)}
-                                            </span>
-                                        </span>
-                                        <span className="flex items-center justify-end gap-2 shrink-0">
-                                            {plugin.name === justInstalled && (
-                                                <DoneHint>Installed</DoneHint>
-                                            )}
-                                            {plugin.updateAvailable && (
-                                                <Pill tone="warn">Update</Pill>
-                                            )}
-                                            <Switch
-                                                checked={plugin.enabled}
-                                                label={`Turn ${plugin.name} on or off`}
-                                                onChange={(on) =>
-                                                    void run(
-                                                        plugin.name,
-                                                        () => setEnabled(plugin.name, on),
-                                                        'Could not update the plugin'
-                                                    )
-                                                }
-                                            />
-                                            <MoreMenu
-                                                label={`${plugin.name} options`}
-                                                items={[
-                                                    {
-                                                        label: 'Open',
-                                                        onClick: () =>
-                                                            toItem('plugins', plugin.name),
-                                                    },
-                                                    {
-                                                        label: 'Update',
-                                                        hidden: busy === plugin.name,
-                                                        onClick: () =>
+                                                <span
+                                                    className={cn(!plugin.enabled && 'opacity-50')}
+                                                >
+                                                    <LogoTile
+                                                        logo={logoForPlugin(plugin)}
+                                                        name={plugin.name}
+                                                    />
+                                                </span>
+                                                <span className="flex-1 min-w-0 flex flex-col">
+                                                    <span
+                                                        className={cn(
+                                                            'truncate',
+                                                            plugin.enabled
+                                                                ? 'text-[#D6D5C9]'
+                                                                : 'text-[#7B7A79]'
+                                                        )}
+                                                    >
+                                                        {plugin.name}
+                                                    </span>
+                                                    {/* IN2-A: on a phone the line names the secret */}
+                                                    {isPhone && missing.length > 0 ? (
+                                                        <span className="text-[12px] text-[#E5B567] truncate">
+                                                            {needsSecretsLabel(missing)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-[12px] text-[#7B7A79] truncate">
+                                                            {pluginLine(plugin)}
+                                                        </span>
+                                                    )}
+                                                </span>
+                                                <span className="flex items-center justify-end gap-2 shrink-0">
+                                                    {plugin.name === justInstalled &&
+                                                        missing.length === 0 && (
+                                                            <DoneHint>Installed</DoneHint>
+                                                        )}
+                                                    {!isPhone && missing.length > 0 && (
+                                                        <>
+                                                            <span
+                                                                className="text-[12.5px] text-[#E5B567]"
+                                                                title={missing.join(', ')}
+                                                            >
+                                                                {needsWords(missing)}
+                                                            </span>
+                                                            <SecondaryButton
+                                                                small
+                                                                onClick={() =>
+                                                                    setAddingSecret(missing[0])
+                                                                }
+                                                            >
+                                                                Add secret
+                                                            </SecondaryButton>
+                                                        </>
+                                                    )}
+                                                    {plugin.updateAvailable && (
+                                                        <Pill tone="warn">Update</Pill>
+                                                    )}
+                                                    <Switch
+                                                        checked={plugin.enabled}
+                                                        label={`Turn ${plugin.name} on or off`}
+                                                        onChange={(on) =>
                                                             void run(
                                                                 plugin.name,
-                                                                () => update(plugin.name),
+                                                                () => setEnabled(plugin.name, on),
                                                                 'Could not update the plugin'
-                                                            ),
-                                                    },
-                                                    {
-                                                        label: 'Uninstall',
-                                                        danger: true,
-                                                        onClick: () => setUninstalling(plugin),
-                                                    },
-                                                ]}
-                                            />
-                                        </span>
-                                    </ListRow>
-                                ))}
-                            </ListRows>
-                        )}
-                    </ListBox>
-                </section>
-            )}
-
-            <section className="flex flex-col" aria-label="Marketplace">
-                <SettingsSectionHeading title="Marketplace" description="Picked by December." />
-                {marketplaceLoading ? (
-                    <ListBox>
-                        <ListSkeleton />
-                    </ListBox>
-                ) : marketplaceFailed ? (
-                    <ListBox>
-                        <EmptyRow>Could not load the marketplace</EmptyRow>
-                    </ListBox>
-                ) : catalog.length === 0 ? (
-                    <ListBox>
-                        <div className={listEmptyClass}>
-                            {query.trim()
-                                ? `No results for "${query.trim()}"`
-                                : allEntries.length > 0
-                                  ? 'Every plugin is installed'
-                                  : 'The marketplace is empty'}
-                        </div>
-                    </ListBox>
-                ) : (
-                    // one list box like the MCPs and Skills tabs (SL4): first rows, then Show all
-                    <ListBox>
-                        <ListRows>
-                            {shown.map((entry) => (
-                                <ListRow key={entry.name}>
-                                    <LogoTile
-                                        logo={logoForCatalogName(entry.name)}
-                                        name={entry.name}
-                                    />
-                                    <span className="flex-1 min-w-0 flex flex-col">
-                                        <span className="truncate text-[#D6D5C9]">
-                                            {entry.name}
-                                        </span>
-                                        <span className="text-[12px] text-[#7B7A79] truncate">
-                                            {entry.description}
-                                        </span>
-                                    </span>
-                                    {installControl(entry)}
-                                </ListRow>
-                            ))}
-                            {isCut && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowAll(true)}
-                                    className="px-3.5 py-3 text-center text-[13px] text-[#9A9998] hover:text-[#D6D5C9] hover:bg-[#242424] transition-colors cursor-pointer"
-                                >
-                                    {showAllLabel}
-                                </button>
+                                                            )
+                                                        }
+                                                    />
+                                                    <MoreMenu
+                                                        label={`${plugin.name} options`}
+                                                        items={[
+                                                            {
+                                                                label: 'Open',
+                                                                icon: ArrowUpRight,
+                                                                onClick: () =>
+                                                                    toItem('plugins', plugin.name),
+                                                            },
+                                                            {
+                                                                label: 'Update',
+                                                                icon: RefreshCw,
+                                                                hidden: busy === plugin.name,
+                                                                onClick: () =>
+                                                                    void run(
+                                                                        plugin.name,
+                                                                        () => update(plugin.name),
+                                                                        'Could not update the plugin'
+                                                                    ),
+                                                            },
+                                                            {
+                                                                label: 'Uninstall',
+                                                                danger: true,
+                                                                onClick: () =>
+                                                                    setUninstalling(plugin),
+                                                            },
+                                                        ]}
+                                                    />
+                                                </span>
+                                            </ListRow>
+                                        )
+                                    })}
+                                </ListRows>
                             )}
-                        </ListRows>
-                    </ListBox>
+                        </ListBox>
+                    </section>
                 )}
-            </section>
 
-            <Modal
-                isOpen={installing !== null}
+                {marketplaceLoading || marketplaceFailed ? (
+                    <section className="flex flex-col" aria-label="Marketplace">
+                        <SettingsSectionHeading
+                            title="Marketplace"
+                            description="Picked by December."
+                        />
+                        <ListBox>
+                            {marketplaceLoading ? (
+                                <ListSkeleton />
+                            ) : (
+                                <EmptyRow>Could not load the marketplace</EmptyRow>
+                            )}
+                        </ListBox>
+                    </section>
+                ) : (
+                    <MarketplaceSection
+                        entries={catalog}
+                        query={query}
+                        catalogEmpty={allEntries.length === 0}
+                        busy={busy}
+                        missingFor={missingFor}
+                        onOpen={setDetails}
+                        onInstall={setInstalling}
+                    />
+                )}
+            </div>
+
+            <PluginDetailsModal
+                entry={details}
+                secrets={secrets}
+                busy={busy}
+                onClose={() => setDetails(null)}
+                onInstall={(entry) => {
+                    setDetails(null)
+                    setInstalling(entry)
+                }}
+                onAddSecret={setAddingSecret}
+            />
+            <InstallPluginModal
+                entry={installing}
+                secrets={secrets}
+                missing={installing ? missingFor(installing.env) : []}
                 onClose={() => setInstalling(null)}
-                title={`Install ${installing?.name ?? ''}?`}
-                description={RUNS_COMMANDS}
-                variant="premium"
-                showLogo={false}
-                sheetOnPhone
-            >
-                <form
-                    onSubmit={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        const entry = installing
-                        setInstalling(null)
-                        if (!entry) return
-                        void run(
-                            entry.name,
-                            () => install(entry.name),
-                            'Could not install the plugin'
-                        ).then((ok) => {
-                            if (ok) setJustInstalled(entry.name)
-                        })
-                    }}
-                    className="flex flex-col gap-4"
-                >
-                    <ModalActions onCancel={() => setInstalling(null)} submitLabel="Install" />
-                </form>
-            </Modal>
+                onConfirm={confirmInstall}
+            />
+            <PluginSecretModal name={addingSecret} onClose={() => setAddingSecret(null)} />
             <ConfirmModal
                 isOpen={uninstalling !== null}
                 title={`Uninstall ${uninstalling?.name ?? ''}?`}
@@ -363,10 +383,41 @@ const PluginsList: React.FC = () => {
     )
 }
 
+/** one row of "What it adds" and "Secrets" on a plugin page (IN3) */
+const ItemRow: React.FC<{
+    logo?: React.ReactNode
+    name: string
+    mono?: boolean
+    note?: string
+    children?: React.ReactNode
+}> = ({ logo, name, mono, note, children }) => (
+    <ListRow>
+        {logo}
+        <span className="flex-1 min-w-0 flex flex-col">
+            <span className={cn('truncate text-[#D6D5C9]', mono && 'font-mono text-[12.5px]')}>
+                {name}
+            </span>
+            {note && <span className="text-[12px] text-[#7B7A79] truncate">{note}</span>}
+        </span>
+        {children && <span className="flex items-center gap-2.5 shrink-0">{children}</span>}
+    </ListRow>
+)
+
+/** "MCP server · npx", "MCP server · mcp.linear.app" */
+const serverNote = (server: ApiPlugin['mcpServers'][number]) => {
+    if (server.transport === 'stdio') {
+        const command = server.target.trim().split(/\s+/)[0]
+        return command ? `MCP server · ${command}` : 'MCP server'
+    }
+    return `MCP server · ${shortUrl(server.target)}`
+}
+
 const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
     const { toTab } = useConnectionsNav()
     const { plugins, isLoading, loadFailed, setEnabled, update, uninstall } = usePlugins()
+    const { secrets, ready: secretsReady, missingFor } = usePluginSecrets()
     const [isUninstalling, setIsUninstalling] = React.useState(false)
+    const [addingSecret, setAddingSecret] = React.useState<string | null>(null)
     const [busy, setBusy] = React.useState<'update' | 'uninstall' | 'switch' | null>(null)
     const [notice, setNotice] = React.useState<string | null>(null)
     const [error, setError] = React.useState<string | null>(null)
@@ -407,6 +458,8 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
         }
     }
 
+    const missing = missingFor(plugin.env)
+    const logo = logoForPlugin(plugin)
     const facts = [
         {
             label: 'Source',
@@ -425,36 +478,15 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
             label: 'Files',
             value: `${plural(plugin.fileCount, 'file', 'files')} · ${formatSize(plugin.sizeBytes)}`,
         },
-        ...(plugin.env.length > 0
-            ? [
-                  {
-                      label: 'Needs secrets',
-                      value: (
-                          <span className="font-mono text-[12.5px]">{plugin.env.join(', ')}</span>
-                      ),
-                  },
-              ]
-            : []),
     ]
-    const contents = [
-        ...plugin.skills.map((skill) => ({
-            key: `skill-${skill.name}`,
-            name: skill.name,
-            type: 'Skill',
-        })),
-        ...plugin.mcpServers.map((server) => ({
-            key: `mcp-${server.name}`,
-            name: server.name,
-            type: server.transport === 'stdio' ? 'MCP (command)' : 'MCP (url)',
-        })),
-    ]
+    const hasContents = plugin.skills.length > 0 || plugin.mcpServers.length > 0
 
     return (
         <div className="flex flex-col">
             {back}
             <DetailHeader
                 title={plugin.name}
-                logo={<LogoTile logo={logoForPlugin(plugin)} name={plugin.name} large />}
+                logo={<LogoTile logo={logo} name={plugin.name} large />}
             >
                 <Switch
                     checked={plugin.enabled}
@@ -512,33 +544,108 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                 <FormError>{error}</FormError>
             </div>
 
-            <div className="mb-6">
+            {/* IN3-A: what the plugin adds first, then its secrets, then the facts */}
+            <section className="flex flex-col mb-7" aria-label="What it adds">
+                <SettingsSectionHeading
+                    title="What it adds"
+                    description="Skills and MCPs your sessions get from it."
+                />
+                <ListBox>
+                    {!hasContents ? (
+                        <EmptyRow>No skills or MCPs</EmptyRow>
+                    ) : (
+                        <ListRows>
+                            {plugin.mcpServers.map((server) => (
+                                <ItemRow
+                                    key={`mcp-${server.name}`}
+                                    logo={
+                                        <LogoTile
+                                            logo={
+                                                logo ??
+                                                (server.transport === 'stdio'
+                                                    ? undefined
+                                                    : logoForUrl(server.target))
+                                            }
+                                            name={server.name}
+                                        />
+                                    }
+                                    name={server.name}
+                                    note={serverNote(server)}
+                                >
+                                    {plugin.enabled && secretsReady && (
+                                        <span
+                                            className={cn(
+                                                'text-[12.5px]',
+                                                missing.length > 0
+                                                    ? 'text-[#E5B567]'
+                                                    : 'text-[#7B7A79]'
+                                            )}
+                                        >
+                                            {missing.length > 0 ? needsWords(missing) : 'Ready'}
+                                        </span>
+                                    )}
+                                </ItemRow>
+                            ))}
+                            {plugin.skills.map((skill) => (
+                                <ItemRow
+                                    key={`skill-${skill.name}`}
+                                    name={skill.name}
+                                    note={
+                                        skill.description ? `Skill · ${skill.description}` : 'Skill'
+                                    }
+                                />
+                            ))}
+                        </ListRows>
+                    )}
+                </ListBox>
+            </section>
+
+            {plugin.env.length > 0 && (
+                <section className="flex flex-col mb-7" aria-label="Secrets">
+                    <SettingsSectionHeading
+                        title="Secrets"
+                        description="Read from your Secrets page by name."
+                    />
+                    <ListBox>
+                        <ListRows>
+                            {plugin.env.map((name) => {
+                                const state = secretStateOf(name, secrets)
+                                return (
+                                    <ItemRow key={name} name={name} mono>
+                                        {secretsReady && (
+                                            <span
+                                                className={cn(
+                                                    'text-[12.5px]',
+                                                    state.kind === 'missing'
+                                                        ? 'text-[#E5B567]'
+                                                        : 'text-[#7B7A79]'
+                                                )}
+                                            >
+                                                {secretStateLabel(state)}
+                                            </span>
+                                        )}
+                                        {secretsReady && state.kind === 'missing' && (
+                                            <SecondaryButton
+                                                small
+                                                onClick={() => setAddingSecret(name)}
+                                            >
+                                                Add secret
+                                            </SecondaryButton>
+                                        )}
+                                    </ItemRow>
+                                )
+                            })}
+                        </ListRows>
+                    </ListBox>
+                </section>
+            )}
+
+            <section className="flex flex-col" aria-label="Details">
+                <SettingsSectionHeading title="Details" />
                 <FactsBox rows={facts} />
-            </div>
+            </section>
 
-            <ListBox>
-                <ListHeader>
-                    <span className="flex-1">Contains</span>
-                    <span className="w-[120px]">Type</span>
-                </ListHeader>
-                {contents.length === 0 ? (
-                    <EmptyRow>No skills or MCP servers</EmptyRow>
-                ) : (
-                    <ListRows>
-                        {contents.map((item) => (
-                            <ListRow key={item.key}>
-                                <span className="flex-1 min-w-0 truncate font-mono text-[12.5px] text-[#D6D5C9]">
-                                    {item.name}
-                                </span>
-                                <span className="w-[120px] shrink-0 text-right md:text-left text-[12.5px] text-[#7B7A79]">
-                                    {item.type}
-                                </span>
-                            </ListRow>
-                        ))}
-                    </ListRows>
-                )}
-            </ListBox>
-
+            <PluginSecretModal name={addingSecret} onClose={() => setAddingSecret(null)} />
             <ConfirmModal
                 isOpen={isUninstalling}
                 title={`Uninstall ${plugin.name}?`}

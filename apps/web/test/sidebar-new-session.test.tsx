@@ -136,9 +136,8 @@ describe('Sidebar Navigation - Create New Session', () => {
             </QueryClientProvider>
         )
 
-        // In collapsed sidebar, tooltip says 'Create new session'
-        const buttons = screen.getAllByRole('button')
-        const newButton = buttons.find((b) => b.textContent?.includes('Create new session'))
+        // In collapsed sidebar, the button is named 'Create new session'
+        const newButton = screen.getByRole('button', { name: 'Create new session' })
         expect(newButton).toBeDefined()
 
         await act(async () => {
@@ -521,17 +520,23 @@ describe('Sidebar Navigation - Create New Session', () => {
         expect(expandedNewBtn).toBeDefined()
         expect(expandedNewBtn!.getAttribute('type')).toBe('button')
         expect(expandedNewBtn!.className).toContain('cursor-pointer')
-        expect(expandedNewBtn!.innerHTML).toContain('left-[calc(100%+12px)]')
-        expect(expandedNewBtn!.innerHTML).not.toContain('left-[120px]')
+        // T7: the shared Tooltip at the right of the row, shown on hover
+        await act(async () => {
+            fireEvent.mouseEnter(expandedNewBtn!.parentElement!)
+        })
+        expect(screen.getByText('Create new session')).toBeDefined()
 
         const superCrewBtn = screen
             .getAllByRole('button')
             .find((b) => b.textContent?.includes('Super Crew'))
         expect(superCrewBtn).toBeDefined()
+        // E1-B: the row opens the Super Crew page (and shows as the current row there); the
+        // corner card only pops by itself
+        useAppStore.setState({ isSuperCrewOpen: true })
         await act(async () => {
             fireEvent.click(superCrewBtn!)
         })
-        expect(useAppStore.getState().isSuperCrewOpen).toBe(true)
+        expect(useAppStore.getState().isSuperCrewOpen).toBe(false)
         expect(superCrewBtn!.className).toContain('bg-[#1F1F1F]')
     })
 
@@ -559,9 +564,9 @@ describe('Sidebar Navigation - Create New Session', () => {
         expect(superCrewBtn).toBeDefined()
         expect(searchBtn).toBeDefined()
 
-        // Open SuperCrewCard first
+        // the card is open (it pops by itself; the sidebar row opens the page instead)
         await act(async () => {
-            fireEvent.click(superCrewBtn!)
+            useAppStore.setState({ isSuperCrewOpen: true })
         })
         expect(useAppStore.getState().isSuperCrewOpen).toBe(true)
 
@@ -572,9 +577,9 @@ describe('Sidebar Navigation - Create New Session', () => {
         expect(useAppStore.getState().isSuperCrewOpen).toBe(false)
         expect(screen.getByPlaceholderText('Search')).toBeDefined()
 
-        // Opening SuperCrewCard closes SearchModal
+        // the card opening closes SearchModal
         await act(async () => {
-            fireEvent.click(superCrewBtn!)
+            useAppStore.setState({ isSuperCrewOpen: true })
         })
         expect(useAppStore.getState().isSuperCrewOpen).toBe(true)
         expect(screen.queryByPlaceholderText('Search')).toBeNull()

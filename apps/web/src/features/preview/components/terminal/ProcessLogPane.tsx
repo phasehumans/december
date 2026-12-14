@@ -9,6 +9,7 @@ import type { Terminal } from '@xterm/xterm'
 
 import { terminalAPI } from '@/features/preview/api/terminal'
 import { terminalFontSize } from '@/features/preview/lib/terminalHelpers'
+import { ApiError } from '@/shared/api/client'
 
 // a read every 2.5 s: with the process list every 5 s, well under the 60 a minute limit
 const LOG_POLL_MS = 2500
@@ -92,8 +93,13 @@ export const ProcessLogPane: React.FC<ProcessLogPaneProps> = ({
                 }
             } catch (error) {
                 // a paused computer or an ended process: the next show reads again
-                console.warn('[ProcessLogPane] could not read the log', error)
                 again = false
+                if (error instanceof ApiError && error.status === 404) {
+                    // the process is no longer in the list: it ended, its log stays as read
+                    if (isCurrent) setIsRunning(false)
+                } else {
+                    console.warn('[ProcessLogPane] could not read the log', error)
+                }
             }
             if (isCurrent && again) timer = window.setTimeout(() => void read(), LOG_POLL_MS)
         }

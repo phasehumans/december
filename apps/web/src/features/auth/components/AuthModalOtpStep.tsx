@@ -24,8 +24,8 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
         <div className="flex flex-col">
             <div className="flex flex-col items-center text-center mb-6">
                 <AuthModalBrand />
-                <h2 className="mt-3 font-sans text-[13px] font-medium text-white">{title}</h2>
-                <p className="mt-1 font-sans text-xs sm:text-[13px] text-[#888888] leading-relaxed">
+                <h2 className="mt-3 font-sans text-[16px] font-medium text-white">{title}</h2>
+                <p className="mt-1 font-sans text-[13px] text-[#8F8E8D] leading-relaxed">
                     Enter the code we sent to{' '}
                     <span className="text-white font-medium break-all">{email}</span>
                 </p>
@@ -48,13 +48,13 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
                             onPaste={index === 0 ? onPaste : undefined}
                             disabled={isPending}
                             autoFocus={index === 0}
-                            className="w-10 h-11 text-center font-mono text-lg font-medium bg-[#141414] border border-[#2A2A2A] rounded-md text-white caret-white outline-none focus:border-[#525252] transition-all"
+                            className="w-10 h-11 text-center font-mono text-lg font-medium bg-[#141414] border border-[#2A2A2A] rounded-md text-white caret-white outline-none focus:border-[#525252] transition-colors"
                         />
                     ))}
                 </div>
 
                 {errorMessage && (
-                    <p className="font-sans text-xs text-red-400 px-1 text-center">
+                    <p className="font-sans text-[13px] text-[#F87171] px-1 text-center">
                         {errorMessage}
                     </p>
                 )}
@@ -64,11 +64,11 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
                     disabled={otp.some((digit) => !digit) || isPending}
                     className={`${authPrimaryButtonClass} mt-1`}
                 >
-                    {isPending ? 'Verifying...' : 'Continue'}
+                    {isPending ? 'Verifying…' : 'Continue'}
                 </button>
             </form>
 
-            <div className="mt-5 flex flex-col items-center gap-2 font-sans text-xs text-[#888888]">
+            <div className="mt-5 flex flex-col items-center gap-2 font-sans text-[13px] text-[#8F8E8D]">
                 <span>
                     Didn't get it?{' '}
                     <button
@@ -77,7 +77,7 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
                         disabled={isPending || isResendPending}
                         className={authTextLinkClass}
                     >
-                        {isResendPending ? 'Sending...' : 'Resend code'}
+                        {isResendPending ? 'Sending…' : 'Resend code'}
                     </button>
                 </span>
                 <button

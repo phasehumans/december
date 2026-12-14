@@ -51,7 +51,14 @@ export const AccountNotificationsSection: React.FC<AccountNotificationsSectionPr
                 />
             </SettingsRow>
             {showPush && (
-                <SettingsRow label="Browser push" hint={push.error ?? undefined}>
+                // why the switch is off shows in the row's grey line, not only on hover (P6)
+                <SettingsRow
+                    label="Browser push"
+                    hint={
+                        push.error ??
+                        (push.state === 'blocked' ? 'Blocked in your browser settings' : undefined)
+                    }
+                >
                     <Switch
                         label="Browser push"
                         checked={push.state === 'on'}
@@ -74,7 +81,7 @@ export const AccountNotificationsSection: React.FC<AccountNotificationsSectionPr
                     onChange={(value) => onNotificationChange({ notifyProductUpdates: value })}
                 />
             </SettingsRow>
-            <SettingsRow label="Security alerts">
+            <SettingsRow label="Security alerts" hint="Always on">
                 <Switch
                     label="Security alerts"
                     checked

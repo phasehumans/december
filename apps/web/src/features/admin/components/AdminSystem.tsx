@@ -49,18 +49,19 @@ const SERVICE_TEXT: Record<PublicState, string> = {
     downtime: 'Down',
     maintenance: 'Maintenance',
 }
+// the admin chart palette (AdminCharts), so every status colour on the page is one set (M8)
 const STATE_COLOR: Record<PublicState, string> = {
-    operational: '#4ade80',
-    degraded: '#fbbf24',
-    maintenance: '#60a5fa',
-    downtime: '#f87171',
+    operational: CHART_COLORS.green,
+    degraded: CHART_COLORS.amber,
+    maintenance: CHART_COLORS.blue,
+    downtime: CHART_COLORS.red,
 }
 const DAY_COLOR: Record<AdminPublicStatus['days'][number]['status'], string> = {
-    operational: '#4ade80',
-    recovered: '#fbbf24',
-    degraded: '#fbbf24',
-    maintenance: '#60a5fa',
-    downtime: '#f87171',
+    operational: CHART_COLORS.green,
+    recovered: CHART_COLORS.amber,
+    degraded: CHART_COLORS.amber,
+    maintenance: CHART_COLORS.blue,
+    downtime: CHART_COLORS.red,
     not_monitored: '#2A2A2A',
 }
 const BARS = 90
@@ -97,7 +98,7 @@ const PublicStatus: React.FC<{ status: AdminPublicStatus | undefined; error: unk
 
     if (error || (status && !status.available)) {
         return (
-            <div className="bg-[#191919] border border-[#242323] rounded-xl p-4 flex flex-col gap-2">
+            <div className="bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl p-4 flex flex-col gap-2">
                 <span className="flex items-center gap-2 text-[14px] text-[#EDEDED]">
                     <Dot color="#6B6A68" />
                     Cannot load the public status
@@ -115,7 +116,7 @@ const PublicStatus: React.FC<{ status: AdminPublicStatus | undefined; error: unk
     return (
         <section
             aria-label="Public status"
-            className="bg-[#191919] border border-[#242323] rounded-xl p-4 flex flex-col gap-4"
+            className="bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl p-4 flex flex-col gap-4"
         >
             <div className="flex items-center justify-between gap-3 flex-wrap">
                 <span className="flex items-center gap-2 text-[15px] text-[#EDEDED]">
@@ -126,7 +127,7 @@ const PublicStatus: React.FC<{ status: AdminPublicStatus | undefined; error: unk
             </div>
 
             {status.announcement && (
-                <p className="text-[13px] text-[#F2C07B] bg-[#3A2A14]/50 rounded-lg px-3 py-2 break-words">
+                <p className="text-[13px] text-[#E5B567] bg-[#E5B567]/10 rounded-lg px-3 py-2 break-words">
                     {status.announcement}
                 </p>
             )}
@@ -245,7 +246,7 @@ const Card: React.FC<{
     <section
         aria-label={title}
         className={cn(
-            'bg-[#191919] border border-[#242323] rounded-xl px-4 py-3.5 flex flex-col gap-3 min-w-0',
+            'bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl px-4 py-3.5 flex flex-col gap-3 min-w-0',
             className
         )}
     >
@@ -413,7 +414,7 @@ const QueuesCard: React.FC<{ queues: AdminHealth['queues'] }> = ({ queues }) => 
                             <td
                                 className={cn(
                                     'px-1 py-1 text-right',
-                                    queue.failed > 0 && 'text-[#F28B82]'
+                                    queue.failed > 0 && 'text-[#F87171]'
                                 )}
                             >
                                 {queue.failed}
@@ -450,12 +451,12 @@ const WorkersCard: React.FC<{ worker: AdminHealth['worker'] }> = ({ worker }) =>
 )
 
 const DEPLOY_COLOR: Record<string, string> = {
-    success: '#4ade80',
-    failure: '#f87171',
-    active: '#fbbf24',
-    idle: '#fbbf24',
-    canceled: '#6B6A68',
-    skipped: '#6B6A68',
+    success: CHART_COLORS.green,
+    failure: CHART_COLORS.red,
+    active: CHART_COLORS.amber,
+    idle: CHART_COLORS.amber,
+    canceled: CHART_COLORS.grey,
+    skipped: CHART_COLORS.grey,
 }
 const DEPLOY_TEXT: Record<string, string> = {
     success: 'Live',
@@ -477,10 +478,10 @@ const loadColor = (ms: number | null) =>
     ms === null
         ? 'text-[#7B7A79]'
         : ms <= 2500
-          ? 'text-[#7FD49A]'
+          ? 'text-[#4ADE80]'
           : ms <= 4000
-            ? 'text-[#F2C07B]'
-            : 'text-[#F28B82]'
+            ? 'text-[#E5B567]'
+            : 'text-[#F87171]'
 
 /**
  * C3, C4, C5 in one small card: the last deploy of each site, the last 24 hours at
@@ -529,7 +530,7 @@ const CloudflareCard: React.FC<{
                                     {latest?.message ? ` · ${latest.message}` : ''}
                                 </span>
                                 {project.error ? (
-                                    <span className="text-[12px] text-[#F28B82] truncate">
+                                    <span className="text-[12px] text-[#F87171] truncate">
                                         {project.error}
                                     </span>
                                 ) : latest ? (
@@ -550,12 +551,12 @@ const CloudflareCard: React.FC<{
 
             {/* C4 */}
             {cloudflareError(edge) ? (
-                <span className="text-[12px] text-[#F28B82]">Edge: {cloudflareError(edge)}</span>
+                <span className="text-[12px] text-[#F87171]">Edge: {cloudflareError(edge)}</span>
             ) : (
                 edgeData && (
                     <Field label="Last 24 hours">
                         {edgeData.requests.toLocaleString()} requests ·{' '}
-                        <span className={cn(edgeData.serverErrors > 0 && 'text-[#F28B82]')}>
+                        <span className={cn(edgeData.serverErrors > 0 && 'text-[#F87171]')}>
                             {edgeData.serverErrors} 5xx
                         </span>{' '}
                         · {edgeData.blocked} blocked
@@ -566,7 +567,7 @@ const CloudflareCard: React.FC<{
 
             {/* C5: the 75th percentile page load of real visitors */}
             {cloudflareError(speed) ? (
-                <span className="text-[12px] text-[#F28B82]">
+                <span className="text-[12px] text-[#F87171]">
                     Page speed: {cloudflareError(speed)}
                 </span>
             ) : (

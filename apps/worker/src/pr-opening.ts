@@ -104,6 +104,27 @@ export const gitStepFailure = (data: {
     }
 }
 
+export const GIT_ACCESS_LOST = 'GIT_ACCESS_LOST'
+
+/** a push the git host refused because December cannot reach the repo (R6) */
+export const isAccessFailure = (output: string): boolean =>
+    /repository not found|permission to .* denied|authentication failed|could not read username|terminal prompts disabled|returned error: 40[34]|403|access denied|not authorized/i.test(
+        output
+    )
+
+/**
+ * The error event when December lost access to the repo, or never had a token for it (R6).
+ * The commit stays on the task branch in the sandbox, so Retry push works after reconnect.
+ */
+export const gitAccessLost = (data: { repoPath: string; branch: string; hadToken: boolean }) => {
+    const { repoPath, branch, hadToken } = data
+    const first = hadToken
+        ? `December lost access to ${repoPath}.`
+        : `December can't push to ${repoPath}.`
+    const error = `${first} Your work is saved on ${branch} in this computer.`
+    return { type: 'AgentError', code: GIT_ACCESS_LOST, error, message: error }
+}
+
 /**
  * The user as a commit author, from the account on the git host. The no-reply address of
  * the host is used when the email is not known. null when the account is not known.

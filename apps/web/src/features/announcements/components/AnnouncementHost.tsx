@@ -126,7 +126,7 @@ export const AnnouncementHost: React.FC<{ isHome: boolean }> = ({ isHome }) => {
             pictureUrl={pictureUrl ?? null}
             onAction={act}
             onLater={later}
-            className="fixed z-[200] right-4 bottom-4 animate-in fade-in slide-in-from-bottom-2 duration-300"
+            className="fixed z-[200] right-4 bottom-4 animate-popover-in"
         />,
         document.body
     )

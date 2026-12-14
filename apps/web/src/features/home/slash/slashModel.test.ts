@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 
 import {
     buildSlashItems,
-    getSlashGroupLabel,
     parseRenameCommand,
     parseSlashToken,
     replaceSlashToken,
@@ -101,26 +100,6 @@ describe('buildSlashItems', () => {
         })
         expect(items).toHaveLength(4)
         expect(items.every((item) => item.type === 'skill')).toBe(true)
-    })
-})
-
-describe('getSlashGroupLabel', () => {
-    test('a list of commands only has no labels', () => {
-        const items = build()
-        expect(items.map((_, index) => getSlashGroupLabel(items, index))).toEqual(
-            items.map(() => null)
-        )
-    })
-
-    test('with skills, each group starts with its label', () => {
-        const items = build({ skills, token: atStart('e') })
-        const labels = items
-            .map((item, index) => [item.name, getSlashGroupLabel(items, index)] as const)
-            .filter(([, label]) => label !== null)
-        expect(labels[0][1]).toBe('Commands')
-        expect(labels).toContainEqual(['write-tests', 'Skills'])
-        expect(labels).toContainEqual(['release-notes', 'release-kit'])
-        expect(labels).toHaveLength(3)
     })
 })
 

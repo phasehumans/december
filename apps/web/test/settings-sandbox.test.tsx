@@ -272,7 +272,7 @@ describe('sandbox settings page (#637)', () => {
             running = []
             wrap(<ProfileSandboxSettings />)
 
-            const empty = await screen.findByRole('heading', { name: 'No sandbox runs now' })
+            const empty = await screen.findByRole('heading', { name: 'No computer runs now' })
             expect(empty.parentElement!.querySelector('svg')).not.toBeNull()
             expect(screen.queryByText(/running$/)).toBeNull()
             expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull()
@@ -287,7 +287,7 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
 
             expect(screen.getByTestId('running-skeleton')).toBeDefined()
-            expect(screen.queryByText('No sandbox runs now')).toBeNull()
+            expect(screen.queryByText('No computer runs now')).toBeNull()
 
             await act(async () => pending.resolve({ items: sampleRunning() }))
             expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
@@ -302,14 +302,14 @@ describe('sandbox settings page (#637)', () => {
             })
             wrap(<ProfileSandboxSettings />)
 
-            expect(await screen.findByText('Could not load the running sandboxes.')).toBeDefined()
+            expect(await screen.findByText('Could not load the running computers.')).toBeDefined()
             // the limits still load on their own
             expect(await screen.findByRole('radio', { name: '10 min' })).toBeDefined()
 
             fail = false
             fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
             expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
-            expect(screen.queryByText('Could not load the running sandboxes.')).toBeNull()
+            expect(screen.queryByText('Could not load the running computers.')).toBeNull()
         })
 
         test('reads the list again when the window gets focus', async () => {
@@ -344,7 +344,7 @@ describe('sandbox settings page (#637)', () => {
             await waitFor(() => expect(sandboxAPI.getRunning).toHaveBeenCalledTimes(2))
 
             expect(countOf('fix-login-redirect')).toBe(2)
-            expect(screen.queryByText('Could not load the running sandboxes.')).toBeNull()
+            expect(screen.queryByText('Could not load the running computers.')).toBeNull()
         })
     })
 
@@ -581,7 +581,7 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
             await screen.findAllByText('fix-login-redirect')
             fireEvent.click(screen.getByRole('button', { name: 'Stop all' }))
-            expect(await screen.findByText('Stop all 2 sandboxes?')).toBeDefined()
+            expect(await screen.findByText('Stop all 2 computers?')).toBeDefined()
             expect(stopAllCalls).toBe(0)
 
             const confirm = screen
@@ -634,7 +634,7 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
             await screen.findByText('rm -rf*')
             fireEvent.click(screen.getByRole('button', { name: 'Actions for rm -rf*' }))
-            fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
             await waitFor(() => expect(savedRules).toEqual([['git push --force*']]))
             await waitFor(() => expect(screen.queryByText('rm -rf*')).toBeNull())
         })
@@ -709,7 +709,7 @@ describe('sandbox settings page (#637)', () => {
             expect(screen.getByTestId('limits-skeleton')).toBeDefined()
             expect(screen.queryByRole('radio', { name: '10 min' })).toBeNull()
             // the page heading and the running list do not wait for the settings
-            expect(screen.getByText('Sandbox')).toBeDefined()
+            expect(screen.getByText('Computer')).toBeDefined()
             expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
 
             await act(async () => pending.resolve({ idleStopMinutes: 60, archiveAfterDays: 30 }))
@@ -766,7 +766,7 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
 
             await screen.findByRole('radio', { name: '10 min' })
-            expect(screen.queryByText('Machine size')).toBeNull()
+            expect(screen.queryByText('Computer size')).toBeNull()
             expect(screen.queryByRole('radio', { name: 'Large' })).toBeNull()
             expect(screen.queryByText('Demo')).toBeNull()
         })
@@ -776,7 +776,7 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
 
             expect(await screen.findByRole('radio', { name: 'Large' })).toBeDefined()
-            expect(screen.getByRole('heading', { name: 'Machine size' })).toBeDefined()
+            expect(screen.getByRole('heading', { name: 'Computer size' })).toBeDefined()
             expect(screen.getAllByText('Demo').length).toBe(1)
 
             fireEvent.click(screen.getByRole('radio', { name: 'Large' }))

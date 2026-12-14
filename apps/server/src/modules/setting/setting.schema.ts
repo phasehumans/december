@@ -63,6 +63,21 @@ export const updateOnboardingSchema = z
 // the same limit as the box in the web app
 export const FEEDBACK_MAX_LENGTH = 5000
 
+// the kinds of problem a session report can name (RP-B)
+export const FEEDBACK_REASONS = ['wrong_result', 'stuck', 'error', 'broke_code', 'other'] as const
+
+// the error card a report was sent from (X1-A). the web cleans keys, emails and paths out
+// of the text first; the service keeps at most FEEDBACK_ERROR_TEXT_MAX of it
+const feedbackErrorSchema = z
+    .object({
+        code: z.string().trim().max(80).optional(),
+        provider: z.string().trim().max(80).optional(),
+        providerName: z.string().trim().max(80).optional(),
+        title: z.string().trim().min(1, 'the error needs a title').max(200),
+        text: z.string().max(20000).optional(),
+    })
+    .strict()
+
 export const submitFeedbackSchema = z
     .object({
         rating: z.enum(['sad', 'neutral', 'happy']).nullable(),
@@ -70,16 +85,30 @@ export const submitFeedbackSchema = z
         kind: z.enum(['feedback', 'report']).default('feedback'),
         // the session it was sent from. a report needs one
         sessionId: z.string().uuid().optional(),
+        // a report may be sent with only a reason or an error, and no note
         feedback: z
             .string({ message: 'feedback is required' })
             .trim()
-            .min(1, 'feedback cannot be empty')
             .max(FEEDBACK_MAX_LENGTH, `feedback must be at most ${FEEDBACK_MAX_LENGTH} characters`),
+        reason: z
+            .enum(FEEDBACK_REASONS, {
+                message: 'reason must be wrong_result, stuck, error, broke_code or other',
+            })
+            .optional(),
+        error: feedbackErrorSchema.optional(),
     })
     .strict()
     .refine((value) => value.kind !== 'report' || Boolean(value.sessionId), {
         message: 'a report needs a session',
         path: ['sessionId'],
+    })
+    .refine((value) => value.kind === 'report' || (!value.reason && !value.error), {
+        message: 'only a report takes a reason or an error',
+        path: ['kind'],
+    })
+    .refine((value) => value.feedback.length > 0 || Boolean(value.reason || value.error), {
+        message: 'feedback cannot be empty',
+        path: ['feedback'],
     })
 
 // "Set as default" in the prompt box (#632): plan first. a web page from before the "open

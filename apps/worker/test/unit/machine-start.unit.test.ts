@@ -41,7 +41,9 @@ const fakeRedis = (initial: Record<string, string> = {}) => {
 const fakeDeps = (
     options: {
         redis?: ReturnType<typeof fakeRedis>
-        wake?: 'RUNNING' | 'GONE' | 'SKIPPED'
+        wake?: 'RUNNING' | 'GONE' | 'SKIPPED' | 'FAILED'
+        /** the old sandbox is still on E2B */
+        stillThere?: boolean
         provisionFails?: boolean
         /** runs while the sandbox starts (a Cancel that comes during it) */
         during?: () => void
@@ -70,6 +72,10 @@ const fakeDeps = (
         pause: async (data) => {
             calls.push({ name: 'pause', data })
             return true
+        },
+        stillThere: async (data) => {
+            calls.push({ name: 'stillThere', data })
+            return options.stillThere ?? false
         },
         saveSession: async (data) => {
             calls.push({ name: 'saveSession', data })
@@ -135,6 +141,38 @@ describe('runMachineStart', () => {
         )
         expect(again.status).toBe('RUNNING')
         expect(names(gone.calls)).toContain('provision')
+    })
+
+    // a session got a new empty sandbox while its own, with the files, was still paused
+    it('a wake that fails while the sandbox is still there never makes a new one', async () => {
+        for (const action of ['start', 'resume'] as const) {
+            const { deps, calls } = fakeDeps({ wake: 'FAILED' })
+            const result = await runMachineStart(
+                job({ action, sandboxId: 'sbx-old', previousStatus: 'PAUSED' }),
+                deps
+            )
+            expect(result).toEqual({ status: 'FAILED' })
+            expect(names(calls)).not.toContain('provision')
+        }
+    })
+
+    it('Start on a stopped session wakes its sandbox when it is still on E2B', async () => {
+        const there = fakeDeps({ stillThere: true })
+        const result = await runMachineStart(
+            job({ sandboxId: 'sbx-old', previousStatus: 'STOPPED' }),
+            there.deps
+        )
+        expect(result).toEqual({ status: 'RUNNING', sandboxId: 'sbx-woken' })
+        expect(names(there.calls)).toEqual(['stillThere', 'wake'])
+
+        const gone = fakeDeps({ stillThere: false })
+        const fresh = await runMachineStart(
+            job({ sandboxId: 'sbx-old', previousStatus: 'STOPPED' }),
+            gone.deps
+        )
+        expect(fresh).toEqual({ status: 'RUNNING', sandboxId: 'sbx-new' })
+        expect(names(gone.calls)).toContain('provision')
+        expect(names(gone.calls)).not.toContain('wake')
     })
 
     it('a resume only wakes: a gone sandbox stays stopped', async () => {

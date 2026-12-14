@@ -2,6 +2,7 @@ import React from 'react'
 import { createPortal } from 'react-dom'
 
 import { BottomSheet, SheetHeader } from './BottomSheet'
+import { CloseButton } from './CloseButton'
 import { Icons } from './Icons'
 
 import { useBackToClose } from '@/shared/lib/useBackToClose'
@@ -17,6 +18,7 @@ interface ModalProps {
     description?: string
     children: React.ReactNode
     maxWidth?: string
+    /** kept so callers compile: every dialog now has the one (premium) look */
     variant?: 'default' | 'premium'
     showLogo?: boolean
     banner?: React.ReactNode
@@ -33,8 +35,7 @@ export const Modal: React.FC<ModalProps> = ({
     description,
     children,
     maxWidth = 'max-w-[480px]',
-    variant = 'default',
-    showLogo = true,
+    showLogo = false,
     banner,
     sheetOnPhone = false,
     onBackPress,
@@ -45,6 +46,23 @@ export const Modal: React.FC<ModalProps> = ({
     // sheet does this itself
     useBackToClose({ isOpen: isOpen && !asSheet, onClose: onBackPress ?? onClose })
 
+    // Esc closes the centered dialog. a menu or field inside it that used Esc first
+    // (defaultPrevented) keeps the dialog open. the bottom sheet does this itself
+    const onCloseRef = React.useRef(onClose)
+    React.useEffect(() => {
+        onCloseRef.current = onClose
+    }, [onClose])
+    React.useEffect(() => {
+        if (!isOpen || asSheet) return
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+            event.preventDefault()
+            onCloseRef.current()
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [isOpen, asSheet])
+
     if (!isOpen) return null
 
     if (asSheet) {
@@ -54,7 +72,24 @@ export const Modal: React.FC<ModalProps> = ({
                     isOpen
                     onClose={onClose}
                     ariaLabel={title}
-                    header={<SheetHeader title={title} />}
+                    header={
+                        <>
+                            {/* the banner sits under the handle, above the title (P2) */}
+                            {banner && (
+                                <div className="relative mb-3 overflow-hidden">
+                                    {banner}
+                                    {/* a sheet with a banner gets an X over the picture. it stops
+                                        the pointer down so the drag handle does not take the tap */}
+                                    <CloseButton
+                                        onClick={onClose}
+                                        onPointerDown={(e) => e.stopPropagation()}
+                                        className="absolute top-2 right-2.5 z-10 rounded-full bg-black/60 hover:bg-black/80 text-[#E1E1E1] hover:text-white"
+                                    />
+                                </div>
+                            )}
+                            <SheetHeader title={title} />
+                        </>
+                    }
                     avoidKeyboard
                 >
                     <div className="flex flex-col gap-3 px-1 pt-0.5 pb-1.5">
@@ -70,86 +105,48 @@ export const Modal: React.FC<ModalProps> = ({
         )
     }
 
-    if (variant === 'premium') {
-        const premiumMaxWidth = maxWidth === 'max-w-[480px]' ? 'max-w-[360px]' : maxWidth
-        return createPortal(
-            <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-auto">
-                <div
-                    className="absolute inset-0 bg-black/40 backdrop-blur-none"
-                    onClick={onClose}
-                />
-                <div
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label={title}
-                    className={`relative group w-full ${premiumMaxWidth} bg-[#1E1E1E] border border-[#272727] rounded-[20px] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200`}
-                >
-                    <button
-                        type="button"
-                        aria-label="Close"
-                        onClick={onClose}
-                        className={
-                            banner
-                                ? 'absolute top-3 right-3 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 flex items-center justify-center text-neutral-300 hover:text-white transition-all duration-200 focus:outline-none z-20 backdrop-blur-sm cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-                                : 'absolute top-5 right-5 text-neutral-500 hover:text-white transition-colors focus:outline-none z-10 cursor-pointer'
-                        }
-                    >
-                        <Icons.X
-                            className={banner ? 'w-4 h-4 stroke-[1.5]' : 'w-4.5 h-4.5 stroke-[1.5]'}
-                        />
-                    </button>
-
-                    {banner}
-
-                    <div className="p-6 sm:py-6.5 sm:px-6">
-                        <div className="flex flex-col mb-4.5">
-                            {showLogo && (
-                                <div className="mb-3.5 select-none inline-block text-[#D6D5D4]">
-                                    <Icons.DecemberLogo className="w-8 h-8" />
-                                </div>
-                            )}
-                            <h2 className="text-[18px] font-medium text-white tracking-tight leading-tight mb-1.5">
-                                {title}
-                            </h2>
-                            {description && (
-                                <p className="text-[13px] text-[#8F8E8D] leading-relaxed font-normal">
-                                    {description}
-                                </p>
-                            )}
-                        </div>
-                        {children}
-                    </div>
-                </div>
-            </div>,
-            document.body
-        )
-    }
-
+    // one dialog look for every caller (M5). the default width reads as the 360px dialog
+    const dialogMaxWidth = maxWidth === 'max-w-[480px]' ? 'max-w-[360px]' : maxWidth
     return createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-auto">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-none" onClick={onClose} />
+            <div className="absolute inset-0 bg-black/40" onClick={onClose} />
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={title}
-                className={`relative w-full ${maxWidth} bg-[#1E1E1E] border border-[#272727] rounded-xl shadow-2xl overflow-visible animate-in fade-in zoom-in-95 duration-200`}
+                className={`relative group w-full ${dialogMaxWidth} bg-[#1E1E1E] border border-[#272727] rounded-[20px] shadow-2xl overflow-hidden animate-popover-in`}
             >
-                <div className="p-6">
-                    <div className="flex items-start justify-between mb-4">
-                        <div>
-                            <h2 className="text-lg font-medium text-white mb-1">{title}</h2>
-                            {description && (
-                                <p className="text-sm text-neutral-400">{description}</p>
-                            )}
-                        </div>
-                        <button
-                            type="button"
-                            aria-label="Close"
-                            onClick={onClose}
-                            className="text-neutral-500 hover:text-white transition-colors"
-                        >
-                            <Icons.X className="w-5 h-5" />
-                        </button>
+                {banner ? (
+                    // over a banner: a dark round X, always shown on touch screens (P2)
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={onClose}
+                        className="absolute top-3 right-3 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 flex items-center justify-center text-[#E1E1E1] hover:text-white transition-[background-color,color,opacity] cursor-pointer opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                        <Icons.X className="w-4 h-4 stroke-[1.5]" />
+                    </button>
+                ) : (
+                    <CloseButton onClick={onClose} className="absolute top-4 right-4 z-10" />
+                )}
+
+                {banner}
+
+                <div className="p-6 sm:py-6.5 sm:px-6">
+                    <div className="flex flex-col mb-4.5">
+                        {showLogo && (
+                            <div className="mb-3.5 select-none inline-block text-[#D6D5D4]">
+                                <Icons.DecemberLogo className="w-8 h-8" />
+                            </div>
+                        )}
+                        <h2 className="text-[18px] font-medium text-white tracking-tight leading-tight mb-1.5 pr-6">
+                            {title}
+                        </h2>
+                        {description && (
+                            <p className="text-[13px] text-[#8F8E8D] leading-relaxed font-normal">
+                                {description}
+                            </p>
+                        )}
                     </div>
                     {children}
                 </div>

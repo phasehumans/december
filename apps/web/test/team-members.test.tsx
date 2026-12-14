@@ -268,7 +268,7 @@ describe('members page on the team api', () => {
         fireEvent.click(screen.getByRole('button', { name: 'View the audit log' }))
 
         await screen.findByText('Role changed')
-        expect(calls.some((c) => c.path === '/team/audit?page=1&limit=50')).toBe(true)
+        expect(calls.some((c) => c.path === '/team/audit?page=1&limit=10')).toBe(true)
         expect(screen.getByText('arjun@example.com · Member to Admin')).toBeDefined()
         expect(screen.getByText(/^Asha Rao · Nov 20/)).toBeDefined()
         // the actor of the second row has no account any more

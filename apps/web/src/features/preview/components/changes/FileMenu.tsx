@@ -10,23 +10,26 @@ import {
     MoreHorizontal,
 } from 'lucide-react'
 import React from 'react'
+import { createPortal } from 'react-dom'
 
 import type { FileLinks } from '@/features/preview/utils/diffView'
 
 import {
-    menuGap,
     menuIconClass,
     menuRowClass,
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
 import { BottomSheet, SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 /**
  * The ⋯ menu of a changed file (OP-A): Copy diff and Open file of the old hover icons, with
  * the places the file can open for real. The files live in the cloud sandbox, so the host
  * and VS Code for the Web open the pushed branch; before a push those rows are grey.
+ * Review CaB4w3o48ULcjs1vjC6vMb: drawn over the page so the pane never cuts it, and up when
+ * there is no room under the button (FM1); no "Mark as viewed", the box is beside it (FM2).
  */
 
 interface FileMenuRow {
@@ -49,12 +52,10 @@ export interface FileMenuProps {
     /** the session has a repository on GitHub or GitLab: the open rows show (grey until a push) */
     hasHostRepo: boolean
     hostName: 'GitHub' | 'GitLab'
-    isViewed: boolean
     onViewFile: () => void
     onCopyPath: () => Promise<boolean>
     onCopyDiff: () => Promise<boolean>
     onCommentOnFile: () => void
-    onToggleViewed: () => void
     isPhone: boolean
 }
 
@@ -76,7 +77,7 @@ const useCopied = () => {
 }
 
 const menuGroups = (props: FileMenuProps, copied: string | null, copy: (id: string) => void) => {
-    const { isDeleted, hasDiff, links, hasHostRepo, hostName, isViewed } = props
+    const { isDeleted, hasDiff, links, hasHostRepo, hostName } = props
     const notPushed = 'Not pushed'
     const open: FileMenuRow[] = []
     if (!isDeleted) {
@@ -114,7 +115,7 @@ const menuGroups = (props: FileMenuProps, copied: string | null, copy: (id: stri
             label: copied === 'copy-path' ? 'Path copied' : 'Copy path',
             icon:
                 copied === 'copy-path' ? (
-                    <Check className={cn(menuIconClass, 'text-emerald-400')} />
+                    <Check className={cn(menuIconClass, 'text-[#EDEDED]')} />
                 ) : (
                     <Link2 className={menuIconClass} />
                 ),
@@ -127,7 +128,7 @@ const menuGroups = (props: FileMenuProps, copied: string | null, copy: (id: stri
             label: copied === 'copy-diff' ? 'Diff copied' : 'Copy diff',
             icon:
                 copied === 'copy-diff' ? (
-                    <Check className={cn(menuIconClass, 'text-emerald-400')} />
+                    <Check className={cn(menuIconClass, 'text-[#EDEDED]')} />
                 ) : (
                     <Copy className={menuIconClass} />
                 ),
@@ -140,12 +141,6 @@ const menuGroups = (props: FileMenuProps, copied: string | null, copy: (id: stri
             label: 'Comment on file',
             icon: <MessageSquare className={menuIconClass} />,
             onClick: props.onCommentOnFile,
-        },
-        {
-            id: 'viewed',
-            label: isViewed ? 'Mark as not viewed' : 'Mark as viewed',
-            icon: <Check className={menuIconClass} />,
-            onClick: props.onToggleViewed,
         },
     ]
     return [open, copyRows, review].filter((group) => group.length > 0)
@@ -240,9 +235,16 @@ const SheetRows: React.FC<{ groups: FileMenuRow[][] }> = ({ groups }) => {
     )
 }
 
+const MENU_WIDTH = 240
+/** one menu row and the panel's padding, to tell whether the menu fits under its button */
+const ROW_HEIGHT = 30
+const MENU_PADDING = 10
+
 export const FileMenu: React.FC<FileMenuProps> = (props) => {
     const { fileName, isPhone } = props
     const [isOpen, setIsOpen] = React.useState(false)
+    // where the desktop menu sits on the page: under the button, or over it when no room (FM1)
+    const [place, setPlace] = React.useState<{ left: number; top: number } | null>(null)
     const menuRef = React.useRef<HTMLDivElement | null>(null)
     const triggerRef = React.useRef<HTMLButtonElement | null>(null)
     const { copied, mark } = useCopied()
@@ -255,7 +257,14 @@ export const FileMenu: React.FC<FileMenuProps> = (props) => {
             if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) close()
         }
         document.addEventListener('mousedown', onDown)
-        return () => document.removeEventListener('mousedown', onDown)
+        // the menu sits by the button: a scroll or a resize would leave it behind
+        window.addEventListener('scroll', close, true)
+        window.addEventListener('resize', close)
+        return () => {
+            document.removeEventListener('mousedown', onDown)
+            window.removeEventListener('scroll', close, true)
+            window.removeEventListener('resize', close)
+        }
     }, [isOpen, isPhone, close])
     useMenuKeys(isOpen && !isPhone, menuRef, triggerRef, close)
 
@@ -266,6 +275,25 @@ export const FileMenu: React.FC<FileMenuProps> = (props) => {
         })
     }
     const groups = menuGroups(props, copied, copy)
+    const rowCount = groups.flat().length
+
+    const toggle = () => {
+        if (isOpen) {
+            close()
+            return
+        }
+        const rect = triggerRef.current?.getBoundingClientRect()
+        if (rect && !isPhone) {
+            const height = rowCount * ROW_HEIGHT + MENU_PADDING
+            const below = rect.bottom + 4
+            const fitsBelow = below + height <= window.innerHeight - 8
+            setPlace({
+                left: Math.max(8, rect.right - MENU_WIDTH),
+                top: fitsBelow ? below : Math.max(8, rect.top - 4 - height),
+            })
+        }
+        setIsOpen(true)
+    }
 
     return (
         <div className="relative flex">
@@ -275,34 +303,39 @@ export const FileMenu: React.FC<FileMenuProps> = (props) => {
                 aria-label={`More for ${fileName}`}
                 aria-haspopup="menu"
                 aria-expanded={isOpen}
-                onClick={() => setIsOpen((value) => !value)}
+                onClick={toggle}
                 className={cn(
-                    'p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer outline-none focus-visible:bg-white/10',
-                    isOpen && 'bg-white/10 text-white'
+                    iconButtonClass,
+                    'w-6 h-6 text-[#8E8D8C] hover:text-white outline-none focus-visible:bg-white/[0.06]',
+                    isOpen && 'bg-white/[0.06] text-white'
                 )}
             >
                 <MoreHorizontal className="h-4 w-4" />
             </button>
-            {isOpen && !isPhone && (
-                <div
-                    ref={menuRef}
-                    role="menu"
-                    className={cn(
-                        'absolute right-0 top-8',
-                        sessionMenuPanelClass,
-                        'z-30 w-[240px]'
-                    )}
-                >
-                    {groups.map((group, index) => (
-                        <React.Fragment key={group[0]!.id}>
-                            {index > 0 && menuGap}
-                            {group.map((row) => (
-                                <DesktopRow key={row.id} row={row} onDone={close} />
-                            ))}
-                        </React.Fragment>
-                    ))}
-                </div>
-            )}
+            {isOpen &&
+                !isPhone &&
+                createPortal(
+                    <div
+                        ref={menuRef}
+                        role="menu"
+                        style={
+                            place
+                                ? { left: place.left, top: place.top, width: MENU_WIDTH }
+                                : undefined
+                        }
+                        className={cn(
+                            'fixed',
+                            sessionMenuPanelClass,
+                            !place && 'right-3 top-12',
+                            'w-[240px]'
+                        )}
+                    >
+                        {groups.flat().map((row) => (
+                            <DesktopRow key={row.id} row={row} onDone={close} />
+                        ))}
+                    </div>,
+                    document.body
+                )}
             {isPhone && (
                 <BottomSheet isOpen={isOpen} onClose={close} ariaLabel={fileName}>
                     <SheetRows groups={groups} />

@@ -136,13 +136,12 @@ export const OnboardingProviderPicker: React.FC<OnboardingProviderPickerProps> =
                 aria-haspopup="listbox"
                 aria-expanded={isOpen}
                 aria-controls={listId}
-                className={`w-full h-9 px-3 flex items-center justify-between gap-2 rounded-md border bg-[#141414] font-sans text-xs sm:text-[13px] text-left transition-colors cursor-pointer disabled:opacity-50 outline-none focus-visible:border-[#87b2f4] ${
-                    isOpen ? 'border-[#3A3A3A]' : 'border-[#2A2A2A] hover:border-[#3A3A3A]'
+                className={`w-full h-9 px-3 flex items-center justify-between gap-2 rounded-md border bg-[#141414] font-sans text-[13px] text-left transition-colors cursor-pointer disabled:opacity-50 outline-none focus-visible:border-[#525252] ${
+                    isOpen ? 'border-[#383736]' : 'border-[#2A2A2A] hover:border-[#383736]'
                 }`}
             >
-                <span className={selected ? 'text-white' : 'text-[#666666]'}>
-                    {selected?.name ??
-                        (providers.length === 0 ? 'Loading providers...' : 'Provider')}
+                <span className={selected ? 'text-white' : 'text-[#7B7A79]'}>
+                    {selected?.name ?? (providers.length === 0 ? 'Loading providers…' : 'Provider')}
                 </span>
                 <ChevronDown
                     size={14}
@@ -155,7 +154,7 @@ export const OnboardingProviderPicker: React.FC<OnboardingProviderPickerProps> =
                     <div className="relative border-b border-[#262626]">
                         <Search
                             size={13}
-                            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#666666]"
+                            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7B7A79]"
                         />
                         <input
                             type="text"
@@ -174,7 +173,7 @@ export const OnboardingProviderPicker: React.FC<OnboardingProviderPickerProps> =
                                 setActiveIndex(0)
                             }}
                             onKeyDown={handleSearchKeyDown}
-                            className="w-full h-9 pl-8 pr-3 bg-transparent font-sans text-xs sm:text-[13px] text-white placeholder-[#666666] outline-none"
+                            className="w-full h-9 pl-8 pr-3 bg-transparent font-sans text-base sm:text-[13px] text-white placeholder-[#7B7A79] outline-none"
                         />
                     </div>
                     <div id={listId} role="listbox" className="max-h-[216px] overflow-y-auto p-1">
@@ -194,7 +193,7 @@ export const OnboardingProviderPicker: React.FC<OnboardingProviderPickerProps> =
                                     aria-selected={isSelected}
                                     onClick={() => pick(provider.id)}
                                     onMouseMove={() => setActiveIndex(index)}
-                                    className={`w-full h-8 px-2.5 flex items-center justify-between gap-2 rounded font-sans text-xs sm:text-[13px] text-left transition-colors cursor-pointer ${
+                                    className={`w-full h-8 px-2.5 flex items-center justify-between gap-2 rounded font-sans text-[13px] text-left transition-colors cursor-pointer ${
                                         isActive
                                             ? 'bg-[#252525] text-white'
                                             : isSelected
@@ -211,7 +210,7 @@ export const OnboardingProviderPicker: React.FC<OnboardingProviderPickerProps> =
                         })}
                         {filtered.length === 0 && (
                             <p className="px-2.5 py-2 font-sans text-xs text-[#737373]">
-                                No provider matches.
+                                No providers match
                             </p>
                         )}
                     </div>

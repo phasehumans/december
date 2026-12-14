@@ -117,7 +117,7 @@ export const OnboardingWebMock: React.FC<OnboardingWebMockProps> = ({
                                 <div className={navItemClass}>
                                     <div className="relative flex items-center justify-center">
                                         <Icons.Folder className="w-[17px] h-[17px]" />
-                                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400 border border-[#1E1E1E]" />
+                                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#4ADE80] border border-[#1E1E1E]" />
                                     </div>
                                     <span className={navLabelClass}>Sessions</span>
                                 </div>
@@ -146,7 +146,7 @@ export const OnboardingWebMock: React.FC<OnboardingWebMockProps> = ({
                                     >
                                         <div className="flex items-center gap-1.5 min-w-0">
                                             {session.running && (
-                                                <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-emerald-400" />
+                                                <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-[#4ADE80]" />
                                             )}
                                             <span className="font-normal text-[12.5px] tracking-tight text-[#EDEDED] truncate leading-snug">
                                                 {session.title}
@@ -155,8 +155,7 @@ export const OnboardingWebMock: React.FC<OnboardingWebMockProps> = ({
                                         <div className="flex items-center gap-1.5 text-[11px] text-[#8F8E8D] tracking-tight mt-[2px]">
                                             <span
                                                 className={cn(
-                                                    session.running &&
-                                                        'text-emerald-400 font-medium'
+                                                    session.running && 'text-[#4ADE80] font-medium'
                                                 )}
                                             >
                                                 {session.meta}
@@ -233,7 +232,6 @@ export const OnboardingWebMock: React.FC<OnboardingWebMockProps> = ({
                                                 <Icons.Plus className="w-[18px] h-[18px] stroke-[2.5px]" />
                                             </span>
                                             <span className="flex items-center gap-1.5 ml-1 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8E8E8E] border border-white/5">
-                                                <Icons.Sparkles className="w-3 h-3 text-[#E08734]" />
                                                 Claude Opus 5.5
                                                 <Icons.ChevronDown className="w-3 h-3 opacity-60" />
                                             </span>

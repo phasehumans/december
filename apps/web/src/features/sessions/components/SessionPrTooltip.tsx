@@ -8,6 +8,8 @@ import {
     pullRequestUrlOf,
     repoNameOf,
 } from '@/features/pullrequests/lib/pullRequests'
+import { MetaDot } from '@/features/sessions/components/ListParts'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { cn } from '@/shared/lib/utils'
 
@@ -93,7 +95,7 @@ export const SessionPrTooltip: React.FC<SessionPrTooltipProps> = ({ session }) =
 
             {isOpen && (
                 <div
-                    className="hidden md:flex absolute left-0 top-full mt-1 z-50 w-[290px] flex-col gap-0.5 rounded-xl border border-[#2F2F2F] bg-[#1E1E1E] px-2.5 py-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+                    className="hidden md:flex absolute left-0 top-full mt-1 z-50 w-[290px] flex-col gap-0.5 rounded-xl border border-[#2F2F2F] bg-[#1E1E1E] px-2.5 py-1.5 shadow-2xl animate-popover-in"
                     onMouseEnter={show}
                     onMouseLeave={hide}
                 >
@@ -107,14 +109,17 @@ export const SessionPrTooltip: React.FC<SessionPrTooltipProps> = ({ session }) =
                                     <button
                                         type="button"
                                         onClick={copyBranch}
-                                        className="flex h-5 w-5 items-center justify-center rounded text-[#999999] transition-colors hover:bg-[#333333] hover:text-white cursor-pointer"
+                                        className={cn(
+                                            iconButtonClass,
+                                            'h-5 w-5 text-[#8F8E8D] hover:text-white'
+                                        )}
                                         aria-label={
                                             copied ? 'Branch name copied' : 'Copy branch name'
                                         }
                                         title={copied ? 'Copied' : 'Copy branch name'}
                                     >
                                         {copied ? (
-                                            <Icons.Check className="h-3 w-3 text-emerald-400" />
+                                            <Icons.Check className="h-3 w-3 text-[#EDEDED]" />
                                         ) : (
                                             <Icons.Copy className="h-3 w-3" />
                                         )}
@@ -124,7 +129,10 @@ export const SessionPrTooltip: React.FC<SessionPrTooltipProps> = ({ session }) =
                                     <button
                                         type="button"
                                         onClick={openGithub}
-                                        className="flex h-5 w-5 items-center justify-center rounded text-[#999999] transition-colors hover:bg-[#333333] hover:text-white cursor-pointer"
+                                        className={cn(
+                                            iconButtonClass,
+                                            'h-5 w-5 text-[#8F8E8D] hover:text-white'
+                                        )}
                                         aria-label="Open in GitHub"
                                         title="Open in GitHub"
                                     >
@@ -134,7 +142,7 @@ export const SessionPrTooltip: React.FC<SessionPrTooltipProps> = ({ session }) =
                             </div>
                         )}
                     </div>
-                    <div className="flex items-center gap-1 min-w-0 text-[11px] leading-tight text-[#999999]">
+                    <div className="flex items-center gap-1 min-w-0 text-[11px] leading-tight text-[#8F8E8D]">
                         <Icons.GitPullRequest
                             className={cn('w-3 h-3 shrink-0', PULL_REQUEST_STATE_CLASS[state])}
                         />
@@ -143,13 +151,13 @@ export const SessionPrTooltip: React.FC<SessionPrTooltipProps> = ({ session }) =
                         </span>
                         {branch && (
                             <>
-                                <span className="text-[#555555]">·</span>
-                                <span className="truncate font-mono text-[10.5px] text-[#888888]">
+                                <MetaDot />
+                                <span className="truncate font-mono text-[10.5px] text-[#8F8E8D]">
                                     {branch}
                                 </span>
                             </>
                         )}
-                        <span className="text-[#555555]">·</span>
+                        <MetaDot />
                         <span className={cn('shrink-0', PULL_REQUEST_STATE_CLASS[state])}>
                             {PULL_REQUEST_STATE_LABELS[state]}
                         </span>

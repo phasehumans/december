@@ -210,7 +210,7 @@ const TextView: React.FC<{ artifact: SessionArtifactView; text: string }> = ({
         return (
             <div className="flex-1 min-h-0 overflow-auto">
                 <LongTextNote show={isLong} />
-                <div className="mx-auto max-w-[760px] px-5 py-4">
+                <div className="mx-auto max-w-[720px] px-6 py-5">
                     <ReplyMarkdown content={shown} />
                 </div>
             </div>
@@ -324,7 +324,7 @@ export const ArtifactViewer: React.FC<{
                     onClick={() => void content.refetch()}
                     className={cn(listActionButtonClass, 'mt-4')}
                 >
-                    Retry
+                    Try again
                 </button>
             </div>
         )

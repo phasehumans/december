@@ -193,7 +193,7 @@ describe('the model button text', () => {
     for (const { name, props, keys, text } of cases) {
         test(name, () => {
             const { container } = footer(props, keys)
-            const button = within(container).getByRole('button', { name: 'Select Model' })
+            const button = within(container).getByRole('button', { name: 'Select model' })
             expect(button.textContent).toBe(text)
         })
     }
@@ -203,7 +203,7 @@ describe('the model menu on desktop', () => {
     test('on credits it marks the picked Claude model and the picked level', () => {
         const { container } = footer({ selectedModel: 'claude-haiku-5-5', selectedLevel: 'low' })
         const box = within(container)
-        fireEvent.click(box.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
         const menu = within(box.getByRole('menu', { name: 'Models' }))
         expect(
             menu
@@ -226,7 +226,7 @@ describe('the model menu on desktop', () => {
     test('on credits the Claude models come first, then the levels', () => {
         const { container } = footer()
         const box = within(container)
-        fireEvent.click(box.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
         const names = box.getAllByRole('menuitemradio').map((item) => item.textContent?.trim())
         expect(names).toEqual([
             'Claude Opus 5.5',
@@ -241,7 +241,7 @@ describe('the model menu on desktop', () => {
         const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})
         const { container } = footer({ onSelectModel })
         const box = within(container)
-        fireEvent.click(box.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
         fireEvent.click(box.getByRole('menuitemradio', { name: 'Claude Haiku 5.5' }))
         expect(onSelectModel).toHaveBeenCalledWith('claude-haiku-5-5', 'anthropic', 'CREDITS')
         expect(box.queryByRole('menu', { name: 'Models' })).toBeNull()
@@ -252,7 +252,7 @@ describe('the model menu on desktop', () => {
         const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})
         const { container } = footer({ onSelectLevel, onSelectModel, selectedLevel: 'medium' })
         const box = within(container)
-        fireEvent.click(box.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
         fireEvent.click(box.getByRole('menuitemradio', { name: 'Max' }))
         expect(onSelectLevel).toHaveBeenCalledTimes(1)
         expect(onSelectLevel).toHaveBeenCalledWith('max')
@@ -273,7 +273,7 @@ describe('the model menu on desktop', () => {
             'openai'
         )
         const box = within(container)
-        fireEvent.click(box.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
         const menu = within(box.getByRole('menu', { name: 'Models' }))
         // one key: its models open at once, then the levels, then Manage keys
         expect(menu.getByText('gpt-5-mini')).not.toBeNull()
@@ -303,7 +303,7 @@ describe('the model menu on desktop', () => {
             'groq'
         )
         const box = within(container)
-        fireEvent.click(box.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
         expect(box.getByRole('menu', { name: 'Models' })).not.toBeNull()
         expect(box.queryByRole('group', { name: 'Reasoning' })).toBeNull()
     })
@@ -321,7 +321,7 @@ describe('the model menu on desktop', () => {
             'both'
         )
         const box = within(container)
-        fireEvent.click(box.getByRole('button', { name: 'Select Model' }))
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
         // the keys come first
         expect(box.getByText('OpenAI')).not.toBeNull()
         expect(box.getByText('Groq')).not.toBeNull()
@@ -340,7 +340,7 @@ describe('the model on a phone', () => {
         onPhone(() => {
             const { container } = footer({ selectedModel: 'claude-opus-5-5', selectedLevel: 'max' })
             const box = within(container)
-            const text = box.getByRole('button', { name: 'Select Model' })
+            const text = box.getByRole('button', { name: 'Select model' })
             expect(text.textContent).toBe('Opus 5.5')
 
             fireEvent.click(box.getByRole('button', { name: 'Configuration' }))
@@ -386,7 +386,7 @@ describe('the model on a phone', () => {
         onPhone(() => {
             const onSelectLevel = mock((_level: string) => {})
             const { container } = footer({ onSelectLevel })
-            fireEvent.click(within(container).getByRole('button', { name: 'Select Model' }))
+            fireEvent.click(within(container).getByRole('button', { name: 'Select model' }))
             const page = within(document.body)
             const models = within(page.getByRole('dialog', { name: 'Models' }))
             fireEvent.click(models.getByRole('menuitemradio', { name: 'Extra high' }))
@@ -406,7 +406,7 @@ describe('the model on a phone', () => {
                 'openai'
             )
             const box = within(container)
-            expect(box.getByRole('button', { name: 'Select Model' }).textContent).toBe('gpt-5.1')
+            expect(box.getByRole('button', { name: 'Select model' }).textContent).toBe('gpt-5.1')
 
             fireEvent.click(box.getByRole('button', { name: 'Configuration' }))
             const page = within(document.body)
@@ -448,7 +448,7 @@ describe('the model on a phone', () => {
         onPhone(() => {
             const onOpenAuth = mock(() => {})
             const { container } = footer({ isAuthenticated: false, onOpenAuth })
-            fireEvent.click(within(container).getByRole('button', { name: 'Select Model' }))
+            fireEvent.click(within(container).getByRole('button', { name: 'Select model' }))
             expect(onOpenAuth).toHaveBeenCalledTimes(1)
             expect(within(document.body).queryByRole('dialog', { name: 'Models' })).toBeNull()
         }))
@@ -569,7 +569,7 @@ describe('Switch to December credits under an own-key error', () => {
             lastOwnKey: { model: 'gpt-5.1', provider: 'openai' },
         })
         // the card says it switched; the button is gone
-        expect(within(container).getByText('✓ Switched to December credits')).not.toBeNull()
+        expect(within(container).getByText('Switched to December credits')).not.toBeNull()
         expect(
             within(container).queryByRole('button', { name: 'Switch to December credits' })
         ).toBeNull()
@@ -735,7 +735,7 @@ describe('the slash menu and the model', () => {
             level: 'xhigh',
         })
         expect(
-            within(container).getByRole('button', { name: 'Select Model' }).textContent
+            within(container).getByRole('button', { name: 'Select model' }).textContent
         ).toContain('Haiku 5.5 · Extra high')
     })
 

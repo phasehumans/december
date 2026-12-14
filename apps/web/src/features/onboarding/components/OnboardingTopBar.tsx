@@ -6,24 +6,19 @@ interface OnboardingTopBarProps {
     stepCount: number
     onBack: () => void
     onSkip: () => void
-    isWide?: boolean
 }
 
 const navClass =
-    'inline-flex items-center gap-1 h-11 -my-2 px-2 -mx-2 text-xs text-[#8a8a8a] hover:text-[#EDEDED] focus-visible:text-[#EDEDED] focus-visible:underline underline-offset-4 transition-colors cursor-pointer outline-none'
+    'inline-flex items-center gap-1 h-11 -my-2 px-2 -mx-2 text-[13px] text-[#8F8E8D] hover:text-[#EDEDED] focus-visible:text-[#EDEDED] focus-visible:underline underline-offset-4 transition-colors cursor-pointer outline-none'
 
 export const OnboardingTopBar: React.FC<OnboardingTopBarProps> = ({
     stepIndex,
     stepCount,
     onBack,
     onSkip,
-    isWide = false,
 }) => (
-    <div
-        className={`grid grid-cols-[1fr_auto_1fr] items-center gap-4 w-full mx-auto ${
-            isWide ? 'max-w-[880px]' : 'max-w-[340px]'
-        }`}
-    >
+    // one width on every step (the widest, 880px), so Back and Skip stay put
+    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 w-full max-w-[880px] mx-auto">
         <button
             type="button"
             onClick={onBack}

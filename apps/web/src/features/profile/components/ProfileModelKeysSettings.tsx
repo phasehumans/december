@@ -1,6 +1,7 @@
-import { ArrowUpRight, Eye, EyeOff, Loader2, Search } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import React, { useMemo, useState } from 'react'
 
+import { AddKeyModal } from './AddKeyModal'
 import {
     MODEL_KEYS_GRID,
     PAGE_SUBTITLES,
@@ -13,7 +14,7 @@ import {
 } from './settingsStyles'
 import { SettingsEmptyArt, SettingsPage } from './SettingsUi'
 
-import type { ByokCredential, ByokProvider } from '../api/byok'
+import type { ByokCredential } from '../api/byok'
 
 import {
     FormError,
@@ -23,13 +24,14 @@ import {
     ModalActions,
     MoreMenu,
     SearchInput,
-    inputClass,
     matchesQuery,
 } from '@/features/connections/components/ConnectionsUi'
 import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokData'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Modal } from '@/shared/components/ui/Modal'
+import { ProviderLogo } from '@/shared/components/ui/ProviderLogo'
+import { Spinner } from '@/shared/components/ui/Spinner'
 import { formatListDate } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
 
@@ -56,15 +58,10 @@ const rowIconButtonClass =
 
 export const ProfileModelKeysSettings: React.FC = () => {
     const { data, isLoading, error: listError } = useByokList(true)
-    const { saveKey, refreshKey, removeKey } = useByokMutations()
+    const { refreshKey, removeKey } = useByokMutations()
 
     const [isAddOpen, setIsAddOpen] = useState(false)
-    const [providerQuery, setProviderQuery] = useState('')
     const [searchQuery, setSearchQuery] = useState('')
-    const [selectedProvider, setSelectedProvider] = useState<ByokProvider | null>(null)
-    const [apiKey, setApiKey] = useState('')
-    const [showKey, setShowKey] = useState(false)
-    const [formError, setFormError] = useState<string | null>(null)
     const [rowError, setRowError] = useState<string | null>(null)
     const [removing, setRemoving] = useState<ByokCredential | null>(null)
     const [removeError, setRemoveError] = useState<string | null>(null)
@@ -72,56 +69,11 @@ export const ProfileModelKeysSettings: React.FC = () => {
     const providers = useMemo(() => data?.providers ?? [], [data])
     const credentials = useMemo(() => data?.credentials ?? [], [data])
     const nameOf = (id: string) => providers.find((p) => p.id === id)?.name || id
-    const isSaved = (id: string) => credentials.some((c) => c.provider === id)
     const shownCredentials = credentials.filter((c) =>
         matchesQuery(searchQuery, c.provider, nameOf(c.provider))
     )
 
-    const filteredProviders = useMemo(() => {
-        const q = providerQuery.trim().toLowerCase()
-        return q
-            ? providers.filter(
-                  (p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)
-              )
-            : providers
-    }, [providers, providerQuery])
-
-    const openAdd = () => {
-        setSelectedProvider(null)
-        setIsAddOpen(true)
-    }
-
-    const closeAdd = () => {
-        setIsAddOpen(false)
-        setSelectedProvider(null)
-        setProviderQuery('')
-        setApiKey('')
-        setShowKey(false)
-        setFormError(null)
-    }
-
-    const pickProvider = (provider: ByokProvider | null) => {
-        setSelectedProvider(provider)
-        setApiKey('')
-        setShowKey(false)
-        setFormError(null)
-    }
-
-    const handleSave = async (event: React.FormEvent) => {
-        event.preventDefault()
-        // the modal is portaled, so stop the submit reaching a form behind it
-        event.stopPropagation()
-        const key = apiKey.trim()
-        // Enter while a save runs must not send the key twice
-        if (!selectedProvider || !key || saveKey.isPending) return
-        setFormError(null)
-        try {
-            await saveKey.mutateAsync({ provider: selectedProvider.id, apiKey: key })
-            closeAdd()
-        } catch (err) {
-            setFormError(errorText(err, 'December could not save this key. Try again.'))
-        }
-    }
+    const openAdd = () => setIsAddOpen(true)
 
     const handleRefresh = async (credential: ByokCredential) => {
         if (refreshKey.isPending) return
@@ -144,44 +96,52 @@ export const ProfileModelKeysSettings: React.FC = () => {
         setRemoveError(null)
     }
 
+    // isPending only changes on the next render: a second submit in the same tick (a double
+    // click, Enter twice) would send the remove again, so a ref blocks it at once
+    const removeSending = React.useRef(false)
     const handleRemove = async (event: React.FormEvent) => {
         event.preventDefault()
         event.stopPropagation()
-        if (!removing || removeKey.isPending) return
+        if (!removing || removeKey.isPending || removeSending.current) return
+        removeSending.current = true
         setRemoveError(null)
         try {
             await removeKey.mutateAsync(removing.provider)
             setRemoving(null)
         } catch (err) {
             setRemoveError(errorText(err, 'December could not remove this key. Try again.'))
+        } finally {
+            removeSending.current = false
         }
     }
 
     const checkingProvider = refreshKey.isPending ? refreshKey.variables : null
-    const replacing = selectedProvider ? isSaved(selectedProvider.id) : false
 
     return (
         <>
             <SettingsPage title="API keys" subtitle={PAGE_SUBTITLES.yourKeys}>
-                <div className="flex flex-col gap-3">
-                    {/* the same toolbar as Secrets: search on the left, Add key beside it */}
-                    <div className="flex items-center justify-between gap-3">
-                        <SearchInput
-                            value={searchQuery}
-                            onChange={setSearchQuery}
-                            placeholder="Search keys"
-                        />
-                        <button
-                            type="button"
-                            onClick={openAdd}
-                            className={cn(
-                                blueButtonClass,
-                                'flex items-center gap-1.5 whitespace-nowrap'
-                            )}
-                        >
-                            <span>Add key</span>
-                        </button>
-                    </div>
+                <div className="flex flex-col gap-4">
+                    {/* the same toolbar as Secrets: search on the left, Add key beside it. an
+                        empty list has its own Add button and nothing to search, like Skills (R4) */}
+                    {credentials.length > 0 && (
+                        <div className="flex items-center justify-between gap-3">
+                            <SearchInput
+                                value={searchQuery}
+                                onChange={setSearchQuery}
+                                placeholder="Search keys"
+                            />
+                            <button
+                                type="button"
+                                onClick={openAdd}
+                                className={cn(
+                                    blueButtonClass,
+                                    'flex items-center gap-1.5 whitespace-nowrap'
+                                )}
+                            >
+                                <span>Add key</span>
+                            </button>
+                        </div>
+                    )}
                     <ErrorAlert
                         message={
                             rowError ||
@@ -202,7 +162,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                 {errorText(listError, 'December could not load your keys.')}
                             </div>
                         ) : credentials.length === 0 ? (
-                            <SettingsEmptyArt art="keys" title="No keys yet">
+                            <SettingsEmptyArt art="keys" title="No keys yet" page>
                                 <button
                                     type="button"
                                     onClick={openAdd}
@@ -212,7 +172,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                 </button>
                             </SettingsEmptyArt>
                         ) : shownCredentials.length === 0 ? (
-                            <SettingsEmptyArt art="noResults" title="No keys match" />
+                            <SettingsEmptyArt art="noResults" title="No keys match" page />
                         ) : (
                             <>
                                 <div className={`hidden lg:block ${listHeaderClass}`}>
@@ -235,25 +195,33 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                                     data-testid={`byok-row-${credential.provider}`}
                                                     className={cn(listRowClass, 'lg:hidden')}
                                                 >
+                                                    {/* the logo in one grey, not in its brand colours */}
+                                                    <ProviderLogo
+                                                        provider={credential.provider}
+                                                        name={name}
+                                                        color={false}
+                                                        className="w-4 h-4 text-[#7B7A79]"
+                                                    />
                                                     <div className="flex flex-col min-w-0 flex-1">
                                                         <span className={listRowTitleClass}>
                                                             {name}
                                                         </span>
                                                         <span className={listRowNoteClass}>
                                                             {isChecking
-                                                                ? 'Checking...'
+                                                                ? 'Checking…'
                                                                 : credentialNote(credential)}
                                                         </span>
                                                     </div>
                                                     {/* the same ⋯ menu as the desktop row and Secrets */}
                                                     {isChecking ? (
-                                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#7B7A79] shrink-0" />
+                                                        <Spinner className="text-[#7B7A79]" />
                                                     ) : (
                                                         <MoreMenu
                                                             label={`Options for ${name} key`}
                                                             items={[
                                                                 {
                                                                     label: 'Check again',
+                                                                    icon: RefreshCw,
                                                                     onClick: () => {
                                                                         if (!refreshKey.isPending)
                                                                             handleRefresh(
@@ -278,8 +246,16 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                                     data-testid={`byok-desktop-row-${credential.provider}`}
                                                     className={`hidden lg:grid ${MODEL_KEYS_GRID} px-4 py-3 text-[13px]`}
                                                 >
-                                                    <span className={listRowTitleClass}>
-                                                        {name}
+                                                    <span className="flex items-center gap-2 min-w-0">
+                                                        <ProviderLogo
+                                                            provider={credential.provider}
+                                                            name={name}
+                                                            color={false}
+                                                            className="w-4 h-4 text-[#7B7A79]"
+                                                        />
+                                                        <span className={listRowTitleClass}>
+                                                            {name}
+                                                        </span>
                                                     </span>
                                                     <span className="font-mono text-[12px] text-[#7B7A79] truncate">
                                                         {credential.keyHint
@@ -291,7 +267,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                                     </span>
                                                     <span className="text-[#7B7A79] truncate">
                                                         {isChecking
-                                                            ? 'Checking...'
+                                                            ? 'Checking…'
                                                             : formatListDate(credential.verifiedAt)}
                                                     </span>
                                                     <span className="text-[#7B7A79] truncate">
@@ -305,6 +281,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                                             items={[
                                                                 {
                                                                     label: 'Check again',
+                                                                    icon: RefreshCw,
                                                                     onClick: () => {
                                                                         if (!refreshKey.isPending)
                                                                             handleRefresh(
@@ -334,124 +311,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
                 </div>
             </SettingsPage>
 
-            <Modal
-                isOpen={isAddOpen}
-                onClose={closeAdd}
-                title={
-                    selectedProvider
-                        ? `${replacing ? 'Replace' : 'Add'} ${selectedProvider.name} key`
-                        : 'Add key'
-                }
-                description={
-                    selectedProvider?.keyHint ||
-                    'December checks the key with the provider before it saves it.'
-                }
-                variant="premium"
-                showLogo={false}
-                sheetOnPhone
-            >
-                {!selectedProvider ? (
-                    <div className="flex flex-col gap-3">
-                        <div className="relative">
-                            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7B7A79]" />
-                            <input
-                                type="text"
-                                autoFocus
-                                placeholder="Search providers"
-                                aria-label="Search providers"
-                                value={providerQuery}
-                                onChange={(e) => setProviderQuery(e.target.value)}
-                                className={cn(inputClass, 'pl-9')}
-                            />
-                        </div>
-                        <div className="max-h-[320px] overflow-y-auto flex flex-col">
-                            {filteredProviders.map((provider) => (
-                                <button
-                                    key={provider.id}
-                                    type="button"
-                                    onClick={() => pickProvider(provider)}
-                                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left text-[13px] text-[#D6D5C9] hover:bg-white/5 hover:text-white cursor-pointer"
-                                >
-                                    <span className="truncate">{provider.name}</span>
-                                    {isSaved(provider.id) && (
-                                        <span className="shrink-0 text-[12px] text-[#7B7A79]">
-                                            Saved
-                                        </span>
-                                    )}
-                                </button>
-                            ))}
-                            {filteredProviders.length === 0 && (
-                                <span className="px-3 py-2 text-[13px] text-[#7B7A79]">
-                                    No provider matches
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                ) : (
-                    <form onSubmit={handleSave} className="flex flex-col gap-4">
-                        <div className="flex flex-col gap-1.5">
-                            <div className="relative">
-                                <input
-                                    id="byok-key-input"
-                                    aria-label="API key"
-                                    type={showKey ? 'text' : 'password'}
-                                    autoFocus
-                                    autoComplete="off"
-                                    autoCapitalize="off"
-                                    spellCheck={false}
-                                    maxLength={4096}
-                                    placeholder="Paste your key"
-                                    value={apiKey}
-                                    onChange={(e) => setApiKey(e.target.value)}
-                                    disabled={saveKey.isPending}
-                                    className={cn(inputClass, 'pr-10 font-mono')}
-                                    required
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowKey(!showKey)}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7B7A79] hover:text-[#D6D5C9] cursor-pointer"
-                                    aria-label={showKey ? 'Hide key' : 'Show key'}
-                                >
-                                    {showKey ? (
-                                        <EyeOff className="w-4 h-4" />
-                                    ) : (
-                                        <Eye className="w-4 h-4" />
-                                    )}
-                                </button>
-                            </div>
-                            <a
-                                href={selectedProvider.keyUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[12px] text-[#87B2F4] hover:underline inline-flex items-center gap-1 w-fit"
-                            >
-                                Get a {selectedProvider.name} key
-                                <ArrowUpRight className="w-3 h-3" />
-                            </a>
-                        </div>
-
-                        <FormError>{formError}</FormError>
-
-                        <ModalActions
-                            onCancel={closeAdd}
-                            submitLabel={replacing ? 'Replace key' : 'Add key'}
-                            submitDisabled={!apiKey.trim()}
-                            isPending={saveKey.isPending}
-                            leading={
-                                <button
-                                    type="button"
-                                    onClick={() => pickProvider(null)}
-                                    disabled={saveKey.isPending}
-                                    className="text-[13px] text-[#8F8E8D] hover:text-white cursor-pointer disabled:opacity-50"
-                                >
-                                    Change provider
-                                </button>
-                            }
-                        />
-                    </form>
-                )}
-            </Modal>
+            <AddKeyModal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} />
 
             <Modal
                 isOpen={removing !== null}

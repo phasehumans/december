@@ -15,6 +15,11 @@ import { SessionsViewMenu } from './SessionsViewMenu'
 import type { OpenSessionDialog } from '@/features/sessions/hooks/useCopySessionLink'
 import type { SessionsView } from '@/features/sessions/lib/sessionsView'
 
+import {
+    pageSubtitleClass,
+    pageTitleClass,
+    sectionSpaceClass,
+} from '@/features/profile/components/settingsStyles'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { cn } from '@/shared/lib/utils'
 
@@ -120,12 +125,10 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
 
     return (
         <>
-            <div className="mb-6 flex items-start justify-between gap-4">
+            <div className={cn('flex items-start justify-between gap-4', sectionSpaceClass)}>
                 <div className="flex flex-col">
-                    <h1 className="text-[24px] font-sans font-medium tracking-[-0.025em] text-[#D6D5C9] mb-1">
-                        Sessions
-                    </h1>
-                    <p className="text-[13px] text-[#7B7A79]">Manage and view all your sessions.</p>
+                    <h1 className={pageTitleClass}>Sessions</h1>
+                    <p className={pageSubtitleClass}>Manage and view all your sessions.</p>
                 </div>
                 {headerError && (
                     <div className="mt-1 flex justify-end">
@@ -139,7 +142,7 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
                     <ListSearchInput
                         value={searchQuery}
                         onChange={onSearchChange}
-                        placeholder="Search sessions..."
+                        placeholder="Search sessions"
                     />
                 }
             >
@@ -179,7 +182,7 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
                     )}
                 </ListEmptyState>
             ) : !hasSessions ? (
-                <ListEmptyState art="noResults" title="No sessions found">
+                <ListEmptyState art="noResults" title="No sessions match">
                     {filtersOn && onClearFilters && (
                         <button
                             type="button"

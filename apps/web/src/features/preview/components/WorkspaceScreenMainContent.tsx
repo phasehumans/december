@@ -2,6 +2,7 @@ import React from 'react'
 
 import { ArtifactsWorkspace, type ArtifactRequest } from './ArtifactsWorkspace'
 import { ChangesWorkspace } from './ChangesWorkspace'
+import { ComputerStreamProvider } from './computer/ComputerStream'
 import { ComputerMiniWindow } from './ComputerMiniWindow'
 import { DesktopWorkspace } from './DesktopWorkspace'
 import { LazyEditorWorkspace } from './LazyEditorWorkspace'
@@ -168,6 +169,8 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         [agentOnScreen.onScreen]
     )
     const showComputer = React.useCallback(() => setActiveTab('desktop'), [])
+    // the id the Computer tab knows its session by
+    const computerId = previewSession?.previewId || projectId || sessionId || ''
     // AS3-A: a click on the Computer tab wakes a paused computer
     const pickTab = React.useCallback(
         (tab: WorkspaceTabId) => {
@@ -253,37 +256,42 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                 {headerActions}
             </div>
 
-            {agentOnScreen.onScreen && shownTab !== 'desktop' && sessionId && (
-                <ComputerMiniWindow
-                    sessionId={sessionId}
-                    machineStatus={machine.status}
-                    lastStep={agentOnScreen.lastStep}
-                    onOpen={showComputer}
-                />
-            )}
+            {/* RN2-B: the Computer tab and its small window show one stream, held here */}
+            <ComputerStreamProvider sessionId={computerId} machineStatus={machine.status}>
+                {agentOnScreen.onScreen && shownTab !== 'desktop' && sessionId && (
+                    <ComputerMiniWindow
+                        sessionId={sessionId}
+                        machineStatus={machine.status}
+                        lastStep={agentOnScreen.lastStep}
+                        onOpen={showComputer}
+                    />
+                )}
 
-            <div
-                className={
-                    shownTab === 'desktop' ? 'flex-1 min-h-0 flex flex-col w-full h-full' : 'hidden'
-                }
-            >
-                <DesktopWorkspace
-                    sessionId={previewSession?.previewId || projectId || undefined}
-                    isGenerating={isGenerating}
-                    iframeRef={iframeRef}
-                    previewUrl={previewSession?.previewUrl}
-                    previewState={previewSession?.state ?? null}
-                    previewError={previewSession?.lastError ?? null}
-                    previewSessionError={previewSessionError}
-                    projectType={projectType}
-                    projectId={projectId}
-                    isVisible={shownTab === 'desktop'}
-                    machineStatus={machine.status}
-                    onResume={handleResume}
-                    isResuming={machine.isResuming}
-                    onAskAgent={onAskAgent}
-                />
-            </div>
+                <div
+                    className={
+                        shownTab === 'desktop'
+                            ? 'flex-1 min-h-0 flex flex-col w-full h-full'
+                            : 'hidden'
+                    }
+                >
+                    <DesktopWorkspace
+                        sessionId={previewSession?.previewId || projectId || undefined}
+                        isGenerating={isGenerating}
+                        iframeRef={iframeRef}
+                        previewUrl={previewSession?.previewUrl}
+                        previewState={previewSession?.state ?? null}
+                        previewError={previewSession?.lastError ?? null}
+                        previewSessionError={previewSessionError}
+                        projectType={projectType}
+                        projectId={projectId}
+                        isVisible={shownTab === 'desktop'}
+                        machineStatus={machine.status}
+                        onResume={handleResume}
+                        isResuming={machine.isResuming}
+                        onAskAgent={onAskAgent}
+                    />
+                </div>
+            </ComputerStreamProvider>
 
             {shownTab === 'changes' && (
                 <ChangesWorkspace focus={changesFocus} onFocusApplied={handleFocusApplied} />
@@ -311,6 +319,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     request={artifactRequest}
                     onRequestApplied={handleArtifactRequestApplied}
                     onAskAgent={onAskAgent}
+                    isWorking={isGenerating}
                 />
             )}
 

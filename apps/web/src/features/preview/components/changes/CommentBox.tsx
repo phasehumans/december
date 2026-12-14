@@ -11,6 +11,7 @@ import {
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
+import { primaryButtonClass as sharedPrimaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
@@ -22,14 +23,16 @@ import { cn } from '@/shared/lib/utils'
 export const commentCardClass =
     'rounded-[14px] border border-[#313131] bg-[#1F1F1F] font-sans transition-colors focus-within:border-white/10 whitespace-normal'
 
-export const primaryButtonClass =
-    'flex h-6 items-center rounded-[6px] bg-[#EDEDEF] px-2.5 text-[12px] font-medium text-[#141414] hover:bg-white disabled:cursor-default disabled:opacity-40 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#8E8D8C] max-md:h-8 max-md:px-3.5 max-md:text-[13px]'
+export const primaryButtonClass = cn(
+    sharedPrimaryButtonClass,
+    'flex h-6 items-center py-0 outline-none max-md:h-8 max-md:px-3.5 max-md:text-[13px]'
+)
 /** a plain grey word, no box */
 export const textButtonClass =
     'flex h-6 items-center rounded-[6px] px-1.5 text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF] max-md:h-8 max-md:px-2.5 max-md:text-[13px]'
 /** the red word of a discard ask (BX2-A, SN2-A) */
 export const dangerTextButtonClass =
-    'flex h-6 items-center rounded-[6px] px-1.5 text-[12px] text-[#F28B82] hover:text-[#F8B4AE] cursor-pointer outline-none focus-visible:text-[#F8B4AE] max-md:h-8 max-md:px-2.5 max-md:text-[13px]'
+    'flex h-6 items-center rounded-[6px] px-1.5 text-[12px] text-[#F87171] hover:text-[#FCA5A5] cursor-pointer outline-none focus-visible:text-[#FCA5A5] max-md:h-8 max-md:px-2.5 max-md:text-[13px]'
 
 /** the round send arrow of the chat prompt box, small (CB5-B): grey until there is text */
 const ArrowButton: React.FC<{ label: string; disabled: boolean; onClick: () => void }> = ({
@@ -293,10 +296,7 @@ const DraftMenu: React.FC<{ onEdit: () => void; onDelete: () => void }> = ({
                             type="button"
                             role="menuitem"
                             onClick={pick(onDelete)}
-                            className={cn(
-                                menuRowClass,
-                                'text-red-400 hover:text-red-300 focus-visible:text-red-300'
-                            )}
+                            className={cn(menuRowClass, 'text-[#F87171]')}
                         >
                             <Trash2 className={menuIconClass} />
                             Delete
@@ -308,37 +308,58 @@ const DraftMenu: React.FC<{ onEdit: () => void; onDelete: () => void }> = ({
     )
 }
 
+/** a saved comment (CM1-B): the comment box, read only, a little darker and with no buttons */
+export const savedCardClass =
+    'rounded-[14px] border border-[#2C2C2C] bg-[#1C1C1C] font-sans whitespace-normal'
+
 /**
- * A saved draft comment (CC3): a quiet note with a thin rule at its left, the lines under
- * it, and a ⋯ with Edit and Delete on hover. A click on the text edits it. A comment of
- * the last review sent (AF-B) is dimmer, says "Sent" and has no actions.
+ * A saved comment (review CaB4w3o48ULcjs1vjC6vMb): the box it was typed in stays where it
+ * was and turns read only (CM1-B). The grey line under the text says its state, "Pending"
+ * until the review goes, and the lines only when they changed or for a whole file (CM2-B).
+ * A click on the text edits it, the ⋯ has Edit and Delete. A comment of the last review sent
+ * says "Sent · View in chat", which opens its review card in the chat (CM4-B).
  */
 export const DraftCard: React.FC<{
     draft: ReviewDraft
-    /** the place shown when the draft's lines are no longer in the diff */
+    /** the lines of the comment are no longer in the diff */
     outdated?: boolean
     /** a comment of the last review sent: read only */
     sent?: boolean
     onEdit?: (text: string) => void
     onDelete?: () => void
+    onViewInChat?: () => void
     className?: string
-}> = ({ draft, outdated, sent, onEdit, onDelete, className }) => {
+}> = ({ draft, outdated, sent, onEdit, onDelete, onViewInChat, className }) => {
     const [editing, setEditing] = React.useState(false)
-    const label = reviewLineLabel(draft)
-    const place = `${label}${sent ? ' · Sent' : ''}${outdated ? ' · lines changed' : ''}`
+    // the place only where the card's spot does not say it: a whole file, lines that changed
+    const place = !draft.startLine
+        ? 'Whole file'
+        : outdated
+          ? `${reviewLineLabel(draft)} · lines changed`
+          : null
+    const state = sent ? 'Sent' : 'Pending'
+    const status = place ? `${place} · ${state}` : state
     if (sent) {
         return (
-            <div
-                data-testid="review-sent"
-                className={cn(
-                    'border-l-2 border-[#2A2928] pl-3 py-0.5 font-sans whitespace-normal',
-                    className
-                )}
-            >
-                <div className="whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-[#9A9998] max-md:text-[14px]">
+            <div data-testid="review-sent" className={cn(savedCardClass, className)}>
+                <div className="whitespace-pre-wrap break-words px-3.5 pt-2.5 text-[13.5px] leading-[1.5] text-[#B9B8B6] max-md:text-[14px]">
                     {draft.text}
                 </div>
-                <div className="pt-0.5 text-[11.5px] text-[#8E8D8C]">{place}</div>
+                <div className="flex items-center gap-1 px-3.5 pb-2.5 pt-1 text-[11.5px] text-[#8E8D8C]">
+                    <span>{status}</span>
+                    {onViewInChat && (
+                        <>
+                            <span aria-hidden="true">·</span>
+                            <button
+                                type="button"
+                                onClick={onViewInChat}
+                                className="text-[#D6D5D4] hover:text-white cursor-pointer outline-none focus-visible:text-white"
+                            >
+                                View in chat
+                            </button>
+                        </>
+                    )}
+                </div>
             </div>
         )
     }
@@ -361,22 +382,19 @@ export const DraftCard: React.FC<{
         <div
             data-testid="review-draft"
             data-draft-id={draft.id}
-            className={cn(
-                'group/draft flex items-start gap-2 border-l-2 border-[#3A3938] pl-3 font-sans whitespace-normal',
-                className
-            )}
+            className={cn('group/draft', savedCardClass, className)}
         >
-            <div className="min-w-0 flex-1 py-0.5">
-                <button
-                    type="button"
-                    onClick={() => setEditing(true)}
-                    className="block w-full cursor-text whitespace-pre-wrap break-words text-left text-[13px] leading-[1.5] text-[#D6D5D4] outline-none hover:text-[#EDEDEF] focus-visible:text-[#EDEDEF] max-md:text-[14px]"
-                >
-                    {draft.text}
-                </button>
-                <div className="pt-0.5 text-[11.5px] text-[#8E8D8C]">{place}</div>
+            <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="block w-full cursor-text whitespace-pre-wrap break-words px-3.5 pt-2.5 text-left text-[13.5px] leading-[1.5] text-[#D6D5D4] outline-none hover:text-[#EDEDEF] focus-visible:text-[#EDEDEF] max-md:text-[14px]"
+            >
+                {draft.text}
+            </button>
+            <div className="flex items-center gap-1 pb-1.5 pl-3.5 pr-1.5 text-[11.5px] text-[#8E8D8C]">
+                <span className="min-w-0 flex-1 truncate">{status}</span>
+                <DraftMenu onEdit={() => setEditing(true)} onDelete={() => onDelete?.()} />
             </div>
-            <DraftMenu onEdit={() => setEditing(true)} onDelete={() => onDelete?.()} />
         </div>
     )
 }

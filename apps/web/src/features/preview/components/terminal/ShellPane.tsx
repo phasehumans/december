@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react'
 import React from 'react'
 
 import { WaitingCursor } from './WaitingCursor'
@@ -7,6 +8,7 @@ import type { TerminalSocket } from '@/features/preview/hooks/useTerminalSocket'
 import type { Terminal } from '@xterm/xterm'
 
 import { PHONE_KEYS, terminalFontSize, withCtrl } from '@/features/preview/lib/terminalHelpers'
+import { TypeAhead } from '@/features/preview/lib/typeAhead'
 import { cn } from '@/shared/lib/utils'
 
 export interface ShellPaneHandle {
@@ -26,6 +28,14 @@ export interface ShellPaneProps {
     isPhone: boolean
     onAddToChat?: (text: string) => void
     onOpenPort?: (port: number) => void
+}
+
+// review F9: the four arrows drawn from one icon set, so they are the same size
+const ARROW_ICONS: Record<string, React.ReactNode> = {
+    up: <ArrowUp className="w-4 h-4" />,
+    down: <ArrowDown className="w-4 h-4" />,
+    left: <ArrowLeft className="w-4 h-4" />,
+    right: <ArrowRight className="w-4 h-4" />,
 }
 
 /** TM5-A: Esc, Tab, Ctrl and the arrows over the phone keyboard */
@@ -51,11 +61,11 @@ const KeyRow: React.FC<{
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => (isCtrl ? onCtrl() : key.send && onKey(key.send))}
                     className={cn(
-                        'min-w-[38px] h-8 px-2 rounded-md text-[13px] text-[#E4E4E7] bg-[#262626] active:bg-[#333] outline-none cursor-pointer',
+                        'min-w-[38px] h-8 px-2 inline-flex items-center justify-center rounded-md text-[13px] text-[#E4E4E7] bg-[#262626] active:bg-[#333] outline-none cursor-pointer',
                         isCtrl && isCtrlOn && 'bg-[#E4E4E7] text-[#191919] active:bg-white'
                     )}
                 >
-                    {key.label}
+                    {ARROW_ICONS[key.id] ?? key.label}
                 </button>
             )
         })}
@@ -67,6 +77,8 @@ export const ShellPane = React.forwardRef<ShellPaneHandle, ShellPaneProps>(
     ({ shellId, socket, isActive, isCovered, isLost, isPhone, onAddToChat, onOpenPort }, ref) => {
         const { send, resize, register } = socket
         const xtermRef = React.useRef<Terminal | null>(null)
+        // typed letters drawn at once, before the sandbox echoes them
+        const typeAheadRef = React.useRef<TypeAhead | null>(null)
         const [isCtrlOn, setIsCtrlOn] = React.useState(false)
         const ctrlRef = React.useRef(false)
         // the shell has printed its first text (the prompt): until then a cursor waits (K3-B)
@@ -77,15 +89,38 @@ export const ShellPane = React.forwardRef<ShellPaneHandle, ShellPaneProps>(
         const sendRef = React.useRef(send)
         sendRef.current = send
 
-        React.useImperativeHandle(ref, () => ({ clear: () => xtermRef.current?.clear() }), [])
+        React.useImperativeHandle(
+            ref,
+            () => ({
+                clear: () => {
+                    typeAheadRef.current?.reset()
+                    xtermRef.current?.clear()
+                },
+            }),
+            []
+        )
+
+        // every key to the shell: a safe letter is drawn early (typeAhead.ts), then sent
+        const sendKey = React.useCallback(
+            (data: string) => {
+                typeAheadRef.current?.onKey(data)
+                sendRef.current(shellId, data)
+            },
+            [shellId]
+        )
 
         const onReady = React.useCallback(
             (xterm: Terminal) => {
                 xtermRef.current = xterm
+                const typeAhead = new TypeAhead(xterm)
+                typeAheadRef.current = typeAhead
                 const unregister = register(shellId, (data, replay) => {
                     // the old output of a shell: the screen starts over, so a reconnect does not repeat it
-                    if (replay) xterm.reset()
-                    xterm.write(data)
+                    if (replay) {
+                        typeAhead.reset()
+                        xterm.reset()
+                    }
+                    xterm.write(typeAhead.onOutput(data))
                     if (data && !hasOutputRef.current) {
                         hasOutputRef.current = true
                         setHasOutput(true)
@@ -95,18 +130,20 @@ export const ShellPane = React.forwardRef<ShellPaneHandle, ShellPaneProps>(
                     if (ctrlRef.current) {
                         ctrlRef.current = false
                         setIsCtrlOn(false)
-                        sendRef.current(shellId, withCtrl(data))
+                        sendKey(withCtrl(data))
                         return
                     }
-                    sendRef.current(shellId, data)
+                    sendKey(data)
                 })
                 return () => {
                     unregister()
                     keys.dispose()
+                    typeAhead.reset()
+                    typeAheadRef.current = null
                     xtermRef.current = null
                 }
             },
-            [register, shellId]
+            [register, shellId, sendKey]
         )
 
         const onResize = React.useCallback(
@@ -148,7 +185,7 @@ export const ShellPane = React.forwardRef<ShellPaneHandle, ShellPaneProps>(
                     <KeyRow
                         isCtrlOn={isCtrlOn}
                         onKey={(sequence) => {
-                            send(shellId, sequence)
+                            sendKey(sequence)
                             xtermRef.current?.focus()
                         }}
                         onCtrl={toggleCtrl}

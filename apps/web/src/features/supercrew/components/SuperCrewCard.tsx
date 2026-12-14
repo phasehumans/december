@@ -10,9 +10,12 @@ import { OfficeCanvas } from './OfficeCanvas'
 
 import { useAppStore } from '@/app/store'
 import { useCornerCardHeight } from '@/features/announcements/hooks/useCornerCardHeight'
+import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
+import { CloseButton } from '@/shared/components/ui/CloseButton'
 import { Icons } from '@/shared/components/ui/Icons'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
+import { cn } from '@/shared/lib/utils'
 
 // fade the office into the card instead of framing it
 const FADE_MASK = 'radial-gradient(125% 105% at 50% 38%, #000 58%, transparent 99%)'
@@ -66,7 +69,7 @@ export const SuperCrewCard: React.FC = () => {
                     setIsOpen(false)
                     setShowAuthModal(true)
                 }}
-                className="w-full h-[28px] rounded-[8px] bg-[#E8E8E8] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none"
+                className={cn(primaryButtonClass, 'w-full h-[28px] text-[12.5px] outline-none')}
             >
                 Sign in to get notified
             </button>
@@ -85,9 +88,11 @@ export const SuperCrewCard: React.FC = () => {
                 type="button"
                 onClick={() => {
                     setIsOpen(false)
-                    navigate('/super-crew')
+                    // phones: the Super Crew sheet (R1-A); desktop: the page
+                    if (isPhone) useAppStore.getState().openMobileSheet('supercrew')
+                    else navigate('/super-crew')
                 }}
-                className="w-full h-[28px] rounded-[8px] bg-[#E8E8E8] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none"
+                className={cn(primaryButtonClass, 'w-full h-[28px] text-[12.5px] outline-none')}
             >
                 Take a look
             </button>
@@ -97,14 +102,14 @@ export const SuperCrewCard: React.FC = () => {
     return createPortal(
         <>
             <div
-                className="md:hidden fixed inset-0 z-[190] bg-black/50 animate-in fade-in duration-200"
+                className="md:hidden fixed inset-0 z-[150] bg-black/50"
                 onClick={() => setIsOpen(false)}
             />
             <div
                 ref={cardRef}
                 role="dialog"
                 aria-label="Super Crew"
-                className="fixed z-[200] inset-x-0 bottom-0 rounded-t-2xl md:inset-x-auto md:bottom-4 md:right-4 md:w-[286px] md:rounded-2xl bg-[#1E1E1E] border border-[#2A2928] shadow-lg shadow-black/40 overflow-hidden flex flex-col font-sans animate-in fade-in slide-in-from-bottom-2 duration-200"
+                className="fixed z-[160] inset-x-0 bottom-0 rounded-t-2xl md:inset-x-auto md:bottom-4 md:right-4 md:w-[286px] md:rounded-2xl bg-[#1E1E1E] border border-[#2A2928] shadow-lg shadow-black/40 overflow-hidden flex flex-col font-sans animate-sheet-in md:animate-popover-in"
             >
                 <OfficeCanvas
                     className="w-full aspect-[9/5] md:aspect-auto md:h-[158px]"
@@ -114,23 +119,19 @@ export const SuperCrewCard: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-[7px] min-w-0">
                             <Icons.CrewDots className="w-3.5 h-3.5 text-[#D6D5D4] shrink-0" />
-                            <span className="text-[12.5px] font-semibold text-[#EDEDED] truncate">
+                            <span className="text-[12.5px] font-medium text-[#EDEDED] truncate">
                                 Super Crew
                             </span>
-                            <span className="text-[10px] font-medium text-[#919191] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
+                            <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
                                 Soon
                             </span>
                         </div>
-                        <button
-                            type="button"
+                        <CloseButton
                             onClick={() => setIsOpen(false)}
-                            aria-label="Close"
-                            className="w-[22px] h-[22px] flex items-center justify-center rounded-md text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#2A2928] transition-colors cursor-pointer outline-none shrink-0"
-                        >
-                            <Icons.X className="w-3.5 h-3.5" />
-                        </button>
+                            className="-my-[3px] -mr-1 outline-none"
+                        />
                     </div>
-                    <p className="text-[12px] leading-[1.45] text-[#919191]">{SUPER_CREW_LINE}</p>
+                    <p className="text-[12px] leading-[1.45] text-[#8F8E8D]">{SUPER_CREW_LINE}</p>
                     {button}
                 </div>
             </div>

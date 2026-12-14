@@ -54,10 +54,10 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
         <div className="flex flex-col">
             <div className="flex flex-col items-center text-center mb-6">
                 <AuthModalBrand />
-                <p className="mt-3 font-sans text-xs sm:text-[13px] text-[#888888]">
+                <p className="mt-3 font-sans text-[13px] text-[#8F8E8D]">
                     {isSignup ? 'Already have an account?' : "Don't have an account?"}{' '}
                     <button type="button" onClick={onToggleAuthMode} className={authTextLinkClass}>
-                        {isSignup ? 'Log in' : 'Sign up'}
+                        {isSignup ? 'Sign in' : 'Sign up'}
                     </button>
                 </p>
             </div>
@@ -88,15 +88,7 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                 </button>
             </div>
 
-            <div className="flex items-center my-4">
-                <div className="flex-1 border-t border-[#262626]"></div>
-                <span className="px-3 font-sans text-[11px] text-[#737373] uppercase tracking-wider">
-                    or
-                </span>
-                <div className="flex-1 border-t border-[#262626]"></div>
-            </div>
-
-            <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2.5">
+            <form onSubmit={onSubmit} noValidate className="mt-4 flex flex-col gap-2.5">
                 <input
                     ref={emailRef}
                     id="auth-email"
@@ -104,7 +96,7 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                     type="email"
                     required
                     autoComplete="email"
-                    placeholder="chetan@trydecember.com"
+                    placeholder="Email"
                     value={email}
                     onChange={(event) => onEmailChange(event.target.value)}
                     disabled={isAuthPending}
@@ -140,18 +132,20 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                         type="button"
                         onClick={onForgotPassword}
                         disabled={isAuthPending}
-                        className="self-end font-sans text-xs text-[#888888] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                        className="self-end font-sans text-[13px] text-[#8F8E8D] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
                     >
                         Forgot password?
                     </button>
                 )}
 
                 {notice && !errorMessage && (
-                    <p className="font-sans text-xs text-[#888888] px-1 text-center">{notice}</p>
+                    <p className="font-sans text-[13px] text-[#8F8E8D] px-1 text-center">
+                        {notice}
+                    </p>
                 )}
 
                 {errorMessage && (
-                    <p className="font-sans text-xs text-red-400 px-1 text-center">
+                    <p className="font-sans text-[13px] text-[#F87171] px-1 text-center">
                         {errorMessage}
                     </p>
                 )}
@@ -161,7 +155,13 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                     disabled={isAuthPending || email.trim().length === 0 || password.length === 0}
                     className={`${authPrimaryButtonClass} mt-0.5`}
                 >
-                    {isAuthPending ? 'Please wait...' : isSignup ? 'Sign up' : 'Log in'}
+                    {isAuthPending
+                        ? isSignup
+                            ? 'Signing up…'
+                            : 'Signing in…'
+                        : isSignup
+                          ? 'Sign up'
+                          : 'Sign in'}
                 </button>
             </form>
 
@@ -182,7 +182,7 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                     rel="noopener noreferrer"
                     className={legalLinkClass}
                 >
-                    Privacy Policy
+                    Privacy policy
                 </a>
                 .
             </p>

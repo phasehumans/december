@@ -3,12 +3,13 @@ import React from 'react'
 
 import { ShortcutRows } from './shortcuts'
 import { getSlashMenuPlacement, type SlashMenuPlacement } from './slashMenuPlacement'
-import { getSlashGroupLabel } from './slashModel'
 
 import type { SlashMenuState } from './useSlashMenu'
 
+import { sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 interface SlashMenuProps {
@@ -19,10 +20,11 @@ interface SlashMenuProps {
     placement?: 'auto' | 'top'
 }
 
+// the rows of the ⋯ menus (T4). the picked row comes from the keys, so no hover colour
 const rowClass =
-    'flex items-center gap-3 px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#EDEDEF] outline-none w-full min-w-0 transition-colors'
-const hintClass = 'ml-auto flex items-center gap-2 min-w-0 text-[12px] font-normal text-[#8F8E8D]'
-const labelClass = 'px-3 pt-1.5 pb-1 text-[11.5px] font-medium text-[#8F8E8D]'
+    'flex items-center gap-3 rounded-md pl-2.5 pr-3.5 py-[5px] text-left text-[13px] text-[#EDEDEF] whitespace-nowrap outline-none w-full min-w-0 transition-colors'
+const hintClass = 'ml-auto flex items-center gap-2 min-w-0 text-[12px] text-[#8F8E8D]'
+const emptyClass = 'px-2.5 py-[5px] text-[13px] text-[#8E8D8C]'
 
 /**
  * The slash menu: a small menu under the text, like the @ menu. One line per row,
@@ -96,10 +98,12 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
     return (
         <div
             ref={rootRef}
+            data-prompt-menu
             // keeps the caret in the prompt while the menu is used with the mouse
             onMouseDown={(event) => event.preventDefault()}
             className={cn(
-                'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-40px)] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 flex flex-col font-sans animate-in fade-in zoom-in-95 duration-150',
+                sessionMenuPanelClass,
+                'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-40px)] animate-popover-in',
                 // under the first line of text, over the footer of the box, as the @ menu
                 side === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'
             )}
@@ -110,7 +114,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                 <button
                     type="button"
                     onClick={menu.back}
-                    className="flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] font-medium text-[#8F8E8D] hover:text-[#D6D5D4] outline-none cursor-pointer self-start"
+                    className="flex items-center gap-2 px-2.5 py-[5px] text-[13px] text-[#8F8E8D] hover:text-[#D6D5D4] outline-none cursor-pointer self-start"
                 >
                     <ChevronLeft className="w-4 h-4" />
                     <span>{sub.title}</span>
@@ -141,7 +145,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                               className={cn(
                                   rowClass,
                                   option.pick ? 'cursor-pointer' : 'cursor-default',
-                                  index === selectedIndex && 'bg-[#252525]'
+                                  index === selectedIndex && 'bg-[#2A2A2A] text-white'
                               )}
                           >
                               <span className="truncate">{option.label}</span>
@@ -154,17 +158,11 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                           </button>
                       ))
                     : items.map((item, index) => {
-                          const label = getSlashGroupLabel(items, index)
                           const opensPage =
                               item.type === 'command' &&
                               (item.command.kind === 'navigate' || item.command.kind === 'external')
                           return (
                               <React.Fragment key={item.id}>
-                                  {label && (
-                                      <div className={cn(labelClass, 'flex items-center gap-1.5')}>
-                                          <span>{label}</span>
-                                      </div>
-                                  )}
                                   <button
                                       type="button"
                                       role="option"
@@ -174,16 +172,13 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                                       className={cn(
                                           rowClass,
                                           'cursor-pointer',
-                                          index === selectedIndex && 'bg-[#252525]'
+                                          index === selectedIndex && 'bg-[#2A2A2A] text-white'
                                       )}
                                   >
                                       <span className="shrink-0 whitespace-nowrap">
                                           /{item.name}
                                           {item.type === 'command' && item.args && (
-                                              <span className="font-normal text-[#616161]">
-                                                  {' '}
-                                                  {item.args}
-                                              </span>
+                                              <span className="text-[#7B7A79]"> {item.args}</span>
                                           )}
                                       </span>
                                       <span className={hintClass}>
@@ -198,15 +193,9 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                       })}
 
                 {sub && sub.options.length === 0 && !sub.text && (
-                    <div className="px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]">
-                        {sub.emptyLabel || 'Nothing here.'}
-                    </div>
+                    <div className={emptyClass}>{sub.emptyLabel || 'Nothing here'}</div>
                 )}
-                {!sub && items.length === 0 && (
-                    <div className="px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]">
-                        No commands found.
-                    </div>
-                )}
+                {!sub && items.length === 0 && <div className={emptyClass}>No commands match</div>}
             </div>
         </div>
     )
@@ -218,10 +207,15 @@ const tabClass = (active: boolean) =>
         active ? 'bg-[#282828] text-white' : 'text-[#8F8E8D] hover:text-[#D6D5C9]'
     )
 
-/** /help and /keybindings: the commands this box can run, and the keyboard shortcuts */
+/**
+ * /help and /keybindings: the commands this box can run, and the keyboard shortcuts.
+ * Phones have no keyboard shortcuts, so a phone shows the commands only, in a sheet (P3)
+ */
 export const SlashHelpPanel: React.FC<{ menu: SlashMenuState }> = ({ menu }) => {
-    const [tab, setTab] = React.useState<'commands' | 'shortcuts'>('commands')
+    const [pickedTab, setTab] = React.useState<'commands' | 'shortcuts'>('commands')
     const { helpTab } = menu
+    const isPhone = useIsPhone()
+    const tab = isPhone ? 'commands' : pickedTab
 
     React.useEffect(() => {
         if (helpTab) setTab(helpTab)
@@ -233,21 +227,26 @@ export const SlashHelpPanel: React.FC<{ menu: SlashMenuState }> = ({ menu }) => 
             onClose={menu.closeHelp}
             title="Help"
             maxWidth="max-w-[420px]"
+            variant="premium"
+            showLogo={false}
+            sheetOnPhone
         >
-            <div role="tablist" className="flex items-center gap-1 mb-3">
-                {(['commands', 'shortcuts'] as const).map((value) => (
-                    <button
-                        key={value}
-                        type="button"
-                        role="tab"
-                        aria-selected={tab === value}
-                        onClick={() => setTab(value)}
-                        className={tabClass(tab === value)}
-                    >
-                        {value === 'commands' ? 'Commands' : 'Shortcuts'}
-                    </button>
-                ))}
-            </div>
+            {!isPhone && (
+                <div role="tablist" className="flex items-center gap-1 mb-3">
+                    {(['commands', 'shortcuts'] as const).map((value) => (
+                        <button
+                            key={value}
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === value}
+                            onClick={() => setTab(value)}
+                            className={tabClass(tab === value)}
+                        >
+                            {value === 'commands' ? 'Commands' : 'Shortcuts'}
+                        </button>
+                    ))}
+                </div>
+            )}
             <div className="flex flex-col max-h-[320px] overflow-y-auto no-scrollbar [scrollbar-width:none]">
                 {tab === 'commands' ? (
                     menu.commands.map((command) => (
@@ -258,7 +257,7 @@ export const SlashHelpPanel: React.FC<{ menu: SlashMenuState }> = ({ menu }) => 
                             <span className="font-medium text-[#EDEDEF] whitespace-nowrap">
                                 /{command.name}
                                 {command.args && (
-                                    <span className="font-normal text-[#616161]">
+                                    <span className="font-normal text-[#7B7A79]">
                                         {' '}
                                         {command.args}
                                     </span>

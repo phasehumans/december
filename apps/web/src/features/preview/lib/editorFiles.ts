@@ -161,6 +161,27 @@ export const changedFolders = (paths: Iterable<string>): Set<string> => {
 }
 
 /**
+ * the files .gitignore leaves out, and the folders that hold only such files: their rows are
+ * greyed, as in VS Code
+ */
+export const ignoredRows = (data: { files: string[]; ignored: string[] }): Set<string> => {
+    const { files, ignored } = data
+    const rows = new Set(ignored)
+    if (rows.size === 0) return rows
+    const hasOwnFile = new Set<string>()
+    for (const path of files) {
+        if (rows.has(path)) continue
+        for (const folder of parentFolders(path)) hasOwnFile.add(folder)
+    }
+    for (const path of ignored) {
+        for (const folder of parentFolders(path)) {
+            if (!hasOwnFile.has(folder)) rows.add(folder)
+        }
+    }
+    return rows
+}
+
+/**
  * the file the Editor opens by itself the first time (I8): the README at the top (any
  * case), else the first changed file that is there, else none
  */
@@ -332,21 +353,6 @@ export const isValidFileName = (name: string) => {
     return (
         parts.length > 0 && parts.every((part) => part.length > 0 && part !== '.' && part !== '..')
     )
-}
-
-/** the text of a search line in three parts, so the match can be marked */
-export const splitSearchPreview = (data: {
-    preview: string
-    matchStart: number
-    matchLength: number
-}): [string, string, string] => {
-    const { preview, matchStart, matchLength } = data
-    if (matchStart < 0 || matchLength <= 0) return [preview, '', '']
-    return [
-        preview.slice(0, matchStart),
-        preview.slice(matchStart, matchStart + matchLength),
-        preview.slice(matchStart + matchLength),
-    ]
 }
 
 const extensionOfPath = (path: string) => {

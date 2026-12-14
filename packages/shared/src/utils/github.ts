@@ -87,6 +87,8 @@ export interface InstallationTokenParams {
     appId: string
     privateKey: string
     installationId: string
+    /** limits the token to these repositories (names, no owner); all of the install when left out */
+    repositories?: string[]
 }
 
 const AUTHORIZED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])

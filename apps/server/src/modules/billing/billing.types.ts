@@ -62,15 +62,6 @@ export type UsageHourBucket = {
 }
 
 /** the sum of one bucket. bucket 1 starts at the first threshold */
-/** cost and tokens of one model over a range */
-export type UsageModelSum = {
-    model: string
-    costInCents: number
-    totalTokens: number
-    // the part of totalTokens that ran on the user's own provider keys
-    ownKeyTokens: number
-}
-
 /** the usage events of a range, as a csv file */
 export type ExportUsage = {
     userId: string

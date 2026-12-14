@@ -9,6 +9,7 @@ import type {
 
 import { ComputerLiveDot } from '@/features/preview/components/ComputerLiveDot'
 import { BottomSheet, SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 const ADD_LABELS: Record<AddableMobileTab, string> = { editor: 'Editor', shell: 'Terminal' }
@@ -99,7 +100,10 @@ export const MobileWorkspaceTabBar: React.FC<{
                                     type="button"
                                     aria-label={`Remove ${label}`}
                                     onClick={() => onRemove(id as AddableMobileTab)}
-                                    className="mr-1 flex h-5 w-5 items-center justify-center rounded text-[#8E8D8C] hover:bg-white/10 hover:text-white outline-none cursor-pointer"
+                                    className={cn(
+                                        iconButtonClass,
+                                        'mr-1 h-5 w-5 text-[#8E8D8C] hover:text-white outline-none'
+                                    )}
                                 >
                                     <X className="h-3 w-3" />
                                 </button>
@@ -113,7 +117,10 @@ export const MobileWorkspaceTabBar: React.FC<{
                         aria-label="Add a tab"
                         aria-haspopup="dialog"
                         onClick={() => setIsAddOpen(true)}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#91908F] hover:bg-white/[0.04] hover:text-[#EDEDED] outline-none cursor-pointer"
+                        className={cn(
+                            iconButtonClass,
+                            'h-6 w-6 shrink-0 text-[#91908F] hover:text-[#EDEDED] outline-none'
+                        )}
                     >
                         <Plus className="h-3.5 w-3.5" />
                     </button>

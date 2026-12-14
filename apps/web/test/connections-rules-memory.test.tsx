@@ -265,7 +265,7 @@ describe('rules tab', () => {
         await screen.findByText('code-style')
         // every row has a ⋯ menu with Delete (CN1)
         fireEvent.click(screen.getByRole('button', { name: 'code-style options' }))
-        fireEvent.click(screen.getByRole('button', { name: 'Delete rule' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete rule' }))
         expect(screen.getByText('Delete code-style?')).toBeDefined()
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }))
         await waitFor(() =>
@@ -482,7 +482,7 @@ describe('memory tab', () => {
         await screen.findByText('prefers bun over npm')
         // every row has a ⋯ menu with Delete (CN1)
         fireEvent.click(screen.getAllByRole('button', { name: 'Memory row options' })[0]!)
-        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
         expect(screen.getByText('Delete this memory?')).toBeDefined()
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }))
         await waitFor(() => expect(writes()[0]?.method).toBe('DELETE'))
@@ -551,7 +551,7 @@ describe('memory tab', () => {
         await screen.findByText('prefers bun over npm')
         const section = screen.getByRole('region', { name: 'Memories' })
         fireEvent.click(within(section).getByRole('button', { name: 'Memory options' }))
-        expect(screen.getByRole('button', { name: 'Delete all' })).toBeDefined()
+        expect(screen.getByRole('menuitem', { name: 'Delete all' })).toBeDefined()
     })
 })
 
@@ -559,7 +559,8 @@ describe('page shell', () => {
     test('the heading has one grey line and every tab is a button', async () => {
         renderAt('/settings/connections/skills')
         expect(screen.getByRole('heading', { name: 'Connections' })).toBeDefined()
-        expect(shows('Plugins, skills, MCPs and memory for your sessions.')).toBe(true)
+        // PG1-A: the grey line of the Skills tab
+        expect(shows('Instructions a session loads when it needs them.')).toBe(true)
         const tabs = within(screen.getByRole('radiogroup', { name: 'Connections sections' }))
         for (const name of ['Plugins', 'Skills', 'MCPs', 'Memory']) {
             expect(tabs.getByRole('radio', { name: new RegExp(`^${name}`) })).toBeDefined()

@@ -1,6 +1,6 @@
 import { normalizeSessionTitle, stripTitleMarkup } from '@december/shared'
 
-import type { LLMProvider, ProviderStreamChunk } from '@december/providers'
+import type { LLMProvider } from '@december/providers'
 import type { AgentMessage } from '@december/shared'
 
 // the titles that need no model live in @december/shared, so the server makes the same
@@ -87,8 +87,6 @@ export interface GenerateSessionTitleData {
     messages: AgentMessage[]
     modelOptions?: Record<string, any>
     signal?: AbortSignal
-    /** the token counts of the call, for a caller that pays for it (the cloud worker) */
-    onUsage?: (usage: Extract<ProviderStreamChunk, { type: 'usage' }>) => void
 }
 
 /**
@@ -97,7 +95,7 @@ export interface GenerateSessionTitleData {
  * their fallback title.
  */
 export async function generateSessionTitle(data: GenerateSessionTitleData): Promise<string> {
-    const { llm, messages, modelOptions, signal, onUsage } = data
+    const { llm, messages, modelOptions, signal } = data
     const transcript = buildTitleTranscript(messages)
     if (!transcript) return ''
 
@@ -120,8 +118,6 @@ export async function generateSessionTitle(data: GenerateSessionTitleData): Prom
             if (chunk.type === 'text') {
                 raw += chunk.text
                 if (raw.length > 400) break
-            } else if (chunk.type === 'usage') {
-                onUsage?.(chunk)
             }
         }
         return cleanGeneratedTitle(raw)

@@ -137,7 +137,7 @@ describe('Terminal tab', () => {
         )
         expect(screen.queryByText('Off')).toBeNull()
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
-        expect(screen.getByText('No sandbox running')).toBeDefined()
+        expect(screen.getByText('No computer running')).toBeDefined()
         // no shell to add to
         expect(screen.queryByRole('button', { name: 'New shell' })).toBeNull()
     })
@@ -145,7 +145,7 @@ describe('Terminal tab', () => {
     it('a session with no computer shows the same, not "Connecting"', () => {
         render(<TerminalWorkspace previewSessionId="s1" machineStatus="none" />)
         fireEvent.click(screen.getByRole('button', { name: 'Shell 1' }))
-        expect(screen.getByText('No sandbox running')).toBeDefined()
+        expect(screen.getByText('No computer running')).toBeDefined()
         expect(screen.queryByText('Connecting')).toBeNull()
     })
 
@@ -604,5 +604,223 @@ describe('terminal review: a tab that looks alive', () => {
     it('U3-B: 12px text on a phone, 13px elsewhere', () => {
         expect(helpers.terminalFontSize(true)).toBe(12)
         expect(helpers.terminalFontSize(false)).toBe(13)
+    })
+})
+
+describe('terminal review round 2', () => {
+    const key = (over: Partial<Record<'key' | 'ctrl' | 'meta' | 'shift' | 'alt', any>>) => ({
+        key: over.key ?? 'f',
+        ctrlKey: Boolean(over.ctrl),
+        metaKey: Boolean(over.meta),
+        shiftKey: Boolean(over.shift),
+        altKey: Boolean(over.alt),
+    })
+
+    it('V2-B: Find is ctrl+shift+f or cmd+f; plain ctrl+f stays the shell’s', () => {
+        expect(helpers.isFindKey(key({ ctrl: true }))).toBe(false)
+        expect(helpers.isFindKey(key({ ctrl: true, shift: true }))).toBe(true)
+        expect(helpers.isFindKey(key({ key: 'F', ctrl: true, shift: true }))).toBe(true)
+        expect(helpers.isFindKey(key({ meta: true }))).toBe(true)
+        expect(helpers.isFindKey(key({ meta: true, shift: true }))).toBe(false)
+        expect(helpers.isFindKey(key({ ctrl: true, shift: true, alt: true }))).toBe(false)
+        expect(helpers.isFindKey(key({ key: 'g', ctrl: true, shift: true }))).toBe(false)
+    })
+
+    it('V3-B: ctrl+c copies only while text is picked; ctrl+shift+c always copies', () => {
+        expect(helpers.isCopyKey(key({ key: 'c', ctrl: true }), false)).toBe(false)
+        expect(helpers.isCopyKey(key({ key: 'c', ctrl: true }), true)).toBe(true)
+        expect(helpers.isCopyKey(key({ key: 'c', ctrl: true, shift: true }), false)).toBe(true)
+        expect(helpers.isCopyKey(key({ key: 'c', meta: true }), true)).toBe(false)
+        expect(helpers.isCopyKey(key({ key: 'v', ctrl: true }), true)).toBe(false)
+    })
+
+    it('V1-B: the find count says "2 of 14", "No results" or nothing', () => {
+        expect(helpers.findCountText('', { index: 0, count: 3 })).toBe('')
+        expect(helpers.findCountText('x', null)).toBe('')
+        expect(helpers.findCountText('x', { index: 1, count: 14 })).toBe('2 of 14')
+        expect(helpers.findCountText('x', { index: -1, count: 0 })).toBe('No results')
+        expect(helpers.findCountText('x', { index: -1, count: 1000 })).toBe('1000+')
+        expect(helpers.findCountText('x', { index: 4, count: 1000 })).toBe('5 of 1000+')
+    })
+
+    it('V5: a shell list keeps each pid; the program running in a shell is named', () => {
+        expect(
+            readTerminalShells({
+                shells: [
+                    { id: 's1', name: 'Shell 1', pid: 812 },
+                    { id: 's2', name: 'Shell 2', pid: 0 },
+                    { id: 's3', name: 'Shell 3', pid: 'x' },
+                ],
+            })
+        ).toEqual([
+            { id: 's1', name: 'Shell 1', pid: 812 },
+            { id: 's2', name: 'Shell 2' },
+            { id: 's3', name: 'Shell 3' },
+        ])
+        const tasks = [
+            { pid: 812, elapsedSeconds: 9, command: '/bin/bash -i', ports: [] },
+            {
+                pid: 900,
+                elapsedSeconds: 5,
+                command: '/usr/bin/npm run dev',
+                ports: [],
+                parentPid: 812,
+            },
+        ]
+        expect(helpers.runningInShell(812, tasks)).toBe('npm')
+        expect(helpers.runningInShell(813, tasks)).toBeNull()
+        expect(helpers.runningInShell(undefined, tasks)).toBeNull()
+    })
+
+    it('V5-B: Close asks first when a program runs in the shell; n keeps it, y closes', async () => {
+        processesSpy.mockResolvedValue([
+            { pid: 900, elapsedSeconds: 5, command: 'npm run dev', ports: [], parentPid: 802 },
+        ])
+        const socket = await openReadyTerminal()
+        act(() => {
+            socket.fire('TERMINAL_SHELLS', {
+                sessionId: 's1',
+                shells: [
+                    { id: 's1', name: 'Shell 1', pid: 801 },
+                    { id: 's2', name: 'Shell 2', pid: 802 },
+                ],
+            })
+        })
+        await waitFor(() => expect(processesSpy).toHaveBeenCalled())
+        fireEvent.click(screen.getByRole('button', { name: 'Shell 2' }))
+        fireEvent.click(screen.getByRole('button', { name: 'More for Shell 2' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Close' }))
+        expect(socket.sent('TERMINAL_SHELL')).toEqual([])
+        expect(screen.getByRole('menuitem', { name: /Stop npm and close\?/ })).toBeDefined()
+        fireEvent.keyDown(document, { key: 'n' })
+        expect(screen.getByRole('menuitem', { name: 'Close' })).toBeDefined()
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Close' }))
+        fireEvent.keyDown(document, { key: 'y' })
+        expect(socket.sent('TERMINAL_SHELL')).toEqual([
+            { sessionId: 's1', action: 'close', shellId: 's2' },
+        ])
+
+        // a shell at its prompt closes at once
+        act(() => {
+            socket.fire('TERMINAL_SHELLS', {
+                sessionId: 's1',
+                shells: [
+                    { id: 's1', name: 'Shell 1', pid: 801 },
+                    { id: 's3', name: 'Shell 3', pid: 803 },
+                ],
+            })
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'Shell 3' }))
+        fireEvent.click(screen.getByRole('button', { name: 'More for Shell 3' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Close' }))
+        expect(socket.sent('TERMINAL_SHELL').at(-1)).toEqual({
+            sessionId: 's1',
+            action: 'close',
+            shellId: 's3',
+        })
+    })
+
+    it('F6: + while the link is down goes when it is back; a late shell does not jump in', async () => {
+        render(<TerminalWorkspace previewSessionId="s1" machineStatus="ready" />)
+        await waitFor(() => expect(sockets.length).toBe(1))
+        const socket = sockets[0]!
+        act(() => {
+            socket.fire('connect')
+            socket.fire('TERMINAL_STATUS', { sessionId: 's1', status: 'ready' })
+            socket.fire('disconnect', 'transport close')
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'New shell' }))
+        expect(socket.sent('TERMINAL_SHELL')).toEqual([])
+        act(() => {
+            socket.fire('connect')
+        })
+        // not joined yet: the server would refuse it
+        expect(socket.sent('TERMINAL_SHELL')).toEqual([])
+        act(() => {
+            socket.fire('TERMINAL_STATUS', { sessionId: 's1', status: 'ready' })
+        })
+        expect(socket.sent('TERMINAL_SHELL')).toEqual([{ sessionId: 's1', action: 'create' }])
+    })
+
+    it('F6: a shell that comes 10 s after + is listed but not opened', async () => {
+        const socket = await openReadyTerminal()
+        const realNow = Date.now
+        try {
+            fireEvent.click(screen.getByRole('button', { name: 'New shell' }))
+            const pressed = realNow()
+            Date.now = () => pressed + 11_000
+            act(() => {
+                socket.fire('TERMINAL_SHELLS', {
+                    sessionId: 's1',
+                    shells: [
+                        { id: 's1', name: 'Shell 1' },
+                        { id: 's2', name: 'Shell 2' },
+                    ],
+                })
+            })
+            expect(
+                screen.getByRole('button', { name: 'Shell 1' }).getAttribute('aria-pressed')
+            ).toBe('true')
+        } finally {
+            Date.now = realNow
+        }
+    })
+
+    it('F3: after 15 s of retries the bar says Connection lost with Reconnect', async () => {
+        const realSetTimeout = window.setTimeout
+        const timers: Array<{ fn: () => void; ms: number }> = []
+        window.setTimeout = ((fn: () => void, ms: number) => {
+            if (ms === 15_000) {
+                timers.push({ fn, ms })
+                return 999 as any
+            }
+            return realSetTimeout(fn, ms)
+        }) as any
+        try {
+            render(<TerminalWorkspace previewSessionId="s1" machineStatus="ready" />)
+            await waitFor(() => expect(sockets.length).toBe(1))
+            const socket = sockets[0]! as any
+            socket.active = true
+            act(() => {
+                socket.fire('connect')
+                socket.fire('TERMINAL_STATUS', { sessionId: 's1', status: 'ready' })
+                // socket.io clears connected before it says disconnect
+                socket.connected = false
+                socket.fire('disconnect', 'transport close')
+                socket.fire('connect_error')
+            })
+            fireEvent.click(screen.getByRole('button', { name: 'Shell 1' }))
+            expect(screen.queryByText('Connection lost')).toBeNull()
+            const lost = timers.at(-1)!
+            act(() => lost.fn())
+            expect(screen.getByText('Connection lost')).toBeDefined()
+            expect(screen.getByRole('button', { name: /Reconnect/ })).toBeDefined()
+            // the retry got through: the bar is quiet again
+            act(() => {
+                socket.fire('connect')
+            })
+            expect(screen.queryByText('Connection lost')).toBeNull()
+        } finally {
+            window.setTimeout = realSetTimeout
+        }
+    })
+
+    it('V4-B: on a phone the shells are one pill that opens a sheet with + New shell', async () => {
+        window.matchMedia = mediaList((query) => query.includes('max-width'))
+        const socket = await openReadyTerminal()
+        act(() => {
+            socket.fire('TERMINAL_SHELLS', {
+                sessionId: 's1',
+                shells: ['s1', 's2', 's3'].map((id, index) => ({ id, name: `Shell ${index + 1}` })),
+            })
+        })
+        expect(screen.queryByRole('button', { name: 'Shell 2' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'New shell' })).toBeNull()
+        fireEvent.click(screen.getByTestId('terminal-shell-pill'))
+        await waitFor(() => expect(screen.getByText('Shell 3')).toBeDefined())
+        fireEvent.click(screen.getByText('New shell'))
+        await waitFor(() =>
+            expect(socket.sent('TERMINAL_SHELL')).toEqual([{ sessionId: 's1', action: 'create' }])
+        )
     })
 })

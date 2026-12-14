@@ -15,7 +15,8 @@
         "./pull-request-settings": "./src/pull-request-settings.ts",
         "./secrets": "./src/secrets.ts",
         "./agent-context": "./src/agent-context.ts",
-        "./reasoning": "./src/reasoning.ts"
+        "./reasoning": "./src/reasoning.ts",
+        "./provider-logos": "./src/provider-logos.ts"
     },
     "private": true,
     "scripts": {

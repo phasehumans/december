@@ -5,11 +5,11 @@ import { join } from 'path'
 import { beforeAll, describe, expect, it } from 'bun:test'
 
 import { BUILT_IN_MARKETPLACE } from '../../../packages/shared/src/plugin-catalog'
+import { PROVIDER_LOGOS } from '../../../packages/shared/src/provider-logos'
 import { PROVIDER_MENU_ITEMS } from '../../../packages/tui/src/constants/providers'
 import { POPULAR_PROVIDER_IDS } from '../../web/src/features/onboarding/providerKeys'
-import providerLogos from '../src/data/provider-logos.json'
 import toolLogos from '../src/data/tool-logos.json'
-import { byokProviders, type ProviderLogo } from '../src/lib/byok-providers'
+import { byokProviders } from '../src/lib/byok-providers'
 import {
     headlinesFor,
     latestHeadline,
@@ -544,7 +544,7 @@ describe('apps/docs page content & layout tests', () => {
                 /<a href="\/docs\/integrations\/#all-providers"[^>]*>\s*All providers\s*<svg/
             )
             // each tile is a logo, not a letter (asked for on 11 Dec 2026). A new provider in the
-            // product needs its mark in data/provider-logos.json
+            // product needs its mark in packages/shared/src/provider-logos.json
             expect(
                 byokProviders.filter((provider) => !provider.logo).map((provider) => provider.id)
             ).toEqual([])
@@ -589,7 +589,7 @@ describe('apps/docs page content & layout tests', () => {
 
         it('keeps a provider logo only for a provider of the list, as brand colours and plain path data', () => {
             const ids = new Set(byokProviders.map((provider) => provider.id))
-            const logos = providerLogos as Record<string, ProviderLogo>
+            const logos = PROVIDER_LOGOS
             const colour = /^#[0-9A-F]{6}$/
             const number = /^-?[0-9.]+%?$/
             const gradientAttrs = 'x1 x2 y1 y2 cx cy r fx fy gradientUnits'.split(' ')

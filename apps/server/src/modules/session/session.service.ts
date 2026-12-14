@@ -55,9 +55,9 @@ import { artifactService } from '../artifact/artifact.service'
 import { attachmentService } from '../attachment/attachment.service'
 import { byokService } from '../byok/byok.service'
 import { cliDispatcher } from '../cli/cli.dispatcher'
-import { integrationsService } from '../integration/integration.service'
 import { machineService } from '../machine/machine.service'
 import { notificationService } from '../notification/notification.service'
+import { platformService } from '../platform/platform.service'
 import { executeSandboxCommand, writeSandboxFile } from '../platform/platform.utils'
 import { runtimeService } from '../runtime/runtime.service'
 import { secretsService } from '../secrets/secrets.service'
@@ -108,9 +108,15 @@ import {
     stepPictureDataUrl,
     toBrowserStep,
     toTerminalStatus,
+    NEW_SESSION_TITLE,
+    readGithubRepo,
+    readGithubBranch,
 } from './session.utils'
 
 import type {
+    CheckRepoAccess,
+    ClearSessionRepo,
+    QueuePushWork,
     DescribeMentionedSessions,
     MentionedSession,
     RecordPreviewActivity,
@@ -385,6 +391,7 @@ const createSession = async (data: CreateSession) => {
         openPullRequest,
         disabledPlugins,
         disabledMcps,
+        checkRepo,
     } = data
 
     // a cloud session on the user's own key needs that key, not credits. search
@@ -434,12 +441,19 @@ const createSession = async (data: CreateSession) => {
     const githubRepoName = repoRef?.name
     const githubRepoUrl = repoUrl
 
+    // the web's new session asks GitHub first (S2): a repo December can't see or a branch
+    // that is not there stops here, and no branch takes the repo's default branch
+    const startBranch =
+        checkRepo && gitProvider === 'GITHUB' && repoRef
+            ? await checkRepoAccess({ userId, owner: repoRef.owner, name: repoRef.name, branch })
+            : branch
+
     const defaultTitle = githubRepoName
         ? `${githubRepoName}${issueNumber ? ` #${issueNumber}` : ''}`
-        : 'New Session'
+        : NEW_SESSION_TITLE
     // a title the caller gives (a review, a github run) stays. with none, the first prompt
-    // names the session as in the terminal, and the worker writes a short one after the
-    // first turn (PROMPT -> AUTO)
+    // names the session as in the terminal, and the worker writes a short one when the
+    // first run starts (PROMPT -> AUTO)
     const promptTitle = !title && prompt ? deriveTitleFromPrompt(prompt) : ''
 
     const session = await sessionRepository.createSession({
@@ -450,7 +464,7 @@ const createSession = async (data: CreateSession) => {
         vmStatus: 'STOPPED',
         projectId,
         repoUrl,
-        branch,
+        branch: startBranch,
         gitRef,
         issueNumber,
         gitProvider,
@@ -492,6 +506,36 @@ const createSession = async (data: CreateSession) => {
     await invalidateUserRecentSessions(userId)
 
     return { ...session, config: { ...config, ...ownKeyModel } }
+}
+
+/**
+ * Asks GitHub, with the user's token (the app installation first, no token for a public
+ * repo), whether December can see the repo and the branch. Returns the branch to save: the
+ * one asked for, or the repo's default branch when none was. GitHub down, rate limited or
+ * unreachable does not block: the branch stays as given
+ */
+const checkRepoAccess = async (data: CheckRepoAccess): Promise<string | undefined> => {
+    const { userId, owner, name, branch } = data
+    if (!(env.GITHUB_REPO_CHECK ?? env.NODE_ENV !== 'test')) return branch
+
+    const token = await resolvePullRequestUserToken({ userId, gitProvider: 'GITHUB', owner })
+    const repoPath = `${owner}/${name}`
+    const repo = await readGithubRepo({ owner, name, token })
+    if (repo.state === 'missing') {
+        throw new AppError(`December can't see ${repoPath}.`, 409, 'repo_not_visible')
+    }
+    if (repo.state === 'unknown') return branch
+    if (!branch) return repo.defaultBranch ?? undefined
+
+    const found = await readGithubBranch({ owner, name, token, branch })
+    if (found.state === 'missing') {
+        throw new AppError(
+            `Branch "${branch}" does not exist in ${repoPath}.`,
+            409,
+            'branch_not_found'
+        )
+    }
+    return branch
 }
 
 /**
@@ -663,7 +707,21 @@ const recordUserPrompt = async (data: RecordUserPrompt): Promise<number | null> 
     if (!userId) return null
     const owned = await sessionRepository.findSessionRunConfig(sessionId, userId)
     if (!owned) return null
-    return sessionRepository.saveUserPrompt(sessionId, prompt, review ? [review] : undefined)
+    const sequence = await sessionRepository.saveUserPrompt(
+        sessionId,
+        prompt,
+        review ? [review] : undefined
+    )
+    // a session made with no prompt is named by its first one, as createSession does. the
+    // worker then writes the short title when the run starts
+    const promptTitle = deriveTitleFromPrompt(prompt)
+    if (
+        promptTitle &&
+        (await sessionRepository.setPromptTitle(sessionId, promptTitle, NEW_SESSION_TITLE))
+    ) {
+        await invalidateUserRecentSessions(userId)
+    }
+    return sequence
 }
 
 /**
@@ -731,7 +789,8 @@ const getSession = async (data: GetSession) => {
     const filesByMessage = await attachmentService.getSessionAttachments({ sessionId })
 
     return {
-        session: { ...session, config },
+        // pushedBranch: the task branch a run pushed (the Changes tab line links it)
+        session: { ...session, config, pushedBranch: readPushedBranch(saved?.config) },
         chatMessages: (session.messages || []).map((message) => ({
             id: message.id,
             role: message.role,
@@ -1719,6 +1778,19 @@ const getSessionFileContent = async (
         console.warn(`[Session] could not read ${cleanPath} in session ${sessionId}:`, error)
         throw new AppError('Could not read the file from the session machine.', 502)
     }
+    // a file that is gone (or links outside /workspace) is an error, never an empty file:
+    // the Editor showed such a file as blank
+    const head = stdout.split('\n', 1)[0]?.trim() ?? ''
+    if (head === 'missing') {
+        throw new AppError(
+            'This file is not there. It was deleted, or it links outside the project.',
+            404
+        )
+    }
+    if (!/^\d+$/.test(head)) {
+        console.warn(`[Session] unexpected read output for ${cleanPath} in session ${sessionId}`)
+        throw new AppError('Could not read the file from the session machine.', 502)
+    }
     return parseWorkspaceFileRead({ path: cleanPath, stdout })
 }
 
@@ -2068,7 +2140,11 @@ const createSessionPullRequest = async (
     const prSettings = toPullRequestSettings(
         await sessionRepository.findPullRequestSettingsRow(userId)
     )
-    const userToken = await resolvePullRequestUserToken({ userId, gitProvider })
+    const userToken = await resolvePullRequestUserToken({
+        userId,
+        gitProvider,
+        owner: repoOwner,
+    })
     const appToken =
         wantsAppToken({ prAuthor: prSettings.prAuthor, provider: gitProvider }) &&
         env.GITHUB_APP_ID &&
@@ -2089,6 +2165,16 @@ const createSessionPullRequest = async (
         throw new AppError(`Connect ${host} to open the pull request.`, 400)
     }
 
+    // the base is the session's branch; with none, the repo's default branch (never a guess)
+    const repoRead =
+        session.branch || gitProvider !== 'GITHUB'
+            ? null
+            : await readGithubRepo({ owner: repoOwner, name: repoName, token: tokens[0] ?? null })
+    const base = session.branch || (repoRead?.state === 'found' ? repoRead.defaultBranch : null)
+    if (!base) {
+        throw new AppError(`Could not read the base branch of ${repoPath}. Try again.`, 502)
+    }
+
     const { title, body } = toPullRequestText({ sessionTitle: session.title, branch })
     const opened = await openPullRequestWithTokens({
         provider: getGitProvider(gitProvider),
@@ -2096,7 +2182,7 @@ const createSessionPullRequest = async (
         repoPath,
         title,
         head: branch,
-        base: session.branch || 'main',
+        base,
         body,
         draft: prSettings.prDraft,
         onRefused: (error) => {
@@ -2126,19 +2212,53 @@ const createSessionPullRequest = async (
     return { pullRequest, created: true }
 }
 
+/** Start without repo: the session forgets its repo, so the next run starts with none */
+const clearSessionRepo = async (data: ClearSessionRepo): Promise<{ ok: true }> => {
+    const { userId, sessionId } = data
+    const session = await sessionRepository.findSessionRepo({ sessionId, userId })
+    if (!session) throw new AppError('Session not found', 404)
+    if (session.prNumber !== null) {
+        throw new AppError('This session has a pull request. Its repo stays.', 409)
+    }
+    const changed = await sessionRepository.clearSessionRepo(sessionId)
+    if (changed === 0) {
+        throw new AppError('This session has a pull request. Its repo stays.', 409)
+    }
+    await invalidateUserRecentSessions(userId)
+    return { ok: true }
+}
+
+// Retry push: one queued push for each session in this window
+const PUSH_WORK_INTERVAL_SECONDS = 30
+
+/** Retry push: the worker pushes the saved work of the session again, at most every 30 s */
+const queuePushWork = async (data: QueuePushWork): Promise<{ ok: true }> => {
+    const { userId, sessionId } = data
+    const session = await sessionRepository.findSessionRepo({ sessionId, userId })
+    if (!session) throw new AppError('Session not found', 404)
+    if (!session.githubRepoOwner || !session.githubRepoName) {
+        throw new AppError('This session has no repo.', 409)
+    }
+    if (!(await claimOnce(`push-work:${sessionId}`, PUSH_WORK_INTERVAL_SECONDS))) {
+        throw new AppError('A push just started. Try again in a moment.', 429)
+    }
+    await enqueueJob('push_work', { taskType: 'push_work', sessionId, userId })
+    return { ok: true }
+}
+
 /** the user's own token on the git host, or null when the host is not connected */
 const resolvePullRequestUserToken = async (
     data: ResolvePullRequestUserToken
 ): Promise<string | null> => {
-    const { userId, gitProvider } = data
-    if (gitProvider === 'GITLAB') {
-        return integrationsService.getGitlabAccessToken({ userId }).catch((error: unknown) => {
+    const { userId, gitProvider, owner } = data
+    // the GitHub App installation first, then the legacy token; GitLab's own sign-in
+    return platformService
+        .resolveRepoToken({ userId, gitProvider, owner })
+        .catch((error: unknown) => {
             // not connected, or the sign-in could not be renewed: no token of the user
             if (error instanceof AppError) return null
             throw error
         })
-    }
-    return sessionRepository.findUserGithubToken(userId)
 }
 
 const getSessionPreviewPort = async (
@@ -2949,6 +3069,8 @@ const smartSearchSessions = async (data: SmartSearchSessions) => {
 }
 
 export const sessionService = {
+    clearSessionRepo,
+    queuePushWork,
     stopRunningSandboxes,
     invalidateRecentSessions,
     recordPreviewActivity,

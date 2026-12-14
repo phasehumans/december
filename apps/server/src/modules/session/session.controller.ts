@@ -43,6 +43,7 @@ import {
     formatSessionFileBodySchema,
     getSessionPullRequestsParamsSchema,
     createSessionPullRequestParamsSchema,
+    sessionRepoParamsSchema,
     getSessionPreviewPortParamsSchema,
     submitQuestionAnswerParamsSchema,
     submitQuestionAnswerBodySchema,
@@ -132,6 +133,8 @@ export const createSession = asyncHandler(async (req: Request, res: Response) =>
         openPullRequest,
         disabledPlugins,
         disabledMcps,
+        // the web's new session: GitHub must show the repo and the branch first (S2)
+        checkRepo: true,
     })
     return sendSuccess(res, 'session created successfully', { session }, 201)
 })
@@ -544,6 +547,24 @@ export const createSessionPullRequest = asyncHandler(async (req: Request, res: R
         : sendSuccess(res, 'the session already has a pull request', result)
 })
 
+export const clearSessionRepo = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = sessionRepoParamsSchema.parse(req.params)
+
+    const result = await sessionService.clearSessionRepo({ userId, sessionId: id })
+    return sendSuccess(res, 'the session has no repo now', result)
+})
+
+export const pushSessionWork = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = sessionRepoParamsSchema.parse(req.params)
+
+    const result = await sessionService.queuePushWork({ userId, sessionId: id })
+    return sendSuccess(res, 'push queued', result)
+})
+
 export const recordPreviewActivity = asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
@@ -649,6 +670,8 @@ export const getBrowserStepShot = asyncHandler(async (req: Request, res: Respons
 })
 
 export const sessionController = {
+    clearSessionRepo,
+    pushSessionWork,
     getSessions,
     createSession,
     getSessionById,

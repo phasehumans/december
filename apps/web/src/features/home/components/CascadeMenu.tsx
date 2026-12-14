@@ -1,6 +1,7 @@
 import { Check, ChevronRight } from 'lucide-react'
 import React from 'react'
 
+import { menuRowClass } from '@/features/sessions/components/SessionMenu'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
@@ -41,8 +42,9 @@ const SIDE_GAP = 6
 // the space kept between a side list and the edge of the window
 const EDGE_GAP = 12
 
+// the look of the ⋯ menus (T4): sessionMenuPanelClass without its width
 const panelClass =
-    'bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 flex flex-col'
+    'bg-[#1E1E1E] border border-[#2E2D2C] rounded-xl p-1 shadow-2xl font-sans flex flex-col'
 
 // the parts of a side list that keys move between: its search box and its rows
 const SIDE_TARGETS = 'input, button:not([disabled]), a[href]'
@@ -295,9 +297,10 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
         <div
             ref={rootRef}
             role="menu"
+            data-prompt-menu
             aria-label={ariaLabel}
             className={cn(
-                'absolute left-0 z-50 max-w-[calc(100vw-32px)] animate-in fade-in zoom-in-95 duration-150',
+                'absolute left-0 z-50 max-w-[calc(100vw-32px)] animate-popover-in',
                 panelClass,
                 placement === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[calc(100%+8px)]',
                 widthClass
@@ -328,12 +331,11 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
                         activate(item)
                     }}
                     className={cn(
-                        'flex items-center gap-3 px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#EDEDEF] transition-colors outline-none w-full',
+                        menuRowClass,
+                        'gap-3',
                         item.soon
-                            ? 'cursor-default'
-                            : activeIndex === index || openId === item.id
-                              ? 'bg-[#252525] cursor-pointer'
-                              : 'hover:bg-[#252525] cursor-pointer'
+                            ? 'cursor-default hover:bg-transparent hover:text-[#EDEDEF]'
+                            : (activeIndex === index || openId === item.id) && 'bg-[#2A2A2A]'
                     )}
                 >
                     <span
@@ -346,13 +348,11 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
                         <span className="truncate">{item.label}</span>
                     </span>
                     {item.hint && !item.soon && (
-                        <span className="shrink-0 text-[12px] font-normal text-[#8F8E8D]">
-                            {item.hint}
-                        </span>
+                        <span className="shrink-0 text-[12px] text-[#8F8E8D]">{item.hint}</span>
                     )}
                     {item.tag}
                     {item.soon ? (
-                        <span className="text-[10px] font-medium text-[#919191] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
+                        <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
                             Soon
                         </span>
                     ) : item.side ? (
@@ -370,10 +370,10 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
                     role="menu"
                     aria-label={openItem.label}
                     className={cn(
-                        'absolute z-10 w-[230px] max-w-[calc(100vw-32px)] overflow-y-auto no-scrollbar [scrollbar-width:none] animate-in fade-in duration-100',
+                        'absolute z-10 w-[230px] max-w-[calc(100vw-32px)] overflow-y-auto no-scrollbar [scrollbar-width:none] animate-popover-in',
                         // the row that has the keys looks like a hovered row. a switch
                         // keeps its own colours and lights up its row
-                        '[&_button:not([role=switch]):focus-visible]:bg-[#252525] [&_div:has(>[role=switch]:focus-visible)]:bg-[#252525]',
+                        '[&_button:not([role=switch]):focus-visible]:bg-[#2A2A2A] [&_div:has(>[role=switch]:focus-visible)]:bg-[#2A2A2A]',
                         panelClass,
                         isSideBelow ? 'left-6 top-[calc(100%+6px)]' : 'left-[calc(100%+6px)]'
                     )}

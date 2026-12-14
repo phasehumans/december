@@ -4,6 +4,7 @@ import { ComputerStepsRow } from './ComputerStepRows'
 import { ErrorCard } from './ErrorCard'
 import { InteractiveQuestionCard } from './InteractiveQuestionCard'
 import { ReplyMarkdown } from './ReplyMarkdown'
+import { SetupStepRows } from './SetupStepRows'
 import {
     Collapse,
     ExploreStepRow,
@@ -21,6 +22,7 @@ import type { Message } from '@/features/chat/types'
 import { useAppStore } from '@/app/store'
 import { formatElapsed } from '@/features/chat/lib/activity'
 import { TEST_APP_PROMPT, requestPromptSend } from '@/features/chat/lib/promptRequest'
+import { setupStepsFolded } from '@/features/chat/lib/setupSteps'
 import { parseToolInput, summarizeFileChanges } from '@/features/chat/lib/toolSteps'
 import {
     buildTurnItems,
@@ -35,6 +37,7 @@ import { useReviewDrafts } from '@/features/preview/lib/changesState'
 import { openWhenScreenLive, showComputer } from '@/features/preview/lib/computerOpen'
 import { lastPlanFinisherId } from '@/features/preview/lib/pullRequestState'
 import { requestWorkspaceChanges } from '@/features/preview/lib/workspaceTabRequest'
+import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 interface AssistantTurnProps {
@@ -53,30 +56,42 @@ interface AssistantTurnProps {
     onRetry?: () => void
 }
 
-/** "Create pull request" on the turn that finished the plan, while the branch has none */
-const CreatePullRequestButton: React.FC<{ sessionId: string }> = ({ sessionId }) => {
-    const { create, isPending, error } = useCreatePullRequest(sessionId)
-    return (
-        <button
-            type="button"
-            onClick={() => void create()}
-            disabled={isPending}
-            title={error ?? undefined}
-            className={cn(
-                'shrink-0 rounded-[8px] border border-[#EDEDED] bg-[#EDEDED] px-2.5 py-1 text-[12px] font-medium text-[#141414] hover:bg-white cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-default',
-                error && 'border-[#F87171]'
-            )}
-        >
-            {isPending ? 'Creating…' : 'Create pull request'}
-        </button>
-    )
+/** the small spinner of a button at work ("Creating…") */
+const ButtonSpinner: React.FC = () => (
+    <span
+        aria-hidden="true"
+        className="mr-1.5 inline-block h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent align-[-1px] motion-reduce:animate-none"
+    />
+)
+
+const TEST_APP_FAILURE = 'Could not send. Try again from the prompt box.'
+
+/**
+ * the grey line under the overview row when "Create pull request" fails (PR1-B): "Could not
+ * open the pull request: the branch has no commits yet."
+ */
+export const pullRequestFailureLine = (error: string): string => {
+    const reason = error.trim().replace(/[.\s]+$/, '')
+    if (!reason || /^could not (create|open) the pull request/i.test(reason)) {
+        return 'Could not open the pull request.'
+    }
+    // "Branch has no commits" reads on after the colon; "GitHub refused" keeps its capital
+    const lowered = /^[A-Z][a-z]*(\s|$)/.test(reason)
+        ? reason[0]!.toLowerCase() + reason.slice(1)
+        : reason
+    return `Could not open the pull request: ${lowered}.`
 }
 
 /**
  * CU14-A + DV1-B: shows the Computer tab (which wakes or starts the computer), opens the
- * app's port on the desktop when one is known, and asks the agent to test the change there
+ * app's port on the desktop when one is known, and asks the agent to test the change there.
+ * When the prompt could not be sent the button reads Try again and `onFailedChange` tells the
+ * overview row, which shows the grey line (PR1-B)
  */
-export const TestTheAppButton: React.FC<{ sessionId: string }> = ({ sessionId }) => {
+export const TestTheAppButton: React.FC<{
+    sessionId: string
+    onFailedChange?: (failed: boolean) => void
+}> = ({ sessionId, onFailedChange }) => {
     const [failed, setFailed] = React.useState(false)
     const appPort = useAppStore((state) =>
         state.previewPorts?.sessionId === sessionId
@@ -93,20 +108,67 @@ export const TestTheAppButton: React.FC<{ sessionId: string }> = ({ sessionId })
                 open: () => screenAPI.openPort(sessionId, appPort),
             })
         }
-        setFailed(!requestPromptSend(sessionId, TEST_APP_PROMPT))
+        const next = !requestPromptSend(sessionId, TEST_APP_PROMPT)
+        setFailed(next)
+        onFailedChange?.(next)
     }
     return (
         <button
             type="button"
             onClick={testTheApp}
-            title={failed ? 'Could not send. Try again from the prompt box.' : undefined}
-            className={cn(
-                'shrink-0 rounded-[8px] border border-[#383736] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#242323] cursor-pointer transition-colors',
-                failed && 'border-[#F87171]'
-            )}
+            className="shrink-0 rounded-[8px] border border-[#383736] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#242323] cursor-pointer transition-colors"
         >
-            Test the app
+            {failed ? 'Try again' : 'Test the app'}
         </button>
+    )
+}
+
+/**
+ * Test the app and Create pull request on the turn that finished the plan, while the branch
+ * has no pull request. A failure is one grey line under the row, and its button reads Try again
+ * (PR1-B)
+ */
+const PullRequestOffer: React.FC<{ sessionId: string }> = ({ sessionId }) => {
+    const { create, isPending, error } = useCreatePullRequest(sessionId)
+    const [testFailed, setTestFailed] = React.useState(false)
+    return (
+        <>
+            <TestTheAppButton sessionId={sessionId} onFailedChange={setTestFailed} />
+            <button
+                type="button"
+                onClick={() => void create()}
+                disabled={isPending}
+                aria-busy={isPending}
+                className={cn(primaryButtonClass, 'shrink-0 border border-[#EDEDED]')}
+            >
+                {isPending ? (
+                    <>
+                        <ButtonSpinner />
+                        Creating…
+                    </>
+                ) : error ? (
+                    'Try again'
+                ) : (
+                    'Create pull request'
+                )}
+            </button>
+            {testFailed && (
+                <div
+                    data-testid="overview-failure"
+                    className="basis-full whitespace-normal text-[12.5px] text-[#8E8D8C]"
+                >
+                    {TEST_APP_FAILURE}
+                </div>
+            )}
+            {error && !isPending && (
+                <div
+                    data-testid="overview-failure"
+                    className="basis-full whitespace-normal text-[12.5px] text-[#8E8D8C]"
+                >
+                    {pullRequestFailureLine(error)}
+                </div>
+            )}
+        </>
     )
 }
 
@@ -121,7 +183,7 @@ const TurnOverview: React.FC<{
         [messages]
     )
     // the same rule as the header and the phone sheet, and only on the last turn that
-    // finished the plan
+    // finished the plan. once the session has a pull request the chat shows its card instead
     const pushedBranch = useOfferedPushedBranch(sessionId)
     const lastFinisherId = useAppStore((state) => lastPlanFinisherId(state.messages))
     const isLastFinisher = finishesPlan && messages.some((message) => message.id === lastFinisherId)
@@ -152,8 +214,7 @@ const TurnOverview: React.FC<{
                     </button>
                 </>
             )}
-            {offer && sessionId && <TestTheAppButton sessionId={sessionId} />}
-            {offer && sessionId && <CreatePullRequestButton sessionId={sessionId} />}
+            {offer && sessionId && <PullRequestOffer sessionId={sessionId} />}
         </div>
     )
 }
@@ -311,9 +372,23 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
         if (wasLive && !live) setJustEnded(true)
     }
 
+    // S3: the computer, clone and branch steps this tab saw; they fold once December writes
+    const setupSteps = React.useMemo(
+        () => messages.flatMap((message) => message.setupSteps ?? []),
+        [messages]
+    )
+    const setupRows =
+        setupSteps.length > 0 ? (
+            <SetupStepRows
+                steps={setupSteps}
+                folded={messages.some((message) => setupStepsFolded(message.blocks))}
+            />
+        ) : null
+
     if (live) {
         return (
             <div data-turn="live" className="flex w-full min-w-0 flex-col gap-1 pl-1 font-sans">
+                {setupRows}
                 <ItemRows items={items} live sessionId={sessionId} />
             </div>
         )
@@ -322,6 +397,7 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
     const layout = layoutFinishedTurn(items)
     return (
         <div data-turn="done" className="flex w-full min-w-0 flex-col gap-1 pl-1 font-sans">
+            {setupRows}
             {layout.stepCount > 0 ? (
                 <WorkedRow
                     durationMs={turnDurationMs(promptCreatedAt, messages)}

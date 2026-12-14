@@ -109,19 +109,6 @@ export const buildSlashItems = (options: {
     return items
 }
 
-/** the grey label above a row: "Commands", "Skills" or a plugin name. null for no label */
-export const getSlashGroupLabel = (items: SlashItem[], index: number): string | null => {
-    // a list of commands only needs no labels
-    if (!items.some((item) => item.type === 'skill')) return null
-    const groupOf = (item: SlashItem | undefined) => {
-        if (!item) return null
-        if (item.type === 'command') return 'Commands'
-        return item.plugin || 'Skills'
-    }
-    const group = groupOf(items[index])
-    return group !== groupOf(items[index - 1]) ? group : null
-}
-
 /** the text with the slash word taken out, and where the caret goes */
 export const replaceSlashToken = (
     value: string,

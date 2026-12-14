@@ -97,7 +97,7 @@ describe('Session Integration Tests', () => {
 
         expect(res.status).toBe(201)
         const { id, title, titleSource } = res.body.data.session
-        // cut at a word, as the terminal does; the worker writes a short one after the run
+        // cut at a word, as the terminal does; the worker writes a short one when the run starts
         expect(title).toBe('The computer tab crashes with object is not...')
         expect(titleSource).toBe('PROMPT')
 

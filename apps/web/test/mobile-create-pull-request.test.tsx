@@ -89,7 +89,7 @@ describe('session sheet: the same rows as the desktop menu', () => {
             .map((button) => button.textContent?.trim())
             .filter(Boolean)
         const order = [
-            'New session in this repo',
+            'New session in this repository',
             'Copy link',
             'Pin',
             'Rename',

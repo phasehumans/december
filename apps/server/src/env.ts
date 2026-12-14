@@ -87,6 +87,13 @@ const envSchema = z
         // 'true' turns the /team routes on again (see issue 640)
         TEAMS_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()),
 
+        // a new session asks GitHub if December can see its repo and branch. empty: on,
+        // except in tests (they never call GitHub; a test turns it on and fakes GitHub)
+        GITHUB_REPO_CHECK: z.preprocess(
+            (val) => (val === undefined || val === '' ? undefined : val === 'true' || val === true),
+            z.boolean().optional()
+        ),
+
         // December credits run Claude only, on this key. own keys never fall back to it
         ANTHROPIC_API_KEY: emptyAsUndefined,
         BCRYPT_SALT_ROUNDS: z.coerce.number().default(10),

@@ -138,14 +138,21 @@ describe('sidebar Recent list', () => {
         for (const label of [
             'Last updated',
             'Newest',
-            'Filter',
             'Running',
             'Pull request',
             'Group by repository',
         ]) {
             expect(menu.textContent).toContain(label)
         }
-        for (const label of ['Created', 'Show', 'Web', 'Archived', 'View all sessions']) {
+        for (const label of [
+            'Sort by',
+            'Filter',
+            'Created',
+            'Show',
+            'Web',
+            'Archived',
+            'View all sessions',
+        ]) {
             expect(menu.textContent).not.toContain(label)
         }
 
@@ -188,7 +195,7 @@ describe('sidebar Recent list', () => {
 
         // no session runs and has a pull request. Clear filters in the menu (H2-A) turns
         // every filter off and goes away with them
-        expect(await screen.findByText('No sessions found')).toBeTruthy()
+        expect(await screen.findByText('No sessions match')).toBeTruthy()
         fireEvent.click(screen.getByRole('menuitem', { name: 'Clear filters' }))
         expect(await screen.findByText('Merged one')).toBeTruthy()
         expect(screen.queryByText('· 2 filters', { exact: false })).toBeNull()
@@ -313,7 +320,7 @@ describe('sidebar Recent list', () => {
         fireEvent.click(optionsOf('Merged one'))
         let menu = screen.getByRole('menu', { name: 'Session options' })
         expect(menu.textContent).not.toContain('Open pull request')
-        expect(menu.textContent).not.toContain('New session in this repo')
+        expect(menu.textContent).not.toContain('New session in this repository')
         expect(menu.textContent).not.toContain('Open in new tab')
         fireEvent.keyDown(document, { key: 'Escape' })
         expect(screen.queryByRole('menu', { name: 'Session options' })).toBeNull()
@@ -329,7 +336,7 @@ describe('sidebar Recent list', () => {
         fireEvent.click(optionsOf('Running one'))
         menu = screen.getByRole('menu', { name: 'Session options' })
         expect(menu.textContent).not.toContain('Open pull request')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'New session in this repo' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'New session in this repository' }))
         expect(asked).toHaveBeenCalledTimes(1)
         const prefill = takeHomePrefill()
         expect(prefill?.repo?.fullName).toBe('phasehumans/december')
@@ -379,7 +386,7 @@ describe('sidebar Recent list', () => {
             throw new Error('boom')
         })
         renderRecent()
-        expect(await screen.findByText("Couldn't load sessions")).toBeTruthy()
+        expect(await screen.findByText('Could not load sessions')).toBeTruthy()
         expect(screen.getByText('Try again')).toBeTruthy()
         expect(screen.queryByText('No recent sessions')).toBeNull()
     })
@@ -481,9 +488,7 @@ describe('sidebar Recent list', () => {
         await screen.findByText('Running one')
         openRowMenu()
         fireEvent.click(screen.getByRole('menuitem', { name: 'Report session' }))
-        expect(
-            await screen.findByText('Tell us what went wrong. We get the session with your report.')
-        ).toBeTruthy()
+        expect(await screen.findByText('Tell us what went wrong.')).toBeTruthy()
     })
 })
 
@@ -577,7 +582,7 @@ describe('phone menu sheet Recent', () => {
         await act(() => new Promise((r) => setTimeout(r, 600)))
         fireEvent.pointerUp(row)
 
-        expect(await screen.findByText('New session in this repo')).toBeTruthy()
+        expect(await screen.findByText('New session in this repository')).toBeTruthy()
         expect(screen.queryByText('Open in new tab')).toBeNull()
         fireEvent.click(screen.getByText('Open pull request'))
         await waitFor(() =>

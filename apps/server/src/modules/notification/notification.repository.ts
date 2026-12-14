@@ -90,6 +90,24 @@ async function updateNotificationRead(data: {
     })
 }
 
+async function updateNotificationUnread(data: {
+    userId: string
+    id: string
+    select: Prisma.NotificationSelect
+}) {
+    const { userId, id, select } = data
+    return prisma.notification.update({
+        where: {
+            id,
+            userId,
+        },
+        data: {
+            isRead: false,
+        },
+        select,
+    })
+}
+
 async function deleteNotification(data: {
     userId: string
     id: string
@@ -143,6 +161,19 @@ async function countUnreadNotifications(userId: string, category?: 'GENERAL' | '
             userId,
             isRead: false,
             ...(category ? { category } : {}),
+        },
+    })
+}
+
+// items that wait for the user: an agent question or a spend limit pause. both are WARNING
+// items that link to a session (eventMessage); other warnings link to settings or admin
+async function countUnreadWaiting(userId: string) {
+    return prisma.notification.count({
+        where: {
+            userId,
+            isRead: false,
+            type: 'WARNING',
+            link: { startsWith: '/sessions/' },
         },
     })
 }
@@ -296,6 +327,7 @@ async function findUserIdsByEmails(emails: string[]) {
 }
 
 export const notificationRepository = {
+    updateNotificationUnread,
     findUserIdsByEmails,
     findUserNotifyPrefs,
     claimLowBalanceAlert,
@@ -312,6 +344,7 @@ export const notificationRepository = {
     markReadByLinks,
     findManyNotifications,
     countUnreadNotifications,
+    countUnreadWaiting,
     findNotificationById,
     findFirstNotification,
     updateNotificationRead,

@@ -270,7 +270,8 @@ describe('import setup', () => {
         // the dialog closes, and the three lists of connections are read again
         await waitFor(() => expect(isClosed()).toBe(true))
         await waitFor(() => expect(gets('/connections/skills').length).toBe(skillReads + 1))
-        expect(client.getQueryState(['connections', 'mcps'])?.isInvalidated).toBe(true)
+        // the page watches the MCPs for its tab counts, so that list is read again at once
+        await waitFor(() => expect(gets('/connections/mcps').length).toBeGreaterThan(0))
         expect(client.getQueryState(['connections', 'prompt-box'])?.isInvalidated).toBe(true)
     })
 
@@ -343,7 +344,7 @@ describe('import setup', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Import' }))
         fireEvent.click(await within(dialog()).findByRole('button', { name: /web/ }))
 
-        expect(await within(dialog()).findByText('Nothing to import here.')).toBeDefined()
+        expect(await within(dialog()).findByText('Nothing to import here')).toBeDefined()
     })
 
     test('rule files start unticked, a ticked one is sent by path, and the rules read again', async () => {

@@ -4,15 +4,26 @@ import type { PlanProgress } from '@/features/chat/lib/agentPlan'
 
 import { cn } from '@/shared/lib/utils'
 
-/** the round mark of one step: filled with a check when done, a white ring when current */
-const StepMark: React.FC<{ state: 'done' | 'current' | 'pending' }> = ({ state }) => (
+/**
+ * the round mark of one step: filled with a check when done, a white ring when current. While
+ * December works on it the current ring turns (PU2-C, review CaB4w3o48ULcjs1vjC6vMb); with
+ * reduced motion it stays a still white ring
+ */
+const StepMark: React.FC<{ state: 'done' | 'current' | 'pending'; live?: boolean }> = ({
+    state,
+    live = false,
+}) => (
     <span
         aria-hidden="true"
+        data-live={state === 'current' && live ? 'true' : undefined}
         className={cn(
             'w-[12px] h-[12px] rounded-full shrink-0 flex items-center justify-center border-[1.5px]',
-            state === 'done' && 'bg-[#3A3A3D] border-[#3A3A3D]',
-            state === 'current' && 'border-[#EDEDEF]',
-            state === 'pending' && 'border-[#4A4A4D]'
+            state === 'done' && 'bg-[#383736] border-[#383736]',
+            state === 'current' &&
+                (live
+                    ? 'border-[#4A4948] border-t-[#EDEDEF] motion-safe:animate-spin motion-reduce:border-[#EDEDEF]'
+                    : 'border-[#EDEDEF]'),
+            state === 'pending' && 'border-[#4A4948]'
         )}
     >
         {state === 'done' && (
@@ -33,10 +44,12 @@ const StepMark: React.FC<{ state: 'done' | 'current' | 'pending' }> = ({ state }
  * The agent's plan as a short checklist in the chat: under a "Planned" row and in the plan
  * strip on top of the prompt box. Done steps are grey, the current one white.
  */
-export const PlanChecklist: React.FC<{ progress: PlanProgress; className?: string }> = ({
-    progress,
-    className,
-}) => (
+export const PlanChecklist: React.FC<{
+    progress: PlanProgress
+    className?: string
+    /** December is working on the current step now: its ring turns */
+    live?: boolean
+}> = ({ progress, className, live = false }) => (
     <ol data-plan-checklist className={cn('flex flex-col gap-[3px] font-sans', className)}>
         {progress.items.map((item, index) => {
             const state =
@@ -52,7 +65,7 @@ export const PlanChecklist: React.FC<{ progress: PlanProgress; className?: strin
                         state === 'pending' && 'text-[#B7B6B5]'
                     )}
                 >
-                    <StepMark state={state} />
+                    <StepMark state={state} live={live} />
                     <span className="min-w-0 break-words">{item.text}</span>
                 </li>
             )

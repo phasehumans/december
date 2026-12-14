@@ -1,5 +1,4 @@
 import { motion, AnimatePresence } from 'framer-motion'
-import { X } from 'lucide-react'
 import React from 'react'
 
 import { useAuthModalController } from '../hooks/useAuthModalController'
@@ -10,6 +9,8 @@ import { AuthModalOtpStep } from './AuthModalOtpStep'
 import { AuthModalResetStep } from './AuthModalResetStep'
 
 import type { AuthMode, AuthModalProps } from '@/features/auth/types'
+
+import { CloseButton } from '@/shared/components/ui/CloseButton'
 
 // Most visitors are new, so the modal opens on sign up.
 const DEFAULT_MODE: AuthMode = 'signup'
@@ -73,20 +74,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     transition={{ duration: 0.2 }}
                     className="fixed inset-0 z-[100] bg-[#141414] flex flex-col items-center justify-center font-sans overflow-y-auto"
                 >
-                    <button
-                        type="button"
+                    <CloseButton
                         onClick={onClose}
-                        className="flex items-center justify-center absolute top-5 right-5 text-[#888888] hover:text-[#EDEDED] p-2 rounded-lg hover:bg-white/5 transition-colors z-50 outline-none cursor-pointer"
-                        aria-label="Close"
                         title="Close"
-                    >
-                        <X size={16} strokeWidth={1.75} />
-                    </button>
+                        className="absolute top-5 right-5 z-50 outline-none"
+                    />
                     <div className="w-full flex items-center justify-center p-6 md:p-10 lg:p-12 relative bg-[#141414]">
                         <motion.div
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.25, ease: 'easeOut' }}
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
                             className="w-full max-w-[340px] relative z-10"
                         >
                             {step === 'auth' && (

@@ -32,7 +32,7 @@ const REPO_SKELETON_ITEMS = [
 ]
 
 export const ProfileRepositoriesSkeleton: React.FC = () => (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 animate-in fade-in duration-200">
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {REPO_SKELETON_ITEMS.map((item, i) => (
             <div
                 key={i}
@@ -64,7 +64,7 @@ const SECRETS_SKELETON_ROWS = [
 ]
 
 export const ProfileSecretsSkeleton: React.FC = () => (
-    <div className="flex flex-col divide-y divide-[#2A2A2A] animate-in fade-in duration-200">
+    <div className="flex flex-col divide-y divide-[#2A2A2A]">
         {SECRETS_SKELETON_ROWS.map((row, i) => (
             <React.Fragment key={i}>
                 {/* Mobile card (< md) */}
@@ -93,7 +93,7 @@ export const ProfileSecretsSkeleton: React.FC = () => (
 )
 
 export const ProfileUsageSkeleton: React.FC = () => (
-    <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9] animate-in fade-in duration-200">
+    <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9]">
         <div className="flex flex-col mb-0">
             <SettingsPageHeader title="Usage" subtitle={PAGE_SUBTITLES.usage} />
             <div className="flex flex-col gap-4">
@@ -266,7 +266,7 @@ export const ProfileBillingHistorySkeleton: React.FC = () => (
 export const ProfileBillingSkeleton: React.FC<{ onAddCredits?: () => void }> = ({
     onAddCredits,
 }) => (
-    <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9] animate-in fade-in duration-200">
+    <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9]">
         <SettingsPageHeader title="Billing" subtitle={PAGE_SUBTITLES.billing} />
 
         {/* credits: the balance and its two buttons */}
@@ -318,7 +318,7 @@ export const ProfileBillingSkeleton: React.FC<{ onAddCredits?: () => void }> = (
 )
 
 export const ProfileAccountSkeleton: React.FC = () => (
-    <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9] animate-in fade-in duration-200">
+    <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9]">
         {/* account: page heading, then one box: avatar, name and email, Edit, and the
             password row */}
         <div className={cn('flex flex-col gap-2', sectionSpaceClass)}>
@@ -419,7 +419,7 @@ const CONNECTION_SKELETON_ITEMS = [
 ]
 
 export const ProfileConnectionsSkeleton: React.FC = () => (
-    <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9] animate-in fade-in duration-200">
+    <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9]">
         {/* connections section */}
         <div className="flex flex-col mb-0">
             <div className="h-6 flex items-center mb-3">
@@ -469,7 +469,7 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
 
     if (activeTab === 'Repositories') {
         return (
-            <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9] animate-in fade-in duration-150">
+            <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9]">
                 <div className="flex flex-col mb-0">
                     <SettingsPageHeader
                         title="Repositories"
@@ -483,8 +483,8 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
 
                     <div className="flex flex-col gap-4">
                         {/* Top Control Bar */}
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                            <div className="relative w-full max-w-full sm:max-w-[280px]">
+                        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+                            <div className="relative flex-1 max-w-full md:flex-none md:w-[320px]">
                                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7B7A79]" />
                                 <input
                                     type="text"
@@ -497,13 +497,13 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
                             <div className="flex items-center gap-2">
                                 <button
                                     type="button"
-                                    className="p-2 rounded-lg border border-[#383736] text-[#949494] transition-colors"
+                                    className="p-2 rounded-lg border border-[#383736] text-[#8F8E8D] transition-colors"
                                 >
                                     <RotateCw className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                     type="button"
-                                    className={`${toolbarOutlineButtonClass} flex-1 sm:flex-initial`}
+                                    className={`${toolbarOutlineButtonClass} flex-1 md:flex-initial`}
                                 >
                                     Add from GitHub
                                 </button>
@@ -519,7 +519,7 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
 
     if (activeTab === 'Secrets') {
         return (
-            <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9] animate-in fade-in duration-150">
+            <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9]">
                 <div className="flex flex-col mb-0">
                     <SettingsPageHeader
                         title="Secrets"
@@ -584,7 +584,7 @@ export const ProfileSettingsSkeleton: React.FC<ProfileSettingsSkeletonProps> = (
 
     if (activeTab === 'Privacy' || activeTab === 'Terms') {
         return (
-            <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9] animate-in fade-in duration-150 gap-4">
+            <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9] gap-4">
                 <Skeleton className="h-5 w-36 bg-white/[0.04] rounded mb-2" />
                 <div className="flex flex-col gap-2.5">
                     <Skeleton className="h-3.5 w-full bg-white/[0.025] rounded" />

@@ -1,14 +1,14 @@
 import {
-    ChevronsDownUp,
     ChevronDown,
     ChevronRight,
     Copy,
     FilePlus,
+    Folder,
+    FolderOpen,
     FolderPlus,
     MessageSquare,
     MoreHorizontal,
     Pencil,
-    RefreshCw,
     Trash2,
 } from 'lucide-react'
 import React from 'react'
@@ -46,9 +46,6 @@ export const MARKER_CLASS: Record<ChangeMarker, string> = {
     A: 'text-[#73C991]',
     D: 'text-[#F48771]',
 }
-
-export const explorerIconButtonClass =
-    'shrink-0 flex items-center justify-center w-[22px] h-[22px] rounded-md text-[#8E8D8C] hover:text-white hover:bg-white/[0.06] transition-colors outline-none cursor-pointer focus-visible:bg-white/[0.06] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[#8E8D8C]'
 
 const errorText = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
@@ -141,21 +138,21 @@ const NameInput: React.FC<{
 export interface ExplorerProps {
     /** the phone keeps today's plain list (I9): no header, no menus */
     variant: 'desktop' | 'phone'
-    /** the Explorer | Search switch, shown at the left of the header */
-    switcher?: React.ReactNode
+    /** the heading at the left of the header ("Files") */
+    heading?: React.ReactNode
     tree: EditorTreeNode[]
     hasList: boolean
     isLoading: boolean
     error: unknown
     isReady: boolean
     isStarting: boolean
-    onResume?: () => void
-    isResuming: boolean
     activePath: string | null
     openFolders: Set<string>
     onOpenFolders: (next: Set<string>) => void
     markers: Map<string, ChangeMarker>
     foldersWithChanges: Set<string>
+    /** files .gitignore leaves out, and folders of only such files: greyed rows */
+    ignored?: Set<string>
     /** preview: a single click (I3) */
     onOpen: (path: string, preview: boolean) => void
     onRefresh: () => void
@@ -180,20 +177,19 @@ export interface ExplorerProps {
  */
 export const Explorer: React.FC<ExplorerProps> = ({
     variant,
-    switcher,
+    heading,
     tree,
     hasList,
     isLoading,
     error,
     isReady,
     isStarting,
-    onResume,
-    isResuming,
     activePath,
     openFolders,
     onOpenFolders,
     markers,
     foldersWithChanges,
+    ignored,
     onOpen,
     onRefresh,
     onCreate,
@@ -480,7 +476,9 @@ export const Explorer: React.FC<ExplorerProps> = ({
                                 isDesktop ? 'hover:bg-white/[0.03]' : 'hover:bg-white/[0.04]'
                             )
                           : cn(
-                                'text-[#8E8D8C] hover:text-[#D6D5D4]',
+                                ignored?.has(node.path)
+                                    ? 'text-[#5E5D5C] hover:text-[#8E8D8C]'
+                                    : 'text-[#8E8D8C] hover:text-[#D6D5D4]',
                                 isDesktop ? 'hover:bg-white/[0.03]' : 'hover:bg-white/[0.04]'
                             ),
                     isFocused && !isActive && (isDesktop ? 'bg-white/[0.03]' : 'bg-white/[0.04]'),
@@ -496,23 +494,35 @@ export const Explorer: React.FC<ExplorerProps> = ({
                     />
                 ))}
                 {node.isFolder ? (
-                    isOpen ? (
-                        <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
-                    ) : (
-                        <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
-                    )
+                    <>
+                        {isOpen ? (
+                            <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+                        ) : (
+                            <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
+                        )}
+                        {/* L1-B: a folder outline beside the chevron */}
+                        {isDesktop &&
+                            (isOpen ? (
+                                <FolderOpen
+                                    aria-hidden="true"
+                                    strokeWidth={1.75}
+                                    className="w-[13px] h-[13px] shrink-0 text-[#8E8D8C]"
+                                />
+                            ) : (
+                                <Folder
+                                    aria-hidden="true"
+                                    strokeWidth={1.75}
+                                    className="w-[13px] h-[13px] shrink-0 text-[#8E8D8C]"
+                                />
+                            ))}
+                    </>
                 ) : (
                     <>
                         <span className="w-3 shrink-0" />
                         {isDesktop && <FileIcon path={node.path} className="w-[13px] h-[13px]" />}
                     </>
                 )}
-                <span
-                    className={cn(
-                        'flex-1 min-w-0 truncate',
-                        isDesktop && !node.isFolder && 'ml-0.5'
-                    )}
-                >
+                <span className={cn('flex-1 min-w-0 truncate', isDesktop && 'ml-0.5')}>
                     {node.name}
                 </span>
                 {isDesktop && (
@@ -568,27 +578,6 @@ export const Explorer: React.FC<ExplorerProps> = ({
             />
         ) : null
 
-    const pausedHead = !isReady && !isStarting && (
-        <div className="px-2 pb-2 flex items-center gap-2 text-[12.5px] text-[#8F8E8D]">
-            <span className="flex-1 min-w-0 truncate">
-                {hasList ? 'Paused' : 'The computer is paused'}
-            </span>
-            {onResume && (
-                <button
-                    type="button"
-                    onClick={onResume}
-                    disabled={isResuming}
-                    className={cn(
-                        listActionButtonClass,
-                        'disabled:opacity-60 disabled:cursor-default'
-                    )}
-                >
-                    {isResuming ? 'Resuming…' : 'Resume'}
-                </button>
-            )}
-        </div>
-    )
-
     const body =
         isLoading || (isStarting && !hasList) ? (
             <div className="px-2 flex flex-col gap-2.5 pt-1" aria-busy="true">
@@ -601,8 +590,12 @@ export const Explorer: React.FC<ExplorerProps> = ({
                 ))}
             </div>
         ) : error && !hasList ? (
-            <div className="px-2 text-[12.5px] text-[#8F8E8D]">
+            <div className="px-2 flex flex-col items-start gap-2 text-[12.5px] text-[#8F8E8D]">
                 {errorText(error, 'Could not list the files.')}
+                {/* the header has no Refresh any more: a list that failed can be read again here */}
+                <button type="button" onClick={onRefresh} className={listActionButtonClass}>
+                    Try again
+                </button>
             </div>
         ) : hasList ? (
             <div
@@ -624,67 +617,13 @@ export const Explorer: React.FC<ExplorerProps> = ({
         ) : null
 
     if (!isDesktop) {
-        return (
-            <div className="flex flex-col">
-                {pausedHead}
-                {body}
-            </div>
-        )
+        return <div className="flex flex-col">{body}</div>
     }
 
     return (
-        <div ref={hostRef} className="group/explorer relative flex-1 min-h-0 flex flex-col">
-            <div className="h-9 shrink-0 flex items-center gap-0 pl-2 pr-1.5">
-                {switcher}
-                <span className="flex-1" />
-                {/* U4-B: shown while the pointer is on the Explorer or focus is in it */}
-                <div
-                    data-testid="explorer-actions"
-                    className="flex items-center opacity-0 transition-opacity duration-150 group-hover/explorer:opacity-100 group-focus-within/explorer:opacity-100"
-                >
-                    <button
-                        type="button"
-                        aria-label="New file"
-                        title="New file"
-                        disabled={!isReady || !hasList}
-                        onClick={() => startCreate(folderFor(focusedPath))}
-                        className={explorerIconButtonClass}
-                    >
-                        <FilePlus className="w-[15px] h-[15px]" strokeWidth={1.75} />
-                    </button>
-                    <button
-                        type="button"
-                        aria-label="New folder"
-                        title="New folder"
-                        disabled={!isReady || !hasList}
-                        onClick={() => startCreate(folderFor(focusedPath), true)}
-                        className={explorerIconButtonClass}
-                    >
-                        <FolderPlus className="w-[15px] h-[15px]" strokeWidth={1.75} />
-                    </button>
-                    <button
-                        type="button"
-                        aria-label="Refresh"
-                        title="Refresh"
-                        disabled={!isReady}
-                        onClick={onRefresh}
-                        className={explorerIconButtonClass}
-                    >
-                        <RefreshCw className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                    </button>
-                    <button
-                        type="button"
-                        aria-label="Collapse all"
-                        title="Collapse all"
-                        onClick={() => onOpenFolders(new Set())}
-                        className={explorerIconButtonClass}
-                    >
-                        <ChevronsDownUp className="w-[15px] h-[15px]" strokeWidth={1.75} />
-                    </button>
-                </div>
-            </div>
-            {pausedHead}
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 [scrollbar-width:thin]">
+        <div ref={hostRef} className="relative flex-1 min-h-0 flex flex-col">
+            <div className="h-9 shrink-0 flex items-center gap-0 pl-2 pr-1.5">{heading}</div>
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 [scrollbar-width:thin] [scrollbar-color:#333_transparent]">
                 {body}
             </div>
             {menu && (

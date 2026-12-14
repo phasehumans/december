@@ -550,8 +550,16 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
 
         const result = await handleAutonomousTaskBranchAndPr({ sessionId, sandbox: mockSandbox })
 
+        // R4: origin is the plain url; the token goes with the push command only
         const remoteCmd = executedCommands.find((c) => c.includes('git remote set-url'))
-        expect(remoteCmd).toContain('https://oauth2:glpat_live@gitlab.com/acme/tools/importer.git')
+        expect(remoteCmd).toContain("'https://gitlab.com/acme/tools/importer.git'")
+        expect(executedCommands.join('\n')).not.toContain('glpat_live')
+        const pushCall = (mockSandbox.commands.run as any).mock.calls.find(([c]: [string]) =>
+            c.startsWith('git push origin ')
+        )
+        expect(pushCall[1].envs.GIT_CONFIG_VALUE_0).toBe(
+            `Authorization: Basic ${Buffer.from('oauth2:glpat_live').toString('base64')}`
+        )
         expect(executedCommands.join('\n')).not.toContain('ghp_unused')
 
         const mrRequest = requests.find((r) => r.url.endsWith('/merge_requests'))
@@ -728,9 +736,16 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             expect(opened).toHaveLength(1)
             expect(opened[0].authorization).toBe('Bearer ghs_app_token')
             expect(result?.prNumber).toBe(7)
-            // the push stays on the token of the user
+            // the push stays on the token of the user, in the envs of the push only (R4)
             const remote = executedCommands.find((c) => c.includes('git remote set-url'))
-            expect(remote).toContain('x-access-token:ghu_user_token@github.com/acme/web.git')
+            expect(remote).toContain("'https://github.com/acme/web.git'")
+            expect(executedCommands.join('\n')).not.toContain('ghu_user_token')
+            const pushCall = (sandbox.commands.run as any).mock.calls.find(([c]: [string]) =>
+                c.startsWith('git push origin ')
+            )
+            expect(pushCall[1].envs.GIT_CONFIG_VALUE_0).toBe(
+                `Authorization: Basic ${Buffer.from('x-access-token:ghu_user_token').toString('base64')}`
+            )
             expect(executedCommands.join('\n')).not.toContain('ghs_app_token')
         })
 

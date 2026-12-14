@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import React from 'react'
 
 import { ArtifactMenu } from './artifacts/ArtifactMenu'
@@ -38,6 +38,7 @@ import { Modal } from '@/shared/components/ui/Modal'
 import { downloadBlob } from '@/shared/lib/downloadBlob'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
+import { cn } from '@/shared/lib/utils'
 
 /** an artifact a chat row asked to open; a new id on each ask */
 export interface ArtifactRequest extends ArtifactTarget {
@@ -51,6 +52,8 @@ interface ArtifactsWorkspaceProps {
     onRequestApplied?: (id: number) => void
     /** puts text in the session's prompt box ("Add to chat") */
     onAskAgent?: (text: string) => void
+    /** December is working now: the plan's current step turns */
+    isWorking?: boolean
 }
 
 // the row look of the Sessions page, on the workspace tone
@@ -86,53 +89,124 @@ const ArtifactThumb: React.FC<{ sessionId?: string; artifact: SessionArtifactVie
     )
 }
 
+/** a list row: a click opens the item; the ⋯ menu shows on hover, like the Sessions rows */
 const ArtifactRow: React.FC<{
     sessionId?: string
     artifact: SessionArtifactView
+    isComputerReady: boolean
     onOpen: () => void
-}> = ({ sessionId, artifact, onOpen }) => (
-    <button
-        type="button"
-        data-testid="artifact-row"
-        onClick={onOpen}
-        title={artifact.title || artifact.sourcePath || artifact.name}
-        className={rowClass}
-    >
-        <ArtifactThumb sessionId={sessionId} artifact={artifact} />
-        <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[13.5px] text-[#E6E4E3]">{artifact.name}</span>
-            <span className="truncate text-[12px] text-[#8E8D8C]">
-                {artifactKindText(artifact)}
-            </span>
-        </span>
-        <span className="shrink-0 text-[12px] text-[#8E8D8C]">
-            <RelativeTime iso={artifact.createdAt} />
-        </span>
-    </button>
+    onAskAgent?: (text: string) => void
+}> = ({ sessionId, artifact, isComputerReady, onOpen, onAskAgent }) => {
+    const isPhone = useIsPhone()
+    const [isMenuOpen, setIsMenuOpen] = React.useState(false)
+    const { menuProps, deleteModal, actionError } = useArtifactActions({
+        sessionId,
+        artifact,
+        isComputerReady,
+        onAskAgent,
+    })
+    return (
+        <div className="group relative flex min-w-0 items-center">
+            <button
+                type="button"
+                data-testid="artifact-row"
+                onClick={onOpen}
+                className={cn(rowClass, 'pr-10')}
+            >
+                <ArtifactThumb sessionId={sessionId} artifact={artifact} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[13.5px] text-[#E6E4E3]">{artifact.name}</span>
+                    <span className="truncate text-[12px] text-[#8E8D8C]">
+                        {artifactKindText(artifact)}
+                    </span>
+                </span>
+                {actionError ? (
+                    <span role="alert" className="shrink-0 text-[12px] text-[#F87171]">
+                        {actionError}
+                    </span>
+                ) : (
+                    <span className="shrink-0 text-[12px] text-[#8E8D8C]">
+                        <RelativeTime iso={artifact.createdAt} tooltipPortal />
+                    </span>
+                )}
+            </button>
+            <div
+                className={cn(
+                    'absolute right-2',
+                    isPhone || isMenuOpen
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'
+                )}
+            >
+                <ArtifactMenu isPhone={isPhone} onOpenChange={setIsMenuOpen} {...menuProps} />
+            </div>
+            {deleteModal}
+        </div>
+    )
+}
+
+/** one segment per step: grey done, white current, dark to do (the plan strip's line) */
+const PlanLine: React.FC<{ plan: PlanProgress }> = ({ plan }) => (
+    <span aria-hidden="true" className="flex gap-[3px]">
+        {plan.items.map((item, index) => (
+            <i
+                key={index}
+                className={cn(
+                    'h-[3px] min-w-[4px] flex-1 rounded-[2px]',
+                    item.status === 'done'
+                        ? 'bg-[#8E8D8C]'
+                        : item === plan.current
+                          ? 'bg-[#EDEDEF]'
+                          : 'bg-[#333333]'
+                )}
+            />
+        ))}
+    </span>
 )
 
-/** AR2-B: "Plan" with "x of y done"; a click opens the chat's checklist under it */
-const PlanRow: React.FC<{ plan: PlanProgress }> = ({ plan }) => {
-    const [open, setOpen] = React.useState(true)
+/**
+ * The plan as its own block on top of the tab (PU1-B, review CaB4w3o48ULcjs1vjC6vMb): "Plan"
+ * and "2 of 4", a line of one segment per step, then the steps. A finished plan folds to
+ * "Done · 4 steps" (PU4-B); a click on the title opens or folds it
+ */
+const PlanBlock: React.FC<{ plan: PlanProgress; isWorking: boolean }> = ({ plan, isWorking }) => {
+    // null: follow the plan (open while steps are left, folded once all are done)
+    const [toggled, setToggled] = React.useState<boolean | null>(null)
+    const open = toggled ?? !plan.allDone
     return (
-        <div className="min-w-0">
+        <div data-testid="artifacts-plan" className="min-w-0 px-2.5 pb-3 pt-1.5 font-sans">
             <button
                 type="button"
                 data-testid="artifacts-plan-row"
                 aria-expanded={open}
-                onClick={() => setOpen((value) => !value)}
-                className={rowClass}
+                onClick={() => setToggled(!open)}
+                className="flex w-full min-w-0 items-baseline gap-2 rounded-md text-left outline-none cursor-pointer focus-visible:bg-white/[0.04]"
             >
-                <span className={thumbClass} aria-hidden="true">
-                    plan
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[13.5px] text-[#E6E4E3]">Plan</span>
-                <span className="shrink-0 text-[12px] text-[#8E8D8C]">
-                    {plan.done} of {plan.total} done
+                <span className="text-[13.5px] font-medium text-[#EDEDEF]">Plan</span>
+                <span className="ml-auto flex shrink-0 items-center gap-1 text-[12px] text-[#8E8D8C] transition-colors hover:text-[#D6D5D4]">
+                    {plan.allDone
+                        ? `Done · ${plan.total} ${plan.total === 1 ? 'step' : 'steps'}`
+                        : `${plan.done} of ${plan.total}`}
+                    {plan.allDone && (
+                        <ChevronRight
+                            aria-hidden="true"
+                            className={cn(
+                                'h-3 w-3 transition-transform duration-200',
+                                open && 'rotate-90'
+                            )}
+                        />
+                    )}
                 </span>
             </button>
+            <div className="mt-2">
+                <PlanLine plan={plan} />
+            </div>
             <Collapse open={open}>
-                <PlanChecklist progress={plan} className="pb-2 pl-[54px] pr-2.5 pt-0.5" />
+                <PlanChecklist
+                    progress={plan}
+                    live={isWorking && !plan.allDone}
+                    className="pt-2.5"
+                />
             </Collapse>
         </div>
     )
@@ -165,31 +239,35 @@ const DeleteArtifactModal: React.FC<{
     </Modal>
 )
 
-/** one artifact open in the tab: "← Artifacts", its name and the ⋯ menu over the viewer */
-const OpenArtifact: React.FC<{
+/**
+ * What the ⋯ menu of one artifact does (Download, Copy link, Add to chat, Open on the
+ * computer, Delete), with its delete modal and the last error. The open item and each
+ * list row use it.
+ */
+const useArtifactActions = (data: {
     sessionId?: string
     artifact: SessionArtifactView
-    onBack: () => void
+    isComputerReady: boolean
     onAskAgent?: (text: string) => void
-}> = ({ sessionId, artifact, onBack, onAskAgent }) => {
+    /** the delete went through: the open item goes back to the list */
+    onDeleted?: () => void
+}) => {
+    const { sessionId, artifact, isComputerReady, onAskAgent, onDeleted } = data
     const queryClient = useQueryClient()
-    const isPhone = useIsPhone()
     const [isDeleteOpen, setIsDeleteOpen] = React.useState(false)
     const [actionError, setActionError] = React.useState<string | null>(null)
-    // phones: the back gesture (or browser back) closes the item back to the list
-    useBackToClose({ isOpen: isPhone, onClose: onBack })
 
     const remove = useMutation({
         mutationFn: () => artifactsAPI.remove(sessionId!, artifact.id),
         onSuccess: () => {
+            setIsDeleteOpen(false)
+            onDeleted?.()
             queryClient.setQueryData<SessionArtifactView[]>(sessionArtifactsKey(sessionId), (old) =>
                 old?.filter((item) => item.id !== artifact.id)
             )
             queryClient.removeQueries({
                 queryKey: artifactContentKey(sessionId ?? '', artifact.id),
             })
-            setIsDeleteOpen(false)
-            onBack()
         },
         onError: (error: unknown) => {
             setIsDeleteOpen(false)
@@ -240,9 +318,8 @@ const OpenArtifact: React.FC<{
     )
 
     // ONE1-B: an HTML artifact opens in the computer's Chromium while the computer runs
-    const machine = useSessionMachine(sessionId)
     const canOpenOnComputer =
-        Boolean(sessionId) && machine.status === 'ready' && artifactViewer(artifact) === 'html'
+        Boolean(sessionId) && isComputerReady && artifactViewer(artifact) === 'html'
     const handleOpenOnComputer = React.useMemo(() => {
         if (!canOpenOnComputer || !sessionId) return undefined
         return () => {
@@ -261,6 +338,46 @@ const OpenArtifact: React.FC<{
         }
     }, [canOpenOnComputer, sessionId, artifact.id])
 
+    const menuProps = {
+        name: artifact.name,
+        onDownload: handleDownload,
+        onCopyLink: handleCopyLink,
+        onAddToChat: handleAddToChat,
+        onOpenOnComputer: handleOpenOnComputer,
+        onDelete: () => setIsDeleteOpen(true),
+    }
+
+    const deleteModal = (
+        <DeleteArtifactModal
+            isOpen={isDeleteOpen}
+            isPending={remove.isPending}
+            onClose={() => setIsDeleteOpen(false)}
+            onConfirm={() => remove.mutate()}
+        />
+    )
+
+    return { menuProps, deleteModal, actionError, handleDownload }
+}
+
+/** one artifact open in the tab: "← Artifacts", its name and the ⋯ menu over the viewer */
+const OpenArtifact: React.FC<{
+    sessionId?: string
+    artifact: SessionArtifactView
+    onBack: () => void
+    onAskAgent?: (text: string) => void
+}> = ({ sessionId, artifact, onBack, onAskAgent }) => {
+    const isPhone = useIsPhone()
+    // phones: the back gesture (or browser back) closes the item back to the list
+    useBackToClose({ isOpen: isPhone, onClose: onBack })
+    const machine = useSessionMachine(sessionId)
+    const { menuProps, deleteModal, actionError, handleDownload } = useArtifactActions({
+        sessionId,
+        artifact,
+        isComputerReady: machine.status === 'ready',
+        onAskAgent,
+        onDeleted: onBack,
+    })
+
     return (
         <div data-testid="artifact-open" className="flex flex-1 min-h-0 flex-col">
             <WorkspaceSubBar
@@ -277,10 +394,7 @@ const OpenArtifact: React.FC<{
                     </button>
                 }
             >
-                <span
-                    className="min-w-0 flex-1 truncate text-[12px] text-[#8E8D8C]"
-                    title={artifact.sourcePath || artifact.name}
-                >
+                <span className="min-w-0 flex-1 truncate text-[12px] text-[#8E8D8C]">
                     {artifact.name}
                 </span>
                 {actionError && (
@@ -288,29 +402,16 @@ const OpenArtifact: React.FC<{
                         {actionError}
                     </span>
                 )}
-                <ArtifactMenu
-                    name={artifact.name}
-                    isPhone={isPhone}
-                    onDownload={handleDownload}
-                    onCopyLink={handleCopyLink}
-                    onAddToChat={handleAddToChat}
-                    onOpenOnComputer={handleOpenOnComputer}
-                    onDelete={() => setIsDeleteOpen(true)}
-                />
+                <ArtifactMenu isPhone={isPhone} {...menuProps} />
             </WorkspaceSubBar>
             <ArtifactViewer sessionId={sessionId} artifact={artifact} onDownload={handleDownload} />
-            <DeleteArtifactModal
-                isOpen={isDeleteOpen}
-                isPending={remove.isPending}
-                onClose={() => setIsDeleteOpen(false)}
-                onConfirm={() => remove.mutate()}
-            />
+            {deleteModal}
         </div>
     )
 }
 
 /**
- * The Artifacts tab (AR1-C): the plan as one row on top, then what the agent shared and the
+ * The Artifacts tab (AR1-C): the plan as a block on top, then what the agent shared and the
  * screenshots it took, newest first. A row opens the item in place.
  */
 export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
@@ -318,6 +419,7 @@ export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
     request,
     onRequestApplied,
     onAskAgent,
+    isWorking = false,
 }) => {
     const plan = useSessionPlan()
     const artifactsQuery = useSessionArtifacts(sessionId)
@@ -353,6 +455,9 @@ export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
         onRequestApplied?.(request.id)
     }, [request, artifacts, isFetching, refetchArtifacts, onRequestApplied])
 
+    // read once for every row's "Open on the computer"
+    const machine = useSessionMachine(sessionId)
+
     const openArtifact = openId ? artifacts.find((artifact) => artifact.id === openId) : null
 
     if (openArtifact) {
@@ -377,7 +482,7 @@ export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
                     onClick={() => void refetchArtifacts()}
                     className={listActionButtonClass}
                 >
-                    Retry
+                    Try again
                 </button>
             </WorkspaceEmptyState>
         )
@@ -396,13 +501,18 @@ export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
             data-testid="artifacts-list"
             className="flex flex-1 min-h-0 flex-col overflow-y-auto bg-[var(--ws-bg,#191919)] px-2 py-2"
         >
-            {plan && <PlanRow plan={plan} />}
+            {plan && <PlanBlock plan={plan} isWorking={isWorking} />}
+            {plan && artifacts.length > 0 && (
+                <div className="px-2.5 pb-1 pt-1 font-sans text-[12px] text-[#8E8D8C]">Shared</div>
+            )}
             {artifacts.map((artifact) => (
                 <ArtifactRow
                     key={artifact.id}
                     sessionId={sessionId}
                     artifact={artifact}
+                    isComputerReady={machine.status === 'ready'}
                     onOpen={() => setOpenId(artifact.id)}
+                    onAskAgent={onAskAgent}
                 />
             ))}
             {artifactsQuery.isError && artifacts.length === 0 && (
@@ -413,7 +523,7 @@ export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
                         onClick={() => void refetchArtifacts()}
                         className={listActionButtonClass}
                     >
-                        Retry
+                        Try again
                     </button>
                 </div>
             )}

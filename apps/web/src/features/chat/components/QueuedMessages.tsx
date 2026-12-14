@@ -24,7 +24,7 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({ sessionId, isWor
         <ul aria-label="Queued messages" className="flex flex-col gap-1.5 items-end w-full pb-2">
             {mine.map((message) => (
                 <li key={message.id} className="flex flex-col gap-1 items-end w-full font-sans">
-                    <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[13.5px] leading-relaxed text-[#A8A7A6] max-w-[95%] break-words whitespace-pre-wrap line-clamp-3">
+                    <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[14px] leading-relaxed text-[#A8A7A6] max-w-[95%] break-words whitespace-pre-wrap line-clamp-3">
                         {message.text}
                     </div>
                     <div className="flex items-center gap-2 text-[12px]">

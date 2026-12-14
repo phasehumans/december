@@ -6,8 +6,9 @@ export const barButtonClass =
     'shrink-0 px-2 py-0.5 rounded-md text-[12px] font-medium text-[#D6D5D4] hover:text-white hover:bg-white/[0.06] transition-colors outline-none cursor-pointer'
 
 /**
- * the phone's bar over its one file (I9, as before the tabs): Files, the path (⌘P), the
- * unsaved dot, read only and Resume
+ * the phone's bar over its one file (I9, as before the tabs): Files, the path (a tap opens
+ * Go to file), the unsaved dot and read only. No key labels (K1-A); a paused computer covers
+ * the whole tab (P1-A)
  */
 export const PhoneBar: React.FC<{
     filesShown: boolean
@@ -16,8 +17,6 @@ export const PhoneBar: React.FC<{
     isDirty: boolean
     isSaving: boolean
     readOnlyLabel: string | null
-    onResume?: () => void
-    isResuming: boolean
     onQuickOpen: () => void
     /** Preview (FL2), Text / Picture (FL1) */
     actions?: React.ReactNode
@@ -28,8 +27,6 @@ export const PhoneBar: React.FC<{
     isDirty,
     isSaving,
     readOnlyLabel,
-    onResume,
-    isResuming,
     onQuickOpen,
     actions,
 }) => {
@@ -77,25 +74,7 @@ export const PhoneBar: React.FC<{
             {activePath && readOnlyLabel && (
                 <span className="shrink-0 text-[12px] text-[#6B6A69]">{readOnlyLabel}</span>
             )}
-            {activePath && onResume && (
-                <button
-                    type="button"
-                    onClick={onResume}
-                    disabled={isResuming}
-                    className={barButtonClass}
-                >
-                    {isResuming ? 'Resuming…' : 'Resume'}
-                </button>
-            )}
             {actions}
-            <button
-                type="button"
-                onClick={onQuickOpen}
-                aria-label="Go to file"
-                className="shrink-0 font-mono text-[11px] text-[#6B6A69] border border-[#2A2A2A] rounded-[5px] px-1.5 hover:text-[#D6D5D4] outline-none cursor-pointer"
-            >
-                ⌘P
-            </button>
         </div>
     )
 }

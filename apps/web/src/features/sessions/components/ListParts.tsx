@@ -28,7 +28,12 @@ export const ListSearchInput: React.FC<{
             // the server takes searches of 200 characters at most
             maxLength={200}
             onChange={(e) => onChange(e.target.value)}
-            className="w-full rounded-lg border border-[#282828] bg-[#202020] py-1.5 pl-9 pr-4 text-[13px] text-[#949494] transition-colors placeholder:text-[#949494] hover:bg-[#282828] focus:border-[#7B7A79] focus:bg-[#202020] focus:outline-none"
+            // the / key of the app focuses it (useAppShortcuts); Esc gives the keys back
+            data-list-search
+            onKeyDown={(e) => {
+                if (e.key === 'Escape') e.currentTarget.blur()
+            }}
+            className="w-full rounded-lg border border-[#282828] bg-[#202020] py-1.5 pl-9 pr-4 text-[13px] text-[#D6D5C9] transition-colors placeholder:text-[#949494] hover:bg-[#282828] focus:border-[#7B7A79] focus:bg-[#202020] focus:outline-none"
         />
     </div>
 )
@@ -44,9 +49,14 @@ export const ListToolbar: React.FC<{ search: React.ReactNode; children: React.Re
     </div>
 )
 
-const switchSideClass = (active: boolean) =>
+/** the tray of the one segment control (K2): Sessions, Pull requests, settings, Connections */
+export const switchTrayClass =
+    'flex items-center gap-1 bg-[#1a1a1a] p-0.5 rounded-lg border border-[#282828] shrink-0'
+
+/** one side of the one segment control (K2), inside switchTrayClass */
+export const switchSideClass = (active: boolean) =>
     cn(
-        'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md transition-all cursor-pointer',
+        'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md transition-colors cursor-pointer',
         active ? 'bg-[#282828] text-white shadow-sm' : 'text-[#8F8E8D] hover:text-[#D6D5C9]'
     )
 
@@ -58,7 +68,7 @@ export const ListSwitch: React.FC<{
     onChange: (isOn: boolean) => void
     count?: number
 }> = ({ onLabel, isOn, onChange, count }) => (
-    <div className="flex items-center gap-1 bg-[#1a1a1a] p-0.5 rounded-lg border border-[#282828] shrink-0">
+    <div className={switchTrayClass}>
         <button
             type="button"
             aria-pressed={!isOn}
@@ -73,7 +83,7 @@ export const ListSwitch: React.FC<{
             onClick={() => onChange(true)}
             className={switchSideClass(isOn)}
         >
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#4ADE80]" />
             <span>{onLabel}</span>
             {count !== undefined && count > 0 && (
                 <span
@@ -106,7 +116,7 @@ export const RunStatus: React.FC<{ vmStatus?: string | null; className?: string 
             <span
                 className={cn(
                     'w-1.5 h-1.5 rounded-full',
-                    isRunning ? 'bg-emerald-400' : 'bg-amber-400'
+                    isRunning ? 'bg-[#4ADE80]' : 'bg-[#E5B567]'
                 )}
             />
             {isRunning ? 'Running' : 'Starting'}
@@ -127,13 +137,22 @@ const fullDate = (iso: string) => {
     })
 }
 
-/** "4m ago", with the full date on hover */
-export const RelativeTime: React.FC<{ iso: string; label?: string }> = ({ iso, label }) => {
+/** "4m ago", with the full date on hover. tooltipPortal: inside a scroll box, so the
+ * tooltip of the first row is not cut off */
+export const RelativeTime: React.FC<{ iso: string; label?: string; tooltipPortal?: boolean }> = ({
+    iso,
+    label,
+    tooltipPortal,
+}) => {
     const full = fullDate(iso)
     const text = <span className="whitespace-nowrap">{formatRelativeTime(iso)}</span>
     if (!full) return text
     return (
-        <Tooltip position="top" content={label ? `${label} ${full}` : full}>
+        <Tooltip
+            position="top"
+            content={label ? `${label} ${full}` : full}
+            usePortal={tooltipPortal}
+        >
             {text}
         </Tooltip>
     )
@@ -174,8 +193,15 @@ export type ListArtKind =
     | 'starting'
     | 'paused'
     | 'terminalPaused'
+    | 'editor'
+    | 'editorPaused'
     | 'commands'
     | 'processes'
+    | 'computerConnecting'
+    | 'computerReconnecting'
+    | 'computerLost'
+    | 'computerAsleep'
+    | 'computerStopped'
 
 const circlePath = (cx: number, cy: number, r: number) =>
     `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
@@ -193,7 +219,17 @@ interface ListArtShapes {
     dashed?: string[]
     /** lines that cut through what is behind them: a gap in the page colour, then the line */
     cuts?: string[]
+    /** filled dots that light up one after the other when the drawing moves (DM-B) */
+    pulse?: string[]
+    /** lines that turn as one about their own middle when the drawing moves */
+    spin?: string[]
+    /** lines that fade in and out, one after the other, when the drawing moves */
+    float?: string[]
 }
+
+// the browser window that the Computer's drawings share
+const WINDOW_LINES = [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112']
+const WINDOW_DOTS = [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)]
 
 const LIST_ART: Record<ListArtKind, ListArtShapes> = {
     // no sessions yet: two chat bubbles, a message and a reply being typed
@@ -400,6 +436,25 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
         ],
         dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
     },
+    // the Editor with no file open (L2-B): a code window, its last line not written yet
+    editor: {
+        lines: [roundRectPath(10, 18, 108, 76, 10), 'M10 36h108', 'M24 52h40', 'M34 64h52'],
+        dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
+        dashed: ['M34 78h34'],
+    },
+    // the Editor of a paused computer (P2-A): the code window and a pause mark
+    editorPaused: {
+        lines: [
+            roundRectPath(10, 18, 108, 76, 10),
+            'M10 36h108',
+            'M24 52h26',
+            'M32 64h30',
+            'M32 76h20',
+            'M86 50v28',
+            'M102 50v28',
+        ],
+        dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
+    },
     // the agent ran no commands yet (D6): a terminal window with its lines not written
     commands: {
         lines: [roundRectPath(10, 18, 108, 76, 10), 'M10 36h108'],
@@ -415,6 +470,48 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
             roundRectPath(22, 74, 84, 26, 6),
         ],
     },
+    // the Computer's states over the screen (review DD1-DD7): the same browser window
+    // the stream opens (DD1): three dots that light up in turn
+    computerConnecting: {
+        lines: WINDOW_LINES,
+        dots: WINDOW_DOTS,
+        pulse: [circlePath(46, 63, 4.2), circlePath(64, 63, 4.2), circlePath(82, 63, 4.2)],
+    },
+    // the stream dropped and opens again (DD2): two arrows that turn
+    computerReconnecting: {
+        lines: WINDOW_LINES,
+        dots: WINDOW_DOTS,
+        spin: [
+            'M50 63a14 14 0 0 1 24-10',
+            'M74 44v9h-9',
+            'M78 63a14 14 0 0 1-24 10',
+            'M54 82v-9h9',
+        ],
+    },
+    // the tries are over (DD3): a plug pulled apart
+    computerLost: {
+        lines: [
+            ...WINDOW_LINES,
+            'M22 63h20',
+            roundRectPath(42, 54, 15, 18, 4),
+            'M57 58h7',
+            'M57 68h7',
+            roundRectPath(74, 54, 15, 18, 4),
+            'M89 63h17',
+        ],
+        dots: WINDOW_DOTS,
+    },
+    // the screen went to sleep and wakes (DD5)
+    computerAsleep: {
+        lines: WINDOW_LINES,
+        dots: WINDOW_DOTS,
+        float: ['M44 54h17l-17 20h17', 'M72 46h11l-11 13h11'],
+    },
+    // the session's computer stopped (DD7): the window gone, a power mark
+    computerStopped: {
+        lines: ['M64 47v15', 'M54 53a14 14 0 1 0 20 0'],
+        dashed: WINDOW_LINES,
+    },
     // the list could not load: a cloud with a line through it
     loadError: {
         lines: ['M36 88a21 21 0 0 1-2-42a28 28 0 0 1 54-6a23 23 0 0 1 4 48Z'],
@@ -429,11 +526,13 @@ const LIST_ART_STROKE = (2.4 * 128) / 160
  * strokePx and widthPx: a smaller drawing (the inbox) keeps a line that reads at its size.
  * Left out, the line is 2.4 px at 160 px wide, as on the list pages.
  */
-export const ListArt: React.FC<{ kind: ListArtKind; strokePx?: number; widthPx?: number }> = ({
-    kind,
-    strokePx,
-    widthPx,
-}) => {
+export const ListArt: React.FC<{
+    kind: ListArtKind
+    strokePx?: number
+    widthPx?: number
+    /** DM-B: the passing states of the Computer move a little (not with reduced motion) */
+    animated?: boolean
+}> = ({ kind, strokePx, widthPx, animated = false }) => {
     // useId can hold characters that do not work inside url(#...)
     const filterId = `list-art-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
     const art = LIST_ART[kind]
@@ -446,7 +545,8 @@ export const ListArt: React.FC<{ kind: ListArtKind; strokePx?: number; widthPx?:
             strokeWidth={stroke}
             strokeLinecap="round"
             strokeLinejoin="round"
-            className="h-full w-full"
+            className={cn('h-full w-full', animated && 'list-art-moves')}
+            data-art={kind}
             aria-hidden="true"
         >
             <defs>
@@ -471,11 +571,42 @@ export const ListArt: React.FC<{ kind: ListArtKind; strokePx?: number; widthPx?:
                 {art.lines.map((d) => (
                     <path key={d} d={d} />
                 ))}
-                {art.dashed?.map((d) => (
-                    <path key={d} d={d} strokeDasharray="5 6" />
+                {art.dashed?.map((d, index) => (
+                    <path
+                        key={d}
+                        d={d}
+                        strokeDasharray="5 6"
+                        className="list-art-dash"
+                        style={{ animationDelay: `${index * 0.3}s` }}
+                    />
                 ))}
                 {art.dots?.map((d) => (
                     <path key={d} d={d} fill="currentColor" stroke="none" />
+                ))}
+                {art.pulse?.map((d, index) => (
+                    <path
+                        key={d}
+                        d={d}
+                        fill="currentColor"
+                        stroke="none"
+                        className="list-art-pulse"
+                        style={{ animationDelay: `${index * 0.18}s` }}
+                    />
+                ))}
+                {art.spin && (
+                    <g className="list-art-spin">
+                        {art.spin.map((d) => (
+                            <path key={d} d={d} />
+                        ))}
+                    </g>
+                )}
+                {art.float?.map((d, index) => (
+                    <path
+                        key={d}
+                        d={d}
+                        className="list-art-float"
+                        style={{ animationDelay: `${index * 0.7}s` }}
+                    />
                 ))}
                 {art.cuts?.map((d) => (
                     <React.Fragment key={d}>
@@ -494,7 +625,7 @@ export const ListArt: React.FC<{ kind: ListArtKind; strokePx?: number; widthPx?:
 
 /** empty list, no results, not connected: the drawing, one title, then an optional button */
 export const ListEmptyState: React.FC<{
-    title: string
+    title: React.ReactNode
     art?: ListArtKind
     children?: React.ReactNode
 }> = ({ title, art = 'sessions', children }) => (

@@ -1,4 +1,4 @@
-import { RotateCw, Search } from 'lucide-react'
+import { RotateCw } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
@@ -6,13 +6,12 @@ import { ProfileRepositoriesSkeleton } from './ProfileSettingsSkeleton'
 import { SettingsPageHeader } from './SettingsPageHeader'
 import {
     boxSurfaceClass,
-    listEmptyClass,
     outlineButtonClass,
     textLinkClass,
     toolbarOutlineButtonClass,
 } from './settingsStyles'
 
-import { ListBox } from '@/features/connections/components/ConnectionsUi'
+import { SearchInput } from '@/features/connections/components/ConnectionsUi'
 import { type GithubRepo } from '@/features/profile/api/profile'
 import {
     repoKey,
@@ -23,7 +22,11 @@ import {
     isGithubConnectRequested,
     readGithubConnectError,
 } from '@/features/profile/hooks/useGithubConnection'
-import { ListArt, RelativeTime, type ListArtKind } from '@/features/sessions/components/ListParts'
+import {
+    ListEmptyState,
+    RelativeTime,
+    type ListArtKind,
+} from '@/features/sessions/components/ListParts'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
@@ -95,23 +98,17 @@ const RepoCard: React.FC<{ repo: GithubRepo }> = ({ repo }) => {
     )
 }
 
-/** the empty box of the page (E1-E5): the drawing, one title, then its buttons */
+/** the empty page (E1-E5): no box, the same empty state as the Sessions page */
 const RepoEmptyBox: React.FC<{
     art: ListArtKind
     title: string
     children?: React.ReactNode
 }> = ({ art, title, children }) => (
-    <ListBox>
-        <div className="flex flex-col items-center justify-center gap-3 text-center px-6 py-8">
-            <div className="h-[105px] w-[120px] text-[#8A8987]">
-                <ListArt kind={art} strokePx={2.2} widthPx={120} />
-            </div>
-            <h3 className="text-[14px] font-medium text-[#D6D5C9]">{title}</h3>
-            {children && (
-                <div className="flex flex-wrap items-center justify-center gap-2">{children}</div>
-            )}
-        </div>
-    </ListBox>
+    <ListEmptyState art={art} title={title}>
+        {children && (
+            <div className="flex flex-wrap items-center justify-center gap-2">{children}</div>
+        )}
+    </ListEmptyState>
 )
 
 /** one grey line under the cards (L5-A): what did not load, and what to do about it */
@@ -266,11 +263,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
         }
 
         if (shownRepos.length === 0) {
-            return (
-                <ListBox>
-                    <div className={listEmptyClass}>No repositories match</div>
-                </ListBox>
-            )
+            return <RepoEmptyBox art="noResults" title="No repositories match" />
         }
 
         return (
@@ -298,19 +291,13 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                 <div className="flex flex-col gap-4">
                     {/* nothing connected: no toolbar (L2-A) */}
                     {anyConnected && (
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                            <div className="relative w-full max-w-full sm:max-w-[280px]">
-                                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7B7A79]" />
-                                <input
-                                    type="text"
-                                    value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
-                                    placeholder="Search repositories"
-                                    aria-label="Search repositories"
-                                    maxLength={200}
-                                    className="w-full pl-9 pr-3 py-1.5 bg-[#1F1F1F] border border-[#2A2A2A] rounded-lg text-[13px] text-[#D6D5C9] placeholder-[#7B7A79] focus:outline-none focus:border-[#5A5A5A] transition-colors"
-                                />
-                            </div>
+                        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+                            {/* the search of every list page (L6) */}
+                            <SearchInput
+                                value={searchQuery}
+                                onChange={(value) => setSearchQuery(value.slice(0, 200))}
+                                placeholder="Search repositories"
+                            />
 
                             {/* phones keep the buttons on their own line under search (L4-B) */}
                             <div className="flex items-center gap-2">
@@ -319,7 +306,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                                         type="button"
                                         onClick={() => reposQuery.refetch()}
                                         aria-label="Refresh repositories"
-                                        className="p-2 rounded-lg border border-[#383736] hover:bg-[#242323] text-[#949494] hover:text-[#D6D5C9] transition-colors cursor-pointer"
+                                        className="p-2 rounded-lg border border-[#383736] hover:bg-[#242323] text-[#8F8E8D] hover:text-[#D6D5C9] transition-colors cursor-pointer"
                                     >
                                         <RotateCw
                                             className={`w-3.5 h-3.5 ${reposQuery.isRefetching ? 'animate-spin' : ''}`}
@@ -330,7 +317,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                                     <button
                                         type="button"
                                         onClick={onConnectGithub}
-                                        className={`${toolbarOutlineButtonClass} flex-1 sm:flex-initial`}
+                                        className={`${toolbarOutlineButtonClass} flex-1 md:flex-initial`}
                                     >
                                         Add from GitHub
                                     </button>
@@ -340,7 +327,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                     )}
 
                     {githubConnectError && !githubRequested && (
-                        <p role="alert" className="text-[12.5px] text-red-400">
+                        <p role="alert" className="text-[12.5px] text-[#F87171]">
                             {githubConnectError}
                         </p>
                     )}

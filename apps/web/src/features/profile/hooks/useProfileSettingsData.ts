@@ -81,7 +81,7 @@ export const useProfileSettingsData = ({
                 queryClient.setQueryData(profileQueryKey, context.previousProfile)
             }
 
-            setProfileActionError(getErrorMessage(error, 'Failed to update name'))
+            setProfileActionError(getErrorMessage(error, 'Could not update your name'))
         },
         onSuccess: () => {
             setProfileActionError(null)
@@ -112,7 +112,7 @@ export const useProfileSettingsData = ({
                 queryClient.setQueryData(profileQueryKey, context.previousProfile)
             }
 
-            setProfileActionError(getErrorMessage(error, 'Failed to update notifications'))
+            setProfileActionError(getErrorMessage(error, 'Could not update notifications'))
         },
         onSettled: () => {
             queryClient.invalidateQueries({ queryKey: profileQueryKey })

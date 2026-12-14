@@ -61,7 +61,7 @@ const detailsOf = (tx: BillingTransaction) =>
 // done is the normal case, so it is grey: only a failure has a colour
 const STATUS = {
     SUCCESS: { label: 'Paid', color: 'text-[#9A9998]' },
-    FAILED: { label: 'Failed', color: 'text-red-500' },
+    FAILED: { label: 'Failed', color: 'text-[#F87171]' },
 } as const
 
 const statusOf = (tx: BillingTransaction) =>
@@ -308,11 +308,7 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
 
     return (
         <>
-            <SettingsPage
-                title="Billing"
-                subtitle={PAGE_SUBTITLES.billing}
-                className="animate-in fade-in duration-200"
-            >
+            <SettingsPage title="Billing" subtitle={PAGE_SUBTITLES.billing}>
                 {/* credits: a section like the ones on Account. the balance and its button
                     are one box on desktop and on phones */}
                 <SettingsSection title="Credits" description="Your balance, and how to add to it.">
@@ -323,7 +319,7 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
                                 data-testid="credit-balance"
                                 className={cn(
                                     'text-[24px] sm:text-[28px] font-medium tabular-nums leading-none tracking-[-0.02em] truncate',
-                                    balance < 0 ? 'text-red-400' : 'text-[#D6D5C9]'
+                                    balance < 0 ? 'text-[#F87171]' : 'text-[#D6D5C9]'
                                 )}
                             >
                                 {formatMoney(balance)}

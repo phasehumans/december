@@ -7,12 +7,19 @@ import { allowedOrigins, isLocalOrigin } from '../../shared/urls'
 import { screenRepository } from './screen.repository'
 import { screenService } from './screen.service'
 import {
+    createPongWatch,
     createRfbInputFilter,
     parseScreenWsPath,
     toScreenUpstreamUrl,
     watchKeepsAwake,
 } from './screen.utils'
 
+import type {
+    CloseAllScreens,
+    ScreenClosedBy,
+    ScreenCloseRecord,
+    ScreenProxyTiming,
+} from './screen.types'
 import type { ScreenControlMode, ScreenSignal, ScreenState } from '@december/shared'
 import type { IncomingMessage, Server } from 'http'
 import type { Duplex } from 'node:stream'
@@ -28,6 +35,8 @@ import type { RawData } from 'ws'
 
 /** close codes the web reads */
 export const SCREEN_CLOSE = {
+    /** RN7: the server stops or starts again (a deploy): the tab tries again at once */
+    goingAway: 1001,
     /** the screen stopped (pause, stop) or its sandbox changed */
     screenOff: 4001,
     /** the sandbox's websockify closed or could not be reached */
@@ -36,6 +45,8 @@ export const SCREEN_CLOSE = {
     badStream: 4003,
     /** the browser sent more than the proxy keeps while the sandbox connects */
     tooMuch: 4004,
+    /** RN8: the link stopped answering; the tab tries again at once */
+    stale: 4008,
     /** no ticket, or a used, expired or wrong one: ask for a new ticket */
     badTicket: 4401,
     /** a page of another site */
@@ -59,6 +70,8 @@ export const SOCKET_IO_UPGRADE_OPTIONS = { destroyUpgrade: false } as const
 const SOCKET_IO_PATH = '/socket.io/'
 
 const PING_MS = 25_000
+/** RN8: a link that stays quiet after its close frame is dropped after this long */
+const STALE_DROP_MS = 5_000
 const CHECK_MS = 2_000
 /** how often a take over that ran out (no Give back) gets its chat row */
 const CONTROL_SWEEP_MS = 60_000
@@ -74,10 +87,16 @@ interface ScreenConnection {
     mode: ScreenControlMode
     /** when the socket opened (IM1-B: watching keeps the sandbox awake from here) */
     openedAt: number
-    close: (code: number, reason: string) => void
+    /** `by`: who closed first (RN11); the server when not given */
+    close: (code: number, reason: string, by?: ScreenClosedBy) => void
 }
 
 const connections = new Map<string, Set<ScreenConnection>>()
+/** RN11: how many streams closed with each code since this server started */
+const closeCounts = new Map<number, number>()
+/** the ping interval and the wait before a stale link is dropped; tests make them short */
+let pingMs = PING_MS
+let staleDropMs = STALE_DROP_MS
 const lastTouch = new Map<string, number>()
 const lastControlRefresh = new Map<string, number>()
 /** IM1-B: the user's last key, click or clipboard, and the last touch of a watched screen */
@@ -91,6 +110,12 @@ const toBuffer = (data: RawData): Buffer => {
     if (Buffer.isBuffer(data)) return data
     if (Array.isArray(data)) return Buffer.concat(data)
     return Buffer.from(data as ArrayBuffer)
+}
+
+/** RN11: one line per closed stream, and its code counted */
+const recordClose = (record: ScreenCloseRecord) => {
+    closeCounts.set(record.code, (closeCounts.get(record.code) ?? 0) + 1)
+    console.log(`[screen] stream closed ${JSON.stringify(record)}`)
 }
 
 const originAllowed = (origin: string | undefined): boolean => {
@@ -268,17 +293,26 @@ const pipeScreen = (data: {
     const queued: Buffer[] = []
     let queuedBytes = 0
     let closed = false
+    /** the code websockify closed with, when it closed first (RN11) */
+    let upstreamCode: number | null = null
 
     const connection: ScreenConnection = {
         sessionId,
         sandboxId,
         mode,
         openedAt: Date.now(),
-        close: (code, reason) => {
+        close: (code, reason, by = 'server') => {
             if (closed) return
             closed = true
             clearInterval(pingTimer)
             unregister(connection)
+            recordClose({
+                sessionId,
+                code,
+                by,
+                upMs: Date.now() - connection.openedAt,
+                ...(upstreamCode === null ? {} : { upstreamCode }),
+            })
             if (
                 client.readyState === WebSocket.OPEN ||
                 client.readyState === WebSocket.CONNECTING
@@ -302,14 +336,39 @@ const pipeScreen = (data: {
             console.warn('[screen] could not read the control:', (error as Error)?.message)
         })
 
+    // RN8: a ping nobody answers. Two in a row from the browser or from websockify and the
+    // link is dead: both sides close (4008) and the tab opens a new stream
+    const clientPongs = createPongWatch()
+    const upstreamPongs = createPongWatch()
+    const closeStale = (side: 'client' | 'upstream') => {
+        console.warn(`[screen] the ${side} link of ${sessionId} stopped answering`)
+        connection.close(SCREEN_CLOSE.stale, 'stale')
+        // a dead link never answers the close frame either
+        const dropTimer = setTimeout(() => {
+            for (const socket of [client, upstream]) {
+                if (socket.readyState !== WebSocket.CLOSED) socket.terminate()
+            }
+        }, staleDropMs)
+        dropTimer.unref?.()
+    }
     const pingTimer = setInterval(() => {
         // nginx and Cloudflare close a quiet socket; an idle screen sends nothing
-        if (client.readyState === WebSocket.OPEN) client.ping()
-        if (upstream.readyState === WebSocket.OPEN) upstream.ping()
-    }, PING_MS)
+        if (client.readyState === WebSocket.OPEN) {
+            if (!clientPongs.beat()) return closeStale('client')
+            client.ping()
+        }
+        if (upstream.readyState === WebSocket.OPEN) {
+            if (!upstreamPongs.beat()) return closeStale('upstream')
+            upstream.ping()
+        }
+    }, pingMs)
     pingTimer.unref?.()
+    client.on('pong', () => clientPongs.heard())
+    upstream.on('pong', () => upstreamPongs.heard())
 
     client.on('message', (raw: RawData, isBinary: boolean) => {
+        // anything the browser sends shows the link is up
+        clientPongs.heard()
         if (closed || !isBinary) return
         const result = filter.push(toBuffer(raw), connection.mode === 'user')
         if (result.error) {
@@ -333,27 +392,30 @@ const pipeScreen = (data: {
         queuedBytes = 0
     })
     upstream.on('message', (raw: RawData) => {
+        upstreamPongs.heard()
         if (client.readyState === WebSocket.OPEN) client.send(toBuffer(raw), { binary: true })
     })
     // websockify closed or could not be reached while the screen is meant to be live: the
     // worker checks the screen and starts it again if Xvnc or websockify died
-    const lostUpstream = () => {
+    const lostUpstream = (code?: number) => {
         if (closed) return
-        connection.close(SCREEN_CLOSE.upstreamClosed, 'screen closed')
+        if (typeof code === 'number') upstreamCode = code
+        connection.close(SCREEN_CLOSE.upstreamClosed, 'screen closed', 'upstream')
         screenService.verifyScreen({ sessionId, userId, sandboxId }).catch((error: unknown) => {
             // the tab's Reconnect asks again
             console.warn('[screen] could not queue a screen check:', (error as Error)?.message)
         })
     }
-    upstream.on('close', lostUpstream)
+    upstream.on('close', (code: number) => lostUpstream(code))
     upstream.on('error', (error: Error) => {
         console.warn(`[screen] websockify of ${sessionId}:`, error?.message || error)
         lostUpstream()
     })
-    client.on('close', () => connection.close(1000, 'bye'))
+    // 1005: the browser closed with no code
+    client.on('close', (code: number) => connection.close(code || 1005, 'bye', 'client'))
     client.on('error', (error: Error) => {
         console.warn(`[screen] browser socket of ${sessionId}:`, error?.message || error)
-        connection.close(1011, 'error')
+        connection.close(1011, 'error', 'client')
     })
 }
 
@@ -383,21 +445,36 @@ const handleUpgrade = async (
     }
 
     try {
-        const ticket = await screenRepository.takeTicket(target.ticket)
-        if (!ticket || ticket.sessionId !== target.sessionId) {
+        // RN9: the ticket is read first and taken last, so a try that a later check refuses
+        // (the screen is not live yet) does not use it up
+        const seen = await screenRepository.peekTicket(target.ticket)
+        if (!seen) return refuse(wss, upgrade, SCREEN_CLOSE.badTicket, 'bad ticket')
+        if (seen.sessionId !== target.sessionId) {
+            // a ticket shown to another session is spent, as before
+            await screenRepository.takeTicket(target.ticket)
             return refuse(wss, upgrade, SCREEN_CLOSE.badTicket, 'bad ticket')
         }
         // still this user's session, on the same running sandbox, with the screen live
-        const session = await screenRepository.findScreenSession(ticket.sessionId, ticket.userId)
-        if (!session || session.vmId !== ticket.sandboxId || session.sandboxStatus !== 'RUNNING') {
+        const session = await screenRepository.findScreenSession(seen.sessionId, seen.userId)
+        if (!session || session.vmId !== seen.sandboxId || session.sandboxStatus !== 'RUNNING') {
             return refuse(wss, upgrade, SCREEN_CLOSE.notLive, 'not live')
         }
-        const { state, mode } = await screenRepository.readStateAndControl(ticket.sessionId)
-        if (!state || !isLiveFor(state, ticket.sandboxId) || !state.host) {
+        const { state, mode } = await screenRepository.readStateAndControl(seen.sessionId)
+        if (!state || !isLiveFor(state, seen.sandboxId) || !state.host) {
             return refuse(wss, upgrade, SCREEN_CLOSE.notLive, 'not live')
         }
         const host = state.host
-        const wsToken = await screenRepository.readWsToken(ticket.sessionId)
+        const wsToken = await screenRepository.readWsToken(seen.sessionId)
+        // the last step, in one Redis command: of two sockets with one ticket, one gets it
+        const ticket = await screenRepository.takeTicket(target.ticket)
+        if (
+            !ticket ||
+            ticket.sessionId !== seen.sessionId ||
+            ticket.userId !== seen.userId ||
+            ticket.sandboxId !== seen.sandboxId
+        ) {
+            return refuse(wss, upgrade, SCREEN_CLOSE.badTicket, 'bad ticket')
+        }
         wss.handleUpgrade(req, socket, head, (client) => {
             pipeScreen({
                 client,
@@ -447,10 +524,15 @@ const startControlSweep = () => {
     sweepTimer.unref?.()
 }
 
-/** closes every screen socket and the watch (shutdown, tests) */
-const closeAllScreens = async () => {
+/**
+ * Closes every screen socket and the watch (shutdown, tests). RN7: the sockets close at
+ * once, before the first await, with 1001 ("going away") unless another code is given.
+ * Safe to call again: closed sockets and stopped timers are skipped.
+ */
+const closeAllScreens = async (data: CloseAllScreens = {}) => {
+    const { code = SCREEN_CLOSE.goingAway, reason = 'server stops' } = data
     for (const sessionId of Array.from(connections.keys())) {
-        forEachConnection(sessionId, (connection) => connection.close(1001, 'server stops'))
+        forEachConnection(sessionId, (connection) => connection.close(code, reason))
     }
     if (checkTimer) {
         clearInterval(checkTimer)
@@ -471,9 +553,21 @@ const closeAllScreens = async () => {
 
 const openScreenCount = (sessionId: string) => connections.get(sessionId)?.size ?? 0
 
+/** RN11: closed streams per close code since this server started */
+const closeCountsByCode = (): Record<string, number> =>
+    Object.fromEntries(Array.from(closeCounts, ([code, count]) => [String(code), count]))
+
+/** tests only: short waits for the streams opened next (null: the real ones) */
+const setTimingForTesting = (timing: ScreenProxyTiming | null) => {
+    pingMs = timing?.pingMs ?? PING_MS
+    staleDropMs = timing?.staleDropMs ?? STALE_DROP_MS
+}
+
 export const screenProxy = {
     attachScreenProxy,
     closeAllScreens,
     openScreenCount,
+    closeCountsByCode,
     checkConnections,
+    setTimingForTesting,
 }

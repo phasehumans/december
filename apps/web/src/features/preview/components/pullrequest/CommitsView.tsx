@@ -37,7 +37,7 @@ export const CommitsView: React.FC<{
                             {authorOf(commit)} · <RelativeTime iso={commit.date} />
                         </span>
                     </span>
-                    <span className="shrink-0 font-mono text-[12px] text-[#6B7280]">
+                    <span className="shrink-0 font-mono text-[12px] text-[#6E6D6C]">
                         {commit.sha.slice(0, 7)}
                     </span>
                 </button>

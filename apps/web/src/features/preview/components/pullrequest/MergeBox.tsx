@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, GitMerge } from 'lucide-react'
 import React from 'react'
 
 import {
@@ -26,7 +26,13 @@ import { actorName, buildFixPrompt, checkOutcome } from '@/features/preview/lib/
 import { pullRequestReviewAPI } from '@/features/pullrequests/api/pullRequestReview'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { RelativeTime } from '@/features/sessions/components/ListParts'
+import {
+    MenuRow,
+    menuIconClass,
+    sessionMenuPanelClass,
+} from '@/features/sessions/components/SessionMenu'
 import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
+import { SheetRow } from '@/shared/components/ui/BottomSheet'
 import { NEW_SESSION_REQUEST_EVENT } from '@/shared/lib/appEvents'
 import { cn } from '@/shared/lib/utils'
 
@@ -35,6 +41,25 @@ export const MERGE_LABELS: Record<MergeMethod, string> = {
     merge: 'Merge pull request',
     rebase: 'Rebase and merge',
 }
+
+/** the method names of the phone sheet's radio rows (P5) */
+const METHOD_NAMES: Record<MergeMethod, string> = {
+    merge: 'Merge commit',
+    squash: 'Squash',
+    rebase: 'Rebase',
+}
+
+const RadioMark: React.FC<{ checked: boolean }> = ({ checked }) => (
+    <span
+        aria-hidden="true"
+        className={cn(
+            'flex h-4 w-4 items-center justify-center rounded-full border',
+            checked ? 'border-[#EDEDED]' : 'border-[#4A4948]'
+        )}
+    >
+        {checked && <span className="h-2 w-2 rounded-full bg-[#EDEDED]" />}
+    </span>
+)
 
 const CONFIRM_LABELS: Record<MergeMethod, string> = {
     squash: 'Confirm squash and merge',
@@ -116,6 +141,8 @@ export interface MergeBoxProps {
     checks?: PrCheck[]
     onSendToChat?: (text: string) => Promise<boolean>
     className?: string
+    /** in the phone sheet: method rows and a full-width button (P5) */
+    isPhone?: boolean
 }
 
 /**
@@ -130,6 +157,7 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
     checks,
     onSendToChat,
     className,
+    isPhone = false,
 }) => {
     const { viewer } = detail
     const [method, setMethod] = React.useState<MergeMethod | null>(null)
@@ -337,6 +365,35 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
                             Cancel
                         </button>
                     </>
+                ) : shownMethod && isPhone ? (
+                    // P5: on a phone the methods are sheet rows and the button is full width
+                    <div className="flex w-full flex-col gap-2">
+                        {detail.mergeMethods.length > 1 && (
+                            <div
+                                role="radiogroup"
+                                aria-label="Merge method"
+                                className="flex flex-col gap-0.5"
+                            >
+                                {detail.mergeMethods.map((option) => (
+                                    <SheetRow
+                                        key={option}
+                                        icon={<RadioMark checked={option === shownMethod} />}
+                                        label={METHOD_NAMES[option]}
+                                        active={option === shownMethod}
+                                        onClick={() => setMethod(option)}
+                                    />
+                                ))}
+                            </div>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setConfirmSha(detail.headSha)}
+                            disabled={!canMergeNow}
+                            className={cn(primaryButtonClass, 'w-full py-2 text-[13px]')}
+                        >
+                            {MERGE_LABELS[shownMethod]}
+                        </button>
+                    </div>
                 ) : shownMethod ? (
                     <span className="relative inline-flex">
                         <button
@@ -359,7 +416,7 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
                                 disabled={!canMergeNow}
                                 className={cn(
                                     primaryButtonClass,
-                                    'rounded-l-none border-l-[#bbb] px-1.5'
+                                    'rounded-l-none border-l border-l-[#bbb] px-1.5'
                                 )}
                             >
                                 <ChevronDown className="h-3.5 w-3.5" />
@@ -368,27 +425,25 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
                         {isMenuOpen && (
                             <div
                                 role="menu"
-                                className="absolute bottom-full left-0 z-20 mb-1 min-w-[200px] rounded-[10px] border border-[#333] bg-[#1c1c1c] p-1 shadow-[0_12px_30px_#0008]"
+                                className={cn(
+                                    sessionMenuPanelClass,
+                                    'absolute bottom-full left-0 z-20 mb-1'
+                                )}
                             >
                                 {detail.mergeMethods.map((option) => (
-                                    <button
+                                    <MenuRow
                                         key={option}
-                                        type="button"
-                                        role="menuitemradio"
-                                        aria-checked={option === shownMethod}
-                                        onClick={() => {
-                                            setMethod(option)
-                                            setIsMenuOpen(false)
+                                        row={{
+                                            id: option,
+                                            label: MERGE_LABELS[option],
+                                            icon: <GitMerge className={menuIconClass} />,
+                                            checked: option === shownMethod,
+                                            onClick: () => {
+                                                setMethod(option)
+                                                setIsMenuOpen(false)
+                                            },
                                         }}
-                                        className={cn(
-                                            'flex w-full items-center rounded-[6px] px-2.5 py-1.5 text-left text-[13px] cursor-pointer hover:bg-white/[0.06]',
-                                            option === shownMethod
-                                                ? 'text-[#EDEDEF]'
-                                                : 'text-[#B9B8B6]'
-                                        )}
-                                    >
-                                        {MERGE_LABELS[option]}
-                                    </button>
+                                    />
                                 ))}
                             </div>
                         )}

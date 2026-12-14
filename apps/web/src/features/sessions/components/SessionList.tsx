@@ -190,7 +190,7 @@ export const SessionList: React.FC<{
     }, [sessions, view, statusFilter])
 
     // the rows shown before a switch. while the new rows load, a filter that the old rows
-    // do not match (Archived, say) keeps these on screen, instead of "No sessions found"
+    // do not match (Archived, say) keeps these on screen, instead of "No sessions match"
     // for a moment
     const [lastShown, setLastShown] = useState<typeof filteredAndSortedSessions>([])
     if (!isSwitching && lastShown !== filteredAndSortedSessions) {

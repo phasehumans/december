@@ -1,12 +1,5 @@
-import {
-    Check,
-    ChevronDown,
-    ChevronRight,
-    ChevronsDownUp,
-    ChevronsUpDown,
-    MessageSquare,
-} from 'lucide-react'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronDown, ChevronRight, MessageSquare } from 'lucide-react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
 
@@ -18,10 +11,11 @@ import type { SessionPullRequestFields } from '@/features/preview/lib/pullReques
 import type { ParsedFileDiff } from '@/features/preview/utils/diffParser'
 
 import { useAppStore } from '@/app/store'
-import { requestReviewSend } from '@/features/chat/lib/review'
+import { requestReviewSend, showReviewInChat } from '@/features/chat/lib/review'
 import { fileChangeOf, stepFailed } from '@/features/chat/lib/toolSteps'
-import { FileDiff, type DiffViewMode } from '@/features/preview/components/changes/FileDiff'
+import { FileDiff } from '@/features/preview/components/changes/FileDiff'
 import { FileMenu } from '@/features/preview/components/changes/FileMenu'
+import { RepoBranchLine } from '@/features/preview/components/changes/RepoBranchLine'
 import { ReviewPanel } from '@/features/preview/components/changes/ReviewPanel'
 import { useCachedSession } from '@/features/preview/hooks/usePullRequestOffer'
 import { useWorkspaceFileDiffs } from '@/features/preview/hooks/useWorkspaceCounts'
@@ -41,27 +35,17 @@ import { bulkyKindOf, findFileDiff } from '@/features/preview/utils/diffParser'
 import { fileLinks } from '@/features/preview/utils/diffView'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
+import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
-import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 export { CodeTokens } from '@/features/preview/components/changes/CodeText'
 
-/** a file with more changed lines than this starts closed, with Load diff (C6-A) */
+/** a file with more changed lines than this starts closed (C6-A); its header opens it */
 const OPEN_LINES_MAX = 300
-/** the split view needs this much width (DV1) */
-const SPLIT_MIN_WIDTH = 900
-const VIEW_KEY = 'december.changes.view'
-
-/** the small grey tag after a file name (C7-A); null for a plain edit */
-const tagOf = (file: ParsedFileDiff): string | null => {
-    if (file.binary) return 'Binary'
-    if (file.renamedFrom) return 'Renamed'
-    if (file.action === 'created') return 'New'
-    if (file.action === 'deleted') return 'Deleted'
-    return bulkyKindOf(file.filePath)
-}
+// review CaB4w3o48ULcjs1vjC6vMb: no tags after file names (FH1) and unified only (DB1). a
+// binary file or a pure rename says so in its body. no "Load diff" row under a closed big file
 
 /** lockfiles, built files and big diffs start closed (C6-A) */
 const startsClosed = (file: ParsedFileDiff): boolean =>
@@ -124,31 +108,26 @@ const ChangesSkeleton: React.FC = () => (
     </div>
 )
 
-const iconButtonClass =
-    'p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer outline-none focus-visible:bg-white/10'
-
-const readView = (): DiffViewMode => {
-    try {
-        return window.localStorage.getItem(VIEW_KEY) === 'split' ? 'split' : 'unified'
-    } catch {
-        // no storage: unified, the default
-        return 'unified'
-    }
-}
+/** a plain grey word in the top bar (TB1-B) */
+const barWordClass =
+    'rounded px-1.5 py-0.5 text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF]'
 
 /** the Viewed box of a file header (VW1) */
-const ViewedBox: React.FC<{ checked: boolean; onToggle: () => void; showLabel: boolean }> = ({
-    checked,
-    onToggle,
-    showLabel,
-}) => (
+/** the Viewed box of a file: the Changes tab and the PR files (K6) */
+export const ViewedBox: React.FC<{
+    checked: boolean
+    onToggle: () => void
+    showLabel: boolean
+    disabled?: boolean
+}> = ({ checked, onToggle, showLabel, disabled = false }) => (
     <button
         type="button"
         role="checkbox"
         aria-checked={checked}
         aria-label="Viewed"
+        disabled={disabled}
         onClick={onToggle}
-        className="flex items-center gap-1.5 text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF]"
+        className="flex shrink-0 items-center gap-1.5 font-sans text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF] disabled:cursor-default disabled:opacity-45 disabled:hover:text-[#8E8D8C]"
     >
         <span
             className={cn(
@@ -326,30 +305,33 @@ export const ChangesWorkspace: React.FC<{
         element.scrollIntoView?.({ block: 'start' })
     }, [scrollToPath, fileDiffs])
 
-    // unified or split (DV1): split only in a wide column, never on a phone
-    // the root shows only once the diff is read: a callback ref sees it come
-    const [rootElement, setRootElement] = useState<HTMLDivElement | null>(null)
-    const [isWide, setIsWide] = useState(false)
-    const [viewChoice, setViewChoice] = useState<DiffViewMode>(readView)
-    useEffect(() => {
-        if (!rootElement || typeof ResizeObserver === 'undefined') return
-        const measure = () => setIsWide(rootElement.clientWidth >= SPLIT_MIN_WIDTH)
-        const observer = new ResizeObserver(measure)
-        observer.observe(rootElement)
-        measure()
-        return () => observer.disconnect()
-    }, [rootElement])
-    const canSplit = isWide && !isPhone
-    const view: DiffViewMode = canSplit ? viewChoice : 'unified'
-    const pickView = (next: DiffViewMode) => {
-        setViewChoice(next)
-        try {
-            window.localStorage.setItem(VIEW_KEY, next)
-        } catch (error) {
-            // no storage: the choice holds for this page only
-            console.warn('[changes] could not keep the view', error)
+    // the list that scrolls: Collapse all and Expand all keep the file in view in place (CL3)
+    const scrollerRef = useRef<HTMLDivElement | null>(null)
+    const anchorRef = useRef<{ path: string; offset: number } | null>(null)
+    const keepPlace = () => {
+        anchorRef.current = null
+        const scroller = scrollerRef.current
+        if (!scroller || scroller.scrollTop <= 0) return
+        const viewTop = scroller.getBoundingClientRect().top
+        // the file read now: the last one that starts at or above the top of the view
+        for (const file of fileDiffs) {
+            const element = fileRefs.current[file.filePath]
+            if (!element) continue
+            const top = element.getBoundingClientRect().top - viewTop
+            if (top > 1) break
+            anchorRef.current = { path: file.filePath, offset: Math.max(0, top) }
         }
     }
+    useLayoutEffect(() => {
+        const anchor = anchorRef.current
+        if (!anchor) return
+        anchorRef.current = null
+        const scroller = scrollerRef.current
+        const element = fileRefs.current[anchor.path]
+        if (!scroller || !element) return
+        const top = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+        scroller.scrollTop += top - anchor.offset
+    }, [openMap])
 
     // the review (RV-A): the Review button, its panel, and the note written in it
     const drafts = kept.drafts
@@ -358,6 +340,25 @@ export const ChangesWorkspace: React.FC<{
     const [reviewError, setReviewError] = useState<string | null>(null)
     const reviewButtonRef = useRef<HTMLButtonElement | null>(null)
     const closeReview = React.useCallback(() => setReviewOpen(false), [])
+    // a comment added: the Review button's count ticks up with one short pulse (CM5). the
+    // kept drafts read on load are no new comment
+    const draftsLoaded = useChangesState((state) => Boolean(sessionId && state.sessions[sessionId]))
+    const lastDraftCountRef = useRef<{ count: number; loaded: boolean }>({
+        count: drafts.length,
+        loaded: draftsLoaded,
+    })
+    useEffect(() => {
+        const last = lastDraftCountRef.current
+        lastDraftCountRef.current = { count: drafts.length, loaded: draftsLoaded }
+        if (!last.loaded || drafts.length <= last.count) return
+        const button = reviewButtonRef.current
+        if (!button || typeof button.animate !== 'function') return
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+        button.animate(
+            [{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }],
+            { duration: 320, easing: 'ease-out' }
+        )
+    }, [drafts.length, draftsLoaded])
     useEffect(() => {
         if (drafts.length === 0) setReviewOpen(false)
     }, [drafts.length])
@@ -407,6 +408,11 @@ export const ChangesWorkspace: React.FC<{
         if (!sessionId) return
         setComposingState(sessionId, kind === 'file' ? path + FILE_COMPOSER_SUFFIX : path, value)
     }
+    // "View in chat" on a sent comment: its review card in the chat (CM4-B)
+    const viewInChat = (comment: ReviewDraft) => {
+        if (isPhone) requestWorkspaceTab('chat')
+        showReviewInChat(comment.text)
+    }
     const jumpToDraft = (draft: ReviewDraft) => {
         setOpen({ [draft.path]: true })
         setScrollToPath(draft.path)
@@ -437,9 +443,22 @@ export const ChangesWorkspace: React.FC<{
         [fileDiffs]
     )
     const viewedCount = fileDiffs.filter((file) => isViewed(file)).length
-    const allExpanded = fileDiffs.every((file) => isExpanded(file))
+    // "Collapse all" while any file is open, "Expand all" only when all are closed (CL1)
+    const anyExpanded = fileDiffs.some((file) => isExpanded(file))
     const setAllExpanded = (expanded: boolean) => {
-        setOpen(Object.fromEntries(fileDiffs.map((file) => [file.filePath, expanded] as const)))
+        keepPlace()
+        const lightFiles = fileDiffs.filter((file) => !startsClosed(file))
+        // Expand all leaves lockfiles, built files and big diffs closed (CL2), unless
+        // there is nothing else to open
+        const skipHeavy = expanded && lightFiles.length > 0
+        setOpen(
+            Object.fromEntries(
+                fileDiffs.map(
+                    (file) =>
+                        [file.filePath, skipHeavy && startsClosed(file) ? null : expanded] as const
+                )
+            )
+        )
     }
     const toggleFile = (file: ParsedFileDiff, all: boolean) => {
         const next = !isExpanded(file)
@@ -473,14 +492,20 @@ export const ChangesWorkspace: React.FC<{
             </WorkspaceEmptyState>
         )
     }
-    if (fileDiffs.length === 0) return <WorkspaceEmptyState art="changes" title="No changes yet" />
+    if (fileDiffs.length === 0) {
+        return (
+            <div className="flex-1 flex flex-col w-full h-full min-h-0 bg-[var(--ws-bg,#191919)] font-sans">
+                <RepoBranchLine session={session} />
+                <WorkspaceEmptyState art="changes" title="No changes yet" />
+            </div>
+        )
+    }
 
     return (
-        <div
-            ref={setRootElement}
-            className="relative flex-1 flex flex-col bg-[var(--ws-bg,#191919)] text-[#EDEDED] font-sans w-full h-full min-h-0 overflow-hidden"
-        >
-            {/* totals, viewed, the view switch, one switch for all files, and the review */}
+        <div className="relative flex-1 flex flex-col bg-[var(--ws-bg,#191919)] text-[#EDEDED] font-sans w-full h-full min-h-0 overflow-hidden">
+            {/* R1: where the work goes, "acme/web · december/k3f9 → main" */}
+            <RepoBranchLine session={session} />
+            {/* totals, viewed, one switch for all files, and the review */}
             <div
                 data-testid="changes-totals"
                 className="relative h-9 shrink-0 flex items-center gap-2.5 px-3.5 bg-[var(--ws-bg,#191919)] text-[12px] text-[#8E8D8C] select-none whitespace-nowrap"
@@ -496,45 +521,13 @@ export const ChangesWorkspace: React.FC<{
                     </span>
                 )}
                 <span className="flex-1" />
-                {canSplit && (
-                    <div
-                        role="radiogroup"
-                        aria-label="Diff view"
-                        className="flex rounded-md bg-[#1E1E1E] p-0.5 text-[11.5px]"
-                    >
-                        {(['unified', 'split'] as const).map((mode) => (
-                            <button
-                                key={mode}
-                                type="button"
-                                role="radio"
-                                aria-checked={view === mode}
-                                onClick={() => pickView(mode)}
-                                className={cn(
-                                    'rounded px-2 py-0.5 cursor-pointer outline-none focus-visible:text-white',
-                                    view === mode
-                                        ? 'bg-[#2A2928] text-white'
-                                        : 'text-[#8E8D8C] hover:text-[#EDEDEF]'
-                                )}
-                            >
-                                {mode === 'unified' ? 'Unified' : 'Split'}
-                            </button>
-                        ))}
-                    </div>
-                )}
-                <Tooltip content={allExpanded ? 'Collapse all' : 'Expand all'} position="bottom">
-                    <button
-                        type="button"
-                        aria-label={allExpanded ? 'Collapse all' : 'Expand all'}
-                        onClick={() => setAllExpanded(!allExpanded)}
-                        className={iconButtonClass}
-                    >
-                        {allExpanded ? (
-                            <ChevronsDownUp className="h-4 w-4" />
-                        ) : (
-                            <ChevronsUpDown className="h-4 w-4" />
-                        )}
-                    </button>
-                </Tooltip>
+                <button
+                    type="button"
+                    onClick={() => setAllExpanded(!anyExpanded)}
+                    className={barWordClass}
+                >
+                    {anyExpanded ? 'Collapse all' : 'Expand all'}
+                </button>
                 {sessionId && drafts.length === 0 && sentFlash > 0 && (
                     <span
                         role="status"
@@ -553,12 +546,10 @@ export const ChangesWorkspace: React.FC<{
                             setReviewError(null)
                             setReviewOpen((value) => !value)
                         }}
-                        className="flex items-center gap-1.5 rounded-[7px] bg-[#EDEDEF] px-2.5 py-[3px] text-[12px] font-medium text-[#141414] hover:bg-white cursor-pointer outline-none"
+                        className={cn(primaryButtonClass, 'flex items-center gap-1.5 outline-none')}
                     >
                         Review
-                        <span className="rounded-[4px] bg-[#141414] px-1.5 font-mono text-[11px] text-[#EDEDEF]">
-                            {drafts.length}
-                        </span>
+                        <span>{drafts.length}</span>
                     </button>
                 )}
                 <ReviewPanel
@@ -567,6 +558,7 @@ export const ChangesWorkspace: React.FC<{
                     note={reviewNote}
                     onNoteChange={setReviewNote}
                     onJump={jumpToDraft}
+                    onDelete={(draft) => sessionId && removeDraft(sessionId, draft.id)}
                     onSend={sendReview}
                     onDiscard={discardReview}
                     onClose={closeReview}
@@ -577,18 +569,15 @@ export const ChangesWorkspace: React.FC<{
             </div>
 
             <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
-                <div className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 chat-scrollbar bg-[var(--ws-bg,#191919)]">
+                <div
+                    ref={scrollerRef}
+                    className="flex-1 flex flex-col h-full overflow-y-auto min-h-0 chat-scrollbar bg-[var(--ws-bg,#191919)]"
+                >
                     {fileDiffs.map((file) => {
                         const expanded = isExpanded(file)
                         const viewed = isViewed(file)
-                        const tag = tagOf(file)
                         const hasDirectory = Boolean(file.directory && file.directory !== '.')
                         const changedLines = file.additions + file.deletions
-                        const heldBack =
-                            !expanded &&
-                            !viewed &&
-                            openMap[file.filePath] === undefined &&
-                            startsClosed(file)
                         const fileDrafts = drafts.filter((draft) => draft.path === file.filePath)
                         const links = fileLinks({
                             repoUrl,
@@ -639,11 +628,6 @@ export const ChangesWorkspace: React.FC<{
                                                 >
                                                     {file.fileName}
                                                 </span>
-                                                {tag && (
-                                                    <span className="shrink-0 rounded-[4px] bg-[#262626] px-1.5 py-[1px] text-[10.5px] font-medium text-[#C4C3C2]">
-                                                        {tag}
-                                                    </span>
-                                                )}
                                                 {turnPaths.has(file.filePath) && <NewEditDot />}
                                             </span>
                                             {hasDirectory && (
@@ -654,16 +638,8 @@ export const ChangesWorkspace: React.FC<{
                                         </span>
                                     </button>
 
+                                    {/* fixed places, so closed rows line up as one list (FH5) */}
                                     <div className="flex items-center gap-3 shrink-0">
-                                        {!expanded && fileDrafts.length > 0 && (
-                                            <span
-                                                aria-label={`${fileDrafts.length} pending ${fileDrafts.length === 1 ? 'comment' : 'comments'}`}
-                                                className="flex items-center gap-1 text-[12px] text-[#8E8D8C]"
-                                            >
-                                                <MessageSquare className="h-3.5 w-3.5" />
-                                                {fileDrafts.length}
-                                            </span>
-                                        )}
                                         {/* the ⋯ menu: open, copy, comment, viewed (OP-A) */}
                                         <div className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
                                             <FileMenu
@@ -673,7 +649,6 @@ export const ChangesWorkspace: React.FC<{
                                                 links={links}
                                                 hasHostRepo={hasHostRepo}
                                                 hostName={hostName}
-                                                isViewed={viewed}
                                                 isPhone={isPhone}
                                                 onViewFile={() =>
                                                     requestWorkspaceFile(
@@ -687,9 +662,24 @@ export const ChangesWorkspace: React.FC<{
                                                     setOpen({ [file.filePath]: true })
                                                     setFileComposerPath(file.filePath)
                                                 }}
-                                                onToggleViewed={() => toggleViewed(file)}
                                             />
                                         </div>
+                                        {/* the comment count, open or closed (FH3-B) */}
+                                        <span
+                                            aria-label={
+                                                fileDrafts.length > 0
+                                                    ? `${fileDrafts.length} pending ${fileDrafts.length === 1 ? 'comment' : 'comments'}`
+                                                    : undefined
+                                            }
+                                            className="flex w-8 items-center gap-1 text-[12px] text-[#8E8D8C]"
+                                        >
+                                            {fileDrafts.length > 0 && (
+                                                <>
+                                                    <MessageSquare className="h-3.5 w-3.5" />
+                                                    {fileDrafts.length}
+                                                </>
+                                            )}
+                                        </span>
                                         {sessionId && (
                                             <ViewedBox
                                                 checked={viewed}
@@ -697,44 +687,34 @@ export const ChangesWorkspace: React.FC<{
                                                 showLabel={!isPhone}
                                             />
                                         )}
-                                        {changedLines > 0 && (
-                                            <span className="flex items-center gap-1 font-mono text-[13px] font-medium">
-                                                {file.additions > 0 && (
-                                                    <span className="text-[#4ADE80]">
-                                                        +{file.additions}
-                                                    </span>
-                                                )}
-                                                {file.deletions > 0 && (
-                                                    <span className="text-[#F87171]">
-                                                        -{file.deletions}
-                                                    </span>
-                                                )}
-                                            </span>
-                                        )}
+                                        <span
+                                            className={cn(
+                                                'flex justify-end gap-1 font-mono text-[12px]',
+                                                isPhone ? 'min-w-[56px]' : 'min-w-[76px]'
+                                            )}
+                                        >
+                                            {changedLines > 0 && (
+                                                <>
+                                                    {file.additions > 0 && (
+                                                        <span className="text-[#4ADE80]">
+                                                            +{file.additions}
+                                                        </span>
+                                                    )}
+                                                    {file.deletions > 0 && (
+                                                        <span className="text-[#F87171]">
+                                                            -{file.deletions}
+                                                        </span>
+                                                    )}
+                                                </>
+                                            )}
+                                        </span>
                                     </div>
                                 </div>
-
-                                {heldBack && (
-                                    <div className="flex items-center gap-1.5 border-b border-[#262626] py-2 pl-11 pr-4 text-[12px] text-[#8E8D8C]">
-                                        <span>
-                                            {changedLines.toLocaleString()} changed{' '}
-                                            {changedLines === 1 ? 'line' : 'lines'}.
-                                        </span>
-                                        <button
-                                            type="button"
-                                            onClick={() => setOpen({ [file.filePath]: true })}
-                                            className="text-[#D6D5D4] hover:text-white cursor-pointer"
-                                        >
-                                            Load diff
-                                        </button>
-                                    </div>
-                                )}
 
                                 {expanded && (
                                     <FileDiff
                                         file={file}
                                         sessionId={sessionId}
-                                        view={view}
                                         isPhone={isPhone}
                                         machine={machine}
                                         drafts={fileDrafts}
@@ -756,6 +736,7 @@ export const ChangesWorkspace: React.FC<{
                                             lineFocus?.path === file.filePath ? lineFocus : null
                                         }
                                         onLineFocusDone={onLineFocusDone}
+                                        onViewInChat={sessionId ? viewInChat : undefined}
                                         fileComposer={fileComposerPath === file.filePath}
                                         onCloseFileComposer={() => setFileComposerPath(null)}
                                         onAddDraft={(comment) =>

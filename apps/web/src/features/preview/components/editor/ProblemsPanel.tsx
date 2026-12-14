@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Loader2, RefreshCw, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react'
 import React from 'react'
 
 import type { SessionCheckProblem } from '@/features/preview/api/sessionFiles'
@@ -7,6 +7,7 @@ import type { EditorCheckResult } from '@/features/preview/hooks/useEditorProble
 import { problemSource } from '@/features/preview/lib/editorExtensions/problems'
 import { folderOf, groupProblems, nameOf } from '@/features/preview/lib/editorFiles'
 import { clampProblemsHeight, PROBLEMS_DEFAULT_HEIGHT } from '@/features/preview/lib/editorTabs'
+import { Spinner } from '@/shared/components/ui/Spinner'
 import { toCssPx } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
@@ -159,7 +160,7 @@ export const ProblemsPanel: React.FC<{
                 </span>
                 {isRunning && (
                     <span className="flex items-center gap-1 text-[12px] text-[#8E8D8C]">
-                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <Spinner className="w-3 h-3" />
                         Checking…
                     </span>
                 )}
@@ -175,15 +176,15 @@ export const ProblemsPanel: React.FC<{
                 </button>
                 <button
                     type="button"
-                    aria-label="Close Problems"
-                    title="Close ⌘⇧M"
+                    aria-label="Close problems"
+                    title="Close"
                     onClick={onClose}
                     className={cn(headerButtonClass, 'px-1')}
                 >
                     <X className="w-3.5 h-3.5" />
                 </button>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-1 [scrollbar-width:thin]">
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-1 [scrollbar-width:thin] [scrollbar-color:#333_transparent]">
                 {body}
             </div>
         </section>

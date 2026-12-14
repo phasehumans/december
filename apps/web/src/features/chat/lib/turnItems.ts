@@ -24,11 +24,25 @@ export type ChatRow =
     | { type: 'notice'; key: string; message: Message; text: string }
 
 /**
+ * notices the server saves for the agent but the chat does not show (CU-A): "You used the
+ * computer · 4 min" after a take over. The agent still reads them
+ */
+const HIDDEN_NOTICE_KINDS = new Set(['screen_control'])
+
+/** a SYSTEM message whose notice the chat leaves out */
+export const isHiddenNotice = (message: Message): boolean =>
+    message.role === 'system' &&
+    (message.blocks ?? []).some(
+        (block) => block.type === 'notice' && HIDDEN_NOTICE_KINDS.has(block.kind)
+    )
+
+/**
  * the words of a notice row: "You put notes.pdf on the Desktop", "You restarted Chromium".
- * Null for any other message, and for a SYSTEM message without a notice block
+ * Null for any other message, for a SYSTEM message without a notice block, and for a
+ * hidden notice
  */
 export const noticeTextOf = (message: Message): string | null => {
-    if (message.role !== 'system') return null
+    if (message.role !== 'system' || isHiddenNotice(message)) return null
     for (const block of message.blocks ?? []) {
         if (block.type === 'notice' && typeof block.text === 'string' && block.text.trim()) {
             return block.text.trim()
@@ -44,6 +58,8 @@ export const groupChatRows = (messages: Message[]): ChatRow[] => {
             rows.push({ type: 'user', key: message.id, message })
             return
         }
+        // a hidden notice is no row, and it does not join a turn either
+        if (isHiddenNotice(message)) return
         const notice = noticeTextOf(message)
         if (notice) {
             rows.push({ type: 'notice', key: message.id, message, text: notice })
@@ -289,4 +305,45 @@ export const turnDurationMs = (
     if (!end) return null
     const ms = Date.parse(end) - Date.parse(promptCreatedAt)
     return Number.isFinite(ms) && ms >= 0 ? ms : null
+}
+
+const timeOf = (value?: string): number | null => {
+    if (!value) return null
+    const ms = Date.parse(value)
+    return Number.isFinite(ms) ? ms : null
+}
+
+/**
+ * The turn the pull request card follows (PR2-C), by its row key, or null for the end of
+ * the chat. With the time the pull request opened: the last turn that had started by then
+ * (the one that was running, or the last one done). A turn starts when its prompt was sent,
+ * or with its first message when no prompt comes before it. With no time: the turn of the
+ * last message that took the plan to done (`finisherId`).
+ */
+export const pullRequestAnchorKey = (
+    rows: ChatRow[],
+    openedAt: string | null | undefined,
+    finisherId: string | null
+): string | null => {
+    const opened = timeOf(openedAt ?? undefined)
+    if (opened === null) {
+        if (!finisherId) return null
+        const turn = rows.find(
+            (row) => row.type === 'turn' && row.messages.some((m) => m.id === finisherId)
+        )
+        return turn?.key ?? null
+    }
+    let anchor: string | null = null
+    let prompt: Message | undefined
+    for (const row of rows) {
+        if (row.type === 'user') {
+            prompt = row.message
+            continue
+        }
+        if (row.type !== 'turn') continue
+        const started = timeOf(prompt?.createdAt) ?? timeOf(row.messages[0]?.createdAt)
+        prompt = undefined
+        if (started !== null && started <= opened) anchor = row.key
+    }
+    return anchor
 }

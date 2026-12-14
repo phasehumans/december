@@ -154,9 +154,7 @@ export async function saveTicket(ticket: string, data: ScreenTicket): Promise<vo
     )
 }
 
-/** the ticket, removed in the same step: a ticket opens one socket */
-export async function takeTicket(ticket: string): Promise<ScreenTicket | null> {
-    const raw = await redis().getdel(screenKeys.ticket(ticket))
+const parseTicket = (raw: string | null): ScreenTicket | null => {
     if (!raw) return null
     try {
         const value = JSON.parse(raw)
@@ -172,6 +170,19 @@ export async function takeTicket(ticket: string): Promise<ScreenTicket | null> {
         // Intentionally swallowed: a broken ticket opens nothing
         return null
     }
+}
+
+/**
+ * RN9: what the ticket holds, and the ticket stays. The upgrade reads it to run its checks;
+ * only takeTicket opens a socket.
+ */
+export async function peekTicket(ticket: string): Promise<ScreenTicket | null> {
+    return parseTicket(await redis().get(screenKeys.ticket(ticket)))
+}
+
+/** the ticket, removed in the same step: a ticket opens one socket */
+export async function takeTicket(ticket: string): Promise<ScreenTicket | null> {
+    return parseTicket(await redis().getdel(screenKeys.ticket(ticket)))
 }
 
 /** the user takes the screen; the start time is kept from the first take */
@@ -305,6 +316,7 @@ export const screenRepository = {
     readVncPassword,
     readWsToken,
     saveTicket,
+    peekTicket,
     takeTicket,
     holdControl,
     refreshControl,

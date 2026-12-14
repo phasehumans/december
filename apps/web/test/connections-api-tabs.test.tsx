@@ -81,6 +81,9 @@ const fakeServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
     if (method === 'GET' && failReads) return reply(400, { message: 'down' })
 
+    // the Secrets page list: the plugin servers check the names they need against it
+    if (path === '/secrets' && method === 'GET') return reply(200, { data: { secrets: [] } })
+
     const [, , kind, rawName] = path.split('/')
     const name = rawName ? decodeURIComponent(rawName) : ''
 
@@ -285,9 +288,9 @@ describe('skills tab on the api', () => {
         const current = writeTests.runs === 'agent' ? 'You and agent' : 'Only you'
         const other = writeTests.runs === 'agent' ? 'Only you' : 'You and agent'
         expect(
-            screen.getByRole('menuitemradio', { name: current }).getAttribute('aria-checked')
+            screen.getByRole('menuitemcheckbox', { name: current }).getAttribute('aria-checked')
         ).toBe('true')
-        fireEvent.click(screen.getByRole('menuitemradio', { name: other }))
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: other }))
         await waitFor(() =>
             expect(calls.filter((call) => call.method === 'PUT')).toEqual([
                 {
@@ -351,7 +354,7 @@ describe('skill delete on the api', () => {
         fireEvent.click(
             within(await rowOf('api-review-pr')).getByLabelText('api-review-pr options')
         )
-        fireEvent.click(screen.getByRole('button', { name: 'Delete skill' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete skill' }))
         expect(screen.getByText('Delete api-review-pr?')).toBeDefined()
         expect(writes()).toEqual([])
 
@@ -370,7 +373,7 @@ describe('skill delete on the api', () => {
         fireEvent.click(
             within(await rowOf('api-review-pr')).getByLabelText('api-review-pr options')
         )
-        fireEvent.click(screen.getByRole('button', { name: 'Delete skill' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete skill' }))
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
         expect((await screen.findByRole('alert')).textContent).toBe('Skill not found')
@@ -543,8 +546,8 @@ describe('mcps tab on the api', () => {
     test('lists the mcp servers of the account with the status of each', async () => {
         renderAt('/settings/connections/mcps')
 
-        // G1 + G6 + C2: the address and the status as one grey line; only the status text of
-        // a failed server is red, the address stays grey
+        // MC2-A: the grey line is the address and the tool count; the status is a word on
+        // the right, red only for a server that did not connect
         const lineOf = async (name: string, text: string) => {
             const row = await rowOf(name)
             const line = Array.from(row.querySelectorAll('span')).find(
@@ -555,20 +558,23 @@ describe('mcps tab on the api', () => {
         }
         const linear = await lineOf('api-linear', 'mcp.linear.app/mcp · 3 tools')
         expect(linear.className).toContain('text-[#7B7A79]')
-        expect(linear.querySelector('.text-red-400')).toBeNull()
-        // R7: two words; the whole error is the hover text and the first row of its page
-        const failed = await lineOf('api-broken', 'mcp.broken.dev/sse · Not connected')
-        expect(failed.className).toContain('text-[#7B7A79]')
-        expect(failed.className).not.toContain('text-red')
-        const red = Array.from(failed.querySelectorAll('.text-red-400'))
-        expect(red.map((span) => span.textContent)).toEqual(['Not connected'])
-        expect(red[0]?.getAttribute('title')).toBe('The server did not answer in 20 seconds')
-        const unused = await lineOf('api-fresh', 'mcp.fresh.dev/mcp · Not used yet')
+        expect(within(await rowOf('api-linear')).getByText('Connected').className).toContain(
+            'text-[#7B7A79]'
+        )
+        // the whole error is the hover text and the first row of its page
+        expect(await lineOf('api-broken', 'mcp.broken.dev/sse')).toBeDefined()
+        const failed = within(await rowOf('api-broken')).getByText('Not connected')
+        expect(failed.className).toContain('text-[#F87171]')
+        expect(failed.getAttribute('title')).toBe('The server did not answer in 20 seconds')
+        expect(await lineOf('api-fresh', 'mcp.fresh.dev/mcp')).toBeDefined()
+        const unused = within(await rowOf('api-fresh')).getByText('Not used yet')
         expect(unused.className).not.toContain('text-red')
-        expect(unused.querySelector('.text-red-400')).toBeNull()
+        // a server that is off has no status word
         expect(await lineOf('api-paused', 'mcp.linear.app/mcp · 3 tools')).toBeDefined()
-        // no status pills in the rows
-        expect(within(await rowOf('api-linear')).queryByText('Connected')).toBeNull()
+        expect(within(await rowOf('api-paused')).queryByText('Connected')).toBeNull()
+        // the tool names stay on the server's page
+        expect(within(await rowOf('api-linear')).queryByText('list_issues')).toBeNull()
+        expect(screen.getByRole('heading', { name: 'Your MCPs' })).toBeDefined()
         expect(calls[0]).toEqual({ method: 'GET', path: '/connections/mcps', body: undefined })
 
         // sentry and neon are sample servers
@@ -590,6 +596,7 @@ describe('mcps tab: logos, plugin servers and the add button', () => {
     })
 
     test('the servers of installed plugins show as "From the X plugin"', async () => {
+        // MC1-A: in their own section under the servers you added
         plugins = [
             {
                 name: 'playwright',
@@ -613,11 +620,56 @@ describe('mcps tab: logos, plugin servers and the add button', () => {
         renderAt('/settings/connections/mcps')
         const row = await rowOf('playwright')
         expect(within(row).getByText('From the playwright plugin')).toBeDefined()
+        const section = screen.getByRole('region', { name: 'From plugins' })
+        expect(within(section).getByText('playwright')).toBeDefined()
+        expect(
+            within(screen.getByRole('region', { name: 'Your MCPs' })).queryByText('playwright')
+        ).toBeNull()
+        // MC2-A: a plugin server with every secret it needs is ready
+        expect(await within(row).findByText('Ready')).toBeDefined()
         expect(row.querySelector('[data-logo]')?.getAttribute('data-logo')).toBe('playwright')
         fireEvent.click(row)
         expect(screen.getByTestId('location').textContent).toBe(
             '/settings/connections/plugins/playwright'
         )
+    })
+
+    test('a plugin server that misses a secret says so', async () => {
+        plugins = [
+            {
+                name: 'github',
+                description: 'gh',
+                sourceKind: 'marketplace',
+                source: 'github@december-official',
+                enabled: true,
+                skills: [],
+                mcpServers: [{ name: 'github', transport: 'stdio', target: 'npx x' }],
+                version: '1.0.0',
+                author: null,
+                commitSha: null,
+                env: ['GITHUB_PERSONAL_ACCESS_TOKEN'],
+                updateAvailable: false,
+                fileCount: 2,
+                sizeBytes: 100,
+                installedAt: '2026-11-28T10:00:00.000Z',
+                updatedAt: '2026-11-28T10:00:00.000Z',
+            },
+        ]
+        renderAt('/settings/connections/mcps')
+        const row = await rowOf('github')
+        expect(await within(row).findByText('Needs a secret')).toBeDefined()
+    })
+
+    test('Add MCP is a menu: from the marketplace, or a custom server (MC3-A)', async () => {
+        renderAt('/settings/connections/mcps')
+        fireEvent.click(await screen.findByRole('button', { name: 'Add MCP' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Custom MCP' }))
+        expect(screen.getByTestId('location').textContent).toBe('/settings/connections/mcps?add=1')
+        cleanup()
+        renderAt('/settings/connections/mcps')
+        fireEvent.click(await screen.findByRole('button', { name: 'Add MCP' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'From marketplace' }))
+        expect(screen.getByTestId('location').textContent).toBe('/settings/connections/plugins')
     })
 
     test('the add buttons are on the page on every width (U2-A)', async () => {
@@ -687,7 +739,7 @@ describe('mcp switch and page on the api', () => {
         expect(await screen.findByText('Error')).toBeDefined()
         // CN9: the error is the first row of the facts box
         const error = screen.getByText('The server did not answer in 20 seconds')
-        expect(error.className).toContain('text-red-400')
+        expect(error.className).toContain('text-[#F87171]')
         expect(screen.getByText('Last session')).toBeDefined()
         expect(screen.getByText('No tools yet')).toBeDefined()
         expect(screen.getByText('SSE')).toBeDefined()
@@ -705,11 +757,11 @@ describe('mcp switch and page on the api', () => {
     test('remove asks first, sends the DELETE and goes back to the list', async () => {
         renderAt('/settings/connections/mcps/api-fresh')
         fireEvent.click(await screen.findByRole('button', { name: 'MCP options' }))
-        fireEvent.click(screen.getByText('Remove MCP'))
-        expect(screen.getByText('Remove api-fresh?')).toBeDefined()
+        fireEvent.click(screen.getByText('Delete MCP'))
+        expect(screen.getByText('Delete api-fresh?')).toBeDefined()
         expect(writes()).toEqual([])
 
-        fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
         await waitFor(() => expect(location()).toBe('/settings/connections/mcps'))
         expect(writes()).toEqual([
             { method: 'DELETE', path: '/connections/mcps/api-fresh', body: undefined },
@@ -722,8 +774,8 @@ describe('mcp switch and page on the api', () => {
         failNext = { match: '/mcps/', status: 404, payload: { message: 'MCP server not found' } }
         renderAt('/settings/connections/mcps/api-fresh')
         fireEvent.click(await screen.findByRole('button', { name: 'MCP options' }))
-        fireEvent.click(screen.getByText('Remove MCP'))
-        fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+        fireEvent.click(screen.getByText('Delete MCP'))
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
         expect((await screen.findByRole('alert')).textContent).toBe('MCP server not found')
         expect(location()).toBe('/settings/connections/mcps/api-fresh')
@@ -913,7 +965,7 @@ describe('the prompt box and late reads', () => {
         fireEvent.click(
             within(await rowOf('api-review-pr')).getByLabelText('api-review-pr options')
         )
-        fireEvent.click(screen.getByRole('button', { name: 'Delete skill' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete skill' }))
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
         await waitFor(() => expect(promptBoxIsStale()).toBe(true))
     })
@@ -940,8 +992,8 @@ describe('the prompt box and late reads', () => {
 
         client.setQueryData(PROMPT_BOX_KEY, { skills: [], plugins: [], mcps: [] })
         fireEvent.click(screen.getByRole('button', { name: 'MCP options' }))
-        fireEvent.click(screen.getByText('Remove MCP'))
-        fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+        fireEvent.click(screen.getByText('Delete MCP'))
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
         await waitFor(() => expect(promptBoxIsStale()).toBe(true))
     })
 
@@ -957,7 +1009,12 @@ describe('the prompt box and late reads', () => {
             answerRead = resolve
         })
         void client.refetchQueries({ queryKey: ['connections', 'skills'] })
-        await waitFor(() => expect(calls.filter((c) => c.method === 'GET').length).toBe(2))
+        // the page reads other lists too (tab counts): count only the skills reads
+        await waitFor(() =>
+            expect(
+                calls.filter((c) => c.method === 'GET' && c.path === '/connections/skills').length
+            ).toBe(2)
+        )
 
         fireEvent.click(screen.getByRole('switch', { name }))
         await waitFor(() => expect(writes().length).toBe(1))
@@ -966,6 +1023,16 @@ describe('the prompt box and late reads', () => {
         answerRead()
         await new Promise((resolve) => setTimeout(resolve, 60))
         expect(checked()).toBe('false')
+    })
+})
+
+describe('tab counts', () => {
+    test('a tab with something broken carries a red count (PG2-A)', async () => {
+        renderAt('/settings/connections/skills')
+        const tabs = within(screen.getByRole('radiogroup', { name: 'Connections sections' }))
+        // api-broken is on and did not connect; api-paused is off and does not count
+        expect(await tabs.findByLabelText('1 in MCPs needs attention')).toBeDefined()
+        expect(tabs.getByRole('radio', { name: /^Skills$/ })).toBeDefined()
     })
 })
 

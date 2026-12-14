@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react'
 import React from 'react'
 
 import {
@@ -25,7 +26,7 @@ import { cn } from '@/shared/lib/utils'
 type ModalProps = { isOpen: boolean; onClose: () => void }
 
 const TITLE = 'Import setup'
-const DESCRIPTION = 'Bring in the skills, MCP servers and rules a repository has.'
+const DESCRIPTION = 'Bring in the skills, MCPs and rules a repository has.'
 
 /** one skill or mcp server of the repository, with its tick */
 const FoundRow: React.FC<{
@@ -45,14 +46,24 @@ const FoundRow: React.FC<{
             importable ? 'cursor-pointer' : 'opacity-50'
         )}
     >
+        {/* M4: the dark box of the feedback dialog; the real checkbox stays for keys and readers */}
         <input
             type="checkbox"
             aria-label={label}
             checked={checked}
             disabled={!importable}
             onChange={(event) => onChange(event.target.checked)}
-            className="mt-0.5 w-4 h-4 shrink-0 accent-[#87B2F4] cursor-pointer disabled:cursor-default"
+            className="peer sr-only"
         />
+        <span
+            aria-hidden="true"
+            className={cn(
+                'mt-[3px] grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors peer-focus-visible:border-[#8F8E8D]',
+                checked ? 'border-[#EDEDED] bg-[#EDEDED] text-[#141414]' : 'border-[#555555]'
+            )}
+        >
+            {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+        </span>
         <span className="flex flex-col min-w-0 flex-1">
             <span className="flex items-center gap-2 min-w-0">
                 <span className="truncate text-[#D6D5C9]">{name}</span>
@@ -154,7 +165,7 @@ const FoundLists: React.FC<{
             className="flex flex-col gap-4"
         >
             <div className="flex flex-col gap-4 max-h-[46vh] overflow-y-auto no-scrollbar">
-                {isEmpty && <p className="text-[13px] text-[#7B7A79]">Nothing to import here.</p>}
+                {isEmpty && <p className="text-[13px] text-[#7B7A79]">Nothing to import here</p>}
                 {preview.skills.length > 0 && (
                     <FoundSection title="Skills">
                         {preview.skills.map((row) => (
@@ -285,7 +296,7 @@ export const ImportSetupModal: React.FC<ModalProps> = ({ isOpen, onClose }) => {
                             </button>
                         </div>
                         {preview.isPending && (
-                            <p className="text-[13px] text-[#7B7A79]">Reading the repository...</p>
+                            <p className="text-[13px] text-[#7B7A79]">Reading the repository…</p>
                         )}
                         {preview.isError && (
                             <FormError>

@@ -341,7 +341,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     )}
                 >
                     {section.title && (
-                        <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-[#7B7A79]">
+                        <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-[#7B7A79]">
                             {section.title}
                         </div>
                     )}
@@ -448,10 +448,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         const sheetHeight = viewport ? Math.min(viewport.height - 48, 640) : undefined
         return (
             <div className="fixed inset-0 z-[200]">
-                <div
-                    className="fixed inset-0 bg-black/55 animate-in fade-in duration-200"
-                    onClick={onClose}
-                />
+                <div className="fixed inset-0 bg-black/55" onClick={onClose} />
                 <div
                     className="fixed left-0 right-0 flex flex-col bg-[#1E1E1E] border border-b-0 border-[#282828] rounded-t-[20px] shadow-[0_-10px_40px_rgba(0,0,0,0.6)] overflow-hidden font-sans animate-sheet-in"
                     style={{
@@ -471,10 +468,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         <>
             {archiveModal}
             <div className="fixed inset-0 z-[200]">
-                <div
-                    className="fixed inset-0 bg-black/50 animate-in fade-in duration-200"
-                    onClick={onClose}
-                />
+                <div className="fixed inset-0 bg-black/50" onClick={onClose} />
                 {/* centered in the area right of the desktop sidebar */}
                 <div
                     className={cn(
@@ -483,7 +477,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     )}
                 >
                     <div
-                        className="w-full max-w-[560px] bg-[#1E1E1E] border border-[#282828] rounded-[18px] shadow-[0_0_80px_rgba(0,0,0,0.8)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 font-sans pointer-events-auto"
+                        className="w-full max-w-[560px] bg-[#1E1E1E] border border-[#282828] rounded-[18px] shadow-[0_0_80px_rgba(0,0,0,0.8)] flex flex-col overflow-hidden animate-popover-in font-sans pointer-events-auto"
                         onClick={(e) => e.stopPropagation()}
                     >
                         {input}

@@ -14,7 +14,7 @@ export {
 } from './settingsStyles'
 
 import { isConnectionsDemoActive } from '@/features/connections/lib/connectionsDemo'
-import { ListArt, type ListArtKind } from '@/features/sessions/components/ListParts'
+import { ListArt, ListEmptyState, type ListArtKind } from '@/features/sessions/components/ListParts'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
@@ -128,7 +128,7 @@ export const SettingsRow: React.FC<{
 // a text field inside a section box: the same dark well and edge as the choice control
 // beside it, so it reads as something to type in
 const fieldClass =
-    'bg-[#1a1a1a] border border-[#333231] rounded-lg text-[13px] text-white focus:outline-none focus:border-[#5A5A5A] transition-colors placeholder:text-[#4A4948]'
+    'bg-[#1a1a1a] border border-[#333231] rounded-lg text-[13px] text-white focus:outline-none focus:border-[#5A5A5A] transition-colors placeholder:text-[#7B7A79]'
 
 interface SelectOption<T extends string> {
     value: T
@@ -136,9 +136,9 @@ interface SelectOption<T extends string> {
 }
 
 const panelClass =
-    'fixed z-[10000] flex flex-col rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-1 shadow-2xl font-sans text-left max-h-[280px] overflow-y-auto no-scrollbar'
+    'fixed z-[10000] flex flex-col rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-1 shadow-2xl font-sans text-left max-h-[280px] overflow-y-auto no-scrollbar select-none animate-popover-in'
 const optionClass =
-    'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-[#D6D5C9] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
+    'flex w-full items-center justify-between gap-2 rounded-md pl-2.5 pr-3 py-[5px] text-left text-[13px] text-[#D6D5C9] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
 
 /**
  * The one dropdown of the settings pages: a button with the picked value, and a menu in the
@@ -184,7 +184,7 @@ export function SettingsSelect<T extends string>({
         if (!triggerRef.current) return
         const rect = cssRect(triggerRef.current)
         const viewport = viewportSize()
-        const menuHeight = Math.min(280, items.length * 32 + 8)
+        const menuHeight = Math.min(280, items.length * 28 + 10)
         const below = viewport.height - rect.bottom
         const openUp = below < menuHeight + 12 && rect.top > below
         setPosition({
@@ -329,31 +329,52 @@ const PAGE_SIZES = ['10', '20', '30'] as const
 
 /** "Show 10" under a list: how many rows a page has */
 /**
- * The empty state inside a list box of a settings page: a small hand-drawn drawing (the
- * same drawings as the empty lists and the Usage chart), one title, then an optional button.
- * `small` is for a section that shares the page with others (Running now on Sandbox).
+ * The empty state of a settings list: a small hand-drawn drawing (the same drawings as the
+ * empty lists and the Usage chart), one title, then an optional button. It is marked
+ * data-list-empty, so the list box around it shows no box (see listBoxClass).
+ * `page` is for a page that is one list (Secrets, API keys): the same empty state as the
+ * Sessions and Pull requests pages. `small` is for a section that shares the page with
+ * others (Running now on Sandbox).
  */
 export const SettingsEmptyArt: React.FC<{
     art: ListArtKind
     title: string
+    page?: boolean
     small?: boolean
     children?: React.ReactNode
-}> = ({ art, title, small, children }) => (
-    <div
-        className={cn(
-            'flex flex-col items-center justify-center gap-3 text-center px-6',
-            small ? 'py-6' : 'py-8'
-        )}
-    >
-        <div className={cn('text-[#8A8987]', small ? 'h-[70px] w-[80px]' : 'h-[105px] w-[120px]')}>
-            <ListArt kind={art} strokePx={small ? 2 : 2.2} widthPx={small ? 80 : 120} />
+}> = ({ art, title, page, small, children }) =>
+    page ? (
+        <div data-list-empty>
+            <ListEmptyState art={art} title={title}>
+                {children && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                        {children}
+                    </div>
+                )}
+            </ListEmptyState>
         </div>
-        <h3 className="text-[14px] font-medium text-[#D6D5C9]">{title}</h3>
-        {children && (
-            <div className="flex flex-wrap items-center justify-center gap-2">{children}</div>
-        )}
-    </div>
-)
+    ) : (
+        <div
+            data-list-empty
+            className={cn(
+                'flex flex-col items-center justify-center gap-3 text-center px-6',
+                small ? 'py-6' : 'py-8'
+            )}
+        >
+            <div
+                className={cn(
+                    'text-[#8A8987]',
+                    small ? 'h-[70px] w-[80px]' : 'h-[105px] w-[120px]'
+                )}
+            >
+                <ListArt kind={art} strokePx={small ? 2 : 2.2} widthPx={small ? 80 : 120} />
+            </div>
+            <h3 className="text-[14px] font-medium text-[#D6D5C9]">{title}</h3>
+            {children && (
+                <div className="flex flex-wrap items-center justify-center gap-2">{children}</div>
+            )}
+        </div>
+    )
 
 export const PageSizeSelect: React.FC<{
     value: number

@@ -124,11 +124,12 @@ describe('Changes tab', () => {
         expect(screen.getByRole('button', { name: 'Collapse all' })).not.toBeNull()
     })
 
-    test('a thin @@ row with the line range and the function git names after it', () => {
+    test('the hunk row shows only the name git gives, no @@ numbers (DB2-B)', () => {
         useAppStore.setState({ gitDiff: GIT_DIFF })
         render(<ChangesWorkspace />)
         const hunks = screen.getAllByTestId('diff-hunk').map((row) => row.textContent)
-        expect(hunks).toEqual(['@@ -8,3 +8,4 @@ import x', '@@ -14,1 +15,2 @@', '@@ -0,0 +1,2 @@'])
+        expect(hunks).toContain('import x')
+        expect(hunks.join(' ')).not.toContain('@@')
     })
 
     test('a request with a path opens that file, marks it in the tree and scrolls to it', () => {

@@ -31,7 +31,7 @@ export const OnboardingGithubStep: React.FC<OnboardingGithubStepProps> = ({
                     <span className="font-medium text-white truncate">
                         {state.github?.accountLogin || 'GitHub'}
                     </span>
-                    <Check size={14} className="text-[#4fc98a]" aria-label="Connected" />
+                    <Check size={14} className="text-[#4ADE80]" aria-label="Connected" />
                 </div>
                 <button type="button" onClick={onContinue} className={authPrimaryButtonClass}>
                     Continue
@@ -52,14 +52,14 @@ export const OnboardingGithubStep: React.FC<OnboardingGithubStepProps> = ({
                     <div className="absolute left-3.5 w-4 h-4 flex items-center justify-center">
                         <AuthModalGithubIcon />
                     </div>
-                    <span>{isConnecting ? 'Opening GitHub...' : 'Continue with GitHub'}</span>
+                    <span>{isConnecting ? 'Opening GitHub…' : 'Continue with GitHub'}</span>
                 </button>
             </div>
 
             <button
                 type="button"
                 onClick={onSkip}
-                className="mt-5 self-center font-sans text-xs text-[#888888] hover:text-white transition-colors cursor-pointer"
+                className="mt-5 self-center font-sans text-[13px] text-[#8F8E8D] hover:text-white transition-colors cursor-pointer"
             >
                 Skip for now
             </button>

@@ -1,5 +1,10 @@
 import { prisma } from '@december/database'
-import { createRepoInstallationToken, toPullRequestSettings } from '@december/shared'
+import {
+    createInstallationToken,
+    createRepoInstallationToken,
+    findRepoInstallationId,
+    toPullRequestSettings,
+} from '@december/shared'
 import {
     GitProviderError,
     getGitProvider,
@@ -61,12 +66,18 @@ const connectionSelect = {
 export const resolveGitToken = async (data: {
     userId?: string | null
     provider: GitProviderName
+    /** owner/name: on GitHub, a token of the user's own App install for this repo comes first */
+    repoPath?: string | null
 }): Promise<string | null> => {
-    const { userId, provider } = data
+    const { userId, provider, repoPath } = data
     if (!userId) return null
 
     if (provider === 'GITHUB') {
-        // a database error means no token: the work stays on a local branch, as before
+        if (repoPath) {
+            const appToken = await resolveUserAppToken({ userId, repoPath })
+            if (appToken) return appToken
+        }
+        // the token of the old GitHub sign-in; a database error means no token
         const user = await prisma.user
             .findUnique({ where: { id: userId }, select: { githubToken: true } })
             .catch(() => null)
@@ -148,10 +159,9 @@ export const resolveGitUser = async (data: {
  * installed on it (or the worker has no app key). Opens the pull request as December.
  */
 export const resolveAppRepoToken = async (repoPath: string): Promise<string | null> => {
-    const appId = process.env.GITHUB_APP_ID?.trim()
-    const privateKey = process.env.GITHUB_APP_PRIVATE_KEY?.trim()
-    if (!appId || !privateKey) return null
-    return createRepoInstallationToken({ appId, privateKey, repoPath })
+    const keys = appKeys()
+    if (!keys) return null
+    return createRepoInstallationToken({ ...keys, repoPath })
 }
 
 /** the saved pull request settings of a user; every default when there is no row */
@@ -209,4 +219,103 @@ export const resolveSessionGit = async (data: {
         taskBranch,
         author: pickCommitAuthor({ commitAuthor: settings.commitAuthor, user }).author,
     }
+}
+
+/** what resolveUserAppToken asks: GitHub and the database, so tests can pass their own */
+export interface UserAppTokenDeps {
+    findInstallationId: (repoPath: string) => Promise<string | null>
+    userOwnsInstallation: (data: { userId: string; installationId: string }) => Promise<boolean>
+    mintToken: (data: { installationId: string; repoName: string }) => Promise<string>
+}
+
+const appKeys = () => {
+    const appId = process.env.GITHUB_APP_ID?.trim()
+    const privateKey = process.env.GITHUB_APP_PRIVATE_KEY?.trim()
+    return appId && privateKey ? { appId, privateKey } : null
+}
+
+const defaultUserAppTokenDeps = (): UserAppTokenDeps | null => {
+    const keys = appKeys()
+    if (!keys) return null
+    return {
+        findInstallationId: (repoPath) => findRepoInstallationId({ ...keys, repoPath }),
+        userOwnsInstallation: async ({ userId, installationId }) =>
+            Boolean(
+                await prisma.githubAppInstallation.findFirst({
+                    where: { installationId, userId },
+                    select: { id: true },
+                })
+            ),
+        mintToken: async ({ installationId, repoName }) =>
+            (await createInstallationToken({ ...keys, installationId, repositories: [repoName] }))
+                .token,
+    }
+}
+
+/**
+ * A December GitHub App token for one repo, for this user only: the install that holds the
+ * repo must be one of the user's own (a GithubAppInstallation row), so a session can never
+ * read a repo through someone else's install. The token works on that one repo and lasts
+ * one hour, so each git step asks for a new one. null when there is no such install, or
+ * when GitHub does not answer.
+ */
+export const resolveUserAppToken = async (data: {
+    userId: string
+    repoPath: string
+    deps?: UserAppTokenDeps | null
+}): Promise<string | null> => {
+    const { userId, repoPath, deps = defaultUserAppTokenDeps() } = data
+    const repoName = repoPath.split('/')[1]
+    if (!deps || !repoName) return null
+    try {
+        const installationId = await deps.findInstallationId(repoPath)
+        if (!installationId) return null
+        if (!(await deps.userOwnsInstallation({ userId, installationId }))) return null
+        return await deps.mintToken({ installationId, repoName })
+    } catch (error) {
+        // the message never holds a token
+        console.warn(
+            `[GIT] no app token for ${repoPath}:`,
+            error instanceof Error ? error.message : String(error)
+        )
+        return null
+    }
+}
+
+/**
+ * The envs of one git command that talks to the git host. The token goes in a header for
+ * that command only: it is never written to .git/config, so origin stays a plain https url
+ * and the agent cannot read the token. Git never waits for a password.
+ */
+export const gitAuthEnv = (data: {
+    token?: string | null
+    provider: GitProviderName
+}): Record<string, string> => {
+    const { token, provider } = data
+    if (!token) return { GIT_TERMINAL_PROMPT: '0' }
+    const user = provider === 'GITLAB' ? 'oauth2' : 'x-access-token'
+    const basic = Buffer.from(`${user}:${token}`).toString('base64')
+    return {
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: 'http.extraHeader',
+        GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+    }
+}
+
+/** owner/name of a repo url on the provider's host, or null */
+export const toRepoPath = (data: {
+    repoUrl?: string | null
+    provider: GitProviderName
+}): string | null => {
+    const { repoUrl, provider } = data
+    if (!repoUrl) return null
+    return getGitProvider(provider).parseRepoUrl(repoUrl)?.path ?? null
+}
+
+/** the clone url of a repo with no token in it: what origin holds in a sandbox (R4) */
+export const plainRepoUrl = (data: { provider: GitProviderName; repoPath: string }): string => {
+    const { provider, repoPath } = data
+    const host = provider === 'GITLAB' ? 'gitlab.com' : 'github.com'
+    return `https://${host}/${repoPath}.git`
 }

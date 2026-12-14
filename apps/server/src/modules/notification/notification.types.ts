@@ -22,6 +22,11 @@ export type MarkAsRead = {
     id: string
 }
 
+export type MarkAsUnread = {
+    userId: string
+    id: string
+}
+
 export type DeleteNotification = {
     userId: string
     id: string

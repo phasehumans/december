@@ -31,6 +31,8 @@ export interface MachineStartDeps {
         withoutRun: true
     }) => Promise<ProvisionSandboxResult>
     pause: (data: { sessionId: string; sandboxId?: string }) => Promise<boolean>
+    /** whether the sandbox is still on E2B (paused or running), with the session's files */
+    stillThere: (data: { sandboxId: string }) => Promise<boolean>
     /** writes the session's computer fields; never throws */
     saveSession: (data: {
         sessionId: string
@@ -163,13 +165,21 @@ export const runMachineStart = async (
         }
 
         let runningId: string | null = null
+        const previous = readPreviousStatus(job.previousStatus)
         const wakes =
             action === 'resume' ||
-            (readPreviousStatus(job.previousStatus) === 'PAUSED' && Boolean(sandboxId))
+            (previous === 'PAUSED' && Boolean(sandboxId)) ||
+            // marked stopped, but its sandbox is still on E2B: wake it, never a new empty one
+            (previous === 'STOPPED' &&
+                Boolean(sandboxId) &&
+                (await deps.stillThere({ sandboxId: sandboxId as string })))
         if (wakes) {
             const woken = await deps.wake({ sessionId, userId, secrets })
             if (woken.status === 'RUNNING') runningId = woken.sandboxId ?? sandboxId ?? null
-            else if (woken.status === 'SKIPPED') {
+            else if (woken.status === 'FAILED') {
+                // still on E2B, it did not wake now: it stays paused with its files
+                return { status: 'FAILED' }
+            } else if (woken.status === 'SKIPPED') {
                 await putBack(deps, job)
                 return { status: 'SKIPPED' }
             } else if (action === 'resume') {

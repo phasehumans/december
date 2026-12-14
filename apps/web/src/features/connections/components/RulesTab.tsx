@@ -1,4 +1,5 @@
 import { RULE_MAX_BYTES, RULE_NAME_PATTERN, utf8Bytes } from '@december/shared/agent-context'
+import { Pencil } from 'lucide-react'
 import React from 'react'
 
 import { useRules } from '../hooks/useAccountContext'
@@ -141,6 +142,7 @@ export const RulesSection: React.FC<{ query: string }> = ({ query }) => {
                                                 items={[
                                                     {
                                                         label: 'Edit',
+                                                        icon: Pencil,
                                                         onClick: () => toItem('rules', rule.name),
                                                     },
                                                     {
@@ -363,7 +365,7 @@ const RuleForm: React.FC<{ itemId: string; data: ReturnType<typeof useRules> }> 
                         <span
                             className={cn(
                                 'text-[12px] font-medium',
-                                isOverLimit ? 'text-red-500' : 'text-[#7B7A79]'
+                                isOverLimit ? 'text-[#F87171]' : 'text-[#7B7A79]'
                             )}
                         >
                             {formatSize(size)} / {RULE_MAX_BYTES / 1024} KiB

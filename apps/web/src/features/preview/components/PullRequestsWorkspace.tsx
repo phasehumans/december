@@ -42,7 +42,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
     const pushedBranch = pushedBranchOf(storedPullRequest)
     const createPullRequest = useCreatePullRequest(sessionId)
     const [readState, setReadState] = useState<ReadState>('loading')
-    // a press on Retry reads again
+    // a press on Try again reads again
     const [attempt, setAttempt] = useState(0)
 
     // read each time the view opens, so a merge or close on the host since the last look
@@ -103,7 +103,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
                         onClick={() => setAttempt((n) => n + 1)}
                         className={listActionButtonClass}
                     >
-                        Retry
+                        Try again
                     </button>
                 </WorkspaceEmptyState>
             )
@@ -127,7 +127,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
                                 : 'Create pull request'}
                         </button>
                         {createPullRequest.error && (
-                            <span role="alert" className="text-[12px] text-rose-300">
+                            <span role="alert" className="text-[12px] text-[#F87171]">
                                 {createPullRequest.error}
                             </span>
                         )}
@@ -154,7 +154,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
 /**
  * A GitHub pull request: the review tab once GitHub answers. A session the server can not
  * match to a GitHub pull request (409) keeps the summary; no GitHub access (403) adds
- * Connect GitHub under it; any other failure shows the error drawing with Retry (S9).
+ * Connect GitHub under it; any other failure shows the error drawing with Try again (S9).
  */
 const GithubPullRequest: React.FC<{
     sessionId: string
@@ -197,7 +197,7 @@ const GithubPullRequest: React.FC<{
                     onClick={() => void detail.refetch()}
                     className={listActionButtonClass}
                 >
-                    Retry
+                    Try again
                 </button>
             </WorkspaceEmptyState>
         )
@@ -268,13 +268,11 @@ const PullRequestSummary: React.FC<{
     return (
         <div
             data-testid="pull-request-view"
-            className="flex-1 flex flex-col bg-[var(--ws-bg,#191919)] text-[#EDEDEF] overflow-y-auto font-sans w-full h-full px-6 py-6"
+            className="flex-1 flex flex-col bg-[var(--ws-bg,#191919)] text-[#EDEDEF] overflow-y-auto font-sans w-full h-full px-4 py-4"
         >
             <div className="max-w-2xl w-full flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
-                    <h1 className="text-[16px] font-semibold text-white tracking-tight">
-                        {shownTitle}
-                    </h1>
+                    <h1 className="text-[16px] font-medium text-white">{shownTitle}</h1>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#8E8D8C]">
                         <span
                             className={cn(

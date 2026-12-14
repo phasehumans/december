@@ -1,9 +1,6 @@
 import { GitBranch } from 'lucide-react'
 import React from 'react'
 
-import type { EditorIndent } from '@/features/preview/lib/editorFiles'
-
-import { languageName } from '@/features/preview/lib/editorFiles'
 import { cn } from '@/shared/lib/utils'
 
 const itemButtonClass = 'hover:text-[#D6D5D4] outline-none cursor-pointer'
@@ -11,25 +8,20 @@ const itemButtonClass = 'hover:text-[#D6D5D4] outline-none cursor-pointer'
 /**
  * the line under the editor (I5, LY5-A, U8-B), in the Computer tab's strip look. Left: the
  * branch and the error and warning counts (a click shows Problems; a count of 0 is hidden).
- * Right, in VS Code's order: where the cursor is (a click opens Go to line), the indent, the
- * language, Wrap, and the save. A picture or a markdown preview has no cursor or indent.
+ * Right: where the cursor is (a click opens Go to line), Wrap, and the save (S2-B: no indent,
+ * no language name). A picture or a markdown preview has no cursor.
  */
 export const StatusBar: React.FC<{
-    path: string
     /** a picture shows: no cursor, no indent (FL1) */
     isPicture?: boolean
     /** a markdown preview shows: no cursor, no indent (FL2) */
     isPreview?: boolean
     cursor: { line: number; column: number }
-    indent: EditorIndent
     isDirty: boolean
     isSaving: boolean
     saveError: string | null
-    /** "Paused, read only" or "Read only"; none when the file can be typed in */
+    /** "Read only" (a binary or cut file); none when the file can be typed in */
     readOnlyLabel: string | null
-    /** a Resume button where the Explorer does not show one */
-    onResume?: () => void
-    isResuming?: boolean
     /** the checked out branch, hidden when null */
     branch?: string | null
     /** the session's problems; none before a check */
@@ -38,17 +30,13 @@ export const StatusBar: React.FC<{
     onGoToLine?: () => void
     isWrapped?: boolean
 }> = ({
-    path,
     isPicture = false,
     isPreview = false,
     cursor,
-    indent,
     isDirty,
     isSaving,
     saveError,
     readOnlyLabel,
-    onResume,
-    isResuming = false,
     branch,
     counts,
     onToggleProblems,
@@ -77,7 +65,7 @@ export const StatusBar: React.FC<{
                     type="button"
                     data-testid="editor-problem-counts"
                     aria-label={`${counts.errors} errors, ${counts.warnings} warnings`}
-                    title="Problems ⌘⇧M"
+                    title="Problems"
                     onClick={onToggleProblems}
                     className={cn('flex items-center gap-2.5 tabular-nums', itemButtonClass)}
                 >
@@ -100,30 +88,16 @@ export const StatusBar: React.FC<{
             )}
             <span className="flex-1" />
             {readOnlyLabel && <span>{readOnlyLabel}</span>}
-            {onResume && (
+            {showsCursor && (
                 <button
                     type="button"
-                    onClick={onResume}
-                    disabled={isResuming}
-                    className="text-[#D6D5D4] hover:text-white outline-none cursor-pointer disabled:opacity-60"
+                    title="Go to line"
+                    onClick={onGoToLine}
+                    className={cn('tabular-nums', itemButtonClass)}
                 >
-                    {isResuming ? 'Resuming…' : 'Resume'}
+                    Ln {cursor.line}, Col {cursor.column}
                 </button>
             )}
-            {showsCursor && (
-                <>
-                    <button
-                        type="button"
-                        title="Go to line ⌃G"
-                        onClick={onGoToLine}
-                        className={cn('tabular-nums', itemButtonClass)}
-                    >
-                        Ln {cursor.line}, Col {cursor.column}
-                    </button>
-                    <span>{indent.tabs ? 'Tab' : `Spaces: ${indent.size}`}</span>
-                </>
-            )}
-            <span>{isPicture ? 'Image' : languageName(path)}</span>
             {isWrapped && showsCursor && <span data-testid="editor-wrap">Wrap</span>}
             {saveError ? (
                 <span role="alert" title={saveError} className="min-w-0 truncate text-[#F87171]">

@@ -5,6 +5,7 @@ import {
     buildRestoreCommand,
     buildReviewPrompt,
     parsePullRequestUrl,
+    readPushedBranch,
     readUsageTokens,
 } from '@december/shared'
 
@@ -19,6 +20,7 @@ import { usageService } from '../usage/usage.service'
 
 import { sessionCommandRepository } from './sessioncommand.repository'
 import {
+    toForkStartRef,
     AGENT_OVERHEAD_TOKENS,
     COMMAND_MODEL,
     COMPACT_SYSTEM_PROMPT,
@@ -56,6 +58,7 @@ import {
     parseFilesOutput,
     parseTaskLogOutput,
     parseTasksOutput,
+    isDecemberProcess,
 } from './sessioncommand.utils'
 
 import type {
@@ -64,6 +67,7 @@ import type {
     CompactSession,
     ContextUsage,
     FileMatchOptions,
+    FindUserTask,
     ReplaceResult,
     ReplaceSessionFiles,
     SessionFileList,
@@ -251,10 +255,13 @@ const forkSession = async (data: SessionRef) => {
     const { userId } = data
     const source = await loadSession(data)
 
-    const hasRepo = Boolean(source.githubRepoOwner && source.githubRepoName)
-    // the worker pushes the task branch at the end of each run; a branch that was never
-    // pushed makes the clone fall back to the default branch
-    const branch = source.prBranch ?? (hasRepo ? `december/${source.id}` : source.branch)
+    // `branch` stays the base (the pull request and the diff go into it). the fork starts
+    // from the task branch the parent pushed, else from where the parent started
+    const gitRef = toForkStartRef({
+        pushedBranch: readPushedBranch(source.settings?.config),
+        prBranch: source.prBranch,
+        gitRef: source.gitRef,
+    })
 
     const session = await sessionCommandRepository.forkSession(
         {
@@ -270,7 +277,8 @@ const forkSession = async (data: SessionRef) => {
             githubRepoOwner: source.githubRepoOwner,
             githubRepoName: source.githubRepoName,
             gitProvider: source.gitProvider,
-            branch,
+            branch: source.branch,
+            gitRef,
             tags: source.tags,
             contextStartSequence: source.contextStartSequence,
         },
@@ -395,15 +403,31 @@ const listTasks = async (data: SessionRef) => {
 }
 
 /**
+ * A process of the current list the user may touch (W9): 404 when it is not running, 403
+ * when it is one of December's own (the screen, the browser, recordings, the hands daemon).
+ */
+const findUserTask = async (data: FindUserTask) => {
+    const { session, pid } = data
+    const listed = await runInSandbox({ session, command: TASKS_COMMAND, allowPaused: false })
+    const task = parseTasksOutput(listed.stdout).find((item) => item.pid === pid)
+    if (!task) throw new AppError('That process is not running.', 404)
+    if (isDecemberProcess(task.command)) {
+        throw new AppError(
+            'That process is part of December. You cannot stop it or read its log.',
+            403
+        )
+    }
+    return task
+}
+
+/**
  * The Stop button of the Processes tab. Only a process of the current list can be
- * stopped: never one of the machine itself.
+ * stopped: never one of the machine itself or of December.
  */
 const stopTask = async (data: StopSessionTask) => {
     const { pid } = data
     const session = await loadSession(data)
-    const listed = await runInSandbox({ session, command: TASKS_COMMAND, allowPaused: false })
-    const task = parseTasksOutput(listed.stdout).find((item) => item.pid === pid)
-    if (!task) throw new AppError('That process is not running.', 404)
+    await findUserTask({ session, pid })
     await runInSandbox({
         session,
         command: buildStopTaskCommand(pid),
@@ -420,6 +444,8 @@ const stopTask = async (data: StopSessionTask) => {
 const readTaskLog = async (data: ReadSessionTaskLog) => {
     const { pid, offset } = data
     const session = await loadSession(data)
+    // W9: only a running process of the list, and not one of December's
+    await findUserTask({ session, pid })
     const result = await runInSandbox({
         session,
         command: buildTaskLogCommand(pid, offset),

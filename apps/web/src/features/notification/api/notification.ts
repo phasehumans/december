@@ -8,6 +8,8 @@ export type InboxFilter = 'all' | 'mentions'
 export interface UnreadCount {
     count: number
     mentions?: number
+    // unread agent questions and spend limit pauses (the bell's number, D10-B)
+    questions?: number
 }
 
 export interface Notification {
@@ -62,6 +64,13 @@ const markAsRead = (id: string) => {
     })
 }
 
+// D4-B: "Mark unread" on an inbox row
+const markAsUnread = (id: string) => {
+    return apiRequest<Notification>(`/notification/${id}/unread`, {
+        method: 'PATCH',
+    })
+}
+
 const markAllAsRead = () => {
     return apiRequest<{ updated: number }>('/notification/read-all', {
         method: 'PATCH',
@@ -99,6 +108,7 @@ export const notificationAPI = {
     getUnreadCount,
     getNotificationById,
     markAsRead,
+    markAsUnread,
     markAllAsRead,
     markSessionRead,
     deleteNotification,

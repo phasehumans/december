@@ -129,11 +129,11 @@ describe('device sign-in page (/activate)', () => {
         signedIn = false
         renderPage()
 
-        await screen.findByText('Log in to continue to December CLI')
+        await screen.findByText('Sign in to continue to December CLI')
         // the sign-up page opens on top by itself
         await screen.findByRole('button', { name: 'Continue with GitHub' })
-        // one "Log in" on the page under it, the others belong to the sign-up page
-        expect(screen.getAllByRole('button', { name: 'Log in' }).length).toBeGreaterThan(1)
+        // one "Sign in" on the page under it, the others belong to the sign-up page
+        expect(screen.getAllByRole('button', { name: 'Sign in' }).length).toBeGreaterThan(1)
         await settle()
         expect(verifyCalls()).toHaveLength(0)
         expect(screen.queryByRole('button', { name: 'Authorize' })).toBeNull()
@@ -164,7 +164,7 @@ describe('device sign-in page (/activate)', () => {
 
         const alert = await screen.findByRole('alert')
         expect(alert.textContent).toBe('This code is not valid or has expired.')
-        expect(alert.className).toContain('text-red-400')
+        expect(alert.className).toContain('text-[#F87171]')
         // the line sits between the code box and the button
         const form = input.closest('form')!
         expect(Array.from(form.children).map((el) => el.tagName)).toEqual(['INPUT', 'P', 'BUTTON'])
@@ -218,7 +218,7 @@ describe('device sign-in page (/activate)', () => {
                 true
             )
         )
-        await screen.findByText('Log in to continue to December CLI')
+        await screen.findByText('Sign in to continue to December CLI')
         expect(screen.queryByText('dev@example.com')).toBeNull()
         expect(verifyCalls()).toHaveLength(0)
     })

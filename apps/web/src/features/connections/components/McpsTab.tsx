@@ -1,12 +1,15 @@
-import { Eye, EyeOff, Plus, X } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Eye, EyeOff, Plus, Store } from 'lucide-react'
 import React from 'react'
 
 import { connectionErrorMessage, useMcps } from '../hooks/useConnectionsData'
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
 import { usePlugins } from '../hooks/usePlugins'
+import { usePluginSecrets } from '../hooks/usePluginSecrets'
 import { logoForPlugin, logoForUrl, shortUrl, type LogoKey } from '../lib/brandLogos'
+import { CONNECTIONS_BASE_PATH } from '../lib/paths'
 
 import {
+    AddMenuButton,
     BackLink,
     ChoiceGroup,
     ConfirmModal,
@@ -22,10 +25,8 @@ import {
     ModalActions,
     MoreMenu,
     Pill,
-    PrimaryButton,
     SearchInput,
     SecondaryButton,
-    SectionTitle,
     Switch,
     fieldLabelClass,
     inputClass,
@@ -37,11 +38,15 @@ import { ImportSetupModal } from './ImportSetupModal'
 import type { ApiPlugin } from '../api/plugins'
 import type { ConnectionsMcp, McpAuth, McpTransport } from '../types'
 
+import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
 import {
     listEmptyClass,
     outlineButtonClass,
+    sectionGapClass,
+    sectionSpaceClass,
     toolbarOutlineButtonClass,
 } from '@/features/profile/components/settingsStyles'
+import { CloseButton } from '@/shared/components/ui/CloseButton'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
 
@@ -57,22 +62,6 @@ const statusPill = (mcp: ConnectionsMcp): { tone: PillTone; label: string } => {
     return { tone: 'ok', label: 'Connected' }
 }
 
-/** a connected row shows this many tool names, then "+N more" */
-const TOOL_CHIPS = 6
-
-/** the grey line of a server row (G6): plain status text, red only when it failed */
-export const mcpStatusLine = (mcp: ConnectionsMcp): { text: string; failed: boolean } => {
-    if (mcp.status === 'error') {
-        // two words that fit on a phone (R7); the whole error is the hover text and the
-        // first row of the server's page
-        return { text: 'Not connected', failed: true }
-    }
-    // the status comes from a session: a server that no session used has none
-    if (mcp.status === 'unknown') return { text: 'Not used yet', failed: false }
-    const count = mcp.tools.length
-    return { text: `${count} ${count === 1 ? 'tool' : 'tools'}`, failed: false }
-}
-
 /** an mcp server that comes with an installed plugin. it opens the page of its plugin */
 type PluginServerRow = {
     key: string
@@ -80,6 +69,8 @@ type PluginServerRow = {
     pluginName: string
     enabled: boolean
     logo?: LogoKey
+    /** the secrets its plugin needs */
+    env: string[]
 }
 
 const pluginServerRows = (plugins: ApiPlugin[]): PluginServerRow[] =>
@@ -89,6 +80,7 @@ const pluginServerRows = (plugins: ApiPlugin[]): PluginServerRow[] =>
             name: server.name,
             pluginName: plugin.name,
             enabled: plugin.enabled,
+            env: plugin.env,
             logo:
                 logoForPlugin(plugin) ??
                 (server.transport === 'stdio' ? undefined : logoForUrl(server.target)),
@@ -119,8 +111,9 @@ export const McpsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
 }
 
 const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
-    const { toItem, openAdd } = useConnectionsNav()
+    const { toItem, openAdd, navigate } = useConnectionsNav()
     const { mcps, isLoading, loadFailed, retry, setMcpEnabled, checkMcp, removeMcp } = useMcps()
+    const { ready: secretsReady, missingFor } = usePluginSecrets()
     // the servers a Retry waits for; each row keeps its own
     const [checking, setChecking] = React.useState<Set<string>>(new Set())
     const runCheck = (name: string) => {
@@ -161,6 +154,147 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
         </button>
     )
 
+    const addMenu = (
+        <AddMenuButton
+            label="Add MCP"
+            trailing={<ChevronDown className="w-3.5 h-3.5" />}
+            items={[
+                {
+                    label: 'From marketplace',
+                    icon: Store,
+                    onClick: () => navigate(`${CONNECTIONS_BASE_PATH}/plugins#marketplace`),
+                },
+                { label: 'Custom MCP', icon: Plus, onClick: () => openAdd() },
+            ]}
+        />
+    )
+
+    const yourRows = filtered.map((mcp) => {
+        const off = !mcp.enabled
+        const isChecking = checking.has(mcp.name)
+        const failed = mcp.status === 'error'
+        // MC2-A: the grey line is the address and the tool count; the status is a word on
+        // the right, red only when the server did not connect
+        const toolCount =
+            mcp.status === 'connected'
+                ? ` · ${mcp.tools.length} ${mcp.tools.length === 1 ? 'tool' : 'tools'}`
+                : ''
+        const statusWord = isChecking
+            ? 'Checking…'
+            : failed
+              ? 'Not connected'
+              : mcp.status === 'unknown'
+                ? 'Not used yet'
+                : 'Connected'
+        return (
+            <ListRow key={mcp.name} onClick={() => toItem('mcps', mcp.name)}>
+                <span className={cn(off && 'opacity-50')}>
+                    <LogoTile logo={logoForUrl(mcp.url)} name={mcp.name} />
+                </span>
+                <span className="flex-1 min-w-0 flex flex-col">
+                    <span className={cn('truncate', off ? 'text-[#7B7A79]' : 'text-[#D6D5C9]')}>
+                        {mcp.name}
+                    </span>
+                    <span className="text-[12px] truncate text-[#7B7A79]">
+                        {shortUrl(mcp.url)}
+                        {toolCount}
+                    </span>
+                </span>
+                {!off && (
+                    <span
+                        className={cn(
+                            'text-[12.5px] whitespace-nowrap shrink-0',
+                            failed && !isChecking ? 'text-[#F87171]' : 'text-[#7B7A79]',
+                            // phones keep the address readable: only a problem gets a word
+                            statusWord === 'Connected' && 'hidden md:inline'
+                        )}
+                        title={failed ? mcp.lastError : undefined}
+                    >
+                        {statusWord}
+                    </span>
+                )}
+                {!off && failed && (
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            // the row opens the server's page; Try again does not
+                            e.stopPropagation()
+                            runCheck(mcp.name)
+                        }}
+                        disabled={isChecking}
+                        className={`${outlineButtonClass} hidden md:block disabled:opacity-50 disabled:cursor-default`}
+                    >
+                        Try again
+                    </button>
+                )}
+                <Switch
+                    checked={!off}
+                    label={`Turn ${mcp.name} on or off`}
+                    onChange={(on) => {
+                        setActionError(null)
+                        setMcpEnabled(mcp.name, on).catch((error) =>
+                            setActionError(
+                                connectionErrorMessage(error, 'Could not update the MCP')
+                            )
+                        )
+                    }}
+                />
+                <MoreMenu
+                    label={`${mcp.name} options`}
+                    items={[
+                        {
+                            label: 'Open',
+                            icon: ArrowUpRight,
+                            onClick: () => toItem('mcps', mcp.name),
+                        },
+                        {
+                            label: 'Delete MCP',
+                            danger: true,
+                            onClick: () => setRemoving(mcp.name),
+                        },
+                    ]}
+                />
+            </ListRow>
+        )
+    })
+
+    const pluginRows = filteredFromPlugins.map((row) => {
+        const missing = row.enabled ? missingFor(row.env) : []
+        return (
+            <ListRow
+                key={row.key}
+                dim={!row.enabled}
+                onClick={() => toItem('plugins', row.pluginName)}
+            >
+                <LogoTile logo={row.logo} name={row.name} />
+                <span className="flex-1 min-w-0 flex flex-col">
+                    <span className="truncate text-[#D6D5C9]">{row.name}</span>
+                    <span className="text-[12px] text-[#7B7A79] truncate">
+                        From the {row.pluginName} plugin
+                    </span>
+                </span>
+                {row.enabled && secretsReady && (
+                    <span
+                        className={cn(
+                            'text-[12.5px] whitespace-nowrap shrink-0',
+                            missing.length > 0 ? 'text-[#E5B567]' : 'text-[#7B7A79]'
+                        )}
+                        title={missing.length > 0 ? missing.join(', ') : undefined}
+                    >
+                        {missing.length === 0
+                            ? 'Ready'
+                            : missing.length === 1
+                              ? 'Needs a secret'
+                              : 'Needs secrets'}
+                    </span>
+                )}
+            </ListRow>
+        )
+    })
+
+    const noResults = filtered.length === 0 && filteredFromPlugins.length === 0
+    const searching = query.trim().length > 0
+
     return (
         <div className="flex flex-col gap-4">
             {hasAny && (
@@ -168,160 +302,79 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                     <SearchInput value={query} onChange={setQuery} placeholder="Search MCPs" />
                     <span className="hidden md:block flex-1" />
                     {importButton(true)}
-                    <PrimaryButton onClick={() => openAdd()}>Add MCP</PrimaryButton>
+                    {addMenu}
                 </div>
             )}
             <FormError>{actionError}</FormError>
-            <ListBox>
-                {isLoading ? (
-                    <ListSkeleton />
-                ) : loadFailed ? (
-                    <EmptyRow
-                        action={
-                            <SecondaryButton onClick={() => retry()}>Try again</SecondaryButton>
-                        }
-                    >
-                        Could not load MCPs
-                    </EmptyRow>
-                ) : !hasAny ? (
-                    <EmptyRow
-                        art="mcps"
-                        action={
-                            <div className="flex items-center gap-2">
-                                <SecondaryButton onClick={() => openAdd()}>Add MCP</SecondaryButton>
-                                {importButton(false)}
-                            </div>
-                        }
-                    >
-                        No MCPs yet
-                    </EmptyRow>
-                ) : filtered.length === 0 && filteredFromPlugins.length === 0 ? (
-                    <EmptyRow>No results for "{query.trim()}"</EmptyRow>
-                ) : (
-                    <ListRows>
-                        {filtered.map((mcp) => {
-                            const off = !mcp.enabled
-                            const status = mcpStatusLine(mcp)
-                            return (
-                                <ListRow key={mcp.name} onClick={() => toItem('mcps', mcp.name)}>
-                                    <span className={cn(off && 'opacity-50')}>
-                                        <LogoTile logo={logoForUrl(mcp.url)} name={mcp.name} />
-                                    </span>
-                                    <span className="flex-1 min-w-0 flex flex-col">
-                                        <span
-                                            className={cn(
-                                                'truncate',
-                                                off ? 'text-[#7B7A79]' : 'text-[#D6D5C9]'
-                                            )}
-                                        >
-                                            {mcp.name}
-                                        </span>
-                                        {/* the address stays grey; only a failure is red (C2) */}
-                                        <span className="text-[12px] truncate text-[#7B7A79]">
-                                            {shortUrl(mcp.url)} ·{' '}
-                                            <span
-                                                className={cn(status.failed && 'text-red-400')}
-                                                title={status.failed ? mcp.lastError : undefined}
-                                            >
-                                                {checking.has(mcp.name)
-                                                    ? 'Checking...'
-                                                    : status.text}
-                                            </span>
-                                        </span>
-                                        {/* AD6: what the agent can call, from the last check */}
-                                        {!off &&
-                                            mcp.status === 'connected' &&
-                                            mcp.tools.length > 0 && (
-                                                <span className="mt-1.5 flex flex-wrap gap-1.5">
-                                                    {mcp.tools.slice(0, TOOL_CHIPS).map((tool) => (
-                                                        <span
-                                                            key={tool.name}
-                                                            className={cn(
-                                                                'font-mono text-[11.5px] leading-[18px] px-1.5 rounded-md bg-[#252525] border border-[#2A2A2A] max-w-full truncate',
-                                                                tool.enabled
-                                                                    ? 'text-[#9A9998]'
-                                                                    : 'text-[#5C5C5C] line-through'
-                                                            )}
-                                                        >
-                                                            {tool.name}
-                                                        </span>
-                                                    ))}
-                                                    {mcp.tools.length > TOOL_CHIPS && (
-                                                        <span className="text-[11.5px] leading-[20px] text-[#7B7A79]">
-                                                            +{mcp.tools.length - TOOL_CHIPS} more
-                                                        </span>
-                                                    )}
-                                                </span>
-                                            )}
-                                    </span>
-                                    {!off && status.failed && (
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                // the row opens the server's page; Retry does not
-                                                e.stopPropagation()
-                                                runCheck(mcp.name)
-                                            }}
-                                            disabled={checking.has(mcp.name)}
-                                            className={`${outlineButtonClass} disabled:opacity-50 disabled:cursor-default`}
-                                        >
-                                            Retry
-                                        </button>
-                                    )}
-                                    <Switch
-                                        checked={!off}
-                                        label={`Turn ${mcp.name} on or off`}
-                                        onChange={(on) => {
-                                            setActionError(null)
-                                            setMcpEnabled(mcp.name, on).catch((error) =>
-                                                setActionError(
-                                                    connectionErrorMessage(
-                                                        error,
-                                                        'Could not update the MCP'
-                                                    )
-                                                )
-                                            )
-                                        }}
-                                    />
-                                    <MoreMenu
-                                        label={`${mcp.name} options`}
-                                        items={[
-                                            {
-                                                label: 'Open',
-                                                onClick: () => toItem('mcps', mcp.name),
-                                            },
-                                            {
-                                                label: 'Remove MCP',
-                                                danger: true,
-                                                onClick: () => setRemoving(mcp.name),
-                                            },
-                                        ]}
-                                    />
-                                </ListRow>
-                            )
-                        })}
-                        {filteredFromPlugins.map((row) => (
-                            <ListRow
-                                key={row.key}
-                                dim={!row.enabled}
-                                onClick={() => toItem('plugins', row.pluginName)}
-                            >
-                                <LogoTile logo={row.logo} name={row.name} />
-                                <span className="flex-1 min-w-0 flex flex-col">
-                                    <span className="truncate text-[#D6D5C9]">{row.name}</span>
-                                    <span className="text-[12px] text-[#7B7A79] truncate">
-                                        From the {row.pluginName} plugin
-                                    </span>
-                                </span>
-                            </ListRow>
-                        ))}
-                    </ListRows>
-                )}
-            </ListBox>
+            {isLoading || loadFailed || !hasAny || noResults ? (
+                <ListBox>
+                    {isLoading ? (
+                        <ListSkeleton />
+                    ) : loadFailed ? (
+                        <EmptyRow
+                            action={
+                                <SecondaryButton onClick={() => retry()}>Try again</SecondaryButton>
+                            }
+                        >
+                            Could not load MCPs
+                        </EmptyRow>
+                    ) : !hasAny ? (
+                        <EmptyRow
+                            art="mcps"
+                            page
+                            action={
+                                <div className="flex items-center gap-2">
+                                    <SecondaryButton onClick={() => openAdd()}>
+                                        Add MCP
+                                    </SecondaryButton>
+                                    {importButton(false)}
+                                </div>
+                            }
+                        >
+                            No MCPs yet
+                        </EmptyRow>
+                    ) : (
+                        <EmptyRow art="noResults" page>
+                            No MCPs match
+                        </EmptyRow>
+                    )}
+                </ListBox>
+            ) : (
+                // L3: 28px between sections, 16px only under the toolbar
+                <div className={cn('flex flex-col', sectionGapClass)}>
+                    {/* MC1-A: the servers you added, then the ones plugins bring */}
+                    {(mcps.length > 0 && !searching) || filtered.length > 0 ? (
+                        <section className="flex flex-col" aria-label="Your MCPs">
+                            <SettingsSectionHeading
+                                title="Your MCPs"
+                                description="Servers you added."
+                            />
+                            <ListBox>
+                                {filtered.length > 0 ? (
+                                    <ListRows>{yourRows}</ListRows>
+                                ) : (
+                                    <EmptyRow>No MCPs yet</EmptyRow>
+                                )}
+                            </ListBox>
+                        </section>
+                    ) : null}
+                    {filteredFromPlugins.length > 0 && (
+                        <section className="flex flex-col" aria-label="From plugins">
+                            <SettingsSectionHeading
+                                title="From plugins"
+                                description="Turn them on or off on the plugin."
+                            />
+                            <ListBox>
+                                <ListRows>{pluginRows}</ListRows>
+                            </ListBox>
+                        </section>
+                    )}
+                </div>
+            )}
             <ConfirmModal
                 isOpen={removing !== null}
-                title={`Remove ${removing ?? ''}?`}
-                confirmLabel="Remove"
+                title={`Delete ${removing ?? ''}?`}
+                confirmLabel="Delete"
                 onClose={() => setRemoving(null)}
                 onConfirm={() => {
                     const name = removing
@@ -329,7 +382,7 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                     if (!name) return
                     setActionError(null)
                     removeMcp(name).catch((error) =>
-                        setActionError(connectionErrorMessage(error, 'Could not remove the MCP'))
+                        setActionError(connectionErrorMessage(error, 'Could not delete the MCP'))
                     )
                 }}
             />
@@ -398,7 +451,7 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                     label="MCP options"
                     items={[
                         {
-                            label: 'Remove MCP',
+                            label: 'Delete MCP',
                             danger: true,
                             onClick: () => setIsRemoving(true),
                         },
@@ -412,7 +465,7 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                 </div>
             )}
 
-            <div className="mb-8">
+            <div className={sectionSpaceClass}>
                 <FactsBox
                     rows={[
                         // the error of the last session is the first row (CN9)
@@ -420,7 +473,9 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                             ? [
                                   {
                                       label: 'Last session',
-                                      value: <span className="text-red-400">{mcp.lastError}</span>,
+                                      value: (
+                                          <span className="text-[#F87171]">{mcp.lastError}</span>
+                                      ),
                                   },
                               ]
                             : []),
@@ -434,17 +489,19 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                 />
             </div>
 
-            <div className="flex items-center gap-2 mb-3">
-                <SectionTitle>Tools</SectionTitle>
-                <span className="flex-1" />
-                {mcp.tools.length > 0 && (
-                    <SearchInput
-                        value={toolQuery}
-                        onChange={setToolQuery}
-                        placeholder="Search tools"
-                    />
-                )}
-            </div>
+            {/* M3: a section heading like the Plugins detail page */}
+            <SettingsSectionHeading
+                title="Tools"
+                action={
+                    mcp.tools.length > 0 ? (
+                        <SearchInput
+                            value={toolQuery}
+                            onChange={setToolQuery}
+                            placeholder="Search tools"
+                        />
+                    ) : undefined
+                }
+            />
             <ListBox>
                 {/* one short row, not a tall empty box (CN9) */}
                 {mcp.tools.length === 0 ? (
@@ -454,7 +511,7 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                             : 'No tools yet'}
                     </div>
                 ) : tools.length === 0 ? (
-                    <div className={listEmptyClass}>No results for "{toolQuery.trim()}"</div>
+                    <div className={listEmptyClass}>No tools match</div>
                 ) : (
                     <ListRows>
                         {tools.map((tool) => (
@@ -486,15 +543,15 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
             <McpFormModal isOpen={isEditing} existing={mcp} onClose={() => setIsEditing(false)} />
             <ConfirmModal
                 isOpen={isRemoving}
-                title={`Remove ${mcp.name}?`}
-                confirmLabel="Remove"
+                title={`Delete ${mcp.name}?`}
+                confirmLabel="Delete"
                 onClose={() => setIsRemoving(false)}
                 onConfirm={() => {
                     setIsRemoving(false)
                     run(async () => {
                         await removeMcp(mcp.name)
                         toTab('mcps')
-                    }, 'Could not remove the MCP')
+                    }, 'Could not delete the MCP')
                 }}
             />
         </div>
@@ -691,7 +748,7 @@ const McpForm: React.FC<{
                                         placeholder={
                                             savedHeaderKeys.includes(header.key.trim())
                                                 ? 'Saved value'
-                                                : 'Bearer ...'
+                                                : 'Bearer …'
                                         }
                                         onChange={(e) =>
                                             setHeaders((list) =>
@@ -722,16 +779,12 @@ const McpForm: React.FC<{
                                     </button>
                                 </div>
                                 {headers.length > 1 && (
-                                    <button
-                                        type="button"
-                                        aria-label="Remove header"
+                                    <CloseButton
+                                        label="Remove header"
                                         onClick={() =>
                                             setHeaders((list) => list.filter((_, i) => i !== index))
                                         }
-                                        className="p-1 rounded text-[#7B7A79] hover:text-red-400 transition-colors cursor-pointer"
-                                    >
-                                        <X className="w-4 h-4" />
-                                    </button>
+                                    />
                                 )}
                             </div>
                         ))}

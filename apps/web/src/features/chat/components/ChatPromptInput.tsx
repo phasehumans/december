@@ -10,8 +10,10 @@ import { usePromptInputController } from '@/features/home/hooks/usePromptInputCo
 import { usePromptConfig } from '@/features/home/promptConfig'
 import { SlashHelpPanel, SlashMenu } from '@/features/home/slash/SlashMenu'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { menuRowClass, sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
 import { Icons } from '@/shared/components/ui/Icons'
 import { PromptFooter } from '@/shared/components/ui/PromptFooter'
+import { cn } from '@/shared/lib/utils'
 
 export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<string, any>> = (
     props
@@ -47,6 +49,8 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         isSecretsLoading,
         handleSelectSession,
         handleSelectSecret,
+        handlePickProvider,
+        handleOptionSelect,
         handleInputChange,
         handleSelect,
         handleSubmit,
@@ -129,7 +133,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         }
     }
 
-    const placeholderText = props.placeholder || 'Ask a follow-up...'
+    const placeholderText = props.placeholder || 'Ask a follow-up…'
 
     return (
         <div
@@ -143,7 +147,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                 // line, no toast
                 <div
                     role="status"
-                    className="px-2 pb-1.5 text-[12.5px] text-[#8F8E8D] animate-in fade-in duration-150"
+                    className="px-2 pb-1.5 text-[12.5px] text-[#8F8E8D] animate-popover-in"
                 >
                     {attachmentNote || slash.note}
                 </div>
@@ -152,7 +156,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
             <SlashHelpPanel menu={slash} />
             <div
                 onClick={handleContainerClick}
-                className="relative group rounded-[17px] bg-[#1F1F1F] border border-[#313131] focus-within:border-white/10 transition-all duration-300 ease-out flex flex-col cursor-text"
+                className="relative group rounded-[17px] bg-[#1F1F1F] border border-[#313131] focus-within:border-white/10 transition-colors duration-300 ease-out flex flex-col cursor-text"
             >
                 <div className="pt-[12px] pl-5 pr-5 pb-1 min-h-[64px] relative">
                     {(slash.chips.length > 0 || attachments.length > 0) && (
@@ -164,7 +168,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                                     {...(file === refusedAttachment
                                         ? { 'data-refused': 'true' }
                                         : {})}
-                                    className={`flex items-center gap-1.5 font-sans font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full ${file === refusedAttachment ? 'text-red-400' : 'text-[#E8E8E8]'}`}
+                                    className={`flex items-center gap-1.5 font-sans font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
                                 >
                                     <span className="text-[12.5px] leading-relaxed truncate max-w-[180px]">
                                         {file.name}
@@ -214,7 +218,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                         onClick={handleSelect}
                         placeholder={placeholderText}
                         autoFocus={props.autoFocus !== false}
-                        className="w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white resize-none focus:outline-none z-10 font-sans font-medium leading-relaxed p-0 m-0 border-none text-[14.5px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                        className="w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white resize-none focus:outline-none z-10 font-sans leading-relaxed p-0 m-0 border-none text-[14px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
                         rows={1}
                     />
 
@@ -226,33 +230,37 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                         !forceClose && (
                             <div
                                 ref={dropdownRef}
-                                className={`absolute left-5 z-[100] w-[230px] max-w-[calc(100vw-32px)] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 flex flex-col animate-in fade-in zoom-in-95 duration-150 ${dropdownPosition === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'}`}
+                                data-prompt-menu
+                                className={cn(
+                                    sessionMenuPanelClass,
+                                    'absolute left-5 z-[100] w-[230px] max-w-[calc(100vw-32px)] animate-popover-in',
+                                    dropdownPosition === 'top'
+                                        ? 'bottom-[calc(100%+8px)]'
+                                        : 'top-[48px]'
+                                )}
                             >
                                 {filteredProviders.length > 0 ? (
                                     filteredProviders.map((provider, idx) => (
                                         <button
                                             key={provider.id}
                                             onMouseEnter={() => setSelectedIndex(idx)}
-                                            onClick={() => {
-                                                const newValue = (input || '').replace(
-                                                    /@[a-zA-Z0-9_-]*$/,
-                                                    `@${provider.trigger}`
-                                                )
-                                                handleInputChange(newValue)
-                                                textareaRef.current?.focus()
-                                            }}
-                                            className={`flex items-center gap-3 px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#EDEDEF] transition-colors outline-none w-full ${selectedIndex === idx ? 'bg-[#252525] dropdown-item-active' : 'hover:bg-[#252525]'}`}
+                                            onClick={() => handlePickProvider(provider.trigger)}
+                                            className={cn(
+                                                menuRowClass,
+                                                selectedIndex === idx &&
+                                                    'bg-[#2A2A2A] text-white dropdown-item-active'
+                                            )}
                                         >
                                             <provider.icon
-                                                className="w-4 h-4 text-[#8F8E8D]"
+                                                className="w-4 h-4 shrink-0 text-[#8E8D8C]"
                                                 style={(provider as any).iconStyle}
                                             />
                                             <span>{provider.title}</span>
                                         </button>
                                     ))
                                 ) : (
-                                    <div className="px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]">
-                                        No matching options.
+                                    <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
+                                        No options match
                                     </div>
                                 )}
                             </div>
@@ -273,20 +281,22 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     {isAuthenticated && isSecretsTriggered && !forceClose && (
                         <div
                             ref={dropdownRef}
-                            className={`absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 font-sans flex flex-col max-h-[300px] animate-in fade-in zoom-in-95 duration-150 ${dropdownPosition === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'}`}
+                            data-prompt-menu
+                            className={cn(
+                                sessionMenuPanelClass,
+                                'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] max-h-[300px] animate-popover-in',
+                                dropdownPosition === 'top'
+                                    ? 'bottom-[calc(100%+8px)]'
+                                    : 'top-[48px]'
+                            )}
                         >
-                            <div className="px-3 py-1.5 mb-0.5">
-                                <span className="text-[11.5px] font-medium text-[#8F8E8D]">
-                                    Secrets
-                                </span>
-                            </div>
                             {isSecretsLoading ? (
-                                <div className="px-3 py-2 text-[12.5px] text-[#8F8E8D]">
-                                    Loading...
+                                <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
+                                    Loading…
                                 </div>
                             ) : (
                                 <div
-                                    className="flex flex-col overflow-y-auto px-0.5 pb-0.5"
+                                    className="flex flex-col overflow-y-auto"
                                     style={{ scrollbarWidth: 'none' }}
                                 >
                                     {filteredSecrets.length > 0 ? (
@@ -295,24 +305,32 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                                                 key={secret.id}
                                                 onMouseEnter={() => setSelectedIndex(idx)}
                                                 onClick={() => handleSelectSecret(secret)}
-                                                className={`flex items-start gap-3 px-3 py-1.5 rounded-xl transition-colors text-left w-full outline-none ${selectedIndex === idx ? 'bg-[#252525] dropdown-item-active' : 'hover:bg-[#252525]'}`}
+                                                className={cn(
+                                                    menuRowClass,
+                                                    secret.note && 'items-start',
+                                                    selectedIndex === idx &&
+                                                        'bg-[#2A2A2A] text-white dropdown-item-active'
+                                                )}
                                             >
                                                 <Lock
-                                                    className={`w-4 h-4 mt-[2px] ${selectedIndex === idx ? 'text-[#EDEDEF]' : 'text-[#8F8E8D]'}`}
+                                                    className={cn(
+                                                        'w-4 h-4 shrink-0 text-[#8E8D8C]',
+                                                        secret.note && 'mt-[2px]'
+                                                    )}
                                                 />
-                                                <div className="flex flex-col min-w-0 leading-tight gap-0.5">
-                                                    <span className="text-[12.5px] font-medium text-[#EDEDEF] truncate">
-                                                        {secret.name}
-                                                    </span>
-                                                    <span className="text-[11.5px] text-[#8F8E8D] truncate">
-                                                        {secret.note || 'Stored secret'}
-                                                    </span>
+                                                <div className="flex flex-col min-w-0">
+                                                    <span className="truncate">{secret.name}</span>
+                                                    {secret.note && (
+                                                        <span className="text-[12px] text-[#8E8D8C] truncate">
+                                                            {secret.note}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </button>
                                         ))
                                     ) : (
-                                        <div className="px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]">
-                                            No secrets found.
+                                        <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
+                                            No secrets
                                         </div>
                                     )}
                                 </div>
@@ -345,11 +363,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     }}
                     onSelectCredits={handleSelectCredits}
                     onSelectLevel={handleSelectLevel}
-                    onOptionSelect={(trigger) => {
-                        const separator = input && !input.endsWith(' ') ? ' ' : ''
-                        handleInputChange((input || '') + separator + '@' + trigger)
-                        textareaRef.current?.focus()
-                    }}
+                    onOptionSelect={handleOptionSelect}
                     onSlash={() => slash.open()}
                     slashCommands={slash.commands}
                     onPickCommand={slash.runCommand}

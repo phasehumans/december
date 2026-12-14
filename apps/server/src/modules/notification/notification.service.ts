@@ -31,6 +31,7 @@ import type {
     GetUnreadCount,
     GetNotificationById,
     MarkAsRead,
+    MarkAsUnread,
     DeleteNotification,
     SendNotificationToUser,
     DeleteAllReadNotification,
@@ -63,11 +64,13 @@ const getNotifications = async (data: GetNotifications) => {
 
 const getUnreadCount = async (data: GetUnreadCount) => {
     const { userId } = data
-    const [count, mentions] = await Promise.all([
+    // questions: agent questions and spend limit pauses, shown as a number on the bell (D10-B)
+    const [count, mentions, questions] = await Promise.all([
         notificationRepository.countUnreadNotifications(userId),
         notificationRepository.countUnreadNotifications(userId, 'MENTION'),
+        notificationRepository.countUnreadWaiting(userId),
     ])
-    return { count, mentions }
+    return { count, mentions, questions }
 }
 
 const getNotificationById = async (data: GetNotificationById) => {
@@ -94,6 +97,28 @@ const markAsRead = async (data: MarkAsRead) => {
     }
 
     return notificationRepository.updateNotificationRead({
+        userId,
+        id,
+        select: notificationSelect,
+    })
+}
+
+// D4-B: the inbox row's "Mark unread"
+const markAsUnread = async (data: MarkAsUnread) => {
+    const { userId, id } = data
+    const existing = await notificationRepository.findFirstNotification({
+        userId,
+        id,
+        select: {
+            id: true,
+        },
+    })
+
+    if (!existing) {
+        throw new AppError('notification not found', 404)
+    }
+
+    return notificationRepository.updateNotificationUnread({
         userId,
         id,
         select: notificationSelect,
@@ -371,6 +396,7 @@ const sendNotificationToAdmins = async (data: SendNotificationToAdmins) => {
 }
 
 export const notificationService = {
+    markAsUnread,
     notifyEvent,
     notifyLowCredits,
     sendPushToUser,

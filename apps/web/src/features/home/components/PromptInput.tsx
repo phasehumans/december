@@ -8,16 +8,18 @@ import { SessionMentionMenu } from '@/features/home/components/SessionMentionMen
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
 import { SlashHelpPanel, SlashMenu } from '@/features/home/slash/SlashMenu'
 import { repoKey } from '@/features/profile/hooks/useConnectedRepos'
+import { menuRowClass, sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
 import { Icons } from '@/shared/components/ui/Icons'
 import { PromptFooter } from '@/shared/components/ui/PromptFooter'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
+import { cn } from '@/shared/lib/utils'
 
 // the home box says what the CLI input says. a phone line holds about 37 characters, so
 // phones get the same thought cut to one line
-const HOME_PLACEHOLDER = 'Ask December to build features, fix bugs, or work on your code...'
-const HOME_PLACEHOLDER_PHONE = 'Ask December to build or fix bugs...'
+const HOME_PLACEHOLDER = 'Ask December to build features, fix bugs, or work on your code…'
+const HOME_PLACEHOLDER_PHONE = 'Ask December to build or fix bugs…'
 // with a repo picked the box already says where, so the text asks only for the change
-const REPO_PLACEHOLDER = 'Describe the change...'
+const REPO_PLACEHOLDER = 'Describe the change…'
 
 export const PromptInput: React.FC<
     PromptInputProps & { onFocus?: () => void; mode?: 'agent'; acceptPrefill?: boolean }
@@ -51,6 +53,10 @@ export const PromptInput: React.FC<
         selectedBranch,
         setSelectedBranch,
         handleRemoveRepo,
+        repoNote,
+        gitlabNote,
+        issueChip,
+        dismissIssue,
         forceClose,
         dropdownPosition,
         isAtTriggered,
@@ -70,6 +76,8 @@ export const PromptInput: React.FC<
         handleSelectRepo,
         handleSelectSession,
         handleSelectSecret,
+        handlePickProvider,
+        handleOptionSelect,
         handleInputChange,
         handleSelect,
         handleSubmit,
@@ -113,17 +121,17 @@ export const PromptInput: React.FC<
             data-prompt-box
             onDrop={handleDrop}
             onDragOver={handleDragOver}
-            className={`relative w-full transition-all duration-300 ${minimized ? 'max-w-full' : 'max-w-3xl'}`}
+            className={`relative w-full transition-[max-width] duration-300 ${minimized ? 'max-w-full' : 'max-w-3xl'}`}
         >
             <div
                 className={`
         relative group rounded-[17px] bg-[#1F1F1F] border border-[#313131]
         focus-within:border-white/10 focus-within:bg-[#1F1F1F]
-        transition-all duration-300 ease-out flex flex-col
+        transition-colors duration-300 ease-out flex flex-col
       `}
             >
                 <div
-                    className={`flex flex-wrap items-start w-full relative rounded-t-[16px] overflow-visible ${minimized ? 'py-3 pl-5 pr-12 min-h-[48px]' : 'pt-[12px] pl-5 pr-12 pb-1 min-h-[80px] text-[14.5px]'}`}
+                    className={`flex flex-wrap items-start w-full relative rounded-t-[16px] overflow-visible ${minimized ? 'py-3 pl-5 pr-12 min-h-[48px]' : 'pt-[12px] pl-5 pr-12 pb-1 min-h-[80px] text-[14px]'}`}
                 >
                     {selectedRepos.map((repo, idx) => (
                         <div
@@ -141,7 +149,7 @@ export const PromptInput: React.FC<
                                     handleRemoveRepo(idx)
                                 }}
                                 className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
-                                title="Remove repo"
+                                title="Remove repository"
                             >
                                 <Icons.X className="w-3 h-3" />
                             </button>
@@ -153,12 +161,31 @@ export const PromptInput: React.FC<
                             <GitBranch className="w-3.5 h-3.5 text-[#8F8E8D]" />
                             <input
                                 type="text"
-                                aria-label="Target Branch"
+                                aria-label="Target branch"
                                 value={selectedBranch}
                                 onChange={(e) => setSelectedBranch(e.target.value)}
-                                placeholder="branch (e.g. main)"
+                                placeholder="default branch"
                                 className="bg-transparent text-[12px] text-[#EDEDEF] focus:outline-none w-20 md:w-28 placeholder-[#8F8E8D]"
                             />
+                        </div>
+                    )}
+
+                    {issueChip && (
+                        <div className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px]">
+                            <span className="text-[12.5px] leading-relaxed" title={issueChip.url}>
+                                {issueChip.label}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation()
+                                    dismissIssue()
+                                }}
+                                className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                aria-label={`Remove ${issueChip.label}`}
+                            >
+                                <Icons.X className="w-3 h-3" />
+                            </button>
                         </div>
                     )}
 
@@ -187,7 +214,7 @@ export const PromptInput: React.FC<
                             key={`${file.name}-${index}`}
                             // the file the server refused shows in the error colour
                             {...(file === refusedAttachment ? { 'data-refused': 'true' } : {})}
-                            className={`flex items-center gap-1.5 font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full ${file === refusedAttachment ? 'text-red-400' : 'text-[#E8E8E8]'}`}
+                            className={`flex items-center gap-1.5 font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
                         >
                             <span className="text-[12.5px] leading-relaxed truncate max-w-[180px]">
                                 {file.name}
@@ -229,7 +256,7 @@ export const PromptInput: React.FC<
                             placeholder={
                                 placeholder ||
                                 (minimized
-                                    ? 'Ask a follow-up...'
+                                    ? 'Ask a follow-up…'
                                     : selectedRepos.length > 0
                                       ? REPO_PLACEHOLDER
                                       : isPhone
@@ -238,7 +265,7 @@ export const PromptInput: React.FC<
                             }
                             className={`
                     w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white
-                    resize-none focus:outline-none z-10 font-sans font-medium leading-relaxed p-0 m-0 border-none
+                    resize-none focus:outline-none z-10 font-sans text-[14px] leading-relaxed p-0 m-0 border-none
                     [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden
                   `}
                             rows={minimized ? 1 : 3}
@@ -248,33 +275,37 @@ export const PromptInput: React.FC<
                     {isAuthenticated && isAtTriggered && !isReposTriggered && !forceClose && (
                         <div
                             ref={dropdownRef}
-                            className={`absolute left-5 z-[100] w-[230px] max-w-[calc(100vw-32px)] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 flex flex-col animate-in fade-in zoom-in-95 duration-150 ${dropdownPosition === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'}`}
+                            data-prompt-menu
+                            className={cn(
+                                sessionMenuPanelClass,
+                                'absolute left-5 z-[100] w-[230px] max-w-[calc(100vw-32px)] animate-popover-in',
+                                dropdownPosition === 'top'
+                                    ? 'bottom-[calc(100%+8px)]'
+                                    : 'top-[48px]'
+                            )}
                         >
                             {filteredProviders.length > 0 ? (
                                 filteredProviders.map((provider, idx) => (
                                     <button
                                         key={provider.id}
                                         onMouseEnter={() => setSelectedIndex(idx)}
-                                        onClick={() => {
-                                            const newValue = (input || '').replace(
-                                                /@[a-zA-Z0-9_-]*$/,
-                                                `@${provider.trigger}`
-                                            )
-                                            handleInputChange(newValue)
-                                            textareaRef.current?.focus()
-                                        }}
-                                        className={`flex items-center gap-3 px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#EDEDEF] transition-colors outline-none w-full ${selectedIndex === idx ? 'bg-[#252525] dropdown-item-active' : 'hover:bg-[#252525]'}`}
+                                        onClick={() => handlePickProvider(provider.trigger)}
+                                        className={cn(
+                                            menuRowClass,
+                                            selectedIndex === idx &&
+                                                'bg-[#2A2A2A] text-white dropdown-item-active'
+                                        )}
                                     >
                                         <provider.icon
-                                            className="w-4 h-4 text-[#8F8E8D]"
+                                            className="w-4 h-4 shrink-0 text-[#8E8D8C]"
                                             style={(provider as any).iconStyle}
                                         />
                                         <span>{provider.title}</span>
                                     </button>
                                 ))
                             ) : (
-                                <div className="px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]">
-                                    No matching options.
+                                <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
+                                    No options match
                                 </div>
                             )}
                         </div>
@@ -283,30 +314,32 @@ export const PromptInput: React.FC<
                     {isAuthenticated && isReposTriggered && !forceClose && (
                         <div
                             ref={dropdownRef}
-                            className={`absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 font-sans flex flex-col max-h-[300px] animate-in fade-in zoom-in-95 duration-150 ${dropdownPosition === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'}`}
+                            data-prompt-menu
+                            className={cn(
+                                sessionMenuPanelClass,
+                                'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] max-h-[300px] animate-popover-in',
+                                dropdownPosition === 'top'
+                                    ? 'bottom-[calc(100%+8px)]'
+                                    : 'top-[48px]'
+                            )}
                         >
-                            <div className="px-3 py-1.5 mb-0.5">
-                                <span className="text-[11.5px] font-medium text-[#8F8E8D]">
-                                    Repositories
-                                </span>
-                            </div>
                             {!isGithubConnected && !isReposLoading ? (
-                                <div className="px-3 py-2 text-[12.5px] text-[#8F8E8D] leading-relaxed">
+                                <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C] leading-relaxed whitespace-normal">
                                     <a
                                         href={githubConnectUrl}
                                         className="text-[#87B2F4] hover:text-[#A4C8FF] hover:underline underline-offset-2 transition-colors cursor-pointer font-medium"
                                     >
                                         Connect GitHub
                                     </a>{' '}
-                                    to see repos.
+                                    to see repositories
                                 </div>
                             ) : isReposLoading ? (
-                                <div className="px-3 py-2 text-[12.5px] text-[#8F8E8D]">
-                                    Loading...
+                                <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
+                                    Loading…
                                 </div>
                             ) : (
                                 <div
-                                    className="flex flex-col overflow-y-auto px-0.5 pb-0.5"
+                                    className="flex flex-col overflow-y-auto"
                                     style={{ scrollbarWidth: 'none' }}
                                 >
                                     {filteredRepos.length > 0 ? (
@@ -315,16 +348,17 @@ export const PromptInput: React.FC<
                                                 key={repoKey(repo)}
                                                 onMouseEnter={() => setSelectedIndex(idx)}
                                                 onClick={() => handleSelectRepo(repo)}
-                                                className={`flex items-start gap-3 px-3 py-1.5 rounded-xl transition-colors text-left w-full outline-none ${selectedIndex === idx ? 'bg-[#252525] dropdown-item-active' : 'hover:bg-[#252525]'}`}
+                                                className={cn(
+                                                    menuRowClass,
+                                                    'items-start',
+                                                    selectedIndex === idx &&
+                                                        'bg-[#2A2A2A] text-white dropdown-item-active'
+                                                )}
                                             >
-                                                <Icons.Github
-                                                    className={`w-4 h-4 mt-[2px] ${selectedIndex === idx ? 'text-[#EDEDEF]' : 'text-[#8F8E8D]'}`}
-                                                />
-                                                <div className="flex flex-col min-w-0 leading-tight gap-0.5">
-                                                    <span className="text-[12.5px] font-medium text-[#EDEDEF] truncate">
-                                                        {repo.name}
-                                                    </span>
-                                                    <span className="text-[11.5px] text-[#8F8E8D] truncate">
+                                                <Icons.Github className="w-4 h-4 mt-[2px] shrink-0 text-[#8E8D8C]" />
+                                                <div className="flex flex-col min-w-0">
+                                                    <span className="truncate">{repo.name}</span>
+                                                    <span className="text-[12px] text-[#8E8D8C] truncate">
                                                         {repo.owner.login}
                                                     </span>
                                                 </div>
@@ -346,26 +380,33 @@ export const PromptInput: React.FC<
                                                     htmlUrl: repoSearchQuery.startsWith('http')
                                                         ? repoSearchQuery
                                                         : `https://github.com/${repoSearchQuery}`,
-                                                    defaultBranch: 'main',
                                                 })
                                             }
-                                            className="flex items-start gap-3 px-3 py-1.5 rounded-xl transition-colors text-left w-full outline-none hover:bg-[#252525]"
+                                            className={cn(menuRowClass, 'items-start')}
                                         >
-                                            <Icons.Github className="w-4 h-4 mt-[2px] text-[#EDEDEF]" />
-                                            <div className="flex flex-col min-w-0 leading-tight gap-0.5">
-                                                <span className="text-[12.5px] font-medium text-[#EDEDEF] truncate">
-                                                    {repoSearchQuery}
-                                                </span>
-                                                <span className="text-[11.5px] text-[#8F8E8D] truncate">
+                                            <Icons.Github className="w-4 h-4 mt-[2px] shrink-0 text-[#8E8D8C]" />
+                                            <div className="flex flex-col min-w-0">
+                                                <span className="truncate">{repoSearchQuery}</span>
+                                                <span className="text-[12px] text-[#8E8D8C] truncate">
                                                     Use repository
                                                 </span>
                                             </div>
                                         </button>
                                     ) : (
-                                        <div className="px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]">
-                                            No repos found.
+                                        <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
+                                            No repositories
                                         </div>
                                     )}
+                                    {/* Q3: a repo left out of the GitHub App install is added there */}
+                                    <a
+                                        href={githubConnectUrl}
+                                        className={cn(
+                                            menuRowClass,
+                                            'text-[#8F8E8D] hover:text-[#EDEDEF] focus-visible:text-[#EDEDEF]'
+                                        )}
+                                    >
+                                        Add a repository on GitHub
+                                    </a>
                                 </div>
                             )}
                         </div>
@@ -386,20 +427,22 @@ export const PromptInput: React.FC<
                     {isAuthenticated && isSecretsTriggered && !forceClose && (
                         <div
                             ref={dropdownRef}
-                            className={`absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl p-1 shadow-lg shadow-black/40 font-sans flex flex-col max-h-[300px] animate-in fade-in zoom-in-95 duration-150 ${dropdownPosition === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'}`}
+                            data-prompt-menu
+                            className={cn(
+                                sessionMenuPanelClass,
+                                'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] max-h-[300px] animate-popover-in',
+                                dropdownPosition === 'top'
+                                    ? 'bottom-[calc(100%+8px)]'
+                                    : 'top-[48px]'
+                            )}
                         >
-                            <div className="px-3 py-1.5 mb-0.5">
-                                <span className="text-[11.5px] font-medium text-[#8F8E8D]">
-                                    Secrets
-                                </span>
-                            </div>
                             {isSecretsLoading ? (
-                                <div className="px-3 py-2 text-[12.5px] text-[#8F8E8D]">
-                                    Loading...
+                                <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
+                                    Loading…
                                 </div>
                             ) : (
                                 <div
-                                    className="flex flex-col overflow-y-auto px-0.5 pb-0.5"
+                                    className="flex flex-col overflow-y-auto"
                                     style={{ scrollbarWidth: 'none' }}
                                 >
                                     {filteredSecrets.length > 0 ? (
@@ -408,24 +451,32 @@ export const PromptInput: React.FC<
                                                 key={secret.id}
                                                 onMouseEnter={() => setSelectedIndex(idx)}
                                                 onClick={() => handleSelectSecret(secret)}
-                                                className={`flex items-start gap-3 px-3 py-1.5 rounded-xl transition-colors text-left w-full outline-none ${selectedIndex === idx ? 'bg-[#252525] dropdown-item-active' : 'hover:bg-[#252525]'}`}
+                                                className={cn(
+                                                    menuRowClass,
+                                                    secret.note && 'items-start',
+                                                    selectedIndex === idx &&
+                                                        'bg-[#2A2A2A] text-white dropdown-item-active'
+                                                )}
                                             >
                                                 <Lock
-                                                    className={`w-4 h-4 mt-[2px] ${selectedIndex === idx ? 'text-[#EDEDEF]' : 'text-[#8F8E8D]'}`}
+                                                    className={cn(
+                                                        'w-4 h-4 shrink-0 text-[#8E8D8C]',
+                                                        secret.note && 'mt-[2px]'
+                                                    )}
                                                 />
-                                                <div className="flex flex-col min-w-0 leading-tight gap-0.5">
-                                                    <span className="text-[12.5px] font-medium text-[#EDEDEF] truncate">
-                                                        {secret.name}
-                                                    </span>
-                                                    <span className="text-[11.5px] text-[#8F8E8D] truncate">
-                                                        {secret.note || 'Stored secret'}
-                                                    </span>
+                                                <div className="flex flex-col min-w-0">
+                                                    <span className="truncate">{secret.name}</span>
+                                                    {secret.note && (
+                                                        <span className="text-[12px] text-[#8E8D8C] truncate">
+                                                            {secret.note}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </button>
                                         ))
                                     ) : (
-                                        <div className="px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]">
-                                            No secrets found.
+                                        <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
+                                            No secrets
                                         </div>
                                     )}
                                 </div>
@@ -434,11 +485,41 @@ export const PromptInput: React.FC<
                     )}
                 </div>
 
+                {repoNote && (
+                    // S2: the server refused the repo or the branch. the text and chips stay
+                    <div
+                        role="status"
+                        className="px-5 pb-1.5 text-[12.5px] text-[#8F8E8D] animate-popover-in"
+                    >
+                        {repoNote.message}
+                        {repoNote.code === 'repo_not_visible' && (
+                            <>
+                                {' '}
+                                <a
+                                    href={githubConnectUrl}
+                                    className="text-[#87B2F4] hover:text-[#A4C8FF] hover:underline underline-offset-2 transition-colors"
+                                >
+                                    Add it in GitHub
+                                </a>
+                            </>
+                        )}
+                    </div>
+                )}
+
+                {gitlabNote && !repoNote && (
+                    <div
+                        role="status"
+                        className="px-5 pb-1.5 text-[12.5px] text-[#8F8E8D] animate-popover-in"
+                    >
+                        {gitlabNote}
+                    </div>
+                )}
+
                 {attachmentNote && (
                     // a refused file: one grey line, as the session box shows a note
                     <div
                         role="status"
-                        className="px-5 pb-1.5 text-[12.5px] text-[#8F8E8D] animate-in fade-in duration-150"
+                        className="px-5 pb-1.5 text-[12.5px] text-[#8F8E8D] animate-popover-in"
                     >
                         {attachmentNote}
                     </div>
@@ -454,11 +535,7 @@ export const PromptInput: React.FC<
                     onVoiceStateChange={handleVoiceStateChange}
                     isAuthenticated={isAuthenticated}
                     onOpenAuth={onOpenAuth}
-                    onOptionSelect={(trigger) => {
-                        const separator = input && !input.endsWith(' ') ? ' ' : ''
-                        handleInputChange((input || '') + separator + '@' + trigger)
-                        textareaRef.current?.focus()
-                    }}
+                    onOptionSelect={handleOptionSelect}
                     mode={mode}
                     selectedModel={selectedModel}
                     selectedProvider={selectedProvider}

@@ -94,7 +94,7 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({ onClose }) => 
                             aria-label="Amount in US dollars"
                             value={amountStr}
                             onChange={(e) => handleAmountChange(e.target.value)}
-                            className="w-full bg-transparent text-white text-3xl font-medium focus:outline-none placeholder-[#3A3A3A] tracking-tight"
+                            className="w-full bg-transparent text-white text-3xl font-medium focus:outline-none placeholder-[#7B7A79] tracking-tight"
                             placeholder="10"
                             disabled={isProcessing}
                             autoComplete="off"

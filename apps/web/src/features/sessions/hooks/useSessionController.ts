@@ -27,7 +27,6 @@ export const useSessionController = (
         setActiveProjectVersionId,
         setProjectLoadError,
         setMessages,
-        setProjectType,
         replaceGeneratedOutput,
         setGenerationPhase,
         setActiveOperation,
@@ -91,41 +90,6 @@ export const useSessionController = (
             }
             setMessages(uiMessages)
 
-            let resolvedType: 'generated' | 'github' | 'zip' = 'generated'
-            const firstMsg = uiMessages[0]
-            if (firstMsg && firstMsg.role === 'user') {
-                const content = firstMsg.content
-                if (
-                    content.startsWith('Importing GitHub repository') ||
-                    content === 'Imported project files'
-                ) {
-                    resolvedType = 'github'
-                } else if (content.startsWith('Uploading ZIP archive')) {
-                    resolvedType = 'zip'
-                }
-            }
-
-            if (resolvedType === 'generated') {
-                const projectPrompt = (
-                    detail.project?.prompt ||
-                    detail.session?.description ||
-                    ''
-                ).toLowerCase()
-                if (
-                    projectPrompt.includes('imported from') ||
-                    projectPrompt.startsWith('importing github repository')
-                ) {
-                    resolvedType = 'github'
-                } else if (
-                    projectPrompt.startsWith('uploading zip archive') ||
-                    projectPrompt.includes('project.zip')
-                ) {
-                    resolvedType = 'zip'
-                }
-            }
-
-            setProjectType(resolvedType)
-
             replaceGeneratedOutput(detail.generatedFiles || {})
             const vmStatus =
                 projectOrSession?.vmStatus ||
@@ -182,7 +146,6 @@ export const useSessionController = (
             setActiveProjectVersionId,
             setProjectLoadError,
             setMessages,
-            setProjectType,
             setGenerationPhase,
             setIsGenerating,
             setActiveOperation,
@@ -250,7 +213,7 @@ export const useSessionController = (
                 hydrateProjectDetail(detail)
             } catch (error) {
                 setProjectLoadError(
-                    error instanceof Error ? error.message : 'Failed to open project'
+                    error instanceof Error ? error.message : 'Could not open the session'
                 )
             } finally {
                 setIsProjectOpening(false)

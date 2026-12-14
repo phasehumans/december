@@ -110,7 +110,7 @@ export const OnboardingPage: React.FC = () => {
         return (
             <div className="fixed inset-0 z-[100] bg-[#141414] flex flex-col items-center justify-center font-sans p-6">
                 <div className="w-full max-w-[340px] flex flex-col items-center gap-4 text-center">
-                    <p className="text-[13px] text-[#888888]">
+                    <p className="text-[13px] text-[#8F8E8D]">
                         December could not load your setup.
                     </p>
                     <button
@@ -135,16 +135,15 @@ export const OnboardingPage: React.FC = () => {
                     stepCount={ONBOARDING_STEPS.length}
                     onBack={goBack}
                     onSkip={goNext}
-                    isWide={isWide}
                 />
             </div>
 
             <div className="flex-1 flex items-center justify-center p-6 md:p-10">
                 <motion.div
                     key={step}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.2, ease: 'easeOut' }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
                     className={`w-full ${isWide ? 'max-w-[880px]' : 'max-w-[340px]'}`}
                 >
                     <h1 className="mb-5 text-center font-sans text-[17px] font-medium tracking-[-0.015em] text-white">
@@ -180,7 +179,7 @@ export const OnboardingPage: React.FC = () => {
                     )}
 
                     {finishError && (
-                        <p className="mt-3 font-sans text-xs text-red-400 text-center">
+                        <p className="mt-3 font-sans text-[13px] text-[#F87171] text-center">
                             {finishError}
                         </p>
                     )}

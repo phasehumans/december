@@ -7,4 +7,5 @@ Icon=december-terminal
 Terminal=false
 StartupNotify=false
 X-December-Order=4
+X-December-Class=xfce4-terminal
 Categories=System;TerminalEmulator;

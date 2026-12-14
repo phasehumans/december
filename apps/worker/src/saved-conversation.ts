@@ -31,9 +31,14 @@ export interface SavedConversationStore {
     ): Promise<string[]>
 }
 
-/** true for the blocks of a notice row the server saved (screen give back, files dropped) */
-const isNoticeRow = (blocks: unknown): boolean =>
-    Array.isArray(blocks) && blocks.some((block: any) => block && block.type === 'notice')
+/**
+ * true for the blocks of a notice row the agent still has to read (screen give back, files
+ * dropped). A row marked `toldAgent` is left out: the run that followed it gave the words
+ * to the agent itself (a new sandbox, task-branch.ts), so they are in the conversation
+ */
+export const isNoticeRow = (blocks: unknown): boolean =>
+    Array.isArray(blocks) &&
+    blocks.some((block: any) => block && block.type === 'notice' && block.toldAgent !== true)
 
 export const prismaSavedConversationStore: SavedConversationStore = {
     find: async (sessionId) => {

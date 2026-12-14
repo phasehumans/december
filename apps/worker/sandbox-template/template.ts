@@ -14,9 +14,9 @@ const BROWSERS_PATH = '/opt/ms-playwright'
 
 /**
  * The December desktop (Computer tab): TigerVNC's Xvnc as the X screen and VNC server, the
- * Xfce window manager, task bar and notifications, Thunar, xfce4-terminal, Mousepad,
+ * Xfce window manager, top bar and notifications, Thunar, xfce4-terminal, Mousepad,
  * Ristretto, qpdfview, websockify, xdotool and ImageMagick. The desktop itself (wallpaper,
- * icons, right-click menu) is files/bin/december-desktop.
+ * icons, right-click menu, dock) is files/bin/december-desktop.
  */
 const DESKTOP_PACKAGES = [
     'tigervnc-standalone-server',
@@ -45,12 +45,26 @@ const DESKTOP_PACKAGES = [
     'python3-gi',
     'python3-gi-cairo',
     'gir1.2-gtk-3.0',
+    // the dock reads the open windows with libwnck
+    'gir1.2-wnck-3.0',
     'adwaita-icon-theme',
     'librsvg2-common',
     'xdg-utils',
     // screen recordings of the computer tool (DV3-B): x11grab + libx264 into MP4
     'ffmpeg',
 ]
+
+/** F4: editors for the user's shells; nano is the default (EDITOR, VISUAL) */
+const TERMINAL_PACKAGES = ['nano', 'vim-tiny']
+
+/** F5: the default ls colours with folders anyone can write to (ow, tw) in plain bold blue */
+const DIRCOLORS_COMMAND = [
+    'dircolors -p',
+    "sed -e 's/^OTHER_WRITABLE .*/OTHER_WRITABLE 01;34/' -e 's/^STICKY_OTHER_WRITABLE .*/STICKY_OTHER_WRITABLE 01;34/'",
+].join(' | ')
+
+/** the shell settings in files/profile.d, for login shells and every interactive bash */
+const SHELL_PROFILE = '/etc/profile.d/december-shell.sh'
 
 const GEIST_FILES = [
     'geist-sans/Geist-Regular.ttf',
@@ -93,7 +107,7 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
     .runCmd(
         [
             'apt-get update',
-            `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${DESKTOP_PACKAGES.join(' ')}`,
+            `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${DESKTOP_PACKAGES.join(' ')} ${TERMINAL_PACKAGES.join(' ')}`,
             'rm -rf /var/lib/apt/lists/*',
             // Geist, the font of the windows (WL-A), and Geist Mono for the terminal
             `cd /tmp && npm pack geist@${GEIST_VERSION} >/dev/null && tar xzf geist-${GEIST_VERSION}.tgz`,
@@ -109,6 +123,7 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
     .copy('files/themes/december', '/usr/share/themes/december/')
     .copy('files/applications', '/usr/share/applications/')
     .copy('files/xdg', '/etc/xdg/')
+    .copy('files/profile.d', '/etc/profile.d/')
     .copy('assets', '/usr/share/backgrounds/december/')
     .runCmd(
         [
@@ -121,6 +136,15 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
             'mkdir -p /home/user/Desktop /home/user/Downloads /home/user/.december /home/user/.config',
             'chown -R user:user /home/user/Desktop /home/user/Downloads /home/user/.december /home/user/.config',
             'chmod 700 /home/user/.december',
+            // F4 + F5: nano as the editor and the ls colours, in the Terminal tab (a login
+            // shell reads /etc/profile.d) and in xfce4-terminal (bash reads /etc/bash.bashrc).
+            // ~/.bashrc reads ~/.dircolors after that, so it holds the same colours
+            `chmod 644 ${SHELL_PROFILE}`,
+            `echo '[ -r ${SHELL_PROFILE} ] && . ${SHELL_PROFILE}' >> /etc/bash.bashrc`,
+            `${DIRCOLORS_COMMAND} > /home/user/.dircolors`,
+            'cp /home/user/.dircolors /root/.dircolors',
+            'chown user:user /home/user/.dircolors',
+            '(update-alternatives --set editor /bin/nano || true)',
         ],
         { user: 'root' }
     )

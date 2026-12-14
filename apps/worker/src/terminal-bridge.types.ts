@@ -10,6 +10,8 @@ export type TerminalStatus = 'none' | 'starting' | 'paused' | 'ready'
 export interface TerminalShellInfo {
     id: string
     name: string
+    /** the PTY's shell process, only when it runs (the web finds its child programs by it) */
+    pid?: number
 }
 
 /** what the shell menu of the web asks for (TM2-B) */

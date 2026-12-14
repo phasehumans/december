@@ -21,6 +21,11 @@ export interface ProvisionSandboxInput {
 export interface ProvisionSandboxResult {
     sandboxId: string
     isMock: boolean
+    /**
+     * set when this sandbox replaced another one of the session: what the agent of the run
+     * that follows must know (the old files are gone, which branch came back)
+     */
+    sandboxNote?: string
 }
 
 export interface ExecuteSandboxCommandInput {
@@ -74,6 +79,8 @@ export interface RunAgentSessionInput {
     stop?: RunStop
     /** the messages sent while this run works (#637): the agent reads them at its next turn */
     steering?: RunSteering
+    /** the sandbox of this run replaced another one: the words the agent reads first */
+    sandboxNote?: string
 }
 
 export interface DestroySandboxInput {
@@ -94,6 +101,16 @@ export interface EmitRunFailureInput {
 export interface PauseSandboxInput {
     sessionId: string
     sandboxId?: string
+}
+
+/** a sandbox that is about to be stopped: its work is saved first */
+export interface OpenSandboxForBackupInput {
+    sessionId: string
+    sandboxId: string
+}
+
+export interface SandboxStillThereInput {
+    sandboxId: string | null | undefined
 }
 
 export interface ResumeSandboxInput {
@@ -118,7 +135,8 @@ export interface WakeSandboxInput {
 }
 
 export type WakeSandboxResult = {
-    status: 'RUNNING' | 'GONE' | 'SKIPPED'
+    /** FAILED: the sandbox is still on E2B but did not wake now (it stays paused) */
+    status: 'RUNNING' | 'GONE' | 'SKIPPED' | 'FAILED'
     sandboxId?: string
 }
 

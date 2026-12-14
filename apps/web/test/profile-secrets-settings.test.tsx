@@ -85,7 +85,7 @@ const openAdd = async () => {
 
 /** the open Delete secret dialog (the Modal has no dialog role) */
 const deleteDialog = async () => {
-    const heading = await screen.findByRole('heading', { name: 'Delete secret' })
+    const heading = await screen.findByRole('heading', { name: 'Delete this secret?' })
     return heading.parentElement!.parentElement as HTMLElement
 }
 
@@ -93,11 +93,13 @@ const deleteDialog = async () => {
 const menuButtons = (id: string) =>
     within(rowOf(id)).getAllByRole('button', { name: /^Options for / })
 
-/** an item of the open ⋯ menu of a row (the ⋯ button has an aria-label, an item has none) */
-const menuItem = (id: string, label: string) => {
-    const item = within(rowOf(id))
-        .getAllByRole('button', { name: label })
-        .find((button) => !button.getAttribute('aria-label'))
+/** the rows of the open ⋯ menu. it is drawn over the page, outside the row (a list box
+ * clips its rows) */
+const openMenuItems = () => within(screen.getByRole('menu')).getAllByRole('menuitem')
+
+/** an item of the open ⋯ menu of a row */
+const menuItem = (_id: string, label: string) => {
+    const item = openMenuItems().find((button) => button.textContent === label)
     if (!item) throw new Error(`no menu item ${label}`)
     return item
 }
@@ -231,11 +233,12 @@ describe('secrets settings page', () => {
             const title = await screen.findByRole('heading', { name: 'No secrets yet' })
             // the padlock drawing and an Add secret button in the empty box
             expect(title.parentElement!.querySelector('svg')).not.toBeNull()
+            // no toolbar over an empty list: its own Add secret is the only one (R4)
             const adds = screen.getAllByRole('button', { name: 'Add secret' })
-            expect(adds.length).toBe(2)
+            expect(adds.length).toBe(1)
             expect(screen.queryByText('1 of 1')).toBeNull()
             expect(screen.queryByRole('button', { name: 'Rows per page' })).toBeNull()
-            fireEvent.click(adds[1]!)
+            fireEvent.click(adds[0]!)
             expect(await screen.findByPlaceholderText('SERVICE_USERNAME')).not.toBeNull()
         })
 
@@ -279,12 +282,14 @@ describe('secrets settings page', () => {
             fireEvent.click(
                 within(desktop).getByRole('button', { name: 'Options for DATABASE_URL' })
             )
-            expect(
-                within(desktop)
-                    .getAllByRole('button')
-                    .filter((b) => !b.getAttribute('aria-label'))
-                    .map((b) => b.textContent)
-            ).toEqual(['Show value', 'Copy value', 'Delete'])
+            expect(screen.getByRole('menu').getAttribute('aria-label')).toBe(
+                'Options for DATABASE_URL'
+            )
+            expect(openMenuItems().map((b) => b.textContent)).toEqual([
+                'Show value',
+                'Copy value',
+                'Delete',
+            ])
         })
 
         test('the skeleton preview shows the skeleton over the rows', async () => {
@@ -394,7 +399,7 @@ describe('secrets settings page', () => {
 
             choose('s10', 'Delete')
             const dialog = await deleteDialog()
-            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete secret' }))
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
             await waitFor(() => expect(deleted).toEqual([['KEY_11', null]]))
             await waitFor(() => expect(screen.getAllByText('$KEY_1').length).toBeGreaterThan(0))
@@ -767,7 +772,7 @@ describe('secrets settings page', () => {
             ).not.toBeNull()
             fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
             await waitFor(() =>
-                expect(screen.queryByRole('heading', { name: 'Delete secret' })).toBeNull()
+                expect(screen.queryByRole('heading', { name: 'Delete this secret?' })).toBeNull()
             )
             expect(deleted).toEqual([])
         })
@@ -780,7 +785,7 @@ describe('secrets settings page', () => {
             expect(
                 within(dialog).getByText('New sessions do not get $API_URL in Acme/Web.')
             ).not.toBeNull()
-            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete secret' }))
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
             await waitFor(() => expect(deleted).toEqual([['API_URL', 'acme/web']]))
             await waitFor(() => expect(() => rowOf('sec-web')).toThrow())
@@ -796,7 +801,7 @@ describe('secrets settings page', () => {
             await screen.findAllByText('$DATABASE_URL')
             choose('sec-db', 'Delete')
             const dialog = await deleteDialog()
-            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete secret' }))
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
             expect(await within(dialog).findByText('Secret not found')).not.toBeNull()
             expect(() => rowOf('sec-db')).not.toThrow()
         })
@@ -808,7 +813,7 @@ describe('secrets settings page', () => {
             await screen.findAllByText('value-of-DATABASE_URL-all')
             choose('sec-db', 'Delete')
             const dialog = await deleteDialog()
-            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete secret' }))
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
             await waitFor(() => expect(screen.queryByText('value-of-DATABASE_URL-all')).toBeNull())
         })
     })

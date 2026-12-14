@@ -149,17 +149,6 @@ export interface CreditsHistoryParams {
     timezone?: string
 }
 
-/** the spend of one model over the whole range */
-export interface UsageModel {
-    model: string
-    /** the name from the model list the server ships. null: show the id */
-    modelLabel: string | null
-    costInCents: number
-    totalTokens: number
-    /** the part of totalTokens that ran on the user's own keys */
-    ownKeyTokens: number
-}
-
 export interface CreditsHistoryResponse {
     // one page of events
     events: UsageEvent[]
@@ -170,8 +159,6 @@ export interface CreditsHistoryResponse {
     totals: UsageTotals
     days: UsageDay[]
     hours?: UsageHour[]
-    /** most spend first; older servers do not send it */
-    models?: UsageModel[]
 }
 
 const getOverview = () => {

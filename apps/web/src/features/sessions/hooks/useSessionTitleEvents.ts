@@ -6,7 +6,7 @@ import { getSharedSocket } from '@/features/generation/api/generation'
 import { readSessionTitleEvent, withSessionTitle } from '@/features/sessions/lib/sessionTitle'
 
 /**
- * The open session's title follows the worker: after the first run it swaps the title cut
+ * The open session's title follows the worker: when the first run starts it swaps the title cut
  * from the prompt for a short model-written one, and the header and lists show it at once.
  * The caches are changed here, not read again: the server clears its list cache on the same
  * event, so a read now could still get the old title.

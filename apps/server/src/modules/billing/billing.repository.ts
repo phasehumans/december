@@ -8,7 +8,6 @@ import type {
     ReferralPayout,
     UsageBucketSum,
     UsageFilter,
-    UsageModelSum,
     UsageTotals,
 } from './billing.types'
 
@@ -253,21 +252,6 @@ export const billingRepository = {
             WHERE ${usageConditions(filter)}
         `
         return rows[0] ?? { costInCents: 0, totalTokens: 0, sessions: 0 }
-    },
-
-    /** cost and tokens of each model in the range, most spend first. the cap keeps it short */
-    async sumUsageByModel(filter: UsageFilter): Promise<UsageModelSum[]> {
-        return prisma.$queryRaw<UsageModelSum[]>`
-            SELECT "model",
-                   COALESCE(SUM("costInCents") FILTER (WHERE "billingSource" = 'CREDITS'), 0)::float8 AS "costInCents",
-                   COALESCE(SUM("totalTokens"), 0)::float8 AS "totalTokens",
-                   COALESCE(SUM("totalTokens") FILTER (WHERE "billingSource" = 'OWN_KEY'), 0)::float8 AS "ownKeyTokens"
-            FROM "UsageEvent"
-            WHERE ${usageConditions(filter)}
-            GROUP BY "model"
-            ORDER BY 2 DESC, 3 DESC
-            LIMIT 20
-        `
     },
 
     /** the events of a csv export, newest first, with no more than `limit` rows */

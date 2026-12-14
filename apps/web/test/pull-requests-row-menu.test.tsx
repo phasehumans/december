@@ -243,7 +243,7 @@ describe('pull request row menu', () => {
         const menu = await openMenu('feat: ollama provider')
         expect(itemNames(menu)).toEqual([
             'Open on GitHub',
-            'New session in this repo',
+            'New session in this repository',
             'Copy link',
             'Edit tags',
             'Session insights',
@@ -321,9 +321,7 @@ describe('pull request row menu', () => {
         const menu = await openMenu('feat: ollama provider')
         fireEvent.click(within(menu).getByRole('menuitem', { name: 'Report session' }))
         expect(screen.queryByRole('menu')).toBeNull()
-        expect(
-            await screen.findByText('Tell us what went wrong. We get the session with your report.')
-        ).not.toBeNull()
+        expect(await screen.findByText('Tell us what went wrong.')).not.toBeNull()
     })
 
     test('Open on GitHub opens the pull request and not the session', async () => {
@@ -477,7 +475,7 @@ describe('pull request row sheet on phones', () => {
             const sheet = await screen.findByRole('dialog', { name: 'Pull request options' })
             const text = sheet.textContent ?? ''
             expect(text).toContain('Open on GitHub')
-            expect(text).toContain('New session in this repo')
+            expect(text).toContain('New session in this repository')
             expect(text).toContain('Edit tags')
             expect(text).toContain('Archive')
             expect(text).toContain('Delete')

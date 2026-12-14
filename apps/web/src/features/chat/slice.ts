@@ -1,6 +1,7 @@
 import { StateCreator } from 'zustand'
 
 import { errorFactsOf, type RunErrorFacts } from '@/features/chat/lib/runError'
+import { upsertSetupStep, type SetupStep } from '@/features/chat/lib/setupSteps'
 import { Message, MessageBlock } from '@/features/chat/types'
 import { OutputOperation } from '@/features/preview/types'
 
@@ -24,6 +25,8 @@ export interface ChatSlice {
         status: 'thinking' | 'building' | 'done' | 'error'
     ) => void
     setAssistantStatusMessage: (messageId: string, statusMessage?: string) => void
+    /** a step of the run's start (S3): a later event of the same step replaces it */
+    setAssistantSetupStep: (messageId: string, step: SetupStep) => void
     appendThinkingChunk: (messageId: string, chunk: string) => void
     appendStreamChunk: (messageId: string, chunk: string) => void
     addToolCallBlock: (
@@ -151,6 +154,12 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
             ...message,
             statusMessage: statusMessage || undefined,
             statusSetAt: statusMessage ? Date.now() : undefined,
+        }))
+    },
+    setAssistantSetupStep: (messageId, step) => {
+        get().updateAssistantMessage(messageId, (message) => ({
+            ...message,
+            setupSteps: upsertSetupStep(message.setupSteps ?? [], step),
         }))
     },
     appendThinkingChunk: (messageId, chunk) => {

@@ -113,6 +113,13 @@ export const SCREEN_SIZE_LIMITS = {
     step: 8,
 }
 
+/**
+ * SP5-B: the widest screen the tab asks for by itself. The agent's own screenshots are
+ * scaled to 1280 already, and 1600 x 1000 is 56% more pixels to encode and send. Full screen
+ * may still go to SCREEN_SIZE_LIMITS.maxWidth
+ */
+export const SCREEN_TAB_MAX_WIDTH = 1280
+
 /** the fixed sizes of ⋯ > Screen size */
 export const SCREEN_SIZE_PRESETS = [
     { width: 1024, height: 768 },
@@ -121,12 +128,17 @@ export const SCREEN_SIZE_PRESETS = [
 
 /**
  * SZ1-C: the screen size that takes the tab's shape: the stage's CSS width rounded to 8 and
- * clamped to 1024..1600, the height from the stage's shape, rounded to 8, 640..1200. Null
+ * clamped to 1024..`widest`, the height from the stage's shape, rounded to 8, 640..1200. Null
  * while the stage has no size
  */
-export const tabScreenSize = (stage: { width: number; height: number }) => {
+export const tabScreenSize = (
+    stage: { width: number; height: number },
+    /** SP5-B: 1280 in the tab, the server's limit in full screen */
+    widest: number = SCREEN_TAB_MAX_WIDTH
+) => {
     if (!(stage.width > 0) || !(stage.height > 0)) return null
-    const { minWidth, maxWidth, minHeight, maxHeight, step } = SCREEN_SIZE_LIMITS
+    const { minWidth, minHeight, maxHeight, step } = SCREEN_SIZE_LIMITS
+    const maxWidth = Math.max(minWidth, Math.min(widest, SCREEN_SIZE_LIMITS.maxWidth))
     const round = (value: number) => Math.round(value / step) * step
     const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
     const width = clamp(round(stage.width), minWidth, maxWidth)

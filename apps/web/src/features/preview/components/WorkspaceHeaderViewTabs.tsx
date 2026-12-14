@@ -3,6 +3,7 @@ import React from 'react'
 
 import { ComputerLiveDot } from './ComputerLiveDot'
 
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
@@ -44,7 +45,7 @@ const TAB_HINTS: Partial<Record<WorkspaceTabId, string>> = {
     changes: 'Files the agent changed',
     editor: 'Open and change files',
     desktop: "The session's computer, shared with the agent",
-    shell: 'A shell in the sandbox',
+    shell: 'A shell in the computer',
     artifacts: 'Plans, screenshots and files the agent shared',
     pull_requests: "This session's pull request",
 }
@@ -100,7 +101,11 @@ export const WorkspaceHeaderViewTabs: React.FC<WorkspaceHeaderViewTabsProps> = (
         <div className="flex items-center gap-1.5 relative">
             <button
                 onClick={onBack}
-                className="md:hidden p-1.5 text-[#91908F] hover:text-white mr-1 rounded-md hover:bg-white/5 transition-colors"
+                aria-label="Back"
+                className={cn(
+                    iconButtonClass,
+                    'md:hidden w-7 h-7 text-[#91908F] hover:text-white mr-1'
+                )}
             >
                 <ChevronLeft size={18} />
             </button>

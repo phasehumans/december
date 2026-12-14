@@ -143,39 +143,6 @@ beforeEach(() => {
     queueFails = false
 })
 
-describe('GET /billing/credits/history: models (AD1)', () => {
-    it('sums each model of the period, credits cost only, most cost first', async () => {
-        const res = await as(owner.token).get(`/billing/credits/history?${range}`)
-
-        expect(res.status).toBe(200)
-        expect(res.body.data.models).toEqual([
-            {
-                model: 'claude-sonnet-4-5',
-                modelLabel: 'Claude Sonnet 4.5',
-                costInCents: 150.5,
-                totalTokens: 1600,
-                ownKeyTokens: 0,
-            },
-            {
-                model: 'gpt-4-1-mini',
-                modelLabel: 'GPT-4.1 Mini',
-                // paid with the user's own key: no cost in december credits
-                costInCents: 0,
-                totalTokens: 5000,
-                ownKeyTokens: 5000,
-            },
-        ])
-    })
-
-    it('has no models for a period with no usage', async () => {
-        const res = await as(owner.token).get(
-            '/billing/credits/history?periodStart=2026-01-01T00:00:00.000Z&periodEnd=2026-01-31T00:00:00.000Z'
-        )
-        expect(res.status).toBe(200)
-        expect(res.body.data.models).toEqual([])
-    })
-})
-
 describe('GET /billing/credits/export (AD2)', () => {
     it("is a csv of the period with the user's rows only, oldest first", async () => {
         const res = await as(owner.token).get(`/billing/credits/export?${range}`)

@@ -203,6 +203,81 @@ describe('Setting Module Integration Tests', () => {
         expect(fb?.feedback).toBe('Everything works smoothly!')
     })
 
+    it('a session report saves its reason and the error card, with no note needed', async () => {
+        const session = await prisma.session.create({
+            data: { userId: testUserId, title: 'report test' },
+        })
+        try {
+            const res = await request(app)
+                .post('/api/v1/setting/feedback')
+                .set('x-forwarded-for', getRandomIP())
+                .set('Authorization', `Bearer ${accessToken}`)
+                .send({
+                    rating: null,
+                    kind: 'report',
+                    sessionId: session.id,
+                    feedback: '',
+                    reason: 'error',
+                    error: {
+                        code: 'RATE_LIMITED',
+                        provider: 'anthropic',
+                        providerName: 'Anthropic',
+                        title: 'Rate limit reached',
+                        text: 'x'.repeat(2500),
+                    },
+                })
+
+            expect(res.status).toBe(200)
+            const row = await prisma.feedback.findUnique({ where: { id: res.body.data.id } })
+            expect(row).toMatchObject({
+                kind: 'report',
+                sessionId: session.id,
+                feedback: '',
+                reason: 'error',
+            })
+            const saved = row?.error as Record<string, string>
+            expect(saved).toMatchObject({
+                code: 'RATE_LIMITED',
+                provider: 'anthropic',
+                providerName: 'Anthropic',
+                title: 'Rate limit reached',
+            })
+            // the server keeps at most 2000 characters of the error's text
+            expect(saved.text).toHaveLength(2000)
+        } finally {
+            await prisma.feedback.deleteMany({ where: { sessionId: session.id } })
+            await prisma.session.delete({ where: { id: session.id } })
+        }
+    })
+
+    it('refuses a bad reason, a reason on plain feedback, and a report with nothing in it', async () => {
+        const before = await prisma.feedback.count({ where: { userId: testUserId } })
+        const send = (body: Record<string, unknown>) =>
+            request(app)
+                .post('/api/v1/setting/feedback')
+                .set('x-forwarded-for', getRandomIP())
+                .set('Authorization', `Bearer ${accessToken}`)
+                .send(body)
+
+        const sessionId = '00000000-0000-4000-8000-000000000000'
+        const badReason = await send({
+            rating: null,
+            kind: 'report',
+            sessionId,
+            feedback: 'it broke',
+            reason: 'angry',
+        })
+        expect(badReason.status).toBe(400)
+
+        const reasonOnFeedback = await send({ rating: null, feedback: 'hi', reason: 'other' })
+        expect(reasonOnFeedback.status).toBe(400)
+
+        const empty = await send({ rating: null, kind: 'report', sessionId, feedback: '  ' })
+        expect(empty.status).toBe(400)
+
+        expect(await prisma.feedback.count({ where: { userId: testUserId } })).toBe(before)
+    })
+
     it('pull request settings: defaults, then a partial save that round-trips', async () => {
         const first = await request(app)
             .get('/api/v1/setting/pull-requests')

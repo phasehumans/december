@@ -1,15 +1,22 @@
 import React from 'react'
 
+import { cn } from '@/shared/lib/utils'
+
 // the ruler on the right edge of the chat column (review ASad69PiiDBpXN4highqE2, S1-S9), in the
-// look of the landing page scrollbar (apps/docs CustomScrollbar.astro):
-// - one long notch per message the user sent, two short notches between (S1-B). With fewer than
-//   2 or more than 24 messages it is the landing ruler: 17 fixed notches for "how far down"
-// - the notch of the message being read is 15x2 in #87B2F4 (S5-A); 60% opacity, full on hover
-// - click a long notch to jump to that message; drag along it to move between messages (S8-A);
-//   hover shows the first line of the message (S2-A)
-// - centred on the right edge, 175 tall (S3-A); only when the chat scrolls, the column is at
-//   least 360 wide and the area is tall enough (S4-C, S7-A). The parent hides the native bar
-//   while it shows (S6-A)
+// look of the landing page scrollbar (apps/docs CustomScrollbar.astro), made minimal in review
+// Sab6FZFxGMEBwurzRQtehV (M1-M7):
+// - one long notch per message the user sent, two short notches between (M1-B, then short
+//   notches added back on 2026-12-14). With fewer than 2 or more than 24 messages it is the
+//   landing ruler: 17 fixed notches for "how far down"
+// - notches 6px (long) and 3px (short); the notch of the message being read is 10x1.5 in
+//   #87B2F4 (M2-B, M3-A)
+// - shows while the chat scrolls or the pointer is on it, fades out 1.2 s after (M4-B); 60%
+//   opacity, full on hover
+// - click a notch to jump to that message; drag along it to move between messages (S8-A);
+//   hover shows the first line of the message (S2-A, M5-A)
+// - centred on the right edge, 8px per notch, 60 to 175 tall (M6-C); 16 wide (M7-B); only when
+//   the chat scrolls, the column is at least 360 wide and the area is tall enough (S4-C, S7-A).
+//   The parent hides the native bar while it shows (S6-A)
 
 /** the element of each user message carries this, with its first line as the value */
 export const USER_MESSAGE_ATTR = 'data-user-message'
@@ -17,11 +24,19 @@ export const USER_MESSAGE_ATTR = 'data-user-message'
 const MAX_TURN_NOTCHES = 24
 const MIN_COLUMN_WIDTH = 360
 const MIN_AREA_HEIGHT = 260
-const TRACK_HEIGHT = 175
+const NOTCH_GAP = 8
+const MIN_TRACK_HEIGHT = 60
+const MAX_TRACK_HEIGHT = 175
 const TRACK_PAD = 12
+const TRACK_WIDTH = 16
+const LONG_WIDTH = 6
+const SHORT_WIDTH = 3
 const MINOR_BETWEEN = 2
-// the landing ruler's notch widths
-const FIXED_WIDTHS = [10, 6, 4, 8, 4, 4, 8, 4, 4, 11, 4, 4, 8, 4, 4, 6, 10]
+const ACTIVE_WIDTH = 10
+const ACTIVE_HEIGHT = 1.5
+const HIDE_AFTER_MS = 1200
+// the landing ruler's cadence at the smaller size
+const FIXED_WIDTHS = [6, 4, 3, 5, 3, 3, 5, 3, 3, 7, 3, 3, 5, 3, 3, 4, 6]
 
 interface Notch {
     width: number
@@ -62,7 +77,7 @@ const turnNotches = (count: number): Notch[] => {
     return Array.from({ length: steps + 1 }, (_, i) => {
         const major = i % (MINOR_BETWEEN + 1) === 0
         return {
-            width: major ? 10 : 4,
+            width: major ? LONG_WIDTH : SHORT_WIDTH,
             major,
             at: i / steps,
             turn: major ? i / (MINOR_BETWEEN + 1) : null,
@@ -72,7 +87,7 @@ const turnNotches = (count: number): Notch[] => {
 
 const FIXED_NOTCHES: Notch[] = FIXED_WIDTHS.map((width, i) => ({
     width,
-    major: width >= 8,
+    major: width >= 5,
     at: i / (FIXED_WIDTHS.length - 1),
     turn: null,
 }))
@@ -92,6 +107,10 @@ export const steppedIndex = (progress: number, previous: number, total: number):
     if (raw < previous - 0.5 - band) return Math.max(Math.ceil(raw + band - 0.5), 0)
     return previous
 }
+
+/** the track grows 8px a notch, from 60 to 175 tall */
+export const trackHeight = (notchCount: number): number =>
+    Math.min(Math.max(notchCount * NOTCH_GAP, MIN_TRACK_HEIGHT), MAX_TRACK_HEIGHT)
 
 /** the message being read: the last one whose top is above 35% of the view */
 export const readingTurn = (
@@ -119,6 +138,10 @@ export const ChatScrollRuler: React.FC<ChatScrollRulerProps> = ({
     const [marks, setMarks] = React.useState<UserMark[]>([])
     const [active, setActive] = React.useState(-1)
     const [hover, setHover] = React.useState<number | null>(null)
+    // the ruler shows while the chat scrolls or the pointer is on it (M4-B)
+    const [awake, setAwake] = React.useState(false)
+    const hideTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    const pointerOnRef = React.useRef(false)
     const trackRef = React.useRef<HTMLDivElement | null>(null)
     const draggingRef = React.useRef(false)
     const activeRef = React.useRef(-1)
@@ -127,6 +150,24 @@ export const ChatScrollRuler: React.FC<ChatScrollRulerProps> = ({
     const notches = React.useMemo(
         () => (isTurnRuler ? turnNotches(marks.length) : FIXED_NOTCHES),
         [isTurnRuler, marks.length]
+    )
+    const height = trackHeight(notches.length)
+
+    /** shows the ruler, then hides it 1.2 s after, unless the pointer is on it */
+    const wake = React.useCallback(() => {
+        setAwake(true)
+        if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+        hideTimerRef.current = setTimeout(() => {
+            hideTimerRef.current = null
+            if (!pointerOnRef.current && !draggingRef.current) setAwake(false)
+        }, HIDE_AFTER_MS)
+    }, [])
+
+    React.useEffect(
+        () => () => {
+            if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+        },
+        []
     )
 
     const onShownChangeRef = React.useRef(onShownChange)
@@ -195,6 +236,7 @@ export const ChatScrollRuler: React.FC<ChatScrollRulerProps> = ({
         if (!container) return
         let frame = 0
         const onScroll = () => {
+            wake()
             if (frame) return
             frame = requestAnimationFrame(() => {
                 frame = 0
@@ -207,14 +249,14 @@ export const ChatScrollRuler: React.FC<ChatScrollRulerProps> = ({
             container.removeEventListener('scroll', onScroll)
             if (frame) cancelAnimationFrame(frame)
         }
-    }, [scrollRef, updateActive])
+    }, [scrollRef, updateActive, wake])
 
     /** the notch under the pointer; on the turn ruler, the nearest long one */
     const notchAt = (clientY: number): number => {
         const track = trackRef.current
         if (!track) return 0
         const rect = track.getBoundingClientRect()
-        const scale = rect.height / TRACK_HEIGHT || 1
+        const scale = rect.height / height || 1
         const usable = rect.height - 2 * TRACK_PAD * scale
         const progress = Math.min(Math.max((clientY - rect.top - TRACK_PAD * scale) / usable, 0), 1)
         const index = Math.round(progress * (notches.length - 1))
@@ -243,19 +285,27 @@ export const ChatScrollRuler: React.FC<ChatScrollRulerProps> = ({
     const hoverNotch = hover !== null ? notches[hover] : null
     const hoverLabel =
         isTurnRuler && hoverNotch && hoverNotch.turn !== null ? marks[hoverNotch.turn]?.label : null
-    const yOf = (at: number) => TRACK_PAD + at * (TRACK_HEIGHT - 2 * TRACK_PAD)
+    const yOf = (at: number) => TRACK_PAD + at * (height - 2 * TRACK_PAD)
 
     return (
         <div
-            className="pointer-events-none absolute inset-y-0 right-1.5 z-30 flex items-center select-none"
+            className={cn(
+                'pointer-events-none absolute inset-y-0 right-1.5 z-30 flex items-center select-none transition-opacity duration-300 motion-reduce:transition-none',
+                awake ? 'opacity-100' : 'opacity-0'
+            )}
             aria-hidden="true"
             data-chat-ruler
+            data-awake={awake || undefined}
         >
             <div className="relative">
                 <div
                     ref={trackRef}
-                    className="pointer-events-auto relative w-[22px] cursor-pointer touch-none opacity-60 transition-opacity duration-200 hover:opacity-100 motion-reduce:transition-none"
-                    style={{ height: TRACK_HEIGHT }}
+                    className="pointer-events-auto relative cursor-pointer touch-none opacity-60 transition-opacity duration-200 hover:opacity-100 motion-reduce:transition-none"
+                    style={{ height, width: TRACK_WIDTH }}
+                    onPointerEnter={() => {
+                        pointerOnRef.current = true
+                        wake()
+                    }}
                     onPointerDown={(e) => {
                         draggingRef.current = true
                         e.currentTarget.setPointerCapture(e.pointerId)
@@ -268,14 +318,20 @@ export const ChatScrollRuler: React.FC<ChatScrollRulerProps> = ({
                     }}
                     onPointerUp={(e) => {
                         draggingRef.current = false
+                        wake()
                         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
                             e.currentTarget.releasePointerCapture(e.pointerId)
                         }
                     }}
                     onPointerCancel={() => {
                         draggingRef.current = false
+                        wake()
                     }}
-                    onPointerLeave={() => setHover(null)}
+                    onPointerLeave={() => {
+                        pointerOnRef.current = false
+                        setHover(null)
+                        wake()
+                    }}
                 >
                     {notches.map((notch, i) => {
                         const isActive = i === active
@@ -287,8 +343,8 @@ export const ChatScrollRuler: React.FC<ChatScrollRulerProps> = ({
                                 className="absolute right-[3px] -translate-y-1/2 rounded-[1px] transition-[width,height,background-color] duration-200 ease-out motion-reduce:transition-none"
                                 style={{
                                     top: yOf(notch.at),
-                                    width: isActive ? 15 : notch.width,
-                                    height: isActive ? 2 : 1,
+                                    width: isActive ? ACTIVE_WIDTH : notch.width,
+                                    height: isActive ? ACTIVE_HEIGHT : 1,
                                     backgroundColor: isActive
                                         ? '#87B2F4'
                                         : notch.major
@@ -301,7 +357,7 @@ export const ChatScrollRuler: React.FC<ChatScrollRulerProps> = ({
                 </div>
                 {hoverLabel && hoverNotch && (
                     <div
-                        className="absolute right-[28px] -translate-y-1/2 max-w-[240px] truncate whitespace-nowrap rounded-lg border border-[#2E2D2C] bg-[#1E1E1E] px-2.5 py-1 text-[12px] text-[#D6D5D4] shadow-lg shadow-black/40"
+                        className="absolute right-[22px] -translate-y-1/2 max-w-[240px] truncate whitespace-nowrap rounded-lg border border-[#2E2D2C] bg-[#1E1E1E] px-2.5 py-1 text-[12px] text-[#D6D5D4] shadow-lg shadow-black/40"
                         style={{ top: yOf(hoverNotch.at) }}
                     >
                         {hoverLabel}

@@ -115,10 +115,10 @@ const CommandRun: React.FC<{ item: AgentCommand; isOld: boolean }> = ({ item, is
                 <pre className="m-0 font-mono whitespace-pre-wrap break-all text-[#A1A1AA]">
                     {text}
                     {isRunning && (
-                        // a still thin grey line while the command runs (only a focused shell blinks)
+                        // a still thin grey line while the command runs
                         <span
                             data-testid="agent-command-cursor"
-                            className="inline-block w-px h-[1.2em] align-[-0.25em] ml-0.5 bg-[#5E5D5C]"
+                            className="inline-block w-px h-[0.95em] align-[-0.15em] ml-0.5 bg-[#5E5D5C]"
                         />
                     )}
                 </pre>

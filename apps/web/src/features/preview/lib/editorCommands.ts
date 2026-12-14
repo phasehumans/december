@@ -1,11 +1,9 @@
 import { scoreFilePath } from './editorFiles'
 
-/** one action of the command list (LY3-A): ⌘⇧P, or `>` in ⌘P */
+/** one action of the command list (LY3-A): ⌘⇧P, or `>` in ⌘P. No key labels (K3-A) */
 export interface EditorCommand {
     id: string
     label: string
-    /** its keys, as the list shows them */
-    keys?: string
     run: () => void
     /** greyed when it can not run now (no file open, read only) */
     enabled: boolean
@@ -49,11 +47,8 @@ export interface EditorCommandHandlers {
     goToSymbol: () => void
     goToLine: () => void
     find: (replace: boolean) => void
-    searchInFiles: () => void
     format: () => void
     toggleWrap: () => void
-    fold: (kind: 'fold' | 'unfold' | 'foldAll' | 'unfoldAll') => void
-    addCursor: (where: 'above' | 'below') => void
     toggleProblems: () => void
     runCheck: () => void
     newFile: () => void
@@ -64,107 +59,52 @@ export interface EditorCommandHandlers {
     togglePreview: () => void
 }
 
-/** LY3-A: every action of the Editor with its keys */
+/** LY3-A: the useful actions of the Editor; S4-B: fold and more cursors stay on keys */
 export const editorCommands = (data: EditorCommandHandlers): EditorCommand[] => {
     const { hasEditor, canEdit } = data
     return [
-        { id: 'go-to-file', label: 'Go to file', keys: '⌘P', run: data.goToFile, enabled: true },
+        { id: 'go-to-file', label: 'Go to file', run: data.goToFile, enabled: true },
         {
             id: 'go-to-symbol',
             label: 'Go to symbol',
-            keys: '⌘⇧O',
             run: data.goToSymbol,
             enabled: hasEditor,
         },
         {
             id: 'go-to-line',
             label: 'Go to line',
-            keys: '⌃G',
             run: data.goToLine,
             enabled: hasEditor,
         },
-        { id: 'find', label: 'Find', keys: '⌘F', run: () => data.find(false), enabled: hasEditor },
+        { id: 'find', label: 'Find', run: () => data.find(false), enabled: hasEditor },
         {
             id: 'replace',
             label: 'Replace',
-            keys: '⌘⌥F',
             run: () => data.find(true),
             enabled: hasEditor && canEdit,
         },
         {
-            id: 'search-in-files',
-            label: 'Search in files',
-            keys: '⌘⇧F',
-            run: data.searchInFiles,
-            enabled: true,
-        },
-        {
             id: 'format',
             label: 'Format document',
-            keys: '⇧⌥F',
             run: data.format,
             enabled: hasEditor && canEdit,
         },
         {
             id: 'wrap',
             label: data.isWrapped ? 'Turn off word wrap' : 'Turn on word wrap',
-            keys: '⌥Z',
             run: data.toggleWrap,
-            enabled: hasEditor,
-        },
-        {
-            id: 'fold',
-            label: 'Fold',
-            keys: '⌘⌥[',
-            run: () => data.fold('fold'),
-            enabled: hasEditor,
-        },
-        {
-            id: 'unfold',
-            label: 'Unfold',
-            keys: '⌘⌥]',
-            run: () => data.fold('unfold'),
-            enabled: hasEditor,
-        },
-        {
-            id: 'fold-all',
-            label: 'Fold all',
-            keys: '⌃⌥[',
-            run: () => data.fold('foldAll'),
-            enabled: hasEditor,
-        },
-        {
-            id: 'unfold-all',
-            label: 'Unfold all',
-            keys: '⌃⌥]',
-            run: () => data.fold('unfoldAll'),
-            enabled: hasEditor,
-        },
-        {
-            id: 'cursor-above',
-            label: 'Add cursor above',
-            keys: '⌘⌥↑',
-            run: () => data.addCursor('above'),
-            enabled: hasEditor,
-        },
-        {
-            id: 'cursor-below',
-            label: 'Add cursor below',
-            keys: '⌘⌥↓',
-            run: () => data.addCursor('below'),
             enabled: hasEditor,
         },
         {
             id: 'problems',
             label: data.problemsShown ? 'Hide problems' : 'Show problems',
-            keys: '⌘⇧M',
             run: data.toggleProblems,
             enabled: true,
         },
         { id: 'check', label: 'Run check', run: data.runCheck, enabled: canEdit },
         { id: 'new-file', label: 'New file', run: data.newFile, enabled: canEdit },
         { id: 'new-folder', label: 'New folder', run: data.newFolder, enabled: canEdit },
-        { id: 'save', label: 'Save', keys: '⌘S', run: data.save, enabled: hasEditor && canEdit },
+        { id: 'save', label: 'Save', run: data.save, enabled: hasEditor && canEdit },
         {
             id: 'auto-save',
             label: data.autoSave ? 'Turn off auto save' : 'Turn on auto save',

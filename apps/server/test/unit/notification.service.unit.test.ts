@@ -41,16 +41,19 @@ describe('Notification Service - Unit Tests', () => {
     describe('getUnreadCount', () => {
         it('should return unread notification count for user', async () => {
             const original = notificationRepository.countUnreadNotifications
+            const originalWaiting = notificationRepository.countUnreadWaiting
             notificationRepository.countUnreadNotifications = (async (
                 _userId: string,
                 category?: string
             ) => (category === 'MENTION' ? 2 : 5)) as any
+            notificationRepository.countUnreadWaiting = (async () => 1) as any
 
             try {
                 const res = await notificationService.getUnreadCount({ userId: 'user-1' })
-                expect(res).toEqual({ count: 5, mentions: 2 })
+                expect(res).toEqual({ count: 5, mentions: 2, questions: 1 })
             } finally {
                 notificationRepository.countUnreadNotifications = original
+                notificationRepository.countUnreadWaiting = originalWaiting
             }
         })
     })
@@ -114,6 +117,21 @@ describe('Notification Service - Unit Tests', () => {
             } finally {
                 notificationRepository.findFirstNotification = originalFindFirst
                 notificationRepository.updateNotificationRead = originalUpdate
+            }
+        })
+    })
+
+    describe('markAsUnread', () => {
+        it('should throw AppError 404 if notification not found', async () => {
+            const originalFindFirst = notificationRepository.findFirstNotification
+            notificationRepository.findFirstNotification = (async () => null) as any
+
+            try {
+                await expect(
+                    notificationService.markAsUnread({ userId: 'user-1', id: 'non-existent' })
+                ).rejects.toThrow(new AppError('notification not found', 404))
+            } finally {
+                notificationRepository.findFirstNotification = originalFindFirst
             }
         })
     })

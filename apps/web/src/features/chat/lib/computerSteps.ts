@@ -14,9 +14,9 @@ const APP_NAMES: Record<string, string> = {
     chromium: 'Chromium',
     files: 'Files',
     terminal: 'Terminal',
-    'text-editor': 'Text Editor',
-    'image-viewer': 'Image Viewer',
-    'pdf-viewer': 'PDF Viewer',
+    'text-editor': 'Text editor',
+    'image-viewer': 'Image viewer',
+    'pdf-viewer': 'PDF viewer',
 }
 
 const TEXT_MAX = 30

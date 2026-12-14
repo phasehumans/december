@@ -237,10 +237,10 @@ const tabLabels = () => screen.getAllByRole('tab').map(labelOf)
 const tabNamed = (label: string) =>
     screen.getAllByRole('tab').find((tab) => tab.querySelector('.truncate')?.textContent === label)!
 
-const renderTab = (onAskAgent?: (text: string) => void) =>
+const renderTab = (onAskAgent?: (text: string) => void, isWorking = false) =>
     render(
         <QueryClientProvider client={newClient()}>
-            <ArtifactsWorkspace sessionId={SESSION} onAskAgent={onAskAgent} />
+            <ArtifactsWorkspace sessionId={SESSION} onAskAgent={onAskAgent} isWorking={isWorking} />
         </QueryClientProvider>
     )
 
@@ -421,13 +421,59 @@ describe('phone "+" tabs: Editor and Terminal', () => {
 })
 
 describe('the list', () => {
+    test('PU1-B: a "Shared" label over the files only when a plan is on top', async () => {
+        listed = [NOTE]
+        useAppStore.setState({ messages: [PLAN] })
+        const { unmount } = renderTab()
+        await waitFor(() => expect(screen.getAllByTestId('artifact-row')).toHaveLength(1))
+        expect(screen.getByText('Shared')).toBeTruthy()
+        unmount()
+        useAppStore.setState({ messages: [] })
+        renderTab()
+        await waitFor(() => expect(screen.getAllByTestId('artifact-row')).toHaveLength(1))
+        expect(screen.queryByText('Shared')).toBeNull()
+    })
+
+    test('PU2-C: the current ring turns only while December works', () => {
+        listed = []
+        useAppStore.setState({ messages: [PLAN] })
+        const { unmount } = renderTab(undefined, true)
+        expect(document.querySelectorAll('[data-live="true"]')).toHaveLength(1)
+        unmount()
+        renderTab(undefined, false)
+        expect(document.querySelector('[data-live="true"]')).toBeNull()
+    })
+
+    test('PU4-B: a finished plan folds to "Done · 3 steps", a click opens it', () => {
+        listed = []
+        useAppStore.setState({
+            messages: [
+                planMessage([
+                    ['one', 'done'],
+                    ['two', 'done'],
+                    ['three', 'done'],
+                ]),
+            ],
+        })
+        renderTab()
+        const row = screen.getByTestId('artifacts-plan-row')
+        expect(row.textContent).toContain('Done · 3 steps')
+        expect(row.getAttribute('aria-expanded')).toBe('false')
+        fireEvent.click(row)
+        expect(row.getAttribute('aria-expanded')).toBe('true')
+    })
+
     test('the plan row first, open on the checklist, then rows newest first', async () => {
         listed = [SCREENSHOT, NOTE]
         useAppStore.setState({ messages: [PLAN] })
         renderTab()
         const planRow = screen.getByTestId('artifacts-plan-row')
         expect(planRow.textContent).toContain('Plan')
-        expect(planRow.textContent).toContain('2 of 3 done')
+        expect(planRow.textContent).toContain('2 of 3')
+        // PU1-B: its own block with a line of one segment per step, no file thumbnail
+        const block = screen.getByTestId('artifacts-plan')
+        expect(block.querySelectorAll('i')).toHaveLength(3)
+        expect(block.textContent).not.toContain('plan')
         expect(planRow.getAttribute('aria-expanded')).toBe('true')
         expect(document.querySelector('[data-plan-checklist]')?.textContent).toContain(
             'Check it in the browser'
@@ -459,7 +505,7 @@ describe('the list', () => {
             timeout: 4000,
         })
         const before = (artifactsAPI.list as ReturnType<typeof mock>).mock.calls.length
-        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
         await waitFor(() =>
             expect((artifactsAPI.list as ReturnType<typeof mock>).mock.calls.length).toBe(
                 before + 1
@@ -651,6 +697,37 @@ describe('the ⋯ menu', () => {
         fireEvent.click(screen.getByRole('button', { name: 'More for login-fix.md' }))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Add to chat' }))
         expect(asked).toEqual(['Look at login-fix.md in Artifacts: '])
+    })
+
+    test('each list row has the same ⋯ menu, and it does not open the item', async () => {
+        listed = [NOTE, SCREENSHOT]
+        const asked: string[] = []
+        renderTab((text) => asked.push(text))
+        await waitFor(() => expect(screen.getAllByTestId('artifact-row')).toHaveLength(2))
+        fireEvent.click(screen.getByRole('button', { name: 'More for login-fix.md' }))
+        expect(screen.queryByTestId('artifact-open')).toBeNull()
+        expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual([
+            'Download',
+            'Copy link',
+            'Add to chat',
+            'Delete',
+        ])
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add to chat' }))
+        expect(asked).toEqual(['Look at login-fix.md in Artifacts: '])
+        expect(screen.queryByTestId('artifact-open')).toBeNull()
+    })
+
+    test('Delete from a list row asks first, then the row leaves and the list stays', async () => {
+        listed = [NOTE, SCREENSHOT]
+        renderTab()
+        await waitFor(() => expect(screen.getAllByTestId('artifact-row')).toHaveLength(2))
+        fireEvent.click(screen.getByRole('button', { name: 'More for login-fix.md' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+        expect(removed).toEqual([])
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+        await waitFor(() => expect(removed).toEqual([NOTE.id]))
+        await waitFor(() => expect(screen.getAllByTestId('artifact-row')).toHaveLength(1))
+        expect(screen.queryByTestId('artifact-open')).toBeNull()
     })
 })
 

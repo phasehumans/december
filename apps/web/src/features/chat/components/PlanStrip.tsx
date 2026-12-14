@@ -7,8 +7,8 @@ import type { PlanProgress } from '@/features/chat/lib/agentPlan'
 import { cn } from '@/shared/lib/utils'
 
 /**
- * The agent's plan on top of the prompt box while it works: one segment per step (green
- * done, blue current, grey to do), "Plan 1 of 3" and the current step. It shares the box's
+ * The agent's plan on top of the prompt box while it works: one segment per step (grey done,
+ * white current, dark to do: the checklist's colours, PU3-B review CaB4w3o48ULcjs1vjC6vMb), "Plan 1 of 3" and the current step. It shares the box's
  * look of the strip under the Home box, and its bottom edge tucks behind the box. A click opens the steps
  * above the row, a second click closes them.
  */
@@ -23,6 +23,7 @@ export const PlanStrip: React.FC<{ progress: PlanProgress }> = ({ progress }) =>
             {open && (
                 <PlanChecklist
                     progress={progress}
+                    live
                     className="max-h-[40vh] overflow-y-auto chat-scrollbar px-5 pt-2.5 pb-1"
                 />
             )}
@@ -39,9 +40,9 @@ export const PlanStrip: React.FC<{ progress: PlanProgress }> = ({ progress }) =>
                             className={cn(
                                 'h-[3px] w-4 min-w-[4px] shrink rounded-[2px]',
                                 item.status === 'done'
-                                    ? 'bg-[#7FCB9B]'
+                                    ? 'bg-[#8E8D8C]'
                                     : index === currentIndex
-                                      ? 'bg-[#87B2F4]'
+                                      ? 'bg-[#EDEDEF]'
                                       : 'bg-[#333333]'
                             )}
                         />

@@ -16,7 +16,8 @@ import { checkSavedMcpServer, readNameList } from './connections'
 import { E2BSandboxService } from './e2b-sandbox.service'
 import { startWorkerHeartbeat } from './heartbeat'
 import {
-    chargeRunUsage,
+    backUpRunWork,
+    handleAutonomousTaskBranchAndPr,
     processGrpcStream,
     publishRunEvent,
     subscribeToInterrupts,
@@ -32,6 +33,7 @@ import {
 } from './llm-source'
 import { readPreviousStatus, runMachineStart } from './machine-start'
 import { createMachineStartDeps } from './machine-start-deps'
+import { retrySessionPush } from './push-retry'
 import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steering'
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
 import { IdleSandboxSweeper } from './sandbox-limits'
@@ -39,7 +41,7 @@ import { ScreenRelayService } from './screen-relay.service'
 import { screenSleep } from './screen-sleep'
 import { createSandboxScreenSleeper } from './screen-sleep-sandbox'
 import { ScreenService } from './screen.service'
-import { nameSessionAfterRun } from './session-title'
+import { nameSessionAtRunStart } from './session-title'
 import {
     checkRunSpend,
     clearStaleHeldRun,
@@ -49,6 +51,7 @@ import {
 } from './spend-limits'
 import { TerminalBridgeService } from './terminal-bridge.service'
 import { WakeUpSweeper } from './wake-up-sweeper'
+import { backUpBeforeStop, waitForStoppedRun } from './work-backup'
 
 import type { RunSteering } from './run-steering'
 import type { RunStop } from './run-stop'
@@ -109,6 +112,16 @@ export const worker = new Worker(
         if (effectiveTaskType === 'sandbox_control') {
             const { action, sandboxId } = job.data
             if (action === 'stop' && sandboxId) {
+                // an admin stop keeps the session: its work goes to the task branch before
+                // the sandbox is gone. a session that is deleted sends no `backup`
+                if (job.data.backup === true && sessionId) {
+                    await backUpBeforeStop({
+                        sessionId,
+                        openSandbox: () =>
+                            E2BSandboxService.openSandboxForBackup({ sessionId, sandboxId }),
+                        backUp: backUpRunWork,
+                    })
+                }
                 await E2BSandboxService.destroySandbox({ sandboxId })
                 await prisma.session
                     .update({
@@ -156,14 +169,17 @@ export const worker = new Worker(
             // the pause that follows a stop (#637) must not pause the sandbox under an agent
             // that is still going to run: a prompt sent after the stop holds the session
             if (job.data.afterStop === true && sessionId) {
-                const markOwner = await redisConnection
-                    .get(runMarkKey(sessionId))
-                    .catch((error: unknown) => {
-                        console.warn('[WORKER ENGINE] could not read the run mark', error)
-                        return null
-                    })
                 const stoppedRunId =
                     typeof job.data.stoppedRunId === 'string' ? job.data.stoppedRunId : null
+                // the stopped run pushes its work before it ends: the pause waits for that
+                const markOwner = await waitForStoppedRun({
+                    stoppedRunId,
+                    readMarkOwner: () =>
+                        redisConnection.get(runMarkKey(sessionId)).catch((error: unknown) => {
+                            console.warn('[WORKER ENGINE] could not read the run mark', error)
+                            return null
+                        }),
+                })
                 if (!pausesAfterStop({ markOwner, stoppedRunId })) {
                     console.log(
                         `[WORKER ENGINE] Session '${sessionId}' has a new run. Leaving its sandbox as it is.`
@@ -173,6 +189,22 @@ export const worker = new Worker(
             }
             await E2BSandboxService.pauseSandbox({ sessionId, sandboxId })
             return { status: 'PAUSED' }
+        }
+
+        // Retry push on the "December lost access" card (R6)
+        if (effectiveTaskType === 'push_work') {
+            if (typeof sessionId !== 'string') return { status: 'SKIPPED', reason: 'no session' }
+            return retrySessionPush({
+                sessionId,
+                readSession: (id) =>
+                    prisma.session.findUnique({
+                        where: { id },
+                        select: { vmId: true, prBranch: true },
+                    }),
+                openSandbox: E2BSandboxService.openSandboxForBackup,
+                push: handleAutonomousTaskBranchAndPr,
+                publish: publishRunEvent,
+            })
         }
 
         // the old github job: github runs are normal sessions now (Session.githubRun)
@@ -364,6 +396,16 @@ export const worker = new Worker(
                 await stop.ready
                 const stoppedBy = stop.stoppedBy()
                 if (stoppedBy) return await endStoppedBeforeStart(stoppedBy)
+
+                // a session still on its prompt title gets a short title from a small model
+                // on December's key, while the sandbox starts. it is not charged to the user
+                nameSessionAtRunStart({
+                    sessionId,
+                    apiKey: process.env.ANTHROPIC_API_KEY,
+                    publish: (event) => publishRunEvent(sessionId, event),
+                }).catch((error: unknown) =>
+                    console.warn(`[WORKER ENGINE] could not name session ${sessionId}`, error)
+                )
             }
 
             // the model client, before a sandbox is provisioned. own key: the user's key,
@@ -542,6 +584,8 @@ export const worker = new Worker(
                 sessionId,
                 userId,
                 sandboxId: provisionResult.sandboxId,
+                // set when this sandbox replaced another: the agent reads it with the prompt
+                sandboxNote: provisionResult.sandboxNote,
                 prompt: String(job.data.prompt ?? ''),
                 workspaceDir: '/workspace',
                 token,
@@ -578,28 +622,9 @@ export const worker = new Worker(
                 billingSource,
                 stop,
                 steering,
-            })
-                .catch((e: any) =>
-                    console.error(`[WORKER ENGINE] Stream failed for session ${sessionId}`, e)
-                )
-                .then(async () => {
-                    // after the run, a session still on its prompt title gets a short
-                    // model-written one, as in the terminal. it is paid like a step of the run
-                    if (!runLlm || !runModel) return
-                    const llm = runLlm
-                    const titleModel = runModel
-                    await nameSessionAfterRun({
-                        sessionId,
-                        llm,
-                        model: titleModel,
-                        charge: (usage) =>
-                            chargeRunUsage(sessionId, usage, billingSource, publishRunEvent),
-                        publish: (event) => publishRunEvent(sessionId, event),
-                    })
-                })
-                .catch((error: unknown) =>
-                    console.warn(`[WORKER ENGINE] could not name session ${sessionId}`, error)
-                )
+            }).catch((e: any) =>
+                console.error(`[WORKER ENGINE] Stream failed for session ${sessionId}`, e)
+            )
 
             return { status: 'RUNNING', sandboxId: provisionResult.sandboxId, token }
         } catch (e: any) {

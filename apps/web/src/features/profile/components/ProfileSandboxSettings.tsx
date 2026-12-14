@@ -261,13 +261,13 @@ export const ProfileSandboxSettings: React.FC = () => {
         if (runningQuery.isError && !items) {
             return (
                 <LoadError
-                    text="Could not load the running sandboxes."
+                    text="Could not load the running computers."
                     onRetry={() => void runningQuery.refetch()}
                 />
             )
         }
         if (running.length === 0) {
-            return <SettingsEmptyArt art="sandbox" title="No sandbox runs now" small />
+            return <SettingsEmptyArt art="sandbox" title="No computer runs now" small />
         }
         return (
             <>
@@ -307,7 +307,7 @@ export const ProfileSandboxSettings: React.FC = () => {
                             </button>
                         )
                         const error = state?.error && (
-                            <span role="alert" className={`${listRowNoteClass} text-red-400`}>
+                            <span role="alert" className={`${listRowNoteClass} text-[#F87171]`}>
                                 {state.error}
                             </span>
                         )
@@ -406,18 +406,20 @@ export const ProfileSandboxSettings: React.FC = () => {
     }
 
     return (
-        <SettingsPage title="Sandbox" subtitle={PAGE_SUBTITLES.sandbox}>
+        <SettingsPage title="Computer" subtitle={PAGE_SUBTITLES.sandbox}>
             <SettingsSection
                 title="Limits"
-                description="When a sandbox stops, and when old sessions are archived."
+                description="When a computer stops, and when old sessions are archived."
                 bare
             >
                 {renderLimits()}
             </SettingsSection>
 
+            <BlockedCommandsSection />
+
             <SettingsSection
                 title="Running now"
-                description="Sandboxes that use credits right now."
+                description="Computers that use credits right now."
                 action={
                     running.length > 1 ? (
                         <button
@@ -440,7 +442,7 @@ export const ProfileSandboxSettings: React.FC = () => {
             >
                 <div className={listBoxClass}>{renderRunning()}</div>
                 {(stopAll.isError || (stopAll.data?.failed ?? 0) > 0) && (
-                    <span role="alert" className={`${listRowNoteClass} text-red-400`}>
+                    <span role="alert" className={`${listRowNoteClass} text-[#F87171]`}>
                         {stopAll.isError
                             ? errorText(stopAll.error, 'Could not stop. Try again.')
                             : `${stopAll.data?.failed} did not stop. Try again.`}
@@ -448,12 +450,10 @@ export const ProfileSandboxSettings: React.FC = () => {
                 )}
             </SettingsSection>
 
-            <BlockedCommandsSection />
-
             <ConfirmModal
                 isOpen={confirmStopAll}
-                title={`Stop all ${running.length} sandboxes?`}
-                body="Each run ends and its sandbox pauses. The files stay, and a new prompt starts it again."
+                title={`Stop all ${running.length} computers?`}
+                body="Each run ends and its computer pauses. The files stay, and a new prompt starts it again."
                 confirmLabel="Stop all"
                 onClose={() => setConfirmStopAll(false)}
                 onConfirm={() => {
@@ -465,13 +465,13 @@ export const ProfileSandboxSettings: React.FC = () => {
             {/* ui only: a second machine size needs its own E2B template and a price */}
             {isPreview && (
                 <SettingsSection
-                    title="Machine size"
-                    description="The size of each new sandbox."
+                    title="Computer size"
+                    description="The size of each new computer."
                     action={<DemoPill />}
                 >
                     <SettingsRow label="Size">
                         <ChoiceGroup
-                            label="Machine size"
+                            label="Computer size"
                             options={SIZE}
                             value={size}
                             onChange={setSize}

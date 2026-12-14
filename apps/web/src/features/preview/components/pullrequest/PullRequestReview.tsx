@@ -35,7 +35,7 @@ import {
 import { actorName } from '@/features/preview/lib/pullRequestReview'
 import { webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
-import { BottomSheet } from '@/shared/components/ui/BottomSheet'
+import { BottomSheet, SheetHeader } from '@/shared/components/ui/BottomSheet'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { useDelayedFlag } from '@/shared/lib/useDelayedFlag'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -145,19 +145,9 @@ const PullRequestHeader: React.FC<{
     const commits = detail?.commits
     const author = detail ? actorName(detail.author) : null
     return (
-        <div
-            className={cn(
-                'flex items-start gap-3',
-                isPhone ? 'px-3.5 pt-2' : 'px-[22px] pt-[18px]'
-            )}
-        >
+        <div className={cn('flex items-start gap-3', isPhone ? 'px-4 pt-2' : 'px-4 pt-4')}>
             <div className="min-w-0 flex-1">
-                <h1
-                    className={cn(
-                        'm-0 font-semibold tracking-[-0.01em] text-white',
-                        isPhone ? 'text-[16px]' : 'text-[18px]'
-                    )}
-                >
+                <h1 className={cn('m-0 text-[16px] font-medium text-white')}>
                     {title}
                     {givenTitle && (
                         <span className="font-normal text-[#8E8D8C]"> #{summary.number}</span>
@@ -213,7 +203,7 @@ const ViewSkeleton: React.FC = () => (
 const ViewError: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
     <WorkspaceEmptyState art="loadError" title="Could not load this view">
         <button type="button" onClick={onRetry} className={listActionButtonClass}>
-            Retry
+            Try again
         </button>
     </WorkspaceEmptyState>
 )
@@ -416,10 +406,7 @@ export const PullRequestReview: React.FC<PullRequestReviewProps> = ({
                 <div
                     role="tablist"
                     aria-label="Pull request views"
-                    className={cn(
-                        'flex gap-0.5 overflow-x-auto no-scrollbar border-b border-[#262626]',
-                        isPhone ? 'px-2.5 pt-2' : 'px-[18px] pt-3.5'
-                    )}
+                    className="mt-3 flex h-9 shrink-0 items-center gap-1 overflow-x-auto no-scrollbar border-b border-[#262626] px-3.5"
                 >
                     {TABS.map(({ id, label }) => {
                         const isActive = tab === id
@@ -434,10 +421,10 @@ export const PullRequestReview: React.FC<PullRequestReviewProps> = ({
                                     if (id !== 'files') setCommitSha(null)
                                 }}
                                 className={cn(
-                                    '-mb-px shrink-0 border-b-2 px-2.5 py-2 text-[13px] font-medium cursor-pointer transition-colors',
+                                    'shrink-0 rounded-md px-2.5 py-1 text-[13px] font-medium cursor-pointer transition-colors',
                                     isActive
-                                        ? 'border-[#EDEDEF] text-white'
-                                        : 'border-transparent text-[#91908F] hover:text-[#EDEDED]'
+                                        ? 'bg-[#262626] text-white'
+                                        : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
                                 )}
                             >
                                 {label}
@@ -450,7 +437,7 @@ export const PullRequestReview: React.FC<PullRequestReviewProps> = ({
                         )
                     })}
                 </div>
-                <div className={cn(isPhone ? 'p-3' : 'px-[22px] pt-4 pb-[22px]')}>
+                <div className="px-4 py-4">
                     {showSide ? (
                         <div className="grid grid-cols-[minmax(0,1fr)_200px] gap-[22px]">
                             <div className="min-w-0">{renderView()}</div>
@@ -464,7 +451,10 @@ export const PullRequestReview: React.FC<PullRequestReviewProps> = ({
             {bottomBar && (
                 <div
                     data-testid="pr-bottom-bar"
-                    className="flex shrink-0 gap-1.5 border-t border-[#262626] bg-[#1c1c1c] px-3 py-2.5"
+                    className={cn(
+                        'flex shrink-0 gap-1.5 border-t border-[#262626] bg-[#1c1c1c] px-3 py-2.5',
+                        isPhone && 'pb-[max(10px,env(safe-area-inset-bottom))]'
+                    )}
                 >
                     {bottomBar}
                 </div>
@@ -476,13 +466,15 @@ export const PullRequestReview: React.FC<PullRequestReviewProps> = ({
                         onClose={() => setSheet(null)}
                         ariaLabel="Merge"
                     >
-                        <div className="p-3">
+                        <SheetHeader title="Merge" />
+                        <div className="px-3 pb-3">
                             <MergeBox
                                 sessionId={sessionId}
                                 detail={detail}
                                 timeline={timeline.data}
                                 checks={checks.data?.checks}
                                 onSendToChat={sendToChat}
+                                isPhone
                             />
                         </div>
                     </BottomSheet>

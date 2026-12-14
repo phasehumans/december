@@ -75,7 +75,7 @@ export const AdminOverview: React.FC<{ onOpen: AdminOpen }> = ({ onOpen }) => {
             <ErrorLine error={refresh.error} />
             <section
                 aria-label="Today"
-                className="bg-[#191919] border border-[#242323] rounded-xl px-4 py-4 grid grid-cols-2 md:grid-cols-5 gap-x-6 gap-y-5"
+                className="bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl px-4 py-4 grid grid-cols-2 md:grid-cols-5 gap-x-6 gap-y-5"
             >
                 <Stat
                     label="Signups today"
@@ -101,7 +101,7 @@ export const AdminOverview: React.FC<{ onOpen: AdminOpen }> = ({ onOpen }) => {
             </section>
 
             <AdminSection title="Needs you">
-                <div className="bg-[#191919] border border-[#242323] rounded-xl overflow-hidden flex flex-col divide-y divide-[#242323]">
+                <div className="bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl overflow-hidden flex flex-col divide-y divide-[#2A2A2A]">
                     {needs.map((item) => (
                         <button
                             key={item.label}
@@ -114,7 +114,7 @@ export const AdminOverview: React.FC<{ onOpen: AdminOpen }> = ({ onOpen }) => {
                                 <span
                                     className={
                                         item.count > 0
-                                            ? 'text-[13.5px] text-[#F2C07B] tabular-nums'
+                                            ? 'text-[13.5px] text-[#E5B567] tabular-nums'
                                             : 'text-[13.5px] text-[#7B7A79] tabular-nums'
                                     }
                                 >

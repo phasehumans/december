@@ -18,6 +18,15 @@ export const pushedBranchOf = (pullRequest: any | null | undefined): string | nu
         ? pullRequest.headRef
         : null
 
+/**
+ * S8: a run with changes in a session with no repo ends as `local` with reason `no_repo`:
+ * one grey line where the pull request card goes. `no_access` has its own error card.
+ */
+export const notPushedLineOf = (pullRequest: any | null | undefined): string | null =>
+    pullRequest?.state === 'local' && pullRequest?.reason === 'no_repo'
+        ? 'Not pushed: this session has no repo.'
+        : null
+
 /** the store entry for a read of the server: the pull request, or the pushed branch */
 export const toStoredPullRequest = (res: {
     pullRequest: any | null

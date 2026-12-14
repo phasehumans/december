@@ -15,7 +15,8 @@ const distance = (a: React.Touch, b: React.Touch) =>
 
 /**
  * DT13-A: pinch to zoom the watched screen on a phone, one finger moves it while zoomed.
- * The screen is watch only there, so the touches never reach the computer.
+ * The Computer tab now uses usePhoneZoom (MB2-B: the same pinch, with a double tap, the
+ * follow and capture handlers); nothing shows a screen with this one any more.
  */
 export const usePinchZoom = (enabled: boolean) => {
     const [zoom, setZoom] = React.useState<Zoom>(NONE)

@@ -3,7 +3,6 @@ import {
     ChevronLeft,
     UserCircle,
     CreditCard,
-    FileClock,
     ArrowUpRight,
     KeyRound,
     FileText,
@@ -52,15 +51,16 @@ import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-const navIconClass = 'w-[18px] h-[18px]'
+// the rows of the app sidebar (Sidebar.tsx): 17px icons, 30px rows (L1)
+const navIconClass = 'w-[17px] h-[17px]'
 
 const actionErrorMessage = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
 
 const navItemClass = (active: boolean) =>
     cn(
-        'flex items-center gap-3 px-3 py-1.5 rounded-[10px] text-[13px] font-medium text-[#D6D5C9] transition-colors whitespace-nowrap shrink-0 cursor-pointer',
-        active ? 'bg-[#242323]' : 'hover:bg-[#191919]'
+        'flex items-center gap-2.5 px-2.5 h-[30px] rounded-[9px] text-[13px] font-medium text-[#D6D5C9] transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+        active ? 'bg-[#1F1F1F]' : 'hover:bg-[#1C1C1C]'
     )
 
 interface SettingsNavItem {
@@ -99,7 +99,7 @@ const NAV_ITEMS: SettingsNavItem[] = [
         icon: <Icons.GitPullRequest className={navIconClass} strokeWidth={1.5} />,
     },
     {
-        label: 'Sandbox',
+        label: 'Computer',
         to: `/settings/${getSlugForProfileTab('Sandbox')}`,
         tabs: ['Sandbox'],
         icon: <Box className={navIconClass} strokeWidth={1.5} />,
@@ -144,17 +144,12 @@ const NAV_ITEMS: SettingsNavItem[] = [
 
 const NAV_LINKS = [
     {
-        label: 'Changelog',
-        path: '/docs/changelog',
-        icon: <FileClock className={navIconClass} strokeWidth={1.5} />,
-    },
-    {
-        label: 'Privacy Policy',
+        label: 'Privacy policy',
         path: '/privacy',
         icon: <FileText className={navIconClass} strokeWidth={1.5} />,
     },
     {
-        label: 'Terms of Service',
+        label: 'Terms of service',
         path: '/terms',
         icon: <FileText className={navIconClass} strokeWidth={1.5} />,
     },
@@ -275,7 +270,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
         (profileError instanceof Error
             ? profileError.message
             : profileError
-              ? 'Failed to load profile'
+              ? 'Could not load your profile'
               : null)
 
     const renderTabContent = () => {
@@ -365,20 +360,20 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
             <div className="flex w-full h-full bg-[#141414] md:bg-[#100E12] overflow-hidden p-0 md:p-[8px] no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                 <div className="flex flex-col md:flex-row w-full h-full bg-[#141414] rounded-none md:rounded-lg border-0 md:border md:border-[#242323] overflow-hidden no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                     {/* Desktop sidebar: visible only on md: and up */}
-                    <div className="hidden md:flex w-[220px] shrink-0 border-r border-[#242323] flex-col py-4 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
+                    <div className="hidden md:flex w-[200px] shrink-0 border-r border-[#242323] flex-col py-4 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                         {/* the same paddings as the list under it, so the arrow sits over the
                             icons and the word over the labels */}
                         <div className="px-3 mb-6">
                             <button
                                 onClick={onBack}
-                                className="flex items-center gap-3 text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#191919] px-3 py-1 rounded-lg text-[13px] font-medium transition-colors cursor-pointer"
+                                className="flex items-center gap-2.5 text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#1C1C1C] px-2.5 h-[30px] rounded-[9px] text-[13px] font-medium transition-colors cursor-pointer"
                             >
                                 <ChevronLeft className={navIconClass} />
                                 Back
                             </button>
                         </div>
 
-                        <div className="flex flex-col gap-[2px] px-3 overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
+                        <div className="flex flex-col gap-[1px] px-3 overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                             {NAV_ITEMS.map((item) => (
                                 <button
                                     key={item.label}
@@ -408,7 +403,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                                     }}
                                     className={cn(navItemClass(false), 'justify-between')}
                                 >
-                                    <span className="flex items-center gap-3">
+                                    <span className="flex items-center gap-2.5">
                                         {link.icon}
                                         {link.label}
                                     </span>

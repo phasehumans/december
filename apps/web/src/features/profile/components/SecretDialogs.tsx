@@ -5,7 +5,7 @@ import {
     toSecretName,
 } from '@december/shared/secrets'
 import { Eye, EyeOff } from 'lucide-react'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 
 import { SettingsSelect } from './SettingsUi'
 
@@ -74,8 +74,14 @@ export const AddSecretModal: React.FC<{
     useInOptions: UseInOption[]
     onClose: () => void
     onSubmit: (input: AddSecretInput) => Promise<unknown>
-}> = ({ isOpen, secrets, useInOptions, onClose, onSubmit }) => {
+    /** a name to start with, like a secret a plugin needs (Connections, IN2) */
+    initialName?: string
+}> = ({ isOpen, secrets, useInOptions, onClose, onSubmit, initialName }) => {
     const [name, setName] = useState('')
+    // each time the dialog opens for a named secret, the name field starts with it
+    useEffect(() => {
+        if (isOpen && initialName) setName(initialName)
+    }, [isOpen, initialName])
     const [value, setValue] = useState('')
     const [note, setNote] = useState('')
     const [useIn, setUseIn] = useState(ALL_REPOSITORIES)
@@ -267,7 +273,7 @@ export const DeleteSecretModal: React.FC<{
         <Modal
             isOpen={Boolean(secret)}
             onClose={close}
-            title="Delete secret"
+            title="Delete this secret?"
             description={shown ? `New sessions do not get $${shown.name}${where}.` : undefined}
             variant="premium"
             showLogo={false}
@@ -275,12 +281,7 @@ export const DeleteSecretModal: React.FC<{
         >
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
                 <FormError>{error}</FormError>
-                <ModalActions
-                    onCancel={close}
-                    submitLabel="Delete secret"
-                    isPending={isPending}
-                    danger
-                />
+                <ModalActions onCancel={close} submitLabel="Delete" isPending={isPending} danger />
             </form>
         </Modal>
     )

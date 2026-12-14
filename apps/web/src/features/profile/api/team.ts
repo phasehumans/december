@@ -101,7 +101,8 @@ const removeMember = (userId: string, teamId?: string) =>
         method: 'DELETE',
     })
 
-const getAudit = (page = 1) => apiRequest<AuditPage>(`/team/audit?page=${page}&limit=50`)
+const getAudit = (page = 1, limit = 50) =>
+    apiRequest<AuditPage>(`/team/audit?page=${page}&limit=${limit}`)
 
 /** the csv file of the audit log. the browser opens it with the sign-in cookie */
 const auditExportUrl = () => `${API_BASE_URL}/team/audit/export`

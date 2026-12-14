@@ -8,7 +8,7 @@ import { PictureWindow, Stage, WindowHeader } from './Stage'
 import { cn } from '@/shared/lib/utils'
 
 // V3-B: the crew's pull request on GitHub (dark theme colours), with December's inbox in front.
-// phones: the inbox drops below the pull request so neither is cut off.
+// phones: the pull request as wide as the screen and the inbox under it, so nothing is covered.
 const prIcon =
     'M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z'
 const checkIcon =
@@ -23,13 +23,15 @@ const GhCheck = () => (
 const branch = 'rounded-[5px] bg-[#388bfd26] px-[5px] font-mono text-[10.5px] text-[#4493f8]'
 
 export const CheckInPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => (
-    <Stage width={isPhone ? 447 : 600} height={isPhone ? 360 : 300}>
+    <Stage width={isPhone ? 370 : 600} height={isPhone ? 410 : 300}>
         <div
-            className="absolute left-4 overflow-hidden rounded-[10px] border border-[#3d444d] bg-[#0d1117] text-[12px] leading-[1.5] text-[#f0f6fc] shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+            className="absolute overflow-hidden rounded-[10px] border border-[#3d444d] bg-[#0d1117] text-[12px] leading-[1.5] text-[#f0f6fc] shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
             style={{
                 top: isPhone ? 0 : 16,
-                width: 380,
-                height: 262,
+                left: isPhone ? 10 : 16,
+                width: isPhone ? 350 : 380,
+                // phones: the card ends under its button, desktop keeps the inbox's overlap room
+                height: isPhone ? 214 : 262,
                 fontFamily:
                     "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
             }}
@@ -70,8 +72,7 @@ export const CheckInPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => (
         </div>
 
         <PictureWindow
-            className="w-[284px]"
-            style={{ left: isPhone ? 120 : 300, top: isPhone ? 178 : 96 }}
+            style={isPhone ? { left: 10, right: 10, top: 226 } : { left: 300, top: 96, width: 284 }}
         >
             <WindowHeader>Inbox</WindowHeader>
             <div className="flex flex-col gap-1.5 p-2">
@@ -80,7 +81,7 @@ export const CheckInPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => (
                         key={row.name}
                         className={cn(
                             'flex items-start gap-2.5 rounded-[10px] border border-[#242424] bg-[#1C1C1C] px-2.5 py-2',
-                            'animate-[chatRise_300ms_ease-out_both] motion-reduce:animate-none'
+                            'animate-chat-rise motion-reduce:animate-none'
                         )}
                         style={{ animationDelay: `${200 + i * 280}ms` }}
                     >

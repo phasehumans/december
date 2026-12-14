@@ -175,12 +175,15 @@ describe('the Changes tab', () => {
         expect(await screen.findByTestId('changes-totals')).not.toBeNull()
     })
 
-    test('a lockfile and a big file start closed with Load diff; small files open', () => {
+    test('a lockfile and a big file start closed, with no Load diff row; small files open', () => {
         useAppStore.setState({ gitDiff: `${LOCK}${BIG}${NEW_FILE}` })
         render(<ChangesWorkspace />)
         const lock = screen.getByTestId('diff-file-bun.lock')
         expect(lock.getAttribute('data-expanded')).toBe('false')
-        expect(within(lock).getByText('Lockfile')).not.toBeNull()
+        // no tags after names (FH1) and no "Load diff" row under a closed file
+        expect(within(lock).queryByText('Lockfile')).toBeNull()
+        expect(within(lock).queryByText(/changed lines/)).toBeNull()
+        expect(within(lock).queryByRole('button', { name: 'Load diff' })).toBeNull()
         expect(screen.getByTestId('diff-file-src/big.ts').getAttribute('data-expanded')).toBe(
             'false'
         )
@@ -189,24 +192,56 @@ describe('the Changes tab', () => {
                 .getByTestId('diff-file-apps/server/src/lib/rate-limit.ts')
                 .getAttribute('data-expanded')
         ).toBe('true')
-        fireEvent.click(within(lock).getByRole('button', { name: 'Load diff' }))
+        // the header opens it, like any file
+        fireEvent.click(within(lock).getByRole('button', { name: /^bun\.lock/ }))
         expect(lock.getAttribute('data-expanded')).toBe('true')
     })
 
-    test('tags: New, Binary, Renamed; a binary row says so, no git header lines', () => {
+    test('Collapse all while any file is open; Expand all leaves big files closed (CL1, CL2)', () => {
+        useAppStore.setState({ gitDiff: `${LOCK}${BIG}${NEW_FILE}` })
+        render(<ChangesWorkspace />)
+        const lock = screen.getByTestId('diff-file-bun.lock')
+        const small = screen.getByTestId('diff-file-apps/server/src/lib/rate-limit.ts')
+        // the lockfile and the big file are closed, one small file is open: Collapse all
+        fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+        expect(small.getAttribute('data-expanded')).toBe('false')
+        fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+        expect(small.getAttribute('data-expanded')).toBe('true')
+        expect(lock.getAttribute('data-expanded')).toBe('false')
+        expect(screen.getByTestId('diff-file-src/big.ts').getAttribute('data-expanded')).toBe(
+            'false'
+        )
+        expect(screen.getByRole('button', { name: 'Collapse all' })).not.toBeNull()
+    })
+
+    test('Expand all opens a lone big file, since there is nothing else to open', () => {
+        useAppStore.setState({ gitDiff: LOCK })
+        render(<ChangesWorkspace />)
+        fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+        expect(screen.getByTestId('diff-file-bun.lock').getAttribute('data-expanded')).toBe('true')
+    })
+
+    test('unified only: no Unified / Split switch (DB1)', () => {
+        useAppStore.setState({ gitDiff: NEW_FILE })
+        render(<ChangesWorkspace />)
+        expect(screen.queryByRole('radiogroup', { name: 'Diff view' })).toBeNull()
+        expect(screen.queryByRole('radio', { name: 'Split' })).toBeNull()
+    })
+
+    test('no tags (FH1); a binary or renamed file says so in its body, no git header lines', () => {
         useAppStore.setState({ gitDiff: `${NEW_FILE}${BINARY}${RENAME}` })
         render(<ChangesWorkspace />)
         expect(
-            within(screen.getByTestId('diff-file-apps/server/src/lib/rate-limit.ts')).getByText(
+            within(screen.getByTestId('diff-file-apps/server/src/lib/rate-limit.ts')).queryByText(
                 'New'
             )
-        ).not.toBeNull()
+        ).toBeNull()
         const logo = screen.getByTestId('diff-file-public/logo.png')
-        expect(within(logo).getByText('Binary')).not.toBeNull()
+        expect(within(logo).queryByText('Binary')).toBeNull()
         expect(within(logo).getByText('Binary file, not shown.')).not.toBeNull()
         expect(logo.textContent).not.toContain('diff --git')
         const renamed = screen.getByTestId('diff-file-apps/server/src/lib/session-store.ts')
-        expect(within(renamed).getByText('Renamed')).not.toBeNull()
+        expect(within(renamed).queryByText('Renamed')).toBeNull()
         expect(renamed.textContent).toContain('Renamed from apps/server/src/lib/store.ts')
         // no "+38 Added" words: counts are numbers
         expect(document.body.textContent).not.toContain('Added')

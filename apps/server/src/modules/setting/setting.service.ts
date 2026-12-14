@@ -10,7 +10,13 @@ import { notificationService } from '../notification/notification.service'
 import { sessionService } from '../session/session.service'
 
 import { settingRepository } from './setting.repository'
-import { toOnboardingStep, toPreferences, toSandboxSettings } from './setting.utils'
+import {
+    FEEDBACK_REASON_LABELS,
+    toFeedbackError,
+    toOnboardingStep,
+    toPreferences,
+    toSandboxSettings,
+} from './setting.utils'
 
 const settingSelect = {
     id: true,
@@ -325,7 +331,7 @@ const completeOnboarding = async (data: CompleteOnboarding) => {
 }
 
 const submitFeedback = async (data: SubmitFeedback) => {
-    const { userId, rating, feedback, kind, sessionId } = data
+    const { userId, rating, feedback, kind, sessionId, reason, error } = data
     const existingUser = await settingRepository.findUserByIdForExistCheck(userId)
 
     if (!existingUser) {
@@ -342,13 +348,26 @@ const submitFeedback = async (data: SubmitFeedback) => {
         feedback,
         kind,
         sessionId: sessionId ?? null,
+        // a reason and an error come only with a report (the schema refuses them otherwise)
+        ...(kind === 'report' && reason ? { reason } : {}),
+        ...(kind === 'report' && error ? { error: toFeedbackError(error) } : {}),
     })
 
     // A2: the admins see it in their December inbox (no email)
     try {
-        const text = feedback.replace(/\s+/g, ' ').trim()
+        const note = feedback.replace(/\s+/g, ' ').trim()
         const title = kind === 'report' ? 'Session report' : 'Feedback'
         const session = sessionId ? ` (session ${sessionId})` : ''
+        // "Error · Rate limit reached (RATE_LIMITED) · it stops every time"
+        const text = [
+            kind === 'report' && reason ? FEEDBACK_REASON_LABELS[reason] : null,
+            kind === 'report' && error
+                ? `${error.title}${error.code ? ` (${error.code})` : ''}`
+                : null,
+            note || null,
+        ]
+            .filter(Boolean)
+            .join(' · ')
         await notificationService.sendNotificationToAdmins({
             title: rating ? `${title} (${rating})` : title,
             message: `${existingUser.email}${session}: ${text.length > 200 ? `${text.slice(0, 199)}…` : text}`,

@@ -305,9 +305,9 @@ describe('PR tab: Conversation (M1)', () => {
     test('the method menu lists what the repo allows, squash first', async () => {
         renderTab()
         fireEvent.click(await screen.findByRole('button', { name: 'Merge method' }))
-        const items = screen.getAllByRole('menuitemradio').map((item) => item.textContent)
+        const items = screen.getAllByRole('menuitemcheckbox').map((item) => item.textContent)
         expect(items).toEqual(['Squash and merge', 'Merge pull request'])
-        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Merge pull request' }))
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Merge pull request' }))
         fireEvent.click(screen.getByRole('button', { name: 'Merge pull request' }))
         fireEvent.click(screen.getByRole('button', { name: 'Confirm merge' }))
         await waitFor(() =>
@@ -714,7 +714,7 @@ describe('PR tab: live, states, GitLab', () => {
         expect(
             await screen.findByText('GitHub rate limit reached. Try again at 14:05.')
         ).not.toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
         expect(await screen.findByText('Archiving a session now stops its sandbox.')).not.toBeNull()
     })
 

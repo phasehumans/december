@@ -1,5 +1,3 @@
-import { addCursorAbove, addCursorBelow } from '@codemirror/commands'
-import { foldAll, foldCode, unfoldAll, unfoldCode } from '@codemirror/language'
 import { closeSearchPanel, searchPanelOpen } from '@codemirror/search'
 import { EditorSelection, EditorState, type Extension, type Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -8,8 +6,8 @@ import { AlignLeft, Save, WrapText } from 'lucide-react'
 import React from 'react'
 
 import { EditorBar, EditorLoading } from './editor/EditorBar'
-import { EditorSidebar, type SidebarView } from './editor/EditorSidebar'
-import { Breadcrumb, EditorTabs } from './editor/EditorTabs'
+import { EditorSidebar } from './editor/EditorSidebar'
+import { EditorTabs } from './editor/EditorTabs'
 import { Explorer } from './editor/Explorer'
 import { FindWidget } from './editor/FindWidget'
 import { ImageView } from './editor/ImageView'
@@ -59,6 +57,7 @@ import {
     detectIndent,
     firstFileToOpen,
     folderOf,
+    ignoredRows,
     isMarkdownFile,
     isPictureFile,
     isSvgFile,
@@ -106,6 +105,7 @@ import { sessionAPI } from '@/features/sessions/api/session'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { menuIconClass } from '@/features/sessions/components/SessionMenu'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
+import { cn } from '@/shared/lib/utils'
 
 /** a file asked for from outside the tab: /open, "Open in Editor" in Changes */
 export interface EditorRequest {
@@ -213,8 +213,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     const [phoneFilesShown, setPhoneFilesShown] = React.useState(() =>
         readPhoneFilesShown(sessionId)
     )
-    const [sidebarView, setSidebarView] = React.useState<SidebarView>('explorer')
-    const [searchFocus, setSearchFocus] = React.useState<{ id: number; seed: string } | null>(null)
     const [openFolders, setOpenFolders] = React.useState<Set<string>>(
         () => new Set(initialTabs.activePath ? parentFolders(initialTabs.activePath) : [])
     )
@@ -291,6 +289,12 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
 
     const isReady = machineStatus === 'ready'
     const hasMachine = machineStatus !== 'none'
+    /**
+     * P1-A: a paused or starting computer covers the whole tab with its drawing, like the
+     * Terminal. The editor stays mounted under it, so unsaved text, the cursor and the scroll
+     * are there again after Resume (P4-A, P5-A)
+     */
+    const isCovered = machineStatus === 'paused' || machineStatus === 'starting'
     const isDirty = activePath ? dirtyPaths.has(activePath) : false
     // the desktop sidebar always shows; a phone has its Files list (I9)
     const sidebarShown = isPhone ? phoneFilesShown : true
@@ -349,6 +353,14 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     )
     const markers = React.useMemo(() => changeMarkers(diffs), [diffs])
     const foldersWithChanges = React.useMemo(() => changedFolders(markers.keys()), [markers])
+    const ignoredRowSet = React.useMemo(
+        () =>
+            ignoredRows({
+                files: listQuery.data?.files ?? [],
+                ignored: listQuery.data?.ignored ?? [],
+            }),
+        [listQuery.data]
+    )
     const tree = React.useMemo(
         () => buildEditorTree(listQuery.data?.files ?? [], newFolders),
         [listQuery.data, newFolders]
@@ -765,6 +777,42 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         void refetchFile()
     }, [openDiff, activePath, refetchFile])
 
+    // the file list follows the machine: new files of December show without a reload. it is
+    // read again when the session's changed files move (after a short wait, as they come in
+    // bursts) and each time the tab shows
+    const changedKey = React.useMemo(
+        () =>
+            diffs
+                .map((d) => `${d.action}:${d.filePath}`)
+                .sort()
+                .join('\n'),
+        [diffs]
+    )
+    const refetchList = listQuery.refetch
+    const hasList = Boolean(listQuery.data)
+    const lastChangedRef = React.useRef(changedKey)
+    React.useEffect(() => {
+        if (lastChangedRef.current === changedKey) return
+        lastChangedRef.current = changedKey
+        if (!isReady || !hasList) return
+        const timer = setTimeout(() => void refetchList(), 800)
+        return () => clearTimeout(timer)
+    }, [changedKey, isReady, hasList, refetchList])
+
+    // the tab shows again: the list, and the open file when it has no unsaved text (a file
+    // changed in the Terminal has no new diff to say so)
+    const wasVisibleRef = React.useRef(isVisible)
+    React.useEffect(() => {
+        const was = wasVisibleRef.current
+        wasVisibleRef.current = isVisible
+        if (!isVisible || was || !isReady) return
+        if (hasList) void refetchList()
+        const path = loadedPathRef.current
+        if (path && path === activePathRef.current && !dirtyRef.current.has(path)) {
+            void refetchFile()
+        }
+    }, [isVisible, isReady, hasList, refetchList, refetchFile])
+
     // CA3: the change bars of the open file, from its diff; a tab with unsaved text keeps
     // its bars (they move with the typing) until its diff moves
     const lastBarsRef = React.useRef<{ path: string | null; diff: string }>({
@@ -980,18 +1028,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             onFolderDeleted,
         })
 
-    /** FL5-A: Replace all changed these files: the open ones without unsaved text read again */
-    const onReplaced = React.useCallback(
-        (paths: string[]) => {
-            for (const raw of paths) {
-                const path = cleanEditorPath(raw)
-                if (dirtyRef.current.has(path)) continue
-                void queryClient.invalidateQueries({ queryKey: ['session-file', sessionId, path] })
-            }
-        },
-        [queryClient, sessionId]
-    )
-
     // ---------- boxes: ⌘P (and its modes), find, word wrap, problems ----------
 
     const openQuickOpen = React.useCallback((prefix = '') => {
@@ -1008,7 +1044,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         })
     }, [sessionId])
 
-    /** the picked text, when it is one short line: the seed of a search */
+    /** the picked text, when it is one short line: the seed of a find */
     const pickedText = React.useCallback(() => {
         const view = viewRef.current
         if (!view || !loadedPathRef.current) return ''
@@ -1016,11 +1052,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         const text = view.state.sliceDoc(range.from, range.to)
         return text && !text.includes('\n') ? text.slice(0, 200) : ''
     }, [])
-
-    const openSearch = React.useCallback(() => {
-        setSidebarView('search')
-        setSearchFocus({ id: Date.now(), seed: pickedText() })
-    }, [pickedText])
 
     const openFind = React.useCallback(
         (replace: boolean) => {
@@ -1064,7 +1095,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     }
 
     React.useEffect(() => {
-        if (!isVisible) return
+        if (!isVisible || isCovered) return
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.defaultPrevented) return
             const key = event.code?.startsWith('Key')
@@ -1089,9 +1120,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 if (event.shiftKey && !desktop) return
                 event.preventDefault()
                 openQuickOpen(event.shiftKey ? '>' : '')
-            } else if (key === 'f' && event.shiftKey && desktop) {
-                event.preventDefault()
-                openSearch()
             } else if (key === 'o' && event.shiftKey && desktop && loadedPathRef.current) {
                 event.preventDefault()
                 openQuickOpen('@')
@@ -1102,7 +1130,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [isVisible, openQuickOpen, openSearch, toggleProblems])
+    }, [isVisible, isCovered, openQuickOpen, toggleProblems])
 
     /** runs a CodeMirror command on the open file, then gives it the focus back */
     const runOnView = React.useCallback((command: (view: EditorView) => boolean) => {
@@ -1133,32 +1161,17 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 goToSymbol: () => openQuickOpen('@'),
                 goToLine: () => openQuickOpen(':'),
                 find: openFind,
-                searchInFiles: openSearch,
                 format: () => void format(),
                 toggleWrap,
-                fold: (kind) =>
-                    runOnView(
-                        kind === 'fold'
-                            ? foldCode
-                            : kind === 'unfold'
-                              ? unfoldCode
-                              : kind === 'foldAll'
-                                ? foldAll
-                                : unfoldAll
-                    ),
-                addCursor: (where) =>
-                    runOnView(where === 'above' ? addCursorAbove : addCursorBelow),
                 toggleProblems,
                 runCheck: () => {
                     setProblemsShown(true)
                     void runCheck()
                 },
                 newFile: () => {
-                    setSidebarView('explorer')
                     setCreateRequest({ id: Date.now(), isFolder: false })
                 },
                 newFolder: () => {
-                    setSidebarView('explorer')
                     setCreateRequest({ id: Date.now(), isFolder: true })
                 },
                 save: () => void save(),
@@ -1181,10 +1194,8 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             activeMode,
             openQuickOpen,
             openFind,
-            openSearch,
             format,
             toggleWrap,
-            runOnView,
             toggleProblems,
             runCheck,
             save,
@@ -1208,7 +1219,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             return filterCommands(commands, typed).map((command) => ({
                 id: command.id,
                 label: command.label,
-                keys: command.keys,
                 disabled: !command.enabled,
             }))
         }
@@ -1313,23 +1323,16 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     // ---------- the screen ----------
 
     if (!hasMachine) {
-        return <WorkspaceEmptyState art="terminal" title="No sandbox running" />
-    }
-    if (machineStatus === 'starting' && !activePath) {
-        return <WorkspaceEmptyState art="starting" title="Starting the computer…" />
+        return <WorkspaceEmptyState art="editor" title="No computer running" />
     }
 
     const isPicture = activeMode === 'picture'
     const isPreview = activeMode === 'preview'
     const isLoaded = Boolean(activePath && loadedPath === activePath)
     const showEditor = isLoaded && activeMode === 'text'
-    const readOnlyLabel = !isReady
-        ? machineStatus === 'paused'
-            ? 'Paused, read only'
-            : 'Read only'
-        : file?.binary || file?.truncated
-          ? 'Read only'
-          : null
+    // a paused or starting computer covers the whole tab (P1-A), so only a file that can not be
+    // typed in says so
+    const readOnlyLabel = file?.binary || file?.truncated ? 'Read only' : null
     const explorerProps = {
         tree,
         hasList: Boolean(listQuery.data),
@@ -1337,13 +1340,12 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         error: listQuery.error,
         isReady,
         isStarting: machineStatus === 'starting',
-        onResume: machineStatus === 'paused' ? onResume : undefined,
-        isResuming,
         activePath,
         openFolders,
         onOpenFolders: setOpenFolders,
         markers,
         foldersWithChanges,
+        ignored: ignoredRowSet,
         onOpen: (path: string, preview: boolean) => openFile(path, { preview }),
         onRefresh: () => void listQuery.refetch(),
         onCreate: createFile,
@@ -1441,7 +1443,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 className={showEditor ? 'flex-1 min-h-0 overflow-hidden' : 'hidden'}
             />
             {!activePath && (
-                <WorkspaceEmptyState art="changes" title="No file open">
+                <WorkspaceEmptyState art="editor" title="No file open">
                     <button
                         type="button"
                         onClick={() => openQuickOpen()}
@@ -1553,6 +1555,31 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             />
         ) : null
 
+    // P1-A, P2-A, P3-A: the paused drawing with Resume, then the starting drawing
+    const cover = isCovered && (
+        <div data-testid="editor-cover" className="absolute inset-0 z-50 flex">
+            {machineStatus === 'starting' ? (
+                <WorkspaceEmptyState art="starting" title="Starting the computer…" />
+            ) : (
+                <WorkspaceEmptyState art="editorPaused" title="The computer is paused">
+                    {onResume && (
+                        <button
+                            type="button"
+                            onClick={onResume}
+                            disabled={isResuming}
+                            className={cn(
+                                listActionButtonClass,
+                                'disabled:opacity-60 disabled:cursor-default'
+                            )}
+                        >
+                            {isResuming ? 'Resuming…' : 'Resume'}
+                        </button>
+                    )}
+                </WorkspaceEmptyState>
+            )}
+        </div>
+    )
+
     if (isPhone) {
         return (
             <div
@@ -1562,7 +1589,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 {phoneFilesShown && (
                     <aside
                         aria-label="Files"
-                        className="w-[200px] shrink-0 border-r border-[#242323] overflow-y-auto overflow-x-hidden py-2 px-1.5 [scrollbar-width:thin]"
+                        className="w-[200px] shrink-0 border-r border-[#242323] overflow-y-auto overflow-x-hidden py-2 px-1.5 [scrollbar-width:thin] [scrollbar-color:#333_transparent]"
                     >
                         <Explorer {...explorerProps} variant="phone" />
                     </aside>
@@ -1575,8 +1602,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                         isDirty={isDirty}
                         isSaving={isSaving}
                         readOnlyLabel={readOnlyLabel}
-                        onResume={machineStatus === 'paused' ? onResume : undefined}
-                        isResuming={isResuming}
                         onQuickOpen={() => openQuickOpen()}
                         actions={viewSwitch}
                     />
@@ -1585,17 +1610,16 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     {addToChatButton}
                 </div>
                 {quickOpen}
+                {cover}
             </div>
         )
     }
 
-    const explorerHasResume = sidebarView === 'explorer'
     const editorRows: MenuRowSpec[] = [
         {
             id: 'format',
             label: 'Format document',
             icon: <AlignLeft className={menuIconClass} />,
-            keys: '⇧⌥F',
             disabled: !hasEditor || !canEdit,
             onClick: () => void format(),
         },
@@ -1603,7 +1627,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             id: 'wrap',
             label: 'Word wrap',
             icon: <WrapText className={menuIconClass} />,
-            keys: '⌥Z',
             checked: isWrapped,
             disabled: !hasEditor,
             onClick: toggleWrap,
@@ -1624,9 +1647,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             className="flex-1 min-h-0 flex bg-[var(--ws-bg,#191919)] relative"
         >
             <EditorSidebar
-                sessionId={sessionId}
-                view={sidebarView}
-                onViewChange={setSidebarView}
                 width={layout.width}
                 onWidthChange={(width, done) => {
                     const next = { ...layout, width }
@@ -1634,9 +1654,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     if (done) writeExplorerLayout(sessionId, next)
                 }}
                 explorer={explorerProps}
-                searchFocus={searchFocus}
-                onOpenMatch={(path, line) => openFile(path, { line, preview: true })}
-                onReplaced={onReplaced}
             />
 
             <div ref={mainRef} className="flex-1 min-w-0 flex flex-col relative">
@@ -1649,11 +1666,9 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     onClose={requestClose}
                     onCloseOthers={closeOthers}
                     onCopyPath={copyPath}
-                    onQuickOpen={() => openQuickOpen()}
                     editorRows={editorRows}
                     endActions={viewSwitch}
                 />
-                {activePath && <Breadcrumb path={activePath} />}
                 {bars}
                 {editorArea}
                 {problemsShown && (
@@ -1675,19 +1690,13 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 )}
                 {activePath && (
                     <StatusBar
-                        path={activePath}
                         isPicture={isPicture}
                         isPreview={activeMode === 'preview'}
                         cursor={cursor}
-                        indent={indent}
                         isDirty={isDirty}
                         isSaving={isSaving}
                         saveError={saveError}
                         readOnlyLabel={readOnlyLabel}
-                        onResume={
-                            machineStatus === 'paused' && !explorerHasResume ? onResume : undefined
-                        }
-                        isResuming={isResuming}
                         branch={listQuery.data?.branch ?? null}
                         counts={counts}
                         onToggleProblems={toggleProblems}
@@ -1699,6 +1708,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             </div>
 
             {quickOpen}
+            {cover}
         </div>
     )
 }

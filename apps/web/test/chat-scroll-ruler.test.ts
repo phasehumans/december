@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { readingTurn, steppedIndex } from '../src/features/chat/components/ChatScrollRuler'
+import {
+    readingTurn,
+    steppedIndex,
+    trackHeight,
+} from '../src/features/chat/components/ChatScrollRuler'
 
-// the chat ruler (review ASad69PiiDBpXN4highqE2, S1-B): which notch is active
+// the chat ruler (review ASad69PiiDBpXN4highqE2, S1-B, made minimal in Sab6FZFxGMEBwurzRQtehV):
+// which notch is active and how tall the track is
 
 describe('readingTurn', () => {
     const tops = [0, 600, 1400, 2200]
@@ -37,5 +42,18 @@ describe('steppedIndex (the landing ruler)', () => {
 
     test('the first read rounds to the nearest notch', () => {
         expect(steppedIndex(0.5, -1, 17)).toBe(8)
+    })
+})
+
+describe('trackHeight (M6-C)', () => {
+    test('8px a notch', () => {
+        // 4 messages: 4 long notches and 2 short ones between each pair
+        expect(trackHeight(10)).toBe(80)
+        expect(trackHeight(16)).toBe(128)
+    })
+
+    test('never under 60 or over 175', () => {
+        expect(trackHeight(4)).toBe(60)
+        expect(trackHeight(22)).toBe(175)
     })
 })

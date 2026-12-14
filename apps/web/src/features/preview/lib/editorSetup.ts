@@ -171,7 +171,10 @@ const theme = EditorView.theme(
         '.cm-scroller': {
             fontFamily: '"Geist Mono", ui-monospace, monospace',
             lineHeight: '1.65',
+            // no scrollbar along the bottom: long lines still scroll sideways (trackpad, Shift + wheel)
+            scrollbarWidth: 'none',
         },
+        '.cm-scroller::-webkit-scrollbar': { height: '0px' },
         '.cm-content': { padding: '8px 0', caretColor: '#FFFFFF' },
         '.cm-line': { padding: '0 24px 0 4px' },
         '.cm-gutters': {

@@ -176,7 +176,7 @@ describe('usage page: chart', () => {
         const view = renderUsage()
         await view.findByText('Last 30 days')
         const chart = await view.findByRole('img', {
-            name: 'Credits tokens, Your keys tokens, Spent over 3 days',
+            name: 'Credits tokens, Tokens on your keys, Spent over 3 days',
         })
         expect(chart.querySelectorAll('polyline')).toHaveLength(3)
 
@@ -184,7 +184,7 @@ describe('usage page: chart', () => {
         const box = await view.findByRole('status')
         expect(box.textContent).toContain('Mar 10')
         expect(box.textContent).toContain('Credits tokens50')
-        expect(box.textContent).toContain('Your keys tokens1k')
+        expect(box.textContent).toContain('Tokens on your keys1k')
         expect(box.textContent).toContain('Spent$0.1')
     })
 
@@ -238,7 +238,7 @@ describe('usage page: chart', () => {
         await view.findAllByText('run k1')
 
         expect(
-            await view.findByRole('img', { name: 'Your keys tokens, Spent over 1 days' })
+            await view.findByRole('img', { name: 'Tokens on your keys, Spent over 1 days' })
         ).toBeTruthy()
     })
 

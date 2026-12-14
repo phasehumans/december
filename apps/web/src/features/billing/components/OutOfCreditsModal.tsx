@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom'
 
 import outCreditsWebp from '../../../../assets/outcredits.webp'
 
+import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Modal } from '@/shared/components/ui/Modal'
+import { cn } from '@/shared/lib/utils'
 
 // Preload the out-of-credits banner in the browser so it is warm in cache and renders instantly
 if (typeof window !== 'undefined') {
@@ -25,8 +27,8 @@ export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
     isOpen,
     onClose,
     onBackPress,
-    title = 'Out of Credits',
-    description = "You don't have enough credits to continue. Add credits to your wallet to keep using December Cloud.",
+    title = 'Out of credits',
+    description = 'Add credits to keep using December.',
     bannerImage,
 }) => {
     const navigate = useNavigate()
@@ -41,6 +43,7 @@ export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
             title={title}
             description={description}
             variant="premium"
+            sheetOnPhone
             showLogo={false}
             banner={
                 <div className="w-full h-[180px] relative overflow-hidden bg-[#151515]">
@@ -55,20 +58,20 @@ export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
                 </div>
             }
         >
-            <div className="flex flex-col gap-2.5 mt-5">
+            <div className="flex flex-col mt-5">
                 <button
                     type="button"
                     onClick={() => {
                         onClose()
                         navigate('/settings/billing')
                     }}
-                    className="w-full h-9 rounded-lg bg-white hover:bg-[#EDEDED] text-black text-[13px] font-medium transition-colors cursor-pointer flex items-center justify-center outline-none"
+                    className={cn(
+                        primaryButtonClass,
+                        'w-full h-9 text-[13px] flex items-center justify-center outline-none'
+                    )}
                 >
-                    Add Credits
+                    Add credits
                 </button>
-                <span className="text-[11px] text-[#7B7A79] text-center">
-                    Instant wallet activation · Top up anytime
-                </span>
             </div>
         </Modal>
     )

@@ -150,6 +150,16 @@ export interface AdminUserDetails {
             kind?: 'feedback' | 'report'
             /** the session it was sent from */
             sessionId?: string | null
+            /** a report: the kind of problem the user picked */
+            reason?: 'wrong_result' | 'stuck' | 'error' | 'broke_code' | 'other' | null
+            /** a report sent from an error card */
+            error?: {
+                code?: string
+                provider?: string
+                providerName?: string
+                title: string
+                text?: string
+            } | null
             createdAt: string
         }>
     }

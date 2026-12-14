@@ -34,8 +34,13 @@ export type RunErrorAction =
     | 'add_credits'
     | 'switch_to_credits'
     | 'api_keys'
+    | 'add_key'
+    | 'replace_key'
     | 'new_session'
     | 'reload'
+    | 'start_without_repo'
+    | 'reconnect_github'
+    | 'retry_push'
 
 export interface RunErrorCopy {
     title: string
@@ -50,7 +55,7 @@ const STREAM_DROPPED =
     /connection was interrupted|failed to fetch|network ?error|stream body is missing|networkerror/i
 
 /** "Anthropic" from the facts, or null when the run did not name its provider */
-const providerNameOf = (facts: RunErrorFacts): string | null => {
+export const providerNameOf = (facts: RunErrorFacts): string | null => {
     const name = facts.providerName?.trim()
     if (name && name !== 'LLM Provider') return name
     const id = facts.provider?.trim()
@@ -74,23 +79,34 @@ const ownKeyCopy = (facts: RunErrorFacts, raw: string): RunErrorCopy => {
             return {
                 title: `${name ?? 'The provider'} refused the request`,
                 detail: 'The key works, but the account cannot use this model. Check billing and region.',
-                actions: ['switch_to_credits', 'api_keys'],
+                actions: ['switch_to_credits', 'replace_key'],
                 raw,
             }
         case 'missing_key':
             return {
                 title: name ? `No ${name} key saved` : 'No API key saved',
-                detail: 'Add one in API keys, or run on December credits.',
-                actions: ['switch_to_credits', 'api_keys'],
+                detail: 'Add one, or run on December credits.',
+                actions: ['switch_to_credits', 'add_key'],
             }
         default:
             return {
                 title: `${name ?? 'The provider'} refused your API key`,
-                detail: 'The key in API keys is wrong or was revoked.',
-                actions: ['switch_to_credits', 'api_keys'],
+                detail: 'The saved key is wrong or was revoked.',
+                actions: ['switch_to_credits', 'replace_key'],
                 raw,
             }
     }
+}
+
+/**
+ * "Could not clone acme/web. Branch "x" does not exist." as a title and a grey line. A dot
+ * inside a name (acme/web.js) is not the end of the sentence: only a dot and a space are.
+ */
+const splitFirstSentence = (text: string): { title: string; detail?: string } => {
+    const end = text.indexOf('. ')
+    if (end === -1) return { title: text.replace(/\.$/, '') }
+    const detail = text.slice(end + 2).trim()
+    return { title: text.slice(0, end), ...(detail ? { detail } : {}) }
 }
 
 export const describeRunError = (error: string, facts: RunErrorFacts = {}): RunErrorCopy => {
@@ -178,6 +194,12 @@ export const describeRunError = (error: string, facts: RunErrorFacts = {}): RunE
                 actions: ['api_keys'],
                 raw,
             }
+        case 'REPO_CLONE_FAILED':
+            // the run stopped before the agent started: try again, or go on in an empty folder
+            return { ...splitFirstSentence(raw), actions: ['retry', 'start_without_repo'] }
+        case 'GIT_ACCESS_LOST':
+            // the work stays on the task branch in the computer: push again once access is back
+            return { ...splitFirstSentence(raw), actions: ['reconnect_github', 'retry_push'] }
         case 'BAD_KEY':
         case 'FORBIDDEN':
             // December's own key on a credits run: not something the user can fix

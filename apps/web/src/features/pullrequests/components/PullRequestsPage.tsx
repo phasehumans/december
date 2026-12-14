@@ -4,6 +4,11 @@ import React from 'react'
 import { useAppStore } from '@/app/store'
 import { MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { requestWorkspaceTab } from '@/features/preview/lib/workspaceTabRequest'
+import {
+    pageSubtitleClass,
+    pageTitleClass,
+    sectionSpaceClass,
+} from '@/features/profile/components/settingsStyles'
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
 import { useGitlabConnection } from '@/features/profile/hooks/useGitlabConnection'
 import { PullRequestListRow } from '@/features/pullrequests/components/PullRequestListRow'
@@ -255,7 +260,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
 
     // a user with GitLab connected has a host: only a user with neither is asked to connect.
     // it goes by the filters and the search box, not by rows on the way: a new sort keeps
-    // this state on screen while its rows load, instead of a short "No pull requests found"
+    // this state on screen while its rows load, instead of a short "No pull requests match"
     const needsGithub =
         github.isReady &&
         gitlab.isReady &&
@@ -296,12 +301,10 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
             <MobileTopBar />
 
             <div className="relative z-10 mx-auto max-w-6xl px-3.5 sm:px-6 pb-8 pt-4 md:p-16 flex flex-col">
-                <div className="mb-6 flex items-start justify-between gap-4">
+                <div className={cn('flex items-start justify-between gap-4', sectionSpaceClass)}>
                     <div className="flex flex-col">
-                        <h1 className="text-[24px] font-sans font-medium tracking-[-0.025em] text-[#D6D5C9] mb-1">
-                            Pull requests
-                        </h1>
-                        <p className="text-[13px] text-[#7B7A79]">
+                        <h1 className={pageTitleClass}>Pull requests</h1>
+                        <p className={pageSubtitleClass}>
                             View all pull requests opened from your sessions.
                         </p>
                     </div>
@@ -313,67 +316,77 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                     )}
                 </div>
 
-                <ListToolbar
-                    search={
-                        <ListSearchInput
-                            value={query}
-                            onChange={setQuery}
-                            placeholder="Search pull requests..."
+                {/* R9: no search, filter or sort before GitHub is connected, like Repositories */}
+                {!needsGithub && (
+                    <ListToolbar
+                        search={
+                            <ListSearchInput
+                                value={query}
+                                onChange={setQuery}
+                                placeholder="Search pull requests"
+                            />
+                        }
+                    >
+                        <ListSwitch
+                            onLabel="Open"
+                            isOn={onlyOpen}
+                            onChange={pickOnlyOpen}
+                            count={openCount}
                         />
-                    }
-                >
-                    <ListSwitch
-                        onLabel="Open"
-                        isOn={onlyOpen}
-                        onChange={pickOnlyOpen}
-                        count={openCount}
-                    />
 
-                    <div className="flex-1" />
+                        <div className="flex-1" />
 
-                    <ViewMenu
-                        sorts={SESSIONS_SORT_OPTIONS}
-                        sort={view.sort}
-                        onSort={(sort) => changeView({ sort })}
-                        activeFilters={activeFilters}
-                        toggles={[
-                            {
-                                key: 'merged',
-                                label: 'Merged',
-                                checked: view.merged,
-                                onToggle: () => changeView({ merged: !view.merged }),
-                            },
-                            {
-                                key: 'closed',
-                                label: 'Closed',
-                                checked: view.closed,
-                                onToggle: () => changeView({ closed: !view.closed }),
-                            },
-                        ]}
-                        lists={[
-                            {
-                                key: 'repo',
-                                label: 'Repository',
-                                value: view.repo,
-                                options: withPicked(facets?.repos ?? [], view.repo).map((repo) => ({
-                                    value: repo,
-                                    label: shortRepoName(repo),
-                                })),
-                                onPick: (repo) => changeView({ repo }),
-                            },
-                            {
-                                key: 'tag',
-                                label: 'Tag',
-                                value: view.tag,
-                                options: withPicked(facets?.tags ?? [], view.tag).map((tag) => ({
-                                    value: tag,
-                                    label: tag,
-                                })),
-                                onPick: (tag) => changeView({ tag }),
-                            },
-                        ]}
-                    />
-                </ListToolbar>
+                        <ViewMenu
+                            sorts={SESSIONS_SORT_OPTIONS}
+                            sort={view.sort}
+                            onSort={(sort) => changeView({ sort })}
+                            activeFilters={activeFilters}
+                            onClearFilters={() =>
+                                changeView({ merged: false, closed: false, repo: null, tag: null })
+                            }
+                            toggles={[
+                                {
+                                    key: 'merged',
+                                    label: 'Merged',
+                                    checked: view.merged,
+                                    onToggle: () => changeView({ merged: !view.merged }),
+                                },
+                                {
+                                    key: 'closed',
+                                    label: 'Closed',
+                                    checked: view.closed,
+                                    onToggle: () => changeView({ closed: !view.closed }),
+                                },
+                            ]}
+                            lists={[
+                                {
+                                    key: 'repo',
+                                    label: 'Repository',
+                                    value: view.repo,
+                                    options: withPicked(facets?.repos ?? [], view.repo).map(
+                                        (repo) => ({
+                                            value: repo,
+                                            label: shortRepoName(repo),
+                                        })
+                                    ),
+                                    onPick: (repo) => changeView({ repo }),
+                                },
+                                {
+                                    key: 'tag',
+                                    label: 'Tag',
+                                    value: view.tag,
+                                    options: withPicked(facets?.tags ?? [], view.tag).map(
+                                        (tag) => ({
+                                            value: tag,
+                                            label: tag,
+                                        })
+                                    ),
+                                    onPick: (tag) => changeView({ tag }),
+                                },
+                            ]}
+                        />
+                    </ListToolbar>
+                )}
 
                 {/* ?skeleton shows the loading rows, like the Sessions page */}
                 {isLoading || isSkeletonPreviewActive() ? (
@@ -386,7 +399,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                 ) : needsGithub ? (
                     <ListEmptyState art="connect" title="Connect GitHub to see pull requests">
                         {github.connectError && (
-                            <p role="alert" className="text-[12.5px] text-red-400">
+                            <p role="alert" className="text-[12.5px] text-[#F87171]">
                                 {github.connectError}
                             </p>
                         )}
@@ -397,7 +410,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                 ) : shownRows.length === 0 && !archivedUndo ? (
                     <ListEmptyState
                         art={isNarrowed ? 'noResults' : 'pullRequests'}
-                        title={isNarrowed ? 'No pull requests found' : 'No pull requests yet'}
+                        title={isNarrowed ? 'No pull requests match' : 'No pull requests yet'}
                     >
                         {filtersOn && (
                             <button

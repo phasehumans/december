@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState } from 'react'
 
 import { RunStatus, listRowClass } from './ListParts'
 import {
-    SESSION_MENU_WIDTH,
+    SESSION_MENU_FIT_WIDTH,
     SessionMenuItems,
     SessionSheetItems,
+    sessionMenuFitClass,
     sessionMenuPanelClass,
     useMenuKeys,
 } from './SessionMenu'
@@ -23,6 +24,7 @@ import {
 } from '@/features/sessions/lib/sessionLinks'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
@@ -120,7 +122,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         const viewport = viewportSize()
         const pointerX = toCssPx(e.clientX)
         const pointerY = toCssPx(e.clientY)
-        const x = Math.max(8, Math.min(pointerX, viewport.width - SESSION_MENU_WIDTH - 8))
+        const x = Math.max(8, Math.min(pointerX, viewport.width - SESSION_MENU_FIT_WIDTH - 8))
         const up = viewport.height - pointerY < MENU_ROOM && pointerY > MENU_ROOM
         setMenuPoint({
             left: x - row.left,
@@ -205,7 +207,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         </Tooltip>
     )
     const needsAnswerMark = session.needsAnswer && (
-        <span className="shrink-0 text-[12px] text-amber-400">Needs answer</span>
+        <span className="shrink-0 text-[12px] text-[#E5B567]">Needs answer</span>
     )
 
     const menuButton = (extra: string, ref?: React.Ref<HTMLButtonElement>) => (
@@ -216,8 +218,9 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
             aria-haspopup="menu"
             aria-expanded={isMenuOpen}
             className={cn(
-                'rounded-lg p-1.5 text-[#7B7A79] transition-all hover:bg-[#242323] hover:text-[#D6D5C9] shrink-0',
-                isMenuOpen && 'bg-[#242323] text-[#D6D5C9]',
+                iconButtonClass,
+                'p-1.5 text-[#7B7A79] hover:text-[#D6D5C9] shrink-0',
+                isMenuOpen && 'bg-white/[0.06] text-[#D6D5C9]',
                 extra
             )}
             aria-label="Session options"
@@ -354,6 +357,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                                 'absolute right-0',
                                 menuDirection === 'up' ? 'bottom-9' : 'top-9',
                                 sessionMenuPanelClass,
+                                sessionMenuFitClass,
                                 'z-50'
                             )}
                         >
@@ -367,7 +371,12 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                     <div
                         ref={desktopMenuRef}
                         role="menu"
-                        className={cn('absolute', sessionMenuPanelClass, 'z-50')}
+                        className={cn(
+                            'absolute',
+                            sessionMenuPanelClass,
+                            sessionMenuFitClass,
+                            'z-50'
+                        )}
                         style={menuPoint}
                         onClick={(e) => e.stopPropagation()}
                         onContextMenu={(e) => e.stopPropagation()}

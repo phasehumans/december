@@ -28,7 +28,7 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
 
     it('index.css configures Geist as primary sans and Geist Mono as mono', () => {
         const css = readFileSync(join(__dirname, '../src/index.css'), 'utf-8')
-        expect(css).toContain("--font-sans:\n        'Geist'")
+        expect(css).toContain("--font-sans: 'Geist'")
         expect(css).not.toContain('Inter')
         expect(css).toContain("--font-mono: 'Geist Mono'")
     })
@@ -57,7 +57,7 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
             />
         )
 
-    it('AuthModalAuthStep shows the December mark with the log in link under it', () => {
+    it('AuthModalAuthStep shows the December mark with the sign in link under it', () => {
         const { container } = renderAuthStep()
 
         // the header is the logo only since d4c7f998 (#629): no "December" heading text
@@ -67,19 +67,19 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
         expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
         expect(container.querySelector('button[type="submit"]')?.textContent).toBe('Sign up')
 
-        // grey legal links that underline only on hover, so Log in is the one bright link
-        for (const name of ['Terms', 'Privacy Policy']) {
+        // grey legal links that underline only on hover, so Sign in is the one bright link
+        for (const name of ['Terms', 'Privacy policy']) {
             const link = screen.getByRole('link', { name })
             expect(link.className).toContain('text-[#a3a3a3]')
             expect(link.className).toContain('hover:underline')
             expect(link.className.split(' ')).not.toContain('underline')
         }
 
-        const loginLink = screen.getByRole('button', { name: 'Log in' })
+        const loginLink = screen.getByRole('button', { name: 'Sign in' })
         expect(loginLink.className).toContain('text-white')
         expect(loginLink.className).not.toContain('text-[#87b2f4]')
         expect(loginLink.className).not.toContain('underline')
-        // the log in link comes after the mark
+        // the sign in link comes after the mark
         expect(
             mark.compareDocumentPosition(loginLink) & Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy()
@@ -106,14 +106,14 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
         }
     })
 
-    it('AuthModalAuthStep log in asks for email and password, with forgot password', () => {
+    it('AuthModalAuthStep sign in asks for email and password, with forgot password', () => {
         const { container } = renderAuthStep({ authMode: 'login' })
 
         expect(screen.getByLabelText(/Email address/i)).toBeDefined()
         expect(container.querySelector('input[type="password"]')).not.toBeNull()
         expect(screen.getByText(/Forgot password/i)).toBeDefined()
         expect(screen.getByRole('button', { name: 'Sign up' })).toBeDefined()
-        expect(container.querySelector('button[type="submit"]')?.textContent).toBe('Log in')
+        expect(container.querySelector('button[type="submit"]')?.textContent).toBe('Sign in')
         expect(screen.getByText(/By continuing, you agree to our/i)).toBeDefined()
     })
 
@@ -181,7 +181,7 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
             const reason = screen.getByRole('alert')
             // GitHub's own error text is not shown: a cancel gets a plain line
             expect(reason.textContent).toBe('GitHub sign-in was cancelled.')
-            expect(reason.className).toContain('text-red-400')
+            expect(reason.className).toContain('text-[#F87171]')
             expect(container.querySelector('svg')?.getAttribute('class')).toContain('w-[36px]')
 
             // the one action is the light button of the sign-up page

@@ -1,17 +1,19 @@
-import { X } from 'lucide-react'
 import React from 'react'
 
+import {
+    ComputerScreenSlot,
+    WithComputerStream,
+    useComputerStream,
+    useComputerViewer,
+} from './computer/ComputerStream'
 import { ComputerLiveDot } from './ComputerLiveDot'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
 import type { ComputerStepRef } from '@/features/preview/lib/computerActivity'
 
 import { useAppStore } from '@/app/store'
-import {
-    useComputerScreen,
-    useComputerScreenState,
-} from '@/features/preview/hooks/useComputerScreen'
 import { loadStepPicture } from '@/features/preview/lib/computerActivity'
+import { CloseButton } from '@/shared/components/ui/CloseButton'
 import { cssRect, toCssPx } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
@@ -20,7 +22,8 @@ import { cn } from '@/shared/lib/utils'
  * DT3-A: while the agent uses the screen and another workspace tab shows, a small live picture
  * of the screen sits in the corner of the workspace pane. Read only. A click goes to Computer,
  * a drag moves it (kept for the browser tab), x hides it until the next message of the user.
- * Desktop only.
+ * Desktop only. RN2-B: it shows the session's one stream, the same one as the Computer tab, so
+ * going to another tab and back opens no new connection.
  */
 
 const WIDTH = 240
@@ -110,28 +113,28 @@ export const ComputerMiniWindow: React.FC<ComputerMiniWindowProps> = ({
 
     if (isPhone || isHidden) return null
     return (
-        <MiniWindow
-            sessionId={sessionId}
-            machineStatus={machineStatus}
-            lastStep={lastStep}
-            onOpen={onOpen}
-            onHide={() => {
-                writeStorage(hiddenKey(sessionId), lastUserMessageId)
-                setHiddenFor(lastUserMessageId)
-            }}
-        />
+        <WithComputerStream sessionId={sessionId} machineStatus={machineStatus}>
+            <MiniWindow
+                sessionId={sessionId}
+                machineStatus={machineStatus}
+                lastStep={lastStep}
+                onOpen={onOpen}
+                onHide={() => {
+                    writeStorage(hiddenKey(sessionId), lastUserMessageId)
+                    setHiddenFor(lastUserMessageId)
+                }}
+            />
+        </WithComputerStream>
     )
 }
 
 const MiniWindow: React.FC<ComputerMiniWindowProps & { onHide: () => void }> = ({
     sessionId,
-    machineStatus,
     lastStep,
     onOpen,
     onHide,
 }) => {
     const boxRef = React.useRef<HTMLDivElement | null>(null)
-    const [container, setContainer] = React.useState<HTMLDivElement | null>(null)
     const [place, setPlace] = React.useState<Place>(readPlace)
     const dragRef = React.useRef<{
         x: number
@@ -141,16 +144,11 @@ const MiniWindow: React.FC<ComputerMiniWindowProps & { onHide: () => void }> = (
         moved: boolean
     } | null>(null)
 
-    // the live screen, read only (the server drops input from viewers anyway)
-    const screen = useComputerScreenState(sessionId)
-    const { connection } = useComputerScreen({
-        sessionId,
-        screen,
-        machineStatus,
-        watch: true,
-        container,
-        viewOnly: true,
-    })
+    // the session's one stream (RN2-B), read only here: the stream takes mouse and keys only
+    // from the Computer tab
+    const { screen, computer, host } = useComputerStream()
+    useComputerViewer('mini', true)
+    const { connection } = computer
 
     // until the stream draws: the newest step's picture, else the screen's last one
     const stepId = lastStep?.hasPicture ? lastStep.stepId : null
@@ -242,7 +240,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps & { onHide: () => void }> = (
             ref={boxRef}
             role="button"
             tabIndex={0}
-            aria-label="Open Computer"
+            aria-label="Open computer"
             data-testid="computer-mini-window"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -263,11 +261,15 @@ const MiniWindow: React.FC<ComputerMiniWindowProps & { onHide: () => void }> = (
                 <ComputerLiveDot />
                 <span className="shrink-0">Computer</span>
                 <span className="ml-auto min-w-0 truncate text-[#8E8D8C]">
-                    {lastStep?.label ?? ''}
+                    {/* Q2: a passing state is said here, in the line, not on a card */}
+                    {!isStreaming && connection === 'connecting'
+                        ? computer.hasConnected
+                            ? 'Reconnecting'
+                            : 'Connecting'
+                        : (lastStep?.label ?? '')}
                 </span>
-                <button
-                    type="button"
-                    aria-label="Hide"
+                <CloseButton
+                    label="Hide"
                     data-testid="computer-mini-hide"
                     onPointerDown={(event) => event.stopPropagation()}
                     onPointerUp={(event) => event.stopPropagation()}
@@ -275,10 +277,8 @@ const MiniWindow: React.FC<ComputerMiniWindowProps & { onHide: () => void }> = (
                         event.stopPropagation()
                         onHide()
                     }}
-                    className="shrink-0 rounded p-0.5 text-[#8E8D8C] hover:bg-white/5 hover:text-white cursor-pointer"
-                >
-                    <X className="h-3 w-3" />
-                </button>
+                    className="w-5 h-5"
+                />
             </div>
             <div className="relative bg-black" style={{ height: SCREEN_HEIGHT }}>
                 {picture && (
@@ -294,8 +294,9 @@ const MiniWindow: React.FC<ComputerMiniWindowProps & { onHide: () => void }> = (
                     />
                 )}
                 {/* noVNC draws here; read only, so it takes no mouse */}
-                <div
-                    ref={setContainer}
+                <ComputerScreenSlot
+                    host={host}
+                    isActive
                     className={cn(
                         'absolute inset-0 pointer-events-none',
                         !isStreaming && 'invisible'

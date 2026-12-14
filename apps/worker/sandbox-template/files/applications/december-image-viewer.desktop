@@ -7,5 +7,6 @@ Icon=december-image-viewer
 Terminal=false
 StartupNotify=false
 X-December-Order=6
+X-December-Class=ristretto
 MimeType=image/png;image/jpeg;image/gif;image/webp;image/svg+xml;image/bmp;
 Categories=Graphics;Viewer;

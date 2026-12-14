@@ -1,3 +1,4 @@
+import { Copy, Eye, EyeOff } from 'lucide-react'
 import React from 'react'
 
 import { ProfileSecretsSkeleton } from './ProfileSettingsSkeleton'
@@ -61,9 +62,10 @@ const SecretRow: React.FC<SecretRowActions & { secret: SecretSummary; usedIn: st
             items={[
                 {
                     label: isRevealed ? 'Hide value' : 'Show value',
+                    icon: isRevealed ? EyeOff : Eye,
                     onClick: () => onToggleReveal(secret),
                 },
-                { label: 'Copy value', onClick: () => onCopy(secret) },
+                { label: 'Copy value', icon: Copy, onClick: () => onCopy(secret) },
                 { label: 'Delete', onClick: () => onDelete(secret), danger: true },
             ]}
         />
@@ -151,7 +153,7 @@ export const SecretsList: React.FC<
                 </button>
             </div>
         ) : secrets.length === 0 ? (
-            <SettingsEmptyArt art={emptyArt} title={emptyText}>
+            <SettingsEmptyArt art={emptyArt} title={emptyText} page>
                 {emptyAction}
             </SettingsEmptyArt>
         ) : (

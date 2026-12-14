@@ -190,7 +190,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     <EventRow
                         key={item.id}
                         right={
-                            <span className="font-mono text-[11.5px] text-[#6B7280]">
+                            <span className="font-mono text-[11.5px] text-[#6E6D6C]">
                                 {item.lastSha.slice(0, 7)}
                             </span>
                         }
@@ -207,7 +207,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                         key={item.id}
                         dot={EVENT_DOTS[item.event]}
                         right={
-                            <span className="text-[11.5px] text-[#6B7280]">
+                            <span className="text-[11.5px] text-[#6E6D6C]">
                                 <RelativeTime iso={item.createdAt} />
                             </span>
                         }
@@ -253,7 +253,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                             onClick={onRetryTimeline}
                             className={smallButtonClass}
                         >
-                            Retry
+                            Try again
                         </button>
                     }
                 >

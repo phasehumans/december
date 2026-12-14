@@ -4,6 +4,7 @@ import {
     calculateGenerationCost,
     DEFAULT_WALLET_MODEL,
     crossedLowCreditsAmount,
+    isGithubRun,
     isValidBranchName,
     readPushedBranch,
     readSessionRunConfig,
@@ -26,20 +27,25 @@ import { detectSandboxListeningPorts, pickWebPreviewPort } from './dynamic-port-
 import { E2BSandboxService } from './e2b-sandbox.service'
 import { readBranchDiff } from './git-diff'
 import {
+    gitAuthEnv,
     loadPullRequestSettings,
+    plainRepoUrl,
     resolveAppRepoToken,
     resolveGitToken,
     resolveGitUser,
 } from './git-remote'
 import { finishGithubRun } from './github-run'
 import { syncPortIcons } from './port-icons'
+import { schedulePortRechecks } from './port-recheck'
 import {
     AHEAD_COUNT_COMMAND,
     branchToSave,
     gitCommitCommand,
+    gitAccessLost,
     gitIdentityCommand,
     gitStepFailure,
     hasWorkToPublish,
+    isAccessFailure,
     needsUserIdentity,
     pickCommitAuthor,
     pickTaskBranch,
@@ -49,6 +55,7 @@ import { publishWhenReady, subscribeWhenReady } from './redis-subscriber'
 import { moveMessagesToEnd } from './run-steering'
 import { closeStoppedTurn, createInterruptHub } from './run-stop'
 import { rememberSeenPorts } from './seen-ports'
+import { shellQuote as sh } from './shell-quote'
 import { checkRunSpend, prismaSpendLimitStore, spendLimitEvent } from './spend-limits'
 
 import type { BillingSource } from './llm-source'
@@ -128,6 +135,8 @@ export async function updateSandboxGitDiff(
 }
 
 export interface AutonomousPrResult {
+    /** a 'local' result: no repo, or no token for it (S8) */
+    reason?: 'no_repo' | 'no_access'
     prNumber?: number
     url?: string
     title: string
@@ -341,7 +350,11 @@ const openAskedPullRequest = async (data: {
     if (!repoOwner || !repoName) return null
 
     const gitProvider = session.gitProvider ?? 'GITHUB'
-    const userToken = await resolveGitToken({ userId: session.userId, provider: gitProvider })
+    const userToken = await resolveGitToken({
+        userId: session.userId,
+        provider: gitProvider,
+        repoPath: `${repoOwner}/${repoName}`,
+    })
     if (!userToken) return null
     return openBranchPullRequest({
         sessionId,
@@ -358,6 +371,45 @@ const openAskedPullRequest = async (data: {
     })
 }
 
+/**
+ * The work of a session as it is now, committed and pushed to the task branch, with no
+ * pull request: after a run that was stopped or failed, and before an admin stops the
+ * sandbox. A session the GitHub App started is left alone (its branch and replies are
+ * github-run.ts). It never throws: a backup that fails leaves the work in the sandbox.
+ */
+export async function backUpRunWork(options: {
+    sessionId: string
+    sandbox: any
+    /** tests pass their own */
+    push?: typeof handleAutonomousTaskBranchAndPr
+    isGithubRunSession?: (sessionId: string) => Promise<boolean>
+}): Promise<boolean> {
+    const {
+        sessionId,
+        sandbox,
+        push = handleAutonomousTaskBranchAndPr,
+        isGithubRunSession = sessionIsGithubRun,
+    } = options
+    if (!sandbox?.commands?.run) return false
+    try {
+        if (await isGithubRunSession(sessionId)) return false
+        const result = await push({ sessionId, sandbox, backupOnly: true })
+        return result?.state === 'branch'
+    } catch (error) {
+        console.warn(`[WORKER LISTENER] could not back up the work of ${sessionId}:`, error)
+        return false
+    }
+}
+
+/** true for a session the December GitHub App started */
+const sessionIsGithubRun = async (sessionId: string): Promise<boolean> => {
+    const row = await prisma.session.findUnique({
+        where: { id: sessionId },
+        select: { githubRun: true },
+    })
+    return isGithubRun(row?.githubRun)
+}
+
 export async function handleAutonomousTaskBranchAndPr(options: {
     sessionId: string
     sandbox: any
@@ -365,12 +417,19 @@ export async function handleAutonomousTaskBranchAndPr(options: {
     getAppToken?: (repoPath: string) => Promise<string | null>
     /** sends the error event of a failed checkout or push. tests pass their own */
     publish?: PublishRunEvent
+    /**
+     * a run that was stopped or failed, or a sandbox an admin is about to stop: the work is
+     * committed and pushed to the task branch so it is not only in the sandbox. No pull
+     * request is opened, and a git step that fails is logged, not shown as an error card
+     */
+    backupOnly?: boolean
 }): Promise<AutonomousPrResult | null> {
     const {
         sessionId,
         sandbox,
         getAppToken = resolveAppRepoToken,
         publish = publishRunEvent,
+        backupOnly = false,
     } = options
     if (!sandbox?.commands?.run) return null
 
@@ -387,7 +446,10 @@ export async function handleAutonomousTaskBranchAndPr(options: {
                   .run(AHEAD_COUNT_COMMAND, { cwd: '/workspace' })
                   .catch(() => null)
         if (!hasWorkToPublish({ statusOutput, aheadCount: aheadRes?.stdout })) {
-            return await openAskedPullRequest({ sessionId, getAppToken, publish })
+            // a backup never opens a pull request: the run did not end well
+            return backupOnly
+                ? null
+                : await openAskedPullRequest({ sessionId, getAppToken, publish })
         }
 
         // 2. Fetch session and user details
@@ -399,9 +461,15 @@ export async function handleAutonomousTaskBranchAndPr(options: {
         // how this user wants branches, commits and pull requests (#637)
         const prSettings = await loadPullRequestSettings(session?.userId)
         const gitProvider = session?.gitProvider ?? 'GITHUB'
+        // the github* columns hold the repo on any git host
+        const repoOwner = session?.githubRepoOwner
+        const repoName = session?.githubRepoName
+        const repoPath = repoOwner && repoName ? `${repoOwner}/${repoName}` : null
+        // S1: a fresh token for this push (an App token lasts one hour)
         const effectiveToken = await resolveGitToken({
             userId: session?.userId,
             provider: gitProvider,
+            repoPath,
         })
 
         // the branch of this session: the saved one, also after the prefix changes
@@ -417,9 +485,13 @@ export async function handleAutonomousTaskBranchAndPr(options: {
             currentBranch: currentBranchRes?.stdout,
         })
         const baseBranch = session?.branch || 'main'
+        // a backup is work in progress, and its commit says so
+        const commitKind = backupOnly ? 'wip' : 'feat'
         const cleanCommitTitle = session?.title
-            ? `feat: ${session.title.toLowerCase().replace(/["'`\\]/g, '')}`
-            : 'feat: automated task changes'
+            ? `${commitKind}: ${session.title.toLowerCase().replace(/["'`\\]/g, '')}`
+            : backupOnly
+              ? 'wip: unfinished task changes'
+              : 'feat: automated task changes'
 
         // "both": the user is the author and December the co-author
         const { author, coAuthor } = pickCommitAuthor({
@@ -451,7 +523,11 @@ export async function handleAutonomousTaskBranchAndPr(options: {
         )
         if (!onBranch) {
             // not silent (review E2): the chat shows the error, nothing is committed or pushed
-            await publish(sessionId, gitStepFailure({ step: 'checkout', branch: taskBranch }))
+            if (backupOnly) {
+                console.warn(`[WORKER LISTENER] backup of ${sessionId}: checkout failed`)
+            } else {
+                await publish(sessionId, gitStepFailure({ step: 'checkout', branch: taskBranch }))
+            }
             return null
         }
 
@@ -467,15 +543,22 @@ export async function handleAutonomousTaskBranchAndPr(options: {
             // Intentionally swallowed: diff update fallback
         })
 
-        // 5. Check if a repo is linked (github* columns hold the repo on any git host)
-        const repoOwner = session?.githubRepoOwner
-        const repoName = session?.githubRepoName
-
-        // If repo and token are not present, return local task branch result
-        if (!repoOwner || !repoName || !effectiveToken) {
+        // 5. no repo, or no token for it: the commit stays on the local task branch
+        if (!repoPath || !effectiveToken) {
+            // a backup with no git host to push to: the commit stays in the sandbox
+            if (backupOnly) return null
+            // R6: a repo with no token is said in the chat, never silent
+            if (repoPath) {
+                await publish(
+                    sessionId,
+                    gitAccessLost({ repoPath, branch: taskBranch, hadToken: false })
+                )
+            }
             const localResult: AutonomousPrResult = {
                 title: session?.title || 'Automated task changes',
                 state: 'local',
+                // S8: the web says "Not pushed: this session has no repo." for no_repo
+                reason: repoPath ? 'no_access' : 'no_repo',
                 headRef: taskBranch,
                 baseRef: baseBranch,
                 diffSummary: {
@@ -490,25 +573,47 @@ export async function handleAutonomousTaskBranchAndPr(options: {
             return localResult
         }
 
-        // 6. Push dedicated task branch to origin using token (NEVER force-pushing to main)
-        const provider = getGitProvider(gitProvider)
-        const repoPath = `${repoOwner}/${repoName}`
-        const remoteUrl = provider.getCloneUrl({ token: effectiveToken, repoPath })
+        // 6. Push dedicated task branch to origin (NEVER force-pushing to main). R4: origin is
+        // the plain url (this also removes a token an older sandbox wrote there); the token
+        // goes with the push command only
+        const plainUrl = sh(plainRepoUrl({ provider: gitProvider, repoPath }))
         await sandbox.commands
             .run(
-                `git remote set-url origin '${remoteUrl}' 2>/dev/null || git remote add origin '${remoteUrl}'`,
+                `git remote set-url origin ${plainUrl} 2>/dev/null || git remote add origin ${plainUrl}`,
                 { cwd: '/workspace' }
             )
             .catch(() => {
                 // Intentionally swallowed: remote set-url fallback
             })
 
-        const pushed = await gitStepOk(
-            sandbox.commands.run(`git push origin ${taskBranch}`, { cwd: '/workspace' })
-        )
-        if (!pushed) {
+        const pushRun = await sandbox.commands
+            .run(`git push origin ${taskBranch}`, {
+                cwd: '/workspace',
+                envs: gitAuthEnv({ token: effectiveToken, provider: gitProvider }),
+            })
+            .then(
+                (res: { exitCode?: number; stderr?: string }) => ({
+                    ok: !res?.exitCode,
+                    output: res?.stderr ?? '',
+                }),
+                (error: any) => {
+                    console.warn(`[WORKER LISTENER] git push failed for ${taskBranch}:`, error)
+                    return { ok: false, output: `${error?.stderr ?? ''}\n${error?.message ?? ''}` }
+                }
+            )
+        if (!pushRun.ok) {
             // not silent (review E2): no branch is saved and no pull request is opened
-            await publish(sessionId, gitStepFailure({ step: 'push', branch: taskBranch }))
+            if (backupOnly) {
+                console.warn(`[WORKER LISTENER] backup of ${sessionId}: push failed`)
+            } else if (isAccessFailure(pushRun.output)) {
+                // R6: the card offers Reconnect GitHub and Retry push
+                await publish(
+                    sessionId,
+                    gitAccessLost({ repoPath, branch: taskBranch, hadToken: true })
+                )
+            } else {
+                await publish(sessionId, gitStepFailure({ step: 'push', branch: taskBranch }))
+            }
             return null
         }
 
@@ -536,7 +641,7 @@ export async function handleAutonomousTaskBranchAndPr(options: {
             )
         }
 
-        if (!openPullRequest) {
+        if (!openPullRequest || backupOnly) {
             const branchResult: AutonomousPrResult = {
                 title: session?.title || 'Automated task changes',
                 state: 'branch',
@@ -754,7 +859,7 @@ export async function processGrpcStream(
     // the agent's last words: the summary for a pull request, a reply or a review
     let lastAssistantText = ''
     let runFinished = false
-    // the run ended with a stop (#637): its work stays in the sandbox, nothing is pushed
+    // the run ended with a stop (#637): no pull request, its work is only backed up
     let runStopped = false
 
     // the end of the run, once: the github step for sessions the github app started,
@@ -762,9 +867,13 @@ export async function processGrpcStream(
     const finishRun = async (runHasError: boolean) => {
         if (runFinished) return
         runFinished = true
-        // no github step, no push and no pull request for a run that was stopped
-        if (runStopped) return
         const activeSandbox = sandbox || E2BSandboxService.getActiveSandbox(sessionId)
+        // no github step and no pull request for a run that was stopped. its work is
+        // committed and pushed to the task branch, so it is not only in the sandbox
+        if (runStopped) {
+            await backUpRunWork({ sessionId, sandbox: activeSandbox })
+            return
+        }
         const handled = await finishGithubRun({
             sessionId,
             sandbox: activeSandbox,
@@ -774,7 +883,12 @@ export async function processGrpcStream(
             console.error(`[WORKER LISTENER] github step failed for session ${sessionId}:`, err)
             return true
         })
-        if (handled || runHasError || !activeSandbox) return
+        if (handled || !activeSandbox) return
+        if (runHasError) {
+            // a run that failed opens no pull request, but its work is kept on the branch
+            await backUpRunWork({ sessionId, sandbox: activeSandbox })
+            return
+        }
         await handleAutonomousTaskBranchAndPr({
             sessionId,
             sandbox: activeSandbox,
@@ -982,6 +1096,17 @@ export async function processGrpcStream(
                             updateSandboxGitDiff(sessionId, activeSandbox, base)
                         )
                         void updateSandboxListeningPort(sessionId, activeSandbox)
+                        // PV5: a dev server binds a moment after its command returns: the
+                        // ports are read again about 2 s and 6 s later (shell commands only)
+                        if (!MUTATING_TOOL_NAMES.has((block?.toolName || '').toLowerCase())) {
+                            schedulePortRechecks({
+                                sessionId,
+                                isCurrent: () =>
+                                    (sandbox || E2BSandboxService.getActiveSandbox(sessionId)) ===
+                                    activeSandbox,
+                                check: () => updateSandboxListeningPort(sessionId, activeSandbox),
+                            })
+                        }
                     }
                 }
 

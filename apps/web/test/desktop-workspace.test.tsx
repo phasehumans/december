@@ -6,7 +6,8 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { render, screen, fireEvent, cleanup, waitFor } = await import('@testing-library/react')
+const { render, screen, fireEvent, cleanup, waitFor, within } =
+    await import('@testing-library/react')
 
 import { useAppStore } from '../src/app/store'
 import { browserProfileAPI } from '../src/features/preview/api/screen'
@@ -20,6 +21,15 @@ const spies: Array<{ mockRestore: () => void }> = []
 
 const openMenu = () =>
     fireEvent.click(screen.getByRole('button', { name: 'More for the computer' }))
+/** DL-A: one state card over the screen: its title, its words and its buttons */
+const card = (testId: string) => {
+    const element = screen.getByTestId(testId)
+    return {
+        title: element.querySelector('h2')?.textContent ?? '',
+        text: element.textContent ?? '',
+        button: (name: string) => within(element).getByRole('button', { name }),
+    }
+}
 
 describe('Computer tab (CV-B, CP1-CP6, round 2 states)', () => {
     beforeEach(() => {
@@ -44,20 +54,25 @@ describe('Computer tab (CV-B, CP1-CP6, round 2 states)', () => {
     it('G3: no machine yet says so with Start computer; BAR1: no status words, no address', () => {
         render(<DesktopWorkspace />)
 
-        expect(screen.getByTestId('computer-none')).toBeDefined()
-        expect(screen.getByText('No computer yet')).toBeDefined()
-        expect(screen.getByRole('button', { name: 'Start computer' })).toBeDefined()
+        expect(card('computer-none').title).toBe('No computer yet')
+        expect(screen.getByTestId('computer-now').textContent).toBe('No computer yet')
+        expect(card('computer-none').button('Start computer')).toBeDefined()
         expect(screen.queryByText('Nothing open yet')).toBeNull()
         expect(screen.queryByText('Off')).toBeNull()
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
         expect(screen.queryByTestId('desktop-address-bar')).toBeNull()
     })
 
-    it('AS1-B: a starting computer shows the start screen with words', () => {
+    it('AS1-B: a starting computer shows the wallpaper start screen with its named steps', () => {
         render(<DesktopWorkspace machineStatus="starting" />)
-        expect(screen.getByTestId('desktop-starting')).toBeDefined()
-        expect(screen.getByText('Starting your computer…')).toBeDefined()
-        expect(screen.getByTestId('computer-wallpaper')).toBeDefined()
+        const starting = screen.getByTestId('desktop-starting')
+        expect(within(starting).getByText('Starting the computer')).toBeDefined()
+        expect(within(starting).getByTestId('computer-wallpaper')).toBeDefined()
+        expect(
+            within(starting)
+                .getAllByTestId('computer-start-dot')
+                .map((dot) => dot.textContent)
+        ).toEqual(['Screen', 'Desktop', 'Ready'])
         // BAR1: said once, by the screen
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
         // this tab did not start it: nothing to cancel
@@ -78,11 +93,13 @@ describe('Computer tab (CV-B, CP1-CP6, round 2 states)', () => {
 
         render(<DesktopWorkspace />)
 
-        expect(screen.getByTestId('computer-ended')).toBeDefined()
-        expect(screen.getByText('Session ended · computer stopped')).toBeDefined()
-        expect(screen.getByRole('button', { name: 'Start computer' })).toBeDefined()
+        expect(card('computer-ended').title).toBe('Computer stopped')
+        expect(card('computer-ended').text).toContain('The session ended.')
+        expect(card('computer-ended').button('Start computer')).toBeDefined()
+        expect(screen.queryByText('Session ended · computer stopped')).toBeNull()
         const img = screen.getByTestId('computer-cover-picture') as HTMLImageElement
         expect(img.src).toBe('data:image/png;base64,mockPngBase64Payload')
+        expect(img.getAttribute('data-tone')).toBe('dim')
         // BAR1: no "Last picture" words and no address
         expect(screen.queryByText(/Last picture/)).toBeNull()
         expect(screen.queryByTestId('desktop-address-bar')).toBeNull()
@@ -105,12 +122,19 @@ describe('Computer tab (CV-B, CP1-CP6, round 2 states)', () => {
         // AS3-A: a page load never wakes it by itself
         await new Promise((resolve) => setTimeout(resolve, 20))
         expect(resume).toHaveBeenCalledTimes(0)
-        expect(screen.queryByText('Paused')).toBeNull()
-        expect(screen.getByText('The computer is paused')).toBeDefined()
+        // CS5-B: the card says Paused and what is kept
+        expect(card('desktop-paused').title).toBe('Paused')
+        expect(card('desktop-paused').text).toContain('Files and logins are kept.')
+        expect(screen.queryByText('The computer is paused')).toBeNull()
+        expect(
+            (screen.getByTestId('computer-cover-picture') as HTMLImageElement).getAttribute(
+                'data-tone'
+            )
+        ).toBe('dim')
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+        fireEvent.click(card('desktop-paused').button('Resume'))
         await waitFor(() => expect(resume).toHaveBeenCalledTimes(1))
-        expect(screen.getByText('Waking your computer…')).toBeDefined()
+        expect(card('computer-waking').title).toBe('Waking the computer')
     })
 
     it('CP6 + BAR1: the errors open from ⋯; "Ask the agent to fix" puts them in the prompt', () => {
@@ -187,19 +211,28 @@ describe('Computer tab (CV-B, CP1-CP6, round 2 states)', () => {
 
         render(<DesktopWorkspace sessionId="s1" />)
 
-        // CT3-B: folded under "2 steps"
+        // ST1-B: folded under "Steps 2" in the line under the screen
         await waitFor(() =>
-            expect(screen.getByTestId('computer-steps-button').textContent).toBe('2 steps')
+            expect(screen.getByTestId('computer-steps-button').textContent).toBe('Steps 2')
         )
+        expect(screen.queryByTestId('browser-steps')).toBeNull()
         fireEvent.click(screen.getByTestId('computer-steps-button'))
-        await waitFor(() => expect(screen.getByText('Opened /login')).toBeDefined())
-        fireEvent.click(screen.getByText('Opened /login'))
+        // ST2-G: one picture per step, with its number and words
+        const pictures = () => within(screen.getByTestId('browser-steps')).getAllByRole('button')
+        expect(pictures().map((button) => button.textContent)).toEqual([
+            '1 Opened /login',
+            '2 Clicked Sign in',
+        ])
+        fireEvent.click(pictures()[0]!)
         await waitFor(() =>
             expect((screen.getByTestId('desktop-screenshot-image') as HTMLImageElement).src).toBe(
                 'data:image/jpeg;base64,step-a'
             )
         )
-        fireEvent.click(screen.getByText('Opened /login'))
+        expect(screen.getByTestId('computer-step-place').textContent).toBe('1 / 2 · Opened /login')
+        // nothing is live on a stopped computer: the way back says Back
+        expect(screen.getByTestId('computer-back-live').textContent).toBe('Back')
+        fireEvent.click(pictures()[0]!)
         expect(screen.queryByTestId('desktop-screenshot-image')).toBeNull()
         expect((screen.getByTestId('computer-cover-picture') as HTMLImageElement).src).toBe(
             'data:image/png;base64,last'

@@ -62,7 +62,7 @@ export const formatReviewPrompt = (review: ReviewPayload): string => {
         if (comment.quote) {
             const quoted = comment.quote.split('\n')
             for (const line of quoted.slice(0, QUOTE_LINES_MAX)) lines.push(`> ${line}`)
-            if (quoted.length > QUOTE_LINES_MAX) lines.push('> ...')
+            if (quoted.length > QUOTE_LINES_MAX) lines.push('> …')
         }
         lines.push(comment.text.trim())
         parts.push(lines.join('\n'))
@@ -129,4 +129,29 @@ export const onReviewSendRequest = (
     }
     window.addEventListener(SEND_REVIEW_EVENT, listener)
     return () => window.removeEventListener(SEND_REVIEW_EVENT, listener)
+}
+
+/**
+ * Scrolls the chat to the last review card that holds this comment and marks it for a
+ * moment ("View in chat" on a sent comment in Changes, CM4-B). Phones switch to the Chat
+ * tab first, so the card is looked for a moment later.
+ */
+export const showReviewInChat = (text: string) => {
+    if (typeof document === 'undefined') return
+    window.setTimeout(() => {
+        const cards = Array.from(
+            document.querySelectorAll<HTMLElement>('[data-testid="review-card"]')
+        )
+        // a folded card does not show its comments: the last card is the review sent last
+        const card =
+            [...cards].reverse().find((item) => item.textContent?.includes(text)) ?? cards.at(-1)
+        if (!card) return
+        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+        card.scrollIntoView?.({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+        if (still || typeof card.animate !== 'function') return
+        card.animate(
+            [{ boxShadow: '0 0 0 1px #8E8D8C' }, { boxShadow: '0 0 0 1px rgba(142,141,140,0)' }],
+            { duration: 1600, easing: 'ease-out' }
+        )
+    }, 160)
 }

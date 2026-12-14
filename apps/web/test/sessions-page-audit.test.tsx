@@ -29,7 +29,7 @@ const session = (overrides: Partial<BackendSession> = {}): BackendSession => ({
     ...overrides,
 })
 
-describe('New session in this repo', () => {
+describe('New session in this repository', () => {
     test('joins the owner and the name the list sends apart', () => {
         const repo = repoOfSession(
             session({ githubRepoOwner: 'acme', githubRepoName: 'web', branch: 'dev' })

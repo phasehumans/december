@@ -47,7 +47,14 @@ import type {
     WalletTurnModel,
     WorkspaceFileContent,
     WorkspacePictureRead,
+    ReadGithubRepo,
+    GithubRepoRead,
+    ReadGithubBranch,
+    GithubBranchRead,
 } from './session.types'
+
+/** the title of a session made with no prompt and no repo, until its first prompt names it */
+export const NEW_SESSION_TITLE = 'New Session'
 
 /**
  * What a new prompt does (#637). With no active run it starts one. During a run it reaches
@@ -1013,4 +1020,78 @@ export const toReviewBlock = (value: unknown): ReviewBlock | null => {
     if (comments.length === 0) return null
     const note = reviewText(raw.note, REVIEW_NOTE_CHARS)
     return { type: 'review', comments, ...(note ? { note } : {}) }
+}
+
+const GITHUB_API = 'https://api.github.com'
+
+const githubHeaders = (token: string | null): Record<string, string> => ({
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'December-App',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+})
+
+/** a 403 or 429 that only says "too many requests", not "you can't see this" */
+const isGithubRateLimit = async (response: Response): Promise<boolean> => {
+    if (response.status === 429) return true
+    if (response.status !== 403) return false
+    if (response.headers.get('x-ratelimit-remaining') === '0') return true
+    if (response.headers.get('retry-after')) return true
+    const text = await response.text().catch(() => '')
+    return /rate limit/i.test(text)
+}
+
+/**
+ * One GET to the GitHub API, read as found / missing / unknown. 404 and a 403 that is not
+ * a rate limit are missing; a network error, a 401, a 5xx or a rate limit is unknown
+ */
+const askGithub = async (
+    path: string,
+    token: string | null
+): Promise<{ state: 'found'; body: any } | { state: 'missing' } | { state: 'unknown' }> => {
+    let response: Response
+    try {
+        response = await fetch(`${GITHUB_API}${path}`, {
+            method: 'GET',
+            headers: githubHeaders(token),
+            signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS),
+        })
+    } catch (error) {
+        console.warn('[Session] GitHub did not answer the repo check', error)
+        return { state: 'unknown' }
+    }
+    if (response.ok) {
+        const body = await response.json().catch(() => null)
+        return { state: 'found', body }
+    }
+    if (response.status === 404) return { state: 'missing' }
+    if (response.status === 403 && !(await isGithubRateLimit(response))) {
+        return { state: 'missing' }
+    }
+    return { state: 'unknown' }
+}
+
+/** the repo as the token sees it, with its default branch */
+export const readGithubRepo = async (data: ReadGithubRepo): Promise<GithubRepoRead> => {
+    const { owner, name, token } = data
+    const answer = await askGithub(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+        token
+    )
+    if (answer.state !== 'found') return answer
+    const defaultBranch = answer.body?.default_branch
+    return {
+        state: 'found',
+        defaultBranch: typeof defaultBranch === 'string' && defaultBranch ? defaultBranch : null,
+    }
+}
+
+/** whether the branch is in the repo */
+export const readGithubBranch = async (data: ReadGithubBranch): Promise<GithubBranchRead> => {
+    const { owner, name, token, branch } = data
+    const answer = await askGithub(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches/${encodeURIComponent(branch)}`,
+        token
+    )
+    return answer.state === 'found' ? { state: 'found' } : answer
 }

@@ -7,17 +7,18 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { render, screen, fireEvent, cleanup, act } = await import('@testing-library/react')
+const { render, screen, fireEvent, cleanup, act, waitFor } = await import('@testing-library/react')
 
 // loaded after the DOM is there. react-dom decides at load time how it reads text input
 // events: loaded with no DOM, text input changes fail in every test file that runs after
-const { MemoryRouter } = await import('react-router-dom')
+const { MemoryRouter, useLocation } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
 const { MobileMenuSheet, openLabelForLink } =
     await import('../src/features/navigation/components/MobileMenuSheet')
 const { MobileBackButton, MobileInboxButton, MobileTopBar } =
     await import('../src/features/navigation/components/MobileTopBar')
 const { notificationAPI } = await import('../src/features/notification/api/notification')
+const { waitlistAPI } = await import('../src/features/supercrew/api/waitlist')
 
 const wrap = (ui: React.ReactNode, path = '/') => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -99,7 +100,7 @@ describe('mobile menu sheet', () => {
             'Account',
             'Repositories',
             'Pull requests',
-            'Sandbox',
+            'Computer',
             'Connections',
             'Secrets',
             'API keys',
@@ -121,7 +122,7 @@ describe('mobile menu sheet', () => {
         expect(screen.getByText('Super Crew')).toBeDefined()
     })
 
-    test('the Settings level has Changelog, Privacy and Terms like the desktop sidebar', () => {
+    test('the Settings level has Privacy and Terms like the desktop sidebar, and no Changelog', () => {
         useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'settings' })
         const opened: string[] = []
         const savedOpen = window.open
@@ -131,16 +132,15 @@ describe('mobile menu sheet', () => {
         }) as any
         try {
             wrap(<MobileMenuSheet {...props} />)
-            for (const label of ['Changelog', 'Privacy Policy', 'Terms of Service']) {
+            expect(screen.getAllByRole('button').some((b) => b.textContent === 'Changelog')).toBe(
+                false
+            )
+            for (const label of ['Privacy policy', 'Terms of service']) {
                 const row = screen.getAllByRole('button').find((b) => b.textContent === label)
                 expect(row).toBeDefined()
                 fireEvent.click(row!)
             }
-            expect(opened.map((url) => new URL(url).pathname)).toEqual([
-                '/docs/changelog',
-                '/privacy',
-                '/terms',
-            ])
+            expect(opened.map((url) => new URL(url).pathname)).toEqual(['/privacy', '/terms'])
         } finally {
             window.open = savedOpen
         }
@@ -162,13 +162,32 @@ describe('mobile menu sheet', () => {
         expect(screen.queryByText('Super Crew')).toBeNull()
     })
 
-    test('Super Crew row closes the sheet and opens the card', async () => {
+    test('Super Crew row opens the Super Crew level of the sheet, and ‹ goes back to the menu', async () => {
+        const getState = spyOn(waitlistAPI, 'getState').mockResolvedValue({
+            feature: 'super-crew',
+            joined: false,
+            joinedAt: null,
+            popupSeen: true,
+            canShowPopup: false,
+            introSeen: false,
+            goal: null,
+        } as never)
         useAppStore.setState({
             isMobileSidebarOpen: true,
             mobileSheetStart: 'menu',
-            isSuperCrewOpen: false,
+            isSuperCrewOpen: true,
         })
-        wrap(<MobileMenuSheet {...props} />)
+        let path = ''
+        const Where = () => {
+            path = useLocation().pathname
+            return null
+        }
+        wrap(
+            <>
+                <MobileMenuSheet {...props} isAuthenticated />
+                <Where />
+            </>
+        )
         const row = screen
             .getAllByRole('button')
             .find((b) => b.textContent?.startsWith('Super Crew'))
@@ -176,8 +195,29 @@ describe('mobile menu sheet', () => {
             fireEvent.click(row!)
             await new Promise((resolve) => setTimeout(resolve, 50))
         })
-        expect(useAppStore.getState().isMobileSidebarOpen).toBe(false)
-        expect(useAppStore.getState().isSuperCrewOpen).toBe(true)
+        // E1-A: the sheet stays open on its Super Crew level; no page, and the corner card closes
+        expect(useAppStore.getState().isMobileSidebarOpen).toBe(true)
+        expect(useAppStore.getState().isSuperCrewOpen).toBe(false)
+        expect(path).toBe('/')
+        const sheet = screen.getByRole('dialog', { name: 'Super Crew' })
+        // the first screen shows once the waitlist state is in
+        await waitFor(() => expect(sheet.querySelector('h1')?.textContent).toBe('Super Crew'))
+        expect(screen.getByRole('button', { name: 'Skip' })).toBeDefined()
+
+        // K1-A: Continue, then ‹ one screen back, then ‹ to the menu
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+        })
+        expect(sheet.querySelector('h1')?.textContent).toBe('Give them a goal')
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+        })
+        expect(sheet.querySelector('h1')?.textContent).toBe('Super Crew')
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+        })
+        expect(screen.getByRole('dialog', { name: 'Menu' })).toBeDefined()
+        getState.mockRestore()
     })
 })
 
@@ -224,15 +264,14 @@ describe('mobile inbox message', () => {
         fireEvent.click(await screen.findByText(n.title as string))
     }
 
-    test('delete is an icon in the header and the Open button says where it goes', async () => {
+    test('a row with no link opens the message view; delete is an icon in the header', async () => {
         const remove = spyOn(notificationAPI, 'deleteNotification').mockResolvedValue(
             undefined as never
         )
         spies.push(remove)
-        await openNote(note({}))
+        await openNote(note({ title: 'New sign-in: Chrome on Mac', link: null }))
 
         expect(screen.getByText(/^Today, /)).toBeDefined()
-        expect(screen.getByRole('button', { name: 'View pull requests' })).toBeDefined()
         expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
 
         await act(async () => {
@@ -240,6 +279,128 @@ describe('mobile inbox message', () => {
         })
         expect(remove).toHaveBeenCalledTimes(1)
         expect(remove.mock.calls[0][0]).toBe('n1')
+    })
+
+    test('M2-B: a row with a link opens it, marks it read and closes the sheet', async () => {
+        let path = ''
+        const Where = () => {
+            path = useLocation().pathname
+            return null
+        }
+        const read = spyOn(notificationAPI, 'markAsRead').mockResolvedValue({} as never)
+        spies.push(
+            read,
+            spyOn(notificationAPI, 'getNotifications').mockResolvedValue({
+                notifications: [note({})],
+                pagination: { total: 1, page: 1, limit: 20, totalPages: 1 },
+            } as never),
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({ count: 1 } as never)
+        )
+        useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
+        wrap(
+            <>
+                <MobileMenuSheet {...props} />
+                <Where />
+            </>
+        )
+        const title = await screen.findByText('Session finished')
+        await act(async () => {
+            fireEvent.click(title)
+            await new Promise((resolve) => setTimeout(resolve, 50))
+        })
+        expect(read.mock.calls[0][0]).toBe('n1')
+        expect(path).toBe('/pull-requests')
+        expect(useAppStore.getState().isMobileSidebarOpen).toBe(false)
+    })
+
+    test('M6-B: a question row shows Answer; M7-B rows sit under Today', async () => {
+        spies.push(
+            spyOn(notificationAPI, 'getNotifications').mockResolvedValue({
+                notifications: [
+                    note({
+                        title: 'December needs your input',
+                        message: 'Fix login: Keep the old cookie name?',
+                        type: 'WARNING',
+                        link: '/sessions/s1',
+                    }),
+                ],
+                pagination: { total: 1, page: 1, limit: 20, totalPages: 1 },
+            } as never),
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({
+                count: 1,
+                mentions: 2,
+            } as never)
+        )
+        useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
+        wrap(<MobileMenuSheet {...props} />)
+        expect(await screen.findByRole('button', { name: 'Answer' })).toBeDefined()
+        expect(screen.getByText('Today')).toBeDefined()
+        // M5-C: unread mentions beside the filter
+        expect(screen.getByRole('button', { name: /Mentions\s*2/ })).toBeDefined()
+    })
+
+    test('M4-B: the ⋯ menu marks all read and clears read', async () => {
+        const all = spyOn(notificationAPI, 'markAllAsRead').mockResolvedValue({
+            updated: 1,
+        } as never)
+        const clear = spyOn(notificationAPI, 'deleteAllRead').mockResolvedValue(undefined as never)
+        spies.push(
+            all,
+            clear,
+            spyOn(notificationAPI, 'getNotifications').mockResolvedValue({
+                notifications: [note({})],
+                pagination: { total: 1, page: 1, limit: 20, totalPages: 1 },
+            } as never),
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({ count: 1 } as never)
+        )
+        useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
+        wrap(<MobileMenuSheet {...props} />)
+        await screen.findByText('Session finished')
+        fireEvent.click(screen.getByRole('button', { name: 'Inbox options' }))
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Mark all read' }))
+        })
+        expect(all).toHaveBeenCalledTimes(1)
+        fireEvent.click(screen.getByRole('button', { name: 'Inbox options' }))
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Clear read' }))
+        })
+        expect(clear).toHaveBeenCalledTimes(1)
+    })
+
+    test('M3-B: swipe left deletes, swipe right marks read, a short swipe does nothing', async () => {
+        const remove = spyOn(notificationAPI, 'deleteNotification').mockResolvedValue(
+            undefined as never
+        )
+        const read = spyOn(notificationAPI, 'markAsRead').mockResolvedValue({} as never)
+        spies.push(
+            remove,
+            read,
+            spyOn(notificationAPI, 'getNotifications').mockResolvedValue({
+                notifications: [note({})],
+                pagination: { total: 1, page: 1, limit: 20, totalPages: 1 },
+            } as never),
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({ count: 1 } as never)
+        )
+        useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
+        wrap(<MobileMenuSheet {...props} />)
+        await screen.findByText('Session finished')
+        const swipe = async (dx: number) => {
+            const row = screen.getByTestId('inbox-row')
+            await act(async () => {
+                fireEvent.pointerDown(row, { pointerType: 'touch', clientX: 200, clientY: 10 })
+                fireEvent.pointerMove(row, { pointerType: 'touch', clientX: 200 + dx, clientY: 12 })
+                fireEvent.pointerUp(row, { pointerType: 'touch', clientX: 200 + dx, clientY: 12 })
+                fireEvent.click(row)
+            })
+        }
+        await swipe(30)
+        expect(read).toHaveBeenCalledTimes(0)
+        expect(remove).toHaveBeenCalledTimes(0)
+        await swipe(120)
+        expect(read).toHaveBeenCalledTimes(1)
+        await swipe(-120)
+        expect(remove).toHaveBeenCalledTimes(1)
     })
 
     test('a message with no link has no Open button', async () => {

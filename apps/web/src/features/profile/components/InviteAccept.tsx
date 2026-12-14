@@ -142,7 +142,7 @@ export const InviteAccept: React.FC = () => {
                         onClick={() => setShowAuthModal(true)}
                         className={authPrimaryButtonClass}
                     >
-                        Log in to join
+                        Sign in to join
                     </button>
                 </AuthPageShell>
                 {authModal}
@@ -151,7 +151,7 @@ export const InviteAccept: React.FC = () => {
     }
 
     const switchAccount = (
-        <div className="mt-4 flex justify-center font-sans text-xs text-[#888888]">
+        <div className="mt-4 flex justify-center font-sans text-xs text-[#8F8E8D]">
             <button
                 type="button"
                 onClick={() => void handleSwitchAccount()}
@@ -189,7 +189,10 @@ export const InviteAccept: React.FC = () => {
             <AuthPageShell line={inviteLine}>
                 <div className="flex flex-col gap-2.5">
                     {errorMessage && (
-                        <p role="alert" className="font-sans text-xs text-red-400 px-1 text-center">
+                        <p
+                            role="alert"
+                            className="font-sans text-xs text-[#F87171] px-1 text-center"
+                        >
                             {errorMessage}
                         </p>
                     )}
@@ -199,7 +202,7 @@ export const InviteAccept: React.FC = () => {
                         disabled={isJoining}
                         className={authPrimaryButtonClass}
                     >
-                        {isJoining ? 'Joining...' : 'Join'}
+                        {isJoining ? 'Joining…' : 'Join'}
                     </button>
                 </div>
                 {switchAccount}

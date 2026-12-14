@@ -208,12 +208,14 @@ describe('SessionsViewMenu', () => {
         expect(screen.queryByText('Sort:')).toBeNull()
     })
 
-    test('one list with Sort by and Filter rows, and the menu stays open after a pick', () => {
+    test('one list with no headings, and the menu stays open after a pick', () => {
         const onChange = renderMenu()
         fireEvent.click(screen.getByRole('button', { name: 'Sort and filter' }))
 
-        expect(screen.getByText('Sort by')).not.toBeNull()
-        expect(screen.getByText('Filter')).not.toBeNull()
+        // no headings: the sorts are a second list under the Sort by row
+        expect(screen.queryByText('Filter')).toBeNull()
+        expect(screen.queryByRole('menuitemradio', { name: 'Newest' })).toBeNull()
+        fireEvent.click(screen.getByRole('menuitem', { name: /Sort by/ }))
         expect(
             screen.getByRole('menuitemradio', { name: 'Last updated' }).getAttribute('aria-checked')
         ).toBe('true')
@@ -227,6 +229,37 @@ describe('SessionsViewMenu', () => {
 
         // still open
         expect(screen.getByRole('menu', { name: 'Sort and filter' })).not.toBeNull()
+    })
+
+    test('Clear filters shows only while a filter is on, and turns every menu filter off', () => {
+        renderMenu()
+        fireEvent.click(screen.getByRole('button', { name: 'Sort and filter' }))
+        expect(screen.queryByRole('menuitem', { name: 'Clear filters' })).toBeNull()
+        cleanup()
+
+        const onChange = renderMenu({ archived: true, tag: 'bug' }, { tags: ['bug'] })
+        fireEvent.click(screen.getByRole('button', { name: 'Sort and filter' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Clear filters' }))
+        expect(onChange).toHaveBeenCalledWith({
+            hasPr: false,
+            needsAnswer: false,
+            archived: false,
+            repo: null,
+            tag: null,
+        })
+    })
+
+    test('a long second list gets a search field', () => {
+        const repos = Array.from({ length: 10 }, (_, i) => `acme/repo-${i}`)
+        renderMenu({}, { repos })
+        fireEvent.click(screen.getByRole('button', { name: 'Sort and filter' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: /Repository/ }))
+        fireEvent.change(screen.getByRole('textbox', { name: 'Search repository' }), {
+            target: { value: 'repo-7' },
+        })
+        expect(screen.getAllByRole('menuitemradio').map((row) => row.textContent)).toEqual([
+            'repo-7',
+        ])
     })
 
     test('Repository and Tag rows only show when they have values, and open a second list', () => {
@@ -267,18 +300,21 @@ describe('SessionsViewMenu', () => {
 
             const sheet = screen.getByRole('dialog', { name: 'Sort and filter' })
             expect(sheet.textContent).toContain('Sort by')
+            expect(sheet.textContent).not.toContain('Oldest')
             expect(sheet.textContent).toContain('Has pull request')
             expect(screen.queryByRole('menu', { name: 'Sort and filter' })).toBeNull()
 
+            fireEvent.click(screen.getByText('Sort by'))
             fireEvent.click(screen.getByText('Oldest'))
             expect(onChange).toHaveBeenCalledWith({ sort: 'oldest' })
+            fireEvent.click(screen.getByRole('button', { name: 'Back' }))
 
             fireEvent.click(screen.getByText('Tag'))
             fireEvent.click(screen.getByText('bug'))
             expect(onChange).toHaveBeenCalledWith({ tag: 'bug' })
             fireEvent.click(screen.getByRole('button', { name: 'Back' }))
             expect(screen.getByRole('dialog', { name: 'Sort and filter' }).textContent).toContain(
-                'Sort by'
+                'Has pull request'
             )
         })
     })
@@ -314,7 +350,7 @@ describe('SessionListView with the view menu', () => {
                 hasUnfilteredProjects
             />
         )
-        expect(screen.getByText('No sessions found')).not.toBeNull()
+        expect(screen.getByText('No sessions match')).not.toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
         expect(onClearFilters).toHaveBeenCalled()
     })
@@ -329,7 +365,7 @@ describe('SessionListView with the view menu', () => {
                 hasUnfilteredProjects
             />
         )
-        expect(screen.getByText('No sessions found')).not.toBeNull()
+        expect(screen.getByText('No sessions match')).not.toBeNull()
         expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
     })
 

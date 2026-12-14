@@ -445,6 +445,33 @@ describe('setting service: session report', () => {
         expect(notes[0].message).toBe('a@example.com (session s1): it got stuck')
     })
 
+    it('names the reason and the error to the admins', async () => {
+        const notes: Array<{ title: string; message: string }> = []
+        mock('findUserByIdForExistCheck', async () => ({ id: 'u1', email: 'a@example.com' }))
+        mock('createFeedback', async () => ({ id: 'f1' }))
+        notificationService.sendNotificationToAdmins = (async (note: any) => {
+            notes.push(note)
+        }) as any
+        const originalOwns = sessionService.ownsSession
+        sessionService.ownsSession = (async () => true) as any
+        try {
+            await settingService.submitFeedback({
+                userId: 'u1',
+                rating: null,
+                feedback: '',
+                kind: 'report',
+                sessionId: 's1',
+                reason: 'error',
+                error: { title: 'Rate limit reached', code: 'RATE_LIMITED' },
+            })
+        } finally {
+            sessionService.ownsSession = originalOwns
+        }
+        expect(notes[0].message).toBe(
+            'a@example.com (session s1): Error · Rate limit reached (RATE_LIMITED)'
+        )
+    })
+
     it('the schema takes a report only with a session', () => {
         expect(
             submitFeedbackSchema.safeParse({ rating: null, kind: 'report', feedback: 'x' }).success

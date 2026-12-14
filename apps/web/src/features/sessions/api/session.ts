@@ -14,6 +14,9 @@ export type BackendSession = {
     /** the owner of the repository. the list sends it apart from the name */
     githubRepoOwner?: string | null
     githubRepoName?: string | null
+    githubRepoUrl?: string | null
+    /** GET /session/:id only: the task branch once a run pushed it (R1) */
+    pushedBranch?: string | null
     /** the git host of the repository; old cached rows may not have it */
     gitProvider?: 'GITHUB' | 'GITLAB'
     branch?: string | null
@@ -540,6 +543,14 @@ export const sessionAPI = {
             method: 'DELETE',
         })
     },
+
+    /** "Start without repo" after a failed clone: the session goes on with no repository */
+    removeRepo: (id: string) =>
+        apiRequest<{ ok: boolean }>(`/session/${id}/repo`, { method: 'DELETE' }),
+
+    /** "Retry push" after access came back: the worker pushes the task branch again */
+    retryPush: (id: string) =>
+        apiRequest<{ ok: boolean }>(`/session/${id}/push`, { method: 'POST' }),
 
     // every session of the user, after the sandboxes stop (#636). the server checks the confirm
     deleteAllSessions: async () =>

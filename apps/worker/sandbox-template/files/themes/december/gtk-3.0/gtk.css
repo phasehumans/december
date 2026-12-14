@@ -1,5 +1,5 @@
-/* The December desktop look on top of Adwaita: square light windows (WL-A), the light task bar
-   with a blue line under the window in front (TB-B), light menus. */
+/* The December desktop look on top of Adwaita: square light windows (WL-A), the thin light bar
+   at the top (TB1-C), light menus. The dock's own look is in december-desktop. */
 @import url('resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css');
 
 decoration,
@@ -34,11 +34,11 @@ menu separator {
     margin: 3px 2px;
 }
 
-/* the task bar */
+/* the bar at the top */
 .xfce4-panel.background {
-    background-color: #ffffff;
+    background-color: #fbfbfc;
     background-image: none;
-    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #d9dbe0;
     color: #334155;
 }
 
@@ -49,8 +49,8 @@ menu separator {
     border-radius: 4px;
     box-shadow: none;
     color: #52525b;
-    padding: 2px 8px;
-    margin: 3px 1px;
+    padding: 1px 8px;
+    margin: 2px 1px;
     text-shadow: none;
     -gtk-icon-shadow: none;
 }

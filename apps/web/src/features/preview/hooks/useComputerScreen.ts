@@ -3,6 +3,7 @@ import React from 'react'
 import type { MachineStatus } from '@/features/preview/api/workspace'
 
 import { screenAPI, type ScreenControlMode } from '@/features/preview/api/screen'
+import { keysymOfChar } from '@/features/preview/lib/computerKeys'
 import {
     SCREEN_SIZE,
     applyScreenEvent,
@@ -68,14 +69,63 @@ const CLOSE_UPSTREAM = 4002
 /** a stream that stayed up this long earns its automatic retries again */
 const STEADY_MS = 30_000
 /**
- * The waits before each automatic retry of a screen the server still calls live; after the
- * last one, Connection lost. After a lost websockify (4002) the first wait gives the worker's
- * check time to start the screen again. An object so tests can shorten them.
+ * RN4-B: the waits before each automatic retry of a screen the server still calls live: the
+ * listed ones, then one try every `everyMs`, for `forMs` after the stream first dropped; then
+ * Connection lost. A server that restarts (1001, RN7), a bare drop (1006) and a link that
+ * stopped answering (4008, RN8) take the same road: the first try is at once. After a lost
+ * websockify (4002) the first wait gives the worker's check time to start the screen again.
+ * An object so tests can shorten them.
  */
 export const screenRetry = {
-    delaysMs: [0, 2_000, 5_000],
+    delaysMs: [0, 1_000, 2_000, 5_000, 10_000],
+    everyMs: 15_000,
+    forMs: 120_000,
     upstreamFirstMs: 3_000,
+    /** GET /screen that fails (the server restarts): asked again this often */
+    stateMs: 2_000,
 }
+
+/**
+ * RN1-B + RN2-B: the stream stays open this long after nothing shows it any more (the browser
+ * tab is hidden, or neither the Computer tab nor the small window is on screen). A return
+ * inside that time shows the live screen with no wait. An object so tests can shorten it.
+ */
+export const screenLinger = {
+    /** the browser tab is hidden */
+    ms: 120_000,
+    /**
+     * TS2: only the workspace tab changed (the page is still in front): 10 min. The catch: an
+     * open stream keeps the computer awake, so a session left on another tab pauses later
+     */
+    tabMs: 600_000,
+}
+
+/** true while `wanted`, and for `ms` after it ends (the time starts again when `ms` changes) */
+const useLinger = (wanted: boolean, ms: number) => {
+    const [held, setHeld] = React.useState(wanted)
+    React.useEffect(() => {
+        if (wanted) {
+            setHeld(true)
+            return
+        }
+        if (ms <= 0) {
+            setHeld(false)
+            return
+        }
+        const timer = setTimeout(() => setHeld(false), ms)
+        return () => clearTimeout(timer)
+    }, [wanted, ms])
+    return wanted || held
+}
+
+/** a refusal that a new try does not change (not found, signed out); not 408, 409 or 429 */
+const isFinalRefusal = (error: unknown) =>
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 409 &&
+    error.status !== 429
 
 /** the screen's state as the server keeps it (GET /screen); updates the store */
 export const readScreenState = async (sessionId: string) => {
@@ -100,8 +150,12 @@ export const readScreenState = async (sessionId: string) => {
 /** idle: no stream wanted; lost: the stream closed by itself (Reconnect) */
 export type ScreenConnection = 'idle' | 'connecting' | 'connected' | 'lost'
 
-/** IM4-B: how often the live picture is copied, so a lost or paused screen keeps one */
-const PICTURE_EVERY_MS = 5_000
+/**
+ * IM4-B + SP1: how often the live frame is copied to a canvas off the page, so a lost or
+ * paused screen keeps a picture. The copy is a plain draw (under 1 ms); the JPEG is made
+ * once, when the stream closes
+ */
+const PICTURE_EVERY_MS = 2_000
 
 const isPageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
@@ -160,15 +214,15 @@ interface UseComputerScreenOptions {
     /** the tab is shown: the screen's state is read from the server */
     active?: boolean
     /**
-     * start an off screen by itself, once per visit of the tab (not after a failed start,
-     * never from the mini window)
+     * start an off or asleep screen by itself, once per visit of the tab (not after a failed
+     * start, never from the mini window)
      */
     autoStart?: boolean
     /** the screen is shown and has room: only then the stream is open */
     watch: boolean
     /** the element noVNC draws in */
     container: HTMLDivElement | null
-    /** mouse and keys go to the screen only while the user has control (and not on a phone) */
+    /** mouse, touches and keys go to the screen only while the user has control */
     viewOnly: boolean
     /** DT6-A: fit the box, or real pixels (the box scrolls) */
     scale?: 'fit' | 'real'
@@ -217,18 +271,27 @@ export const useComputerScreen = ({
     const viewOnlyRef = React.useRef(viewOnly)
     const scaleRef = React.useRef(scale)
     const isPhoneRef = React.useRef(isPhone)
+    // MB4-B: false while the phone's keyboard is open, so a tap on the screen keeps it open
+    const focusOnClickRef = React.useRef(true)
     // this tab took control: it gives it back when it goes
     const holdsControlRef = React.useRef(false)
-    // automatic retries since the stream last stayed up (RETRY_DELAYS_MS)
+    // automatic retries since the stream last stayed up (screenRetry)
     const retriesRef = React.useRef(0)
+    // RN4-B: when the stream first dropped; the tries end screenRetry.forMs after it
+    const downSinceRef = React.useRef<number | null>(null)
+    const [downSince, setDownSince] = React.useState<number | null>(null)
+    // GET /screen that failed, asked again (the server restarts)
+    const stateTriesRef = React.useRef(0)
     // the off screen was started by itself in this visit of the tab
     const autoStartedRef = React.useRef(false)
     // IM2-B: the stream was up once in this mount: a new connect says Reconnecting
     const [hasConnected, setHasConnected] = React.useState(false)
-    // IM1-B: a hidden browser tab closes the stream; it opens again when the tab shows
+    // IM1-B + RN1-B: a hidden browser tab closes the stream after screenLinger.ms
     const pageVisible = usePageVisible()
     React.useEffect(() => {
-        if (pageVisible) retriesRef.current = 0
+        if (!pageVisible) return
+        retriesRef.current = 0
+        downSinceRef.current = null
     }, [pageVisible])
 
     // Q #8: another session in the same tab keeps nothing of the one before (its errors, its
@@ -238,11 +301,15 @@ export const useComputerScreen = ({
         if (shownSessionRef.current === sessionId) return
         shownSessionRef.current = sessionId
         retriesRef.current = 0
+        downSinceRef.current = null
+        stateTriesRef.current = 0
         holdsControlRef.current = false
         autoStartedRef.current = false
         setStartError(null)
         setControlError(null)
         setHasConnected(false)
+        setIsReopening(false)
+        setDownSince(null)
         setScreenSize(SCREEN_SIZE)
     }, [sessionId])
 
@@ -269,8 +336,10 @@ export const useComputerScreen = ({
         if (!needsState || !sessionId) return
         let isCurrent = true
         setConnection('connecting')
+        let againTimer: ReturnType<typeof setTimeout> | null = null
         readScreenState(sessionId)
             .then(() => {
+                stateTriesRef.current = 0
                 if (isCurrent) setConnection('idle')
             })
             .catch((error: unknown) => {
@@ -281,15 +350,42 @@ export const useComputerScreen = ({
                     return
                 }
                 console.warn('[computer] could not read the screen state', error)
-                setConnection('lost')
+                // RN7: a server that restarts answers again in a moment: ask again for as
+                // long as the stream's own tries last (RN4-B)
+                const { stateMs, forMs } = screenRetry
+                const tries = stateTriesRef.current
+                if (isFinalRefusal(error) || stateMs <= 0 || tries * stateMs >= forMs) {
+                    setConnection('lost')
+                    return
+                }
+                stateTriesRef.current = tries + 1
+                againTimer = setTimeout(() => {
+                    if (isCurrent) setAttempt((value) => value + 1)
+                }, stateMs)
             })
         return () => {
             isCurrent = false
+            if (againTimer) clearTimeout(againTimer)
         }
     }, [needsState, sessionId, attempt])
 
+    // RN1-B + RN2-B: a hidden browser tab, or a stream nothing shows, stays open for a while
+    // (TS2: longer when only the workspace tab changed)
+    const keep = useLinger(
+        Boolean(watch) && pageVisible,
+        pageVisible ? screenLinger.tabMs : screenLinger.ms
+    )
+    // TS1: the hold ended, so this hook closed a stream that worked. The next open is ours,
+    // not a drop: the tab shows the last picture as it was and says so only in its line
+    const [isReopening, setIsReopening] = React.useState(false)
+    React.useEffect(() => {
+        if (!keep && hasConnected) setIsReopening(true)
+    }, [keep, hasConnected])
+    React.useEffect(() => {
+        if (connection === 'connected' || connection === 'lost') setIsReopening(false)
+    }, [connection])
     const shouldConnect =
-        Boolean(sessionId && container && watch && pageVisible) &&
+        Boolean(sessionId && container && keep) &&
         machineStatus === 'ready' &&
         screen.status === 'live'
 
@@ -306,6 +402,11 @@ export const useComputerScreen = ({
         let retryTimer: ReturnType<typeof setTimeout> | null = null
         let pictureTimer: ReturnType<typeof setInterval> | null = null
         let firstPictureTimer: ReturnType<typeof setTimeout> | null = null
+        // noVNC's own canvas (it leaves the page when the stream drops) and the copy of its
+        // last frame, kept off the page (SP1)
+        let liveCanvas: HTMLCanvasElement | null = null
+        let frameCopy: HTMLCanvasElement | null = null
+        let hasFrameCopy = false
         const stopPictures = () => {
             if (pictureTimer) clearInterval(pictureTimer)
             if (firstPictureTimer) clearTimeout(firstPictureTimer)
@@ -323,18 +424,67 @@ export const useComputerScreen = ({
                 )
             }
         }
-        // the last picture stays for paused and connection lost. noVNC takes its canvas out
-        // of the page when the stream drops, so the copy is made while it is live (IM4-B)
-        const keepPicture = () => {
-            const canvas = container.querySelector('canvas')
-            if (!canvas || canvas.width === 0 || typeof canvas.toDataURL !== 'function') return
+        const shownCanvas = () => {
+            const canvas = liveCanvas?.isConnected ? liveCanvas : container.querySelector('canvas')
+            return canvas && canvas.width > 0 && canvas.height > 0 ? canvas : null
+        }
+        /** SP1: the live frame drawn on the copy; false where the browser can not draw it */
+        const copyFrame = (): boolean => {
+            const canvas = shownCanvas()
+            if (!canvas || typeof document === 'undefined') return false
             try {
-                updateComputerScreen(sessionId, {
-                    lastPicture: canvas.toDataURL('image/jpeg', 0.8),
-                })
+                if (!frameCopy) frameCopy = document.createElement('canvas')
+                if (frameCopy.width !== canvas.width || frameCopy.height !== canvas.height) {
+                    frameCopy.width = canvas.width
+                    frameCopy.height = canvas.height
+                }
+                const context = frameCopy.getContext?.('2d')
+                if (!context) return false
+                context.drawImage(canvas, 0, 0)
+                hasFrameCopy = true
+                return true
+            } catch (error) {
+                console.warn('[computer] could not copy the live frame', error)
+                return false
+            }
+        }
+        // the last picture stays for paused and connection lost: one JPEG, made when the
+        // stream closes, from the newest frame (IM4-B, SP1)
+        const keepPicture = () => {
+            copyFrame()
+            const source = hasFrameCopy ? frameCopy : shownCanvas()
+            if (!source || typeof source.toDataURL !== 'function') return
+            try {
+                const picture = source.toDataURL('image/jpeg', 0.8)
+                if (picture) updateComputerScreen(sessionId, { lastPicture: picture })
             } catch (error) {
                 console.warn('[computer] could not keep the last picture', error)
             }
+        }
+
+        // RN4-B: the next try of a screen the server still calls live, or Connection lost
+        // once the tries have gone on for screenRetry.forMs
+        const retryLater = (code: number | null) => {
+            const now = Date.now()
+            if (downSinceRef.current === null) downSinceRef.current = now
+            setDownSince(downSinceRef.current)
+            const { delaysMs, everyMs, forMs, upstreamFirstMs } = screenRetry
+            if (now - downSinceRef.current >= forMs) {
+                setConnection('lost')
+                return
+            }
+            const tries = retriesRef.current
+            retriesRef.current = tries + 1
+            // Connecting, not Connection lost, while the tries last; a screen the worker
+            // starts again shows Starting meanwhile
+            setConnection('connecting')
+            const wait =
+                tries === 0 && code === CLOSE_UPSTREAM
+                    ? upstreamFirstMs
+                    : (delaysMs[tries] ?? everyMs)
+            retryTimer = setTimeout(() => {
+                if (!closed) setAttempt((value) => value + 1)
+            }, wait)
         }
 
         // DT9-A: the link's speed (navigator.connection) and the phone
@@ -369,7 +519,7 @@ export const useComputerScreen = ({
                 })
                 rfb.scaleViewport = scaleRef.current === 'fit'
                 rfb.resizeSession = false
-                rfb.focusOnClick = true
+                rfb.focusOnClick = focusOnClickRef.current
                 rfb.background = 'transparent'
                 rfb.viewOnly = viewOnlyRef.current
                 const client = rfb
@@ -384,19 +534,20 @@ export const useComputerScreen = ({
                     connectedAt = Date.now()
                     setConnection('connected')
                     setHasConnected(true)
+                    setDownSince(null)
                     updateComputerScreen(sessionId, { status: 'live', step: 'ready' })
                     readSize()
-                    // IM4-B: a copy of the picture every few seconds while the page shows
+                    liveCanvas = container.querySelector('canvas')
+                    // IM4-B + SP1: a copy of the frame every few seconds, no encoding
                     stopPictures()
                     const copyPicture = () => {
-                        if (!closed && !isPageHidden()) keepPicture()
+                        if (!closed) copyFrame()
                     }
                     firstPictureTimer = setTimeout(copyPicture, 1_500)
                     pictureTimer = setInterval(copyPicture, PICTURE_EVERY_MS)
-                    const canvas = container.querySelector('canvas')
-                    if (canvas && typeof MutationObserver !== 'undefined') {
+                    if (liveCanvas && typeof MutationObserver !== 'undefined') {
                         observer = new MutationObserver(readSize)
-                        observer.observe(canvas, {
+                        observer.observe(liveCanvas, {
                             attributes: true,
                             attributeFilter: ['width', 'height'],
                         })
@@ -411,12 +562,18 @@ export const useComputerScreen = ({
                     stopPictures()
                     keepPicture()
                     observer?.disconnect()
-                    if (connectedAt > 0 && Date.now() - connectedAt >= STEADY_MS) {
+                    // noVNC has removed its canvas: the last picture shows, not "Live" on black
+                    setConnection('connecting')
+                    const upMs = connectedAt > 0 ? Date.now() - connectedAt : 0
+                    if (upMs >= STEADY_MS) {
                         retriesRef.current = 0
+                        downSinceRef.current = null
                     }
                     // after the socket's own close listener has the code
                     setTimeout(() => {
                         if (closed) return
+                        // RN11: every close with its code and how long the stream was up
+                        console.info('[computer] stream closed', { code: closeCode, upMs })
                         if (closeCode !== null && CLOSE_NO_RETRY.has(closeCode)) {
                             setConnection('lost')
                             return
@@ -425,28 +582,15 @@ export const useComputerScreen = ({
                             .then((status) => {
                                 // starting, off or asleep: the tab shows that instead
                                 if (closed || status !== 'live') return
-                                const tries = retriesRef.current
-                                const { delaysMs, upstreamFirstMs } = screenRetry
-                                if (tries >= delaysMs.length) {
-                                    setConnection('lost')
-                                    return
-                                }
-                                retriesRef.current = tries + 1
-                                // Connecting, not Connection lost, while the retries last; a
-                                // screen the worker starts again shows Starting meanwhile
-                                setConnection('connecting')
-                                const wait =
-                                    tries === 0 && closeCode === CLOSE_UPSTREAM
-                                        ? upstreamFirstMs
-                                        : (delaysMs[tries] ?? 0)
-                                retryTimer = setTimeout(() => {
-                                    if (!closed) setAttempt((value) => value + 1)
-                                }, wait)
+                                retryLater(closeCode)
                             })
                             .catch((error: unknown) => {
                                 if (closed) return
                                 console.warn('[computer] could not read the screen state', error)
-                                setConnection('lost')
+                                // RN7: the server restarts, or the network is down: the
+                                // tries go on (RN4-B)
+                                if (isFinalRefusal(error)) setConnection('lost')
+                                else retryLater(closeCode)
                             })
                     }, 0)
                 })
@@ -464,7 +608,10 @@ export const useComputerScreen = ({
                     return
                 }
                 console.warn('[computer] could not open the screen', error)
-                setConnection('lost')
+                // no ticket now (the server restarts, the network is down, too many asks in
+                // a minute): the tries go on (RN4-B, RN7)
+                if (isFinalRefusal(error)) setConnection('lost')
+                else retryLater(null)
             })
 
         return () => {
@@ -474,6 +621,11 @@ export const useComputerScreen = ({
             link?.removeEventListener?.('change', applyQuality)
             observer?.disconnect()
             rfbRef.current = null
+            if (connectedAt > 0 && Date.now() - connectedAt >= STEADY_MS) {
+                // it ran well: an older drop does not count against the next visit
+                retriesRef.current = 0
+                downSinceRef.current = null
+            }
             if (rfb && !isDisconnected) {
                 keepPicture()
                 try {
@@ -488,7 +640,9 @@ export const useComputerScreen = ({
 
     // a screen that starts again (after the worker's check) gets its retries again
     React.useEffect(() => {
-        if (screen.status !== 'live') retriesRef.current = 0
+        if (screen.status === 'live') return
+        retriesRef.current = 0
+        downSinceRef.current = null
     }, [screen.status])
 
     // mouse and keys: only while the user has control; noVNC reads keys on its canvas only
@@ -524,8 +678,54 @@ export const useComputerScreen = ({
         return true
     }, [])
 
+    /** MB4-B: one key pressed and released (the phone's key row); false when it did not go */
+    const sendKey = React.useCallback((keysym: number, code: string | null) => {
+        const rfb = rfbRef.current
+        if (!rfb || viewOnlyRef.current) return false
+        rfb.sendKey(keysym, code, true)
+        rfb.sendKey(keysym, code, false)
+        return true
+    }, [])
+
+    /** MB4-B: text typed on the phone's keyboard, one key for each character */
+    const typeText = React.useCallback(
+        (text: string) => {
+            for (const char of text) {
+                const keysym = keysymOfChar(char)
+                if (keysym !== null && !sendKey(keysym, null)) return false
+            }
+            return true
+        },
+        [sendKey]
+    )
+
+    /**
+     * MB4-B: noVNC takes the focus on every touch of its canvas (`focusOnClick`), which closes
+     * the phone's keyboard. Off while that keyboard is open, as noVNC's own page does
+     */
+    const setFocusOnClick = React.useCallback((value: boolean) => {
+        focusOnClickRef.current = value
+        const rfb = rfbRef.current
+        if (rfb) rfb.focusOnClick = value
+    }, [])
+
+    /**
+     * MB4-B: noVNC measures its box again. It does so by itself only when the box's layout
+     * changes, and it measures with `getBoundingClientRect()`: a size it took under the
+     * phone's zoom or its turned view (CSS transforms) is wrong once the user has the screen
+     */
+    const refit = React.useCallback(() => {
+        const rfb = rfbRef.current
+        if (rfb && scaleRef.current === 'fit') rfb.scaleViewport = true
+    }, [])
+
+    /** "Try now" during the waits between tries: the next try at once */
+    const tryNow = React.useCallback(() => setAttempt((value) => value + 1), [])
+
     const reconnect = React.useCallback(() => {
         retriesRef.current = 0
+        downSinceRef.current = null
+        stateTriesRef.current = 0
         if (sessionId) updateComputerScreen(sessionId, { status: 'unknown' })
         setAttempt((value) => value + 1)
     }, [sessionId])
@@ -576,8 +776,8 @@ export const useComputerScreen = ({
     // auto start: an off screen starts by itself once per visit of the tab, also when the
     // machine starts running while the tab is open; never again after a failed start
     React.useEffect(() => {
-        if (!active) autoStartedRef.current = false
-    }, [active])
+        if (!active || !autoStart) autoStartedRef.current = false
+    }, [active, autoStart])
     // E #3: an off that follows a live, starting or sleeping screen while the tab is open is
     // a pause, a stop or a sleep: nothing starts by itself. Only an off screen when the tab
     // opens, or once the machine has just become ready (a wake, a new computer)
@@ -612,6 +812,19 @@ export const useComputerScreen = ({
         autoStartedRef.current = true
         void start()
     }, [shouldAutoStart, start])
+    // CS3-B: the tab wakes a screen that went to sleep (the computer still runs, so the wake
+    // costs nothing extra); not after a wake that failed, which shows Wake and why
+    const shouldWake =
+        autoStart &&
+        active &&
+        machineStatus === 'ready' &&
+        screen.status === 'sleeping' &&
+        pageVisible &&
+        !startError &&
+        !isStartPending
+    React.useEffect(() => {
+        if (shouldWake) void start()
+    }, [shouldWake, start])
 
     const setControl = React.useCallback(
         async (mode: ScreenControlMode) => {
@@ -681,10 +894,18 @@ export const useComputerScreen = ({
         connection,
         /** IM2-B: the stream was up before in this mount */
         hasConnected,
+        isReopening,
+        /** RN4-B: when the stream dropped (ms); null while it is up or was never up */
+        downSince,
+        tryNow,
         screenSize: shownSize,
         canvas,
         focus,
         pasteText,
+        sendKey,
+        typeText,
+        setFocusOnClick,
+        refit,
         reconnect,
         start,
         isStartPending,

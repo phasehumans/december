@@ -24,7 +24,7 @@ describe('OutOfCreditsModal', () => {
             </MemoryRouter>
         )
 
-        const img = screen.getByAltText('Out of Credits') as HTMLImageElement
+        const img = screen.getByAltText('Out of credits') as HTMLImageElement
         expect(img).toBeDefined()
         expect(img.src).toContain(outCreditsWebp)
     })
@@ -36,7 +36,7 @@ describe('OutOfCreditsModal', () => {
             </MemoryRouter>
         )
 
-        const img = screen.getByAltText('Out of Credits') as HTMLImageElement
+        const img = screen.getByAltText('Out of credits') as HTMLImageElement
         expect(img.getAttribute('loading')).toBe('eager')
         expect(img.getAttribute('fetchpriority')).toBe('high')
         expect(img.getAttribute('decoding')).toBe('sync')
@@ -53,7 +53,7 @@ describe('OutOfCreditsModal', () => {
             </MemoryRouter>
         )
 
-        const img = screen.getByAltText('Out of Credits') as HTMLImageElement
+        const img = screen.getByAltText('Out of credits') as HTMLImageElement
         expect(img).toBeDefined()
         expect(img.src).toBe('https://example.com/custom-banner.png')
     })

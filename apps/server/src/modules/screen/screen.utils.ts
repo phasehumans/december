@@ -1,6 +1,12 @@
 import { parseScreenSizeLine } from '@december/shared'
 
-import type { RfbFilterResult, RfbInputFilter, ScreenSizeView } from './screen.types'
+import type {
+    PongWatch,
+    RfbFilterResult,
+    RfbInputFilter,
+    ScreenSizeView,
+    TicketLimitKey,
+} from './screen.types'
 
 /**
  * The client side of an RFB (VNC) stream, read message by message, so the proxy can drop
@@ -244,6 +250,40 @@ export const parseScreenSizeOutput = (output: string): ScreenSizeView | null => 
         .map((part) => part.trim())
         .find((part) => part.startsWith(SIZE_MARKER))
     return parseScreenSizeLine(line?.slice(SIZE_MARKER.length))
+}
+
+/**
+ * RN9: the key of the ticket limit: one count per user and session, so a session that
+ * reconnects often does not lock the user's other tabs out. null (no user, or no session
+ * id of a sane length) counts by the user, as every other limit does.
+ */
+export const toTicketLimitKey = (data: TicketLimitKey): string | null => {
+    const { userId, sessionId } = data
+    if (!userId || typeof sessionId !== 'string') return null
+    if (sessionId.length === 0 || sessionId.length > 64) return null
+    return `user:${userId}:session:${sessionId}`
+}
+
+/** RN8: this many pings in a row with no answer and the link counts as dead */
+export const SCREEN_MAX_MISSED_PONGS = 2
+
+/**
+ * RN8: the proxy pings the browser and websockify every 25 s. `beat` runs before each ping:
+ * false when the last `limit` pings got no answer (close the stream), else the ping about
+ * to be sent is counted. `heard` (a pong, or any message) clears the count.
+ */
+export const createPongWatch = (limit: number = SCREEN_MAX_MISSED_PONGS): PongWatch => {
+    let unanswered = 0
+    return {
+        beat: () => {
+            if (unanswered >= limit) return false
+            unanswered += 1
+            return true
+        },
+        heard: () => {
+            unanswered = 0
+        },
+    }
 }
 
 /** IM1-B: a screen someone watches keeps its sandbox awake this long without input */

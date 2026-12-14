@@ -154,9 +154,8 @@ describe('the page', () => {
     test('four tabs in order, the new grey line, and no button beside the title', () => {
         renderAt('/settings/connections/plugins')
         expect(screen.getByRole('heading', { name: 'Connections' })).toBeDefined()
-        expect(
-            screen.getByText('Plugins, skills, MCPs and memory for your sessions.')
-        ).toBeDefined()
+        // PG1-A: the grey line follows the tab
+        expect(screen.getByText('Bundles of skills and MCPs for your sessions.')).toBeDefined()
         const tabs = within(screen.getByRole('radiogroup', { name: 'Connections sections' }))
             .getAllByRole('radio')
             .map((tab) => tab.textContent)

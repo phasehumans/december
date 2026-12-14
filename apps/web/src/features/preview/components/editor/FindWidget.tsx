@@ -135,7 +135,7 @@ export const FindWidget: React.FC<{
             }}
             className={cn(
                 editorPopoverClass,
-                'absolute right-[18px] top-1 z-20 w-[360px] max-w-[calc(100%-36px)] flex flex-col gap-1 p-1.5 text-[12px] text-[#8F8E8D] animate-in fade-in duration-100'
+                'absolute right-[18px] top-1 z-20 w-[360px] max-w-[calc(100%-36px)] flex flex-col gap-1 p-1.5 text-[12px] text-[#8F8E8D] animate-popover-in'
             )}
         >
             <div className="flex items-center gap-1">
@@ -181,7 +181,7 @@ export const FindWidget: React.FC<{
                 <button
                     type="button"
                     aria-label="Previous match"
-                    title="Previous match ⇧Enter"
+                    title="Previous match"
                     disabled={!text}
                     onClick={() => run(findPrevious)}
                     className={iconButtonClass}
@@ -191,7 +191,7 @@ export const FindWidget: React.FC<{
                 <button
                     type="button"
                     aria-label="Next match"
-                    title="Next match Enter"
+                    title="Next match"
                     disabled={!text}
                     onClick={() => run(findNext)}
                     className={iconButtonClass}
@@ -201,7 +201,7 @@ export const FindWidget: React.FC<{
                 <button
                     type="button"
                     aria-label="Close find"
-                    title="Close Esc"
+                    title="Close"
                     onClick={onClose}
                     className={iconButtonClass}
                 >
@@ -232,7 +232,7 @@ export const FindWidget: React.FC<{
                     <button
                         type="button"
                         aria-label="Replace"
-                        title="Replace Enter"
+                        title="Replace"
                         disabled={!text || readOnly}
                         onClick={() => run(replaceNext)}
                         className={iconButtonClass}
@@ -242,7 +242,7 @@ export const FindWidget: React.FC<{
                     <button
                         type="button"
                         aria-label="Replace all"
-                        title="Replace all ⌘Enter"
+                        title="Replace all"
                         disabled={!text || readOnly}
                         onClick={() => run(replaceAll)}
                         className={iconButtonClass}

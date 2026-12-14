@@ -29,12 +29,12 @@ const COMPONENTS: Components = {
         </p>
     ),
     h1: ({ children }) => (
-        <h2 className="mt-3.5 mb-1.5 text-[14.5px] font-medium text-[#E6E4E3] first:mt-0">
+        <h2 className="mt-3.5 mb-1.5 text-[15px] font-medium text-[#E6E4E3] first:mt-0">
             {children}
         </h2>
     ),
     h2: ({ children }) => (
-        <h2 className="mt-3.5 mb-1.5 text-[14.5px] font-medium text-[#E6E4E3] first:mt-0">
+        <h2 className="mt-3.5 mb-1.5 text-[15px] font-medium text-[#E6E4E3] first:mt-0">
             {children}
         </h2>
     ),
@@ -42,19 +42,13 @@ const COMPONENTS: Components = {
         <h3 className="mt-3 mb-1 text-[14px] font-medium text-[#E6E4E3] first:mt-0">{children}</h3>
     ),
     h4: ({ children }) => (
-        <h4 className="mt-2 mb-1 text-[13.5px] font-medium text-[#E6E4E3] first:mt-0">
-            {children}
-        </h4>
+        <h4 className="mt-2 mb-1 text-[14px] font-medium text-[#E6E4E3] first:mt-0">{children}</h4>
     ),
     h5: ({ children }) => (
-        <h4 className="mt-2 mb-1 text-[13.5px] font-medium text-[#E6E4E3] first:mt-0">
-            {children}
-        </h4>
+        <h4 className="mt-2 mb-1 text-[14px] font-medium text-[#E6E4E3] first:mt-0">{children}</h4>
     ),
     h6: ({ children }) => (
-        <h4 className="mt-2 mb-1 text-[13.5px] font-medium text-[#E6E4E3] first:mt-0">
-            {children}
-        </h4>
+        <h4 className="mt-2 mb-1 text-[14px] font-medium text-[#E6E4E3] first:mt-0">{children}</h4>
     ),
     strong: ({ children }) => <strong className="font-semibold text-[#E6E4E3]">{children}</strong>,
     em: ({ children }) => <em className="italic text-[#C4C3C2]">{children}</em>,
@@ -69,14 +63,14 @@ const COMPONENTS: Components = {
         </a>
     ),
     ul: ({ children }) => (
-        <ul className="mb-2 list-disc space-y-1 pl-5 text-[14px] leading-relaxed text-[#B7B6B5] marker:text-[#6D6C6B] last:mb-0">
+        <ul className="mb-2 list-disc space-y-1 pl-5 text-[14px] leading-relaxed text-[#D1D0CF] marker:text-[#6D6C6B] last:mb-0">
             {children}
         </ul>
     ),
     ol: ({ children, start }) => (
         <ol
             start={start}
-            className="mb-2 list-decimal space-y-1 pl-5 text-[14px] leading-relaxed text-[#B7B6B5] marker:text-[#6D6C6B] last:mb-0"
+            className="mb-2 list-decimal space-y-1 pl-5 text-[14px] leading-relaxed text-[#D1D0CF] marker:text-[#6D6C6B] last:mb-0"
         >
             {children}
         </ol>
@@ -115,7 +109,7 @@ const COMPONENTS: Components = {
         </th>
     ),
     td: ({ children, style }) => (
-        <td style={style} className="border-b border-[#222225] px-2 py-1 align-top">
+        <td style={style} className="border-b border-[#242323] px-2 py-1 align-top">
             {children}
         </td>
     ),

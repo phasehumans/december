@@ -6,26 +6,30 @@ import type { SlashCommand } from '@/features/home/slash/commands'
 import type { GithubRepo } from '@/features/profile/api/profile'
 import type { BackendSession } from '@/features/sessions/api/session'
 
+import { Switch } from '@/features/connections/components/ConnectionsUi'
 import { usePromptBoxConnections } from '@/features/home/api/promptBoxConnections'
 import { selectMcpsOff, selectPluginsOff, usePromptConfig } from '@/features/home/promptConfig'
 import { SECRETS_MENTION_KEY, secretsAPI, uniqueSecretNames } from '@/features/profile/api/secrets'
 import { repoKey, useConnectedRepos } from '@/features/profile/hooks/useConnectedRepos'
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { menuRowClass } from '@/features/sessions/components/SessionMenu'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { cn } from '@/shared/lib/utils'
 
 // rows shown inside the prompt box menus: the lists beside the + menu. the same rows go
 // in the desktop menu and in the phone bottom sheet.
 
+// the rows of the ⋯ menus (T4): 13px regular, the same #2A2A2A hover
 const rowClass =
-    'flex items-center justify-between gap-3 px-3 py-1.5 rounded-xl text-[12.5px] font-medium text-[#EDEDEF] min-w-0'
-const pickRowClass =
-    'flex items-center justify-between gap-3 px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#EDEDEF] hover:bg-[#252525] transition-colors outline-none w-full min-w-0 cursor-pointer'
-const quietRowClass =
-    'flex items-center justify-between gap-3 px-3 py-1.5 rounded-xl text-left text-[12.5px] font-medium text-[#8F8E8D] hover:text-[#D6D5D4] hover:bg-[#252525] transition-colors outline-none w-full cursor-pointer'
-const emptyClass = 'px-3 py-2 text-center text-[12.5px] text-[#8F8E8D]'
-const hintClass = 'shrink-0 text-[12px] font-normal text-[#8F8E8D]'
+    'flex items-center justify-between gap-3 rounded-md pl-2.5 pr-3.5 py-[5px] text-[13px] text-[#EDEDEF] min-w-0'
+const pickRowClass = cn(menuRowClass, 'justify-between gap-3 min-w-0')
+const quietRowClass = cn(
+    menuRowClass,
+    'justify-between gap-3 text-[#8F8E8D] hover:text-[#D6D5D4] focus-visible:text-[#D6D5D4]'
+)
+const emptyClass = 'px-2.5 py-[5px] text-[13px] text-[#8E8D8C]'
+const hintClass = 'shrink-0 text-[12px] text-[#8F8E8D]'
 
 // lists longer than this get a search box
 const SEARCH_FROM = 7
@@ -33,38 +37,9 @@ const LIST_LIMIT = 10
 
 /** the "Soon" tag, the same as on Super Crew in the sidebar */
 export const SoonTag: React.FC = () => (
-    <span className="text-[10px] font-medium text-[#919191] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
+    <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
         Soon
     </span>
-)
-
-/** the small switch from the sidebar "Archived" filter */
-const MiniSwitch: React.FC<{
-    checked: boolean
-    onChange: (checked: boolean) => void
-    label: string
-}> = ({ checked, onChange, label }) => (
-    <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={(event) => {
-            event.stopPropagation()
-            onChange(!checked)
-        }}
-        className={cn(
-            'w-7 h-[14px] rounded-full flex items-center px-[2px] transition-colors shrink-0 outline-none cursor-pointer',
-            checked ? 'bg-[#87B2F4]' : 'bg-[#333333]'
-        )}
-    >
-        <span
-            className={cn(
-                'w-[10px] h-[10px] rounded-full bg-white transition-transform',
-                checked ? 'translate-x-[14px]' : 'translate-x-0'
-            )}
-        />
-    </button>
 )
 
 export const ListSearch: React.FC<{
@@ -92,7 +67,7 @@ export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({
     })
 
     if (!github.isReady || isLoading) {
-        return <div className={emptyClass}>Loading...</div>
+        return <div className={emptyClass}>Loading…</div>
     }
     if (!github.isConnected) {
         return (
@@ -103,7 +78,7 @@ export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({
                 >
                     Connect GitHub
                 </a>{' '}
-                to see repos.
+                to see repositories
             </div>
         )
     }
@@ -125,7 +100,9 @@ export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({
                 <ListSearch value={query} onChange={setQuery} label="Search repositories" />
             )}
             {shown.length === 0 ? (
-                <div className={emptyClass}>No repos found.</div>
+                <div className={emptyClass}>
+                    {needle ? 'No repositories match' : 'No repositories'}
+                </div>
             ) : (
                 shown.map((repo) => (
                     <button
@@ -139,6 +116,10 @@ export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({
                     </button>
                 ))
             )}
+            {/* Q3: a repo left out of the GitHub App install is added there */}
+            <a href={github.connectUrl} className={quietRowClass}>
+                Add a repository on GitHub
+            </a>
         </>
     )
 }
@@ -154,7 +135,7 @@ export const SessionSideList: React.FC<{
         queryFn: () => sessionAPI.getSessions({ limit: 30 }),
     })
 
-    if (isLoading) return <div className={emptyClass}>Loading...</div>
+    if (isLoading) return <div className={emptyClass}>Loading…</div>
 
     const sessions = (data?.sessions || []).filter((session) => session.id !== excludeId)
     const needle = query.trim().toLowerCase()
@@ -171,7 +152,7 @@ export const SessionSideList: React.FC<{
                 <ListSearch value={query} onChange={setQuery} label="Search sessions" />
             )}
             {shown.length === 0 ? (
-                <div className={emptyClass}>No sessions found.</div>
+                <div className={emptyClass}>{needle ? 'No sessions match' : 'No sessions'}</div>
             ) : (
                 shown.map((session) => (
                     <button
@@ -198,9 +179,9 @@ export const SecretSideList: React.FC<{ onPick: (secret: { name: string }) => vo
         queryFn: secretsAPI.getSecrets,
     })
 
-    if (isLoading) return <div className={emptyClass}>Loading...</div>
+    if (isLoading) return <div className={emptyClass}>Loading…</div>
     const secrets = uniqueSecretNames(data?.secrets || [])
-    if (secrets.length === 0) return <div className={emptyClass}>No secrets found.</div>
+    if (secrets.length === 0) return <div className={emptyClass}>No secrets</div>
 
     return (
         <>
@@ -232,7 +213,7 @@ export const CommandSideList: React.FC<{
                 className={pickRowClass}
             >
                 <span className="shrink-0 whitespace-nowrap">/{command.name}</span>
-                <span className="flex items-center gap-1.5 min-w-0 text-[12px] font-normal text-[#8F8E8D]">
+                <span className="flex items-center gap-1.5 min-w-0 text-[12px] text-[#8F8E8D]">
                     <span className="truncate">{command.description}</span>
                     {(command.kind === 'navigate' || command.kind === 'external') && (
                         <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
@@ -250,11 +231,11 @@ export const SkillSideList: React.FC<{
 }> = ({ onPick, onManage }) => {
     const { skills, isLoading } = usePromptBoxConnections()
 
-    if (isLoading) return <div className={emptyClass}>Loading...</div>
+    if (isLoading) return <div className={emptyClass}>Loading…</div>
     if (skills.length === 0) {
         return (
             <>
-                <div className={emptyClass}>No skills yet.</div>
+                <div className={emptyClass}>No skills yet</div>
                 <button type="button" onClick={onManage} className={quietRowClass}>
                     <span>Add a skill</span>
                     <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
@@ -291,11 +272,11 @@ export const PluginSessionList: React.FC<{ onBrowse: () => void; sessionId?: str
     const pluginsOff = usePromptConfig(selectPluginsOff(sessionId))
     const setPluginOff = usePromptConfig((s) => s.setPluginOff)
 
-    if (isLoading) return <div className={emptyClass}>Loading...</div>
+    if (isLoading) return <div className={emptyClass}>Loading…</div>
     if (plugins.length === 0) {
         return (
             <>
-                <div className={emptyClass}>No plugins installed.</div>
+                <div className={emptyClass}>No plugins installed</div>
                 <button type="button" onClick={onBrowse} className={quietRowClass}>
                     <span>Browse plugins</span>
                     <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
@@ -309,7 +290,8 @@ export const PluginSessionList: React.FC<{ onBrowse: () => void; sessionId?: str
             {plugins.map((plugin) => (
                 <div key={plugin.name} className={rowClass}>
                     <span className="truncate">{plugin.name}</span>
-                    <MiniSwitch
+                    <Switch
+                        size="sm"
                         label={`Use ${plugin.name} in this session`}
                         checked={!pluginsOff.includes(plugin.name)}
                         onChange={(checked) => setPluginOff(plugin.name, !checked, sessionId)}
@@ -329,11 +311,11 @@ export const McpSessionList: React.FC<{ onManage: () => void; sessionId?: string
     const mcpsOff = usePromptConfig(selectMcpsOff(sessionId))
     const setMcpOff = usePromptConfig((s) => s.setMcpOff)
 
-    if (isLoading) return <div className={emptyClass}>Loading...</div>
+    if (isLoading) return <div className={emptyClass}>Loading…</div>
     if (mcps.length === 0) {
         return (
             <>
-                <div className={emptyClass}>No MCP servers.</div>
+                <div className={emptyClass}>No MCPs yet</div>
                 <button type="button" onClick={onManage} className={quietRowClass}>
                     <span>Add MCP server</span>
                     <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
@@ -349,12 +331,13 @@ export const McpSessionList: React.FC<{ onManage: () => void; sessionId?: string
                     <span className="flex flex-col min-w-0">
                         <span className="truncate">{mcp.name}</span>
                         {mcp.status === 'error' && mcp.lastError && (
-                            <span className="text-[11.5px] font-normal text-[#8F8E8D] truncate">
+                            <span className="text-[12px] text-[#8F8E8D] truncate">
                                 {mcp.lastError}
                             </span>
                         )}
                     </span>
-                    <MiniSwitch
+                    <Switch
+                        size="sm"
                         label={`Use ${mcp.name} in this session`}
                         checked={!mcpsOff.includes(mcp.name)}
                         onChange={(checked) => setMcpOff(mcp.name, !checked, sessionId)}

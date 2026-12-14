@@ -60,7 +60,7 @@ export const QuickOpen: React.FC<{
                 aria-label={label}
                 className={cn(
                     editorPopoverClass,
-                    'absolute left-1/2 top-11 z-40 -translate-x-1/2 w-[440px] max-w-[calc(100%-24px)] p-1 flex flex-col animate-in fade-in zoom-in-95 duration-150'
+                    'absolute left-1/2 top-11 z-40 -translate-x-1/2 w-[440px] max-w-[calc(100%-24px)] p-1 flex flex-col animate-popover-in'
                 )}
             >
                 <input

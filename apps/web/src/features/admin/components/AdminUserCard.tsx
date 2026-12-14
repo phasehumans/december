@@ -85,6 +85,15 @@ const ADMIN_ACTIONS: Record<string, string> = {
     'credit_request.reject': 'Rejected the $5 request',
 }
 
+// the kinds of problem a session report names, as the report dialog shows them
+const REPORT_REASONS: Record<string, string> = {
+    wrong_result: 'Wrong result',
+    stuck: 'Stuck or slow',
+    error: 'Error',
+    broke_code: 'Broke my code',
+    other: 'Other',
+}
+
 const ago = (iso: string | null) => (iso ? formatRelativeTime(iso) : 'never')
 const onOff = (value: boolean) => (value ? 'On' : 'Off')
 const yesNo = (value: boolean) => (value ? 'Yes' : 'No')
@@ -101,14 +110,14 @@ const last30Days = (daily: AdminUserDetails['usage']['daily']) => {
 }
 
 const Stat: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
-    <div className="flex flex-col gap-0.5 bg-[#202020] rounded-lg px-3 py-2 min-w-0">
+    <div className="flex flex-col gap-0.5 bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl px-3 py-2 min-w-0">
         <Muted>{label}</Muted>
         <span className="text-[15px] text-[#EDEDED] tabular-nums truncate">{value}</span>
     </div>
 )
 
 const Heading: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-    <h3 className="text-[11.5px] uppercase tracking-wide text-[#6B6A69]">{children}</h3>
+    <h3 className="text-[13px] font-medium text-[#D6D5C9]">{children}</h3>
 )
 
 /** a titled group of label and value pairs, spaced, with no lines */
@@ -282,8 +291,8 @@ const Card: React.FC<{ user: AdminUserDetails }> = ({ user }) => {
                     <Field label="Merged">{prs.merged}</Field>
                     <Field label="Closed">{prs.closed}</Field>
                     <Field label="Lines">
-                        <span className="text-[#7FD49A]">+{prs.additions.toLocaleString()}</span>{' '}
-                        <span className="text-[#F28B82]">-{prs.deletions.toLocaleString()}</span>
+                        <span className="text-[#4ADE80]">+{prs.additions.toLocaleString()}</span>{' '}
+                        <span className="text-[#F87171]">-{prs.deletions.toLocaleString()}</span>
                     </Field>
                 </Block>
 
@@ -365,12 +374,23 @@ const Card: React.FC<{ user: AdminUserDetails }> = ({ user }) => {
                         <List>
                             {user.feedback.items.map((item) => (
                                 <div key={item.id} className="flex flex-col gap-0.5">
-                                    <span className="text-[#D6D5C9] whitespace-pre-wrap break-words">
-                                        {item.feedback}
-                                    </span>
+                                    {item.error && (
+                                        <span className="text-[#D6D5C9] break-words">
+                                            Error: {item.error.title}
+                                            {item.error.code ? ` (${item.error.code})` : ''}
+                                        </span>
+                                    )}
+                                    {item.feedback && (
+                                        <span className="text-[#D6D5C9] whitespace-pre-wrap break-words">
+                                            {item.feedback}
+                                        </span>
+                                    )}
                                     <Muted>
                                         {shortDate(item.createdAt)}
                                         {item.kind === 'report' ? ' · session report' : ''}
+                                        {item.reason
+                                            ? ` · ${REPORT_REASONS[item.reason] ?? item.reason}`
+                                            : ''}
                                         {item.rating ? ` · ${item.rating}` : ''}
                                         {item.sessionId ? ` · session ${item.sessionId}` : ''}
                                     </Muted>

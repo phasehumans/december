@@ -91,11 +91,10 @@ describe('Profile Settings Notifications Tab Placement', () => {
         expect(screen.getByText('test@example.com')).toBeDefined()
         expect(screen.getByRole('button', { name: 'Edit name' })).toBeDefined()
         expect(screen.queryByText('Username')).toBeNull()
-        // an account with no password is offered to set one. the row is in the Profile box:
-        // there is no Password section
-        expect(screen.queryByRole('heading', { name: 'Password' })).toBeNull()
-        expect(screen.getByText('Password')).toBeDefined()
-        expect(screen.getByRole('button', { name: 'Set password' })).toBeDefined()
+        // there is no password row or section: a password is set with forgot password
+        expect(screen.queryByText('Password')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Set password' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Change' })).toBeNull()
 
         // each button says its action and does not repeat the row label
         // one beside the Devices heading (desktop), one in the "All devices" row (phones)

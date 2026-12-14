@@ -67,9 +67,8 @@ export const useRazorpayCheckout = ({ onPaid }: UseRazorpayCheckoutOptions = {})
                 amountUsd < MIN_TOP_UP_USD ||
                 amountUsd > MAX_TOP_UP_USD
             ) {
-                setError(
-                    `Amount must be a whole number between $${MIN_TOP_UP_USD} and $${MAX_TOP_UP_USD}.`
-                )
+                // the same words as the Add credits dialog
+                setError(`Enter a whole number from $${MIN_TOP_UP_USD} to $${MAX_TOP_UP_USD}.`)
                 return
             }
 
@@ -80,9 +79,7 @@ export const useRazorpayCheckout = ({ onPaid }: UseRazorpayCheckoutOptions = {})
             try {
                 const scriptLoaded = await loadRazorpayScript()
                 if (!scriptLoaded) {
-                    throw new Error(
-                        'Failed to load Razorpay payment SDK. Check your internet connection.'
-                    )
+                    throw new Error('Could not load Razorpay. Check your internet connection.')
                 }
 
                 const order = await billingAPI.createRazorpayOrder({
@@ -94,7 +91,7 @@ export const useRazorpayCheckout = ({ onPaid }: UseRazorpayCheckoutOptions = {})
                     amount: order.amount,
                     currency: order.currency,
                     name: 'December',
-                    description: `Add $${amountUsd} Credits to Wallet`,
+                    description: `Add $${amountUsd} to December credits`,
                     order_id: order.orderId,
                     handler: async (response: any) => {
                         setIsProcessing(true)
@@ -106,7 +103,7 @@ export const useRazorpayCheckout = ({ onPaid }: UseRazorpayCheckoutOptions = {})
                             })
 
                             if (!verifyRes.success) {
-                                throw new Error('Verification failed. Please contact support.')
+                                throw new Error('The payment did not verify. Contact support.')
                             }
 
                             await refreshBalance()

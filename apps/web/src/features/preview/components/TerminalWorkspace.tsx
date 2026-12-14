@@ -1,4 +1,4 @@
-import { Plus, RotateCw } from 'lucide-react'
+import { Check, ChevronDown, Plus, RotateCw, TerminalSquare } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AgentCommands, useAgentCommands } from './AgentCommands'
@@ -17,8 +17,10 @@ import { useAppStore } from '@/app/store'
 import { useProcessChips } from '@/features/preview/hooks/useProcessChips'
 import { MAX_SHELLS, useTerminalSocket } from '@/features/preview/hooks/useTerminalSocket'
 import { requestComputerPort } from '@/features/preview/lib/computerPortRequest'
+import { runningInShell } from '@/features/preview/lib/terminalHelpers'
 import { requestWorkspaceTab } from '@/features/preview/lib/workspaceTabRequest'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
+import { BottomSheet, SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -69,8 +71,9 @@ type TerminalView =
 
 const segClass = (active: boolean) =>
     cn(
-        'px-2 py-0.5 rounded font-medium transition-colors cursor-pointer outline-none whitespace-nowrap',
-        active ? 'bg-[#2A2928] text-white' : 'text-[#8E8D8C] hover:text-white'
+        // SW1-B: the size of the Computer tab's Agent | You switch, so the two bars match
+        'h-[22px] px-3 rounded-[6px] font-medium transition-colors cursor-pointer outline-none whitespace-nowrap',
+        active ? 'bg-[#333231] text-white' : 'text-[#8E8D8C] hover:text-white'
     )
 
 const chipClass = (active: boolean) =>
@@ -81,6 +84,9 @@ const chipClass = (active: boolean) =>
 
 const textButtonClass =
     'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[#8E8D8C] hover:bg-white/5 hover:text-white transition-colors cursor-pointer outline-none whitespace-nowrap'
+
+// review F6: a + that brought no shell in this long is forgotten
+const NEW_SHELL_WAIT_MS = 10_000
 
 /** TM4 + TM3-B: a port opens in the Computer tab */
 const openPortInComputer = (port: number) => {
@@ -106,8 +112,10 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
     const [renamingId, setRenamingId] = useState<string | null>(null)
     const [renameText, setRenameText] = useState('')
     const paneRefs = useRef(new Map<string, ShellPaneHandle>())
-    // + was pressed: the next new shell in the list is shown
-    const wantsNewShellRef = useRef(false)
+    // + was pressed (when): the next new shell in the list is shown, for 10 s (review F6)
+    const wantsNewShellRef = useRef<number | null>(null)
+    // review V4-B: the phone's sheet of shells
+    const [isShellSheetOpen, setIsShellSheetOpen] = useState(false)
     const knownShellIdsRef = useRef<string[]>(shells.map((shell) => shell.id))
     const commands = useAgentCommands()
     const isGenerating = useAppStore((state) => state.isGenerating)
@@ -119,13 +127,15 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
         : 'none'
     const hasShell = Boolean(previewSessionId)
     const coverShell = shown === 'none' || shown === 'starting' || shown === 'paused'
-    const { chips, stop } = useProcessChips(previewSessionId, isVisible && shown === 'ready')
+    const { chips, tasks, stop } = useProcessChips(previewSessionId, isVisible && shown === 'ready')
 
     // a new session: its own views
     useEffect(() => {
         setPickedView(null)
         setActiveShellId('s1')
         setRenamingId(null)
+        setIsShellSheetOpen(false)
+        wantsNewShellRef.current = null
     }, [previewSessionId])
 
     // + was pressed: show the shell that came
@@ -133,8 +143,9 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
         const ids = shells.map((shell) => shell.id)
         const added = ids.find((id) => !knownShellIdsRef.current.includes(id))
         knownShellIdsRef.current = ids
-        if (added && wantsNewShellRef.current) {
-            wantsNewShellRef.current = false
+        const askedAt = wantsNewShellRef.current
+        if (added && askedAt !== null && Date.now() - askedAt <= NEW_SHELL_WAIT_MS) {
+            wantsNewShellRef.current = null
             setActiveShellId(added)
             setPickedView({ kind: 'shell', id: added })
         }
@@ -163,7 +174,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
 
     const addShell = () => {
         if (shells.length >= MAX_SHELLS) return
-        wantsNewShellRef.current = true
+        wantsNewShellRef.current = Date.now()
         shellAction('create')
     }
 
@@ -191,11 +202,29 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
         shellAction('close', id)
     }
 
+    const canAddShell = hasShell && !coverShell && shells.length < MAX_SHELLS
+    // review V4-B: on a phone, Agent and one pill for the shells, which opens a sheet
+    const pillShell = shownShell ?? activeShell
+    const phoneShells = (
+        <button
+            type="button"
+            aria-pressed={view.kind === 'shell'}
+            aria-haspopup="dialog"
+            aria-label={`${pillShell.name}, all shells`}
+            data-testid="terminal-shell-pill"
+            onClick={() => setIsShellSheetOpen(true)}
+            className={cn(segClass(view.kind === 'shell'), 'inline-flex items-center gap-1')}
+        >
+            {pillShell.name}
+            <ChevronDown className="w-3 h-3 opacity-70" />
+        </button>
+    )
+
     const switcher = (
         <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
             <div
                 data-testid="terminal-view-switch"
-                className="flex items-center bg-[#1E1E1E] p-0.5 rounded text-[11px] shrink-0"
+                className="flex h-7 items-center bg-[#1E1E1E] p-[3px] rounded-[8px] text-[13px] shrink-0 shadow-[inset_0_0_0_1px_#2B2A2D]"
             >
                 <button
                     type="button"
@@ -215,36 +244,38 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                         />
                     )}
                 </button>
-                {shells.map((shell) =>
-                    renamingId === shell.id ? (
-                        <input
-                            key={shell.id}
-                            autoFocus
-                            aria-label="Shell name"
-                            value={renameText}
-                            maxLength={32}
-                            onChange={(event) => setRenameText(event.target.value)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter') finishRename(true)
-                                else if (event.key === 'Escape') finishRename(false)
-                            }}
-                            onBlur={() => finishRename(true)}
-                            className="w-[96px] px-2 py-0.5 rounded bg-[#2A2928] text-white text-[11px] font-medium outline-none"
-                        />
-                    ) : (
-                        <button
-                            key={shell.id}
-                            type="button"
-                            aria-pressed={shownShellId === shell.id}
-                            onClick={() => showShell(shell.id)}
-                            onDoubleClick={() => startRename(shell.id, shell.name)}
-                            className={segClass(shownShellId === shell.id)}
-                        >
-                            {shell.name}
-                        </button>
-                    )
-                )}
-                {hasShell && !coverShell && shells.length < MAX_SHELLS && (
+                {isPhone
+                    ? phoneShells
+                    : shells.map((shell) =>
+                          renamingId === shell.id ? (
+                              <input
+                                  key={shell.id}
+                                  autoFocus
+                                  aria-label="Shell name"
+                                  value={renameText}
+                                  maxLength={32}
+                                  onChange={(event) => setRenameText(event.target.value)}
+                                  onKeyDown={(event) => {
+                                      if (event.key === 'Enter') finishRename(true)
+                                      else if (event.key === 'Escape') finishRename(false)
+                                  }}
+                                  onBlur={() => finishRename(true)}
+                                  className="w-[96px] px-2 py-0.5 rounded bg-[#2A2928] text-white text-[11px] font-medium outline-none"
+                              />
+                          ) : (
+                              <button
+                                  key={shell.id}
+                                  type="button"
+                                  aria-pressed={shownShellId === shell.id}
+                                  onClick={() => showShell(shell.id)}
+                                  onDoubleClick={() => startRename(shell.id, shell.name)}
+                                  className={segClass(shownShellId === shell.id)}
+                              >
+                                  {shell.name}
+                              </button>
+                          )
+                      )}
+                {!isPhone && canAddShell && (
                     <button
                         type="button"
                         aria-label="New shell"
@@ -334,6 +365,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                             name={shownShell.name}
                             isPhone={isPhone}
                             canClose={shells.length > 1}
+                            running={runningInShell(shownShell.pid, tasks)}
                             onRename={() => startRename(shownShell.id, shownShell.name)}
                             onClear={() => clearShell(shownShell.id)}
                             onClose={() => closeShell(shownShell.id)}
@@ -341,6 +373,22 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                     )}
                 </div>
             </WorkspaceSubBar>
+
+            {isPhone && (
+                <BottomSheet
+                    isOpen={isShellSheetOpen}
+                    onClose={() => setIsShellSheetOpen(false)}
+                    ariaLabel="Shells"
+                >
+                    <ShellSheetRows
+                        shells={shells}
+                        shownShellId={shownShellId}
+                        canAdd={canAddShell}
+                        onShow={showShell}
+                        onAdd={addShell}
+                    />
+                </BottomSheet>
+            )}
 
             {view.kind === 'agent' && <AgentCommands commands={commands} />}
 
@@ -385,7 +433,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                 {view.kind !== 'agent' && shown === 'none' && (
                     <div className="absolute inset-0 flex">
                         {/* no sandbox: the terminal drawing and one title (review D2-A) */}
-                        <WorkspaceEmptyState art="terminal" title="No sandbox running" />
+                        <WorkspaceEmptyState art="terminal" title="No computer running" />
                     </div>
                 )}
                 {view.kind !== 'agent' && shown === 'starting' && (
@@ -414,5 +462,41 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                 )}
             </div>
         </div>
+    )
+}
+
+/** review V4-B: the phone's sheet of shells: each shell (the shown one ticked), then + New shell */
+const ShellSheetRows: React.FC<{
+    shells: Array<{ id: string; name: string }>
+    shownShellId: string | null
+    canAdd: boolean
+    onShow: (id: string) => void
+    onAdd: () => void
+}> = ({ shells, shownShellId, canAdd, onShow, onAdd }) => {
+    const { closeThen } = useBottomSheet()
+    return (
+        <>
+            {shells.map((shell) => (
+                <SheetRow
+                    key={shell.id}
+                    icon={<TerminalSquare className="w-4 h-4" />}
+                    label={shell.name}
+                    active={shell.id === shownShellId}
+                    trailing={
+                        shell.id === shownShellId ? (
+                            <Check className="w-4 h-4 text-[#D6D5D4]" />
+                        ) : undefined
+                    }
+                    onClick={() => closeThen(() => onShow(shell.id))}
+                />
+            ))}
+            {canAdd && (
+                <SheetRow
+                    icon={<Plus className="w-4 h-4" />}
+                    label="New shell"
+                    onClick={() => closeThen(onAdd)}
+                />
+            )}
+        </>
     )
 }

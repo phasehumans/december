@@ -977,6 +977,18 @@ export async function saveUserPrompt(
 }
 
 /**
+ * names a session that still has the title it was made with (no prompt, no repo) from its
+ * first prompt, as a PROMPT title the worker then shortens. true when it was named
+ */
+export async function setPromptTitle(sessionId: string, title: string, untitled: string) {
+    const { count } = await prisma.session.updateMany({
+        where: { id: sessionId, title: untitled, titleSource: null },
+        data: { title, titleSource: 'PROMPT' },
+    })
+    return count > 0
+}
+
+/**
  * adds a message after the last one and returns its sequence. the session row is locked
  * first, so two requests at once cannot take the same sequence (a unique key)
  */
@@ -1118,15 +1130,6 @@ export async function findSessionForPullRequest(sessionId: string, userId: strin
     })
 }
 
-/** the GitHub token the user connected (the worker pushes with it too) */
-export async function findUserGithubToken(userId: string) {
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { githubToken: true },
-    })
-    return user?.githubToken ?? null
-}
-
 export async function findPullRequestSettingsRow(userId: string) {
     return prisma.pullRequestSettings.findUnique({ where: { userId } })
 }
@@ -1173,6 +1176,37 @@ const computerStepSelect = {
     createdAt: true,
 } as const
 
+/** the repo of a session of this user, for Start without repo and Retry push; null when not theirs */
+async function findSessionRepo(data: { sessionId: string; userId: string }) {
+    const { sessionId, userId } = data
+    return prisma.session.findFirst({
+        where: { id: sessionId, userId },
+        select: { id: true, githubRepoOwner: true, githubRepoName: true, prNumber: true },
+    })
+}
+
+/**
+ * Start without repo: the session forgets its repo. Only while it has no pull request, so a
+ * pull request opened at the same time keeps its repo. Returns how many rows changed (0 or 1)
+ */
+async function clearSessionRepo(sessionId: string) {
+    const { count } = await prisma.session.updateMany({
+        where: { id: sessionId, prNumber: null },
+        data: {
+            repoUrl: null,
+            // not nullable: back to the column default
+            gitProvider: 'GITHUB',
+            githubRepoOwner: null,
+            githubRepoName: null,
+            githubRepoUrl: null,
+            githubRepoId: null,
+            branch: null,
+            gitRef: null,
+        },
+    })
+    return count
+}
+
 /** the newest kept steps of the Computer tab, newest first */
 async function findComputerSteps(data: { sessionId: string; limit: number }) {
     const { sessionId, limit } = data
@@ -1198,12 +1232,14 @@ export const sessionRepository = {
     findComputerStep,
     markLeftoverRunStopped,
     findSessionForPullRequest,
-    findUserGithubToken,
+    findSessionRepo,
+    clearSessionRepo,
     findPullRequestSettingsRow,
     savePullRequest,
     appendMessage,
     isProjectOfUser,
     saveUserPrompt,
+    setPromptTitle,
     findUserPreferences,
     findSessionsForDeleteAll,
     findSessionIdsUpdatedBefore,

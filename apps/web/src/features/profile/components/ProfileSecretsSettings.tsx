@@ -173,24 +173,28 @@ export const ProfileSecretsSettings: React.FC = () => {
         >
             <ErrorAlert message={error} onClear={() => setError(null)} />
 
-            <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                    <SearchInput
-                        value={searchQuery}
-                        onChange={(value) => {
-                            setSearchQuery(value)
-                            setOffset(0)
-                        }}
-                        placeholder="Search secrets"
-                    />
-                    <button
-                        type="button"
-                        onClick={() => setIsAddOpen(true)}
-                        className={`${blueButtonClass} flex items-center gap-1.5 whitespace-nowrap`}
-                    >
-                        <span>Add secret</span>
-                    </button>
-                </div>
+            <div className="flex flex-col gap-4">
+                {/* an empty list has its own Add button and nothing to search, like Skills (R4).
+                    while the list loads the toolbar stays, over the skeleton rows */}
+                {(secrets.length > 0 || showSkeleton) && (
+                    <div className="flex items-center justify-between gap-3">
+                        <SearchInput
+                            value={searchQuery}
+                            onChange={(value) => {
+                                setSearchQuery(value)
+                                setOffset(0)
+                            }}
+                            placeholder="Search secrets"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => setIsAddOpen(true)}
+                            className={`${blueButtonClass} flex items-center gap-1.5 whitespace-nowrap`}
+                        >
+                            <span>Add secret</span>
+                        </button>
+                    </div>
+                )}
 
                 <SecretsList
                     secrets={pageRows}

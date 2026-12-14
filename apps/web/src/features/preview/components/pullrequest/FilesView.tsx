@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, X } from 'lucide-react'
 import React from 'react'
 
-import { CodeTokens } from '../ChangesWorkspace'
+import { CodeTokens, ViewedBox } from '../ChangesWorkspace'
 
 import {
     WriteError,
@@ -32,7 +32,7 @@ import {
 import { parseDiffLines, splitFilePath } from '@/features/preview/utils/diffParser'
 import { pullRequestReviewAPI } from '@/features/pullrequests/api/pullRequestReview'
 import { webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
-import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 type Side = 'LEFT' | 'RIGHT'
@@ -60,9 +60,6 @@ const TAGS: Partial<Record<PrFile['status'], string>> = {
     renamed: 'Renamed',
     copied: 'Copied',
 }
-
-/** how long a finger stays on a line before it opens a comment (P1) */
-const LONG_PRESS_MS = 500
 
 interface Draft {
     path: string
@@ -149,23 +146,25 @@ const PendingBox: React.FC<{
     </div>
 )
 
-/** one diff line: old and new numbers, the blue + on hover (or a long press on a phone) */
+/** one diff line: old and new numbers and the + on hover, like the Changes tab (C9). on a
+ *  phone: one number, wrapped lines, and a tap on the number opens a comment (P4) */
 const LineRow: React.FC<{
     line: DiffLine
     canComment: boolean
     isSelected: boolean
+    isPhone: boolean
     onComment: (shift: boolean) => void
-}> = ({ line, canComment, isSelected, onComment }) => {
-    const pressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-    React.useEffect(
-        () => () => {
-            if (pressTimer.current) clearTimeout(pressTimer.current)
-        },
-        []
-    )
+}> = ({ line, canComment, isSelected, isPhone, onComment }) => {
     if (line.type === 'hunk' || line.type === 'note') {
         return (
-            <div className="bg-[#1c1c1c] py-[1px] pl-[87px] pr-3 font-mono text-[11.5px] leading-[1.9] text-[#8E8D8C] whitespace-pre">
+            <div
+                className={cn(
+                    'bg-[#1c1c1c] py-[1px] pr-3 font-mono text-[11.5px] leading-[1.9] text-[#8E8D8C]',
+                    isPhone
+                        ? 'pl-[45px] whitespace-pre-wrap break-words'
+                        : 'pl-[107px] whitespace-pre'
+                )}
+            >
                 {line.content}
                 {line.section && <span className="text-[#B9B8B6]"> {line.section}</span>}
             </div>
@@ -174,23 +173,10 @@ const LineRow: React.FC<{
     const isAdded = line.type === 'added'
     const isDeleted = line.type === 'deleted'
     const target = targetOf(line)
-    const cancelPress = () => {
-        if (pressTimer.current) clearTimeout(pressTimer.current)
-        pressTimer.current = null
-    }
+    const commentable = canComment && target !== null
     return (
         <div
             data-testid="pr-diff-line"
-            onTouchStart={
-                canComment && target
-                    ? () => {
-                          cancelPress()
-                          pressTimer.current = setTimeout(() => onComment(false), LONG_PRESS_MS)
-                      }
-                    : undefined
-            }
-            onTouchEnd={cancelPress}
-            onTouchMove={cancelPress}
             className={cn(
                 'group relative flex items-stretch font-mono text-[12.5px] leading-[1.65] text-[#E6E4E3]',
                 isDeleted ? 'bg-[#382222]' : isAdded ? 'bg-[#1D3027]' : 'bg-[#1F1F1F]',
@@ -203,23 +189,49 @@ const LineRow: React.FC<{
                     isAdded ? 'bg-[#4ADE80]' : isDeleted ? 'bg-[#F87171]' : 'bg-transparent'
                 )}
             />
-            <span className="w-[42px] shrink-0 select-none py-[1px] pr-2 text-right text-[12px] text-[#6B7280]">
-                {isAdded ? '' : line.oldLine}
-            </span>
-            <span className="w-[42px] shrink-0 select-none py-[1px] pr-2 text-right text-[12px] text-[#6B7280]">
-                {isDeleted ? '' : line.newLine}
-            </span>
-            {canComment && target && (
-                <button
-                    type="button"
-                    aria-label={`Comment on line ${target.line}`}
-                    onClick={(event) => onComment(event.shiftKey)}
-                    className="absolute left-[38px] top-[2px] h-4 w-4 rounded-[4px] bg-[#87B2F4] font-sans text-[12px] font-bold leading-4 text-[#111] opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+            {isPhone ? (
+                <span
+                    role={commentable ? 'button' : undefined}
+                    aria-label={
+                        commentable && target ? `Comment on line ${target.line}` : undefined
+                    }
+                    onClick={commentable ? () => onComment(false) : undefined}
+                    className={cn(
+                        'w-[42px] shrink-0 select-none py-[1px] pr-2 text-right text-[12px] text-[#6E6D6C]',
+                        commentable && 'cursor-pointer'
+                    )}
                 >
-                    +
-                </button>
+                    {isDeleted ? line.oldLine : line.newLine}
+                </span>
+            ) : (
+                <>
+                    <span className="w-[42px] shrink-0 select-none py-[1px] pr-2 text-right text-[12px] text-[#6E6D6C]">
+                        {isAdded ? '' : line.oldLine}
+                    </span>
+                    <span className="w-[42px] shrink-0 select-none py-[1px] pr-2 text-right text-[12px] text-[#6E6D6C]">
+                        {isDeleted ? '' : line.newLine}
+                    </span>
+                    {/* the + has its own lane, so it never covers a number */}
+                    <span className="relative w-5 shrink-0">
+                        {commentable && target && (
+                            <button
+                                type="button"
+                                aria-label={`Comment on line ${target.line}`}
+                                onClick={(event) => onComment(event.shiftKey)}
+                                className="absolute left-[2px] top-[3px] z-[1] flex h-4 w-4 items-center justify-center rounded-[4px] bg-[#2A2928] text-[#EDEDEF] opacity-0 shadow-[0_0_0_1px_#3A3938] hover:bg-[#363534] group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+                            >
+                                <Plus className="h-3 w-3" strokeWidth={2.5} />
+                            </button>
+                        )}
+                    </span>
+                </>
             )}
-            <span className="flex-1 whitespace-pre px-3 py-[1px] select-text">
+            <span
+                className={cn(
+                    'flex-1 min-w-0 py-[1px] select-text',
+                    isPhone ? 'px-3 whitespace-pre-wrap break-words' : 'pr-3 whitespace-pre'
+                )}
+            >
                 <CodeTokens text={line.content} />
             </span>
         </div>
@@ -441,6 +453,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                             checked={file.viewed === true}
                             disabled={!viewer.canMarkViewed}
                             onToggle={() => toggleViewed(file)}
+                            showLabel={!isPhone}
                         />
                     )}
                 </div>
@@ -464,6 +477,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                             <FileLines
                                 file={file}
                                 canComment={canComment}
+                                isPhone={isPhone}
                                 threads={threadsByFile.get(file.path)}
                                 pending={pending.comments.filter((c) => c.path === file.path)}
                                 draft={draft?.path === file.path ? draft : null}
@@ -531,6 +545,9 @@ export const FilesView: React.FC<FilesViewProps> = ({
                         · {viewedCount} of {files.files.length} viewed
                     </span>
                 )}
+                {!isCommitMode && !viewer.canMarkViewed && files.files.length > 0 && (
+                    <span>· Connect GitHub to mark files viewed</span>
+                )}
                 {commitSha && (
                     <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#333] py-[1px] pl-2 pr-1 text-[#D6D5D4]">
                         Commit <span className="font-mono">{commitSha.slice(0, 7)}</span>
@@ -538,7 +555,10 @@ export const FilesView: React.FC<FilesViewProps> = ({
                             type="button"
                             aria-label="Show all commits"
                             onClick={onClearCommit}
-                            className="rounded p-0.5 text-[#8E8D8C] hover:bg-white/10 hover:text-white cursor-pointer"
+                            className={cn(
+                                iconButtonClass,
+                                'h-5 w-5 text-[#8E8D8C] hover:text-white'
+                            )}
                         >
                             <X className="h-3 w-3" />
                         </button>
@@ -560,7 +580,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                             )}
                         </button>
                         {isReviewOpen && (
-                            <div className="absolute right-0 top-[34px] z-20 w-[320px] rounded-[10px] border border-[#333] bg-[#1c1c1c] p-3 shadow-[0_12px_30px_#0008]">
+                            <div className="absolute right-0 top-[34px] z-20 w-[360px] rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-3 shadow-2xl font-sans text-left">
                                 <ReviewPanel
                                     sessionId={sessionId}
                                     detail={detail}
@@ -598,41 +618,6 @@ export const FilesView: React.FC<FilesViewProps> = ({
     )
 }
 
-const ViewedBox: React.FC<{ checked: boolean; disabled: boolean; onToggle: () => void }> = ({
-    checked,
-    disabled,
-    onToggle,
-}) => {
-    const box = (
-        <button
-            type="button"
-            role="checkbox"
-            aria-checked={checked}
-            aria-label="Viewed"
-            disabled={disabled}
-            onClick={onToggle}
-            className={cn(
-                'flex shrink-0 items-center gap-1.5 rounded-[6px] border border-[#333] px-[7px] py-[2px] font-sans text-[12px] cursor-pointer disabled:cursor-default disabled:opacity-45',
-                checked ? 'text-[#D6D5D4]' : 'text-[#8E8D8C]'
-            )}
-        >
-            <span
-                className={cn(
-                    'h-[11px] w-[11px] rounded-[3px] border',
-                    checked ? 'border-[#D6D5D4] bg-[#D6D5D4]' : 'border-[#555]'
-                )}
-            />
-            Viewed
-        </button>
-    )
-    if (!disabled) return box
-    return (
-        <Tooltip content="Connect GitHub to mark files viewed." position="top">
-            {box}
-        </Tooltip>
-    )
-}
-
 /**
  * The lines of one file. Threads, pending comments and the open comment sit under their
  * line between blocks of lines, so the code scrolls sideways and the boxes keep the width.
@@ -640,6 +625,7 @@ const ViewedBox: React.FC<{ checked: boolean; disabled: boolean; onToggle: () =>
 const FileLines: React.FC<{
     file: PrFile
     canComment: boolean
+    isPhone: boolean
     threads: Map<string, PrThread[]> | undefined
     pending: PendingComment[]
     draft: Draft | null
@@ -650,6 +636,7 @@ const FileLines: React.FC<{
 }> = ({
     file,
     canComment,
+    isPhone,
     threads,
     pending,
     draft,
@@ -664,8 +651,11 @@ const FileLines: React.FC<{
     const flush = () => {
         if (rows.length === 0) return
         blocks.push(
-            <div key={`rows-${blocks.length}`} className="overflow-x-auto chat-scrollbar">
-                <div className="flex min-w-full w-max flex-col">{rows}</div>
+            <div
+                key={`rows-${blocks.length}`}
+                className={isPhone ? undefined : 'overflow-x-auto chat-scrollbar'}
+            >
+                <div className={cn('flex min-w-full flex-col', !isPhone && 'w-max')}>{rows}</div>
             </div>
         )
         rows = []
@@ -685,6 +675,7 @@ const FileLines: React.FC<{
                 line={line}
                 canComment={canComment}
                 isSelected={inRange}
+                isPhone={isPhone}
                 onComment={(shift) => onComment(line, shift)}
             />
         )

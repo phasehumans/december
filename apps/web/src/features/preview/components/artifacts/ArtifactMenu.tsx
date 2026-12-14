@@ -18,10 +18,14 @@ import {
 } from '@/features/sessions/components/SessionMenu'
 import { LINK_COPIED_MS } from '@/features/sessions/hooks/useCopySessionLink'
 import { BottomSheet, SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
+import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
 // Copy link keeps the menu open a moment to show "Link copied", like the session menus
 const COPY_LINK = 'copy-link'
+// the height of the longest menu (five rows and two lines), with a little air
+const MENU_ROOM_PX = 240
 
 /** the ⋯ menu of an open artifact: Open on the computer, Download, Copy link, Add to chat, Delete */
 export const ArtifactMenu: React.FC<{
@@ -35,13 +39,35 @@ export const ArtifactMenu: React.FC<{
     /** ONE1-B: an HTML artifact while the session's computer runs; none hides the row */
     onOpenOnComputer?: () => void
     onDelete: () => void
-}> = ({ name, isPhone, onDownload, onCopyLink, onAddToChat, onOpenOnComputer, onDelete }) => {
+    /** a list row keeps its ⋯ shown while the menu is open */
+    onOpenChange?: (isOpen: boolean) => void
+}> = ({
+    name,
+    isPhone,
+    onDownload,
+    onCopyLink,
+    onAddToChat,
+    onOpenOnComputer,
+    onDelete,
+    onOpenChange,
+}) => {
     const [isOpen, setIsOpen] = React.useState(false)
+    // a row near the bottom of the window opens its menu upward
+    const [opensUp, setOpensUp] = React.useState(false)
     const [isLinkCopied, setIsLinkCopied] = React.useState(false)
     const copiedTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
     const menuRef = React.useRef<HTMLDivElement | null>(null)
     const triggerRef = React.useRef<HTMLButtonElement | null>(null)
     const close = React.useCallback(() => setIsOpen(false), [])
+
+    React.useEffect(() => {
+        onOpenChange?.(isOpen)
+    }, [isOpen, onOpenChange])
+    const toggle = () => {
+        const rect = triggerRef.current?.getBoundingClientRect()
+        setOpensUp(Boolean(rect && window.innerHeight - rect.bottom < MENU_ROOM_PX))
+        setIsOpen((value) => !value)
+    }
 
     React.useEffect(
         () => () => {
@@ -97,7 +123,7 @@ export const ArtifactMenu: React.FC<{
                 id: COPY_LINK,
                 label: isLinkCopied ? 'Link copied' : 'Copy link',
                 icon: isLinkCopied ? (
-                    <Check className={cn(menuIconClass, 'text-emerald-400')} />
+                    <Check className={cn(menuIconClass, 'text-[#EDEDED]')} />
                 ) : (
                     <Link2 className={menuIconClass} />
                 ),
@@ -127,25 +153,39 @@ export const ArtifactMenu: React.FC<{
 
     return (
         <div className="relative flex shrink-0">
-            <button
-                ref={triggerRef}
-                type="button"
-                aria-label={`More for ${name}`}
-                aria-haspopup="menu"
-                aria-expanded={isOpen}
-                onClick={() => setIsOpen((value) => !value)}
-                className={cn(
-                    'p-1 rounded text-[#8E8D8C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer outline-none focus-visible:bg-white/10',
-                    isOpen && 'bg-white/10 text-white'
-                )}
+            {/* no tooltip while the menu is open (it would sit on the menu) or on phones */}
+            <Tooltip
+                content="More options"
+                position="bottom"
+                usePortal
+                disabled={isOpen || isPhone}
             >
-                <MoreHorizontal className="h-4 w-4" />
-            </button>
+                <button
+                    ref={triggerRef}
+                    type="button"
+                    aria-label={`More for ${name}`}
+                    aria-haspopup="menu"
+                    aria-expanded={isOpen}
+                    onClick={toggle}
+                    className={cn(
+                        iconButtonClass,
+                        'w-6 h-6 text-[#8E8D8C] hover:text-white outline-none focus-visible:bg-white/[0.06]',
+                        isOpen && 'bg-white/[0.06] text-white'
+                    )}
+                >
+                    <MoreHorizontal className="h-4 w-4" />
+                </button>
+            </Tooltip>
             {isOpen && !isPhone && (
                 <div
                     ref={menuRef}
                     role="menu"
-                    className={cn('absolute right-0 top-8', sessionMenuPanelClass, 'z-30')}
+                    className={cn(
+                        'absolute right-0',
+                        opensUp ? 'bottom-8' : 'top-8',
+                        sessionMenuPanelClass,
+                        'z-30'
+                    )}
                 >
                     <MenuGroups
                         groups={groups.map((group) =>

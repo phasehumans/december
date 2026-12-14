@@ -2,9 +2,13 @@ import React, { useState, useEffect, useRef } from 'react'
 
 import type { ViewState } from '@/app/types'
 
+import { ShortcutRows } from '@/features/home/slash/shortcuts'
 import { MobileMenuSheet } from '@/features/navigation/components/MobileMenuSheet'
 import Sidebar from '@/features/navigation/components/Sidebar'
+import { useAppShortcuts } from '@/features/navigation/hooks/useAppShortcuts'
 import { NotificationToast } from '@/features/notification/components/NotificationToast'
+import { Modal } from '@/shared/components/ui/Modal'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 interface AppSideNavigationProps {
     showSidebar: boolean
@@ -59,6 +63,39 @@ export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
         return () => window.removeEventListener('keydown', handleKeyDown)
     }, [])
 
+    // the app's keys (desktop, signed in): new session, settings, go to, the shortcut list
+    const isPhone = useIsPhone()
+    const [isShortcutsOpen, setIsShortcutsOpen] = useState(false)
+    const newSessionFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    useEffect(
+        () => () => {
+            if (newSessionFocusTimerRef.current) clearTimeout(newSessionFocusTimerRef.current)
+        },
+        []
+    )
+    // the same as New in the sidebar: home with an empty prompt box, focused
+    const startNewSession = React.useCallback(() => {
+        onNewThread()
+        window.dispatchEvent(new CustomEvent('december:new-session'))
+        if (newSessionFocusTimerRef.current) clearTimeout(newSessionFocusTimerRef.current)
+        newSessionFocusTimerRef.current = setTimeout(() => {
+            newSessionFocusTimerRef.current = null
+            document.getElementById('home-prompt-textarea')?.focus()
+        }, 50)
+    }, [onNewThread])
+    const goHome = React.useCallback(() => {
+        if (onHomeClick) onHomeClick()
+        else onNewThread()
+    }, [onHomeClick, onNewThread])
+    const openShortcuts = React.useCallback(() => setIsShortcutsOpen(true), [])
+    useAppShortcuts({
+        enabled: isAuthenticated && !isPhone,
+        onNewSession: startNewSession,
+        onGoHome: goHome,
+        onNavigate,
+        onOpenShortcuts: openShortcuts,
+    })
+
     // the phone menu sheet stays mounted on settings (no sidebar there): its pages reopen
     // the sheet on the Settings level
     // the toast for new mentions and questions rides along: this part is always mounted
@@ -74,6 +111,19 @@ export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
                 onOpenAuth={onOpenAuth}
             />
             <NotificationToast isAuthenticated={isAuthenticated} />
+            <Modal
+                isOpen={isShortcutsOpen}
+                onClose={() => setIsShortcutsOpen(false)}
+                title="Keyboard shortcuts"
+                description="Keys for the prompt box and the app."
+                variant="premium"
+                showLogo={false}
+                sheetOnPhone
+            >
+                <div className="flex flex-col">
+                    <ShortcutRows />
+                </div>
+            </Modal>
         </>
     )
 

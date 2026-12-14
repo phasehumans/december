@@ -15,15 +15,16 @@ import {
 } from 'lucide-react'
 import React from 'react'
 
+import { Switch } from '@/features/connections/components/ConnectionsUi'
 import { SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
 import { cn } from '@/shared/lib/utils'
 
 // the one session ⋯ menu (review DtSKnu71oycZAQ5wKN7mB1): Recent rows, Sessions page rows,
 // Pull requests page rows and the workspace header share its look, words and order.
-// desktop: 13px rows with 16px icons, 215 wide, a small gap between groups and no lines.
+// desktop: 13px rows with 16px icons, 215 wide, one list with no gaps, lines or headings.
 // phones: the same rows in a bottom sheet. order:
-//   open: Open pull request, New session in this repo, Copy link
+//   open: Open pull request, New session in this repository, Copy link
 //   edit: Pin, Rename, Edit tags
 //   session: Session insights, Give feedback, Report session
 //   end: Stop session, Archive, Delete
@@ -63,15 +64,24 @@ export interface SessionMenuProps {
 export const SESSION_MENU_WIDTH = 215
 
 export const sessionMenuPanelClass =
-    'z-[200] flex w-[215px] flex-col rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-1 shadow-2xl font-sans text-left select-none'
+    'z-[200] flex w-[215px] flex-col rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-1 shadow-2xl font-sans text-left select-none animate-popover-in'
+
+/**
+ * put after sessionMenuPanelClass on the session ⋯ menu (SessionMenuItems): 215 wide at least,
+ * and wider to fit its longest row ("New session in this repository") so no row is cut
+ */
+export const sessionMenuFitClass = 'w-max min-w-[215px] max-w-[320px]'
+
+/** the room a session ⋯ menu placed at the pointer keeps from the right edge of the window */
+export const SESSION_MENU_FIT_WIDTH = 260
 
 /** one row of a ⋯ menu: 13px text, a 16px icon in grey, the same hover in every menu */
 export const menuRowClass =
     'flex w-full items-center gap-2.5 rounded-md pl-2.5 pr-3.5 py-[5px] text-left text-[13px] text-[#EDEDEF] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
 
 const TONE_CLASS = {
-    warn: 'text-amber-400 hover:text-amber-300 focus-visible:text-amber-300',
-    danger: 'text-red-400 hover:text-red-300 focus-visible:text-red-300',
+    warn: 'text-[#E5B567] hover:text-[#F0CB86] focus-visible:text-[#F0CB86]',
+    danger: 'text-[#F87171] hover:text-[#FCA5A5] focus-visible:text-[#FCA5A5]',
 } as const
 
 /** the icon size of the menu rows */
@@ -95,69 +105,65 @@ export interface MenuRowSpec {
 }
 
 /** one menu row. the icon is grey unless the row has a tone */
-export const MenuRow: React.FC<{ row: MenuRowSpec }> = ({ row }) => (
-    <button
-        type="button"
-        role={row.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-        aria-checked={row.checked}
-        aria-label={row.count ? `${row.label}, ${row.count}` : undefined}
-        disabled={row.disabled}
-        onClick={row.onClick}
-        className={cn(
-            menuRowClass,
-            row.tone && TONE_CLASS[row.tone],
-            row.disabled && 'opacity-45 cursor-default hover:bg-transparent'
-        )}
-    >
-        <span className={cn('flex shrink-0', !row.tone && 'text-[#8E8D8C]')}>{row.icon}</span>
-        <span className="truncate">{row.label}</span>
-        {(row.count || row.checked || row.keys || row.switch) && (
-            <span className="ml-auto flex items-center gap-1.5 pl-2 shrink-0">
-                {row.count ? (
-                    <span className="text-[#7B7A79] tabular-nums">{row.count}</span>
-                ) : null}
-                {row.keys && (
-                    <span className="font-mono text-[11px] text-[#7B7A79]">{row.keys}</span>
-                )}
-                {row.switch ? (
-                    <span
-                        aria-hidden="true"
-                        className={cn(
-                            'relative w-[22px] h-3 rounded-full transition-colors',
-                            row.checked ? 'bg-[#3A5A8C]' : 'bg-[#3A3A3A]'
-                        )}
-                    >
-                        <span
-                            className={cn(
-                                'absolute top-0.5 w-2 h-2 rounded-full transition-all',
-                                row.checked ? 'left-3 bg-white' : 'left-0.5 bg-[#8E8D8C]'
-                            )}
-                        />
-                    </span>
-                ) : (
-                    row.checked && <Check className="h-3.5 w-3.5 text-white" />
-                )}
+export const MenuRow: React.FC<{ row: MenuRowSpec }> = ({ row }) => {
+    const button = (
+        <button
+            type="button"
+            role={row.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={row.checked}
+            aria-label={row.count ? `${row.label}, ${row.count}` : undefined}
+            disabled={row.disabled}
+            onClick={row.onClick}
+            className={cn(
+                menuRowClass,
+                row.tone && TONE_CLASS[row.tone],
+                row.disabled && 'opacity-45 cursor-default hover:bg-transparent'
+            )}
+        >
+            <span className={cn('flex shrink-0', !row.tone && 'text-[#8E8D8C]')}>{row.icon}</span>
+            <span className="truncate">{row.label}</span>
+            {(row.count || row.checked || row.keys || row.switch) && (
+                <span className="ml-auto flex items-center gap-1.5 pl-2 shrink-0">
+                    {row.count ? (
+                        <span className="text-[#7B7A79] tabular-nums">{row.count}</span>
+                    ) : null}
+                    {row.keys && (
+                        <span className="font-mono text-[11px] text-[#7B7A79]">{row.keys}</span>
+                    )}
+                    {row.switch ? (
+                        // room for the switch, which sits over the row (a button cannot hold one)
+                        <span aria-hidden="true" className="h-4 w-7" />
+                    ) : (
+                        row.checked && <Check className="h-3.5 w-3.5 text-white" />
+                    )}
+                </span>
+            )}
+        </button>
+    )
+    if (!row.switch) return button
+    // K1: the one Switch, small, at the end of the row. the row and the switch both toggle
+    return (
+        <div className="relative">
+            {button}
+            <span className="absolute right-3.5 top-1/2 -translate-y-1/2 flex">
+                <Switch
+                    size="sm"
+                    checked={Boolean(row.checked)}
+                    onChange={() => row.onClick()}
+                    label={row.label}
+                    disabled={row.disabled}
+                />
             </span>
-        )}
-    </button>
-)
+        </div>
+    )
+}
 
-/** the space between two groups of a menu (D1-B: a gap, no line) */
-export const menuGap = <div aria-hidden className="h-1.5 shrink-0" />
-
-/** groups of rows with a small gap between the groups that have rows */
+/** the rows of a menu in one list: no gaps, lines or headings between the groups */
 export const MenuGroups: React.FC<{ groups: MenuRowSpec[][] }> = ({ groups }) => (
     <>
-        {groups
-            .filter((group) => group.length > 0)
-            .map((group, index) => (
-                <React.Fragment key={group[0].id}>
-                    {index > 0 && menuGap}
-                    {group.map((row) => (
-                        <MenuRow key={row.id} row={row} />
-                    ))}
-                </React.Fragment>
-            ))}
+        {groups.flat().map((row) => (
+            <MenuRow key={row.id} row={row} />
+        ))}
     </>
 )
 
@@ -195,7 +201,7 @@ export const sessionMenuGroups = (props: SessionMenuProps): MenuRowSpec[][] => {
             },
             onNewInRepo && {
                 id: 'new-in-repo',
-                label: 'New session in this repo',
+                label: 'New session in this repository',
                 icon: <GitBranchPlus className={menuIconClass} />,
                 onClick: onNewInRepo,
             },
@@ -203,7 +209,7 @@ export const sessionMenuGroups = (props: SessionMenuProps): MenuRowSpec[][] => {
                 id: 'copy-link',
                 label: isLinkCopied ? 'Link copied' : 'Copy link',
                 icon: isLinkCopied ? (
-                    <Check className={cn(menuIconClass, 'text-emerald-400')} />
+                    <Check className={cn(menuIconClass, 'text-[#EDEDED]')} />
                 ) : (
                     <Link2 className={menuIconClass} />
                 ),

@@ -1,6 +1,6 @@
 [Icon Theme]
 Name=december
-Comment=December desktop icons: landing tiles
+Comment=December desktop icons: colour tiles
 Inherits=Adwaita,hicolor
 Directories=scalable/apps,scalable/places
 

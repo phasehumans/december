@@ -1,4 +1,5 @@
 import { MEMORIES_PER_USER_MAX, MEMORY_MAX_CHARS } from '@december/shared/agent-context'
+import { Brain, Pencil, ScrollText } from 'lucide-react'
 import React from 'react'
 
 import { useMemories } from '../hooks/useAccountContext'
@@ -99,8 +100,12 @@ export const MemoryTab: React.FC = () => {
                 {isPhone ? (
                     <AddMenuButton
                         items={[
-                            { label: 'Rule', onClick: () => navigate(NEW_RULE_PATH) },
-                            { label: 'Memory', onClick: () => openAdd() },
+                            {
+                                label: 'Rule',
+                                icon: ScrollText,
+                                onClick: () => navigate(NEW_RULE_PATH),
+                            },
+                            { label: 'Memory', icon: Brain, onClick: () => openAdd() },
                         ]}
                     />
                 ) : (
@@ -219,6 +224,7 @@ export const MemoryTab: React.FC = () => {
                                                     items={[
                                                         {
                                                             label: 'Edit',
+                                                            icon: Pencil,
                                                             onClick: () => setEditing(memory),
                                                         },
                                                         {
@@ -333,7 +339,7 @@ const MemoryForm: React.FC<{
                         <span
                             className={cn(
                                 'text-[12px] font-medium',
-                                isOver ? 'text-red-500' : 'text-[#7B7A79]'
+                                isOver ? 'text-[#F87171]' : 'text-[#7B7A79]'
                             )}
                         >
                             {text.length} / {MEMORY_MAX_CHARS}

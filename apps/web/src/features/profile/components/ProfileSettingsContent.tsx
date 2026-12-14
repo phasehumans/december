@@ -1,7 +1,6 @@
 import React from 'react'
 
 import { AccountNotificationsSection } from './AccountNotificationsSection'
-import { AccountPasswordRow } from './AccountPasswordSection'
 import { AccountPreferencesSection } from './AccountPreferencesSection'
 import { AccountSections } from './AccountSections'
 import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
@@ -30,7 +29,10 @@ interface ProfileSettingsContentProps {
 }
 
 /** the letter avatar, the same one as the name row in the phone menu sheet (N21-A) */
-const LetterAvatar: React.FC<{ name: string; className?: string }> = ({ name, className }) => (
+export const LetterAvatar: React.FC<{ name: string; className?: string }> = ({
+    name,
+    className,
+}) => (
     <span
         aria-hidden="true"
         className={cn(
@@ -43,18 +45,17 @@ const LetterAvatar: React.FC<{ name: string; className?: string }> = ({ name, cl
 )
 
 /**
- * who is signed in, and how: the letter avatar, the name and email with Edit, then the
- * password row. one box, on desktop and phones
+ * who is signed in: the letter avatar, the name and email with Edit. one box, on desktop
+ * and phones
  */
 const ProfileSection: React.FC<{
     name: string
     email?: string | null
-    hasPassword: boolean
     onEdit: () => void
-}> = ({ name, email, hasPassword, onEdit }) => (
+}> = ({ name, email, onEdit }) => (
     <div className="flex flex-col">
-        <SettingsSectionHeading title="Profile" description="Your name, email and password." />
-        <div className={cn(sectionBoxClass, 'gap-3')}>
+        <SettingsSectionHeading title="Profile" description="Your name and email." />
+        <div className={sectionBoxClass}>
             <div className="flex items-center gap-3">
                 <LetterAvatar name={name} className="w-9 h-9 text-[14px]" />
                 <div className="flex flex-col gap-0.5 min-w-0 flex-1">
@@ -72,7 +73,6 @@ const ProfileSection: React.FC<{
                     Edit
                 </button>
             </div>
-            <AccountPasswordRow hasPassword={hasPassword} />
         </div>
     </div>
 )
@@ -97,12 +97,7 @@ const PhoneAccountSettings: React.FC<ProfileSettingsContentProps> = (props) => {
         <div className={cn('flex flex-col w-full text-[#D6D5C9]', sectionGapClass)}>
             <div className="flex flex-col">
                 <SettingsPageHeader title="Account" subtitle={PAGE_SUBTITLES.account} />
-                <ProfileSection
-                    name={name}
-                    email={profile?.email}
-                    hasPassword={Boolean(profile?.hasPassword)}
-                    onEdit={onOpenNameModal}
-                />
+                <ProfileSection name={name} email={profile?.email} onEdit={onOpenNameModal} />
             </div>
 
             <AccountPreferencesSection />
@@ -140,12 +135,7 @@ export const ProfileSettingsContent: React.FC<ProfileSettingsContentProps> = (pr
             {/* account: who is signed in */}
             <SettingsPageHeader title="Account" subtitle={PAGE_SUBTITLES.account} />
             <div className={sectionSpaceClass}>
-                <ProfileSection
-                    name={name}
-                    email={profile?.email}
-                    hasPassword={Boolean(profile?.hasPassword)}
-                    onEdit={onOpenNameModal}
-                />
+                <ProfileSection name={name} email={profile?.email} onEdit={onOpenNameModal} />
             </div>
 
             <div className={sectionSpaceClass}>

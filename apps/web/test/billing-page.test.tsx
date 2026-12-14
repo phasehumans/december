@@ -619,9 +619,7 @@ describe('billing page: add credits', () => {
         try {
             const view = await openDialog()
             fireEvent.click(view.getByRole('button', { name: 'Pay ₹900' }))
-            await view.findByText(
-                'Failed to load Razorpay payment SDK. Check your internet connection.'
-            )
+            await view.findByText('Could not load Razorpay. Check your internet connection.')
             expect(calls.some((call) => call.path.endsWith('/wallet/order/razorpay'))).toBe(false)
         } finally {
             document.body.appendChild = originalAppend as typeof document.body.appendChild

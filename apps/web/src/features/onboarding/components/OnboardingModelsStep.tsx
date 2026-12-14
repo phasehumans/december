@@ -134,14 +134,14 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
         return (
             <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-2.5 h-9 px-3.5 rounded-md border border-[#2A2A2A] bg-[#1e1e1e] text-[13px]">
-                    <Check size={14} className="text-[#4fc98a] shrink-0" aria-label="Done" />
+                    <Check size={14} className="text-[#4ADE80] shrink-0" aria-label="Done" />
                     <span className="flex-1 min-w-0 truncate">
                         {savedKey ? (
                             <>
                                 <span className="font-medium text-white">
                                     {providerName(savedKey.provider)}
                                 </span>
-                                <span className="text-[#888888]">
+                                <span className="text-[#8F8E8D]">
                                     {` ····${savedKey.keyHint}`}
                                     {modelCount ? ` · ${modelCount} models` : ''}
                                 </span>
@@ -156,7 +156,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                         <button
                             type="button"
                             onClick={startChangingKey}
-                            className="shrink-0 text-xs text-[#888888] hover:text-white transition-colors cursor-pointer"
+                            className="shrink-0 text-[13px] text-[#8F8E8D] hover:text-white transition-colors cursor-pointer"
                         >
                             Change
                         </button>
@@ -168,7 +168,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                     disabled={isFinishing}
                     className={authPrimaryButtonClass}
                 >
-                    {isFinishing ? 'Please wait...' : 'Start building'}
+                    {isFinishing ? 'Starting…' : 'Start building'}
                 </button>
             </div>
         )
@@ -181,7 +181,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                     type="button"
                     onClick={() => toggle('credits')}
                     aria-expanded={openOption === 'credits'}
-                    className={`${authButtonClass} ${openOption === 'credits' ? 'border-[#3A3A3A]' : ''}`}
+                    className={`${authButtonClass} ${openOption === 'credits' ? 'border-[#383736]' : ''}`}
                 >
                     <span>Add credits to your wallet</span>
                     <ChevronDown
@@ -206,10 +206,10 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                                     role="radio"
                                     aria-checked={amountChoice === value}
                                     onClick={() => setAmountChoice(value)}
-                                    className={`rounded font-sans text-xs sm:text-[13px] tabular-nums transition-colors cursor-pointer ${
+                                    className={`rounded font-sans text-[13px] tabular-nums transition-colors cursor-pointer ${
                                         amountChoice === value
                                             ? 'bg-[#2a2a2a] text-white'
-                                            : 'text-[#888888] hover:text-white'
+                                            : 'text-[#8F8E8D] hover:text-white'
                                     }`}
                                 >
                                     {value === 'custom' ? 'Custom' : `$${value}`}
@@ -218,7 +218,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                         </div>
                         {isCustom && (
                             <div className="relative">
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 font-sans text-xs sm:text-[13px] text-[#888888]">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 font-sans text-[13px] text-[#8F8E8D]">
                                     $
                                 </span>
                                 <input
@@ -248,12 +248,12 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                             </div>
                         )}
                         {showCustomError && (
-                            <p className="font-sans text-xs text-red-400 px-1 text-center">
+                            <p className="font-sans text-[13px] text-[#F87171] px-1 text-center">
                                 Enter ${MIN_TOP_UP_USD} to ${MAX_TOP_UP_USD}
                             </p>
                         )}
                         {paymentError && (
-                            <p className="font-sans text-xs text-red-400 px-1 text-center">
+                            <p className="font-sans text-[13px] text-[#F87171] px-1 text-center">
                                 {paymentError}
                             </p>
                         )}
@@ -265,7 +265,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                             disabled={isProcessing || amount === null}
                             className={authPrimaryButtonClass}
                         >
-                            {isProcessing ? 'Please wait...' : payLabel}
+                            {isProcessing ? 'Paying…' : payLabel}
                         </button>
                     </div>
                 )}
@@ -274,7 +274,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                     type="button"
                     onClick={() => toggle('key')}
                     aria-expanded={openOption === 'key'}
-                    className={`${authButtonClass} ${openOption === 'key' ? 'border-[#3A3A3A]' : ''}`}
+                    className={`${authButtonClass} ${openOption === 'key' ? 'border-[#383736]' : ''}`}
                 >
                     <span>Use your own API key</span>
                     <ChevronDown
@@ -311,7 +311,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     title={`Get a ${selectedProvider.name} API key`}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-0.5 font-sans text-xs text-[#888888] hover:text-white transition-colors"
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-0.5 font-sans text-[13px] text-[#8F8E8D] hover:text-white transition-colors"
                                 >
                                     Get key
                                     <ArrowUpRight size={12} />
@@ -319,7 +319,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                             )}
                         </div>
                         {keyError && (
-                            <p className="font-sans text-xs text-red-400 px-1 text-center">
+                            <p className="font-sans text-[13px] text-[#F87171] px-1 text-center">
                                 {keyError}
                             </p>
                         )}
@@ -328,7 +328,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                             disabled={!provider || !apiKey.trim() || saveKey.isPending}
                             className={authPrimaryButtonClass}
                         >
-                            {saveKey.isPending ? 'Checking key...' : 'Save key'}
+                            {saveKey.isPending ? 'Checking key…' : 'Save key'}
                         </button>
                     </form>
                 )}
@@ -338,7 +338,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                 type="button"
                 onClick={isChangingKey ? () => setIsChangingKey(false) : onSkip}
                 disabled={isFinishing}
-                className="mt-5 self-center font-sans text-xs text-[#888888] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                className="mt-5 self-center font-sans text-[13px] text-[#8F8E8D] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
             >
                 {isChangingKey ? 'Keep current key' : 'Skip for now'}
             </button>

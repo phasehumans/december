@@ -157,3 +157,61 @@ export const foldOutput = (
     const shown = isRunning ? lines.slice(-FOLD_LINES) : lines.slice(0, FOLD_LINES)
     return { text: shown.join('\n'), hidden }
 }
+
+/** the keys a shortcut check reads: a KeyboardEvent, or a plain object in tests */
+export interface KeyInfo {
+    key: string
+    ctrlKey: boolean
+    metaKey: boolean
+    shiftKey: boolean
+    altKey: boolean
+}
+
+/** review V2-B: Find is ctrl+shift+f, or cmd+f on a Mac; plain ctrl+f goes to the shell */
+export const isFindKey = (event: KeyInfo): boolean => {
+    if (event.altKey || event.key.toLowerCase() !== 'f') return false
+    if (event.metaKey && !event.ctrlKey && !event.shiftKey) return true
+    return event.ctrlKey && event.shiftKey && !event.metaKey
+}
+
+/**
+ * Review V3-B: ctrl+shift+c always copies; plain ctrl+c copies only while text is picked
+ * (with nothing picked it is the shell's ctrl+c, which stops the program).
+ */
+export const isCopyKey = (event: KeyInfo, hasSelection: boolean): boolean => {
+    if (event.altKey || event.metaKey || !event.ctrlKey || event.key.toLowerCase() !== 'c') {
+        return false
+    }
+    return event.shiftKey || hasSelection
+}
+
+// more matches than the search marks show as "1000+"
+const MAX_FIND_COUNT = 1000
+
+/** review V1-B: "2 of 14", "1000+", "No results", or nothing while the field is empty */
+export const findCountText = (
+    term: string,
+    results: { index: number; count: number } | null
+): string => {
+    if (!term || !results) return ''
+    if (results.count === 0) return 'No results'
+    if (results.index < 0) {
+        return results.count >= MAX_FIND_COUNT ? `${MAX_FIND_COUNT}+` : `${results.count}`
+    }
+    return `${results.index + 1} of ${results.count >= MAX_FIND_COUNT ? `${MAX_FIND_COUNT}+` : results.count}`
+}
+
+/**
+ * Review V5-B: the program running in a shell (a child of its process), e.g. "npm", or null
+ * when the shell only waits at its prompt. Close asks first when there is one.
+ */
+export const runningInShell = (
+    shellPid: number | undefined,
+    tasks: SandboxProcess[]
+): string | null => {
+    if (!shellPid) return null
+    const child = tasks.find((task) => task.parentPid === shellPid)
+    if (!child) return null
+    const first = child.command.trim().split(/\s+/)[0] ?? ''
+    return cut(lastPart(first), MAX_CHIP_NAME) || null
+}

@@ -724,6 +724,9 @@ describe('admin api', () => {
                 ['sandbox_control', 'pause', `vm-${stamp}`],
                 ['sandbox_control', 'stop', `vm-${stamp}`],
             ])
+            // the session stays after a stop: the worker pushes its work to the task branch
+            // first. a pause keeps the files, so it asks for no backup
+            expect(queued.map((job) => job.data.backup)).toEqual([undefined, true])
             expect(await auditRows('sandbox.pause', session.id)).toBe(1)
             expect(await auditRows('sandbox.stop', session.id)).toBe(1)
         })

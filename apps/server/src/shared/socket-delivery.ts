@@ -26,6 +26,23 @@ export function readTerminalShellId(value: unknown): string | null {
     return typeof value === 'string' && TERMINAL_SHELL_ID.test(value) ? value : null
 }
 
+/** W6: the largest terminal size, in columns or rows, the web may ask for */
+export const MAX_TERMINAL_SIZE = 1000
+
+/** W6: a terminal size from the web: a whole number from 1 to 1000, else null */
+export function readTerminalSize(value: unknown): number | null {
+    return typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= 1 &&
+        value <= MAX_TERMINAL_SIZE
+        ? value
+        : null
+}
+
+/** a shell's process id from the worker: a whole number above 0 */
+const isTerminalPid = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+
 /**
  * The Redis channel of one shell. Shell 1 keeps the channel of the one shell of before
  * (`<base>:<session>`), so a worker of the last release still serves it; the others add
@@ -106,7 +123,12 @@ export function toSocketDelivery(
                         TERMINAL_SHELL_ID.test(shell.id) &&
                         typeof shell.name === 'string'
                 )
-                .map((shell: any) => ({ id: shell.id, name: shell.name.slice(0, 32) }))
+                .map((shell: any) => ({
+                    id: shell.id,
+                    name: shell.name.slice(0, 32),
+                    // V5: the shell's process, so the web can tell a program runs in it
+                    ...(isTerminalPid(shell.pid) && { pid: shell.pid }),
+                }))
             return {
                 to: `session_terminal:${sessionId}`,
                 event: 'TERMINAL_SHELLS',

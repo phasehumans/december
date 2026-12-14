@@ -14,6 +14,7 @@ const { useModelSelection } = await import('../src/features/home/model-selection
 const { BASE_PROMPT_CONFIG, usePromptConfig } = await import('../src/features/home/promptConfig')
 const { byokAPI } = await import('../src/features/profile/api/byok')
 const { profileAPI } = await import('../src/features/profile/api/profile')
+const { sessionAPI } = await import('../src/features/sessions/api/session')
 
 import type { Profile } from '../src/features/profile/api/profile'
 
@@ -183,18 +184,29 @@ describe('the prompt box start values', () => {
         expect(result.current.selectedRepos[0].fullName).toBe('acme/api')
         expect(result.current.selectedBranch).toBe('trunk')
 
+        // a new session with a repo is made by the box first (S2)
+        const create = spyOn(sessionAPI, 'createSession').mockResolvedValue({
+            id: 's-1',
+            title: null,
+            type: 'WEB',
+            createdAt: '2026-12-14T09:00:00.000Z',
+            updatedAt: '2026-12-14T09:00:00.000Z',
+            lastMessage: null,
+        })
         act(() => result.current.handleInputChange('fix the tests'))
         act(() => result.current.handleSubmit())
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
         expect(onSubmit.mock.calls[0][1]).toMatchObject({
             repoUrl: 'https://github.com/acme/api',
             branch: 'trunk',
         })
+        create.mockRestore()
     })
 
-    it('a repository with no default branch starts on main', async () => {
+    it('a repository with no default branch starts empty: the server picks it (S4)', async () => {
         const { result } = openBox()
         act(() => result.current.handleSelectRepo({ ...repo('web'), defaultBranch: '' }))
-        expect(result.current.selectedBranch).toBe('main')
+        expect(result.current.selectedBranch).toBe('')
     })
 })
 

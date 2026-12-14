@@ -328,7 +328,7 @@ const RowAction: React.FC<{
                 e.stopPropagation()
                 onAdd(user)
             }}
-            className="text-[12.5px] text-[#87B2F4] hover:text-[#A3C7FF] cursor-pointer whitespace-nowrap"
+            className="text-[12.5px] font-medium text-[#D6D5C9] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
         >
             Add credits
         </button>
@@ -504,7 +504,7 @@ export const AdminUsers: React.FC<{
                     >
                         {f.label}
                         {f.id === 'asked' && waiting > 0 && (
-                            <span className="ml-1.5 text-[11px] px-1.5 rounded-full bg-[#3A2A14] text-[#F2C07B] tabular-nums">
+                            <span className="ml-1.5 text-[11px] px-1.5 rounded-full bg-[#E5B567]/10 text-[#E5B567] tabular-nums">
                                 {waiting}
                             </span>
                         )}
@@ -516,7 +516,7 @@ export const AdminUsers: React.FC<{
             {isLoading && !data ? (
                 <AdminSkeleton rows={8} />
             ) : isPhone ? (
-                <ul className="bg-[#191919] border border-[#242323] rounded-xl flex flex-col divide-y divide-[#242323]">
+                <ul className="bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl flex flex-col divide-y divide-[#2A2A2A]">
                     {(data?.items ?? []).length === 0 && (
                         <li className="px-4 py-6 text-[13px] text-[#7B7A79]">No users found</li>
                     )}
@@ -532,7 +532,7 @@ export const AdminUsers: React.FC<{
                     ))}
                 </ul>
             ) : (
-                <div className="bg-[#191919] border border-[#242323] rounded-xl overflow-x-auto">
+                <div className="bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl overflow-x-auto">
                     <table className="w-full text-[13px]">
                         <thead>
                             <tr className="text-left text-[12px] text-[#7B7A79]">

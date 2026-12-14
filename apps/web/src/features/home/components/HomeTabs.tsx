@@ -109,7 +109,7 @@ const rowClass =
     'flex items-center justify-between gap-3 w-full min-w-0 px-1.5 py-1.5 rounded-lg text-left hover:bg-[#1C1C1C] transition-colors outline-none cursor-pointer focus-visible:bg-[#1C1C1C]'
 const titleClass = 'truncate text-[12.5px] text-[#EDEDED] tracking-tight'
 const metaClass = 'shrink-0 whitespace-nowrap text-[11.5px] text-[#8F8E8D]'
-const emptyClass = 'px-1.5 py-3 text-[12.5px] text-[#616161]'
+const emptyClass = 'px-1.5 py-3 text-[12.5px] text-[#8F8E8D]'
 
 const LoadingRows: React.FC = () => (
     <div aria-busy="true">
@@ -127,7 +127,7 @@ const LoadingRows: React.FC = () => (
 
 const LoadError: React.FC<{ what: string; onRetry: () => void }> = ({ what, onRetry }) => (
     <div className="flex items-center gap-2.5 px-1.5 py-3 text-[12.5px] text-[#8F8E8D]">
-        <span>Could not load {what}.</span>
+        <span>Could not load {what}</span>
         <button
             type="button"
             onClick={onRetry}
@@ -286,7 +286,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                     ) : isRecentError ? (
                         <LoadError what="sessions" onRetry={retryRecent} />
                     ) : recent.length === 0 ? (
-                        <div className={emptyClass}>No sessions yet.</div>
+                        <div className={emptyClass}>No sessions yet</div>
                     ) : (
                         recent.map((session) => (
                             <button
@@ -310,14 +310,14 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                 </span>
                                 {session.needsAnswer ? (
                                     // same word and colour as the sidebar and the Sessions page
-                                    <span className={cn(metaClass, 'text-amber-400')}>
+                                    <span className={cn(metaClass, 'text-[#E5B567]')}>
                                         Needs answer
                                     </span>
                                 ) : isWorking(session) ? (
                                     <RunStatus vmStatus={session.vmStatus} className={metaClass} />
                                 ) : (
                                     <span className={metaClass}>
-                                        {session.prNumber ? `PR ${session.prNumber} · ` : ''}
+                                        {session.prNumber ? `PR #${session.prNumber} · ` : ''}
                                         {formatRelativeTime(session.updatedAt)}
                                     </span>
                                 )}
@@ -332,7 +332,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                         <LoadError what="pull requests" onRetry={retryPullRequests} />
                     ) : pullRequests.length === 0 ? (
                         <div className={emptyClass}>
-                            {hasAnyPullRequest ? 'No open pull requests.' : 'No pull requests yet.'}
+                            {hasAnyPullRequest ? 'No open pull requests' : 'No pull requests yet'}
                         </div>
                     ) : (
                         pullRequests.map((row) => (
@@ -387,14 +387,19 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                             )}
                         >
                             <div className="flex items-center gap-[7px] min-w-0">
-                                {/* E3-A: the name opens the Super Crew page; Notify me still joins */}
+                                {/* E3-A: the name opens the Super Crew page (phones: the sheet,
+                                    R1-A); Notify me still joins */}
                                 <button
                                     type="button"
-                                    onClick={() => navigate('/super-crew')}
+                                    onClick={() =>
+                                        isPhone
+                                            ? useAppStore.getState().openMobileSheet('supercrew')
+                                            : navigate('/super-crew')
+                                    }
                                     className="flex items-center gap-[7px] min-w-0 rounded-[6px] text-[#EDEDED] hover:text-white cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4]"
                                 >
                                     <Icons.CrewDots className="w-3.5 h-3.5 text-[#D6D5D4] shrink-0" />
-                                    <span className="text-[12.5px] font-semibold truncate hover:underline underline-offset-2 decoration-[#5E5D5C]">
+                                    <span className="text-[12.5px] font-medium truncate hover:underline underline-offset-2 decoration-[#5E5D5C]">
                                         Super Crew
                                     </span>
                                 </button>
@@ -402,7 +407,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                             </div>
                             <p
                                 className={cn(
-                                    'text-[12px] leading-[1.45] text-[#919191]',
+                                    'text-[12px] leading-[1.45] text-[#8F8E8D]',
                                     isPhone && 'col-span-2 row-start-2'
                                 )}
                             >

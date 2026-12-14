@@ -1,12 +1,20 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
+import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import React from 'react'
 // @ts-expect-error -- CSS file import lacks TypeScript declarations
 import '@xterm/xterm/css/xterm.css'
 
-import { localhostPort, selectionForChat } from '@/features/preview/lib/terminalHelpers'
+import {
+    findCountText,
+    isCopyKey,
+    isFindKey,
+    localhostPort,
+    selectionForChat,
+} from '@/features/preview/lib/terminalHelpers'
 import { pageZoom } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
@@ -54,6 +62,17 @@ const THEME_COLOURS = {
     brightWhite: '#FFFFFF',
 }
 
+/** review V1-B: every match marked, the current one brighter (the app's #87B2F4) */
+const FIND_DECORATIONS = {
+    matchBackground: '#87B2F447',
+    matchOverviewRuler: '#87B2F4',
+    activeMatchBackground: '#87B2F499',
+    activeMatchColorOverviewRuler: '#87B2F4',
+}
+
+const findIconButtonClass =
+    'shrink-0 flex items-center justify-center w-5 h-5 rounded-md text-[#B9B8B6] hover:text-white hover:bg-[#2A2A2A] outline-none cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent'
+
 const writeClipboard = (text: string) => {
     if (!text || typeof navigator === 'undefined' || !navigator.clipboard) return
     navigator.clipboard.writeText(text).catch((error: unknown) => {
@@ -63,8 +82,8 @@ const writeClipboard = (text: string) => {
 
 /**
  * One xterm screen of the Terminal tab: a shell or a process log. It fits its box, finds
- * text with ctrl+f, opens links (localhost:port in Computer), copies with ctrl+shift+c,
- * pastes with ctrl+shift+v, and offers "Add to chat" on a selection (TM4).
+ * text with ctrl+shift+f or cmd+f, opens links (localhost:port in Computer), copies with ctrl+shift+c,
+ * and with ctrl+c while text is picked, pastes with ctrl+shift+v, and offers "Add to chat" on a selection (TM4).
  */
 export const XtermView: React.FC<XtermViewProps> = ({
     onReady,
@@ -86,7 +105,8 @@ export const XtermView: React.FC<XtermViewProps> = ({
     const searchInputRef = React.useRef<HTMLInputElement>(null)
     const [isSearchOpen, setIsSearchOpen] = React.useState(false)
     const [term, setTerm] = React.useState('')
-    const [notFound, setNotFound] = React.useState(false)
+    // review V1-B: "2 of 14"; null while the field is empty
+    const [results, setResults] = React.useState<{ index: number; count: number } | null>(null)
     // where the mouse let go of a selection: "Add to chat" shows there
     const [picked, setPicked] = React.useState<{ top: number; left: number } | null>(null)
     const lastUpRef = React.useRef<{ top: number; left: number } | null>(null)
@@ -127,9 +147,9 @@ export const XtermView: React.FC<XtermViewProps> = ({
             // the host undoes the page zoom (see below), so the font carries it instead
             fontSize: Math.round(fontSizeRef.current * pageZoom()),
             lineHeight: 1.4,
-            // a thin line that blinks only with the focus; without it a still grey line
+            // a still thin line that never blinks: light with the focus, grey without it
             // (the grey is in index.css, .xterm-rows:not(.xterm-focus))
-            cursorBlink: !readOnly,
+            cursorBlink: false,
             cursorStyle: 'bar',
             cursorWidth: 1,
             cursorInactiveStyle: readOnly ? 'none' : 'bar',
@@ -142,6 +162,12 @@ export const XtermView: React.FC<XtermViewProps> = ({
         const search = new SearchAddon()
         xterm.loadAddon(fitAddon)
         xterm.loadAddon(search)
+        // review F1: an emoji or a CJK letter takes two cells, so the next letter is not covered
+        xterm.loadAddon(new Unicode11Addon())
+        xterm.unicode.activeVersion = '11'
+        const searchResults = search.onDidChangeResults(({ resultIndex, resultCount }) =>
+            setResults({ index: resultIndex, count: resultCount })
+        )
         xterm.loadAddon(
             new WebLinksAddon((event, uri) => {
                 event.preventDefault()
@@ -162,19 +188,20 @@ export const XtermView: React.FC<XtermViewProps> = ({
         xterm.attachCustomKeyEventHandler((event) => {
             if (event.type !== 'keydown') return true
             const key = event.key.toLowerCase()
-            if (
-                (event.ctrlKey || event.metaKey) &&
-                !event.shiftKey &&
-                !event.altKey &&
-                key === 'f'
-            ) {
+            // review V2-B: ctrl+f stays the shell's (forward a letter, less and vim page down)
+            if (isFindKey(event)) {
                 event.preventDefault()
                 openSearch()
                 return false
             }
-            if (event.ctrlKey && event.shiftKey && key === 'c') {
+            // review V3-B: ctrl+c copies picked text; with nothing picked it stops the program
+            if (isCopyKey(event, xterm.hasSelection())) {
                 event.preventDefault()
                 writeClipboard(xterm.getSelection())
+                if (!event.shiftKey) {
+                    xterm.clearSelection()
+                    setPicked(null)
+                }
                 return false
             }
             if (event.ctrlKey && event.shiftKey && key === 'v') {
@@ -211,6 +238,7 @@ export const XtermView: React.FC<XtermViewProps> = ({
         return () => {
             observer.disconnect()
             selection.dispose()
+            searchResults.dispose()
             if (typeof cleanup === 'function') cleanup()
             xterm.dispose()
             xtermRef.current = null
@@ -246,22 +274,31 @@ export const XtermView: React.FC<XtermViewProps> = ({
         }
     }
 
-    const find = (backwards: boolean) => {
+    const find = (text: string, backwards: boolean, incremental = false) => {
         const search = searchRef.current
-        if (!search || !term) {
-            setNotFound(false)
+        if (!search) return
+        if (!text) {
+            search.clearDecorations()
+            xtermRef.current?.clearSelection()
+            setResults(null)
             return
         }
-        const found = backwards ? search.findPrevious(term) : search.findNext(term)
-        setNotFound(!found)
+        const options = { decorations: FIND_DECORATIONS, incremental }
+        const found = backwards
+            ? search.findPrevious(text, options)
+            : search.findNext(text, options)
+        if (!found) setResults({ index: -1, count: 0 })
     }
 
     const closeSearch = () => {
         setIsSearchOpen(false)
-        setNotFound(false)
+        setResults(null)
         searchRef.current?.clearDecorations()
+        xtermRef.current?.clearSelection()
         xtermRef.current?.focus()
     }
+
+    const countText = findCountText(term, results)
 
     const addToChat = () => {
         const xterm = xtermRef.current
@@ -281,34 +318,75 @@ export const XtermView: React.FC<XtermViewProps> = ({
             />
 
             {isSearchOpen && (
-                <div className="absolute top-2 right-3 z-20 flex items-center">
-                    <input
-                        ref={searchInputRef}
-                        type="text"
-                        aria-label="Find"
-                        placeholder="Find"
-                        value={term}
-                        onChange={(event) => {
-                            setTerm(event.target.value)
-                            setNotFound(false)
-                        }}
-                        onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                                event.preventDefault()
-                                find(event.shiftKey)
-                            } else if (event.key === 'Escape') {
-                                event.preventDefault()
-                                closeSearch()
-                            }
-                        }}
-                        onBlur={() => {
-                            if (!term) closeSearch()
-                        }}
+                // review V1-B: the Editor tab's find bar, without replace
+                <div
+                    role="search"
+                    aria-label="Find"
+                    data-testid="terminal-find"
+                    className="absolute top-2 right-3 z-20 w-[320px] max-w-[calc(100%-24px)] flex items-center gap-1 p-1.5 rounded-lg bg-[#1F1F1F] border border-[#2C2C2C] shadow-[0_8px_24px_rgba(0,0,0,0.45)] text-[12px] text-[#8F8E8D] font-sans"
+                >
+                    <div className="flex-1 min-w-0 flex items-center rounded-md border border-[#2E2D2C] bg-[#141414] focus-within:border-[#3A5A8C] px-2 h-[26px]">
+                        <input
+                            ref={searchInputRef}
+                            type="text"
+                            aria-label="Find"
+                            placeholder="Find"
+                            value={term}
+                            onChange={(event) => {
+                                setTerm(event.target.value)
+                                // every match is marked while typing, from the current one on
+                                find(event.target.value, false, true)
+                            }}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                    event.preventDefault()
+                                    find(term, event.shiftKey)
+                                } else if (event.key === 'Escape') {
+                                    event.preventDefault()
+                                    closeSearch()
+                                }
+                            }}
+                            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#EDEDEF] placeholder-[#6B6A69] outline-none"
+                        />
+                    </div>
+                    <span
+                        data-testid="terminal-find-count"
                         className={cn(
-                            'w-[200px] h-7 px-2.5 rounded-[7px] bg-[#262626] border border-[#333] text-[12px] text-white placeholder:text-[#6E6D6C] outline-none focus:border-[#444] font-sans',
-                            notFound && 'text-[#F87171]'
+                            'shrink-0 min-w-[62px] text-right text-[11.5px] tabular-nums whitespace-nowrap',
+                            countText === 'No results' ? 'text-[#F48771]' : 'text-[#8F8E8D]'
                         )}
-                    />
+                    >
+                        {countText}
+                    </span>
+                    <button
+                        type="button"
+                        aria-label="Previous match"
+                        title="Previous match"
+                        disabled={!term}
+                        onClick={() => find(term, true)}
+                        className={findIconButtonClass}
+                    >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="Next match"
+                        title="Next match"
+                        disabled={!term}
+                        onClick={() => find(term, false)}
+                        className={findIconButtonClass}
+                    >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="Close find"
+                        title="Close"
+                        onClick={closeSearch}
+                        className={findIconButtonClass}
+                    >
+                        <X className="w-3.5 h-3.5" />
+                    </button>
                 </div>
             )}
 

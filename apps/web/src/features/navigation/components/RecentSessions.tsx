@@ -7,14 +7,15 @@ import type { BackendSession } from '@/features/sessions/api/session'
 
 import { PULL_REQUEST_STATE_CLASS, repoNameOf } from '@/features/pullrequests/lib/pullRequests'
 import { sessionAPI } from '@/features/sessions/api/session'
-import { RunStatus } from '@/features/sessions/components/ListParts'
+import { MetaDot, RunStatus } from '@/features/sessions/components/ListParts'
 import {
     MenuRow,
+    SESSION_MENU_FIT_WIDTH,
     SESSION_MENU_WIDTH,
     SessionMenuItems,
-    menuGap,
     menuIconClass,
     menuRowClass,
+    sessionMenuFitClass,
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
@@ -24,6 +25,7 @@ import { useSessions } from '@/features/sessions/hooks/useSessions'
 import { isNewTabClick, sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { filtersLabel, shortRepoName } from '@/features/sessions/lib/sessionsView'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
+import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -120,11 +122,6 @@ export const SidebarSessionsSkeleton: React.FC = () => (
 const isActive = (session: BackendSession) =>
     session.vmStatus === 'RUNNING' || session.vmStatus === 'PROVISIONING'
 
-/** a part heading of the sort and filter menu */
-const menuHeading = (label: string) => (
-    <div className="px-2.5 pt-1 pb-0.5 text-[12px] font-medium text-[#8F8E8D]">{label}</div>
-)
-
 /** one row of the sort and filter menu: the session menu row with no icon and a tick at
  * the right end (H1-B) */
 const ViewOption: React.FC<{
@@ -194,9 +191,9 @@ const RecentRow: React.FC<RecentRowProps> = ({
     return (
         <div
             className={cn(
-                'group relative flex items-center w-full pr-2.5 rounded-xl transition-colors shrink-0',
-                isCurrent ? 'bg-[#1F1F1F]' : 'hover:bg-[#202020]',
-                isMenuOpen && 'bg-[#202020]'
+                'group relative flex items-center w-full rounded-xl transition-colors shrink-0',
+                isCurrent ? 'bg-[#242323]' : 'hover:bg-[#1C1C1C]',
+                isMenuOpen && !isCurrent && 'bg-[#1C1C1C]'
             )}
             onContextMenu={(e) => {
                 if (!menuButtonRef.current) return
@@ -213,11 +210,11 @@ const RecentRow: React.FC<RecentRowProps> = ({
                     e.preventDefault()
                     onOpen()
                 }}
-                className="flex flex-col min-w-0 pl-2.5 pr-1.5 py-1.5 overflow-hidden flex-1 rounded-xl outline-none cursor-pointer focus-visible:ring-1 focus-visible:ring-[#4A4A4A]"
+                className="flex flex-col min-w-0 px-2.5 py-1.5 overflow-hidden flex-1 rounded-xl outline-none cursor-pointer focus-visible:ring-1 focus-visible:ring-[#4A4A4A]"
             >
                 {/* the pin sits after the title (P3-B): the title truncates, the pin stays */}
                 <span className="flex items-center gap-1 min-w-0">
-                    <span className="font-normal text-[12.5px] tracking-tight text-[#EDEDED] group-hover:text-white truncate leading-snug">
+                    <span className="font-normal text-[13px] text-[#EDEDED] group-hover:text-white truncate leading-snug">
                         {session.title || session.projectName || 'Untitled session'}
                     </span>
                     {session.isPinned && (
@@ -229,7 +226,7 @@ const RecentRow: React.FC<RecentRowProps> = ({
                 </span>
                 <div className="flex items-center gap-1.5 text-[11px] text-[#8F8E8D] tracking-tight truncate mt-[2px]">
                     {session.needsAnswer ? (
-                        <span className="text-amber-400">Needs answer</span>
+                        <span className="text-[#E5B567]">Needs answer</span>
                     ) : isActive(session) ? (
                         <RunStatus vmStatus={session.vmStatus} className="text-[11px] gap-1" />
                     ) : (
@@ -237,7 +234,7 @@ const RecentRow: React.FC<RecentRowProps> = ({
                     )}
                     {session.prNumber ? (
                         <>
-                            <span className="text-[#555] select-none">•</span>
+                            <MetaDot />
                             <span
                                 className={cn(
                                     'inline-flex items-center gap-0.5 font-mono text-[10.5px]',
@@ -251,25 +248,40 @@ const RecentRow: React.FC<RecentRowProps> = ({
                     ) : null}
                 </div>
             </a>
-            <button
-                ref={menuButtonRef}
-                type="button"
-                aria-label="Session options"
-                aria-haspopup="menu"
-                aria-expanded={isMenuOpen}
-                onClick={(e) => {
-                    e.stopPropagation()
-                    onMenu(e.currentTarget)
-                }}
+            {/* R10: the title takes the whole row; the ⋯ lies over its end on hover, on a
+                short fade of the row colour */}
+            <span
                 className={cn(
-                    'shrink-0 p-1 rounded-md transition-all outline-none cursor-pointer',
+                    'absolute inset-y-0 right-0 flex items-center pl-5 pr-1.5 rounded-r-xl transition-opacity',
+                    isCurrent
+                        ? 'bg-[linear-gradient(to_right,transparent,#242323_45%)]'
+                        : 'bg-[linear-gradient(to_right,transparent,#1C1C1C_45%)]',
                     isMenuOpen
-                        ? 'opacity-100 bg-[#2E2E2E] text-white'
-                        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-[#8F8E8D] hover:text-white hover:bg-[#2E2E2E]'
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
                 )}
             >
-                <Icons.MoreHorizontal className="w-3.5 h-3.5" />
-            </button>
+                <button
+                    ref={menuButtonRef}
+                    type="button"
+                    aria-label="Session options"
+                    aria-haspopup="menu"
+                    aria-expanded={isMenuOpen}
+                    onClick={(e) => {
+                        e.stopPropagation()
+                        onMenu(e.currentTarget)
+                    }}
+                    className={cn(
+                        iconButtonClass,
+                        'w-6 h-6 outline-none',
+                        isMenuOpen
+                            ? 'bg-white/[0.06] text-white'
+                            : 'text-[#8F8E8D] hover:text-white'
+                    )}
+                >
+                    <Icons.MoreHorizontal className="w-3.5 h-3.5" />
+                </button>
+            </span>
         </div>
     )
 }
@@ -436,7 +448,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
             place: {
                 // like the sort and filter menu of the header: the left edge at the ⋯, so the
                 // menu opens out of the sidebar over the page, kept inside the window
-                left: Math.max(8, Math.min(rect.left, viewport.width - SESSION_MENU_WIDTH - 8)),
+                left: Math.max(8, Math.min(rect.left, viewport.width - SESSION_MENU_FIT_WIDTH - 8)),
                 ...(up ? { bottom: viewport.height - rect.top + 6 } : { top: rect.bottom + 6 }),
             },
         })
@@ -465,7 +477,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
             session,
             index,
             place: {
-                left: Math.max(8, Math.min(x, viewport.width - SESSION_MENU_WIDTH - 8)),
+                left: Math.max(8, Math.min(x, viewport.width - SESSION_MENU_FIT_WIDTH - 8)),
                 ...(up ? { bottom: viewport.height - y } : { top: y }),
             },
         })
@@ -516,7 +528,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
         <div
             key="action-notice"
             role="status"
-            className="px-2.5 py-2 rounded-xl text-[12px] text-amber-400 shrink-0"
+            className="px-2.5 py-2 rounded-xl text-[12px] text-[#E5B567] shrink-0"
         >
             {actions.notice}
         </div>
@@ -546,7 +558,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                 <button
                     type="button"
                     onClick={onOpenAuth}
-                    className="w-full py-1 px-2.5 rounded-lg bg-[#202020] hover:bg-[#282828] border border-[#313131] hover:border-[#3E3E3E] text-[#EDEDED] hover:text-white text-[12px] font-medium transition-all text-center cursor-pointer"
+                    className="w-full py-1 px-2.5 rounded-lg bg-[#202020] hover:bg-[#282828] border border-[#313131] hover:border-[#3E3E3E] text-[#EDEDED] hover:text-white text-[12px] font-medium transition-colors text-center cursor-pointer"
                 >
                     Sign in
                 </button>
@@ -557,7 +569,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     } else if (isError && !data) {
         body = (
             <div className="px-2.5 py-1.5 flex flex-col items-start gap-1.5 text-[12px] text-[#8F8E8D]">
-                Couldn&apos;t load sessions
+                Could not load sessions
                 <button
                     type="button"
                     onClick={() => void refetch()}
@@ -570,7 +582,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     } else if (sessions.length === 0 && !actions.undo && !actions.mergedUndo) {
         body = filters ? (
             <div className="px-2.5 py-1.5 flex flex-col items-start gap-1 text-[12px] text-[#8F8E8D]">
-                {isRunningOnly ? 'No running sessions' : 'No sessions found'}
+                {isRunningOnly ? 'No running sessions' : 'No sessions match'}
                 <button
                     type="button"
                     onClick={() => pickView({ running: false, hasPr: false, needsAnswer: false })}
@@ -580,9 +592,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                 </button>
             </div>
         ) : (
-            <div className="px-3 py-1.5 text-[12px] font-medium text-[#616161] tracking-tight">
-                No recent sessions
-            </div>
+            <div className="px-2.5 py-1.5 text-[12px] text-[#8F8E8D]">No recent sessions</div>
         )
     } else {
         const undo = actions.undo
@@ -618,7 +628,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                 rows.push(
                     <div
                         key={`repo-${key}`}
-                        className="px-2.5 pt-2 pb-0.5 first:pt-0.5 text-[11px] text-[#6E6D6C] tracking-tight truncate shrink-0"
+                        className="px-2.5 pt-2 pb-0.5 first:pt-0.5 text-[11px] text-[#7B7A79] tracking-tight truncate shrink-0"
                     >
                         {key === NO_REPO ? NO_REPO : shortRepoName(key)}
                     </div>
@@ -645,10 +655,10 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     return (
         <div className="flex flex-col h-full">
             <div className="flex items-center justify-between px-2.5 h-7 mb-0">
-                <span className="font-semibold text-[11.5px] text-[#8F8E8D] tracking-tight">
+                <span className="font-medium text-[11px] text-[#8F8E8D] tracking-tight">
                     Recent
                     {isAuthenticated && filters && (
-                        <span className="font-medium text-[#6E6D6C]"> · {filters}</span>
+                        <span className="font-medium text-[#7B7A79]"> · {filters}</span>
                     )}
                 </span>
                 {/* no tooltip while the menu is open: it would sit on the first row */}
@@ -669,10 +679,11 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                             toggleViewMenu(e.currentTarget)
                         }}
                         className={cn(
-                            'relative flex items-center justify-center p-1 rounded-md transition-all outline-none cursor-pointer',
+                            iconButtonClass,
+                            'relative w-6 h-6 outline-none',
                             viewMenu
-                                ? 'text-[#E8E8E8] bg-[#252525]'
-                                : 'text-[#919191] hover:text-[#E8E8E8] hover:bg-[#252525]'
+                                ? 'text-[#E8E8E8] bg-white/[0.06]'
+                                : 'text-[#8F8E8D] hover:text-[#E8E8E8]'
                         )}
                     >
                         <Icons.MoreHorizontal className="w-3.5 h-3.5" />
@@ -693,13 +704,9 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                         ref={viewMenuRef}
                         role="menu"
                         aria-label="Sort and filter"
-                        className={cn(
-                            'fixed animate-in fade-in zoom-in-95 duration-100',
-                            sessionMenuPanelClass
-                        )}
+                        className={cn('fixed', sessionMenuPanelClass)}
                         style={{ top: viewMenu.top, left: viewMenu.left }}
                     >
-                        {menuHeading('Sort by')}
                         <ViewOption
                             radio
                             label="Last updated"
@@ -712,8 +719,6 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                             checked={view.sort === 'created'}
                             onPick={() => pickView({ sort: 'created' })}
                         />
-                        {menuGap}
-                        {menuHeading('Filter')}
                         <ViewOption
                             label="Running"
                             count={runningCount}
@@ -746,13 +751,11 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                                 }}
                             />
                         )}
-                        {menuGap}
                         <ViewOption
                             label="Group by repository"
                             checked={view.group}
                             onPick={() => pickView({ group: !view.group })}
                         />
-                        {(runningCount > 0 || mergedCount > 0) && menuGap}
                         {mergedCount > 0 && (
                             <MenuRow
                                 row={{
@@ -787,10 +790,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                         ref={rowMenuRef}
                         role="menu"
                         aria-label="Session options"
-                        className={cn(
-                            'fixed animate-in fade-in zoom-in-95 duration-100',
-                            sessionMenuPanelClass
-                        )}
+                        className={cn('fixed', sessionMenuPanelClass, sessionMenuFitClass)}
                         style={rowMenu.place}
                     >
                         <SessionMenuItems

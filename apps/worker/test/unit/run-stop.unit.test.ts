@@ -738,7 +738,7 @@ describe('stop of a running agent (#637)', () => {
             expect(interrupts.count()).toBe(0)
         })
 
-        it('a stopped run does not commit, push or open a pull request, and is idle after', async () => {
+        it('a stopped run backs up its work as wip, opens no pull request, and is idle after', async () => {
             const { commands, sessionUpdates, savedMessages, interrupts } = await runListener(
                 'sess-run-stopped',
                 [
@@ -757,9 +757,12 @@ describe('stop of a running agent (#637)', () => {
                 ]
             )
 
-            expect(
-                commands.filter((command) => /git (commit|push|checkout)/.test(command))
-            ).toEqual([])
+            // the work is not only in the sandbox: a wip commit on the task branch. this
+            // session has no repository, so nothing is pushed
+            const commits = commands.filter((command) => command.includes('git commit'))
+            expect(commits).toHaveLength(1)
+            expect(commits[0]).toContain('wip: add a health route')
+            expect(commands.filter((command) => command.startsWith('git push'))).toEqual([])
             // the last write of the run: idle, with no lease
             expect(sessionUpdates[sessionUpdates.length - 1]).toEqual({
                 vmStatus: 'STOPPED',

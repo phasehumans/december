@@ -41,8 +41,25 @@ describe('the words of an error card', () => {
             })
         ).toMatchObject({
             title: 'Anthropic refused your API key',
-            actions: ['switch_to_credits', 'api_keys'],
+            actions: ['switch_to_credits', 'replace_key'],
         })
+        // a missing key is added, a refused one replaced; a wrong base URL keeps the settings link
+        expect(
+            describeRunError('no key', {
+                code: 'BYOK_KEY_MISSING',
+                keyFailure: 'missing_key',
+                provider: 'anthropic',
+            })
+        ).toMatchObject({
+            title: 'No Anthropic key saved',
+            actions: ['switch_to_credits', 'add_key'],
+        })
+        expect(
+            describeRunError('403', { code: 'BYOK_KEY_FAILED', keyFailure: 'forbidden' }).actions
+        ).toEqual(['switch_to_credits', 'replace_key'])
+        expect(describeRunError('404', { code: 'ENDPOINT_NOT_FOUND' }).actions).toEqual([
+            'api_keys',
+        ])
         // a card this tab saved before codes
         expect(describeRunError('Invalid key', { action: 'switch_to_credits' }).actions).toContain(
             'switch_to_credits'
@@ -68,6 +85,46 @@ describe('the words of an error card', () => {
             actions: ['retry'],
             raw: 'Error: ECONNRESET',
         })
+    })
+
+    test('a failed clone: the first sentence is the title, Retry or Start without repo', () => {
+        expect(
+            describeRunError('Could not clone acme/web. Branch "release-2" does not exist.', {
+                code: 'REPO_CLONE_FAILED',
+            })
+        ).toEqual({
+            title: 'Could not clone acme/web',
+            detail: 'Branch "release-2" does not exist.',
+            actions: ['retry', 'start_without_repo'],
+        })
+        // a dot in the repo name is not the end of the sentence
+        expect(
+            describeRunError("Could not clone acme/web.js. December can't see this repository.", {
+                code: 'REPO_CLONE_FAILED',
+            })
+        ).toMatchObject({
+            title: 'Could not clone acme/web.js',
+            detail: "December can't see this repository.",
+        })
+    })
+
+    test('lost access: Reconnect GitHub, then Retry push', () => {
+        expect(
+            describeRunError(
+                'December lost access to acme/web. Your work is saved on december/k3f9 in this computer.',
+                { code: 'GIT_ACCESS_LOST' }
+            )
+        ).toEqual({
+            title: 'December lost access to acme/web',
+            detail: 'Your work is saved on december/k3f9 in this computer.',
+            actions: ['reconnect_github', 'retry_push'],
+        })
+        expect(
+            describeRunError(
+                "December can't push to acme/web. Your work is saved on december/k3f9 in this computer.",
+                { code: 'GIT_ACCESS_LOST' }
+            ).title
+        ).toBe("December can't push to acme/web")
     })
 
     test('only the facts that are set are saved', () => {
