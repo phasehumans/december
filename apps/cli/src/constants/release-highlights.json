@@ -1,9 +1,9 @@
 {
-    "version": "0.4.23",
-    "title": "What's New in v0.4.23",
+    "version": "0.4.24",
+    "title": "What's New in v0.4.24",
     "bullets": [
-        "Refund and contact pages, terms billing update, announcements from /admin",
-        "December github app runs as sessions, pr review, settings"
+        "Navbar docs and github as text, total downloads in heading, all providers link and list",
+        "Worded error cards, smoother worked and thought folds, chat spacing and motion"
     ],
     "url": "https://trydecember.com/docs/changelog"
 }

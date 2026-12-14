@@ -38,20 +38,24 @@ After you add a key, December gets the model list from the provider. Run `/model
 These are all the providers that take your own key, in the CLI and in December Cloud. Use the name in the second column with `december key`.
 
 <table>
-  <thead>
-    <tr>
-      <th style="text-align:left">Provider</th>
-      <th style="text-align:left">Name for <code>december key</code></th>
-    </tr>
-  </thead>
-  <tbody>
-    {byokProviders.map((provider) => (
-      <tr>
-        <td>{provider.name}</td>
-        <td><code>{provider.id}</code></td>
-      </tr>
-    ))}
-  </tbody>
+    <thead>
+        <tr>
+            <th style="text-align:left">Provider</th>
+            <th style="text-align:left">
+                Name for <code>december key</code>
+            </th>
+        </tr>
+    </thead>
+    <tbody>
+        {byokProviders.map((provider) => (
+            <tr>
+                <td>{provider.name}</td>
+                <td>
+                    <code>{provider.id}</code>
+                </td>
+            </tr>
+        ))}
+    </tbody>
 </table>
 
 ### Configuring Keys

@@ -1537,6 +1537,10 @@
                 {
                     "id": "MiniMax-M4",
                     "label": "MiniMax M4"
+                },
+                {
+                    "id": "DeepSeek-Flash",
+                    "label": "DeepSeek Flash"
                 }
             ]
         },

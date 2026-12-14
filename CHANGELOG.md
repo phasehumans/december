@@ -1,3 +1,16 @@
+## [0.4.24] - 2026-12-14
+
+### Features
+
+- _(docs)_ Navbar docs and github as text, total downloads in heading, all providers link and list
+- _(chat)_ Worded error cards, smoother worked and thought folds, chat spacing and motion
+- _(workspace)_ Compact prompt box and editor tab with save to the sandbox
+- _(workspace)_ Computer, artifacts and terminal tabs, pr review, announcements
+- _(editor)_ Ide layout with explorer, tabs, search and file actions
+- _(editor)_ Real ide features and a look that matches the workspace tabs
+- _(computer)_ Fix connection lost, one computer tab, start/pause, saved logins and recordings
+- _(workspace)_ Computer tab rebuild, new computer desktop, repo git flow and ui fixes
+
 ## [0.4.23] - 2026-12-12
 
 ### Features
@@ -42,6 +55,7 @@
 - _(web)_ Remove the sample auto top-up section from billing (#638)
 - _(docs)_ Update sachin's quote on the landing page
 - _(docs)_ Shorten sachin's quote
+- _(release)_ V0.4.23
 
 ## [0.4.22] - 2026-11-24
 
