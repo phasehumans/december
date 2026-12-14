@@ -1,0 +1,759 @@
+#!/usr/bin/python3
+"""The December desktop: the wallpaper, the icons of ~/Desktop, the short right-click menu and
+the dock.
+
+Started by `december-screen start` on DISPLAY :0. It replaces xfdesktop, whose right-click menu
+cannot be made short (RC4-A: Open Terminal here, Open Files here, New folder, Wallpaper, Screen
+size). Icons: every file in ~/Desktop (launchers, folders, files), then Trash. Double-click opens,
+right-click on an icon gives Open and Move to Trash.
+
+The dock (TB1-C) is a second window of this program, so it costs no second process: the pinned
+apps, then any other app with an open window, then Trash, in the middle of the bottom edge. A
+mark under an icon shows an open app; the app in front has a blue mark. The thin bar at the top
+(Apps, CPU, memory, date and time) is xfce4-panel.
+"""
+import json
+import os
+import subprocess
+import warnings
+
+import gi
+
+gi.require_version('Gdk', '3.0')
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
+
+# the dock needs the list of open windows (libwnck), the window's X id and cairo for its round
+# corners; without them the desktop runs with no dock
+try:
+    import cairo
+    gi.require_version('GdkX11', '3.0')
+    gi.require_version('Wnck', '3.0')
+    from gi.repository import GdkX11, Wnck  # noqa: E402,F401
+except (ImportError, ValueError):
+    Wnck = None
+
+# Gdk.Screen sizes are deprecated but they are the X screen's size, which is what this needs
+warnings.filterwarnings('ignore', category=DeprecationWarning)
+
+HOME = os.path.expanduser('~')
+DESKTOP_DIR = os.path.join(HOME, 'Desktop')
+CONFIG_PATH = os.path.join(HOME, '.config', 'december', 'desktop.json')
+TRASH_FILES = os.path.join(HOME, '.local', 'share', 'Trash', 'files')
+BACKGROUNDS = '/usr/share/backgrounds/december'
+# a wallpaper for a size with no picture in BACKGROUNDS is drawn by december-wallpaper.mjs
+# (SZ1-C: any screen size) and kept here; the wordmark goes on top of it
+WALLPAPER_CACHE = os.path.join(HOME, '.cache', 'december', 'wallpapers')
+WORDMARKS = {'day': 'wordmark-dark.png', 'night': 'wordmark-light.png', 'snow': 'wordmark-light.png'}
+# the wordmark's top, as a part of the screen's height (as in the pictures in BACKGROUNDS):
+# in the clear sky above the calm sea (halfway between the middle and the top), in the
+# middle on snow
+WORDMARK_TOPS = {'day': 0.26, 'night': 0.26, 'snow': 0.44}
+# Right click > Wallpaper, WP-A first (RC11-A); "day" is WB-B, the default
+WALLPAPERS = [('night', 'Night'), ('day', 'Day'), ('horse', 'Horse'), ('snow', 'Snow')]
+DEFAULT_WALLPAPER = 'day'
+SCREEN_SIZES = [('1024x768', '1024 x 768'), ('1280x800', '1280 x 800')]
+
+ICON_SIZE = 40
+CELL_W = 84
+CELL_H = 78
+MARGIN_X = 8
+MARGIN_Y = 10
+
+APPS_DIR = '/usr/share/applications'
+# the apps the dock knows, in its order; the pinned ones show when they have no window too
+DOCK_APPS = ['chromium', 'files', 'terminal', 'text-editor', 'image-viewer', 'pdf-viewer']
+DOCK_PINNED = {'chromium', 'files', 'terminal', 'text-editor', 'image-viewer'}
+DOCK_ICON = 36
+# the dock floats this far above the bottom edge, with round corners
+DOCK_GAP = 6
+DOCK_RADIUS = 14
+
+CSS = b"""
+.december-icon { padding: 4px 2px; border-radius: 4px; border: 1px solid transparent; }
+.december-icon.selected { background-color: rgba(135, 178, 244, 0.2); border-color: rgba(135, 178, 244, 0.4); }
+/* the names stay readable on the dots of the waves: a thick edge in the wallpaper's own colour */
+.december-icon label { color: #090a0f; font-size: 9pt;
+  text-shadow: 0 0 2px #ffffff, 0 0 2px #ffffff, 0 0 3px #ffffff, 0 0 4px #ffffff, 0 0 5px #ffffff; }
+.december-dark .december-icon label { color: #ffffff;
+  text-shadow: 0 0 2px #090a0f, 0 0 2px #090a0f, 0 0 3px #090a0f, 0 0 4px #090a0f, 0 0 5px #090a0f; }
+.december-dock { background-color: #f6f7f9; border: 1px solid #d0d3d9; border-radius: 14px; }
+.december-dock.december-dark { background-color: #1b1c21; border-color: #34363f; }
+.december-dock-row { padding: 5px 7px 3px 7px; }
+.december-dock button { background-image: none; background-color: transparent; border: none; box-shadow: none;
+  border-radius: 10px; padding: 3px 4px 2px 4px; min-width: 0; min-height: 0; outline-width: 0; }
+.december-dock button:hover { background-color: rgba(9, 10, 15, 0.07); }
+.december-dock.december-dark button:hover { background-color: rgba(255, 255, 255, 0.1); }
+.december-dock-mark { min-width: 14px; min-height: 3px; border-radius: 2px; background-color: transparent; }
+.december-dock-mark.open { background-color: #9aa1ad; }
+.december-dock-mark.front { background-color: #0066f5; min-width: 20px; }
+.december-dock separator { background-color: #d0d3d9; min-width: 1px; margin: 6px 3px 8px 3px; }
+.december-dock.december-dark separator { background-color: #34363f; }
+"""
+
+
+def read_config():
+    try:
+        with open(CONFIG_PATH) as handle:
+            data = json.load(handle)
+            return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_config(data):
+    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+    tmp = CONFIG_PATH + '.tmp'
+    with open(tmp, 'w') as handle:
+        json.dump(data, handle)
+    os.replace(tmp, CONFIG_PATH)
+
+
+def spawn(args):
+    try:
+        subprocess.Popen(args, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        print('december-desktop: could not run', args[0], error, flush=True)
+
+
+class Item:
+    """One icon: a launcher, a folder, a file or the Trash."""
+
+    def __init__(self, path=None, trash=False):
+        self.path = path
+        self.trash = trash
+        self.app = None
+        self.order = 100
+        if trash:
+            self.name = 'Trash'
+            self.order = 1000
+            return
+        self.name = os.path.basename(path)
+        if path.endswith('.desktop'):
+            try:
+                self.app = Gio.DesktopAppInfo.new_from_filename(path)
+            except TypeError:
+                self.app = None
+            if self.app is not None:
+                self.name = self.app.get_name() or self.name
+                try:
+                    self.order = int(self.app.get_string('X-December-Order') or 100)
+                except ValueError:
+                    self.order = 100
+
+    def sort_key(self):
+        return (self.order, self.name.lower())
+
+    def icon(self, theme):
+        names = []
+        gicon = None
+        if self.trash:
+            full = os.path.isdir(TRASH_FILES) and len(os.listdir(TRASH_FILES)) > 0
+            names = ['user-trash-full' if full else 'user-trash']
+        elif self.app is not None:
+            gicon = self.app.get_icon()
+        elif os.path.isdir(self.path):
+            names = ['december-folder', 'folder']
+        else:
+            try:
+                info = Gio.File.new_for_path(self.path).query_info(
+                    'standard::icon', Gio.FileQueryInfoFlags.NONE, None)
+                gicon = info.get_icon()
+            except GLib.Error:
+                gicon = None
+        flags = Gtk.IconLookupFlags.FORCE_SIZE
+        info = None
+        if gicon is not None:
+            info = theme.lookup_by_gicon(gicon, ICON_SIZE, flags)
+        for name in names + ['text-x-generic', 'image-missing']:
+            if info is not None:
+                break
+            info = theme.lookup_icon(name, ICON_SIZE, flags)
+        if info is None:
+            return None
+        try:
+            return info.load_icon()
+        except GLib.Error:
+            return None
+
+    def open(self):
+        if self.trash:
+            spawn(['december-open', 'files', 'trash:///'])
+        elif self.app is not None:
+            try:
+                self.app.launch([], Gdk.Display.get_default().get_app_launch_context())
+            except GLib.Error as error:
+                print('december-desktop: could not open', self.path, error, flush=True)
+        elif os.path.isdir(self.path):
+            spawn(['december-open', 'files', self.path])
+        else:
+            try:
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(self.path).get_uri(), None)
+            except GLib.Error:
+                spawn(['december-open', 'text-editor', self.path])
+
+    def move_to_trash(self):
+        if self.trash or self.path is None:
+            return
+        try:
+            Gio.File.new_for_path(self.path).trash(None)
+        except GLib.Error as error:
+            print('december-desktop: could not move to Trash', self.path, error, flush=True)
+
+
+class Desktop(Gtk.Window):
+    def __init__(self):
+        super().__init__(title='Desktop')
+        self.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        self.set_decorated(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_below(True)
+        self.set_accept_focus(True)
+        self.wallpaper = None
+        self.wallpaper_key = None
+        self.drawing = set()
+        self.selected = None
+        self.refresh_id = 0
+        self.monitors = []
+        self.dock = None
+
+        self.layout = Gtk.Layout()
+        self.layout.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.layout.connect('draw', self.on_draw)
+        self.layout.connect('button-press-event', self.on_background_press)
+        self.add(self.layout)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+
+        screen = Gdk.Screen.get_default()
+        screen.connect('size-changed', lambda *_: self.fit_screen())
+        Gtk.IconTheme.get_default().connect('changed', lambda *_: self.queue_refresh())
+        os.makedirs(DESKTOP_DIR, exist_ok=True)
+        os.makedirs(TRASH_FILES, exist_ok=True)
+        for path, is_dir in ((DESKTOP_DIR, True), (TRASH_FILES, True), (CONFIG_PATH, False)):
+            gfile = Gio.File.new_for_path(path)
+            monitor = (gfile.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                       if is_dir else gfile.monitor_file(Gio.FileMonitorFlags.NONE, None))
+            monitor.connect('changed', lambda *_: self.queue_refresh())
+            self.monitors.append(monitor)
+        self.fit_screen()
+
+    # the window covers the whole screen and follows its size (Right click > Screen size)
+    def fit_screen(self):
+        screen = Gdk.Screen.get_default()
+        width, height = screen.get_width(), screen.get_height()
+        self.move(0, 0)
+        self.set_size_request(width, height)
+        self.resize(width, height)
+        self.queue_refresh()
+
+    def queue_refresh(self):
+        if self.refresh_id:
+            return
+        self.refresh_id = GLib.timeout_add(150, self.refresh)
+
+    def wallpaper_name(self):
+        name = read_config().get('wallpaper')
+        return name if name in dict(WALLPAPERS) else DEFAULT_WALLPAPER
+
+    def load_wallpaper(self):
+        screen = Gdk.Screen.get_default()
+        width, height = screen.get_width(), screen.get_height()
+        name = self.wallpaper_name()
+        key = (name, width, height)
+        if key == self.wallpaper_key:
+            return
+        self.wallpaper_key = key
+        self.wallpaper = self.exact_wallpaper(name, width, height)
+        if self.wallpaper is None:
+            # the nearest picture, scaled, until the one for this size is drawn
+            self.wallpaper = self.scaled_wallpaper(name, width, height)
+            self.draw_wallpaper(name, width, height)
+        context = self.get_style_context()
+        if name == 'day':
+            context.remove_class('december-dark')
+        else:
+            context.add_class('december-dark')
+        if self.dock is not None:
+            self.dock.set_dark(name != 'day')
+        self.layout.queue_draw()
+
+    @staticmethod
+    def load_pixbuf(path):
+        try:
+            return GdkPixbuf.Pixbuf.new_from_file(path)
+        except GLib.Error:
+            return None
+
+    # the picture made for this size: one in BACKGROUNDS, or one drawn before + the wordmark
+    def exact_wallpaper(self, name, width, height):
+        for file_name in (f'{name}.png', f'{name}-1280.png'):
+            pixbuf = self.load_pixbuf(os.path.join(BACKGROUNDS, file_name))
+            if pixbuf is not None and pixbuf.get_width() == width and pixbuf.get_height() == height:
+                return pixbuf
+        cached = os.path.join(WALLPAPER_CACHE, f'{name}-{width}x{height}.png')
+        pixbuf = self.load_pixbuf(cached) if os.path.exists(cached) else None
+        if pixbuf is None or pixbuf.get_width() != width or pixbuf.get_height() != height:
+            return None
+        mark = WORDMARKS.get(name)
+        wordmark = self.load_pixbuf(os.path.join(BACKGROUNDS, mark)) if mark else None
+        if wordmark is not None and wordmark.get_width() <= width:
+            x = (width - wordmark.get_width()) // 2
+            y = min(height - wordmark.get_height(), round(height * WORDMARK_TOPS.get(name, 0.44)))
+            wordmark.composite(pixbuf, x, y, wordmark.get_width(), wordmark.get_height(),
+                               x, y, 1, 1, GdkPixbuf.InterpType.NEAREST, 255)
+        return pixbuf
+
+    def scaled_wallpaper(self, name, width, height):
+        candidates = [f'{name}-1280.png', f'{name}.png'] if width >= 1280 else [f'{name}.png']
+        for file_name in candidates:
+            pixbuf = self.load_pixbuf(os.path.join(BACKGROUNDS, file_name))
+            if pixbuf is not None:
+                return pixbuf.scale_simple(width, height, GdkPixbuf.InterpType.NEAREST)
+        return None
+
+    def draw_wallpaper(self, name, width, height):
+        key = (name, width, height)
+        if key in self.drawing:
+            return
+        os.makedirs(WALLPAPER_CACHE, exist_ok=True)
+        path = os.path.join(WALLPAPER_CACHE, f'{name}-{width}x{height}.png')
+        try:
+            process = Gio.Subprocess.new(
+                ['december-wallpaper.mjs', name, str(width), str(height), path],
+                Gio.SubprocessFlags.STDOUT_SILENCE)
+        except GLib.Error as error:
+            print('december-desktop: could not draw the wallpaper', error, flush=True)
+            return
+        self.drawing.add(key)
+
+        def done(proc, result):
+            self.drawing.discard(key)
+            try:
+                proc.wait_check_finish(result)
+            except GLib.Error as error:
+                print('december-desktop: the wallpaper was not drawn', error, flush=True)
+                return
+            if self.wallpaper_key == key:
+                # load it now (the same key is drawn again with the new picture)
+                self.wallpaper_key = None
+                self.queue_refresh()
+
+        process.wait_check_async(None, done)
+
+    def on_draw(self, widget, cr):
+        if self.wallpaper is not None:
+            Gdk.cairo_set_source_pixbuf(cr, self.wallpaper, 0, 0)
+        else:
+            cr.set_source_rgb(1, 1, 1)
+        cr.paint()
+        return False
+
+    def items(self):
+        found = []
+        try:
+            names = sorted(os.listdir(DESKTOP_DIR))
+        except OSError:
+            names = []
+        for name in names:
+            if name.startswith('.'):
+                continue
+            found.append(Item(os.path.join(DESKTOP_DIR, name)))
+        found.sort(key=Item.sort_key)
+        found.append(Item(trash=True))
+        return found
+
+    def refresh(self):
+        self.refresh_id = 0
+        self.load_wallpaper()
+        for child in self.layout.get_children():
+            self.layout.remove(child)
+        self.selected = None
+        theme = Gtk.IconTheme.get_default()
+        screen = Gdk.Screen.get_default()
+        # the icons stay between the bar at the top and the dock (the work area)
+        area_top, area_height = 0, screen.get_height()
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        if monitor is not None:
+            area = monitor.get_workarea()
+            area_top, area_height = area.y, area.height
+        rows = max(1, (area_height - MARGIN_Y * 2) // CELL_H)
+        for index, item in enumerate(self.items()):
+            widget = self.make_icon(item, theme)
+            column, row = divmod(index, rows)
+            self.layout.put(widget, MARGIN_X + column * CELL_W, area_top + MARGIN_Y + row * CELL_H)
+        self.layout.show_all()
+        if self.dock is not None:
+            # the Trash icon follows the Trash
+            self.dock.queue_rebuild()
+        return False
+
+    def make_icon(self, item, theme):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        box.get_style_context().add_class('december-icon')
+        box.set_size_request(CELL_W - 6, -1)
+        pixbuf = item.icon(theme)
+        image = Gtk.Image.new_from_pixbuf(pixbuf) if pixbuf else Gtk.Image()
+        image.set_size_request(ICON_SIZE, ICON_SIZE)
+        box.pack_start(image, False, False, 0)
+        label = Gtk.Label(label=item.name)
+        label.set_line_wrap(True)
+        label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        label.set_lines(2)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.set_justify(Gtk.Justification.CENTER)
+        label.set_max_width_chars(14)
+        box.pack_start(label, False, False, 0)
+        events = Gtk.EventBox()
+        events.set_visible_window(False)
+        events.add(box)
+        events.connect('button-press-event', self.on_icon_press, item, box)
+        return events
+
+    def select(self, box):
+        if self.selected is not None:
+            self.selected.get_style_context().remove_class('selected')
+        self.selected = box
+        if box is not None:
+            box.get_style_context().add_class('selected')
+
+    def on_icon_press(self, widget, event, item, box):
+        if event.type == Gdk.EventType._2BUTTON_PRESS and event.button == 1:
+            item.open()
+            return True
+        if event.type != Gdk.EventType.BUTTON_PRESS:
+            return True
+        self.select(box)
+        if event.button == 3:
+            self.popup(self.icon_menu(item), event)
+        return True
+
+    def on_background_press(self, widget, event):
+        if event.type != Gdk.EventType.BUTTON_PRESS:
+            return False
+        self.select(None)
+        if event.button == 3:
+            self.popup(self.desktop_menu(), event)
+        return True
+
+    def popup(self, menu, event):
+        menu.attach_to_widget(self, None)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+
+    def icon_menu(self, item):
+        menu = Gtk.Menu()
+        self.add_item(menu, 'Open', item.open)
+        if item.trash:
+            self.add_item(menu, 'Empty Trash', self.empty_trash)
+        else:
+            self.add_item(menu, 'Move to Trash', item.move_to_trash)
+        return menu
+
+    # RC4-A
+    def desktop_menu(self):
+        menu = Gtk.Menu()
+        self.add_item(menu, 'Open Terminal here',
+                      lambda: spawn(['december-open', 'terminal', DESKTOP_DIR]))
+        self.add_item(menu, 'Open Files here',
+                      lambda: spawn(['december-open', 'files', DESKTOP_DIR]))
+        self.add_item(menu, 'New folder', self.new_folder)
+        menu.append(Gtk.SeparatorMenuItem())
+
+        wallpapers = Gtk.Menu()
+        current = self.wallpaper_name()
+        for name, title in WALLPAPERS:
+            entry = Gtk.CheckMenuItem(label=title)
+            entry.set_draw_as_radio(True)
+            entry.set_active(name == current)
+            entry.connect('activate', lambda _w, n=name: self.set_wallpaper(n))
+            wallpapers.append(entry)
+        wallpaper_item = Gtk.MenuItem(label='Wallpaper')
+        wallpaper_item.set_submenu(wallpapers)
+        menu.append(wallpaper_item)
+
+        sizes = Gtk.Menu()
+        screen = Gdk.Screen.get_default()
+        current_size = f'{screen.get_width()}x{screen.get_height()}'
+        choices = list(SCREEN_SIZES)
+        if current_size not in dict(SCREEN_SIZES):
+            # a size the Computer tab picked (SZ1-C) shows as the one in use
+            choices.append((current_size, current_size.replace('x', ' x ')))
+        for size, title in choices:
+            entry = Gtk.CheckMenuItem(label=title)
+            entry.set_draw_as_radio(True)
+            entry.set_active(size == current_size)
+            entry.connect('activate', lambda _w, s=size: spawn(['december-screen', 'size', s]))
+            sizes.append(entry)
+        size_item = Gtk.MenuItem(label='Screen size')
+        size_item.set_submenu(sizes)
+        menu.append(size_item)
+        return menu
+
+    def add_item(self, menu, title, action):
+        entry = Gtk.MenuItem(label=title)
+        entry.connect('activate', lambda *_: action())
+        menu.append(entry)
+
+    def set_wallpaper(self, name):
+        data = read_config()
+        data['wallpaper'] = name
+        write_config(data)
+        self.queue_refresh()
+
+    def new_folder(self):
+        base = os.path.join(DESKTOP_DIR, 'New folder')
+        path, number = base, 2
+        while os.path.exists(path):
+            path = f'{base} {number}'
+            number += 1
+        try:
+            os.mkdir(path)
+        except OSError as error:
+            print('december-desktop: could not make a folder', error, flush=True)
+
+    def empty_trash(self):
+        trash = Gio.File.new_for_uri('trash:///')
+        try:
+            children = trash.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, None)
+            for info in children:
+                trash.get_child(info.get_name()).delete(None)
+        except GLib.Error as error:
+            print('december-desktop: could not empty the Trash', error, flush=True)
+        self.queue_refresh()
+
+
+class Dock(Gtk.Window):
+    """The dock: pinned apps, other open apps, Trash. A click opens an app or brings it in front."""
+
+    def __init__(self):
+        super().__init__(title='Dock')
+        self.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        self.set_decorated(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_accept_focus(False)
+        # not resizable: the window takes the size of its icons, also when one goes away
+        self.set_resizable(False)
+        self.stick()
+        self.get_style_context().add_class('december-dock')
+        self.row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.row.get_style_context().add_class('december-dock-row')
+        self.add(self.row)
+        self.rebuild_id = 0
+        self.placed = None
+        self.apps = []
+        for key in DOCK_APPS:
+            try:
+                app = Gio.DesktopAppInfo.new_from_filename(
+                    os.path.join(APPS_DIR, f'december-{key}.desktop'))
+            except TypeError:
+                app = None
+            if app is None:
+                continue
+            # the words a window of this app has in its class (X-December-Class=a;b)
+            words = [w for w in (app.get_string('X-December-Class') or '').lower().split(';') if w]
+            self.apps.append((key, app, words))
+
+        # this program may bring a window in front, like a task bar
+        Wnck.set_client_type(Wnck.ClientType.PAGER)
+        self.screen = Wnck.Screen.get_default()
+        self.screen.force_update()
+        for signal in ('window-opened', 'window-closed', 'active-window-changed'):
+            self.screen.connect(signal, lambda *_: self.queue_rebuild())
+        Gdk.Screen.get_default().connect('size-changed', lambda *_: self.place(force=True))
+        Gtk.IconTheme.get_default().connect('changed', lambda *_: self.queue_rebuild())
+        self.connect('size-allocate', lambda *_: self.place())
+        self.rebuild()
+
+    def set_dark(self, dark):
+        context = self.get_style_context()
+        if dark:
+            context.add_class('december-dark')
+        else:
+            context.remove_class('december-dark')
+
+    def queue_rebuild(self):
+        if self.rebuild_id:
+            return
+        self.rebuild_id = GLib.timeout_add(80, self.rebuild)
+
+    # the open windows a task bar would show, the one in front last
+    def windows(self):
+        kinds = (Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG, Wnck.WindowType.UTILITY)
+        return [window for window in self.screen.get_windows_stacked()
+                if not window.is_skip_tasklist() and window.get_window_type() in kinds]
+
+    def app_of(self, window):
+        names = [(window.get_class_group_name() or '').lower(),
+                 (window.get_class_instance_name() or '').lower()]
+        for key, _app, words in self.apps:
+            if any(word in name for word in words for name in names):
+                return key
+        return None
+
+    @staticmethod
+    def themed(theme, name):
+        info = theme.lookup_icon(name, DOCK_ICON, Gtk.IconLookupFlags.FORCE_SIZE)
+        try:
+            return info.load_icon() if info is not None else None
+        except GLib.Error:
+            return None
+
+    def rebuild(self):
+        self.rebuild_id = 0
+        for child in self.row.get_children():
+            self.row.remove(child)
+        theme = Gtk.IconTheme.get_default()
+        active = self.screen.get_active_window()
+        front = active.get_xid() if active is not None else None
+        of_app = {key: [] for key, _app, _words in self.apps}
+        # a program the dock does not know: one icon for each window class, oldest first
+        others = {}
+        for window in self.windows():
+            key = self.app_of(window)
+            if key is not None:
+                of_app[key].append(window)
+            else:
+                name = window.get_class_group_name() or window.get_name() or 'App'
+                others.setdefault(name, []).append(window)
+
+        for key, app, _words in self.apps:
+            windows = of_app[key]
+            if key not in DOCK_PINNED and not windows:
+                continue
+            pixbuf = None
+            gicon = app.get_icon()
+            if gicon is not None:
+                info = theme.lookup_by_gicon(gicon, DOCK_ICON, Gtk.IconLookupFlags.FORCE_SIZE)
+                try:
+                    pixbuf = info.load_icon() if info is not None else None
+                except GLib.Error:
+                    pixbuf = None
+            self.add_item(pixbuf or self.themed(theme, 'december-app'), app.get_name(), windows,
+                          front, lambda a=app: self.launch(a))
+        order = {window.get_xid(): index for index, window in enumerate(self.screen.get_windows())}
+        for name in sorted(others, key=lambda n: min(order.get(w.get_xid(), 0) for w in others[n])):
+            windows = others[name]
+            pixbuf = None
+            if not windows[-1].get_icon_is_fallback():
+                icon = windows[-1].get_icon()
+                if icon is not None:
+                    pixbuf = icon.scale_simple(DOCK_ICON, DOCK_ICON, GdkPixbuf.InterpType.BILINEAR)
+            self.add_item(pixbuf or self.themed(theme, 'december-app'), name, windows, front, None)
+
+        self.row.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+        full = os.path.isdir(TRASH_FILES) and len(os.listdir(TRASH_FILES)) > 0
+        self.add_item(self.themed(theme, 'user-trash-full' if full else 'user-trash'), 'Trash', [],
+                      front, lambda: spawn(['december-open', 'files', 'trash:///']))
+        self.row.show_all()
+        return False
+
+    def add_item(self, pixbuf, name, windows, front, launch):
+        button = Gtk.Button()
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.set_can_focus(False)
+        # no tooltip: with no compositor it shows as a black box under the dock
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        image = Gtk.Image.new_from_pixbuf(pixbuf) if pixbuf else Gtk.Image()
+        image.set_size_request(DOCK_ICON, DOCK_ICON)
+        box.pack_start(image, False, False, 0)
+        mark = Gtk.Box()
+        mark.set_halign(Gtk.Align.CENTER)
+        context = mark.get_style_context()
+        context.add_class('december-dock-mark')
+        if windows:
+            is_front = any(window.get_xid() == front for window in windows)
+            context.add_class('front' if is_front else 'open')
+        box.pack_start(mark, False, False, 0)
+        button.add(box)
+        button.connect('clicked', lambda *_: self.on_click(windows, launch))
+        self.row.pack_start(button, False, False, 0)
+
+    @staticmethod
+    def launch(app):
+        try:
+            app.launch([], Gdk.Display.get_default().get_app_launch_context())
+        except GLib.Error as error:
+            print('december-desktop: could not open', app.get_name(), error, flush=True)
+
+    # no window: open the app. Else its window comes in front; a click on the app in front
+    # shows its next window, or hides the one it has
+    def on_click(self, windows, launch):
+        if not windows:
+            if launch is not None:
+                launch()
+            return
+        time = Gtk.get_current_event_time()
+        top = windows[-1]
+        if not top.is_active():
+            top.activate(time)
+        elif len(windows) > 1:
+            windows[0].activate(time)
+        else:
+            top.minimize()
+
+    # in the middle of the bottom edge, with round corners; windows end above it
+    def place(self, force=False):
+        if not self.get_realized():
+            return
+        screen = Gdk.Screen.get_default()
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        key = (width, height, screen.get_width(), screen.get_height())
+        if key == self.placed and not force:
+            return
+        self.placed = key
+        x = max(0, (screen.get_width() - width) // 2)
+        y = screen.get_height() - height - DOCK_GAP
+        # after this size change is done: a move made inside it is lost
+        GLib.idle_add(lambda: self.move(x, y) and False)
+        # no compositor on the VNC screen: the corners are cut out of the window's shape
+        surface = cairo.ImageSurface(cairo.FORMAT_A1, width, height)
+        cr = cairo.Context(surface)
+        r = min(DOCK_RADIUS, width / 2, height / 2)
+        cr.arc(r, r, r, 3.14159265, 4.71238898)
+        cr.arc(width - r, r, r, 4.71238898, 6.28318531)
+        cr.arc(width - r, height - r, r, 0, 1.57079633)
+        cr.arc(r, height - r, r, 1.57079633, 3.14159265)
+        cr.close_path()
+        cr.fill()
+        self.shape_combine_region(Gdk.cairo_region_create_from_surface(surface))
+        self.reserve(height + DOCK_GAP + 2, screen.get_width())
+
+    # _NET_WM_STRUT: a window made as large as the screen ends above the dock
+    def reserve(self, bottom, screen_width):
+        try:
+            xid = str(self.get_window().get_xid())
+        except AttributeError:
+            return
+        partial = [0, 0, 0, bottom, 0, 0, 0, 0, 0, 0, 0, screen_width - 1]
+        for name, values in (('_NET_WM_STRUT', partial[:4]), ('_NET_WM_STRUT_PARTIAL', partial)):
+            try:
+                subprocess.run(['xprop', '-id', xid, '-f', name, '32c', '-set', name,
+                                ', '.join(str(value) for value in values)],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5, check=False)
+            except (OSError, subprocess.SubprocessError) as error:
+                print('december-desktop: could not keep room for the dock', error, flush=True)
+
+
+def main():
+    window = Desktop()
+    window.connect('destroy', Gtk.main_quit)
+    window.show_all()
+    if Wnck is not None:
+        dock = Dock()
+        dock.set_dark(window.wallpaper_name() != 'day')
+        window.dock = dock
+        dock.show_all()
+    Gtk.main()
+
+
+if __name__ == '__main__':
+    main()

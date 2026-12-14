@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Opens an app on the December computer's screen (DISPLAY :0) and waits for its window.
+#
+#   december-open chromium [url]
+#   december-open files [path]
+#   december-open terminal [cwd]
+#   december-open text-editor [file]
+#   december-open image-viewer [file]
+#   december-open pdf-viewer [file]
+#
+# chromium is the agent's kept browser (browser_action): the daemon the worker writes to
+# /tmp/december-browser-daemon.mjs, started headed on the screen (CDP on 127.0.0.1:9222).
+# A headless one is started again on the screen; its profile (sign-ins) stays.
+set -u
+
+if [ "$(id -u)" = 0 ]; then
+    exec runuser -u user -- "$0" "$@"
+fi
+
+RUN_DIR=/tmp/december-screen
+DAEMON=/tmp/december-browser-daemon.mjs
+DAEMON_PID=/tmp/december-browser-daemon.pid
+CDP=http://127.0.0.1:9222
+export DISPLAY=:0
+# shellcheck source=/dev/null
+[ -f "$RUN_DIR/env" ] && . "$RUN_DIR/env"
+
+usage() {
+    echo "usage: december-open <chromium|files|terminal|text-editor|image-viewer|pdf-viewer> [url or path]" >&2
+    exit 2
+}
+
+if [ "$(december-screen status)" != live ]; then
+    echo "december-open: the screen is off. Start it with december-screen start." >&2
+    exit 1
+fi
+
+app=${1:-}
+arg=${2:-}
+
+# a path that starts with - is not read as an option
+safe_path() {
+    case "$1" in
+        -*) printf './%s' "$1" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+windows() {
+    wmctrl -l 2>/dev/null | awk '{print $1}' | sort
+}
+
+# runs the app, then waits up to 10 s for a new window and puts it in front
+run_app() {
+    local before id
+    before=$(windows)
+    setsid -f "$@" >/dev/null 2>&1 </dev/null
+    for _ in $(seq 1 50); do
+        id=$(comm -13 <(printf '%s\n' "$before") <(windows) | tail -n 1)
+        if [ -n "$id" ]; then
+            wmctrl -i -a "$id" 2>/dev/null
+            echo "december-open: opened $app"
+            return 0
+        fi
+        sleep 0.2
+    done
+    echo "december-open: opened $app (no new window yet)"
+}
+
+cdp_version() {
+    curl -s --max-time 2 "$CDP/json/version" 2>/dev/null
+}
+
+open_chromium() {
+    local url=$1 version pid
+    if [ ! -f "$DAEMON" ]; then
+        echo "december-open: the browser is not set up ($DAEMON is missing)." >&2
+        exit 1
+    fi
+    if [ -n "$url" ]; then
+        case "$url" in
+            http://* | https://* | file://* | about:*) ;;
+            *://*)
+                echo "december-open: chromium opens http, https, file and about addresses only." >&2
+                exit 2
+                ;;
+            /*) url="file://$url" ;;
+            *) url="http://$url" ;;
+        esac
+    fi
+
+    version=$(cdp_version)
+    if [ -n "$version" ] && printf '%s' "$version" | grep -q HeadlessChrome; then
+        # the kept browser runs headless: start it again on the screen
+        pid=$(cat "$DAEMON_PID" 2>/dev/null)
+        [ -n "$pid" ] && kill "$pid" 2>/dev/null
+        for _ in $(seq 1 50); do
+            [ -z "$(cdp_version)" ] && break
+            sleep 0.2
+        done
+        if [ -n "$(cdp_version)" ]; then
+            [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null
+            pkill -u "$(id -u)" -f -- '--user-data-dir=/tmp/december-chrome-profile' 2>/dev/null
+            sleep 1
+        fi
+        version=''
+    fi
+    if [ -z "$version" ]; then
+        mkdir -p "$RUN_DIR/log"
+        # -f: the daemon is not a child of this script, which ends without waiting for it
+        setsid -f node "$DAEMON" >>"$RUN_DIR/log/browser.log" 2>&1 </dev/null
+        for _ in $(seq 1 150); do
+            version=$(cdp_version)
+            [ -n "$version" ] && break
+            sleep 0.2
+        done
+        if [ -z "$version" ]; then
+            echo "december-open: the browser did not start." >&2
+            exit 1
+        fi
+    fi
+
+    # a new tab with the address (blank start tabs close), in front
+    python3 - "$CDP" "$url" <<'PY' || exit 1
+import json, sys, time, urllib.parse, urllib.request
+cdp, url = sys.argv[1], sys.argv[2]
+
+def call(path, method='GET'):
+    request = urllib.request.Request(cdp + path, method=method)
+    with urllib.request.urlopen(request, timeout=5) as response:
+        body = response.read().decode() or 'null'
+    try:
+        return json.loads(body)
+    except ValueError:
+        return body
+
+pages = [t for t in call('/json/list') if t.get('type') == 'page']
+if url:
+    tab = call('/json/new?' + urllib.parse.quote(url, safe=''), 'PUT')
+    for page in pages:
+        if page.get('url') in ('about:blank', 'chrome://newtab/') and page['id'] != tab['id']:
+            call('/json/close/' + page['id'])
+elif pages:
+    tab = pages[0]
+else:
+    tab = call('/json/new?about%3Ablank', 'PUT')
+call('/json/activate/' + tab['id'])
+PY
+
+    # HS8-A: Chromium is maximized
+    local id
+    for _ in $(seq 1 50); do
+        id=$(xdotool search --onlyvisible --class chromium 2>/dev/null | tail -n 1)
+        [ -n "$id" ] && break
+        sleep 0.2
+    done
+    if [ -n "$id" ]; then
+        wmctrl -i -r "$id" -b add,maximized_vert,maximized_horz 2>/dev/null
+        wmctrl -i -a "$id" 2>/dev/null
+    fi
+    echo "december-open: opened chromium${url:+ at $url}"
+}
+
+case "$app" in
+    chromium)
+        open_chromium "$arg"
+        ;;
+    files)
+        target=${arg:-$HOME}
+        case "$target" in
+            trash:///*) ;;
+            *) target=$(safe_path "$target") ;;
+        esac
+        run_app thunar "$target"
+        ;;
+    terminal)
+        dir=${arg:-/workspace}
+        [ -d "$dir" ] || dir=$HOME
+        run_app xfce4-terminal --working-directory="$dir"
+        ;;
+    text-editor)
+        if [ -n "$arg" ]; then run_app mousepad "$(safe_path "$arg")"; else run_app mousepad; fi
+        ;;
+    image-viewer)
+        if [ -n "$arg" ]; then run_app ristretto "$(safe_path "$arg")"; else run_app ristretto; fi
+        ;;
+    pdf-viewer)
+        if [ -n "$arg" ]; then run_app qpdfview --unique "$(safe_path "$arg")"; else run_app qpdfview --unique; fi
+        ;;
+    *)
+        usage
+        ;;
+esac

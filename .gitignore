@@ -8,6 +8,8 @@ env/
 # Build & compiled directories
 **/dist/
 **/bin/
+# the sandbox desktop's own scripts are source, not build output
+!apps/worker/sandbox-template/files/bin/
 **/build/
 **/out/
 **/target/

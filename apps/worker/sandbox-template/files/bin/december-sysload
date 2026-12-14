@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# The tray numbers (RC10-A) for the task bar's genmon plugin: CPU use since the last call and
+# memory in use. Real numbers only.
+state=/tmp/december-screen/cpu
+read -r _ user nice system idle iowait irq softirq steal _ </proc/stat
+total=$((user + nice + system + idle + iowait + irq + softirq + steal))
+idle_all=$((idle + iowait))
+cpu=0
+if read -r last_total last_idle <"$state" 2>/dev/null; then
+    dt=$((total - last_total))
+    di=$((idle_all - last_idle))
+    [ "$dt" -gt 0 ] && cpu=$(((100 * (dt - di) + dt / 2) / dt))
+fi
+echo "$total $idle_all" >"$state" 2>/dev/null
+mem=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{printf "%.1f/%.1f", (t-a)/1048576, t/1048576}' /proc/meminfo)
+used=${mem%/*}
+all=${mem#*/}
+echo "<txt><span foreground='#64748b'>CPU ${cpu}%    RAM ${used} GB</span></txt>"
+echo "<tool>CPU ${cpu}%, memory ${used} of ${all} GB</tool>"

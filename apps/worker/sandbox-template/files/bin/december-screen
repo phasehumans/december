@@ -1,0 +1,451 @@
+#!/usr/bin/env bash
+# The December computer: an X screen :0 with the Xfce desktop, served over VNC.
+#
+#   december-screen start [--tz <IANA zone>]    starts it (does nothing when it runs); prints
+#                                               DECEMBER_SCREEN_STEP:screen, :desktop, :ready
+#   december-screen stop
+#   december-screen status                      prints off or live (live: Xvnc and websockify
+#                                               run; a dead task bar, desktop or window
+#                                               manager is started again in place)
+#   december-screen size <W>x<H> [--source tab|user]
+#                                               any W 1024..1600, H 640..1200 (multiples of 8);
+#                                               prints DECEMBER_SCREEN_SIZE:<W>x<H>
+#   december-screen size                        prints the size now and who set it
+#   december-screen wallpaper <night|day|horse|snow>
+#
+# VNC: TigerVNC's Xvnc is the X server and the VNC server in one (127.0.0.1:5900, shared,
+# password from /home/user/.december/vnc.pass, written by the worker). websockify serves it
+# on 0.0.0.0:6080 for the Computer tab. Everything runs as `user` with DISPLAY=:0.
+#
+# The size: `start` uses DECEMBER_SCREEN_SIZE=<W>x<H> (and DECEMBER_SCREEN_SIZE_SOURCE) when
+# set, else 1024x768. Every start and size change writes $RUN_DIR/size as one line
+# `<W>x<H> <tab|user> <ms>`, so a change made on the desktop is known to the worker.
+set -u
+
+if [ "$(id -u)" = 0 ]; then
+    exec runuser -u user -- "$0" "$@"
+fi
+
+export DISPLAY=:0
+RUN_DIR=/tmp/december-screen
+LOG_DIR=$RUN_DIR/log
+ENV_FILE=$RUN_DIR/env
+PASS_FILE=/home/user/.december/vnc.pass
+TOKEN_FILE=/home/user/.december/screen.token
+WS_TOKENS=$RUN_DIR/websockify.tokens
+VNC_PORT=5900
+WS_PORT=6080
+SIZE_FILE=$RUN_DIR/size
+WIDTH=1024
+HEIGHT=768
+WALLPAPERS="night day horse snow"
+STEPS="screen desktop ready"
+
+alive() {
+    local pid
+    pid=$(cat "$RUN_DIR/$1.pid" 2>/dev/null) || return 1
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# RN6: the screen is live while Xvnc and websockify run. A dead task bar, desktop or window
+# manager is no reason to stop the screen (new password, windows lost, every viewer cut):
+# heal_desktop starts that one program again.
+is_live() {
+    alive xvnc && alive websockify
+}
+
+# runs a program in its own session, detached from this command, with its pid in RUN_DIR
+# (fd 9 is heal_desktop's lock: a program that kept it would hold the lock for good)
+launch() {
+    local name=$1
+    shift
+    setsid "$@" >"$LOG_DIR/$name.log" 2>&1 </dev/null 9>&- &
+    echo $! >"$RUN_DIR/$name.pid"
+}
+
+# heal <name> <command...>: starts one program of the desktop again when it is dead
+heal() {
+    local name=$1 pid
+    shift
+    alive "$name" && return 0
+    # it runs under another pid (it started itself again): keep that one
+    pid=$(pgrep -u "$(id -u)" -f "(^|/)$1( |\$)" 2>/dev/null | head -n 1)
+    if [ -n "$pid" ]; then
+        echo "$pid" >"$RUN_DIR/$name.pid"
+        return 0
+    fi
+    launch "$name" "$@"
+    echo "$(date +%FT%T%z) started $name again" >>"$LOG_DIR/heal.log"
+}
+
+# RN6: a dead window manager, desktop or task bar starts again alone and in place. Xvnc,
+# websockify, the password, the token and the open windows are not touched. Called for a
+# live screen by `status` and `start`; one caller at a time, and it never fails its caller.
+heal_desktop() {
+    (
+        flock -n 9 || exit 0
+        [ -r "$ENV_FILE" ] || exit 0
+        # shellcheck source=/dev/null
+        . "$ENV_FILE"
+        if ! alive wm; then
+            heal wm xfwm4 --compositor=off
+            wait_for 30 wmctrl -m
+        fi
+        heal desktop december-desktop
+        heal panel xfce4-panel
+    ) 9>"$RUN_DIR/heal.lock" >/dev/null 2>&1
+    true
+}
+
+listening() {
+    ss -ltnH "sport = :$1" 2>/dev/null | grep -q .
+}
+
+wait_for() {
+    # wait_for <tenths of a second> <command...>
+    local tries=$1
+    shift
+    while [ "$tries" -gt 0 ]; do
+        "$@" >/dev/null 2>&1 && return 0
+        sleep 0.1
+        tries=$((tries - 1))
+    done
+    return 1
+}
+
+fail() {
+    echo "DECEMBER_SCREEN_ERROR: $1" >&2
+    stop_all
+    exit 1
+}
+
+# E2B forwards every port bound to 127.0.0.1 to the sandbox's public address (envd runs
+# socat on the network interface), so VNC (5900) and the browser's DevTools port (9222)
+# are closed to everything but the loopback. websockify (6080, token) is the one way in.
+close_local_ports() {
+    local port rule
+    for port in "$VNC_PORT" 9222; do
+        rule="INPUT ! -i lo -p tcp --dport $port -j REJECT --reject-with tcp-reset"
+        # shellcheck disable=SC2086
+        sudo -n iptables -w -C $rule 2>/dev/null || sudo -n iptables -w -I $rule || return 1
+    done
+}
+
+# websockify's TokenFile: the one secret that reaches VNC (read again on every connection)
+write_tokens() {
+    local token
+    token=$(head -n 1 "$TOKEN_FILE" 2>/dev/null | tr -d '[:space:]')
+    [[ "$token" =~ ^[A-Za-z0-9_-]{32,}$ ]] || return 1
+    (umask 077 && printf '%s: 127.0.0.1:%s\n' "$token" "$VNC_PORT" >"$WS_TOKENS.tmp" && mv -f "$WS_TOKENS.tmp" "$WS_TOKENS")
+}
+
+# allowed_size <W>x<H>: whole multiples of 8, W 1024..1600, H 640..1200
+allowed_size() {
+    [[ "${1:-}" =~ ^([0-9]{3,4})x([0-9]{3,4})$ ]] || return 1
+    local w=$((10#${BASH_REMATCH[1]})) h=$((10#${BASH_REMATCH[2]}))
+    [ "$w" -ge 1024 ] && [ "$w" -le 1600 ] && [ "$h" -ge 640 ] && [ "$h" -le 1200 ] &&
+        [ $((w % 8)) -eq 0 ] && [ $((h % 8)) -eq 0 ]
+}
+
+write_size() {
+    # write_size <W>x<H> <tab|user>
+    local source=user
+    [ "${2:-}" = tab ] && source=tab
+    printf '%s %s %s\n' "$1" "$source" "$(date +%s%3N)" >"$SIZE_FILE.tmp" && mv -f "$SIZE_FILE.tmp" "$SIZE_FILE"
+}
+
+stop_all() {
+    local name pid
+    for name in websockify notifyd panel desktop wm dbus xvnc; do
+        pid=$(cat "$RUN_DIR/$name.pid" 2>/dev/null) || continue
+        [ -n "$pid" ] && kill "$pid" 2>/dev/null
+        rm -f "$RUN_DIR/$name.pid"
+    done
+    rm -f "$WS_TOKENS" "$SIZE_FILE"
+    # anything left on the screen (apps, a headed browser) goes with it
+    pkill -u "$(id -u)" -x Xvnc 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        listening "$VNC_PORT" || listening "$WS_PORT" || break
+        sleep 0.2
+    done
+    rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 2>/dev/null
+    true
+}
+
+repo_name() {
+    local url name
+    url=$(git -C /workspace remote get-url origin 2>/dev/null)
+    name=${url%/}
+    name=${name##*/}
+    name=${name##*:}
+    name=${name%.git}
+    [ -n "$name" ] || name=$(basename /workspace)
+    name=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '-')
+    printf '%s' "${name:-workspace}"
+}
+
+# the icons on ~/Desktop (IC3-B: Chromium, Files and Terminal, written once; the other apps
+# are in the dock and in Apps; the repo icon follows /workspace). Trash is always there
+desktop_icons() {
+    local dir=$HOME/Desktop
+    local marker=$HOME/.config/december/desktop-icons
+    mkdir -p "$dir" "$HOME/.config/december"
+    if [ ! -e "$marker" ]; then
+        local app
+        for app in chromium files terminal; do
+            install -m 755 "/usr/share/applications/december-$app.desktop" "$dir/$app.desktop"
+        done
+        touch "$marker"
+    fi
+    if [ -d /workspace ]; then
+        local name
+        name=$(repo_name)
+        cat >"$dir/workspace.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=$name
+Comment=The repository in /workspace
+Exec=december-open files /workspace
+Icon=december-repo
+Terminal=false
+X-December-Order=2
+EOF
+        chmod 755 "$dir/workspace.desktop"
+    fi
+}
+
+start() {
+    local tz=''
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --tz)
+                tz=${2:-}
+                shift 2 || shift
+                ;;
+            --tz=*)
+                tz=${1#--tz=}
+                shift
+                ;;
+            *)
+                echo "december-screen: unknown option $1" >&2
+                exit 2
+                ;;
+        esac
+    done
+    if [ -n "$tz" ]; then
+        if ! [[ "$tz" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] || [ ! -f "/usr/share/zoneinfo/$tz" ]; then
+            echo "december-screen: unknown time zone $tz, using UTC" >&2
+            tz=''
+        fi
+    fi
+
+    mkdir -p "$RUN_DIR" "$LOG_DIR"
+    chmod 700 "$RUN_DIR"
+
+    local geometry="${WIDTH}x$HEIGHT" source=tab
+    if [ -n "${DECEMBER_SCREEN_SIZE:-}" ]; then
+        if allowed_size "$DECEMBER_SCREEN_SIZE"; then
+            geometry=$DECEMBER_SCREEN_SIZE
+            [ "${DECEMBER_SCREEN_SIZE_SOURCE:-}" = user ] && source=user
+        else
+            echo "december-screen: screen size $DECEMBER_SCREEN_SIZE is not allowed, using $geometry" >&2
+        fi
+    fi
+
+    if is_live; then
+        heal_desktop
+        # a new token from the worker counts from now on
+        write_tokens || {
+            echo "DECEMBER_SCREEN_ERROR: no screen token (32+ url-safe characters) in $TOKEN_FILE" >&2
+            exit 1
+        }
+        local step
+        for step in $STEPS; do echo "DECEMBER_SCREEN_STEP:$step"; done
+        echo "DECEMBER_SCREEN_SIZE:$(current_size)"
+        exit 0
+    fi
+    # a screen that started only in part is cleaned up first
+    stop_all
+
+    [ -s "$PASS_FILE" ] || fail "no VNC password in $PASS_FILE"
+    write_tokens || fail "no screen token (32+ url-safe characters) in $TOKEN_FILE"
+    # Xvnc reads the password in the VNC obfuscated form
+    (umask 077 && head -n 1 "$PASS_FILE" | vncpasswd -f >"$RUN_DIR/vnc.passwd") ||
+        fail "could not read the VNC password"
+
+    close_local_ports || fail "could not close the VNC port to the outside"
+    write_size "$geometry" "$source"
+    launch xvnc Xvnc :0 -geometry "$geometry" -depth 24 -dpi 96 \
+        -rfbport "$VNC_PORT" -localhost=1 -nolisten tcp -s 0 \
+        -SecurityTypes VncAuth -PasswordFile "$RUN_DIR/vnc.passwd" \
+        -AlwaysShared -AcceptSetDesktopSize=0 -desktop december
+    wait_for 100 xdpyinfo || fail "the X screen did not start"
+    xset s off -dpms >/dev/null 2>&1
+    echo "DECEMBER_SCREEN_STEP:screen"
+
+    local dbus
+    dbus=$(dbus-launch --sh-syntax) || fail "could not start D-Bus"
+    eval "$dbus"
+    echo "$DBUS_SESSION_BUS_PID" >"$RUN_DIR/dbus.pid"
+    {
+        echo "export DISPLAY=:0"
+        echo "export DBUS_SESSION_BUS_ADDRESS='$DBUS_SESSION_BUS_ADDRESS'"
+        echo "export XDG_CURRENT_DESKTOP=XFCE"
+        echo "export XDG_SESSION_TYPE=x11"
+        echo "export NO_AT_BRIDGE=1"
+        [ -n "$tz" ] && echo "export TZ='$tz'"
+    } >"$ENV_FILE"
+    # shellcheck source=/dev/null
+    . "$ENV_FILE"
+
+    desktop_icons
+    launch wm xfwm4 --compositor=off
+    wait_for 50 wmctrl -m || fail "the window manager did not start"
+    launch desktop december-desktop
+    launch panel xfce4-panel
+    launch notifyd /usr/lib/x86_64-linux-gnu/xfce4/notifyd/xfce4-notifyd
+    wait_for 100 xdotool search --onlyvisible --class xfce4-panel || fail "the task bar did not start"
+    echo "DECEMBER_SCREEN_STEP:desktop"
+
+    launch websockify websockify --heartbeat=30 --token-plugin TokenFile --token-source "$WS_TOKENS" \
+        "0.0.0.0:$WS_PORT"
+    wait_for 100 listening "$WS_PORT" || fail "websockify did not start"
+    listening "$VNC_PORT" || fail "the VNC port is not open"
+    echo "DECEMBER_SCREEN_STEP:ready"
+    echo "DECEMBER_SCREEN_SIZE:$(current_size)"
+}
+
+# after a smaller size, windows it cut off move back inside, between the bar at the top and
+# the dock (the work area). xfwm4 places a moved window's frame at the request plus its
+# frame extents
+fit_windows() {
+    local w h id ext l r t b X Y WIDTH HEIGHT fx fy fw fh nx ny area top bottom
+    read -r w h < <(xdotool getdisplaygeometry)
+    # _NET_WORKAREA = x, y, width, height: the screen without the bar and the dock
+    area=$(xprop -root _NET_WORKAREA 2>/dev/null | sed -n 's/.*= //p' | tr -d ' ')
+    IFS=, read -r _ top _ bottom _ <<<"${area:-0,0,$w,$h}"
+    [[ "$top" =~ ^[0-9]+$ ]] && [[ "$bottom" =~ ^[0-9]+$ ]] || { top=0 bottom=$h; }
+    bottom=$((top + bottom))
+    [ "$bottom" -gt "$h" ] && bottom=$h
+    for id in $(xdotool search --onlyvisible --name '.*' 2>/dev/null); do
+        xprop -id "$id" _NET_WM_WINDOW_TYPE 2>/dev/null |
+            grep -q '_NET_WM_WINDOW_TYPE_NORMAL\|_NET_WM_WINDOW_TYPE_DIALOG' || continue
+        xprop -id "$id" _NET_WM_STATE 2>/dev/null | grep -q _NET_WM_STATE_MAXIMIZED && continue
+        ext=$(xprop -id "$id" _NET_FRAME_EXTENTS 2>/dev/null | sed -n 's/.*= //p' | tr -d ' ')
+        IFS=, read -r l r t b <<<"${ext:-0,0,0,0}"
+        eval "$(xdotool getwindowgeometry --shell "$id" 2>/dev/null)" || continue
+        fx=$((X - l)) fy=$((Y - t)) fw=$((WIDTH + l + r)) fh=$((HEIGHT + t + b))
+        nx=$fx ny=$fy
+        [ $((fx + fw)) -gt "$w" ] && nx=$((w - fw > 0 ? w - fw : 0))
+        [ $((fy + fh)) -gt "$bottom" ] && ny=$((bottom - fh > top ? bottom - fh : top))
+        if [ "$nx" != "$fx" ] || [ "$ny" != "$fy" ]; then
+            xdotool windowmove "$id" $((nx - l)) $((ny - t)) >/dev/null 2>&1
+        fi
+    done
+    true
+}
+
+current_size() {
+    xdotool getdisplaygeometry 2>/dev/null | tr ' ' x
+}
+
+size() {
+    local want='' source=user
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --source)
+                source=${2:-}
+                shift 2 || shift
+                ;;
+            --source=*)
+                source=${1#--source=}
+                shift
+                ;;
+            *)
+                want=$1
+                shift
+                ;;
+        esac
+    done
+    is_live || {
+        echo "december-screen: the screen is off" >&2
+        exit 1
+    }
+    if [ -z "$want" ]; then
+        # the size now, and who set it (tab or user) when this script did
+        local now saved
+        now=$(current_size)
+        saved=$(head -n 1 "$SIZE_FILE" 2>/dev/null)
+        if [ "${saved%% *}" = "$now" ]; then
+            echo "DECEMBER_SCREEN_SIZE:$saved"
+        else
+            echo "DECEMBER_SCREEN_SIZE:$now user"
+        fi
+        return 0
+    fi
+    case "$source" in tab | user) ;; *) source=user ;; esac
+    allowed_size "$want" || {
+        echo "usage: december-screen size <W>x<H> (W 1024-1600, H 640-1200, multiples of 8) [--source tab|user]" >&2
+        exit 2
+    }
+    if [ "$(current_size)" != "$want" ]; then
+        local w=${want%x*} h=${want#*x}
+        # Xvnc takes any size as a new RandR mode on its one output
+        if ! xrandr 2>/dev/null | grep -q "^ *$want "; then
+            xrandr --newmode "$want" 0 "$w" "$w" "$w" "$w" "$h" "$h" "$h" "$h" >/dev/null 2>&1
+            xrandr --addmode VNC-0 "$want" >/dev/null 2>&1
+        fi
+        xrandr --output VNC-0 --mode "$want" --fb "$want" >/dev/null 2>&1 ||
+            xrandr -s "$want" >/dev/null 2>&1
+    fi
+    [ "$(current_size)" = "$want" ] || {
+        echo "december-screen: the screen did not change to $want" >&2
+        exit 1
+    }
+    fit_windows
+    write_size "$want" "$source"
+    echo "DECEMBER_SCREEN_SIZE:$want"
+}
+
+wallpaper() {
+    local want=${1:-} name
+    for name in $WALLPAPERS; do
+        if [ "$name" = "$want" ]; then
+            mkdir -p "$HOME/.config/december"
+            printf '{"wallpaper": "%s"}\n' "$want" >"$HOME/.config/december/desktop.json"
+            return 0
+        fi
+    done
+    echo "usage: december-screen wallpaper <${WALLPAPERS// /|}>" >&2
+    exit 2
+}
+
+case "${1:-}" in
+    start)
+        shift
+        start "$@"
+        ;;
+    stop)
+        stop_all
+        ;;
+    status)
+        if is_live; then
+            heal_desktop
+            echo live
+        else
+            echo off
+        fi
+        ;;
+    size)
+        shift
+        size "$@"
+        ;;
+    wallpaper)
+        wallpaper "${2:-}"
+        ;;
+    *)
+        echo "usage: december-screen start [--tz <zone>] | stop | status | size [<W>x<H> [--source tab|user]] | wallpaper <name>" >&2
+        exit 2
+        ;;
+esac

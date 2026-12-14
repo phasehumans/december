@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# One desktop icon per running dev server port (HS7-B).
+#
+#   december-port-icon add <port>       ~/Desktop/<repo>-<port>.desktop, "<repo> :<port>"
+#   december-port-icon remove <port>
+#
+# The icon opens http://localhost:<port> in the agent's Chromium on the screen.
+set -u
+
+if [ "$(id -u)" = 0 ]; then
+    exec runuser -u user -- "$0" "$@"
+fi
+
+usage() {
+    echo "usage: december-port-icon <add|remove> <port>" >&2
+    exit 2
+}
+
+action=${1:-}
+port=${2:-}
+[[ "$port" =~ ^[0-9]{1,5}$ ]] || usage
+port=$((10#$port))
+{ [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } || usage
+
+repo_name() {
+    local url name
+    url=$(git -C /workspace remote get-url origin 2>/dev/null)
+    name=${url%/}
+    name=${name##*/}
+    name=${name##*:}
+    name=${name%.git}
+    [ -n "$name" ] || name=$(basename /workspace)
+    name=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '-')
+    printf '%s' "${name:-app}"
+}
+
+dir=$HOME/Desktop
+mkdir -p "$dir"
+
+# icons of this port, also from an older repo name
+remove_port() {
+    local file
+    for file in "$dir"/*.desktop; do
+        [ -f "$file" ] || continue
+        grep -qx "X-December-Port=$port" "$file" && rm -f "$file"
+    done
+    true
+}
+
+case "$action" in
+    add)
+        name=$(repo_name)
+        remove_port
+        file="$dir/$name-$port.desktop"
+        cat >"$file.tmp" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=$name :$port
+Comment=http://localhost:$port in Chromium
+Exec=december-open chromium http://localhost:$port
+Icon=december-app
+Terminal=false
+X-December-Order=50
+X-December-Port=$port
+DESKTOP
+        chmod 755 "$file.tmp"
+        mv -f "$file.tmp" "$file"
+        echo "$file"
+        ;;
+    remove)
+        remove_port
+        ;;
+    *)
+        usage
+        ;;
+esac
