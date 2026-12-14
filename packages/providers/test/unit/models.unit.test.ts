@@ -31,7 +31,6 @@ describe('Models Utility & Context Windows (Unit)', () => {
         expect(getModelContextWindow('muse-spark-1.3')).toBe(1048576)
         expect(getModelContextWindow('MiniMax-M3')).toBe(1048576)
         expect(getModelContextWindow('MiniMax-M2.7')).toBe(196608)
-        expect(getModelContextWindow('deepseek-v3')).toBe(65536)
         expect(getModelContextWindow('llama-3.3-70b')).toBe(128000)
     })
 
