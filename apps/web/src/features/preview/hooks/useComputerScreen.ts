@@ -2,8 +2,7 @@ import React from 'react'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
 
-import { screenAPI, type ScreenControlMode } from '@/features/preview/api/screen'
-import { keysymOfChar } from '@/features/preview/lib/computerKeys'
+import { screenAPI } from '@/features/preview/api/screen'
 import {
     SCREEN_SIZE,
     applyScreenEvent,
@@ -32,10 +31,6 @@ export interface RfbClient {
     addEventListener: (type: string, listener: (event: any) => void) => void
     sendCredentials: (credentials: { password: string }) => void
     disconnect: () => void
-    focus: () => void
-    blur: () => void
-    clipboardPasteFrom: (text: string) => void
-    sendKey: (keysym: number, code: string | null, down?: boolean) => void
 }
 
 export type RfbConstructor = new (
@@ -95,14 +90,24 @@ export const screenLinger = {
     ms: 120_000,
     /**
      * TS2: only the workspace tab changed (the page is still in front): 10 min. The catch: an
-     * open stream keeps the computer awake, so a session left on another tab pauses later
+     * open stream keeps the computer awake, so a session left on another tab pauses later.
+     * IN2-D: the session page opening counts as a view too, so its stream is open for this
+     * long from then, and the Computer tab shows a live picture at once
      */
     tabMs: 600_000,
 }
 
-/** true while `wanted`, and for `ms` after it ends (the time starts again when `ms` changes) */
-const useLinger = (wanted: boolean, ms: number) => {
-    const [held, setHeld] = React.useState(wanted)
+/**
+ * true while `wanted`, and for `ms` after it ends (the time starts again when `ms` changes).
+ * IN2-D: a new `openedFor` (the session page opens) holds it as if it was just wanted
+ */
+const useLinger = (wanted: boolean, ms: number, openedFor: string | null) => {
+    const [held, setHeld] = React.useState(wanted || openedFor !== null)
+    const [heldFor, setHeldFor] = React.useState(openedFor)
+    if (heldFor !== openedFor) {
+        setHeldFor(openedFor)
+        if (openedFor !== null) setHeld(true)
+    }
     React.useEffect(() => {
         if (wanted) {
             setHeld(true)
@@ -114,7 +119,7 @@ const useLinger = (wanted: boolean, ms: number) => {
         }
         const timer = setTimeout(() => setHeld(false), ms)
         return () => clearTimeout(timer)
-    }, [wanted, ms])
+    }, [wanted, ms, openedFor])
     return wanted || held
 }
 
@@ -137,7 +142,6 @@ export const readScreenState = async (sessionId: string) => {
     updateComputerScreen(sessionId, {
         status: known ? status : 'off',
         step: status === 'live' ? 'ready' : status === 'starting' ? (state.step ?? null) : null,
-        control: state?.mode === 'user' ? 'user' : 'agent',
         sleepStepId: status === 'sleeping' ? (state.stepId ?? null) : null,
         startError: status === 'off' ? startFailureOf(state) : null,
         // E #3: the worker pauses the computer now: the tab shows it paused
@@ -211,19 +215,20 @@ interface UseComputerScreenOptions {
     /** the screen's state, from useComputerScreenState */
     screen: ComputerScreenSnapshot
     machineStatus: MachineStatus
-    /** the tab is shown: the screen's state is read from the server */
+    /** the screen's state is read from the server (the session page is open) */
     active?: boolean
     /**
-     * start an off or asleep screen by itself, once per visit of the tab (not after a failed
-     * start, never from the mini window)
+     * the screen is shown and has room: the stream is open, and for a while after (screenLinger).
+     * Nothing here ever starts or wakes the screen (AS1-B): the stream opens only when it is live
      */
-    autoStart?: boolean
-    /** the screen is shown and has room: only then the stream is open */
     watch: boolean
+    /**
+     * IN2-D: the stream also opens when the session page opens, before any view of it shows,
+     * and lingers as if it was watched then
+     */
+    watchOnOpen?: boolean
     /** the element noVNC draws in */
     container: HTMLDivElement | null
-    /** mouse, touches and keys go to the screen only while the user has control */
-    viewOnly: boolean
     /** DT6-A: fit the box, or real pixels (the box scrolls) */
     scale?: 'fit' | 'real'
     isPhone?: boolean
@@ -240,23 +245,19 @@ interface NetworkInformationLike {
 const networkInfo = (): NetworkInformationLike | null =>
     typeof navigator !== 'undefined' ? ((navigator as any).connection ?? null) : null
 
-// X11 keysyms of the paste keys
-const XK_CONTROL_L = 0xffe3
-const XK_V = 0x0076
-
 /**
  * The real screen of the session (CU5-B): a one-use ticket from the server, then noVNC over
- * the server's websocket. Also Start screen and Take over / Give back.
+ * the server's websocket, always view only (TK1-B: the computer is the agent's). Also Start
+ * screen and Wake, by a click only.
  */
 export const useComputerScreen = ({
     sessionId,
     screen,
     machineStatus,
     active = true,
-    autoStart = false,
     watch,
+    watchOnOpen = false,
     container,
-    viewOnly,
     scale = 'fit',
     isPhone = false,
 }: UseComputerScreenOptions) => {
@@ -265,16 +266,9 @@ export const useComputerScreen = ({
     const [attempt, setAttempt] = React.useState(0)
     const [isStartPending, setIsStartPending] = React.useState(false)
     const [startError, setStartError] = React.useState<string | null>(null)
-    const [isControlPending, setIsControlPending] = React.useState(false)
-    const [controlError, setControlError] = React.useState<string | null>(null)
     const rfbRef = React.useRef<RfbClient | null>(null)
-    const viewOnlyRef = React.useRef(viewOnly)
     const scaleRef = React.useRef(scale)
     const isPhoneRef = React.useRef(isPhone)
-    // MB4-B: false while the phone's keyboard is open, so a tap on the screen keeps it open
-    const focusOnClickRef = React.useRef(true)
-    // this tab took control: it gives it back when it goes
-    const holdsControlRef = React.useRef(false)
     // automatic retries since the stream last stayed up (screenRetry)
     const retriesRef = React.useRef(0)
     // RN4-B: when the stream first dropped; the tries end screenRetry.forMs after it
@@ -282,8 +276,6 @@ export const useComputerScreen = ({
     const [downSince, setDownSince] = React.useState<number | null>(null)
     // GET /screen that failed, asked again (the server restarts)
     const stateTriesRef = React.useRef(0)
-    // the off screen was started by itself in this visit of the tab
-    const autoStartedRef = React.useRef(false)
     // IM2-B: the stream was up once in this mount: a new connect says Reconnecting
     const [hasConnected, setHasConnected] = React.useState(false)
     // IM1-B + RN1-B: a hidden browser tab closes the stream after screenLinger.ms
@@ -295,7 +287,7 @@ export const useComputerScreen = ({
     }, [pageVisible])
 
     // Q #8: another session in the same tab keeps nothing of the one before (its errors, its
-    // retries, its auto start, its size)
+    // retries, its size)
     const shownSessionRef = React.useRef(sessionId)
     React.useEffect(() => {
         if (shownSessionRef.current === sessionId) return
@@ -303,10 +295,7 @@ export const useComputerScreen = ({
         retriesRef.current = 0
         downSinceRef.current = null
         stateTriesRef.current = 0
-        holdsControlRef.current = false
-        autoStartedRef.current = false
         setStartError(null)
-        setControlError(null)
         setHasConnected(false)
         setIsReopening(false)
         setDownSince(null)
@@ -321,7 +310,6 @@ export const useComputerScreen = ({
             updateComputerScreen(sessionId, {
                 status: 'unknown',
                 step: null,
-                control: 'agent',
                 startError: null,
                 pausing: false,
             })
@@ -329,7 +317,7 @@ export const useComputerScreen = ({
         }
     }, [sessionId, machineStatus])
 
-    // the state and the control mode when the tab shows (GET /screen); a ticket only to connect
+    // the state when the page opens (GET /screen); a ticket only to connect
     const needsState =
         Boolean(sessionId && active) && machineStatus === 'ready' && screen.status === 'unknown'
     React.useEffect(() => {
@@ -370,10 +358,12 @@ export const useComputerScreen = ({
     }, [needsState, sessionId, attempt])
 
     // RN1-B + RN2-B: a hidden browser tab, or a stream nothing shows, stays open for a while
-    // (TS2: longer when only the workspace tab changed)
+    // (TS2: longer when only the workspace tab changed). IN2-D: the page opening counts as a
+    // view, so the stream opens with the page
     const keep = useLinger(
         Boolean(watch) && pageVisible,
-        pageVisible ? screenLinger.tabMs : screenLinger.ms
+        pageVisible ? screenLinger.tabMs : screenLinger.ms,
+        watchOnOpen && sessionId ? sessionId : null
     )
     // TS1: the hold ended, so this hook closed a stream that worked. The next open is ours,
     // not a drop: the tab shows the last picture as it was and says so only in its line
@@ -519,9 +509,10 @@ export const useComputerScreen = ({
                 })
                 rfb.scaleViewport = scaleRef.current === 'fit'
                 rfb.resizeSession = false
-                rfb.focusOnClick = focusOnClickRef.current
+                // TK1-B: watch only. No key, pointer or clipboard goes to the computer
+                rfb.focusOnClick = false
                 rfb.background = 'transparent'
-                rfb.viewOnly = viewOnlyRef.current
+                rfb.viewOnly = true
                 const client = rfb
                 applyQuality()
                 client.addEventListener('credentialsrequired', () => {
@@ -529,7 +520,7 @@ export const useComputerScreen = ({
                 })
                 client.addEventListener('connect', () => {
                     if (closed || isDisconnected) return
-                    // the effects that set viewOnly, scale, focus and paste reach it only now
+                    // the effect that sets the scale reaches it only now
                     rfbRef.current = client
                     connectedAt = Date.now()
                     setConnection('connected')
@@ -645,16 +636,6 @@ export const useComputerScreen = ({
         downSinceRef.current = null
     }, [screen.status])
 
-    // mouse and keys: only while the user has control; noVNC reads keys on its canvas only
-    React.useEffect(() => {
-        viewOnlyRef.current = viewOnly
-        const rfb = rfbRef.current
-        if (!rfb || connection !== 'connected') return
-        rfb.viewOnly = viewOnly
-        if (viewOnly) rfb.blur()
-        else rfb.focus()
-    }, [viewOnly, connection])
-
     React.useEffect(() => {
         isPhoneRef.current = isPhone
     }, [isPhone])
@@ -665,59 +646,6 @@ export const useComputerScreen = ({
         const rfb = rfbRef.current
         if (rfb && connection === 'connected') rfb.scaleViewport = scale === 'fit'
     }, [scale, connection])
-
-    /** DT8-A: the user's clipboard into the computer, then ctrl+v there */
-    const pasteText = React.useCallback((text: string) => {
-        const rfb = rfbRef.current
-        if (!rfb || viewOnlyRef.current) return false
-        rfb.clipboardPasteFrom(text)
-        rfb.sendKey(XK_CONTROL_L, 'ControlLeft', true)
-        rfb.sendKey(XK_V, 'KeyV', true)
-        rfb.sendKey(XK_V, 'KeyV', false)
-        rfb.sendKey(XK_CONTROL_L, 'ControlLeft', false)
-        return true
-    }, [])
-
-    /** MB4-B: one key pressed and released (the phone's key row); false when it did not go */
-    const sendKey = React.useCallback((keysym: number, code: string | null) => {
-        const rfb = rfbRef.current
-        if (!rfb || viewOnlyRef.current) return false
-        rfb.sendKey(keysym, code, true)
-        rfb.sendKey(keysym, code, false)
-        return true
-    }, [])
-
-    /** MB4-B: text typed on the phone's keyboard, one key for each character */
-    const typeText = React.useCallback(
-        (text: string) => {
-            for (const char of text) {
-                const keysym = keysymOfChar(char)
-                if (keysym !== null && !sendKey(keysym, null)) return false
-            }
-            return true
-        },
-        [sendKey]
-    )
-
-    /**
-     * MB4-B: noVNC takes the focus on every touch of its canvas (`focusOnClick`), which closes
-     * the phone's keyboard. Off while that keyboard is open, as noVNC's own page does
-     */
-    const setFocusOnClick = React.useCallback((value: boolean) => {
-        focusOnClickRef.current = value
-        const rfb = rfbRef.current
-        if (rfb) rfb.focusOnClick = value
-    }, [])
-
-    /**
-     * MB4-B: noVNC measures its box again. It does so by itself only when the box's layout
-     * changes, and it measures with `getBoundingClientRect()`: a size it took under the
-     * phone's zoom or its turned view (CSS transforms) is wrong once the user has the screen
-     */
-    const refit = React.useCallback(() => {
-        const rfb = rfbRef.current
-        if (rfb && scaleRef.current === 'fit') rfb.scaleViewport = true
-    }, [])
 
     /** "Try now" during the waits between tries: the next try at once */
     const tryNow = React.useCallback(() => setAttempt((value) => value + 1), [])
@@ -745,11 +673,9 @@ export const useComputerScreen = ({
         }
     }, [connection, reconnect])
 
-    /** Start screen, and Wake after sleep (DT10-A) */
+    /** Start screen, and Wake after sleep (DT10-A): only from a click (AS1-B) */
     const start = React.useCallback(async () => {
         if (!sessionId) return
-        // a start by hand (Try again, Wake) is this visit's start: no second one by itself
-        autoStartedRef.current = true
         setIsStartPending(true)
         setStartError(null)
         updateComputerScreen(sessionId, { startError: null })
@@ -773,110 +699,15 @@ export const useComputerScreen = ({
         }
     }, [sessionId])
 
-    // auto start: an off screen starts by itself once per visit of the tab, also when the
-    // machine starts running while the tab is open; never again after a failed start
-    React.useEffect(() => {
-        if (!active || !autoStart) autoStartedRef.current = false
-    }, [active, autoStart])
-    // E #3: an off that follows a live, starting or sleeping screen while the tab is open is
-    // a pause, a stop or a sleep: nothing starts by itself. Only an off screen when the tab
-    // opens, or once the machine has just become ready (a wake, a new computer)
-    const shownStatusRef = React.useRef(screen.status)
+    // a start error of the computer before a wake (or a new computer) is not this one's (E #2)
     const machineBeforeRef = React.useRef(machineStatus)
-    React.useEffect(() => {
-        const before = shownStatusRef.current
-        shownStatusRef.current = screen.status
-        if (screen.status === 'off' && before !== 'off' && before !== 'unknown') {
-            autoStartedRef.current = true
-        }
-    }, [screen.status])
     React.useEffect(() => {
         const before = machineBeforeRef.current
         machineBeforeRef.current = machineStatus
-        if (machineStatus === 'ready' && before !== 'ready') {
-            autoStartedRef.current = false
-            // a start error of the computer before this wake is not this one's (E #2)
-            setStartError(null)
-        }
+        if (machineStatus === 'ready' && before !== 'ready') setStartError(null)
     }, [machineStatus])
-    const shouldAutoStart =
-        autoStart &&
-        active &&
-        machineStatus === 'ready' &&
-        screen.status === 'off' &&
-        !screen.pausing &&
-        !screen.startError &&
-        !startError
-    React.useEffect(() => {
-        if (!shouldAutoStart || autoStartedRef.current) return
-        autoStartedRef.current = true
-        void start()
-    }, [shouldAutoStart, start])
-    // CS3-B: the tab wakes a screen that went to sleep (the computer still runs, so the wake
-    // costs nothing extra); not after a wake that failed, which shows Wake and why
-    const shouldWake =
-        autoStart &&
-        active &&
-        machineStatus === 'ready' &&
-        screen.status === 'sleeping' &&
-        pageVisible &&
-        !startError &&
-        !isStartPending
-    React.useEffect(() => {
-        if (shouldWake) void start()
-    }, [shouldWake, start])
-
-    const setControl = React.useCallback(
-        async (mode: ScreenControlMode) => {
-            if (!sessionId) return
-            setIsControlPending(true)
-            setControlError(null)
-            try {
-                const result = await screenAPI.control(sessionId, mode)
-                const next =
-                    result?.mode === 'user' || result?.mode === 'agent' ? result.mode : mode
-                holdsControlRef.current = next === 'user'
-                updateComputerScreen(sessionId, { control: next })
-            } catch (error) {
-                setControlError(
-                    errorText(
-                        error,
-                        mode === 'user' ? 'Could not take over' : 'Could not give back'
-                    )
-                )
-            } finally {
-                setIsControlPending(false)
-            }
-        },
-        [sessionId]
-    )
-
-    // leaving with control gives it back, so the agent does not wait for the 30 min timeout
-    React.useEffect(() => {
-        if (!sessionId) return
-        const giveBack = () => {
-            if (!holdsControlRef.current) return
-            holdsControlRef.current = false
-            if (getComputerScreen(sessionId).control !== 'user') return
-            updateComputerScreen(sessionId, { control: 'agent' })
-            screenAPI.control(sessionId, 'agent', true).catch((error: unknown) => {
-                console.warn('[computer] could not give the screen back', error)
-            })
-        }
-        window.addEventListener('pagehide', giveBack)
-        return () => {
-            window.removeEventListener('pagehide', giveBack)
-            giveBack()
-        }
-    }, [sessionId])
-
-    // someone else gave it back (another tab, the timeout): this tab no longer holds it
-    React.useEffect(() => {
-        if (screen.control === 'agent') holdsControlRef.current = false
-    }, [screen.control])
 
     const canvas = React.useCallback(() => container?.querySelector('canvas') ?? null, [container])
-    const focus = React.useCallback(() => rfbRef.current?.focus(), [])
 
     // the stream's own size once it draws (noVNC's canvas follows a size change by itself);
     // before that the size the server says, so the box does not jump when it connects
@@ -900,103 +731,9 @@ export const useComputerScreen = ({
         tryNow,
         screenSize: shownSize,
         canvas,
-        focus,
-        pasteText,
-        sendKey,
-        typeText,
-        setFocusOnClick,
-        refit,
         reconnect,
         start,
         isStartPending,
         startError,
-        setControl,
-        isControlPending,
-        controlError,
     }
-}
-
-const ESC_TWICE_MS = 600
-
-/**
- * DT7-A: while the user has control and the screen has focus every key goes to the computer
- * (noVNC takes them on its canvas). Esc twice gives control back; ctrl+v first puts the
- * user's clipboard on the computer (DT8-A). In full screen the Keyboard Lock API keeps keys
- * like ctrl+w from the browser.
- */
-export const useControlKeys = ({
-    active,
-    element,
-    onEscTwice,
-    onPaste,
-}: {
-    active: boolean
-    element: HTMLElement | null
-    onEscTwice: () => void
-    onPaste: (text: string) => void
-}) => {
-    const escAtRef = React.useRef(0)
-    const onEscTwiceRef = React.useRef(onEscTwice)
-    const onPasteRef = React.useRef(onPaste)
-    React.useEffect(() => {
-        onEscTwiceRef.current = onEscTwice
-        onPasteRef.current = onPaste
-    }, [onEscTwice, onPaste])
-
-    React.useEffect(() => {
-        if (!active || !element) return
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                const now = Date.now()
-                if (now - escAtRef.current <= ESC_TWICE_MS) {
-                    escAtRef.current = 0
-                    event.preventDefault()
-                    event.stopPropagation()
-                    onEscTwiceRef.current()
-                    return
-                }
-                escAtRef.current = now
-                return
-            }
-            const isPaste =
-                (event.ctrlKey || event.metaKey) &&
-                !event.altKey &&
-                (event.key === 'v' || event.key === 'V')
-            if (!isPaste) return
-            // the keys go after the clipboard is on the computer
-            event.preventDefault()
-            event.stopPropagation()
-            const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
-            if (!clipboard?.readText) return
-            clipboard
-                .readText()
-                .then((text) => onPasteRef.current(text))
-                .catch((error: unknown) => {
-                    console.warn('[computer] could not read the clipboard', error)
-                })
-        }
-        element.addEventListener('keydown', onKey, true)
-        return () => element.removeEventListener('keydown', onKey, true)
-    }, [active, element])
-
-    // Keyboard Lock works in full screen only (Chromium); elsewhere the call is refused
-    React.useEffect(() => {
-        if (!active || typeof navigator === 'undefined') return
-        const keyboard = (navigator as any).keyboard as
-            | { lock?: () => Promise<void>; unlock?: () => void }
-            | undefined
-        if (!keyboard?.lock) return
-        const lock = () => {
-            if (!document.fullscreenElement) return
-            keyboard.lock!().catch((error: unknown) => {
-                console.warn('[computer] keyboard lock refused', error)
-            })
-        }
-        lock()
-        document.addEventListener('fullscreenchange', lock)
-        return () => {
-            document.removeEventListener('fullscreenchange', lock)
-            keyboard.unlock?.()
-        }
-    }, [active])
 }

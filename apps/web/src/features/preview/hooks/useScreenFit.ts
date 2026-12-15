@@ -14,7 +14,7 @@ export const SCREEN_FIT_WAIT_MS = 1000
 /** POST /screen/size, and the store takes the size the server answers */
 export const sendScreenSize = async (
     sessionId: string,
-    size: { width: number; height: number; source: 'tab' | 'user'; fit?: boolean }
+    size: { width: number; height: number }
 ) => {
     const result = await screenAPI.setSize(sessionId, size)
     const saved = screenSizeOf(result)
@@ -27,15 +27,14 @@ export const sendScreenSize = async (
  * `fitKey` (the tab opens, full screen starts or ends, Pop out opens). A divider drag or an
  * opened chat only scales the picture: a resize of the sandbox screen redraws every window
  * and looks like a reconnect. 1 s after such a moment the tab's size goes to the server, only
- * while `enabled` (the screen is live, the tab shows, not a phone), never while the user's own
- * pick holds (Q1), and only when it is more than 16 px away from the screen's size now
+ * while `enabled` (the screen is live, the tab shows, not a phone), and only when it is more
+ * than 16 px away from the screen's size now. TK1-B: the user picks no size of their own
  */
 export const useScreenFit = ({
     sessionId,
     enabled,
     stage,
     current,
-    pickedByUser,
     fitKey,
     widest,
 }: {
@@ -43,7 +42,6 @@ export const useScreenFit = ({
     enabled: boolean
     stage: { width: number; height: number }
     current: { width: number; height: number }
-    pickedByUser: boolean
     /** changes when the screen may take the tab's shape again (RN5-B) */
     fitKey: string
     /** SP5-B: the widest screen to ask for (1280 in the tab, 1600 in full screen) */
@@ -53,10 +51,10 @@ export const useScreenFit = ({
     const targetWidth = target?.width ?? 0
     const targetHeight = target?.height ?? 0
     // the newest values, read when the wait ends: the stage may still move during it
-    const latestRef = React.useRef({ targetWidth, targetHeight, current, pickedByUser })
+    const latestRef = React.useRef({ targetWidth, targetHeight, current })
     React.useEffect(() => {
-        latestRef.current = { targetWidth, targetHeight, current, pickedByUser }
-    }, [targetWidth, targetHeight, current, pickedByUser])
+        latestRef.current = { targetWidth, targetHeight, current }
+    }, [targetWidth, targetHeight, current])
     // the fit moment already served, so a later change of the stage sends nothing
     const servedRef = React.useRef<string | null>(null)
     const canSend = Boolean(sessionId && enabled && targetWidth > 0 && targetHeight > 0)
@@ -80,11 +78,10 @@ export const useScreenFit = ({
             const isFar =
                 Math.abs(now.targetWidth - now.current.width) > SCREEN_SIZE_SLACK_PX ||
                 Math.abs(now.targetHeight - now.current.height) > SCREEN_SIZE_SLACK_PX
-            if (now.pickedByUser || !isFar) return
+            if (!isFar) return
             sendScreenSize(sessionId, {
                 width: now.targetWidth,
                 height: now.targetHeight,
-                source: 'tab',
             }).catch((error: unknown) => {
                 console.warn('[computer] could not fit the screen to the tab', error)
             })
@@ -92,11 +89,5 @@ export const useScreenFit = ({
         return () => clearTimeout(timer)
     }, [canSend, sessionId, key])
 
-    /** ⋯ > Screen size > Fit the tab: the tab's shape again, and the user's pick ends */
-    const fitNow = React.useCallback(async () => {
-        if (!sessionId || !target) return
-        await sendScreenSize(sessionId, { ...target, source: 'tab', fit: true })
-    }, [sessionId, target])
-
-    return { target, fitNow }
+    return { target }
 }

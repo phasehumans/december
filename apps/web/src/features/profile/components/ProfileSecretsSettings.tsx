@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React, { useEffect, useRef, useState } from 'react'
 
-import { SECRETS_KEY, SECRETS_LIST_KEY, secretsAPI, type SecretSummary } from '../api/secrets'
+import {
+    SECRETS_KEY,
+    SECRETS_LIST_KEY,
+    secretsAPI,
+    type CreateSecretsInput,
+    type SecretSummary,
+} from '../api/secrets'
 
 import { ListPager } from './ListPager'
 import {
@@ -89,6 +95,14 @@ export const ProfileSecretsSettings: React.FC = () => {
         mutationFn: (input: AddSecretInput) => secretsAPI.createSecret(input),
         onSuccess: () => {
             // the row may have a new value now: no old value stays on the screen
+            setRevealed({})
+            return refreshSecrets()
+        },
+    })
+    // a test login: its two or three names saved together (SG3-A)
+    const createTestLogin = useMutation({
+        mutationFn: (input: CreateSecretsInput) => secretsAPI.createSecrets(input),
+        onSuccess: () => {
             setRevealed({})
             return refreshSecrets()
         },
@@ -245,6 +259,7 @@ export const ProfileSecretsSettings: React.FC = () => {
                 useInOptions={useInOptions}
                 onClose={() => setIsAddOpen(false)}
                 onSubmit={(input) => createSecret.mutateAsync(input)}
+                onSubmitTestLogin={(input) => createTestLogin.mutateAsync(input)}
             />
             <DeleteSecretModal
                 secret={toDelete}

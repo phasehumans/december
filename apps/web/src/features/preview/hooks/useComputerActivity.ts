@@ -65,10 +65,24 @@ export const useAgentOnScreen = (sessionId: string | null | undefined, turnRunni
             now,
             screenLive: screen.status === 'live',
             turnRunning,
-            userHasControl: screen.control === 'user',
         })
+    // MW1-B: the small window stays from the agent's first screen step of this turn until the
+    // turn ends, so it does not go and come back between steps. The newest step when the turn
+    // began is the line: a step after it is this turn's
+    const lastStepAtRef = React.useRef(lastStepAt)
+    lastStepAtRef.current = lastStepAt
+    const [turnBaseline, setTurnBaseline] = React.useState<number | null | undefined>(undefined)
+    React.useEffect(() => {
+        setTurnBaseline(turnRunning ? lastStepAtRef.current : undefined)
+    }, [turnRunning, sessionId])
+    const steppedThisTurn =
+        turnRunning &&
+        turnBaseline !== undefined &&
+        lastStepAt !== null &&
+        lastStepAt !== turnBaseline
+    const showWindow = onScreen || steppedThisTurn
     const lastStep = activity.steps[activity.steps.length - 1] ?? null
-    return { onScreen, lastStep }
+    return { onScreen, showWindow, lastStep }
 }
 
 /**

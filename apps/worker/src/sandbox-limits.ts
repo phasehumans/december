@@ -84,10 +84,16 @@ export const reserveSandboxSlot = async (
             })
         }
 
+        // the server marked the run as starting when it took the prompt (R3). a run that
+        // follows another one keeps Running (R4): the sandbox start does not set it back
+        const current = await tx.session.findUnique({
+            where: { id: sessionId },
+            select: { vmStatus: true },
+        })
         await tx.session.update({
             where: { id: sessionId },
             data: {
-                vmStatus: 'PROVISIONING',
+                ...(current?.vmStatus === 'RUNNING' ? {} : { vmStatus: 'PROVISIONING' }),
                 sandboxStatus: 'STARTING',
                 vmLastActivityAt: new Date(),
             },

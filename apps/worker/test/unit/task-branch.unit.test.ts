@@ -5,6 +5,7 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
+import { markSessionStartCommand } from '../../src/git-diff'
 import { isNoticeRow } from '../../src/saved-conversation'
 import {
     announceReplacedSandbox,
@@ -352,8 +353,10 @@ describe('settleTaskBranch', () => {
 
         expect(note).toBeNull()
         expect(saved).toEqual([])
-        expect(commands).toHaveLength(1)
-        expect(commands[0]).toContain('git ls-remote --exit-code --heads origin')
+        // the start of the session is marked before the branch is looked for
+        expect(commands).toHaveLength(2)
+        expect(commands[0]).toBe(markSessionStartCommand())
+        expect(commands[1]).toContain('git ls-remote --exit-code --heads origin')
     })
 
     it('a sandbox that replaced another: the branch comes back and the chat says so', async () => {
@@ -408,7 +411,8 @@ describe('settleTaskBranch', () => {
             save: async () => ({}) as any,
         })
 
-        expect(commands).toEqual([])
+        // only the local start mark, no git host command
+        expect(commands).toEqual([markSessionStartCommand()])
         expect(note).toContain('It has no repository')
     })
 
@@ -425,7 +429,7 @@ describe('settleTaskBranch', () => {
             save: async () => ({}) as any,
         })
 
-        expect(commands).toEqual([])
+        expect(commands).toEqual([markSessionStartCommand()])
         expect(note).toContain('Work that was not pushed is gone.')
     })
 })

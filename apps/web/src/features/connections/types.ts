@@ -3,8 +3,8 @@ export const CONNECTIONS_TABS = ['plugins', 'skills', 'mcps', 'memory'] as const
 
 export type ConnectionsTab = (typeof CONNECTIONS_TABS)[number]
 
-/** a part of the page with its own url. rules live in the Memory tab, their editor has a url */
-export type ConnectionsSection = ConnectionsTab | 'rules'
+/** a part of the page with its own url */
+export type ConnectionsSection = ConnectionsTab
 
 export const CONNECTIONS_TAB_LABELS: Record<ConnectionsTab, string> = {
     plugins: 'Plugins',
@@ -19,7 +19,6 @@ export const SECTION_TAB: Record<ConnectionsSection, ConnectionsTab> = {
     skills: 'skills',
     mcps: 'mcps',
     memory: 'memory',
-    rules: 'memory',
 }
 
 export type BrandKey =

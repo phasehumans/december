@@ -2,7 +2,7 @@ import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
 
-import { screenControlBodySchema, screenParamsSchema, startScreenBodySchema } from './screen.schema'
+import { screenParamsSchema, startScreenBodySchema } from './screen.schema'
 import { screenService } from './screen.service'
 
 import type { Request, Response } from 'express'
@@ -37,17 +37,8 @@ const createScreenTicket = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'screen ticket', result)
 })
 
-const setScreenControl = asyncHandler(async (req: Request, res: Response) => {
-    const userId = requireUserId(req)
-    const { id } = screenParamsSchema.parse(req.params)
-    const { mode } = screenControlBodySchema.parse(req.body)
-    const result = await screenService.setControl({ userId, sessionId: id, mode })
-    return sendSuccess(res, 'screen control', result)
-})
-
 export const screenController = {
     getScreenStatus,
     startScreen,
     createScreenTicket,
-    setScreenControl,
 }

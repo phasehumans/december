@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
 import {
     ensureScreen,
+    parseBrowserWarm,
     generateScreenToken,
     generateVncPassword,
     readScreenSteps,
@@ -339,7 +340,6 @@ describe('screen service', () => {
     it('stops the screen with the pause and closes its sockets', async () => {
         const { sandbox, commands } = fakeSandbox()
         await ensureScreen(SESSION, sandbox)
-        redis.values[screenKeys.control(SESSION)] = 'user'
         redis.published.length = 0
 
         await ScreenService.stopScreen({ sessionId: SESSION, sandbox })
@@ -348,23 +348,16 @@ describe('screen service', () => {
         expect(redis.values[screenKeys.state(SESSION)]).toBeUndefined()
         expect(redis.values[screenKeys.vncPass(SESSION)]).toBeUndefined()
         expect(redis.values[screenKeys.wsToken(SESSION)]).toBeUndefined()
-        expect(redis.values[screenKeys.control(SESSION)]).toBeUndefined()
-        // the user held it: the agent's next step hears of it
-        expect(redis.values[screenKeys.userUsed(SESSION)]).toBe('1')
         expect(redis.published).toContainEqual({
             channel: SCREEN_SIGNAL_CHANNEL,
             message: { sessionId: SESSION, closed: true },
         })
-        expect(events(redis)).toEqual([
-            { type: 'ScreenControl', mode: 'agent' },
-            { type: 'ScreenStatus', status: 'off' },
-        ])
+        expect(events(redis)).toEqual([{ type: 'ScreenStatus', status: 'off' }])
     })
 
-    it('closes the sockets before the desktop stops, and keeps when the take over ended (Q4, Q11)', async () => {
+    it('closes the sockets before the desktop stops (Q4)', async () => {
         const { sandbox } = fakeSandbox()
         await ensureScreen(SESSION, sandbox)
-        redis.values[screenKeys.control(SESSION)] = 'user'
         redis.values[screenKeys.sleeping(SESSION)] = '{"sandboxId":"old","at":1}'
         redis.published.length = 0
         let closedBeforeStop: boolean | null = null
@@ -381,9 +374,6 @@ describe('screen service', () => {
         await ScreenService.stopScreen({ sessionId: SESSION, sandbox })
 
         expect(closedBeforeStop).toBe(true)
-        // the server's sweep writes the row with this end (Q11)
-        const ended = Number(redis.values[screenKeys.controlEnded(SESSION)])
-        expect(Math.abs(ended - Date.now())).toBeLessThan(5000)
         // an old sleep does not win over this stop (Q9)
         expect(redis.values[screenKeys.sleeping(SESSION)]).toBeUndefined()
     })
@@ -611,5 +601,98 @@ describe('screen helpers', () => {
         })
         expect(steps).toEqual(['screen', 'ready'])
         expect(rest).toBe('')
+    })
+})
+
+// AS1-B, IN2-A, IN2-B: the first run of a new session starts the screen, then warms the browser
+describe('startFirstScreen', () => {
+    let redis: ReturnType<typeof fakeRedis>
+    const warmLine = (result: Record<string, unknown>) =>
+        `DECEMBER_BROWSER_RESULT:${JSON.stringify(result)}\n`
+
+    beforeEach(() => {
+        redis = fakeRedis()
+        ScreenService.resetForTesting()
+        ScreenService.setMockRedis(redis)
+        ScreenService.setSleepForTesting(async () => undefined)
+    })
+
+    afterEach(() => {
+        ScreenService.resetForTesting()
+    })
+
+    const withWarm = (answer: () => Promise<unknown>) => {
+        const fake = fakeSandbox()
+        const run = fake.sandbox.commands.run
+        fake.sandbox.commands.run = async (command: string, opts?: any) => {
+            if (command.includes('december-browser-runner.mjs')) {
+                fake.commands.push(command)
+                return answer()
+            }
+            return run(command, opts)
+        }
+        return fake
+    }
+
+    it('starts the screen, then the browser on it, and keeps the account time zone', async () => {
+        const { sandbox, commands } = withWarm(async () => ({
+            exitCode: 0,
+            stdout: warmLine({ success: true, action: 'warm', started: true, minimised: true }),
+        }))
+        const result = await ScreenService.startFirstScreen({
+            sessionId: SESSION,
+            sandbox,
+            tz: 'Asia/Kolkata',
+        })
+        expect(result).toEqual({ screen: true, browser: true })
+        const start = commands.findIndex((command) => command.startsWith(`${SCREEN_COMMAND} start`))
+        const warm = commands.findIndex((command) => command.includes('"action":"warm"'))
+        expect(start).toBeGreaterThanOrEqual(0)
+        expect(warm).toBeGreaterThan(start)
+        expect(commands[warm]).toStartWith('DISPLAY=:0 node /tmp/december-browser-runner.mjs ')
+        expect(commands[start]).toContain('Asia/Kolkata')
+        expect(redis.values[screenKeys.timeZone(SESSION)]).toBe('Asia/Kolkata')
+        expect(JSON.parse(redis.values[screenKeys.state(SESSION)]!).status).toBe('live')
+    })
+
+    it('keeps a zone the tab gave, and ignores one that is not a zone', async () => {
+        redis.values[screenKeys.timeZone(SESSION)] = 'Europe/Berlin'
+        const { sandbox, commands } = withWarm(async () => ({ exitCode: 0, stdout: '' }))
+        await ScreenService.startFirstScreen({ sessionId: SESSION, sandbox, tz: 'not a zone' })
+        expect(redis.values[screenKeys.timeZone(SESSION)]).toBe('Europe/Berlin')
+        expect(commands.find((command) => command.startsWith(`${SCREEN_COMMAND} start`))).toContain(
+            'Europe/Berlin'
+        )
+    })
+
+    it('never throws: a screen that fails warms no browser, a browser that fails is logged', async () => {
+        const failed = fakeSandbox({ startExit: 1 })
+        await expect(
+            ScreenService.startFirstScreen({ sessionId: SESSION, sandbox: failed.sandbox })
+        ).resolves.toEqual({ screen: false, browser: false })
+        expect(failed.commands.some((command) => command.includes('"action":"warm"'))).toBe(false)
+
+        ScreenService.resetForTesting()
+        redis = fakeRedis()
+        ScreenService.setMockRedis(redis)
+        const { sandbox } = withWarm(async () => {
+            throw new Error('timeout')
+        })
+        await expect(
+            ScreenService.startFirstScreen({ sessionId: SESSION, sandbox })
+        ).resolves.toEqual({ screen: true, browser: false })
+    })
+
+    it('reads the warm result', () => {
+        expect(parseBrowserWarm(warmLine({ success: true, started: false }))).toEqual({
+            ok: true,
+            started: false,
+            minimised: false,
+        })
+        expect(
+            parseBrowserWarm('noise\n' + warmLine({ success: false, error: 'no browser' }))
+        ).toEqual({ ok: false, started: false, minimised: false, error: 'no browser' })
+        expect(parseBrowserWarm('DECEMBER_BROWSER_RESULT:{bad').ok).toBe(false)
+        expect(parseBrowserWarm('').ok).toBe(false)
     })
 })

@@ -85,6 +85,55 @@ describe('Worker Listener Unit Tests', () => {
         })
     })
 
+    // R4: a run that ends with messages nobody took is followed by a run for them at once
+    it('keeps the session RUNNING when a run for waiting messages follows (R4)', async () => {
+        const updateMock = mock(async () => ({}) as any)
+        prisma.session.update = updateMock as any
+        const order: string[] = []
+        const steering = {
+            hasWaiting: async () => {
+                order.push('count')
+                return true
+            },
+            end: async ({ discard }: { discard: boolean }) => {
+                order.push(`end, discard: ${discard}`)
+            },
+        } as any
+
+        const streamGenerator = (async function* () {
+            yield { data: JSON.stringify({ type: 'AgentStart' }) }
+            yield { data: JSON.stringify({ type: 'AgentEnd' }) }
+        })()
+
+        await processGrpcStream('sess-listener-follows', streamGenerator, undefined, { steering })
+
+        const writes = (updateMock.mock.calls as any[]).map((call) => call[0]?.data?.vmStatus)
+        expect(writes).toContain('RUNNING')
+        expect(writes).not.toContain('STOPPED')
+        // the status is written before the run mark is closed
+        expect(order).toEqual(['count', 'end, discard: false'])
+    })
+
+    it('a stopped run ends STOPPED even with waiting messages (R4)', async () => {
+        const updateMock = mock(async () => ({}) as any)
+        prisma.session.update = updateMock as any
+        const steering = {
+            hasWaiting: async () => true,
+            end: async () => undefined,
+        } as any
+
+        const streamGenerator = (async function* () {
+            yield { data: JSON.stringify({ type: 'AgentStart' }) }
+            yield { data: JSON.stringify({ type: 'AgentEnd', stopped: true }) }
+        })()
+
+        await processGrpcStream('sess-listener-stopped', streamGenerator, undefined, { steering })
+
+        const writes = (updateMock.mock.calls as any[]).map((call) => call[0]?.data?.vmStatus)
+        expect(writes).toContain('STOPPED')
+        expect(writes).not.toContain('RUNNING')
+    })
+
     it('should record UsageEvent in Prisma when AgentUsage event is processed', async () => {
         const createUsageMock = mock(async () => ({}) as any)
         const updateUserMock = mock(async () => ({}) as any)

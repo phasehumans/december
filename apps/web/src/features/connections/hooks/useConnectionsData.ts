@@ -8,7 +8,7 @@ import {
     type ImportRepo,
 } from '../api/connections'
 
-import { CONNECTIONS_RULES_KEY } from './useAccountContext'
+import { CONNECTIONS_MEMORY_KEY } from './useAccountContext'
 
 import type { ConnectionsMcp, ConnectionsSkill } from '../types'
 
@@ -309,7 +309,7 @@ export const useImportSetup = () => {
             for (const queryKey of [
                 CONNECTIONS_SKILLS_KEY,
                 CONNECTIONS_MCPS_KEY,
-                CONNECTIONS_RULES_KEY,
+                CONNECTIONS_MEMORY_KEY,
                 PROMPT_BOX_CONNECTIONS_KEY,
             ]) {
                 void queryClient.invalidateQueries({ queryKey })

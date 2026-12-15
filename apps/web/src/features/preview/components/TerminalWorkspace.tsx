@@ -71,7 +71,7 @@ type TerminalView =
 
 const segClass = (active: boolean) =>
     cn(
-        // SW1-B: the size of the Computer tab's Agent | You switch, so the two bars match
+        // SW1-B: 22 px high, so the Terminal's bar matches the Computer's
         'h-[22px] px-3 rounded-[6px] font-medium transition-colors cursor-pointer outline-none whitespace-nowrap',
         active ? 'bg-[#333231] text-white' : 'text-[#8E8D8C] hover:text-white'
     )

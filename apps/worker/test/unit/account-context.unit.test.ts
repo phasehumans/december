@@ -5,14 +5,15 @@ import {
     createMemoryTool,
     loadAccountContext,
     memoryHandle,
+    prismaMemoryStore,
     withAccountContext,
     type MemoryStore,
 } from '../../src/account-context'
 
 import type { ToolExecuteContext } from '@december/shared'
 
-// the account rules and the agent memory of a cloud run: what reaches the system prompt,
-// and what the memory tool may read and write
+// the memory of a cloud run: what reaches the system prompt, and what the memory tool may
+// read and write
 
 const ctx = {} as ToolExecuteContext
 
@@ -46,10 +47,10 @@ const fakeStore = (enabled = true) => {
 }
 
 describe('withAccountContext', () => {
-    it('puts the rules first, then the user rules, then the memory', () => {
+    it('puts one Memory section first: the user memories, then the notes, then the user rules', () => {
         const text = withAccountContext({
             context: {
-                rules: [{ name: 'style', body: 'no em dashes', enabled: true }],
+                userMemories: ['no em dashes'],
                 memoryEnabled: true,
                 memories: [
                     { id: 'a', content: 'prefers bun' },
@@ -58,24 +59,39 @@ describe('withAccountContext', () => {
             },
             userRules: '## Skills\nwrite-tests',
         })
-        const rules = text.indexOf('# Account rules')
-        const skills = text.indexOf('## Skills')
         const memory = text.indexOf('# Memory')
-        expect(rules).toBeGreaterThanOrEqual(0)
-        expect(skills).toBeGreaterThan(rules)
-        expect(memory).toBeGreaterThan(skills)
-        expect(text).toContain('## style\nno em dashes')
+        const fromUser = text.indexOf('## From the user')
+        const notes = text.indexOf('## Your notes')
+        const skills = text.indexOf('## Skills')
+        expect(memory).toBe(0)
+        expect(fromUser).toBeGreaterThan(memory)
+        expect(notes).toBeGreaterThan(fromUser)
+        expect(skills).toBeGreaterThan(notes)
+        expect(text.match(/^# Memory$/gm)).toHaveLength(1)
+        expect(text).toContain('- no em dashes')
         expect(text).toContain('- [m1] prefers bun')
         expect(text).toContain('- [m2] works on acme/web')
+        expect(text).not.toContain('Account rules')
     })
 
-    it('leaves the memory out while memory is off', () => {
+    it("keeps the user's memories and leaves December's notes out while saving is off", () => {
         const text = withAccountContext({
             context: {
-                rules: [],
+                userMemories: ['use bun'],
                 memoryEnabled: false,
                 memories: [{ id: 'a', content: 'prefers bun' }],
             },
+            userRules: undefined,
+        })
+        expect(text).toContain('- use bun')
+        expect(text).not.toContain('prefers bun')
+        expect(text).not.toContain('[m1]')
+        expect(text).not.toContain('memory tool')
+    })
+
+    it('is empty with nothing to read', () => {
+        const text = withAccountContext({
+            context: { userMemories: [], memoryEnabled: false, memories: [] },
             userRules: undefined,
         })
         expect(text).toBe('')
@@ -122,10 +138,18 @@ describe('createMemoryTool', () => {
         rows.set('theirs', { userId: 'u2', content: 'their fact', sessionId: null })
         const tool = make(store, [{ id: 'theirs', content: 'their fact' }])
         expect(await tool.execute({ action: 'update', id: 'm1', content: 'x' }, ctx)).toBe(
-            'Error: memory m1 is gone.'
+            'Error: note m1 is gone.'
         )
         expect(await tool.execute({ action: 'delete', id: 'theirs' }, ctx)).toMatch(/^Error/)
         expect(rows.get('theirs')?.content).toBe('their fact')
+    })
+
+    it('has no handle for a memory from the user, and says it is read-only (M5)', async () => {
+        const { store } = fakeStore()
+        const tool = make(store, [])
+        const reply = await tool.execute({ action: 'delete', id: 'm1' }, ctx)
+        expect(reply).toMatch(/^Error: no note m1\./)
+        expect(reply).toContain('read-only')
     })
 
     it('refuses empty, too long and secret text', async () => {
@@ -151,7 +175,7 @@ describe('createMemoryTool', () => {
         const tool = make(store)
         state.enabled = false
         expect(await tool.execute({ action: 'save', content: 'x' }, ctx)).toBe(
-            'Error: the user turned memory off.'
+            'Error: the user turned off saving memories.'
         )
         expect(rows.size).toBe(0)
     })
@@ -201,38 +225,75 @@ describe('loadAccountContext', () => {
         return user.id
     }
 
-    it('reads only the rules that are on and the memories of this user, newest first', async () => {
+    it('reads the memories that are on of this user only, newest first, split by source', async () => {
         const userId = await makeUser(true)
         const otherId = await makeUser(true)
-        await prisma.userRule.createMany({
+        await prisma.userMemory.createMany({
             data: [
-                { userId, name: 'b-on', body: 'on' },
-                { userId, name: 'a-off', body: 'off', enabled: false },
-                { userId: otherId, name: 'theirs', body: 'not mine' },
+                { userId, content: 'old rule', createdAt: new Date('2026-01-01') },
+                { userId, content: 'rule off', enabled: false },
+                {
+                    userId,
+                    content: 'older note',
+                    source: 'agent',
+                    createdAt: new Date('2026-01-02'),
+                },
+                { userId, content: 'note off', source: 'agent', enabled: false },
+                { userId: otherId, content: 'not mine' },
+                { userId: otherId, content: 'their note', source: 'agent' },
             ],
         })
+        await prisma.userMemory.create({ data: { userId, content: 'new rule' } })
         await prisma.userMemory.create({
-            data: { userId, content: 'older', updatedAt: new Date('2026-01-01') },
+            data: { userId, content: 'newer note', source: 'agent' },
         })
-        await prisma.userMemory.create({ data: { userId, content: 'newer' } })
-        await prisma.userMemory.create({ data: { userId: otherId, content: 'their memory' } })
 
         const context = await loadAccountContext(userId)
-        expect(context.rules).toEqual([{ name: 'b-on', body: 'on', enabled: true }])
+        expect(context.userMemories).toEqual(['new rule', 'old rule'])
         expect(context.memoryEnabled).toBe(true)
-        expect(context.memories.map((row) => row.content)).toEqual(['newer', 'older'])
+        expect(context.memories.map((row) => row.content)).toEqual(['newer note', 'older note'])
     })
 
-    it('reads no memories while memory is off, and nothing with no user', async () => {
+    it("reads the user's memories but not December's while saving is off (M4)", async () => {
         const userId = await makeUser(false)
-        await prisma.userMemory.create({ data: { userId, content: 'kept but not read' } })
+        await prisma.userMemory.createMany({
+            data: [
+                { userId, content: 'kept but not read', source: 'agent' },
+                { userId, content: 'always followed' },
+            ],
+        })
         const context = await loadAccountContext(userId)
         expect(context.memoryEnabled).toBe(false)
         expect(context.memories).toEqual([])
+        expect(context.userMemories).toEqual(['always followed'])
         expect(await loadAccountContext(undefined)).toEqual({
-            rules: [],
+            userMemories: [],
             memoryEnabled: false,
             memories: [],
         })
+    })
+
+    it("lets the database store change only December's own memories (M5)", async () => {
+        const userId = await makeUser(true)
+        const mine = await prisma.userMemory.create({ data: { userId, content: 'use bun' } })
+        const note = await prisma.userMemory.create({
+            data: { userId, content: 'uses pnpm', source: 'agent' },
+        })
+        expect(await prismaMemoryStore.update(userId, mine.id, 'changed')).toBe(false)
+        expect(await prismaMemoryStore.remove(userId, mine.id)).toBe(false)
+        expect((await prisma.userMemory.findUnique({ where: { id: mine.id } }))?.content).toBe(
+            'use bun'
+        )
+        expect(await prismaMemoryStore.update(userId, note.id, 'uses pnpm 9')).toBe(true)
+        expect(await prismaMemoryStore.remove(userId, note.id)).toBe(true)
+        const saved = await prismaMemoryStore.create({
+            userId,
+            content: 'new note',
+            sessionId: null,
+            sessionTitle: null,
+        })
+        expect((await prisma.userMemory.findUnique({ where: { id: saved.id } }))?.source).toBe(
+            'agent'
+        )
     })
 })

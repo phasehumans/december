@@ -257,6 +257,30 @@ export type GetUserRunDefaults = {
     userId: string
 }
 
+/** a session whose run state changed (R2) */
+export type SessionStatusChange = {
+    sessionId: string
+}
+
+/** the user-level `session_status` socket event: the run state of one session (R2) */
+export type SessionStatusEvent = {
+    sessionId: string
+    vmStatus: string
+    needsAnswer: boolean
+}
+
+/** the event and the user whose tabs get it */
+export type RelayedSessionStatus = {
+    userId: string
+    status: SessionStatusEvent
+}
+
+export type MarkRunAccepted = {
+    sessionId: string
+    /** the run the server claimed for this session */
+    runId: string
+}
+
 export type ResolveOwnKeyModel = {
     userId: string
     provider?: string
@@ -790,6 +814,10 @@ export type HandleRunEvent = {
         /** on AgentEnd: the run was stopped (#637), with the reason ('user' | 'limit') */
         stopped?: unknown
         reason?: unknown
+        /** on AgentEnd: the run waits for the user ('step_limit' | 'question', ST1-B, ST6-B) */
+        waiting?: unknown
+        /** on AgentEnd: the worker shut down and handed the run to another one (ST5-B) */
+        handedOff?: unknown
         /** on SpendLimitReached (#638): the limit the charge or the start reached */
         kind?: unknown
     }

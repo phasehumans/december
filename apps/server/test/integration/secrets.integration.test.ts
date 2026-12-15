@@ -325,6 +325,117 @@ describe('secrets api: the limit of secrets for each user', () => {
     })
 })
 
+describe('secrets api: a few secrets saved together (test login)', () => {
+    let user: TestUser
+
+    beforeAll(async () => {
+        user = await newUser('batch')
+    })
+
+    it('saves the test login of one repository, encrypted, and gives no value back', async () => {
+        const res = await call(user, 'post', '/batch').send({
+            repoFullName: 'Acme/Web',
+            secrets: [
+                { name: 'TEST_LOGIN_EMAIL', value: 'qa@acme.dev' },
+                { name: 'TEST_LOGIN_PASSWORD', value: 'pw-1' },
+            ],
+        })
+        expect(res.status).toBe(201)
+        expect(JSON.stringify(res.body)).not.toContain('pw-1')
+        expect(
+            res.body.data.secrets.map((row: { name: string; repoFullName: string }) => [
+                row.name,
+                row.repoFullName,
+            ])
+        ).toEqual([
+            ['TEST_LOGIN_EMAIL', 'acme/web'],
+            ['TEST_LOGIN_PASSWORD', 'acme/web'],
+        ])
+        const sandbox = await secretsService.getAllDecryptedSecrets({
+            userId: user.userId,
+            repoFullName: 'acme/web',
+        })
+        expect(sandbox).toContainEqual({ key: 'TEST_LOGIN_PASSWORD', value: 'pw-1' })
+        const audits = await auditActions(user.userId)
+        expect(audits.map((row) => row.action)).toEqual(['secret.created', 'secret.created'])
+    })
+
+    it('saves a name that is there again as an update', async () => {
+        const res = await call(user, 'post', '/batch').send({
+            repoFullName: 'acme/web',
+            secrets: [{ name: 'TEST_LOGIN_PASSWORD', value: 'pw-2' }],
+        })
+        expect(res.status).toBe(201)
+        const rows = await prisma.secret.findMany({
+            where: { userId: user.userId, name: 'TEST_LOGIN_PASSWORD' },
+        })
+        expect(rows).toHaveLength(1)
+        expect(secretsService.decrypt({ encryptedText: rows[0]!.value })).toBe('pw-2')
+    })
+
+    it('refuses an empty list, a name twice, a bad name or too many, and saves none', async () => {
+        const before = await prisma.secret.count({ where: { userId: user.userId } })
+        const bodies = [
+            { secrets: [] },
+            {
+                secrets: [
+                    { name: 'A', value: '1' },
+                    { name: 'A', value: '2' },
+                ],
+            },
+            {
+                secrets: [
+                    { name: 'GOOD', value: '1' },
+                    { name: 'PATH', value: '2' },
+                ],
+            },
+            { secrets: Array.from({ length: 11 }, (_, i) => ({ name: `N_${i}`, value: 'v' })) },
+            { secrets: [{ name: 'GOOD', value: '1', userId: 'x' }] },
+            { secrets: [{ name: 'GOOD', value: '1' }], repoFullName: 'not a repo' },
+        ]
+        for (const body of bodies) {
+            const res = await call(user, 'post', '/batch').send(body)
+            expect(res.status).toBe(400)
+        }
+        expect(await prisma.secret.count({ where: { userId: user.userId } })).toBe(before)
+    })
+
+    it('refuses a save past the limit as a whole', async () => {
+        const full = await newUser('batch-limit')
+        await prisma.secret.createMany({
+            data: Array.from({ length: SECRETS_PER_USER_MAX - 1 }, (_, i) => ({
+                userId: full.userId,
+                name: `FILL_${i}`,
+                value: secretsService.encrypt({ text: 'x' }),
+            })),
+        })
+        const res = await call(full, 'post', '/batch').send({
+            secrets: [
+                { name: 'TEST_LOGIN_EMAIL', value: 'a' },
+                { name: 'TEST_LOGIN_PASSWORD', value: 'b' },
+            ],
+        })
+        expect(res.status).toBe(400)
+        expect(await prisma.secret.count({ where: { userId: full.userId } })).toBe(
+            SECRETS_PER_USER_MAX - 1
+        )
+        const update = await call(full, 'post', '/batch').send({
+            secrets: [
+                { name: 'FILL_0', value: 'new' },
+                { name: 'TEST_LOGIN_EMAIL', value: 'a' },
+            ],
+        })
+        expect(update.status).toBe(201)
+    })
+
+    it('needs a sign-in', async () => {
+        const res = await call(null, 'post', '/batch').send({
+            secrets: [{ name: 'A', value: '1' }],
+        })
+        expect(res.status).toBe(401)
+    })
+})
+
 describe('secrets api: reading values is rate limited', () => {
     it('refuses the 61st read in 15 minutes for one user, and not for another user', async () => {
         const user = await newUser('rate')

@@ -17,8 +17,6 @@ import { cn } from '@/shared/lib/utils'
 
 // the fade of the Super Crew card picture (SuperCrewCard.tsx FADE_MASK)
 const CLI_FADE_MASK = 'radial-gradient(125% 105% at 50% 38%, #000 58%, transparent 99%)'
-// the terminal is wider than the card: fade its right edge out, so it is not cut (R11)
-const CLI_RIGHT_FADE_MASK = 'linear-gradient(to right, #000 80%, transparent 98%)'
 
 export const SidebarFooter: React.FC<
     SidebarFooterProps & { user?: { name?: string }; onSignOut?: () => void }
@@ -157,19 +155,12 @@ export const SidebarFooter: React.FC<
                             style={{ WebkitMaskImage: CLI_FADE_MASK, maskImage: CLI_FADE_MASK }}
                         >
                             {/* the same terminal mock as the onboarding CLI card, on a neutral grey ground */}
-                            <div
-                                className="absolute inset-0"
-                                style={{
-                                    WebkitMaskImage: CLI_RIGHT_FADE_MASK,
-                                    maskImage: CLI_RIGHT_FADE_MASK,
-                                }}
-                            >
-                                <OnboardingTerminalMock
-                                    stage={500}
-                                    marginLeft={0.056}
-                                    marginTop={0.09}
-                                />
-                            </div>
+                            {/* the window runs off the right edge, like the landing pictures: no fade there */}
+                            <OnboardingTerminalMock
+                                stage={500}
+                                marginLeft={0.056}
+                                marginTop={0.09}
+                            />
                         </a>
                         <div className="flex flex-col px-2.5 pt-2 pb-2.5">
                             {/* Command box with copy button */}

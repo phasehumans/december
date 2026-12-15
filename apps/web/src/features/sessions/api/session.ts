@@ -40,6 +40,9 @@ export type BackendSession = {
     createdBy?: string | null
     createdByName?: string | null
     vmStatus?: 'PROVISIONING' | 'RUNNING' | 'STOPPED' | 'PAUSED' | 'FAILED' | string | null
+    /** GET /session/:id only: a run is queued or works (the run mark), also before the
+     * worker saved a status (R5) */
+    isRunActive?: boolean
     /** GET /session/:id only: the sandbox (Computer) state */
     sandboxStatus?: 'STARTING' | 'RUNNING' | 'PAUSED' | 'STOPPED' | string | null
     status?: string | null
@@ -163,6 +166,8 @@ export interface SessionContextUse {
     percent: number | null
     messages: number
     model: string | null
+    /** the model's name ("Claude Sonnet 5.5"), null when the model list does not have it */
+    modelLabel?: string | null
 }
 
 export interface SessionUsageTotals {
@@ -172,6 +177,7 @@ export interface SessionUsageTotals {
     costInCents: number
     byModel: Array<{
         model: string
+        modelLabel?: string | null
         billingSource: 'CREDITS' | 'OWN_KEY'
         requests: number
         totalTokens: number
@@ -218,6 +224,8 @@ export interface BackendPullRequest {
     prUpdatedAt: string | null
     /** the run state of the session: Running and Stop on the row */
     vmStatus?: string | null
+    /** the agent waits for an answer: Needs answer wins over Running (R1) */
+    needsAnswer?: boolean
     sandboxStatus?: string | null
     /** archived on merge or by hand. merged and closed rows stay listed when archived */
     isArchived?: boolean

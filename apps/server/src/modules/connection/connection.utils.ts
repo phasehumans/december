@@ -1,5 +1,5 @@
 import { checkMcpUrl, parseSkillContent } from '@december/shared'
-import { RULE_MAX_BYTES, RULE_NAME_PATTERN, utf8Bytes } from '@december/shared/agent-context'
+import { USER_MEMORY_MAX_BYTES, utf8Bytes } from '@december/shared/agent-context'
 import { decryptText, encryptText } from '@december/shared/crypto'
 import { GitProviderError } from '@december/shared/git'
 
@@ -225,43 +225,22 @@ export const toFoundMcps = (text: string): FoundMcp[] => {
     return found.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/**
- * The account rule a rule file of a repository becomes: named after the repository and the
- * file ("web-agents" for AGENTS.md of acme/web), in the rule name rules.
- */
-export const ruleNameFor = (repoFullName: string, path: string): string => {
-    const repo = repoFullName.split('/').pop() ?? 'repo'
-    const file = path.replace(/\.md$/i, '')
-    const name = `${repo}-${file}`
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-+|-+$/g, '')
-    const short = name.slice(0, 64).replace(/-+$/, '')
-    return RULE_NAME_PATTERN.test(short) ? short : 'repo-rules'
-}
-
-/** a rule file of a repository as an import row */
-export const toFoundRule = (
-    repoFullName: string,
-    path: string,
-    file: RepoTextFile | null
-): FoundRule => {
-    const name = ruleNameFor(repoFullName, path)
+/** a rule file of a repository as an import row. it becomes a memory from the user (M1) */
+export const toFoundRule = (path: string, file: RepoTextFile | null): FoundRule => {
     const unusable = (reason: string): FoundRule => ({
         path,
-        name,
+        name: path,
         body: null,
         importable: false,
         reason,
     })
     if (!file) return unusable('The file could not be read.')
-    if (file.content === null || utf8Bytes(file.content) > RULE_MAX_BYTES) {
-        return unusable('The file is larger than 16 KiB.')
+    if (file.content === null || utf8Bytes(file.content) > USER_MEMORY_MAX_BYTES) {
+        return unusable(`The file is larger than ${USER_MEMORY_MAX_BYTES / 1024} KiB.`)
     }
     const body = file.content.trim()
     if (!body) return unusable('The file is empty.')
-    return { path, name, body, importable: true }
+    return { path, name: path, body, importable: true }
 }
 
 /** a rule row of the preview: the text stays on the server */

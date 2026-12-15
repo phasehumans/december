@@ -29,6 +29,8 @@ export interface PullRequestRow {
     tags: string[]
     /** the run state of the session (RUNNING, PROVISIONING, ...), when known */
     vmStatus: string | null
+    /** the agent waits for an answer: Needs answer wins over Running (R1) */
+    needsAnswer: boolean
     /** the Computer: Stop session also shows while only the sandbox is up */
     sandboxStatus: string | null
     isArchived: boolean
@@ -98,6 +100,7 @@ export const toPullRequestRows = (pullRequests: BackendPullRequest[]): PullReque
         createdAt: pr.prOpenedAt ?? pr.createdAt,
         tags: pr.tags || [],
         vmStatus: pr.vmStatus ?? null,
+        needsAnswer: pr.needsAnswer === true,
         sandboxStatus: pr.sandboxStatus ?? null,
         isArchived: Boolean(pr.isArchived),
         pinnedAt: pr.pinnedAt ?? null,
@@ -121,6 +124,7 @@ export const pullRequestRowAsSession = (row: PullRequestRow): BackendSession => 
     prBranch: row.branch,
     tags: row.tags,
     vmStatus: row.vmStatus,
+    needsAnswer: row.needsAnswer,
     sandboxStatus: row.sandboxStatus,
     isArchived: row.isArchived,
     isPinned: Boolean(row.pinnedAt),

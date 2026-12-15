@@ -1,13 +1,18 @@
-import { MEMORIES_PER_USER_MAX, MEMORY_MAX_CHARS } from '@december/shared/agent-context'
-import { Brain, Pencil, ScrollText } from 'lucide-react'
+import {
+    MEMORIES_PER_USER_MAX,
+    MEMORY_MAX_CHARS,
+    USER_MEMORY_MAX_BYTES,
+    utf8Bytes,
+} from '@december/shared/agent-context'
+import { Pencil } from 'lucide-react'
 import React from 'react'
+import { Link } from 'react-router-dom'
 
 import { useMemories } from '../hooks/useAccountContext'
 import { connectionErrorMessage } from '../hooks/useConnectionsData'
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
 
 import {
-    AddMenuButton,
     ConfirmModal,
     EmptyRow,
     FormError,
@@ -26,7 +31,6 @@ import {
     matchesQuery,
     textareaClass,
 } from './ConnectionsUi'
-import { NEW_RULE_PATH, RulesSection } from './RulesTab'
 
 import type { ApiMemory } from '../api/memory'
 
@@ -35,19 +39,50 @@ import {
     listEmptyClass,
     listHeaderClass,
     sectionGapClass,
-    toolbarOutlineButtonClass,
 } from '@/features/profile/components/settingsStyles'
+import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { Modal } from '@/shared/components/ui/Modal'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-/** where a memory came from: the session that saved it, or the user */
-const sourceLabel = (memory: ApiMemory) =>
-    memory.source === 'user' ? 'You' : memory.sessionTitle || 'A session'
+/** the first line of a memory with text: the list shows only that (M2) */
+const firstLine = (content: string) =>
+    content
+        .split('\n')
+        .map((line) => line.trim())
+        .find(Boolean) ?? ''
 
-/** the Memory tab (U5-A): one search, then the Rules section and the Memories section */
+/** bytes below 1 KiB show as bytes, so a short memory does not read as 0.0 KiB */
+const formatSize = (bytes: number) =>
+    bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`
+
+/**
+ * Where a memory came from (M6): You, or the session that saved it, as a link to the session.
+ * The link does not open the row's editor.
+ */
+const MemorySource: React.FC<{ memory: ApiMemory }> = ({ memory }) => {
+    if (memory.source === 'user') return <>You</>
+    const title = memory.sessionTitle || 'A session'
+    if (!memory.sessionId) return <>{title}</>
+    return (
+        <Link
+            to={sessionPath(memory.sessionId)}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="hover:text-[#D6D5C9] hover:underline underline-offset-2"
+        >
+            {title}
+        </Link>
+    )
+}
+
+/**
+ * The Memory tab (M1-M11): one flat list of what December remembers, newest first. Memories
+ * from the user are followed like the old rules; December's own are read only while "Let
+ * December save memories" is on. Every memory has a switch.
+ */
 export const MemoryTab: React.FC = () => {
-    const { addParam, openAdd, closeAdd, navigate } = useConnectionsNav()
+    const { addParam, openAdd, closeAdd } = useConnectionsNav()
     const {
         enabled,
         memories,
@@ -57,6 +92,7 @@ export const MemoryTab: React.FC = () => {
         setEnabled,
         addMemory,
         updateMemory,
+        setMemoryOn,
         deleteMemory,
         deleteAll,
     } = useMemories()
@@ -76,67 +112,32 @@ export const MemoryTab: React.FC = () => {
         matchesQuery(query, memory.content, memory.sessionTitle ?? undefined)
     )
     const isFull = memories.length >= MEMORIES_PER_USER_MAX
+    /** a memory the next session reads: on, and December's own only while saving is on */
+    const isRead = (memory: ApiMemory) => memory.enabled && (memory.source === 'user' || enabled)
 
     const isPhone = useIsPhone()
-    const memorySwitch = (
+    const saveSwitch = (
         <Switch
             checked={enabled}
             disabled={isLoading || loadFailed}
-            label="Use memory in cloud sessions"
+            label="Let December save memories"
             onChange={(on) => run(setEnabled(on), 'Could not change memory')}
         />
     )
 
     return (
         <div className={cn('flex flex-col', sectionGapClass)}>
-            {/* one search for both sections (Q3), with the add buttons beside it like the
-                other tabs (CN2). phones: one + Add with a small menu */}
+            {/* one search and one add button, like the other tabs (M6) */}
             <div className="flex items-center gap-2">
-                <SearchInput
-                    value={query}
-                    onChange={setQuery}
-                    placeholder="Search rules and memories"
-                />
-                {isPhone ? (
-                    <AddMenuButton
-                        items={[
-                            {
-                                label: 'Rule',
-                                icon: ScrollText,
-                                onClick: () => navigate(NEW_RULE_PATH),
-                            },
-                            { label: 'Memory', icon: Brain, onClick: () => openAdd() },
-                        ]}
-                    />
-                ) : (
-                    <>
-                        <span className="flex-1" />
-                        <button
-                            type="button"
-                            onClick={() => navigate(NEW_RULE_PATH)}
-                            className={toolbarOutlineButtonClass}
-                        >
-                            Add rule
-                        </button>
-                        <PrimaryButton onClick={() => openAdd()}>Add memory</PrimaryButton>
-                    </>
-                )}
+                <SearchInput value={query} onChange={setQuery} placeholder="Search memories" />
+                <span className="hidden md:block flex-1" />
+                <PrimaryButton onClick={() => openAdd()}>Add memory</PrimaryButton>
             </div>
-
-            <RulesSection query={query} />
 
             <section className="flex flex-col" aria-label="Memories">
                 <SettingsSectionHeading
                     title="Memories"
-                    description={
-                        <>
-                            <span className="hidden md:inline">
-                                What December saved about your work.{' '}
-                            </span>
-                            {memories.length} of {MEMORIES_PER_USER_MAX}
-                            <span className="hidden md:inline">.</span>
-                        </>
-                    }
+                    description={`${memories.length} of ${MEMORIES_PER_USER_MAX}`}
                     action={
                         <MoreMenu
                             label="Memory options"
@@ -151,29 +152,23 @@ export const MemoryTab: React.FC = () => {
                         />
                     }
                 />
-                {/* phones: no room for the words beside the heading, and a switch with no
-                    words says nothing. it gets its own line */}
+                {/* phones: the switch gets its own line; desktop: a settings row of its own */}
                 {isPhone ? (
                     <div className="flex items-center justify-between gap-3 mb-2.5 text-[13px] text-[#9A9998]">
-                        <span>Use in cloud sessions</span>
-                        {memorySwitch}
+                        <span>Let December save memories</span>
+                        {saveSwitch}
                     </div>
                 ) : (
-                    // desktop: a settings row of its own, not part of the heading (CN3)
                     <ListBox className="mb-2.5">
                         <div className="flex items-center justify-between gap-3 px-4 py-3 text-[13px] text-[#D6D5C9]">
-                            <span>Use in cloud sessions</span>
-                            {memorySwitch}
+                            <span>Let December save memories</span>
+                            {saveSwitch}
                         </div>
                     </ListBox>
                 )}
                 <div className="flex flex-col gap-2.5">
                     <FormError>{actionError}</FormError>
-                    <ListBox
-                        className={cn(
-                            !enabled && !isLoading && memories.length > 0 && 'opacity-60'
-                        )}
-                    >
+                    <ListBox>
                         {isLoading ? (
                             <ListSkeleton />
                         ) : loadFailed ? (
@@ -198,27 +193,44 @@ export const MemoryTab: React.FC = () => {
                                     <span className="hidden md:block flex-1">Memory</span>
                                     <span className="hidden md:block w-[150px]">From</span>
                                     <span className="hidden md:block w-[64px]">Saved</span>
-                                    <span className="hidden md:block w-[56px]" />
+                                    <span className="hidden md:block w-[76px]" />
                                 </div>
                                 <ListRows>
                                     {filtered.map((memory) => (
                                         <ListRow key={memory.id} onClick={() => setEditing(memory)}>
                                             <span className="flex-1 min-w-0 flex flex-col">
-                                                <span className="text-[#D6D5C9] truncate">
-                                                    {memory.content}
+                                                <span
+                                                    className={cn(
+                                                        'truncate',
+                                                        isRead(memory)
+                                                            ? 'text-[#D6D5C9]'
+                                                            : 'text-[#7B7A79]'
+                                                    )}
+                                                >
+                                                    {firstLine(memory.content)}
                                                 </span>
                                                 <span className="md:hidden text-[12px] text-[#7B7A79] truncate">
-                                                    {formatShortDate(memory.updatedAt)} ·{' '}
-                                                    {sourceLabel(memory)}
+                                                    {formatShortDate(memory.createdAt)} ·{' '}
+                                                    <MemorySource memory={memory} />
                                                 </span>
                                             </span>
                                             <span className="hidden md:block w-[150px] truncate text-[12.5px] text-[#7B7A79]">
-                                                {sourceLabel(memory)}
+                                                <MemorySource memory={memory} />
                                             </span>
                                             <span className="hidden md:block w-[64px] text-[12.5px] text-[#7B7A79]">
-                                                {formatShortDate(memory.updatedAt)}
+                                                {formatShortDate(memory.createdAt)}
                                             </span>
-                                            <span className="md:w-[56px] flex justify-end">
+                                            <span className="flex items-center justify-end gap-2 md:w-[76px]">
+                                                <Switch
+                                                    checked={memory.enabled}
+                                                    label={`Turn ${firstLine(memory.content)} on or off`}
+                                                    onChange={(on) =>
+                                                        run(
+                                                            setMemoryOn(memory.id, on),
+                                                            'Could not update the memory'
+                                                        )
+                                                    }
+                                                />
                                                 <MoreMenu
                                                     label="Memory row options"
                                                     items={[
@@ -260,7 +272,7 @@ export const MemoryTab: React.FC = () => {
             <ConfirmModal
                 isOpen={deleting !== null}
                 title="Delete this memory?"
-                body={deleting?.content}
+                body={deleting ? firstLine(deleting.content) : undefined}
                 confirmLabel="Delete"
                 onClose={() => setDeleting(null)}
                 onConfirm={() => {
@@ -271,7 +283,7 @@ export const MemoryTab: React.FC = () => {
             <ConfirmModal
                 isOpen={isDeletingAll}
                 title={`Delete all ${memories.length} memories?`}
-                body="The agent forgets what it saved. You cannot undo this."
+                body="Yours and December's. You cannot undo this."
                 confirmLabel="Delete all"
                 onClose={() => setIsDeletingAll(false)}
                 onConfirm={() => {
@@ -283,6 +295,10 @@ export const MemoryTab: React.FC = () => {
     )
 }
 
+/**
+ * The Add and Edit memory dialog (M11): a tall text box for long text. A memory the user
+ * writes is up to 16 KiB; one December saved stays at 500 characters (M7).
+ */
 const MemoryForm: React.FC<{
     existing: ApiMemory | null
     isFull: boolean
@@ -294,7 +310,12 @@ const MemoryForm: React.FC<{
     const [error, setError] = React.useState<string | null>(null)
 
     const text = content.trim()
-    const isOver = text.length > MEMORY_MAX_CHARS
+    const isAgentMemory = existing?.source === 'agent'
+    const size = isAgentMemory ? text.length : utf8Bytes(text)
+    const isOver = isAgentMemory ? size > MEMORY_MAX_CHARS : size > USER_MEMORY_MAX_BYTES
+    const counter = isAgentMemory
+        ? `${size} / ${MEMORY_MAX_CHARS}`
+        : `${formatSize(size)} / ${USER_MEMORY_MAX_BYTES / 1024} KiB`
     const unchanged = Boolean(existing && text === existing.content)
     const blockedFull = !existing && isFull
 
@@ -316,10 +337,9 @@ const MemoryForm: React.FC<{
             isOpen
             onClose={onClose}
             title={existing ? 'Edit memory' : 'Add memory'}
-            description="One short fact the agent keeps across sessions."
             variant="premium"
             showLogo={false}
-            maxWidth="max-w-[460px]"
+            maxWidth="max-w-[600px]"
             sheetOnPhone
         >
             <form
@@ -342,17 +362,20 @@ const MemoryForm: React.FC<{
                                 isOver ? 'text-[#F87171]' : 'text-[#7B7A79]'
                             )}
                         >
-                            {text.length} / {MEMORY_MAX_CHARS}
+                            {counter}
                         </span>
                     </div>
                     <textarea
                         id="memory-content"
                         autoFocus
-                        rows={4}
+                        rows={12}
                         value={content}
-                        placeholder="Prefers bun over npm"
+                        placeholder="Use bun, never npm or yarn."
                         onChange={(e) => setContent(e.target.value)}
-                        className={cn(textareaClass, 'font-sans')}
+                        className={cn(
+                            textareaClass,
+                            'font-sans min-h-[220px] max-h-[60vh] overflow-y-auto resize-y'
+                        )}
                     />
                     {blockedFull && (
                         <FormError>

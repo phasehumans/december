@@ -1,10 +1,5 @@
 import { prisma } from '@december/database'
-import {
-    SCREEN_STATE_TTL_SECONDS,
-    SCREEN_USER_USED_TTL_SECONDS,
-    readSavedPreviewPort,
-    screenKeys,
-} from '@december/shared'
+import { SCREEN_STATE_TTL_SECONDS, readSavedPreviewPort, screenKeys } from '@december/shared'
 
 import { redisClient } from '../../config/redis'
 
@@ -18,16 +13,6 @@ async function readTimeZone(sessionId: string): Promise<string | null> {
         console.warn('[ScreenTools] could not read the time zone:', error)
         return null
     })
-}
-
-/** the agent's next computer or browser step says the user changed the screen */
-async function markUserUsed(sessionId: string): Promise<void> {
-    if (!redisClient || redisClient.status !== 'ready') return
-    await redisClient
-        .set(screenKeys.userUsed(sessionId), '1', 'EX', SCREEN_USER_USED_TTL_SECONDS)
-        .catch((error: unknown) => {
-            console.warn('[ScreenTools] could not mark the screen as used:', error)
-        })
 }
 
 /** a screen that did not come back: the tab shows it off, and Start starts it again */
@@ -126,7 +111,6 @@ async function createScreenshotArtifact(data: NewScreenshotArtifact) {
 
 export const screenToolsRepository = {
     readTimeZone,
-    markUserUsed,
     forgetScreenState,
     takeStartLock,
     releaseStartLock,

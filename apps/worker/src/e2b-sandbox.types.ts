@@ -81,6 +81,11 @@ export interface RunAgentSessionInput {
     steering?: RunSteering
     /** the sandbox of this run replaced another one: the words the agent reads first */
     sandboxNote?: string
+    /**
+     * aborted when the worker shuts down and hands this run to another worker (ST5-B): the
+     * agent stops, and a continue run is queued
+     */
+    handOffSignal?: AbortSignal
 }
 
 export interface DestroySandboxInput {

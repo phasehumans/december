@@ -1,8 +1,9 @@
+import { CONTINUE_PROMPT } from '@december/shared/run-waiting'
 import React from 'react'
 
 import { ComputerStepsRow } from './ComputerStepRows'
 import { ErrorCard } from './ErrorCard'
-import { InteractiveQuestionCard } from './InteractiveQuestionCard'
+import { formatQuestionAnswer, InteractiveQuestionCard } from './InteractiveQuestionCard'
 import { ReplyMarkdown } from './ReplyMarkdown'
 import { SetupStepRows } from './SetupStepRows'
 import {
@@ -54,6 +55,11 @@ interface AssistantTurnProps {
     sessionId?: string | null
     /** sends the last message of the user again; only the last turn has it */
     onRetry?: () => void
+    /**
+     * sends a message the way the prompt box does: Continue at the step limit (ST1-B) and the
+     * answer of a parked question (ST6-B). Only the last turn has it, while no run works
+     */
+    onSend?: (prompt: string) => void
 }
 
 /** the small spinner of a button at work ("Creating…") */
@@ -65,6 +71,30 @@ const ButtonSpinner: React.FC = () => (
 )
 
 const TEST_APP_FAILURE = 'Could not send. Try again from the prompt box.'
+
+// the small secondary button of the chat cards (SECONDARY in ErrorCard)
+const SECONDARY_BUTTON =
+    'shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer transition-colors'
+
+/**
+ * ST1-B: the run used all its steps before the task was done. Continue starts a new run of
+ * the session with a short "Continue", as a message from the box does; the last turn only
+ */
+const StepLimitRow: React.FC<{ onContinue?: () => void }> = ({ onContinue }) => (
+    <div
+        data-testid="step-limit-row"
+        className="my-1 flex min-w-0 items-center gap-2.5 text-[12.5px] text-[#8E8D8C]"
+    >
+        <span className="h-px flex-1 bg-[#2A2A2D]" />
+        <span>Step limit reached</span>
+        {onContinue && (
+            <button type="button" onClick={onContinue} className={SECONDARY_BUTTON}>
+                Continue
+            </button>
+        )}
+        <span className="h-px flex-1 bg-[#2A2A2D]" />
+    </div>
+)
 
 /**
  * the grey line under the overview row when "Create pull request" fails (PR1-B): "Could not
@@ -225,7 +255,8 @@ const itemRow = (
     newest: boolean,
     live: boolean,
     sessionId?: string | null,
-    onRetry?: () => void
+    onRetry?: () => void,
+    onSend?: (prompt: string) => void
 ): React.ReactNode => {
     switch (item.kind) {
         case 'thought':
@@ -247,15 +278,26 @@ const itemRow = (
             if (!Array.isArray(questions) || questions.length === 0) {
                 return <ToolStepRow block={item.block} />
             }
-            const answered = item.block.status === 'success'
+            // ST6-B: a parked question waits for its answer after its run ended. The answer
+            // goes out as a message, which starts the next run; once a later message exists
+            // (the last turn is another one) the card stays closed
+            const parked = item.block.parked === true
+            const answered = item.block.status === 'success' && !parked
             return (
                 <div className="my-1">
                     <InteractiveQuestionCard
+                        // the card of a question that parks while open starts again
+                        key={parked ? 'parked' : 'asked'}
                         sessionId={sessionId || ''}
                         questionId={item.block.toolCallId}
                         questions={questions}
                         initialAnswer={answered ? item.block.output : undefined}
-                        disabled={answered}
+                        disabled={answered || (parked && !onSend)}
+                        onSubmitAnswer={
+                            parked && onSend
+                                ? (answer) => onSend(formatQuestionAnswer(answer))
+                                : undefined
+                        }
                     />
                 </div>
             )
@@ -270,6 +312,8 @@ const itemRow = (
             return <NoticeDivider label="Context compacted" detail={item.summary} />
         case 'interrupt':
             return <NoticeDivider label="Stopped" />
+        case 'step_limit':
+            return <StepLimitRow onContinue={onSend ? () => onSend(CONTINUE_PROMPT) : undefined} />
         case 'error':
             return (
                 <div className="my-1">
@@ -290,10 +334,18 @@ const ItemRows: React.FC<{
     live: boolean
     sessionId?: string | null
     onRetry?: () => void
-}> = ({ items, live, sessionId, onRetry }) => (
+    onSend?: (prompt: string) => void
+}> = ({ items, live, sessionId, onRetry, onSend }) => (
     <>
         {items.map((item, index) => {
-            const node = itemRow(item, live && index === items.length - 1, live, sessionId, onRetry)
+            const node = itemRow(
+                item,
+                live && index === items.length - 1,
+                live,
+                sessionId,
+                onRetry,
+                onSend
+            )
             if (node === null) return null
             if (!live) return <React.Fragment key={item.key}>{node}</React.Fragment>
             return (
@@ -358,6 +410,7 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
     finishesPlan,
     sessionId,
     onRetry,
+    onSend,
 }) => {
     const items = React.useMemo(
         () => buildTurnItems(messages, planOpenBefore),
@@ -409,14 +462,20 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
             ) : (
                 <ItemRows items={layout.steps} live={false} sessionId={sessionId} />
             )}
-            <ItemRows items={layout.questions} live={false} sessionId={sessionId} />
+            <ItemRows items={layout.questions} live={false} sessionId={sessionId} onSend={onSend} />
             {layout.reply.length > 0 && (
                 <div className="flex min-w-0 flex-col">
                     <ItemRows items={layout.reply} live={false} sessionId={sessionId} />
                 </div>
             )}
             <TurnOverview messages={messages} finishesPlan={finishesPlan} sessionId={sessionId} />
-            <ItemRows items={layout.tail} live={false} sessionId={sessionId} onRetry={onRetry} />
+            <ItemRows
+                items={layout.tail}
+                live={false}
+                sessionId={sessionId}
+                onRetry={onRetry}
+                onSend={onSend}
+            />
         </div>
     )
 }
@@ -434,5 +493,6 @@ export const AssistantTurn = React.memo(
         prev.promptCreatedAt === next.promptCreatedAt &&
         prev.finishesPlan === next.finishesPlan &&
         prev.sessionId === next.sessionId &&
-        prev.onRetry === next.onRetry
+        prev.onRetry === next.onRetry &&
+        prev.onSend === next.onSend
 )

@@ -13,9 +13,9 @@ import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
 
 import type { SandboxCommandOptions } from '../../src/modules/platform/platform.utils'
 
-// SZ1-C: a give back (button or the 30 min expiry) keeps the size; the real one is read, so a
-// size the user changed on the desktop (Right click > Screen size) is known to GET /screen
-describe('screen size after a take over', () => {
+// SZ1-C: syncScreenSize reads the real size of a live screen (after a restart: an older
+// template starts at 1024x768 whatever was asked), so GET /screen knows it
+describe('screen size read from the screen', () => {
     const stamp = Date.now()
     const sharedRedis = getRedisClient()
     const savedPublish = sharedRedis.publish
@@ -39,16 +39,14 @@ describe('screen size after a take over', () => {
             },
         })
 
-    /** a live screen, a take over that started 2 min ago, the size saved as the tab's */
-    const held = async (row: { id: string; vmId: string | null }, live = true) => {
+    /** a live screen (or none), the size saved as the tab's */
+    const saved = async (row: { id: string; vmId: string | null }, live = true) => {
         if (live) {
             await redis().set(
                 screenKeys.state(row.id),
                 JSON.stringify({ status: 'live', sandboxId: row.vmId, at: Date.now() - 60_000 })
             )
         }
-        await redis().set(screenKeys.control(row.id), 'user')
-        await redis().set(screenKeys.controlSince(row.id), String(Date.now() - 2 * 60_000))
         await redis().set(
             screenKeys.size(row.id),
             JSON.stringify({ width: 1024, height: 768, source: 'tab', at: Date.now() })
@@ -64,12 +62,7 @@ describe('screen size after a take over', () => {
             .map((event) => event.message)
             .filter((message) => message.type === 'ScreenSize')
 
-    const giveBack = (sessionId: string) =>
-        request(app)
-            .post(`/api/v1/session/${sessionId}/screen/control`)
-            .set('x-forwarded-for', getRandomIP())
-            .set('Authorization', `Bearer ${owner.token}`)
-            .send({ mode: 'agent' })
+    const sync = (sessionId: string) => screenService.syncScreenSize({ sessionId })
 
     beforeAll(async () => {
         sharedRedis.publish = (async (channel: string, message: string) => {
@@ -98,23 +91,16 @@ describe('screen size after a take over', () => {
             select: { id: true },
         })
         for (const row of rows) {
-            await redis().del(
-                screenKeys.state(row.id),
-                screenKeys.control(row.id),
-                screenKeys.controlSince(row.id),
-                screenKeys.size(row.id),
-                screenKeys.userUsed(row.id)
-            )
+            await redis().del(screenKeys.state(row.id), screenKeys.size(row.id))
         }
         await prisma.session.deleteMany({ where: { userId: owner.userId } })
         await cleanupTestUser({ id: owner.userId })
     })
 
-    it('Give back reads the size the user set on the desktop, saves it and tells the tabs', async () => {
-        const row = await session('give-back')
-        await held(row)
-        const res = await giveBack(row.id)
-        expect(res.status).toBe(200)
+    it('reads the size of the screen, saves it and tells the tabs', async () => {
+        const row = await session('changed')
+        await saved(row)
+        await sync(row.id)
         expect(commands.length).toBe(1)
         expect(commands[0]!.sandboxId).toBe(row.vmId!)
         expect(commands[0]!.command).toBe(READ_SCREEN_SIZE_SCRIPT)
@@ -122,8 +108,6 @@ describe('screen size after a take over', () => {
         expect(sizeEvents(row.id)).toEqual([
             { type: 'ScreenSize', sessionId: row.id, width: 1280, height: 800, source: 'user' },
         ])
-        // the row of the take over is still written
-        expect(await prisma.message.count({ where: { sessionId: row.id } })).toBe(1)
 
         const status = await request(app)
             .get(`/api/v1/session/${row.id}/screen`)
@@ -134,54 +118,33 @@ describe('screen size after a take over', () => {
 
     it('a size that did not change stays as it is, with no event', async () => {
         const row = await session('same')
-        await held(row)
+        await saved(row)
         answer = 'DECEMBER_SCREEN_SIZE:1024x768 tab 1\n'
-        expect((await giveBack(row.id)).status).toBe(200)
+        await sync(row.id)
         expect(commands.length).toBe(1)
         expect(await savedSize(row.id)).toMatchObject({ width: 1024, height: 768, source: 'tab' })
         expect(sizeEvents(row.id)).toEqual([])
     })
 
-    it('a take over that ran out (30 min) reads the size the same way', async () => {
-        const row = await session('ran-out')
-        await held(row)
-        await redis().del(screenKeys.control(row.id))
-        await screenService.sweepExpiredControls()
-        expect(commands.filter((item) => item.sandboxId === row.vmId).length).toBe(1)
-        expect(await savedSize(row.id)).toMatchObject({ width: 1280, height: 800 })
-    })
-
-    it('a screen that cannot say its size keeps the saved one, and still gives back', async () => {
+    it('a screen that cannot say its size keeps the saved one', async () => {
         const row = await session('read-fails')
-        await held(row)
+        await saved(row)
         answer = 'DECEMBER_SCREEN_SIZE:off\n'
-        const res = await giveBack(row.id)
-        expect(res.status).toBe(200)
-        expect(await redis().get(screenKeys.control(row.id))).toBeNull()
+        await sync(row.id)
         expect(await savedSize(row.id)).toMatchObject({ width: 1024, height: 768, source: 'tab' })
     })
 
     it('a paused sandbox or a screen that is off gets no command (it would wake it)', async () => {
         const paused = await session('paused', { sandboxStatus: 'PAUSED' })
-        await held(paused)
-        expect((await giveBack(paused.id)).status).toBe(200)
+        await saved(paused)
+        await sync(paused.id)
 
         const off = await session('screen-off')
-        await held(off, false)
-        expect((await giveBack(off.id)).status).toBe(200)
+        await saved(off, false)
+        await sync(off.id)
 
         expect(commands).toEqual([])
         // the size is never reset: the next start uses it
         expect(await savedSize(paused.id)).toMatchObject({ width: 1024, height: 768 })
-    })
-
-    it('a give back with no take over on record runs nothing', async () => {
-        const row = await session('not-held')
-        await redis().set(
-            screenKeys.state(row.id),
-            JSON.stringify({ status: 'live', sandboxId: row.vmId, at: Date.now() })
-        )
-        expect((await giveBack(row.id)).status).toBe(200)
-        expect(commands).toEqual([])
     })
 })

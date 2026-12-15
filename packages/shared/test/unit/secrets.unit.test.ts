@@ -5,9 +5,11 @@ import {
     SECRET_VALUE_MAX,
     checkSecretName,
     checkSecretValue,
+    checkTotpSecret,
     isReservedSecretName,
     isSandboxSecretName,
     toSecretName,
+    toTotpSecret,
 } from '../../src/secrets'
 
 describe('secret names', () => {
@@ -81,5 +83,29 @@ describe('secret values', () => {
             'Use 16,384 characters or fewer.'
         )
         expect(checkSecretValue('a\0b')).toBe('Remove the NUL characters from the value.')
+    })
+})
+
+describe('test login 2FA key', () => {
+    it('reads the setup key with spaces, dashes, padding and any case', () => {
+        expect(toTotpSecret(' jbsw y3dp-ehpk 3pxp ')).toBe('JBSWY3DPEHPK3PXP')
+        expect(toTotpSecret('JBSWY3DPEHPK3PXP====')).toBe('JBSWY3DPEHPK3PXP')
+    })
+
+    it('reads the key from the otpauth link of a QR code', () => {
+        expect(
+            toTotpSecret('otpauth://totp/App:qa%40app.dev?secret=jbswy3dpehpk3pxp&issuer=App')
+        ).toBe('JBSWY3DPEHPK3PXP')
+        expect(toTotpSecret('otpauth://totp/App?issuer=App')).toBe('')
+    })
+
+    it('takes a base32 key of 16 or more characters and says why others are refused', () => {
+        expect(checkTotpSecret('JBSWY3DPEHPK3PXP')).toBeNull()
+        expect(checkTotpSecret('')).toBe('Add the setup key.')
+        for (const key of ['JBSWY3DP', 'JBSWY3DPEHPK3PX1', '123456']) {
+            expect(checkTotpSecret(key)).toBe(
+                'Use the setup key of the 2FA app: 16 or more letters A-Z and digits 2-7.'
+            )
+        }
     })
 })

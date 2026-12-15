@@ -10,8 +10,10 @@ import {
     readPushedBranch,
     readSessionRunConfig,
     readUsageTokens,
+    readRunWaiting,
     readSessionSwitches,
     interruptChannel,
+    sessionStatusChannel,
     SPEND_LIMIT_CONTINUE,
     readSavedPreviewPort,
     readSeenPorts,
@@ -36,6 +38,7 @@ import { enqueueJob, publishEvent } from '@december/shared/queue'
 import { Queue } from 'bullmq'
 import Redis from 'ioredis'
 
+import { redisClient } from '../../config/redis'
 import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
@@ -44,6 +47,7 @@ import { escapeLike } from '../../shared/escape-like'
 import { deletePrefix, getBinaryFile, sessionPrefix } from '../../shared/project-storage'
 import {
     claimRun,
+    isRunMarked,
     leaveStopRequest,
     pushSteering,
     releaseRun as releaseRunMark,
@@ -111,6 +115,7 @@ import {
     NEW_SESSION_TITLE,
     readGithubRepo,
     readGithubBranch,
+    toSessionStatusEvent,
 } from './session.utils'
 
 import type {
@@ -216,6 +221,9 @@ import type {
     ContinueAtLimit,
     PromptAtLimit,
     InvalidateRecentSessions,
+    MarkRunAccepted,
+    RelayedSessionStatus,
+    SessionStatusChange,
 } from './session.types'
 import type { Prisma } from '@december/database'
 import type { SessionRunConfig, SpendLimitKind } from '@december/shared'
@@ -733,7 +741,10 @@ const recordUserPrompt = async (data: RecordUserPrompt): Promise<number | null> 
 const routePrompt = async (data: RoutePrompt): Promise<RoutedPrompt> => {
     const { userId, sessionId } = data
     const runId = await claimRun(sessionId)
-    if (runId) return { route: 'run', runId }
+    if (runId) {
+        await markRunAccepted({ sessionId, runId })
+        return { route: 'run', runId }
+    }
     const preferences = userId ? await sessionRepository.findUserPreferences(userId) : null
     return {
         route: decidePromptRoute({ runActive: true, mode: readMessageWhileWorking(preferences) }),
@@ -752,7 +763,10 @@ const deliverSteering = async (data: DeliverSteering): Promise<SteeringDelivery>
     for (let attempt = 0; attempt < 3; attempt += 1) {
         if (await pushSteering(sessionId, message)) return { delivery: 'steered', runId: null }
         const runId = await claimRun(sessionId)
-        if (runId) return { delivery: 'run', runId }
+        if (runId) {
+            await markRunAccepted({ sessionId, runId })
+            return { delivery: 'run', runId }
+        }
     }
     throw new AppError('could not send the message. try again', 503)
 }
@@ -763,13 +777,93 @@ const deliverSteering = async (data: DeliverSteering): Promise<SteeringDelivery>
  */
 const claimSessionRun = async (data: ClaimSessionRun): Promise<string | null> => {
     const { sessionId } = data
-    return claimRun(sessionId)
+    const runId = await claimRun(sessionId)
+    if (runId) await markRunAccepted({ sessionId, runId })
+    return runId
 }
 
-/** the run that routePrompt or deliverSteering marked was not queued: the mark is removed */
+/**
+ * The run that routePrompt, deliverSteering or claimSessionRun marked was not queued: the
+ * status goes back while the mark still holds the session, then the mark is removed
+ */
 const releaseRun = async (data: ReleaseRun) => {
     const { sessionId, runId } = data
+    const before = statusBeforeRun.get(runId)
+    statusBeforeRun.delete(runId)
+    try {
+        if (await sessionRepository.undoRunAccepted({ sessionId, vmStatus: before ?? null })) {
+            await announceSessionStatus({ sessionId })
+        }
+    } catch (error) {
+        // the worker never gets this run: a stop or the next run ends the status
+        console.error('[Session] could not undo the starting status', error)
+    }
     await releaseRunMark(sessionId, runId)
+}
+
+// R2 and R3: a running session shows as running in every list and tab
+
+// the status before a run the server marked as starting, by run id: a run refused before
+// the worker got it puts it back. a queued run no longer needs it after a few minutes
+const STATUS_BEFORE_RUN_MS = 10 * 60 * 1000
+const statusBeforeRun = new Map<string, string>()
+
+/**
+ * The run state of a session changed (R2): every API server reads the row again and sends
+ * `session_status` to the owner's tabs (socket.ts relays `session_status:*`). With no redis
+ * this server is the only one, and sends it itself.
+ */
+const announceSessionStatus = async (data: SessionStatusChange) => {
+    const { sessionId } = data
+    if (redisClient && redisClient.status === 'ready') {
+        try {
+            await redisClient.publish(sessionStatusChannel(sessionId), '{}')
+            return
+        } catch (error) {
+            console.warn('[Session] could not publish the session status', error)
+        }
+    }
+    await relaySessionStatus({ sessionId })
+}
+
+/**
+ * Reads the run state of a session, clears its owner's cached lists on this server and
+ * sends the user-level `session_status` event to the owner's tabs on this server. Every API
+ * server does this for each `session_status:<id>` message and each RunClosed.
+ */
+const relaySessionStatus = async (
+    data: SessionStatusChange
+): Promise<RelayedSessionStatus | null> => {
+    const { sessionId } = data
+    const row = await sessionRepository.findSessionRunStatus(sessionId)
+    if (!row) return null
+    await invalidateUserRecentSessions(row.userId)
+    const relayed = { userId: row.userId, status: toSessionStatusEvent(row) }
+    try {
+        getIO().local.to(`user:${row.userId}`).emit('session_status', relayed.status)
+    } catch {
+        // Intentionally swallowed: no socket server (tests, scripts) means no open tab here
+    }
+    return relayed
+}
+
+/**
+ * The server took a prompt (R3): the session shows as starting now, not when the worker
+ * picks the job. The run still starts when this write fails: the worker writes it too.
+ */
+const markRunAccepted = async (data: MarkRunAccepted) => {
+    const { sessionId, runId } = data
+    try {
+        const before = await sessionRepository.markRunAccepted(sessionId)
+        if (!before) return
+        statusBeforeRun.set(runId, before.vmStatus)
+        const forget = setTimeout(() => statusBeforeRun.delete(runId), STATUS_BEFORE_RUN_MS)
+        ;(forget as { unref?: () => void }).unref?.()
+        await invalidateUserRecentSessions(before.userId)
+        await announceSessionStatus({ sessionId })
+    } catch (error) {
+        console.error('[Session] could not mark the run as starting', error)
+    }
 }
 
 const getSession = async (data: GetSession) => {
@@ -788,9 +882,17 @@ const getSession = async (data: GetSession) => {
     // the files sent with each prompt (#634)
     const filesByMessage = await attachmentService.getSessionAttachments({ sessionId })
 
+    // the run mark (R5): a run that is queued or works, also before the worker saved a status
+    const isRunActive = await isRunMarked(sessionId)
+
     return {
         // pushedBranch: the task branch a run pushed (the Changes tab line links it)
-        session: { ...session, config, pushedBranch: readPushedBranch(saved?.config) },
+        session: {
+            ...session,
+            config,
+            pushedBranch: readPushedBranch(saved?.config),
+            isRunActive,
+        },
         chatMessages: (session.messages || []).map((message) => ({
             id: message.id,
             role: message.role,
@@ -1100,6 +1202,8 @@ const getPullRequests = async (data: GetPullRequests) => {
             prClosedAt: row.prClosedAt ?? null,
             prUpdatedAt: row.prUpdatedAt ?? null,
             vmStatus: row.vmStatus,
+            // the agent waits for an answer: Needs answer wins over Running (R1)
+            needsAnswer: Boolean(row.pendingQuestionAt),
             sandboxStatus: row.sandboxStatus ?? null,
             isArchived: row.isArchived,
             pinnedAt: row.pinnedAt ?? null,
@@ -2364,6 +2468,7 @@ const markQuestionAsked = async (data: MarkQuestionAsked) => {
     const owner = await sessionRepository.setPendingQuestion(sessionId)
     if (!owner) return
     await invalidateUserRecentSessions(owner.userId)
+    await announceSessionStatus({ sessionId })
     await notifySessionOwner({ owner, kind: 'SESSION_NEEDS_INPUT', detail: question })
 }
 
@@ -2423,21 +2528,38 @@ const handleRunEvent = async (data: HandleRunEvent) => {
             // the end of a failed run (its AgentError told the user) or of a stopped run
             // (#637) is not a "finished". it only clears the failed mark and takes no
             // claim, so the end of the next run still notifies
-            if (event.failed === true || event.stopped === true) {
+            // a run handed to another worker (ST5-B) goes on there: not a "finished" either
+            if (event.failed === true || event.stopped === true || event.handedOff === true) {
                 await takeFlag(`run:failed:${sessionId}`)
                 return
             }
             if (!(await claimOnce(`notify:end:${sessionId}`, 30))) return
             if (await takeFlag(`run:failed:${sessionId}`)) return
+            // a run that ended before the task was done waits for the user (ST1-B, ST6-B).
+            // a parked question told the user when it was asked; the step limit tells now
+            const waiting = readRunWaiting(event.waiting)
+            if (waiting === 'question') return
             const owner = await sessionRepository.findSessionOwner(sessionId)
             if (!owner) return
+            if (waiting === 'step_limit') {
+                await notifySessionOwner({
+                    owner,
+                    kind: 'SESSION_NEEDS_INPUT',
+                    detail: 'Step limit reached. Continue?',
+                })
+                return
+            }
             await notifySessionOwner({ owner, kind: 'SESSION_FINISHED' })
             return
         }
-        case 'RunClosed':
+        case 'RunClosed': {
+            // sent after the worker saved the run status (the end, a failed start, a held
+            // run): Running and the counts change. every server gets it, and tells its tabs
+            await relaySessionStatus({ sessionId })
+            return
+        }
         case 'SessionTitle': {
-            // RunClosed: sent after the worker saved the run status, Running and the counts
-            // change. SessionTitle: the worker saved a model-written title
+            // the worker saved a model-written title
             const owner = await sessionRepository.findSessionOwner(sessionId)
             if (owner) await invalidateUserRecentSessions(owner.userId)
             return
@@ -2475,8 +2597,9 @@ const markQuestionSettled = async (data: MarkQuestionAsked) => {
     const { sessionId } = data
     const owner = await sessionRepository.findSessionOwner(sessionId)
     if (!owner) return
-    await sessionRepository.clearPendingQuestion(sessionId, owner.userId)
+    const changed = await sessionRepository.clearPendingQuestion(sessionId, owner.userId)
     await invalidateUserRecentSessions(owner.userId)
+    if (changed) await announceSessionStatus({ sessionId })
 }
 
 /** true when this session is a session of this user. every socket event checks it first */
@@ -2491,7 +2614,9 @@ const ownsSession = async (data: OwnsSession): Promise<boolean> => {
 const clearPendingQuestion = async (data: ClearPendingQuestion) => {
     const { userId, sessionId } = data
     const changed = await sessionRepository.clearPendingQuestion(sessionId, userId)
-    if (changed) await invalidateUserRecentSessions(userId)
+    if (!changed) return
+    await invalidateUserRecentSessions(userId)
+    await announceSessionStatus({ sessionId })
 }
 
 // spend limits (#638)
@@ -2525,6 +2650,7 @@ const pauseAtLimit = async (data: PauseAtLimit) => {
 
     await requestRunStop({ sessionId, userId: owner.userId, reason: 'limit' })
     await invalidateUserRecentSessions(owner.userId)
+    await announceSessionStatus({ sessionId })
 
     const prompt = toLimitQuestionPrompt({
         sessionId,
@@ -2600,8 +2726,8 @@ const continueAtLimit = async (data: ContinueAtLimit) => {
             ...(userMessageSequence ? { userMessageSequence } : {}),
         })
     } catch (error) {
-        // no run was queued: the session is free again
-        await releaseRunMark(sessionId, runId)
+        // no run was queued: the session is free again, and its status goes back
+        await releaseRun({ sessionId, runId })
         throw error
     }
 }
@@ -2637,10 +2763,14 @@ const answerLimitQuestion = async (data: AnswerLimitQuestion) => {
                 limitCents: question?.limitQuestionCents ?? null,
                 heldRun,
             })
+            await invalidateUserRecentSessions(userId)
+            await announceSessionStatus({ sessionId })
             throw error
         }
     }
     await invalidateUserRecentSessions(userId)
+    // the question is gone: Needs answer leaves the lists
+    await announceSessionStatus({ sessionId })
     try {
         await publishEvent(`session_events:${sessionId}`, {
             type: 'SpendLimitAnswered',
@@ -2673,6 +2803,7 @@ const promptAtLimit = async (data: PromptAtLimit) => {
     if (open && (await sessionRepository.takeLimitQuestion(sessionId, userId))) {
         heldRun = toHeldRunParts(question.limitHeldRun)
         await invalidateUserRecentSessions(userId)
+        await announceSessionStatus({ sessionId })
     }
     if (billingSource !== 'CREDITS') return { continued: false, heldRun }
 
@@ -2700,6 +2831,7 @@ const requestRunStop = async (data: RequestRunStop) => {
         await clearPendingQuestion({ userId, sessionId })
         if (await sessionRepository.takeLimitQuestion(sessionId, userId)) {
             await invalidateUserRecentSessions(userId)
+            await announceSessionStatus({ sessionId })
         }
     }
     // a publish reaches only a worker that listens. a run that waits in the queue, or
@@ -2734,7 +2866,9 @@ const stopSession = async (data: StopSession): Promise<StopSessionResult> => {
             WORKING_VM_STATUSES.has(session.vmStatus) &&
             runMarksShared()
         ) {
-            await sessionRepository.markLeftoverRunStopped(sessionId, userId)
+            if (await sessionRepository.markLeftoverRunStopped(sessionId, userId)) {
+                await announceSessionStatus({ sessionId })
+            }
         }
         if (pausesSandbox) {
             // pause, not stop: the worker that owns the sandbox, or any worker through the
@@ -3094,6 +3228,8 @@ export const sessionService = {
     deliverSteering,
     releaseRun,
     claimSessionRun,
+    relaySessionStatus,
+    announceSessionStatus,
     resolveOwnKeyTurnModel,
     getPullRequests,
     applyPullRequestEvent,

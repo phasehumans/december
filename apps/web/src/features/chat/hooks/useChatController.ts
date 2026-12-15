@@ -36,6 +36,21 @@ interface SentMessage {
 
 // the worker says when a session is free for its next run (RunClosed). a queued message
 // goes out then, or after this time when that event did not come
+// streamed text is drawn once a frame. A hidden browser tab runs no frames, so there the text
+// is applied after 50 ms instead and does not pile up into one lump for when the tab shows.
+// A timer's handle is kept negative so a cancel knows which kind it is
+const HIDDEN_FLUSH_MS = 50
+const requestStreamFrame = (run: () => void): number => {
+    if (typeof document !== 'undefined' && document.hidden) {
+        return -window.setTimeout(run, HIDDEN_FLUSH_MS)
+    }
+    return requestAnimationFrame(run)
+}
+const cancelStreamFrame = (handle: number) => {
+    if (handle < 0) window.clearTimeout(-handle)
+    else cancelAnimationFrame(handle)
+}
+
 const QUEUE_SEND_WAIT_MS = 15_000
 
 type DeliveredSteering = NonNullable<
@@ -253,6 +268,28 @@ export const useChatController = (
                 if (step && messageId) useAppStore.getState().setAssistantSetupStep(messageId, step)
                 return true
             }
+            if (event.type === 'TurnLimitReached') {
+                // ST1-B: "Step limit reached" with Continue ends the turn
+                const messageId = activeAssistantMessageIdRef.current
+                flushNow()
+                if (messageId) {
+                    const limit = Number(event.data?.limit)
+                    useAppStore
+                        .getState()
+                        .addStepLimitBlock(messageId, Number.isFinite(limit) ? limit : undefined)
+                }
+                return true
+            }
+            if (event.type === 'QuestionParked') {
+                // ST6-B: the question card stays open; its answer starts the next run
+                const messageId = activeAssistantMessageIdRef.current
+                const questionId = event.data?.questionId
+                flushNow()
+                if (messageId && typeof questionId === 'string') {
+                    useAppStore.getState().markQuestionParked(messageId, questionId)
+                }
+                return true
+            }
             if (
                 event.type === 'AgentInterrupt' ||
                 (event.type === 'AgentEnd' && event.data?.stopped === true)
@@ -321,7 +358,7 @@ export const useChatController = (
 
                 const scheduleStreamFlush = () => {
                     if (streamFrameHandle !== null) return
-                    streamFrameHandle = requestAnimationFrame(() => {
+                    streamFrameHandle = requestStreamFrame(() => {
                         streamFrameHandle = null
                         flushStreamBuffers()
                     })
@@ -351,7 +388,7 @@ export const useChatController = (
 
                             const flushNow = () => {
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -370,7 +407,7 @@ export const useChatController = (
                                 case 'AgentStart':
                                 case 'TurnStart':
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -401,7 +438,7 @@ export const useChatController = (
                                     return
                                 case 'ToolCallStart':
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -431,7 +468,7 @@ export const useChatController = (
                                     return
                                 case 'ToolCallResult':
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -460,7 +497,7 @@ export const useChatController = (
                                     return
                                 case 'FileModified':
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -485,7 +522,7 @@ export const useChatController = (
                                     return
                                 case 'ContextCompacted':
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -495,7 +532,7 @@ export const useChatController = (
                                     return
                                 case 'AgentInterrupt':
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -505,7 +542,7 @@ export const useChatController = (
                                 case 'TurnEnd':
                                 case 'AgentEnd': {
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -526,7 +563,7 @@ export const useChatController = (
                                 }
                                 case 'AgentError': {
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -599,7 +636,7 @@ export const useChatController = (
                                     return
                                 case 'result': {
                                     if (streamFrameHandle !== null) {
-                                        cancelAnimationFrame(streamFrameHandle)
+                                        cancelStreamFrame(streamFrameHandle)
                                         streamFrameHandle = null
                                     }
                                     flushStreamBuffers()
@@ -924,7 +961,7 @@ export const useChatController = (
 
                 const scheduleStreamFlush = () => {
                     if (streamFrameHandle !== null) return
-                    streamFrameHandle = requestAnimationFrame(() => {
+                    streamFrameHandle = requestStreamFrame(() => {
                         streamFrameHandle = null
                         flushStreamBuffers()
                     })
@@ -941,7 +978,7 @@ export const useChatController = (
 
                         const flushNow = () => {
                             if (streamFrameHandle !== null) {
-                                cancelAnimationFrame(streamFrameHandle)
+                                cancelStreamFrame(streamFrameHandle)
                                 streamFrameHandle = null
                             }
                             flushStreamBuffers()
@@ -954,7 +991,7 @@ export const useChatController = (
                             case 'AgentStart':
                             case 'TurnStart':
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -985,7 +1022,7 @@ export const useChatController = (
                                 return
                             case 'ToolCallStart':
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -1014,7 +1051,7 @@ export const useChatController = (
                                 return
                             case 'ToolCallResult':
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -1039,7 +1076,7 @@ export const useChatController = (
                                 return
                             case 'FileModified':
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -1064,7 +1101,7 @@ export const useChatController = (
                                 return
                             case 'ContextCompacted':
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -1074,7 +1111,7 @@ export const useChatController = (
                                 return
                             case 'AgentInterrupt':
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -1084,7 +1121,7 @@ export const useChatController = (
                             case 'TurnEnd':
                             case 'AgentEnd': {
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -1105,7 +1142,7 @@ export const useChatController = (
                             }
                             case 'AgentError':
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -1176,7 +1213,7 @@ export const useChatController = (
                                 return
                             case 'result':
                                 if (streamFrameHandle !== null) {
-                                    cancelAnimationFrame(streamFrameHandle)
+                                    cancelStreamFrame(streamFrameHandle)
                                     streamFrameHandle = null
                                 }
                                 flushStreamBuffers()
@@ -1265,7 +1302,7 @@ export const useChatController = (
                     )
                 } finally {
                     if (streamFrameHandle !== null) {
-                        cancelAnimationFrame(streamFrameHandle)
+                        cancelStreamFrame(streamFrameHandle)
                         streamFrameHandle = null
                     }
                     flushStreamBuffers()

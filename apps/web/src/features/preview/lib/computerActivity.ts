@@ -193,17 +193,15 @@ export const loadStepPicture = (sessionId: string, stepId: string): Promise<stri
 
 /**
  * DT2-B: the agent uses the screen: a step in the last 20 s, or the screen is live while its
- * turn runs. Never while the user has control
+ * turn runs
  */
 export const isAgentOnScreen = (state: {
     lastStepAt: number | null
     now: number
     screenLive: boolean
     turnRunning: boolean
-    userHasControl: boolean
 }): boolean => {
-    const { lastStepAt, now, screenLive, turnRunning, userHasControl } = state
-    if (userHasControl) return false
+    const { lastStepAt, now, screenLive, turnRunning } = state
     if (lastStepAt !== null && now - lastStepAt < AGENT_SCREEN_WINDOW_MS) return true
     return screenLive && turnRunning
 }

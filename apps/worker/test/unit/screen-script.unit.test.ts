@@ -41,6 +41,32 @@ describe('december-screen: what live means (RN6)', () => {
     })
 })
 
+describe('december-screen: a screen to watch (IN3-A, RC2-A)', () => {
+    it('Xvnc takes no keys, pointer or clipboard from a VNC client and sends no clipboard', () => {
+        const body = functionBody('start')
+        const xvnc = body.slice(
+            body.indexOf('launch xvnc Xvnc'),
+            body.indexOf('wait_for 100 xdpyinfo')
+        )
+        for (const flag of [
+            '-AcceptKeyEvents=0',
+            '-AcceptPointerEvents=0',
+            '-AcceptCutText=0',
+            '-SendCutText=0',
+            '-AcceptSetDesktopSize=0',
+        ]) {
+            expect(xvnc).toContain(flag)
+        }
+    })
+
+    it('the root window gets the arrow pointer once the X screen is up', () => {
+        const body = functionBody('start')
+        const arrow = body.indexOf('xsetroot -cursor_name left_ptr')
+        expect(arrow).toBeGreaterThan(body.indexOf('wait_for 100 xdpyinfo'))
+        expect(arrow).toBeLessThan(body.indexOf('launch wm xfwm4'))
+    })
+})
+
 // the real script with its run folder moved, and small programs in place of the desktop's
 const has = (tool: string) => spawnSync('sh', ['-c', `command -v ${tool}`]).status === 0
 const canRun =

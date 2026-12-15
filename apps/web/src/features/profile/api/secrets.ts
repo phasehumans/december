@@ -29,6 +29,13 @@ export type CreateSecretInput = {
     repoFullName?: string | null
 }
 
+/** a few secrets of one repository saved together, all or none (the Test login) */
+export type CreateSecretsInput = {
+    secrets: { name: string; value: string; note?: string | null }[]
+    /** `owner/name`. null or no field: all repositories */
+    repoFullName?: string | null
+}
+
 /** every query of secrets starts with this key: a save or a delete refreshes them all */
 export const SECRETS_KEY = ['secrets'] as const
 /** the list of the Secrets settings page */
@@ -70,6 +77,13 @@ const createSecret = (data: CreateSecretInput) => {
     })
 }
 
+const createSecrets = (data: CreateSecretsInput) => {
+    return apiRequest<{ secrets: SecretSummary[] }>('/secrets/batch', {
+        method: 'POST',
+        body: JSON.stringify(data),
+    })
+}
+
 const deleteSecret = (name: string, repoFullName?: string | null) => {
     return apiRequest<null>(`/secrets/${encodeURIComponent(name)}${repoQuery(repoFullName)}`, {
         method: 'DELETE',
@@ -80,5 +94,6 @@ export const secretsAPI = {
     getSecrets,
     getSecretValue,
     createSecret,
+    createSecrets,
     deleteSecret,
 }

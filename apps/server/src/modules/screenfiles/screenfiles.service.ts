@@ -1,41 +1,22 @@
-import { randomUUID } from 'node:crypto'
-
-import { SCREEN_FILE_MAX_BYTES, SCREEN_FILE_MAX_MB, safeAttachmentName } from '@december/shared'
-
-import { redisClient } from '../../config/redis'
 import { AppError } from '../../shared/appError'
-import {
-    executeSandboxCommand,
-    streamSandboxFile,
-    writeSandboxBytes,
-} from '../platform/platform.utils'
+import { executeSandboxCommand, streamSandboxFile } from '../platform/platform.utils'
 
 import { screenFilesRepository } from './screenfiles.repository'
 import {
     CHECK_DOWNLOAD_SCRIPT,
-    DESKTOP_DIR,
     DOWNLOAD_MAX_BYTES,
     DOWNLOAD_MAX_MB,
     DOWNLOADS_DIR,
     LIST_DOWNLOADS_SCRIPT,
-    PUT_ON_DESKTOP_SCRIPT,
-    REMOVE_TMP_SCRIPT,
-    desktopNameCandidates,
     parseCheckedSize,
     parseDownloadsOutput,
-    parseSavedName,
-    screenFileNotice,
 } from './screenfiles.utils'
 
 import type {
-    DesktopFile,
     DownloadFile,
     OpenDownload,
     OpenedDownload,
-    PutFileOnDesktop,
-    SaveScreenNotice,
     ScreenMachine,
-    ScreenNoticeMessage,
     ScreenSessionRef,
 } from './screenfiles.types'
 
@@ -56,103 +37,6 @@ const loadRunningMachine = async (data: ScreenSessionRef): Promise<ScreenMachine
         throw new AppError('This session has no machine. Send a message to start one.', 409)
     }
     return { id: session.id, vmId: session.vmId }
-}
-
-/** the chat row, saved and sent to the open tabs. it never fails the upload */
-const saveNotice = async (data: SaveScreenNotice): Promise<ScreenNoticeMessage | null> => {
-    const { sessionId, name, path } = data
-    const { content, blocks } = screenFileNotice({ name, path })
-    try {
-        const row = await screenFilesRepository.appendNotice({ sessionId, content, blocks })
-        const message: ScreenNoticeMessage = {
-            id: row.id,
-            role: 'SYSTEM',
-            content: row.content,
-            status: row.status,
-            sequence: row.sequence,
-            blocks,
-            createdAt: row.createdAt.toISOString(),
-            updatedAt: row.updatedAt.toISOString(),
-        }
-        if (redisClient) {
-            await redisClient
-                .publish(
-                    `session_events:${sessionId}`,
-                    JSON.stringify({ type: 'ChatNotice', sessionId, message })
-                )
-                .catch((error: unknown) => {
-                    console.warn('[ScreenFiles] could not send the chat row to open tabs:', error)
-                })
-        }
-        return message
-    } catch (error) {
-        console.warn(`[ScreenFiles] could not save the chat row of session ${sessionId}:`, error)
-        return null
-    }
-}
-
-/**
- * Puts a dropped file on the Desktop of the session machine (RC5-A). The name is made
- * safe and never overwrites a file there: report.pdf, report-2.pdf, report-3.pdf. The
- * chat gets a row, so the agent knows about the file.
- */
-const putFileOnDesktop = async (data: PutFileOnDesktop): Promise<DesktopFile> => {
-    const { userId, sessionId, name, content } = data
-
-    if (content.length === 0) throw new AppError('the file is empty', 400)
-    if (content.length > SCREEN_FILE_MAX_BYTES) {
-        throw new AppError(`the file is larger than ${SCREEN_FILE_MAX_MB} MB`, 413)
-    }
-
-    const machine = await loadRunningMachine({ userId, sessionId })
-    const safeName = safeAttachmentName(name)
-    // hidden, beside the Desktop, so the move is a link on the same file system
-    const tmpPath = `${DESKTOP_DIR}/.december-drop-${randomUUID()}`
-    const envs = {
-        DIR: DESKTOP_DIR,
-        TMP: tmpPath,
-        NAMES: desktopNameCandidates(safeName).join('\n'),
-    }
-
-    let stdout: string
-    try {
-        await writeSandboxBytes({ sandboxId: machine.vmId, path: tmpPath, content })
-        ;({ stdout } = await executeSandboxCommand({
-            sandboxId: machine.vmId,
-            sessionId,
-            command: PUT_ON_DESKTOP_SCRIPT,
-            cwd: '/',
-            envs,
-            timeoutMs: SCRIPT_TIMEOUT_MS,
-        }))
-    } catch (error) {
-        console.warn(
-            `[ScreenFiles] could not put ${safeName} on the Desktop of ${sessionId}:`,
-            error
-        )
-        await executeSandboxCommand({
-            sandboxId: machine.vmId,
-            sessionId,
-            command: REMOVE_TMP_SCRIPT,
-            cwd: '/',
-            envs: { TMP: tmpPath },
-            timeoutMs: SCRIPT_TIMEOUT_MS,
-        }).catch((cleanupError: unknown) => {
-            console.warn(
-                '[ScreenFiles] could not remove the upload left beside the Desktop:',
-                cleanupError
-            )
-        })
-        throw new AppError('Could not put the file on the computer.', 502)
-    }
-
-    const savedName = parseSavedName(stdout)
-    if (!savedName) {
-        throw new AppError('The Desktop has too many files with this name.', 409)
-    }
-    const path = `${DESKTOP_DIR}/${savedName}`
-    const notice = await saveNotice({ sessionId, name: savedName, path })
-    return { name: savedName, path, notice }
 }
 
 /** the files Chromium saved in ~/Downloads, newest first (RC6-A) */
@@ -218,7 +102,6 @@ const openDownload = async (data: OpenDownload): Promise<OpenedDownload> => {
 }
 
 export const screenFilesService = {
-    putFileOnDesktop,
     listDownloads,
     openDownload,
 }

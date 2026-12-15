@@ -17,6 +17,7 @@ import type {
     EncryptData,
     DecryptData,
     CreateSecret,
+    CreateSecrets,
     GetSecrets,
     GetSecretValue,
     DeleteSecret,
@@ -68,6 +69,43 @@ const createSecret = async (data: CreateSecret): Promise<SecretSummary> => {
         metadata: { repo: toApiRepo(repo) },
     })
     return { ...secret, repoFullName: toApiRepo(secret.repoFullName ?? '') }
+}
+
+/**
+ * A few secrets of one repository, saved together: all of them or none, so a test login is
+ * never half saved. A name that is there already gets the new value.
+ */
+const createSecrets = async (data: CreateSecrets): Promise<SecretSummary[]> => {
+    const { userId, secrets, repoFullName } = data
+    const repo = toStoredRepo(repoFullName)
+    const names = secrets.map((secret) => secret.name)
+    const existing = new Set(await secretsRepository.findSecretNamesIn(userId, names, repo))
+    const added = names.filter((name) => !existing.has(name)).length
+    if (added > 0) {
+        const count = await secretsRepository.countSecretsByUser(userId)
+        if (count + added > SECRETS_PER_USER_MAX) throw new AppError(TOO_MANY_SECRETS, 400)
+    }
+    const saved = await secretsRepository.upsertSecrets(
+        userId,
+        secrets.map((secret) => ({
+            name: secret.name,
+            encryptedValue: encrypt({ text: secret.value }),
+            note: secret.note,
+        })),
+        repo
+    )
+    for (const name of names) {
+        await auditService.recordForUser({
+            userId,
+            action: existing.has(name) ? 'secret.updated' : 'secret.created',
+            target: name,
+            metadata: { repo: toApiRepo(repo) },
+        })
+    }
+    return saved.map((secret) => ({
+        ...secret,
+        repoFullName: toApiRepo(secret.repoFullName ?? ''),
+    }))
 }
 
 const getSecrets = async (data: GetSecrets): Promise<SecretSummary[]> => {
@@ -158,6 +196,7 @@ export const secretsService = {
     encrypt,
     decrypt,
     createSecret,
+    createSecrets,
     getSecrets,
     getSecretValue,
     deleteSecret,

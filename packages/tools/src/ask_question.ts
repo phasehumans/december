@@ -19,7 +19,11 @@ export const AskQuestionTool: Tool<AskQuestionInput> = {
     inputSchema: askQuestionSchema,
     execute: async (input, context) => {
         if (context.operations.ui?.askQuestion) {
-            return await context.operations.ui.askQuestion(input.questions)
+            // the chat card of this call answers with the call's id
+            return await context.operations.ui.askQuestion(
+                input.questions,
+                context.toolCallId ? { questionId: context.toolCallId } : undefined
+            )
         }
 
         return 'Error: Interactive menus are only supported in the TUI.'

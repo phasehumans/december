@@ -197,7 +197,3 @@ export const checkAttachment = (data: {
     if (size > ATTACHMENT_MAX_BYTES) return 'size'
     return null
 }
-
-/** a file dropped on the Computer tab's screen goes to ~/Desktop in the sandbox (RC5-A) */
-export const SCREEN_FILE_MAX_MB = 20
-export const SCREEN_FILE_MAX_BYTES = SCREEN_FILE_MAX_MB * MB

@@ -1,5 +1,7 @@
 import React from 'react'
 
+import { sessionRunState } from '../lib/runState'
+
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -99,13 +101,33 @@ export const ListSwitch: React.FC<{
     </div>
 )
 
-/** running and starting sessions: a dot and a word, no pill */
-export const RunStatus: React.FC<{ vmStatus?: string | null; className?: string }> = ({
-    vmStatus,
-    className,
-}) => {
-    if (vmStatus !== 'RUNNING' && vmStatus !== 'PROVISIONING') return null
-    const isRunning = vmStatus === 'RUNNING'
+/**
+ * The run state of a session (R1): "Needs answer", or a dot and "Running" / "Starting". Needs
+ * answer wins over running. Nothing for an idle session. Every list, sheet and modal shows it
+ * the same way.
+ */
+export const RunStatus: React.FC<{
+    vmStatus?: string | null
+    needsAnswer?: boolean | null
+    className?: string
+}> = ({ vmStatus, needsAnswer, className }) => {
+    const state = sessionRunState({ vmStatus, needsAnswer })
+    if (!state) return null
+    if (state === 'needs-answer') {
+        return (
+            <span
+                className={cn(
+                    'inline-flex items-center shrink-0 text-[12px] whitespace-nowrap',
+                    className,
+                    // the colour stays with the word, over a meta grey in className
+                    'text-[#E5B567]'
+                )}
+            >
+                Needs answer
+            </span>
+        )
+    }
+    const isRunning = state === 'running'
     return (
         <span
             className={cn(

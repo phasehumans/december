@@ -8,7 +8,6 @@ import {
     isCompactModel,
     getModelTier,
     getModelFamily,
-    getModelFamilyPrompt,
     buildDynamicToolGuidelines,
     assembleSystemPrompt,
 } from '../prompts'
@@ -24,7 +23,6 @@ export {
     isCompactModel,
     getModelTier,
     getModelFamily,
-    getModelFamilyPrompt,
     buildDynamicToolGuidelines,
     assembleSystemPrompt,
 }
@@ -99,6 +97,7 @@ export class AgentHarness {
             userRules: config.userRules,
             availableSecrets: config.availableSecrets,
             lean: config.lean,
+            runtime: config.runtime,
         })
 
         // 4. initialize core agent
@@ -130,6 +129,7 @@ export class AgentHarness {
             userRules: this.config.userRules,
             availableSecrets: this.config.availableSecrets,
             lean: this.config.lean,
+            runtime: this.config.runtime,
         })
         this.agent.setSystemPrompt(finalPrompt)
         return finalPrompt

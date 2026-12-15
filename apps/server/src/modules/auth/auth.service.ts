@@ -74,20 +74,6 @@ const SESSION_TTL_MS = sessionTtlMs()
 // a bcrypt hash of a random value, compared when the email has no account (see login)
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10)
 
-// a new account gets a welcome item in the inbox (no welcome email: inbox review E1-A)
-const sendWelcomeNotice = async (userId: string) => {
-    try {
-        await notificationService.sendNotificationToUser({
-            userId,
-            title: 'Welcome to December',
-            message: 'Start a session from the home page.',
-            type: 'SUCCESS',
-        })
-    } catch (error) {
-        console.error('failed to send welcome notification:', error)
-    }
-}
-
 // an account older than this with no sign-in left (all signed out) still gets the notice
 const NEW_ACCOUNT_MS = 10 * 60 * 1000
 
@@ -308,8 +294,6 @@ const verifySignup = async (data: VerifySignup) => {
         code: referralCode,
     })
 
-    await sendWelcomeNotice(user.id)
-
     return { accessToken, isNewUser: true }
 }
 
@@ -438,8 +422,6 @@ const google = async (data: Google) => {
             inviteeEmail: user.email,
             code: referralCode,
         })
-
-        await sendWelcomeNotice(user.id)
     } else if (user.deletedAt || user.isDeleted) {
         throw new AppError(DELETED_ACCOUNT_MESSAGE, 403)
     } else if (!user.googleId) {
@@ -501,8 +483,6 @@ const github = async (data: Github) => {
             inviteeEmail: user.email,
             code: referralCode,
         })
-
-        await sendWelcomeNotice(user.id)
     } else if (user.deletedAt || user.isDeleted) {
         throw new AppError(DELETED_ACCOUNT_MESSAGE, 403)
     } else if (!user.githubId) {

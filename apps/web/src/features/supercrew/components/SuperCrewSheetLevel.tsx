@@ -10,7 +10,7 @@ import { SheetHeader } from '@/shared/components/ui/BottomSheet'
 // E1-A a level of the menu sheet, like Settings. H1-A the sheet is tall and the same height on every
 // screen (SUPER_CREW_SHEET_CLASS), so nothing jumps on Continue. K1-A ‹ goes one screen back; on the
 // first screen (or once joined) it goes back to the menu, and opened from elsewhere it is hidden
-// there. Skip on the right while there is a screen to skip. once joined, only Replay intro.
+// there. no Skip: the intro is walked with Continue. once joined, only Replay intro.
 
 /** the sheet's height while it shows Super Crew: taller than the menu's 85% */
 export const SUPER_CREW_SHEET_CLASS = 'max-h-[92dvh]'
@@ -36,18 +36,6 @@ export const SuperCrewSheetHeader: React.FC<{
     <SheetHeader
         title="Super Crew"
         onBack={intro.canBack || onMenu ? () => superCrewBack(intro, onMenu) : undefined}
-        action={
-            intro.isReady && intro.canSkip ? (
-                <button
-                    type="button"
-                    onClick={intro.skip}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="-mr-1 h-7 rounded-lg px-1.5 text-[13px] font-medium text-[#8F8E8D] active:text-[#D6D5D4] active:bg-[#262626] outline-none cursor-pointer"
-                >
-                    Skip
-                </button>
-            ) : null
-        }
     />
 )
 

@@ -12,7 +12,7 @@
 // - the Account page is the model. a list (secrets, keys, usage, history, apps) is a box
 //   with the same surface as a section box, with a header band and a line between rows
 export const pageTitleClass =
-    'text-[20px] font-sans font-medium tracking-[-0.025em] text-[#D6D5C9] mb-1'
+    'text-[20px] font-sans font-medium tracking-[-0.025em] text-[#EDEDED] mb-1'
 // one step brighter than the grey of row hints, so the lines under headings read easily
 export const pageSubtitleClass = 'text-[13px] text-[#8F8E8D]'
 export const sectionTitleClass = 'text-[16px] md:text-[15px] font-medium text-[#D6D5C9]'

@@ -116,7 +116,14 @@ const mockApi = (usage: SessionUsageTotals = USAGE) => {
             percent: 17.24,
             messages: 14,
             model: 'claude-sonnet-5-5',
+            modelLabel: 'Claude Sonnet 5.5',
         }))
+    )
+    // the session itself adds nothing by default: tests that need its fields return them
+    spies.push(
+        spyOn(sessionAPI, 'getSession').mockImplementation(
+            async () => ({}) as unknown as BackendSession
+        )
     )
     const messages = spyOn(sessionAPI, 'getSessionMessages').mockImplementation(
         async () => BACKEND_MESSAGES
@@ -150,7 +157,7 @@ afterEach(() => {
 })
 
 describe('Session insights (IN-B, IN2-B)', () => {
-    it('shows a Session box and a Usage box with words, not capitals', async () => {
+    it('shows the Session and Usage rows on the dialog, with no boxes', async () => {
         const messages = mockApi()
         renderModal()
 
@@ -162,24 +169,32 @@ describe('Session insights (IN-B, IN2-B)', () => {
         expect(screen.getByText('Usage')).toBeDefined()
 
         expect(rowsOf('Session')).toEqual([
-            'Repositoryacme/web · fix/empty-secrets',
+            'StatusIdle',
+            'Repositoryacme/web',
+            'Branchfix/empty-secrets',
             'Pull request#128 · Open',
             'ComputerPaused',
-            'Started2h ago · active 5m ago',
+            'Started2h ago',
+            'Last active5m ago',
             'Time worked18m 40s · 2 turns',
             'Changes2 files +4 -1',
         ])
         expect(rowsOf('Usage')).toEqual([
-            'Modelclaude-sonnet-5-5',
+            'ModelClaude Sonnet 5.5',
             'Context86.2k of 500k · 17%',
-            'Tokens1.2M in · 38.9k out · 41 requests',
+            'Tokens1.2M in · 38.9k out',
+            'Requests41',
             'Credits used$1.84',
+            'Session IDsess-1',
         ])
         const meter = screen.getByRole('meter', { name: 'Context in use' })
         expect(meter.getAttribute('aria-valuenow')).toBe('17')
+        // the rows sit on the dialog: no list box around them
+        const list = screen.getByRole('list', { name: 'Session' })
+        expect(list.parentElement!.className).not.toContain('rounded-xl')
+        expect(list.className).not.toContain('border')
         // the old rows are gone
         expect(screen.queryByText('Messages')).toBeNull()
-        expect(screen.queryByText('Last active')).toBeNull()
     })
 
     it('reads the chat of the open session from the store', async () => {
@@ -198,7 +213,7 @@ describe('Session insights (IN-B, IN2-B)', () => {
         mockApi({
             ...USAGE,
             byModel: [
-                { ...USAGE.byModel[0]!, costInCents: 120 },
+                { ...USAGE.byModel[0]!, modelLabel: 'Claude Sonnet 5.5', costInCents: 120 },
                 {
                     model: 'gpt-5',
                     billingSource: 'OWN_KEY',
@@ -209,9 +224,11 @@ describe('Session insights (IN-B, IN2-B)', () => {
             ],
         })
         renderModal()
-        await waitFor(() => expect(rowsOf('Usage')[0]).toBe('Modelclaude-sonnet-5-5 · $1.20'))
-        expect(rowsOf('Usage')[1]).toBe('Modelgpt-5 · your key')
-        expect(rowsOf('Usage')).toContain('Tokens1.2M in · 38.9k out · 44 requests')
+        await waitFor(() =>
+            expect(rowsOf('Usage')[0]).toBe('ModelsClaude Sonnet 5.5$1.20gpt-5your key')
+        )
+        expect(rowsOf('Usage').filter((r) => r.startsWith('Model')).length).toBe(1)
+        expect(rowsOf('Usage')).toContain('Requests44')
     })
 
     it('leaves out rows with no real value', async () => {
@@ -224,8 +241,85 @@ describe('Session insights (IN-B, IN2-B)', () => {
             prNumber: null,
             sandboxStatus: null,
         } as unknown as BackendSession)
-        await waitFor(() => expect(rowsOf('Usage').length).toBe(4))
-        expect(rowsOf('Session')).toEqual(['Started2h ago · active 5m ago'])
+        await waitFor(() => expect(rowsOf('Usage').length).toBe(6))
+        expect(rowsOf('Session')).toEqual([
+            'StatusIdle',
+            'Branchfix/empty-secrets',
+            'Started2h ago',
+            'Last active5m ago',
+        ])
+    })
+
+    it('says Running, Needs answer or Failed by the same rule as the lists', async () => {
+        mockApi()
+        const { unmount } = renderModal({ ...SESSION, vmStatus: 'RUNNING' } as BackendSession)
+        await waitFor(() => expect(rowsOf('Session')[0]).toBe('StatusRunning'))
+        unmount()
+        const second = renderModal({
+            ...SESSION,
+            vmStatus: 'RUNNING',
+            needsAnswer: true,
+        } as BackendSession)
+        await waitFor(() => expect(rowsOf('Session')[0]).toBe('StatusNeeds answer'))
+        second.unmount()
+        renderModal({ ...SESSION, vmStatus: 'FAILED' } as BackendSession)
+        await waitFor(() => expect(rowsOf('Session')[0]).toBe('StatusFailed'))
+    })
+
+    it('reads the computer state from the session itself', async () => {
+        mockApi()
+        spies.push(
+            spyOn(sessionAPI, 'getSession').mockImplementation(
+                async () => ({ sandboxStatus: 'RUNNING' }) as unknown as BackendSession
+            )
+        )
+        renderModal({ ...SESSION, sandboxStatus: null } as unknown as BackendSession)
+        await waitFor(() => expect(rowsOf('Session')).toContain('ComputerRunning'))
+    })
+
+    it('links the repository and the pull request', async () => {
+        mockApi()
+        renderModal({ ...SESSION, prUrl: 'https://github.com/acme/web/pull/128' } as BackendSession)
+        const repo = await screen.findByRole('link', { name: 'acme/web' })
+        expect(repo.getAttribute('href')).toBe('https://github.com/acme/web')
+        expect(screen.getByRole('link', { name: '#128' }).getAttribute('href')).toBe(
+            'https://github.com/acme/web/pull/128'
+        )
+    })
+
+    it('hides the context row when the limit is not known', async () => {
+        mockApi()
+        spies.push(
+            spyOn(sessionAPI, 'getContext').mockImplementation(async () => ({
+                usedTokens: 8_000,
+                limitTokens: null,
+                percent: null,
+                messages: 4,
+                model: 'my-model',
+                modelLabel: null,
+            }))
+        )
+        renderModal()
+        await waitFor(() => expect(rowsOf('Usage')[0]).toBe('Modelmy-model'))
+        expect(rowsOf('Usage').some((r) => r.startsWith('Context'))).toBe(false)
+    })
+
+    it('says "under $0.01" for a model that cost less than a cent', async () => {
+        mockApi({
+            ...USAGE,
+            byModel: [
+                { ...USAGE.byModel[0]! },
+                {
+                    model: 'claude-haiku-5-5',
+                    billingSource: 'CREDITS',
+                    requests: 1,
+                    totalTokens: 2000,
+                    costInCents: 0.3,
+                },
+            ],
+        })
+        renderModal()
+        await waitFor(() => expect(rowsOf('Usage')[0]).toContain('under $0.01'))
     })
 })
 
@@ -315,6 +409,13 @@ describe('session insights helpers', () => {
                 { ...USAGE.byModel[0]!, billingSource: 'OWN_KEY', costInCents: 0 },
             ],
         })
-        expect(rows).toEqual([{ model: 'claude-sonnet-5-5', costInCents: 100, ownKeyOnly: false }])
+        expect(rows).toEqual([
+            {
+                model: 'claude-sonnet-5-5',
+                name: 'claude-sonnet-5-5',
+                costInCents: 100,
+                ownKeyOnly: false,
+            },
+        ])
     })
 })

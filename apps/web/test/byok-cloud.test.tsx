@@ -287,6 +287,41 @@ describe('own-key failures over the socket', () => {
         expect(isOwnKeyError(error)).toBe(true)
     })
 
+    it('keeps streaming after the files the agent wrote arrive; only AgentEnd ends the run', async () => {
+        const { handlers, restore } = connectedSocketWithHandler()
+        try {
+            const events: any[] = []
+            let ended = false
+            const run = generationAPI
+                .applyProjectEdit({
+                    sessionId: 'session-files-mid-run',
+                    prompt: 'add dark mode',
+                    onEvent: (event: any) => events.push(event),
+                })
+                .then(() => {
+                    ended = true
+                })
+            await waitFor(() => expect(handlers.agent_event).toBeDefined())
+            const files = { 'src/a.ts': 'export const a = 1' }
+            // a worker from before FilesUpdated sends them as `result`; a new one as FilesUpdated
+            handlers.agent_event!({ type: 'result', generatedFiles: files })
+            handlers.agent_event!({ type: 'FilesUpdated', generatedFiles: files })
+            await new Promise((resolve) => setTimeout(resolve, 10))
+            expect(ended).toBe(false)
+            expect(
+                events.map((event) => event.type).filter((type) => type !== 'connected')
+            ).toEqual(['FilesUpdated', 'FilesUpdated'])
+            // text after them still reaches the chat
+            handlers.agent_event!({ type: 'StreamChunk', content: 'done.' })
+            expect(events.at(-1).type).toBe('StreamChunk')
+            handlers.agent_event!({ type: 'AgentEnd' })
+            await run
+            expect(ended).toBe(true)
+        } finally {
+            restore()
+        }
+    })
+
     it('rejects other agent errors as before', async () => {
         const { handlers, restore } = connectedSocketWithHandler()
         try {

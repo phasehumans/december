@@ -7,6 +7,7 @@ import { MobileMenuSheet } from '@/features/navigation/components/MobileMenuShee
 import Sidebar from '@/features/navigation/components/Sidebar'
 import { useAppShortcuts } from '@/features/navigation/hooks/useAppShortcuts'
 import { NotificationToast } from '@/features/notification/components/NotificationToast'
+import { useSessionStatusLive } from '@/features/sessions/hooks/useSessionStatusLive'
 import { Modal } from '@/shared/components/ui/Modal'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 
@@ -42,6 +43,9 @@ export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
 }) => {
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(isWorkspaceScreen)
     const prevIsWorkspaceRef = useRef(isWorkspaceScreen)
+    // R2: every list and the open session hear run starts, ends and questions at once.
+    // this part is always mounted, so the app listens once
+    useSessionStatusLive(isAuthenticated)
 
     // entering a session closes the sidebar; leaving it keeps the sidebar as it is
     // (a closed sidebar stays closed on the next page)

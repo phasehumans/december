@@ -226,19 +226,12 @@ describe('screen proxy', () => {
             const session = sessions.get(sessionId)
             return session && userId === USER ? { id: sessionId, ...session } : null
         }
-        repository.readStateAndControl = async (sessionId: string) => ({
-            state: states.get(sessionId) ?? null,
-            mode: 'agent',
-        })
-        repository.readControl = async () => 'agent'
+        repository.readState = async (sessionId: string) => states.get(sessionId) ?? null
         repository.readWsToken = async () => 'unit-token'
         repository.touchSandboxActivity = async () => undefined
-        repository.refreshControl = async () => undefined
         repository.duplicateSubscriber = () => null
         const service = screenService as any
         service.verifyScreen = async () => undefined
-        service.sweepExpiredControls = async () => undefined
-        service.expireControl = async () => undefined
 
         console.log = (...args: unknown[]) => {
             const line = typeof args[0] === 'string' ? args[0] : ''

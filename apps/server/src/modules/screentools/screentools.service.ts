@@ -109,7 +109,7 @@ const saveRestartNotice = async (data: RestartScreenPart) => {
  * ⋯ > Restart Chromium and Restart screen (DT11-A). Chromium: the kept browser and its
  * daemon stop; on a live screen it opens again, else the agent's next browser step starts
  * it. Screen: `december-screen stop` and `start` with the same password, so open tabs
- * connect again. Each adds a chat row, and the agent's next step looks first.
+ * connect again. Each adds a chat row (the agent reads it in its history).
  */
 const restart = async (data: RestartScreenPart): Promise<RestartResult> => {
     const { userId, sessionId, target } = data
@@ -130,7 +130,6 @@ const restart = async (data: RestartScreenPart): Promise<RestartResult> => {
         await restartScreen({ userId, sessionId })
     }
 
-    await screenToolsRepository.markUserUsed(sessionId)
     const notice = await saveRestartNotice({ userId, sessionId, target })
     return { ok: true, notice, ...(target === 'screen' ? { status: 'live' as const } : {}) }
 }
@@ -226,17 +225,13 @@ const readClipboard = async (data: ScreenToolsSessionRef): Promise<ClipboardResu
 }
 
 /**
- * The screen's size (SZ1-C, DT12-A): the Computer tab's shape (`tab`) or one the user
- * picked in ⋯ > Screen size (`user`). Q1: a picked size stays; a tab size then changes
- * nothing (`applied: false`, the size it has) until Fit the tab (`fit`).
+ * The screen's size (SZ1-C): the Computer tab's shape. The user picks no size of their
+ * own any more (TK1-B: the screen is view only), so every size of the tab applies.
  */
 const setSize = async (data: SetScreenSize): Promise<ScreenSizeResult> => {
-    const { userId, sessionId, width, height, source, fit } = data
+    const { userId, sessionId, width, height } = data
+    const source = 'tab' as const
     const { session } = await screenService.requireLiveScreen({ userId, sessionId })
-    const saved = await screenService.readScreenSize({ sessionId })
-    if (source === 'tab' && !fit && saved.source === 'user') {
-        return { ...saved, applied: false }
-    }
     const outcome = parseSizeOutput(
         await run({
             sandboxId: session.vmId,
@@ -253,8 +248,7 @@ const setSize = async (data: SetScreenSize): Promise<ScreenSizeResult> => {
     if (outcome === 'failed') {
         throw new AppError('Could not change the screen size. Try again.', 502)
     }
-    const size = await screenService.saveScreenSize({ sessionId, width, height, source })
-    return { ...size, applied: true }
+    return screenService.saveScreenSize({ sessionId, width, height, source })
 }
 
 /**
@@ -282,8 +276,6 @@ const openPort = async (data: OpenPort): Promise<OpenPortResult> => {
         throw new AppError('This computer cannot open apps on its screen.', 409)
     }
     if (outcome === 'failed') throw new AppError(`Could not open :${port}. Try again.`, 502)
-    // a new tab in the agent's browser: its next step looks first
-    await screenToolsRepository.markUserUsed(sessionId)
     return { ok: true }
 }
 
@@ -329,8 +321,6 @@ const openArtifact = async (data: OpenArtifact): Promise<OpenArtifactResult> => 
         throw new AppError('This computer cannot open apps on its screen.', 409)
     }
     if (outcome === 'failed') throw new AppError('Could not open the file. Try again.', 502)
-    // a new tab in the agent's browser: its next step looks first
-    await screenToolsRepository.markUserUsed(sessionId)
     return { ok: true, path }
 }
 

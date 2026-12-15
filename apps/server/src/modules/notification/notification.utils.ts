@@ -22,9 +22,12 @@ export { appUrl }
 
 export const money = (cents: number) => `$${(Math.max(cents, 0) / 100).toFixed(2)}`
 
-const quoted = (title: string | null | undefined) => `"${(title || 'Untitled session').trim()}"`
+const sessionName = (title: string | null | undefined) => (title || 'Untitled session').trim()
 
-/** the words of one event, for the inbox and the push */
+/**
+ * the words of one event, for the inbox and the push. a session item's title is the
+ * session's name and the message says what happened (inbox S2-B): "Fix login" / "Finished"
+ */
 export const eventMessage = (data: {
     kind: NotifyEventKind
     sessionId?: string
@@ -33,35 +36,33 @@ export const eventMessage = (data: {
 }): NotifyEventMessage => {
     const { kind, sessionId, sessionTitle, detail } = data
     const sessionPath = sessionId ? `/sessions/${sessionId}` : '/'
-    const name = quoted(sessionTitle)
+    const name = sessionName(sessionTitle)
 
     switch (kind) {
         case 'SESSION_NEEDS_INPUT': {
-            // the agent's question when there is one: "Fix login: Keep the old cookie name?"
+            // the agent's question when there is one: "Asks: Keep the old cookie name?"
             const question = detail?.replace(/\s+/g, ' ').trim().slice(0, 240)
             return {
-                title: 'December needs your input',
-                message: question
-                    ? `${(sessionTitle || 'Untitled session').trim()}: ${question}`
-                    : `${name} is waiting for your answer.`,
+                title: name,
+                message: question ? `Asks: ${question}` : 'Waiting for your answer',
                 type: 'WARNING',
                 path: sessionPath,
             }
         }
         case 'SESSION_FAILED': {
-            const reason = detail ? ` ${detail.slice(0, 300)}` : ''
+            const reason = detail?.replace(/\s+/g, ' ').trim().slice(0, 300)
             return {
-                title: 'A session failed',
-                message: `${name} stopped with an error.${reason}`,
+                title: name,
+                message: reason ? `Failed: ${reason}` : 'Failed',
                 type: 'ERROR',
                 path: sessionPath,
             }
         }
         case 'LOW_CREDITS': {
-            const balance = detail ? ` Your balance is ${money(Number(detail))}.` : ''
+            const left = detail ? `${money(Number(detail))} left. ` : ''
             return {
                 title: 'Your credits are low',
-                message: `Add credits so your sessions keep running.${balance}`,
+                message: `${left}Add credits to keep sessions running.`,
                 type: 'WARNING',
                 path: '/settings/billing',
             }
@@ -69,8 +70,8 @@ export const eventMessage = (data: {
         case 'SPEND_LIMIT': {
             const question = detail || 'Reached your spend limit. Continue?'
             return {
-                title: question,
-                message: `${name} is paused. Open it to continue or stop.`,
+                title: name,
+                message: `Paused: ${question}`,
                 type: 'WARNING',
                 path: sessionPath,
             }
@@ -78,8 +79,8 @@ export const eventMessage = (data: {
         case 'SESSION_FINISHED':
         default:
             return {
-                title: 'A session finished',
-                message: `${name} is done.`,
+                title: name,
+                message: 'Finished',
                 type: 'SUCCESS',
                 path: sessionPath,
             }

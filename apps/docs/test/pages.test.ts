@@ -12,7 +12,6 @@ import toolLogos from '../src/data/tool-logos.json'
 import { byokProviders } from '../src/lib/byok-providers'
 import {
     headlinesFor,
-    latestHeadline,
     recentHeadlines,
     releaseCount,
     releases,
@@ -29,7 +28,6 @@ import {
     type LogoArt,
 } from '../src/lib/landing-tools'
 import { BUTTONDOWN_USERNAME, buttondownSubscribeUrl } from '../src/lib/newsletter'
-import { version } from '../src/lib/version'
 
 // A text as the built page has it: Astro writes these five characters as entities
 const HTML_ENTITIES: Record<string, string> = {
@@ -246,20 +244,12 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('Global rank')
         })
 
-        it('renders the release badge with a hand-written headline and no version number', () => {
+        it('has no release badge above the heading (removed 15 Dec 2026)', () => {
             const html = getLandingHtml()
-            const badgeHtml = html.slice(
-                html.indexOf('title="View latest release changelog"'),
-                html.indexOf('<h1')
-            )
-            const headlineHtml = asPageText(latestHeadline)
+            const heroHtml = html.slice(0, html.indexOf('<h1'))
 
-            // data/release-headlines.json has a headline, so the badge is on the page
-            expect(latestHeadline.length).toBeGreaterThan(0)
-            expect(badgeHtml).toContain('>New<')
-            expect(badgeHtml).toContain(headlineHtml)
-            expect(badgeHtml).not.toContain(version)
-            expect(badgeHtml).not.toMatch(/\bv\d+\.\d+\.\d+\b/)
+            expect(html).not.toContain('title="View latest release changelog"')
+            expect(heroHtml).not.toContain('>New<')
         })
 
         it('names 40+ providers in the models strip of the hero', () => {

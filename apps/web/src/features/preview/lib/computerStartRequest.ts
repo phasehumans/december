@@ -1,5 +1,5 @@
 /**
- * AS3-A: the user opened the Computer tab on purpose (a click or tap on the tab, Test the app,
+ * AS3-A: the user asked to use the computer on purpose (Test the app,
  * Open on the computer). Only then a paused computer wakes by itself (AS1-B). A page load that
  * lands on the tab, the mini window and a hidden browser tab never ask. The Computer tab may
  * not read it at once, so the request waits here for a short time.

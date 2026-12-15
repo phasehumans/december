@@ -1,4 +1,4 @@
-/** what the agent remembers across cloud sessions (connections, memory tab) */
+/** what December remembers in every session (connections, memory tab) */
 
 export type UserRef = {
     userId: string
@@ -17,7 +17,8 @@ export type AddMemory = {
 export type UpdateMemory = {
     userId: string
     id: string
-    content: string
+    content?: string
+    enabled?: boolean
 }
 
 export type MemoryRef = {
@@ -25,12 +26,21 @@ export type MemoryRef = {
     id: string
 }
 
+/** user: written on the memory tab (or an old rule); agent: saved by a session */
+export type MemorySource = 'user' | 'agent'
+
 export type StoredMemory = {
     id: string
     content: string
     source: string
+    enabled: boolean
     sessionId: string | null
     sessionTitle: string | null
     createdAt: Date
     updatedAt: Date
+}
+
+export type MemoryChange = {
+    content?: string
+    enabled?: boolean
 }

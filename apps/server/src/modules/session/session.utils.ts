@@ -36,6 +36,7 @@ import type {
     ReviewComment,
     SavedPullRequestRow,
     SessionPullRequest,
+    SessionStatusEvent,
     SessionFacetRepoRow,
     SessionFacetRows,
     SessionFacets,
@@ -286,6 +287,17 @@ export const webLinkOrNull = (url: string | null | undefined): string | null => 
 /** the agent of the session starts or works: "Running" in the list and the counts */
 export const isWorkingVmStatus = (vmStatus: unknown): boolean =>
     vmStatus === 'PROVISIONING' || vmStatus === 'RUNNING'
+
+/** the user-level `session_status` socket event of a session row (R2) */
+export const toSessionStatusEvent = (row: {
+    id: string
+    vmStatus: string
+    pendingQuestionAt: Date | null
+}): SessionStatusEvent => ({
+    sessionId: row.id,
+    vmStatus: row.vmStatus,
+    needsAnswer: Boolean(row.pendingQuestionAt),
+})
 
 const LIST_TITLE_CHARS = 50
 

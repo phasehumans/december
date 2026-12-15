@@ -103,3 +103,41 @@ export const toSecretName = (raw: string): string =>
         .trim()
         .toUpperCase()
         .replace(/[^A-Z0-9_]/g, '_')
+
+/** the most secrets one save may hold (a test login saves two or three) */
+export const SECRETS_PER_SAVE_MAX = 10
+
+// a test login for the user's own app or site (Secrets > Add secret > Test login). the cloud
+// agent signs in with these values and makes a 2FA code from the TOTP key with oathtool
+export const TEST_LOGIN_EMAIL = 'TEST_LOGIN_EMAIL'
+export const TEST_LOGIN_PASSWORD = 'TEST_LOGIN_PASSWORD'
+export const TEST_LOGIN_TOTP = 'TEST_LOGIN_TOTP'
+
+/** a TOTP key: base32 letters, at least 80 bits (16 characters is the usual length) */
+const TOTP_SECRET_PATTERN = /^[A-Z2-7]{16,}$/
+
+/**
+ * The base32 key of a 2FA app from what a site shows when 2FA is set up: the setup key (in
+ * any case, with spaces or dashes), or the otpauth:// link of its QR code.
+ */
+export const toTotpSecret = (raw: string): string => {
+    let key = raw.trim()
+    if (/^otpauth:\/\//i.test(key)) {
+        try {
+            key = new URL(key).searchParams.get('secret') ?? ''
+        } catch {
+            // Intentionally swallowed: a link that does not parse has no key, and the check says so
+            key = ''
+        }
+    }
+    return key.replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase()
+}
+
+/** why a TOTP key (after toTotpSecret) is refused, or null when it is good */
+export const checkTotpSecret = (key: string): string | null => {
+    if (!key) return 'Add the setup key.'
+    if (!TOTP_SECRET_PATTERN.test(key)) {
+        return 'Use the setup key of the 2FA app: 16 or more letters A-Z and digits 2-7.'
+    }
+    return null
+}

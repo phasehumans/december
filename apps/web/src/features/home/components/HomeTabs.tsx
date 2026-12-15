@@ -15,7 +15,12 @@ import {
 } from '@/features/pullrequests/lib/pullRequests'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { RunStatus } from '@/features/sessions/components/ListParts'
-import { useSessionCounts, useSessions } from '@/features/sessions/hooks/useSessions'
+import {
+    RUNNING_SESSIONS_FILTERS,
+    useSessionCounts,
+    useSessions,
+} from '@/features/sessions/hooks/useSessions'
+import { sessionRunState } from '@/features/sessions/lib/runState'
 import { OfficeCanvas } from '@/features/supercrew/components/OfficeCanvas'
 import { useSuperCrewWaitlist } from '@/features/supercrew/hooks/useSuperCrewWaitlist'
 import { SUPER_CREW_LINE } from '@/features/supercrew/lib/copy'
@@ -51,7 +56,6 @@ const RECENT_FILTERS = {
     pinnedFirst: true,
     limit: 20,
 } as const
-const RUNNING_FILTERS = { type: 'WEB', isArchived: false, vmStatus: 'running', limit: 50 } as const
 const NEEDS_ANSWER_FILTERS = {
     type: 'WEB',
     isArchived: false,
@@ -77,12 +81,13 @@ const readSavedTab = (): HomeTab => {
     }
 }
 
-const isWorking = (session: BackendSession) =>
-    session.vmStatus === 'RUNNING' || session.vmStatus === 'PROVISIONING'
-
-/** 0 needs an answer, 1 runs or starts, 2 pinned, 3 the rest */
-const rankOf = (session: BackendSession) =>
-    session.needsAnswer ? 0 : isWorking(session) ? 1 : session.isPinned || session.pinnedAt ? 2 : 3
+/** 0 needs an answer, 1 runs or starts, 2 pinned, 3 the rest (the R1 rule) */
+const rankOf = (session: BackendSession) => {
+    const state = sessionRunState(session)
+    if (state === 'needs-answer') return 0
+    if (state) return 1
+    return session.isPinned || session.pinnedAt ? 2 : 3
+}
 
 /**
  * the Recent rows: the lists in the order given, each session once, archived and search
@@ -160,7 +165,8 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
 
     // Recent: three short lists, merged. each reads again every 5 s while a row works
     const recentQuery = useSessions(RECENT_FILTERS, { refreshWhileWorking: true })
-    const runningQuery = useSessions(RUNNING_FILTERS, { refreshWhileWorking: true })
+    // the same list as the Sessions nav dot and the Recent Running count (R6)
+    const runningQuery = useSessions(RUNNING_SESSIONS_FILTERS, { refreshWhileWorking: true })
     const needsAnswerQuery = useSessions(NEEDS_ANSWER_FILTERS, { refreshWhileWorking: true })
     const recent = React.useMemo(
         () =>
@@ -308,13 +314,13 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                         />
                                     )}
                                 </span>
-                                {session.needsAnswer ? (
-                                    // same word and colour as the sidebar and the Sessions page
-                                    <span className={cn(metaClass, 'text-[#E5B567]')}>
-                                        Needs answer
-                                    </span>
-                                ) : isWorking(session) ? (
-                                    <RunStatus vmStatus={session.vmStatus} className={metaClass} />
+                                {sessionRunState(session) ? (
+                                    // Needs answer, Running or Starting: the same in every list
+                                    <RunStatus
+                                        vmStatus={session.vmStatus}
+                                        needsAnswer={session.needsAnswer}
+                                        className={metaClass}
+                                    />
                                 ) : (
                                     <span className={metaClass}>
                                         {session.prNumber ? `PR #${session.prNumber} · ` : ''}

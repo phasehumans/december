@@ -5,10 +5,10 @@ import { noticeTextOf } from '@/features/chat/lib/turnItems'
 import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
 
 /**
- * The chat's notice rows: SYSTEM messages the server saves with one `notice` block ("You put
- * notes.pdf on the Desktop", "You restarted Chromium"). They come with the saved list, and
- * live as the agent event `{ type: 'ChatNotice', sessionId, message }`. "You used the
- * computer · 4 min" is saved for the agent only: the chat leaves it out (CU-A).
+ * The chat's notice rows: SYSTEM messages the server saves with one `notice` block ("You
+ * restarted Chromium"). They come with the saved list, and live as the agent event
+ * `{ type: 'ChatNotice', sessionId, message }`. "You used the computer · 4 min" rows of
+ * before TK1-B (no take over now) stay left out (CU-A).
  */
 
 /** the saved message a ChatNotice event of this session carries, or null */

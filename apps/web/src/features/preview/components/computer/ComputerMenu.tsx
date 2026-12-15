@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
+import { Camera, Check, ChevronLeft, ChevronRight, MoreHorizontal, Scan } from 'lucide-react'
 import React from 'react'
 
 import type { ScreenDownload } from '@/features/preview/api/screen'
@@ -10,6 +10,7 @@ import {
 } from '@/features/sessions/components/SessionMenu'
 import { BottomSheet, SheetHeader, SheetRow } from '@/shared/components/ui/BottomSheet'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
+import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
 /** one row of the Computer ⋯ menu (DT12-A) */
@@ -98,6 +99,29 @@ const DownloadsList: React.FC<{
                 </div>
             ))}
         </div>
+    )
+}
+
+const QUICK_ICONS: Record<string, typeof Camera> = { select: Scan, screenshot: Camera }
+
+/** Select area and Save screenshot: icon buttons beside ⋯ in the bar on a wide screen */
+export const ComputerQuickButton: React.FC<{ row: ComputerMenuRow }> = ({ row }) => {
+    const Icon = QUICK_ICONS[row.id] ?? Camera
+    return (
+        <Tooltip content={row.label} position="bottom" usePortal>
+            <button
+                type="button"
+                aria-label={row.label}
+                data-testid={`computer-quick-${row.id}`}
+                onClick={row.onClick}
+                className={cn(
+                    iconButtonClass,
+                    'w-6 h-6 text-[#8E8D8C] hover:text-white outline-none focus-visible:bg-white/[0.06]'
+                )}
+            >
+                <Icon className="h-3.5 w-3.5" />
+            </button>
+        </Tooltip>
     )
 }
 

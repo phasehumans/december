@@ -501,31 +501,12 @@ body,
     }
 }
 
-/* TO1-B: the switch flashes its edge twice */
-@keyframes computerNudge {
-    0%,
-    50%,
-    100% {
-        box-shadow: inset 0 0 0 1px #2b2a2d;
-    }
-    25%,
-    75% {
-        box-shadow:
-            inset 0 0 0 1px #87b2f4,
-            0 0 0 3px rgba(135, 178, 244, 0.25);
-    }
-}
-
 .computer-card-in {
     animation: computerCardIn 0.2s ease-out both;
 }
 
 .computer-fade-in {
     animation: computerFadeIn 0.25s ease-out both;
-}
-
-.computer-nudge {
-    animation: computerNudge 0.7s ease-in-out;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -554,8 +535,7 @@ body,
 
 @media (prefers-reduced-motion: reduce) {
     .computer-card-in,
-    .computer-fade-in,
-    .computer-nudge {
+    .computer-fade-in {
         animation: none;
     }
 }

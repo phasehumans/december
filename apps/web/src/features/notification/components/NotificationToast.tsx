@@ -6,7 +6,6 @@ import { useNavigate } from 'react-router-dom'
 import { useInbox } from '../hooks/useInbox'
 import { useMarkSessionRead } from '../hooks/useMarkSessionRead'
 import { useNotificationLive } from '../hooks/useNotificationLive'
-import { KIND_ICON, notificationKind } from '../lib/notificationKind'
 
 import { useAppStore } from '@/app/store'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -41,9 +40,6 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
         else window.open(link, '_blank', 'noopener,noreferrer')
     }
 
-    // Q4: the same kind icon as the inbox row
-    const Icon = KIND_ICON[notificationKind(toast)]
-
     return createPortal(
         <div
             role="status"
@@ -57,21 +53,17 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
                 !isPhone && cornerCardHeight > 0 ? { bottom: 16 + cornerCardHeight + 8 } : undefined
             }
         >
-            <div className="flex items-start gap-2 rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-lg pl-3 pr-1.5 py-2.5 font-sans">
-                <Icon
-                    aria-hidden="true"
-                    className="w-[15px] h-[15px] shrink-0 mt-[1px] text-[#CBCACA]"
-                    strokeWidth={1.8}
-                />
+            {/* T1: the inbox row's look (no icon, one line) in the Recent ⋯ menu's panel */}
+            <div className="flex items-start gap-2 rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-2xl pl-3 pr-1.5 py-2.5 font-sans">
                 <button
                     type="button"
                     onClick={open}
                     className="flex-1 min-w-0 text-left outline-none cursor-pointer"
                 >
-                    <span className="block text-[12.5px] font-medium text-[#EDEDED] truncate">
+                    <span className="block text-[12.5px] font-medium text-[#EDEDEF] truncate">
                         {toast.title}
                     </span>
-                    <span className="block text-[11.5px] text-[#8F8E8D] line-clamp-2 mt-0.5">
+                    <span className="block text-[11.5px] text-[#8F8E8D] truncate mt-0.5">
                         {toast.message}
                     </span>
                 </button>
@@ -79,7 +71,7 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
                     type="button"
                     aria-label="Dismiss"
                     onClick={dismiss}
-                    className="p-1 rounded-md text-[#6F6E6D] hover:text-[#CBCACA] hover:bg-white/[0.06] outline-none cursor-pointer"
+                    className="p-1 rounded-md text-[#8E8D8C] hover:text-[#EDEDEF] hover:bg-[#2A2A2A] outline-none cursor-pointer"
                 >
                     <X className="w-3 h-3" strokeWidth={2} />
                 </button>

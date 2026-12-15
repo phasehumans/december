@@ -1,12 +1,14 @@
 import { apiRequest } from '@/shared/api/client'
 
-// what the agent remembers across cloud sessions (connections, memory tab). server module: memory
+// what December remembers in every session (connections, memory tab). server module: memory
 
 export type ApiMemory = {
     id: string
     content: string
-    /** agent: saved by a session; user: added on the memory tab */
+    /** agent: saved by a session (up to 500 characters); user: written by the user (16 KiB) */
     source: 'agent' | 'user'
+    /** off: kept, but not put in the prompt */
+    enabled: boolean
     sessionId: string | null
     sessionTitle: string | null
     createdAt: string
@@ -14,9 +16,9 @@ export type ApiMemory = {
 }
 
 export type MemoryList = {
-    /** the agent reads and saves memories while this is on */
+    /** "Let December save memories": December saves and reads its own while this is on */
     enabled: boolean
-    /** newest first */
+    /** newest saved first */
     memories: ApiMemory[]
 }
 
@@ -38,10 +40,11 @@ const addMemory = async (content: string) => {
     return data.memory
 }
 
-const updateMemory = async (id: string, content: string) => {
+/** a new text, the switch, or both */
+const updateMemory = async (id: string, change: { content?: string; enabled?: boolean }) => {
     const data = await apiRequest<{ memory: ApiMemory }>(memoryPath(id), {
         method: 'PATCH',
-        body: JSON.stringify({ content }),
+        body: JSON.stringify(change),
     })
     return data.memory
 }

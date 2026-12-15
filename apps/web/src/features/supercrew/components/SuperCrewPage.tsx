@@ -87,8 +87,6 @@ const ghost =
     'h-[30px] px-3.5 rounded-[8px] text-[12.5px] font-medium text-[#8F8E8D] hover:text-[#D6D5D4] hover:bg-[#232323] transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4] whitespace-nowrap'
 const primary =
     'h-[30px] px-3.5 rounded-[8px] bg-[#EDEDED] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4] disabled:opacity-70 disabled:cursor-default whitespace-nowrap'
-const skipClass =
-    'h-[30px] px-2 text-[12.5px] font-medium text-[#8F8E8D] hover:text-[#D6D5D4] transition-colors cursor-pointer outline-none focus-visible:text-[#D6D5D4] whitespace-nowrap'
 /** the phone buttons: full width, 40 tall */
 const phoneButton = 'h-10 w-full rounded-[10px] text-[14px]'
 
@@ -257,7 +255,7 @@ const PhoneRedirect: React.FC = () => {
 
 const DesktopSuperCrew: React.FC = () => {
     const intro = useSuperCrewIntro(true)
-    const { onLast, current, playedIntro, joined, canBack, canSkip, next, back, skip } = intro
+    const { onLast, current, playedIntro, joined, canBack, next, back } = intro
 
     // G4: arrows move, Enter is Continue. not while typing, in a dialog or on a focused button
     React.useEffect(() => {
@@ -321,12 +319,6 @@ const DesktopSuperCrew: React.FC = () => {
                             {canBack && (
                                 <button type="button" onClick={back} className={ghost}>
                                     Back
-                                </button>
-                            )}
-                            {/* Skip is a plain text button under the picture, not a pill on it (R7) */}
-                            {canSkip && (
-                                <button type="button" onClick={skip} className={skipClass}>
-                                    Skip
                                 </button>
                             )}
                             {replayButton}

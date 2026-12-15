@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 
-import { DEFAULT_SCREEN_SIZE, SCREEN_CONTROL_TTL_SECONDS, screenUseMinutes } from '@december/shared'
+import { DEFAULT_SCREEN_SIZE } from '@december/shared'
 import { enqueueJob, publishEvent } from '@december/shared/queue'
 
 import { AppError } from '../../shared/appError'
@@ -18,15 +18,11 @@ import {
     isOlderThanWake,
     isStaleStart,
     parseScreenSizeOutput,
-    screenNoticeForAgent,
-    screenNoticeText,
     toScreenWsPath,
 } from './screen.utils'
 
 import type {
     AppendScreenNotice,
-    ExpireScreenControl,
-    RecordGiveBack,
     LiveScreen,
     SaveScreenSize,
     ScreenNoticeRow,
@@ -35,8 +31,6 @@ import type {
     ScreenStatusResult,
     ScreenTicketResult,
     SessionOfUser,
-    SetScreenControl,
-    SetScreenControlResult,
     StartScreen,
     StartScreenResult,
     SyncScreenSize,
@@ -171,18 +165,17 @@ const verifyScreen = async (data: VerifyScreen): Promise<void> => {
     })
 }
 
-/** what the Computer tab shows when it opens: the screen and who holds it */
+/** what the Computer tab shows when it opens: the screen, its size and why it is off */
 const getScreenStatus = async (data: SessionOfUser): Promise<ScreenStatusResult> => {
     const { userId, sessionId } = data
     const session = await requireOwnedSession({ userId, sessionId })
     const size = await readScreenSize({ sessionId })
-    if (!session.vmId || session.sandboxStatus !== 'RUNNING')
-        return { status: 'off', mode: 'agent', size }
+    if (!session.vmId || session.sandboxStatus !== 'RUNNING') return { status: 'off', size }
     // E #3: the computer pauses now: the tab shows it paused and starts nothing
     if (await screenRepository.isPausing(sessionId)) {
-        return { status: 'off', mode: 'agent', reason: 'pause', size }
+        return { status: 'off', reason: 'pause', size }
     }
-    const { state, mode } = await screenRepository.readStateAndControl(sessionId)
+    const state = await screenRepository.readState(sessionId)
     // a start left over from a worker that stopped reads as off, so the tab starts it (Q5)
     if (!state || state.sandboxId !== session.vmId || isStaleStart(state, Date.now())) {
         // a screen that went to sleep shows its last picture and Wake (DT10-A)
@@ -190,7 +183,6 @@ const getScreenStatus = async (data: SessionOfUser): Promise<ScreenStatusResult>
         if (sleep && sleep.sandboxId === session.vmId) {
             return {
                 status: 'sleeping',
-                mode,
                 ...(sleep.stepId ? { stepId: sleep.stepId } : {}),
                 size,
             }
@@ -199,11 +191,11 @@ const getScreenStatus = async (data: SessionOfUser): Promise<ScreenStatusResult>
         // E #2: one from before the last wake ran into the pause; the tab starts it again
         const failed = await screenRepository.readStartError(sessionId)
         if (failed && failed.sandboxId === session.vmId && !isOlderThanWake(failed, session)) {
-            return { status: 'off', mode, error: failed.error, errorKind: failed.kind, size }
+            return { status: 'off', error: failed.error, errorKind: failed.kind, size }
         }
-        return { status: 'off', mode, size }
+        return { status: 'off', size }
     }
-    return { status: state.status, ...(state.step ? { step: state.step } : {}), mode, size }
+    return { status: state.status, ...(state.step ? { step: state.step } : {}), size }
 }
 
 /** a one-use 60 s ticket for the screen's websocket, and the VNC password */
@@ -216,30 +208,6 @@ const createTicket = async (data: SessionOfUser): Promise<ScreenTicketResult> =>
     const ticket = randomBytes(32).toString('base64url')
     await screenRepository.saveTicket(ticket, { sessionId, userId, sandboxId: session.vmId })
     return { ticket, password, wsPath: toScreenWsPath(sessionId, ticket) }
-}
-
-/**
- * Take over and Give back (CU3-B). While the user holds the screen, the proxy passes their
- * keys and clicks and the agent's computer and browser steps wait. A give back adds the
- * "You used the computer · N min" row and marks the agent's next step.
- */
-const setControl = async (data: SetScreenControl): Promise<SetScreenControlResult> => {
-    const { userId, sessionId, mode } = data
-
-    if (mode === 'user') {
-        await requireLiveScreen({ userId, sessionId })
-        await screenRepository.holdControl(sessionId)
-        await screenRepository.publishSignal({ sessionId, mode: 'user' })
-        await publishScreenEvent({ sessionId, event: { type: 'ScreenControl', mode: 'user' } })
-        return { mode: 'user' }
-    }
-
-    // a give back never fails on the state of the sandbox: the screen may be gone by now
-    await requireOwnedSession({ userId, sessionId })
-    const since = await screenRepository.releaseControl(sessionId)
-    await screenRepository.publishSignal({ sessionId, mode: 'agent' })
-    await recordGiveBack({ sessionId, since, endedAt: Date.now() })
-    return { mode: 'agent' }
 }
 
 /** the saved size of the screen (SZ1-C), or 1024x768 `tab` (the start size) */
@@ -267,11 +235,10 @@ const saveScreenSize = async (data: SaveScreenSize): Promise<ScreenSizeView> => 
 const SIZE_READ_TIMEOUT_MS = 20_000
 
 /**
- * After a take over (L's reset to 1024x768 is gone: the agent reads the real size on each
- * step), the size stays as it is. The user may have changed it on the desktop (Right
- * click > Screen size), so the real size is read and saved when it differs, with its
- * ScreenSize event. Only a live screen of a running sandbox is asked: a command would wake
- * a paused sandbox. Never fails the give back.
+ * Reads the real size of the screen (after a restart: an older template starts at
+ * 1024x768 whatever was asked) and saves it when it differs, with its ScreenSize event.
+ * Only a live screen of a running sandbox is asked: a command would wake a paused sandbox.
+ * Never fails its caller.
  */
 const syncScreenSize = async (data: SyncScreenSize): Promise<void> => {
     const { sessionId } = data
@@ -308,71 +275,6 @@ const syncScreenSize = async (data: SyncScreenSize): Promise<void> => {
     }
 }
 
-/**
- * The end of a take over (Give back, or the control ran out): the real screen size read,
- * the "You used the computer · N min" row and the agent's mark when the user held it
- * (`since`), then the ScreenControl event for the open tabs.
- */
-const recordGiveBack = async (data: RecordGiveBack): Promise<ScreenNoticeRow | undefined> => {
-    const { sessionId, since, endedAt } = data
-    let notice: ScreenNoticeRow | undefined
-    if (since !== null) {
-        await syncScreenSize({ sessionId })
-        const minutes = screenUseMinutes(since, endedAt)
-        await screenRepository.markUserUsed(sessionId)
-        notice = await appendScreenNotice({
-            sessionId,
-            content: screenNoticeForAgent(minutes),
-            block: {
-                type: 'notice',
-                kind: 'screen_control',
-                text: screenNoticeText(minutes),
-                minutes,
-            },
-        })
-    }
-    await publishScreenEvent({
-        sessionId,
-        event: { type: 'ScreenControl', mode: 'agent', ...(notice ? { notice } : {}) },
-    })
-    return notice
-}
-
-/**
- * A take over whose control ran out (30 min with no key or click, no Give back): written
- * as a give back at the time the user last used the screen. Only one caller (any server
- * node) gets the start time, so the row is written once. Null when the control still runs
- * or was given back.
- */
-const expireControl = async (data: ExpireScreenControl): Promise<ScreenNoticeRow | null> => {
-    const { sessionId } = data
-    const since = await screenRepository.claimExpiredControl(sessionId)
-    if (since === null) return null
-    // a screen that stopped under the user (pause) ended the take over then (Q11); else
-    // the control ran out 30 min after the user's last key or click
-    const stoppedAt = await screenRepository.takeControlEnded(sessionId)
-    const endedAt =
-        stoppedAt !== null && stoppedAt >= since
-            ? stoppedAt
-            : Math.max(since, Date.now() - SCREEN_CONTROL_TTL_SECONDS * 1000)
-    await screenRepository.publishSignal({ sessionId, mode: 'agent' })
-    return (await recordGiveBack({ sessionId, since, endedAt })) ?? null
-}
-
-/** every take over that ran out, on any session (the proxy runs it every minute) */
-const sweepExpiredControls = async (): Promise<number> => {
-    let written = 0
-    for (const sessionId of await screenRepository.findHeldControlSessions()) {
-        try {
-            if (await expireControl({ sessionId })) written += 1
-        } catch (error) {
-            // a deleted session has no chat for the row: the next sessions still go on
-            console.warn(`[screen] could not end the take over of ${sessionId}:`, error)
-        }
-    }
-    return written
-}
-
 export const screenService = {
     requireOwnedSession,
     requireScreenSession,
@@ -383,9 +285,6 @@ export const screenService = {
     verifyScreen,
     getScreenStatus,
     createTicket,
-    setControl,
-    expireControl,
-    sweepExpiredControls,
     readScreenSize,
     saveScreenSize,
     syncScreenSize,

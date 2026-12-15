@@ -14,6 +14,8 @@ export type MessageBlock =
       }
     | { type: 'compaction'; summary: string }
     | { type: 'interrupt' }
+    /** ST1-B: the run used all its steps before the task was done; the chat offers Continue */
+    | { type: 'step_limit'; limit?: number }
     /** a SYSTEM row of the session: "You put notes.pdf on the Desktop", "You restarted Chromium" */
     | { type: 'notice'; kind: string; text: string; path?: string; minutes?: number }
     | {
@@ -23,6 +25,8 @@ export type MessageBlock =
           toolInput?: any
           status: 'running' | 'success' | 'error'
           output?: string
+          /** ask_question with no answer while the run could wait (ST6-B): the card stays open */
+          parked?: boolean
       }
     | {
           type: 'file_change'

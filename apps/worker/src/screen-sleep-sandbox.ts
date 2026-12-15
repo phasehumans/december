@@ -77,11 +77,6 @@ export const createSandboxScreenSleeper = (data: SandboxScreenSleepDeps): Screen
     const watch = async (sessionId: string): Promise<ScreenWatch> => {
         const sandbox = getSandbox(sessionId)
         if (!sandbox?.commands || typeof sandbox.commands.run !== 'function') return 'off'
-        // the user holds the screen: that is watching too
-        if (redis && typeof redis.get === 'function') {
-            const mode = await redis.get(screenKeys.control(sessionId)).catch(() => null)
-            if (mode === 'user') return 'viewed'
-        }
         return parseScreenWatch(await run(sandbox, SCREEN_WATCH_SCRIPT, 15_000))
     }
 

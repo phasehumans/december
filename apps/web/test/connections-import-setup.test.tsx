@@ -92,10 +92,10 @@ const webPreview = {
         },
     ],
     rules: [
-        { path: 'AGENTS.md', name: 'web-agents', exists: false, importable: true },
+        { path: 'AGENTS.md', name: 'AGENTS.md', exists: false, importable: true },
         {
             path: 'CLAUDE.md',
-            name: 'web-claude',
+            name: 'CLAUDE.md',
             exists: false,
             importable: false,
             reason: 'The file is larger than 16 KiB.',
@@ -136,7 +136,9 @@ const fakeServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (path === '/connections/import') return reply(importReply.status, importReply.payload)
     if (path === '/connections/skills') return reply(200, { data: { skills: [] } })
     if (path === '/connections/mcps') return reply(200, { data: { mcps: [] } })
-    if (path === '/connections/rules') return reply(200, { data: { rules: [] } })
+    if (path === '/connections/memory') {
+        return reply(200, { data: { enabled: true, memories: [] } })
+    }
     return reply(404, { message: 'not found' })
 }) as typeof fetch
 
@@ -218,9 +220,9 @@ describe('import setup', () => {
         expect(view.getByText('https://mcp.linear.app/mcp')).toBeDefined()
         expect(view.getByText('Add the header values after the import.')).toBeDefined()
         expect(view.getByText('docs')).toBeDefined()
-        // rule files, with the account rule each one becomes
-        expect(view.getByText('AGENTS.md')).toBeDefined()
-        expect(view.getByText('Saved as web-agents')).toBeDefined()
+        // rule files: each one becomes a memory from the user
+        expect(view.getAllByText('AGENTS.md').length).toBeGreaterThan(0)
+        expect(view.getAllByText('Saved as a memory').length).toBeGreaterThan(0)
         expect(view.getByText('The file is larger than 16 KiB.')).toBeDefined()
     })
 
@@ -347,9 +349,9 @@ describe('import setup', () => {
         expect(await within(dialog()).findByText('Nothing to import here')).toBeDefined()
     })
 
-    test('rule files start unticked, a ticked one is sent by path, and the rules read again', async () => {
+    test('rule files start unticked, a ticked one is sent by path, and the memory reads again', async () => {
         await openWebPreview()
-        client.setQueryData(['connections', 'rules'], [])
+        client.setQueryData(['connections', 'memory'], { enabled: true, memories: [] })
 
         expect(box('Import rule AGENTS.md').checked).toBe(false)
         expect(box('Import rule CLAUDE.md').disabled).toBe(true)
@@ -368,7 +370,7 @@ describe('import setup', () => {
             overwrite: false,
         })
         await waitFor(() => expect(isClosed()).toBe(true))
-        expect(client.getQueryState(['connections', 'rules'])?.isInvalidated).toBe(true)
+        expect(client.getQueryState(['connections', 'memory'])?.isInvalidated).toBe(true)
     })
 
     test('with the preview on, the dialog still reads the real repositories', async () => {

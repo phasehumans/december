@@ -421,7 +421,7 @@ describe('phone "+" tabs: Editor and Terminal', () => {
 })
 
 describe('the list', () => {
-    test('PU1-B: a "Shared" label over the files only when a plan is on top', async () => {
+    test('NS3-B: a "Shared" heading over the files, with a plan on top or none', async () => {
         listed = [NOTE]
         useAppStore.setState({ messages: [PLAN] })
         const { unmount } = renderTab()
@@ -431,7 +431,8 @@ describe('the list', () => {
         useAppStore.setState({ messages: [] })
         renderTab()
         await waitFor(() => expect(screen.getAllByTestId('artifact-row')).toHaveLength(1))
-        expect(screen.queryByText('Shared')).toBeNull()
+        // NS1-A: the same text as the Plan heading
+        expect(screen.getByText('Shared').className).toContain('text-[13.5px]')
     })
 
     test('PU2-C: the current ring turns only while December works', () => {

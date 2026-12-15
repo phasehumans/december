@@ -589,6 +589,47 @@ export async function touchSandboxActivity(sessionId: string) {
         })
 }
 
+/**
+ * The run state of a session that the lists show (R2): its owner, the agent status and
+ * whether it waits for an answer. Null for a session that is gone.
+ */
+export async function findSessionRunStatus(sessionId: string) {
+    return prisma.session.findUnique({
+        where: { id: sessionId },
+        select: { id: true, userId: true, vmStatus: true, pendingQuestionAt: true },
+    })
+}
+
+/**
+ * The server took a prompt for this session (R3): it shows as starting from now on, not
+ * from when the worker picks the job. Returns the status before, for the undo of a run that
+ * is refused before it starts, and the owner. Null for a session that is gone.
+ */
+export async function markRunAccepted(sessionId: string) {
+    const before = await prisma.session.findUnique({
+        where: { id: sessionId },
+        select: { userId: true, vmStatus: true },
+    })
+    if (!before) return null
+    // raw SQL, because update sets updatedAt and the list order would change
+    await prisma.$executeRaw`UPDATE "Session" SET "vmStatus" = 'PROVISIONING' WHERE "id" = ${sessionId} AND "vmStatus" <> 'RUNNING'`
+    return before
+}
+
+/**
+ * A run that the server marked as starting was refused before the worker got it: the
+ * status goes back. A run that started since keeps its status.
+ */
+export async function undoRunAccepted(data: { sessionId: string; vmStatus: string | null }) {
+    const { sessionId, vmStatus } = data
+    const result = await prisma.session.updateMany({
+        where: { id: sessionId, vmStatus: 'PROVISIONING' },
+        // a run that failed before keeps showing it; anything else was idle
+        data: { vmStatus: vmStatus === 'FAILED' ? 'FAILED' : 'STOPPED' },
+    })
+    return result.count > 0
+}
+
 /** the agent run and the sandbox of a session of this user, for a stop (#637) */
 export async function findSessionRunState(sessionId: string, userId: string) {
     return prisma.session.findFirst({
@@ -683,6 +724,8 @@ const PULL_REQUEST_SELECT = {
     vmStatus: true,
     // Stop session also shows while only the sandbox (Computer) is up
     sandboxStatus: true,
+    // Needs answer wins over Running on the row (R1)
+    pendingQuestionAt: true,
     isArchived: true,
     // an archive takes the pin off: the undo of the page puts this one back
     pinnedAt: true,
@@ -1228,6 +1271,9 @@ async function findComputerStep(data: { sessionId: string; stepId: string }) {
 }
 
 export const sessionRepository = {
+    findSessionRunStatus,
+    markRunAccepted,
+    undoRunAccepted,
     findComputerSteps,
     findComputerStep,
     markLeftoverRunStopped,

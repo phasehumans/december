@@ -107,6 +107,25 @@ describe('sandbox limits (#624 part 4)', () => {
         expect(reserved?.vmLastActivityAt).not.toBeNull()
     })
 
+    // R3 + R4: the server marked the run as starting; a run that follows another stays Running
+    it('the sandbox start keeps a Running agent Running, and marks an idle one as starting', async () => {
+        await clearSessions()
+        const follows = await prisma.session.create({
+            data: { userId, title: 'follow-up', vmStatus: 'RUNNING' },
+        })
+        const fresh = await prisma.session.create({ data: { userId, title: 'new run' } })
+
+        await reserveSandboxSlot({ userId, sessionId: follows.id })
+        await reserveSandboxSlot({ userId, sessionId: fresh.id })
+
+        const kept = await prisma.session.findUnique({ where: { id: follows.id } })
+        expect(kept?.vmStatus).toBe('RUNNING')
+        expect(kept?.sandboxStatus).toBe('STARTING')
+        expect((await prisma.session.findUnique({ where: { id: fresh.id } }))?.vmStatus).toBe(
+            'PROVISIONING'
+        )
+    })
+
     it('pauses a sandbox with an idle agent before one whose agent is working', async () => {
         await clearSessions()
         const working = await createRunning(minutesAgo(30), 'working', 'RUNNING')

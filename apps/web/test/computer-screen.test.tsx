@@ -116,8 +116,6 @@ class FakeRfb {
     url: string
     password: string
     disconnected = false
-    pasted: string[] = []
-    keys: Array<[number, boolean | undefined]> = []
     listeners: Record<string, Array<(event: any) => void>> = {}
     constructor(
         target: HTMLElement,
@@ -156,12 +154,6 @@ class FakeRfb {
         this.use('blur')
     }
     sendCredentials() {}
-    clipboardPasteFrom(text: string) {
-        this.pasted.push(text)
-    }
-    sendKey(keysym: number, _code: string | null, down?: boolean) {
-        this.keys.push([keysym, down])
-    }
 }
 
 const latest = () => FakeRfb.all[FakeRfb.all.length - 1]!
@@ -256,9 +248,8 @@ beforeEach(() => {
                 eventListeners.delete(onEvent)
             }
         }),
-        spyOn(screenAPI, 'state').mockResolvedValue({ status: 'live', mode: 'agent' }),
+        spyOn(screenAPI, 'state').mockResolvedValue({ status: 'live' }),
         spyOn(screenAPI, 'ticket').mockResolvedValue(ticket),
-        spyOn(screenAPI, 'control').mockImplementation(async (_id, mode) => ({ mode })),
         spyOn(vncLoader, 'load').mockResolvedValue(FakeRfb as any),
         spyOn(vncLoader, 'openSocket').mockImplementation(
             (url: string) => new FakeSocket(url) as unknown as WebSocket
@@ -283,20 +274,24 @@ afterEach(() => {
 })
 
 describe('Computer tab: the real screen (CU1-B, CU9)', () => {
-    it('off: starts by itself once, the wallpaper start screen with its named steps, then live over noVNC', async () => {
+    it('AS1-B: off: nothing starts it; the worker starts it, the wallpaper shows the named steps, then live over noVNC', async () => {
         computerQuiet.ms = 0
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
         spies.push(start)
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" isGenerating />)
 
-        // the state comes from GET /screen: no ticket while the screen is off, a start instead
-        await waitFor(() => expect(screen.getByTestId('computer-start-screen')).toBeDefined())
+        // the state comes from GET /screen: no ticket while the screen is off, and no start
+        await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
+        expect(card('computer-off').text).toContain('It starts when December needs it')
+        expect(backdropTone()).toBe('grey')
+        await wait(30)
         expect(ticketCalls()).toBe(0)
-        expect(start.mock.calls.length).toBe(1)
-        expect(start.mock.calls[0]![0]).toBe('s1')
-        expect(screen.getByText('Starting the computer')).toBeDefined()
-        // the December wallpaper in the size of the live screen, no other text
+        expect(start.mock.calls.length).toBe(0)
+
+        // the first run starts it from the worker: the December wallpaper with its steps
+        act(() => emit({ type: 'ScreenStatus', status: 'starting', step: 'screen' }))
+        expect(screen.getByTestId('computer-start-screen')).toBeDefined()
         expect(screen.getByTestId('computer-wallpaper')).toBeDefined()
         expect(screen.queryByText('december')).toBeNull()
 
@@ -327,58 +322,25 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         expect(screen.queryByTestId('desktop-address-bar')).toBeNull()
     })
 
-    it('DT1-B + TO2-B: Agent | You calls /screen/control; the line says who has the screen, with Give back', async () => {
+    it('TK1-B: the screen is watch only: no Agent | You, no Take over, keys and clicks take nothing', async () => {
         await live()
-        const you = () => screen.getByRole('button', { name: 'You' })
-        fireEvent.click(you())
-        await waitFor(() => expect(you().getAttribute('aria-pressed')).toBe('true'))
-        expect((screenAPI.control as any).mock.calls[0]).toEqual(['s1', 'user'])
-        expect(screen.getByTestId('computer-screen').getAttribute('data-control')).toBe('user')
-        // TO2-B: said in the line for as long as the user has control, not in a 3 s note
-        expect(lineWords()).toBe(
-            'You have the screen · the agent waits · Esc twice to give it back'
-        )
-        expect(screen.queryByText('Keys go to the computer · Esc twice to leave')).toBeNull()
-        expect(screen.queryByText('You have control')).toBeNull()
-        expect(latest().viewOnly).toBe(false)
-
-        fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
-        await waitFor(() => expect(you().getAttribute('aria-pressed')).toBe('false'))
-        expect((screenAPI.control as any).mock.calls[1]).toEqual(['s1', 'agent'])
+        expect(screen.queryByRole('button', { name: 'You' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()
+        expect(screen.queryByText('Take over')).toBeNull()
         expect(latest().viewOnly).toBe(true)
-        expect(screen.queryByRole('button', { name: 'Give back' })).toBeNull()
-
-        // Give back in the line does the same as Agent
-        fireEvent.click(you())
-        await waitFor(() => expect(you().getAttribute('aria-pressed')).toBe('true'))
-        fireEvent.click(screen.getByRole('button', { name: 'Give back' }))
-        await waitFor(() => expect(you().getAttribute('aria-pressed')).toBe('false'))
-        expect((screenAPI.control as any).mock.calls[3]).toEqual(['s1', 'agent'])
-        expect(lineWords()).toBe('Ready')
-    })
-
-    it('DT7-A / DT8-A: Esc twice gives control back; ctrl+v pastes the clipboard first', async () => {
-        await live()
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
+        expect(latest().focusOnClick).toBe(false)
         const frame = screen.getByTestId('computer-screen')
-        const readText = mock(async () => 'hello')
-        Object.defineProperty(navigator, 'clipboard', {
-            value: { readText, writeText: async () => {} },
-            configurable: true,
-        })
-        fireEvent.keyDown(frame, { key: 'v', ctrlKey: true })
-        await waitFor(() => expect(latest().pasted).toEqual(['hello']))
-        expect(latest().keys.map(([key]) => key)).toEqual([0xffe3, 0x76, 0x76, 0xffe3])
-
+        expect(frame.getAttribute('data-control')).toBeNull()
+        fireEvent.pointerDown(screen.getByTestId('computer-vnc'))
         fireEvent.keyDown(frame, { key: 'Escape' })
-        expect((screenAPI.control as any).mock.calls.length).toBe(0)
         fireEvent.keyDown(frame, { key: 'Escape' })
-        await waitFor(() =>
-            expect((screenAPI.control as any).mock.calls[0]).toEqual(['s1', 'agent'])
-        )
+        expect(lineWords()).toBe('Ready')
+        expect(latest().viewOnly).toBe(true)
+        // the old event does nothing now
+        expect(lib.applyScreenEvent('s1', { type: 'ScreenControl', mode: 'user' })).toBe(false)
     })
 
-    it("RC2-A: the agent's pointer at its last step, a ring on a click, hidden while you control", async () => {
+    it("RC2-A: the agent's pointer at its last step, a ring on a click", async () => {
         await live()
         act(() =>
             emit({
@@ -396,20 +358,6 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         expect(pointer.style.top).toBe('50%')
         expect(screen.getByText('December')).toBeDefined()
         expect(screen.getByTestId('computer-pointer-ring')).toBeDefined()
-
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-        expect(screen.queryByTestId('computer-agent-pointer')).toBeNull()
-    })
-
-    it('GET /screen on open: a screen the user already controls shows You pressed', async () => {
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'live', mode: 'user' })
-        await live()
-        expect(screen.getByRole('button', { name: 'You' }).getAttribute('aria-pressed')).toBe(
-            'true'
-        )
-        expect((screenAPI.state as any).mock.calls[0]).toEqual(['s1'])
-        expect((screenAPI.ticket as any).mock.calls.length).toBe(1)
-        expect(latest().viewOnly).toBe(false)
     })
 
     it('RN4-B: a dropped stream gets a new ticket for as long as the tries last, then Connection lost', async () => {
@@ -544,20 +492,20 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         expect(ticketCalls()).toBe(asked)
     })
 
-    it('a 409 on the ticket: the screen is not live, so it is off (Start screen), not lost', async () => {
+    it('a 409 on the ticket: the screen is not live, so it is off (Start), not lost', async () => {
         const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
         spies.push(start)
         await live()
         ;(screenAPI.ticket as any).mockRejectedValue(new ApiError('The screen is not live', 409))
         act(() => latest().close(4401))
-        await waitFor(() => expect(card('computer-off').title).toBe('The screen is off'))
-        expect(card('computer-off').hasButton('Start screen')).toBe(true)
+        await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
+        expect(card('computer-off').hasButton('Start')).toBe(true)
         expect(screen.queryByTestId('computer-lost')).toBeNull()
         expect(lib.getComputerScreen('s1').status).toBe('off')
-        // it was live: nothing starts by itself (E #3); the button does
+        // nothing starts by itself (AS1-B); the button does
         await wait(30)
         expect(start).toHaveBeenCalledTimes(0)
-        fireEvent.click(card('computer-off').button('Start screen'))
+        fireEvent.click(card('computer-off').button('Start'))
         await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
     })
 
@@ -608,22 +556,22 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         expect(FakeRfb.all.length).toBe(2)
     })
 
-    it('4001 / 4409: the server says the screen is off now; it was live, so nothing starts by itself (E #3)', async () => {
+    it('4001 / 4409: the server says the screen is off now; nothing starts by itself (AS1-B)', async () => {
         const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
         spies.push(start)
         FakeRfb.size = { width: 0, height: 0 }
         await live()
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         act(() => latest().close(4001))
-        await waitFor(() => expect(card('computer-off').title).toBe('The screen is off'))
+        await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
         await wait(30)
         expect(start.mock.calls.length).toBe(0)
-        expect(card('computer-off').hasButton('Start screen')).toBe(true)
+        expect(card('computer-off').hasButton('Start')).toBe(true)
         expect(card('computer-off').art).toBe('computerStopped')
         expect(screen.queryByText('Connection lost')).toBeNull()
         // DL-A: the card sits on the screen's own box; neither Live nor Not live is said
         expect(screen.getByTestId('computer-screen').getAttribute('data-view')).toBe('off')
-        expect(lineWords()).toBe('The screen is off')
+        expect(lineWords()).toBe('Computer is off')
         expect(screen.queryByTestId('computer-live')).toBeNull()
         expect(screen.queryByTestId('computer-not-live')).toBeNull()
         // E #4: the disconnected RFB is not closed again or changed
@@ -633,8 +581,9 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
     it('a start call that fails is said once on the wallpaper, with Try again', async () => {
         const start = spyOn(screenAPI, 'start').mockRejectedValue(new Error('down'))
         spies.push(start)
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
         // the start call failed: the wallpaper says so, once, with Try again
         await waitFor(() => expect(screen.getByText('The screen did not start.')).toBeDefined())
         await new Promise((resolve) => setTimeout(resolve, 30))
@@ -643,10 +592,11 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
     })
 
     it('a start error from the worker: the words on the wallpaper, Try again, and no loop', async () => {
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
         spies.push(start)
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
         await waitFor(() => expect(start.mock.calls.length).toBe(1))
         act(() =>
             emit({
@@ -669,7 +619,6 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
     it('GET /screen says this computer has no screen: the words, no button, no start', async () => {
         ;(screenAPI.state as any).mockResolvedValue({
             status: 'off',
-            mode: 'agent',
             error: 'This computer has no screen. Start a new session to get one.',
             errorKind: 'no_screen',
         })
@@ -684,25 +633,26 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         await new Promise((resolve) => setTimeout(resolve, 30))
         expect(start.mock.calls.length).toBe(0)
         expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Start screen' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
     })
 
-    it('auto start waits for a running machine, and the hidden tab never starts', async () => {
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+    it('AS1-B: neither a machine that starts running nor the tab that shows starts the screen', async () => {
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
         spies.push(start)
         const view = render(
             <DesktopWorkspace sessionId="s1" machineStatus="starting" isVisible={false} />
         )
-        await new Promise((resolve) => setTimeout(resolve, 30))
+        await wait(30)
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" isVisible={false} />)
-        await new Promise((resolve) => setTimeout(resolve, 30))
-        expect(start.mock.calls.length).toBe(0)
+        await wait(30)
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" isVisible />)
-        await waitFor(() => expect(start.mock.calls.length).toBe(1))
+        await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
+        await wait(30)
+        expect(start.mock.calls.length).toBe(0)
     })
 
-    it('DT10-A + CS3-B: a sleeping screen shows its kept picture and is woken by the tab itself', async () => {
+    it('DT10-A + AS1-B: a sleeping screen shows its kept picture, Asleep and Wake; only Wake wakes it', async () => {
         let answer: (value: { status: string }) => void = () => {}
         const start = spyOn(screenAPI, 'start').mockImplementation(
             () =>
@@ -716,13 +666,11 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         spies.push(start, picture)
         await live()
         act(() => emit({ type: 'ScreenStatus', status: 'sleeping', stepId: 'sleep-1' }))
-        // no click: the wake is on its way, the card says so and has no button
-        await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
-        expect(card('desktop-sleeping').title).toBe('Waking the screen')
+        expect(card('desktop-sleeping').title).toBe('Asleep')
+        expect(card('desktop-sleeping').text).toContain('No step for 10 min')
         expect(card('desktop-sleeping').art).toBe('computerAsleep')
-        expect(card('desktop-sleeping').isPassing).toBe(true)
-        expect(card('desktop-sleeping').hasButton('Wake')).toBe(false)
-        expect(lineWords()).toBe('Waking the screen')
+        expect(card('desktop-sleeping').isPassing).toBe(false)
+        expect(lineWords()).toBe('Asleep')
         expect(latest().disconnected).toBe(true)
         await waitFor(() =>
             expect(screen.getByTestId('computer-cover-picture').getAttribute('src')).toBe(
@@ -731,23 +679,23 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         )
         expect(backdropTone()).toBe('grey')
         expect(picture.mock.calls[0]).toEqual(['s1', 'sleep-1'])
-        // one wake, not one per render
         await wait(30)
-        expect(start).toHaveBeenCalledTimes(1)
+        expect(start).toHaveBeenCalledTimes(0)
 
+        fireEvent.click(card('desktop-sleeping').button('Wake'))
+        expect(start).toHaveBeenCalledTimes(1)
         await act(async () => answer({ status: 'live' }))
         await waitFor(() => expect(FakeRfb.all.length).toBe(2))
         expect(screen.queryByTestId('desktop-sleeping')).toBeNull()
     })
 
-    it('CS3-B: a wake that failed shows The screen is asleep with Wake and why; no second wake by itself', async () => {
+    it('a Wake that failed says why on the Asleep card; no second wake by itself', async () => {
         const start = spyOn(screenAPI, 'start').mockRejectedValue(new Error('The worker is busy'))
         spies.push(start, spyOn(workspaceAPI, 'getBrowserStepScreenshot').mockResolvedValue(null))
         await live()
         act(() => emit({ type: 'ScreenStatus', status: 'sleeping', stepId: 'sleep-2' }))
-        await waitFor(() => expect(card('desktop-sleeping').title).toBe('The screen is asleep'))
-        expect(card('desktop-sleeping').text).toContain('The worker is busy')
-        expect(card('desktop-sleeping').isPassing).toBe(false)
+        fireEvent.click(card('desktop-sleeping').button('Wake'))
+        await waitFor(() => expect(card('desktop-sleeping').text).toContain('The worker is busy'))
         expect(backdropTone()).toBe('dim')
         await wait(40)
         expect(start).toHaveBeenCalledTimes(1)
@@ -758,51 +706,32 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         await waitFor(() => expect(FakeRfb.all.length).toBe(2))
     })
 
-    it('GET /screen says sleeping on open: the tab wakes it, no ticket before it is live', async () => {
+    it('GET /screen says sleeping on open: Asleep with Wake, no ticket, no start', async () => {
         ;(screenAPI.state as any).mockResolvedValue({
             status: 'sleeping',
-            mode: 'agent',
             stepId: 's9',
         })
         const start = spyOn(screenAPI, 'start').mockImplementation(() => new Promise(() => {}))
         const picture = spyOn(workspaceAPI, 'getBrowserStepScreenshot').mockResolvedValue(null)
         spies.push(start, picture)
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
-        await waitFor(() => expect(card('desktop-sleeping').title).toBe('Waking the screen'))
+        await waitFor(() => expect(card('desktop-sleeping').title).toBe('Asleep'))
         expect(ticketCalls()).toBe(0)
         // no kept picture: the grey December wallpaper behind the card
         expect(screen.getByTestId('computer-wallpaper')).toBeDefined()
-        expect(card('desktop-sleeping').hasButton('Wake')).toBe(false)
+        expect(card('desktop-sleeping').hasButton('Wake')).toBe(true)
         await wait(30)
-        expect(start.mock.calls.map((call) => call[0])).toEqual(['s1'])
-    })
-
-    it('CS3-B: a hidden tab does not wake a sleeping screen; it does when it shows', async () => {
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'sleeping', mode: 'agent' })
-        const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
-        spies.push(start)
-        lib.updateComputerScreen('s1', { status: 'sleeping' })
-        const view = render(
-            <DesktopWorkspace sessionId="s1" machineStatus="ready" isVisible={false} />
-        )
-        await wait(40)
         expect(start).toHaveBeenCalledTimes(0)
-        view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" isVisible />)
-        await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
     })
 
-    it('RC5-A: files dropped on the screen go to its Desktop', async () => {
-        const putFile = spyOn(screenAPI, 'putFile').mockResolvedValue({ path: '/x' } as any)
-        spies.push(putFile)
+    it('TK3: no file goes onto the screen: a dropped file does nothing', async () => {
         await live()
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
         const file = new File(['a,b'], 'users.csv', { type: 'text/csv' })
         const frame = screen.getByTestId('computer-screen')
         fireEvent.dragOver(frame, { dataTransfer: { types: ['Files'], files: [file] } })
-        expect(screen.getByText('Drop to put on the Desktop')).toBeDefined()
-        fireEvent.drop(frame, { dataTransfer: { types: ['Files'], files: [file] } })
-        await waitFor(() => expect(putFile).toHaveBeenCalledTimes(1))
-        expect(putFile.mock.calls[0]![1].name).toBe('users.csv')
+        expect(screen.queryByText('Drop to put on the Desktop')).toBeNull()
+        expect(screen.queryByTestId('computer-drop-zone')).toBeNull()
+        expect('putFile' in screenAPI).toBe(false)
     })
 
     it('RC12-A: Select area cuts the box from the screen and adds it to the prompt', async () => {
@@ -824,9 +753,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         const stop = prompts.onAddToPromptRequest('s1', (file, text) => added.push({ file, text }))
         try {
             await live()
-            act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-            fireEvent.click(screen.getByRole('button', { name: 'More for the computer' }))
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Select area' }))
+            fireEvent.click(screen.getByRole('button', { name: 'Select area' }))
             const layer = screen.getByTestId('computer-select-area')
             fireEvent.pointerDown(layer, { clientX: 80, clientY: 60, pointerId: 1 })
             fireEvent.pointerMove(layer, { clientX: 400, clientY: 300, pointerId: 1 })
@@ -838,17 +765,6 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         } finally {
             stop()
         }
-    })
-
-    // phone layout is rebuilt, covered by computer-phone.test.tsx
-    it.skip('CU10-A / DT13-A: a phone only watches, no Agent | You, no Pop out', async () => {
-        setPhone(true)
-        await live()
-        expect(screen.queryByTestId('computer-control-switch')).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Pop out' })).toBeNull()
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-        expect(latest().viewOnly).toBe(true)
-        expect(screen.queryByText('You have control')).toBeNull()
     })
 
     it('DT5-A: the step strip shows the picture of each step', async () => {
@@ -925,13 +841,12 @@ const twoSteps = () => {
     ]
 }
 
-describe('Computer tab round 2: size, bar, steps, take over', () => {
+describe('Computer tab round 2: size, bar, steps', () => {
     it('SZ1-C + SP5-B: 1 s after the tab opens its size goes to the server, 1280 wide at most', async () => {
         setStage(1400, 900)
         const setSize = spyOn(screenAPI, 'setSize').mockResolvedValue({
             width: 1280,
             height: 824,
-            source: 'tab',
             applied: true,
         })
         spies.push(setSize)
@@ -941,12 +856,8 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         await waitFor(() => expect(setSize.mock.calls.length).toBe(1), { timeout: 2000 })
         // the tab is 1400 wide; the screen it asks for is not (SCREEN_TAB_MAX_WIDTH)
         expect(lib.SCREEN_TAB_MAX_WIDTH).toBe(1280)
-        expect(setSize.mock.calls[0]).toEqual(['s1', { width: 1280, height: 824, source: 'tab' }])
-        expect(lib.getComputerScreen('s1').size).toEqual({
-            width: 1280,
-            height: 824,
-            source: 'tab',
-        })
+        expect(setSize.mock.calls[0]).toEqual(['s1', { width: 1280, height: 824 }])
+        expect(lib.getComputerScreen('s1').size).toEqual({ width: 1280, height: 824 })
     })
 
     it('RN5-B: a stage that changes size sends nothing; full screen sends once more, up to 1600 wide', async () => {
@@ -954,13 +865,12 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         const setSize = spyOn(screenAPI, 'setSize').mockImplementation(async (_id, size) => ({
             width: size.width,
             height: size.height,
-            source: size.source,
             applied: true,
         }))
         spies.push(setSize)
         await live()
         await waitFor(() => expect(setSize.mock.calls.length).toBe(1), { timeout: 2000 })
-        expect(setSize.mock.calls[0]![1]).toEqual({ width: 1280, height: 640, source: 'tab' })
+        expect(setSize.mock.calls[0]![1]).toEqual({ width: 1280, height: 640 })
 
         // a divider drag, then the chat opens: the picture only scales
         resizeStage(1500, 1000)
@@ -985,11 +895,7 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
             await wait(500)
             expect(setSize.mock.calls.length).toBe(1)
             await waitFor(() => expect(setSize.mock.calls.length).toBe(2), { timeout: 2000 })
-            expect(setSize.mock.calls[1]![1]).toEqual({
-                width: 1600,
-                height: 888,
-                source: 'tab',
-            })
+            expect(setSize.mock.calls[1]![1]).toEqual({ width: 1600, height: 888 })
             await wait(1200)
             expect(setSize.mock.calls.length).toBe(2)
         } finally {
@@ -1024,27 +930,8 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         resizeStage(1100, 900)
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" isVisible />)
         await waitFor(() => expect(setSize.mock.calls.length).toBe(2), { timeout: 2000 })
-        expect(setSize.mock.calls[1]![1]).toEqual({ width: 1104, height: 904, source: 'tab' })
+        expect(setSize.mock.calls[1]![1]).toEqual({ width: 1104, height: 904 })
     }, 10_000)
-
-    it('SZ1-C + Q1: a size the user picked is never changed by the tab', async () => {
-        setStage(1400, 900)
-        ;(screenAPI.state as any).mockResolvedValue({
-            status: 'live',
-            mode: 'agent',
-            size: { width: 1280, height: 800, source: 'user' },
-        })
-        const setSize = spyOn(screenAPI, 'setSize').mockResolvedValue({} as any)
-        spies.push(setSize)
-        await live()
-        expect(lib.getComputerScreen('s1').size).toEqual({
-            width: 1280,
-            height: 800,
-            source: 'user',
-        })
-        await wait(1300)
-        expect(setSize.mock.calls.length).toBe(0)
-    })
 
     it('SZ1-C: no size is sent while the tab is hidden or on a phone', async () => {
         setStage(1400, 900)
@@ -1056,34 +943,13 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         expect(setSize.mock.calls.length).toBe(0)
     })
 
-    it("⋯ > Screen size: a fixed size is the user's; Fit the tab ends it", async () => {
-        const setSize = spyOn(screenAPI, 'setSize').mockImplementation(async (_id, size) => ({
-            width: size.width,
-            height: size.height,
-            source: size.source,
-            applied: true,
-        }))
-        spies.push(setSize)
+    it('TK1-B: ⋯ has no Screen size: the size follows the tab only', async () => {
         await live()
         openMenu()
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Screen size' }))
-        expect(
-            screen.getByRole('menuitemradio', { name: 'Fit the tab' }).getAttribute('aria-checked')
-        ).toBe('true')
-        fireEvent.click(screen.getByRole('menuitemradio', { name: '1280 x 800' }))
-        await waitFor(() => expect(setSize.mock.calls.length).toBe(1))
-        expect(setSize.mock.calls[0]).toEqual(['s1', { width: 1280, height: 800, source: 'user' }])
-        await waitFor(() => expect(lib.getComputerScreen('s1').size?.source).toBe('user'))
-
-        openMenu()
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Screen size' }))
-        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Fit the tab' }))
-        await waitFor(() => expect(setSize.mock.calls.length).toBe(2))
-        // the 800x600 tab: 1024 wide at least, its shape
-        expect(setSize.mock.calls[1]).toEqual([
-            's1',
-            { width: 1024, height: 768, source: 'tab', fit: true },
-        ])
+        expect(screen.queryByRole('menuitem', { name: 'Screen size' })).toBeNull()
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
+        expect(screen.queryByRole('menuitemradio', { name: 'Fit the tab' })).toBeNull()
+        expect(screen.queryByRole('menuitemradio', { name: '1280 x 800' })).toBeNull()
     })
 
     it('ScreenSize events keep the size; the box takes the new shape before the stream draws', () => {
@@ -1094,11 +960,7 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
             height: 880,
             source: 'tab',
         })
-        expect(lib.getComputerScreen('s1').size).toEqual({
-            width: 1280,
-            height: 880,
-            source: 'tab',
-        })
+        expect(lib.getComputerScreen('s1').size).toEqual({ width: 1280, height: 880 })
         expect(lib.applyScreenEvent('s1', { type: 'ScreenSize', width: 'x' })).toBe(false)
     })
 
@@ -1140,9 +1002,10 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         }
     })
 
-    it('BAR1 + ST1-B: the bar has Agent | You and ⋯ only; the step is said in the line under the screen', async () => {
+    it('BAR1 + TK1-B: the bar has the words and ⋯ only; the step is said in the line under the screen', async () => {
         await live()
-        expect(screen.getByTestId('computer-control-switch')).toBeDefined()
+        expect(screen.queryByRole('button', { name: 'You' })).toBeNull()
+        expect(screen.getByText("December's computer")).toBeDefined()
         expect(screen.getByRole('button', { name: 'More for the computer' })).toBeDefined()
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
         // the line: what happens now, and Live; nothing on the picture
@@ -1222,13 +1085,6 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         await wait(30)
         expect(workspaceAPI.getBrowserSteps).toHaveBeenCalledTimes(1)
         expect((workspaceAPI.getBrowserSteps as any).mock.calls[0]).toEqual(['s1', 300])
-
-        // TO2-B: while the user has control the line says that, not the step
-        fireEvent.click(screen.getByTestId('computer-steps-button'))
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-        expect(lineWords()).toBe(
-            'You have the screen · the agent waits · Esc twice to give it back'
-        )
     })
 
     it('SP2: a step that comes while the list is still read is kept, once', async () => {
@@ -1605,108 +1461,6 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         )
     })
 
-    it('CT5-B: a click anywhere on an idle screen takes over', async () => {
-        await live()
-        fireEvent.click(screen.getByTestId('computer-take-over'))
-        await waitFor(() =>
-            expect((screenAPI.control as any).mock.calls[0]).toEqual(['s1', 'user'])
-        )
-    })
-
-    it('CT5-B: an idle screen offers Take over; never while the agent works', async () => {
-        const view = await live()
-        expect(screen.getByTestId('computer-take-over')).toBeDefined()
-        fireEvent.click(screen.getByRole('button', { name: 'Take over' }))
-        await waitFor(() =>
-            expect((screenAPI.control as any).mock.calls[0]).toEqual(['s1', 'user'])
-        )
-        await waitFor(() => expect(screen.queryByTestId('computer-take-over')).toBeNull())
-
-        view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" isGenerating />)
-        act(() => emit({ type: 'ScreenControl', mode: 'agent' }))
-        expect(screen.queryByTestId('computer-take-over')).toBeNull()
-        view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
-        // a step in the last 20 s: the agent is on the screen
-        act(() =>
-            emit({ type: 'ComputerStep', stepId: 'z', action: 'type', label: 'Typed', at: 1 })
-        )
-        expect(screen.queryByTestId('computer-take-over')).toBeNull()
-    })
-
-    it('TO1-B: a press on a screen the agent has takes nothing; the switch flashes and the line says how, for 3 s', async () => {
-        await live()
-        const control = () => screen.getByTestId('computer-control-switch')
-        expect(control().className).not.toContain('computer-nudge')
-        const first = control()
-
-        fireEvent.pointerDown(screen.getByTestId('computer-vnc'))
-        expect(control().className).toContain('computer-nudge')
-        expect(lineWords()).toBe('Click You to use the computer')
-        // the flash runs again on each press: the switch is a new element (its key changes)
-        const second = control()
-        expect(second).not.toBe(first)
-        fireEvent.pointerDown(screen.getByTestId('computer-vnc'))
-        expect(control()).not.toBe(second)
-        // nothing was taken
-        expect((screenAPI.control as any).mock.calls.length).toBe(0)
-        expect(screen.getByTestId('computer-screen').getAttribute('data-control')).toBe('agent')
-        expect(latest().viewOnly).toBe(true)
-
-        await wait(2500)
-        expect(lineWords()).toBe('Click You to use the computer')
-        await waitFor(() => expect(lineWords()).toBe('Ready'), { timeout: 1500 })
-    }, 8000)
-
-    it('TO1-B: the hint ends when You is clicked; no hint while you have the screen or look at a step', async () => {
-        ;(workspaceAPI.getBrowserSteps as any).mockResolvedValue(twoSteps())
-        spies.push(spyOn(workspaceAPI, 'getBrowserStepScreenshot').mockResolvedValue(null))
-        await live()
-        const press = () => fireEvent.pointerDown(screen.getByTestId('computer-vnc'))
-        press()
-        expect(lineWords()).toBe('Click You to use the computer')
-        fireEvent.click(screen.getByRole('button', { name: 'You' }))
-        await waitFor(() =>
-            expect(lineWords()).toBe(
-                'You have the screen · the agent waits · Esc twice to give it back'
-            )
-        )
-        // your own press goes to the computer: the switch stays as it was
-        const switchNow = screen.getByTestId('computer-control-switch')
-        press()
-        expect(screen.getByTestId('computer-control-switch')).toBe(switchNow)
-
-        fireEvent.click(screen.getByRole('button', { name: 'Give back' }))
-        await waitFor(() => expect(lineWords()).toBe('Ready'))
-        // a step's picture is not the live screen: a press on it says nothing
-        await waitFor(() => expect(screen.getByTestId('computer-steps-button')).toBeDefined())
-        fireEvent.click(screen.getByTestId('computer-steps-button'))
-        fireEvent.change(screen.getByRole('slider', { name: 'Steps' }), { target: { value: '0' } })
-        const switchOnStep = screen.getByTestId('computer-control-switch')
-        press()
-        expect(screen.getByTestId('computer-control-switch')).toBe(switchOnStep)
-        expect(screen.queryByText('Click You to use the computer')).toBeNull()
-        fireEvent.keyDown(document.body, { key: 'Escape' })
-        expect(lineWords()).toBe('Ready')
-    })
-
-    it('TO1-B: a screen that is not live yet has nothing to take: no hint', async () => {
-        render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
-        await waitFor(() => expect(FakeRfb.all.length).toBe(1))
-        fireEvent.pointerDown(screen.getByTestId('computer-vnc'))
-        expect(screen.getByTestId('computer-control-switch').className).not.toContain(
-            'computer-nudge'
-        )
-        expect(lineWords()).toBe('')
-        // SW1-B: You can not be clicked before the stream is up
-        expect((screen.getByRole('button', { name: 'You' }) as HTMLButtonElement).disabled).toBe(
-            true
-        )
-        act(() => latest().fire('connect'))
-        expect((screen.getByRole('button', { name: 'You' }) as HTMLButtonElement).disabled).toBe(
-            false
-        )
-    })
-
     it('SW1-B + BAR2-A + G4 + MN2-B: the app is first in ⋯ with its own rows; no switch', async () => {
         ;(sessionAPI.getSessionPreviewPort as any).mockResolvedValue({
             port: 3000,
@@ -1763,7 +1517,7 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         await waitFor(() => expect(writeText.mock.calls[0]![0]).toBe('https://3000-sbx1.e2b.dev/'))
     })
 
-    it('MN2-B: ⋯ keeps Full screen and Pop out at the top; Screen size and Restart hold their own rows', async () => {
+    it('MN2-B: ⋯ keeps Full screen and Pop out at the top; Zoom and Restart hold their own rows', async () => {
         const restart = spyOn(screenAPI, 'restart').mockResolvedValue({ ok: true })
         const open = spyOn(window, 'open').mockImplementation(() => null)
         spies.push(restart, open)
@@ -1772,28 +1526,22 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         expect(menuRows()).toEqual([
             'Full screen',
             'Pop out',
-            'Select area',
-            'Save screenshot to artifacts',
             'Copy from computer',
             'Downloads',
             'Keep logins',
-            'Screen size',
+            'Zoom',
             'Restart',
         ])
+        // Select area and Save screenshot are icon buttons beside ⋯, not menu rows
+        expect(screen.getByRole('button', { name: 'Select area' })).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'Save screenshot to artifacts' })).toBeTruthy()
         // the rows of the two levels are not in the main list
-        for (const name of ['Fit', '100%', 'Fit the tab', 'Restart Chromium', 'Restart screen']) {
+        for (const name of ['Fit', '100%', 'Restart Chromium', 'Restart screen']) {
             expect(menuRows()).not.toContain(name)
         }
 
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Screen size' }))
-        expect(menuRows()).toEqual([
-            'Screen size',
-            'Fit',
-            '100%',
-            'Fit the tab',
-            '1024 x 768',
-            '1280 x 800',
-        ])
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
+        expect(menuRows()).toEqual(['Zoom', 'Fit', '100%'])
         expect(
             screen.getByRole('menuitemradio', { name: 'Fit' }).getAttribute('aria-checked')
         ).toBe('true')
@@ -1803,11 +1551,11 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         expect(screen.getByTestId('computer-screen').style.width).toBe('1024px')
         // the name of a level is the way back to the main list
         openMenu()
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Screen size' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
         expect(
             screen.getByRole('menuitemradio', { name: '100%' }).getAttribute('aria-checked')
         ).toBe('true')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Screen size' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
         expect(menuRows()).toContain('Full screen')
 
         fireEvent.click(screen.getByRole('menuitem', { name: 'Restart' }))
@@ -1820,13 +1568,13 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         expect(open.mock.calls[0]![0]).toBe('/sessions/s1/computer')
     })
 
-    it('MN2-B: a screen that is not connected has no Screen size presets, no Select area; Pop out is not in the popped out tab', async () => {
+    it('MN2-B: a screen that is not connected has no Select area; Pop out is not in the popped out tab', async () => {
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" popout />)
         await waitFor(() => expect(FakeRfb.all.length).toBe(1))
         openMenu()
-        expect(menuRows()).toEqual(['Full screen', 'Downloads', 'Screen size', 'Restart'])
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Screen size' }))
-        expect(menuRows()).toEqual(['Screen size', 'Fit', '100%'])
+        expect(menuRows()).toEqual(['Full screen', 'Downloads', 'Zoom', 'Restart'])
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
+        expect(menuRows()).toEqual(['Zoom', 'Fit', '100%'])
     })
 
     it('ONE4-B: on a phone Open app :3000 opens the public link in the phone browser', async () => {
@@ -2054,17 +1802,6 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         expect(frame.className).toContain('outline-[#0066F5]')
         expect(lineWords()).toBe('Clicking Import')
         expect(screen.queryByTestId('computer-caption')).toBeNull()
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-        expect(screen.getByTestId('computer-screen').getAttribute('data-agent-acting')).toBeNull()
-    })
-
-    it('IM5-B: a file dragged anywhere over the tab shows the drop target on the screen', async () => {
-        await live()
-        const stage = screen.getByTestId('computer-stage')
-        fireEvent.dragEnter(stage, { dataTransfer: { types: ['Files'], files: [] } })
-        expect(screen.getByTestId('computer-drop-zone')).toBeDefined()
-        fireEvent.dragLeave(stage.parentElement!, { relatedTarget: null })
-        expect(screen.queryByTestId('computer-drop-zone')).toBeNull()
     })
 
     it('AS1-B + AS3-A: a click on the tab wakes a paused computer; Cancel stops it', async () => {
@@ -2220,7 +1957,6 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
         try {
             ;(screenAPI.state as any).mockResolvedValue({
                 status: 'starting',
-                mode: 'agent',
                 step: 'screen',
             })
             const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
@@ -2258,15 +1994,17 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
     })
 
     it('Q #8: another session in the same tab keeps nothing of the one before', async () => {
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         const start = spyOn(screenAPI, 'start').mockRejectedValue(new Error('down'))
         spies.push(start)
         const view = render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
         await waitFor(() => expect(screen.getByText('The screen did not start.')).toBeDefined())
         start.mockResolvedValue({ status: 'starting' })
         view.rerender(<DesktopWorkspace sessionId="s2" machineStatus="ready" />)
+        await waitFor(() => expect(screen.queryByText('The screen did not start.')).toBeNull())
+        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
         await waitFor(() => expect(start.mock.calls.map((call) => call[0])).toEqual(['s1', 's2']))
-        expect(screen.queryByText('The screen did not start.')).toBeNull()
     })
 
     it("Q #1: a screen event that names another session in its data is not this one's", () => {
@@ -2278,9 +2016,9 @@ describe('Computer tab round 2: size, bar, steps, take over', () => {
             })
         ).toBe(false)
         expect(
-            lib.applyScreenEvent('s1', { type: 'ScreenControl', sessionId: 's2', mode: 'user' })
+            lib.applyScreenEvent('s1', { type: 'ScreenStatus', sessionId: 's2', status: 'live' })
         ).toBe(false)
-        expect(lib.getComputerScreen('s1').control).toBe('agent')
+        expect(lib.getComputerScreen('s1').status).toBe('unknown')
         expect(lib.getComputerScreen('s1').pointer).toBe(null)
     })
 
@@ -2412,7 +2150,7 @@ describe('the December pointer (RC2-A, browser steps)', () => {
         ).toEqual({ left: 62.5, top: 50 })
     })
 
-    it('no place yet: the December pill alone in the corner; hidden while the user has control', async () => {
+    it('no place yet: the December pill alone in the corner', async () => {
         await live()
         act(() =>
             emit({
@@ -2423,9 +2161,6 @@ describe('the December pointer (RC2-A, browser steps)', () => {
         )
         expect(screen.queryByTestId('computer-agent-pointer')).toBeNull()
         expect(screen.getByTestId('computer-agent-presence').textContent).toBe('December')
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-        expect(screen.queryByTestId('computer-agent-presence')).toBeNull()
-        expect(screen.queryByTestId('computer-agent-pointer')).toBeNull()
     })
 })
 
@@ -2538,17 +2273,17 @@ describe('Computer helpers', () => {
 })
 
 describe('pause and wake (E #1-#4)', () => {
-    it('E #3: the off event of a pause shows Paused at once: no Start screen, no start by itself', async () => {
+    it('E #3: the off event of a pause shows Paused at once: no Start, no start by itself', async () => {
         const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
         spies.push(start)
         const view = await live()
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         act(() => emit({ type: 'ScreenStatus', status: 'off', reason: 'pause' }))
         act(() => latest().close(4001))
         await waitFor(() => expect(card('desktop-paused').title).toBe('Paused'))
         // it still pauses: a resume now would find it running
         expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Start screen' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
         await wait(30)
         expect(start).toHaveBeenCalledTimes(0)
         expect(latest().afterDisconnect).toEqual([])
@@ -2556,15 +2291,17 @@ describe('pause and wake (E #1-#4)', () => {
         // SandboxStatus PAUSED: Resume
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="paused" />)
         expect(screen.getByRole('button', { name: 'Resume' })).toBeDefined()
-        // the wake: the machine is ready again and the screen is off, so it starts by itself
+        // the wake: the machine is ready again and the screen is off; AS1-B: the screen
+        // starts when December needs it, or with Start, never by itself
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
-        await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+        await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
+        await wait(30)
+        expect(start).toHaveBeenCalledTimes(0)
     })
 
     it('E #3: GET /screen says the computer pauses: Paused, nothing starts', async () => {
         ;(screenAPI.state as any).mockResolvedValue({
             status: 'off',
-            mode: 'agent',
             reason: 'pause',
         })
         const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
@@ -2576,22 +2313,22 @@ describe('pause and wake (E #1-#4)', () => {
     })
 
     it('E #1: a start refused because the computer pauses shows Paused, not a failed start', async () => {
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         const start = spyOn(screenAPI, 'start').mockRejectedValue(
             new ApiError('The computer is paused. Resume it to see this.', 409, { code: 'pausing' })
         )
         spies.push(start)
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
         await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
         await waitFor(() => expect(card('desktop-paused').title).toBe('Paused'))
         expect(screen.queryByText('The screen did not start.')).toBeNull()
         expect(lib.getComputerScreen('s1').startError).toBe(null)
     })
 
-    it('E #2: a start error from before the pause does not stop the start after the wake', async () => {
+    it('E #2: a start error from before the pause is gone after the wake', async () => {
         ;(screenAPI.state as any).mockResolvedValue({
             status: 'off',
-            mode: 'agent',
             error: 'The screen did not start.',
             errorKind: 'failed',
         })
@@ -2607,24 +2344,22 @@ describe('pause and wake (E #1-#4)', () => {
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="paused" />)
         expect(lib.getComputerScreen('s1').startError).toBe(null)
         // the wake: the server has no error of this wake; nothing of before stays
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         start.mockResolvedValue({ status: 'starting' })
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
+        await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
+        expect(screen.queryByText('The screen did not start.')).toBeNull()
+        fireEvent.click(card('computer-off').button('Start'))
         await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
         await waitFor(() => expect(screen.getByTestId('computer-start-screen')).toBeDefined())
-        expect(screen.queryByText('The screen did not start.')).toBeNull()
     })
 
-    it('E #4: nothing is set on the RFB once it disconnected; viewOnly and scale only while connected', async () => {
+    it('E #4: nothing is set on the RFB once it disconnected; scale only while connected', async () => {
         await live()
         const first = latest()
-        // You: the RFB is connected, so it takes keys
-        fireEvent.click(screen.getByRole('button', { name: 'You' }))
-        await waitFor(() => expect(first.viewOnly).toBe(false))
-        // the server closes it (a pause), then the control goes back
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'off', mode: 'agent' })
+        // the server closes it (a pause)
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         act(() => first.close(4001))
-        act(() => emit({ type: 'ScreenControl', mode: 'agent' }))
         await wait(30)
         expect(first.afterDisconnect).toEqual([])
     })

@@ -133,9 +133,9 @@ afterEach(() => {
 })
 
 describe('the agent on the screen (DT2-B)', () => {
-    test('a step in the last 20 s, or a live screen while the turn runs; never while the user has it', () => {
+    test('a step in the last 20 s, or a live screen while the turn runs', () => {
         const now = 1_000_000
-        const base = { now, screenLive: false, turnRunning: false, userHasControl: false }
+        const base = { now, screenLive: false, turnRunning: false }
         expect(isAgentOnScreen({ ...base, lastStepAt: now - 5_000 })).toBe(true)
         expect(isAgentOnScreen({ ...base, lastStepAt: now - AGENT_SCREEN_WINDOW_MS })).toBe(false)
         expect(isAgentOnScreen({ ...base, lastStepAt: null })).toBe(false)
@@ -143,9 +143,6 @@ describe('the agent on the screen (DT2-B)', () => {
             isAgentOnScreen({ ...base, lastStepAt: null, screenLive: true, turnRunning: true })
         ).toBe(true)
         expect(isAgentOnScreen({ ...base, lastStepAt: null, screenLive: true })).toBe(false)
-        expect(isAgentOnScreen({ ...base, lastStepAt: now - 1_000, userHasControl: true })).toBe(
-            false
-        )
     })
 
     test('steps come from ComputerStep and BrowserViewportUpdate, flat or in data, of this session only', () => {
@@ -187,7 +184,7 @@ describe('the agent on the screen (DT2-B)', () => {
         expect(result.current.lastStep?.stepId).toBe('new')
     })
 
-    test('a live screen counts only while the turn runs, and not while the user has control', () => {
+    test('a live screen counts only while the turn runs', () => {
         updateComputerScreen(SESSION, { status: 'live' })
         const { result, rerender } = renderHook(
             ({ running }) => useAgentOnScreen(SESSION, running),
@@ -196,8 +193,30 @@ describe('the agent on the screen (DT2-B)', () => {
         expect(result.current.onScreen).toBe(false)
         rerender({ running: true })
         expect(result.current.onScreen).toBe(true)
-        act(() => updateComputerScreen(SESSION, { control: 'user' }))
-        expect(result.current.onScreen).toBe(false)
+    })
+
+    test('MW1-B: the small window stays from the first screen step of the turn until it ends', () => {
+        const { result, rerender } = renderHook(
+            ({ running }) => useAgentOnScreen(SESSION, running),
+            { initialProps: { running: false } }
+        )
+        rerender({ running: true })
+        // a turn with no screen step yet: no window
+        expect(result.current.showWindow).toBe(false)
+        const realNow = Date.now
+        try {
+            emitAgentEvent(computerStep('turn-step'))
+            expect(result.current.showWindow).toBe(true)
+            // long after the step (the 20 s are over) it stays while the turn runs
+            Date.now = () => realNow() + AGENT_SCREEN_WINDOW_MS + 5_000
+            rerender({ running: true })
+            expect(result.current.showWindow).toBe(true)
+            // the turn ends: only the old rule is left (a step in the last 20 s)
+            rerender({ running: false })
+            expect(result.current.showWindow).toBe(result.current.onScreen)
+        } finally {
+            Date.now = realNow
+        }
     })
 
     test('the green dot shows on the tab marked live only', () => {
@@ -387,7 +406,7 @@ describe('the small window on other tabs (DT3-A)', () => {
             .getAllByRole('tab')
             .find((tab) => tab.querySelector('.truncate')?.textContent === label)!
 
-    test('shows on other tabs while the agent uses the screen, not on Computer; x hides it until the next message', async () => {
+    test('shows on other tabs while the agent uses the screen, not on Computer; Fold makes it a pill', async () => {
         renderWorkspace()
         expect(screen.queryByTestId('computer-mini-window')).toBeNull()
         expect(screen.queryByTestId('computer-live-dot')).toBeNull()
@@ -400,6 +419,7 @@ describe('the small window on other tabs (DT3-A)', () => {
         )
         expect(tabNamed('Changes').getAttribute('aria-selected')).toBe('true')
         const mini = screen.getByTestId('computer-mini-window')
+        // MW3-B: the step words sit on the picture, no header
         expect(mini.textContent).toContain('Clicking Import')
         const picture = (await screen.findByTestId('computer-mini-picture')) as HTMLImageElement
         expect(picture.src).toBe('data:image/jpeg;base64,mini-step-1')
@@ -410,15 +430,44 @@ describe('the small window on other tabs (DT3-A)', () => {
         fireEvent.click(tabNamed('Changes'))
         expect(screen.getByTestId('computer-mini-window')).toBeDefined()
 
-        // x hides it
-        fireEvent.click(screen.getByTestId('computer-mini-hide'))
+        // MW5-B: Fold makes a pill with the step words, and it stays a pill for new steps
+        fireEvent.click(screen.getByTestId('computer-mini-fold'))
         expect(screen.queryByTestId('computer-mini-window')).toBeNull()
-        emitAgentEvent(computerStep('mini-step-2'))
-        expect(screen.queryByTestId('computer-mini-window')).toBeNull()
-
-        // until the user's next message
-        act(() => useAppStore.setState({ messages: [userMessage('u-2')] }))
+        expect(screen.getByTestId('computer-mini-pill').textContent).toContain('Clicking Import')
+        emitAgentEvent(computerStep('mini-step-2', { label: 'Typing in Email' }))
+        expect(screen.getByTestId('computer-mini-pill').textContent).toContain('Typing in Email')
+        // a click on the pill opens the window again
+        fireEvent.click(screen.getByTestId('computer-mini-pill'))
         expect(screen.getByTestId('computer-mini-window')).toBeDefined()
+        expect(screen.queryByTestId('computer-mini-pill')).toBeNull()
+    })
+
+    test('MW2-B: Bigger makes it 420 wide and the size is kept', () => {
+        renderWorkspace()
+        emitAgentEvent(computerStep('mini-step-5'))
+        const mini = screen.getByTestId('computer-mini-window')
+        expect(mini.style.width).toBe('240px')
+        fireEvent.click(screen.getByRole('button', { name: 'Bigger' }))
+        expect(screen.getByTestId('computer-mini-window').style.width).toBe('420px')
+        expect(screen.getByTestId('computer-mini-window').style.height).toBe('315px')
+        expect(window.sessionStorage.getItem('december:computer-mini-big')).toBe('1')
+        // a click on a button is not a click on the window
+        expect(tabNamed('Changes').getAttribute('aria-selected')).toBe('true')
+        fireEvent.click(screen.getByRole('button', { name: 'Smaller' }))
+        expect(screen.getByTestId('computer-mini-window').style.width).toBe('240px')
+    })
+
+    test('MW4-B: Terminal starts at the top, Editor left of the minimap', () => {
+        renderWorkspace()
+        emitAgentEvent(computerStep('mini-step-6'))
+        fireEvent.click(tabNamed('Terminal'))
+        const onTerminal = screen.getByTestId('computer-mini-window')
+        expect(onTerminal.style.top).toBe('40px')
+        expect(onTerminal.style.bottom).toBe('')
+        fireEvent.click(tabNamed('Editor'))
+        const onEditor = screen.getByTestId('computer-mini-window')
+        expect(onEditor.style.right).toBe('84px')
+        expect(onEditor.style.bottom).toBe('12px')
     })
 
     test('a click on it goes to Computer', () => {
@@ -459,7 +508,9 @@ describe('the small window on other tabs (DT3-A)', () => {
         fireEvent.pointerUp(mini, { clientX: 400, clientY: 450 })
         expect(mini.style.right).toBe('112px')
         expect(mini.style.bottom).toBe('62px')
-        expect(JSON.parse(window.sessionStorage.getItem('december:computer-mini-place')!)).toEqual({
+        expect(
+            JSON.parse(window.sessionStorage.getItem('december:computer-mini-place:changes')!)
+        ).toEqual({
             right: 112,
             bottom: 62,
         })

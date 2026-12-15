@@ -1,13 +1,15 @@
 import { keepPreviousData, useQuery, useInfiniteQuery } from '@tanstack/react-query'
+import React from 'react'
 
 import { sessionAPI, type SessionFilters } from '../api/session'
+import { isSessionWorking } from '../lib/runState'
+import { listRefreshMs } from '../lib/sessionStatus'
 
 import { useAppStore } from '@/app/store'
 
-// a run that ends is not pushed to the list: while a row works, the list reads again
-const RUNNING_REFRESH_MS = 5000
-const isWorking = (vmStatus?: string | null) =>
-    vmStatus === 'RUNNING' || vmStatus === 'PROVISIONING'
+// the server sends every run start and end over the socket (useSessionStatusLive). the
+// lists still read again: every 5 s while a row works (refreshWhileWorking, the Sessions
+// page), and every 30 s while the socket is down
 
 export const useSessions = (
     filters?: SessionFilters,
@@ -24,13 +26,43 @@ export const useSessions = (
         queryFn: () => sessionAPI.getSessions(filters),
         enabled: isAuthenticated && (options?.enabled ?? true),
         placeholderData: (previousData) => previousData,
-        refetchInterval: options?.refreshWhileWorking
-            ? (query) =>
-                  query.state.data?.sessions?.some((session) => isWorking(session.vmStatus))
-                      ? RUNNING_REFRESH_MS
-                      : false
-            : undefined,
+        refetchInterval: (query) =>
+            listRefreshMs(
+                Boolean(
+                    options?.refreshWhileWorking &&
+                    query.state.data?.sessions?.some((session) => isSessionWorking(session))
+                )
+            ),
     })
+}
+
+/**
+ * Every web session that runs or starts and is not archived (R6). The Sessions nav dot, the
+ * phone menu dot, the Recent "Running" count and the Home Running tab all read this one
+ * list, so they always agree.
+ */
+export const RUNNING_SESSIONS_FILTERS = {
+    type: 'WEB',
+    isArchived: false,
+    vmStatus: 'running',
+    limit: 50,
+} as const satisfies SessionFilters
+
+export const useRunningSessions = (options?: {
+    enabled?: boolean
+    /** read the list again every 5 s while a session runs (Home) */
+    refreshWhileWorking?: boolean
+}) => {
+    const query = useSessions(RUNNING_SESSIONS_FILTERS, options)
+    const sessions = React.useMemo(
+        () =>
+            (query.data?.sessions ?? []).filter(
+                (session) =>
+                    !session.isArchived && session.type !== 'SEARCH' && isSessionWorking(session)
+            ),
+        [query.data?.sessions]
+    )
+    return { ...query, sessions }
 }
 
 export const useInfiniteSessions = (filters?: SessionFilters) => {
@@ -53,11 +85,13 @@ export const useInfiniteSessions = (filters?: SessionFilters) => {
         placeholderData: keepPreviousData,
         // a stopped or finished run leaves "Running" within a few seconds
         refetchInterval: (query) =>
-            query.state.data?.pages.some((page) =>
-                page.sessions.some((session) => isWorking(session.vmStatus))
-            )
-                ? RUNNING_REFRESH_MS
-                : false,
+            listRefreshMs(
+                Boolean(
+                    query.state.data?.pages.some((page) =>
+                        page.sessions.some((session) => isSessionWorking(session))
+                    )
+                )
+            ),
     })
 }
 
@@ -73,8 +107,7 @@ export const useSessionCounts = () => {
         queryKey: ['sessions', 'counts'],
         queryFn: () => sessionAPI.getSessionCounts(),
         enabled: isAuthenticated,
-        refetchInterval: (query) =>
-            (query.state.data?.running ?? 0) > 0 ? RUNNING_REFRESH_MS : false,
+        refetchInterval: (query) => listRefreshMs((query.state.data?.running ?? 0) > 0),
     })
 }
 

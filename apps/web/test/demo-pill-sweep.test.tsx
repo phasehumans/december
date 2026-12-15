@@ -77,7 +77,6 @@ const answers: Record<string, unknown> = {
     },
     '/connections/skills': { skills: [] },
     '/connections/mcps': { mcps: [] },
-    '/connections/rules': { rules: [] },
     '/connections/memory': { enabled: true, memories: [] },
     '/connections/prompt-box': { skills: [], plugins: [], mcps: [] },
     '/connections/plugins': { plugins: [] },
@@ -151,7 +150,6 @@ const LIVE_TABS = ['Plugins', 'Skills', 'MCPs', 'Memory'] as const
 /** the tabs that read their own list from the server when they open */
 const SERVER_TABS = [
     ['plugins', '/connections/plugins'],
-    ['memory', '/connections/rules'],
     ['memory', '/connections/memory'],
 ] as const
 

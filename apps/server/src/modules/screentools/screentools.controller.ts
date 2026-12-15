@@ -39,15 +39,8 @@ const readClipboard = asyncHandler(async (req: Request, res: Response) => {
 const setSize = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUserId(req)
     const { id } = screenToolsParamsSchema.parse(req.params)
-    const { width, height, source, fit } = screenSizeBodySchema.parse(req.body ?? {})
-    const result = await screenToolsService.setSize({
-        userId,
-        sessionId: id,
-        width,
-        height,
-        source,
-        fit,
-    })
+    const { width, height } = screenSizeBodySchema.parse(req.body ?? {})
+    const result = await screenToolsService.setSize({ userId, sessionId: id, width, height })
     return sendSuccess(res, 'screen size set', result)
 })
 

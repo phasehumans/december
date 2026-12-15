@@ -1,14 +1,14 @@
+import { Maximize2, Minimize2 } from 'lucide-react'
 import React from 'react'
 
 import { computerLineButtonClass, type StepGroup } from './ComputerParts'
 
-import { XK, diffTyped } from '@/features/preview/lib/computerKeys'
 import { cn } from '@/shared/lib/utils'
 
 /**
- * The Computer tab's parts for a phone: the step list (MB1-B), the follow chip (MB2-B), the
- * sideways bar and its step panel (MB3-B, MB3-C), and the keys of a phone that has the screen
- * (MB4-B). The look is the tab's own (ComputerParts)
+ * The Computer tab's parts for a phone: the step list (MB1-B), the follow chip (MB2-B), and
+ * the sideways bar and its step panel (MB3-B, MB3-C). A phone only watches (TK1-B). The look
+ * is the tab's own (ComputerParts)
  */
 
 /** the dark floating surface of the sideways bar and the chips on the picture (MB3-B) */
@@ -124,350 +124,32 @@ export const ComputerChip: React.FC<{
     </button>
 )
 
-/** MB3-C: at the top right of the upright picture: the sideways view without turning the phone */
+/**
+ * MB3-C: at the top right of the upright picture: full screen. Where the browser allows it
+ * (Android) the phone goes full screen and turns sideways; elsewhere (iPhone) the view turns
+ * with CSS
+ */
 export const ComputerTurnButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     <button
         type="button"
         data-testid="computer-turn"
-        aria-label="Show the screen sideways"
+        aria-label="Full screen"
+        title="Full screen"
         onClick={onClick}
         className={cn(
             floatingClass,
-            'absolute right-2 top-2 z-20 grid h-7 w-7 place-items-center rounded-[8px] text-[14px] leading-none text-white outline-none cursor-pointer focus-visible:border-[#87B2F4]'
+            'absolute right-2 top-2 z-20 grid h-8 w-8 place-items-center rounded-[8px] text-white outline-none cursor-pointer active:bg-[#2A2A2A] focus-visible:border-[#87B2F4]'
         )}
     >
-        ⤢
+        <Maximize2 className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
     </button>
 )
 
 /**
- * MB4-B: while the user has the screen every touch on it is the computer's (two fingers
- * scroll there), so the zoomed view moves with these arrows. One shows at each edge that has
- * more of the screen behind it
- */
-export const ComputerPanArrows: React.FC<{
-    /** the scrolling box around the screen */
-    stage: HTMLElement | null
-    /** the size of what scrolls in it, and of the stage itself */
-    content: { width: number; height: number }
-    view: { width: number; height: number }
-}> = ({ stage, content, view }) => {
-    const [at, setAt] = React.useState({ left: 0, top: 0 })
-    const read = React.useCallback(() => {
-        if (!stage) return
-        const next = { left: stage.scrollLeft, top: stage.scrollTop }
-        setAt((prev) => (prev.left === next.left && prev.top === next.top ? prev : next))
-    }, [stage])
-    React.useEffect(() => {
-        if (!stage) return
-        read()
-        stage.addEventListener('scroll', read)
-        return () => stage.removeEventListener('scroll', read)
-    }, [stage, read, content.width, content.height])
-
-    const move = (dx: number, dy: number) => {
-        if (!stage) return
-        // 60% of what shows, never past the far edge; the stage's own CSS makes it a glide
-        const most = (size: number, shown: number) => Math.max(0, size - shown)
-        const step = (now: number, by: number, limit: number) =>
-            Math.round(Math.min(limit, Math.max(0, now + by)))
-        stage.scrollLeft = step(
-            stage.scrollLeft,
-            dx * view.width * 0.6,
-            most(content.width, view.width)
-        )
-        stage.scrollTop = step(
-            stage.scrollTop,
-            dy * view.height * 0.6,
-            most(content.height, view.height)
-        )
-        read()
-    }
-
-    const arrows = [
-        {
-            name: 'left',
-            glyph: '◀',
-            dx: -1,
-            dy: 0,
-            show: at.left > 1,
-            place: 'left-1.5 top-1/2 -translate-y-1/2',
-        },
-        {
-            name: 'right',
-            glyph: '▶',
-            dx: 1,
-            dy: 0,
-            show: at.left + view.width < content.width - 1,
-            place: 'right-1.5 top-1/2 -translate-y-1/2',
-        },
-        {
-            name: 'up',
-            glyph: '▲',
-            dx: 0,
-            dy: -1,
-            show: at.top > 1,
-            place: 'top-1.5 left-1/2 -translate-x-1/2',
-        },
-        {
-            name: 'down',
-            glyph: '▼',
-            dx: 0,
-            dy: 1,
-            show: at.top + view.height < content.height - 1,
-            place: 'bottom-1.5 left-1/2 -translate-x-1/2',
-        },
-    ]
-    return (
-        <>
-            {arrows
-                .filter((arrow) => arrow.show)
-                .map((arrow) => (
-                    <button
-                        key={arrow.name}
-                        type="button"
-                        data-testid={`computer-pan-${arrow.name}`}
-                        aria-label={`Move the view ${arrow.name}`}
-                        onClick={() => move(arrow.dx, arrow.dy)}
-                        className={cn(
-                            floatingClass,
-                            'absolute z-20 grid h-7 w-7 place-items-center rounded-full text-[9px] text-white outline-none cursor-pointer focus-visible:border-[#87B2F4]',
-                            arrow.place
-                        )}
-                    >
-                        {arrow.glyph}
-                    </button>
-                ))}
-        </>
-    )
-}
-
-/**
- * what the hidden field holds between two keys, as noVNC's own page does: a phone's keyboard
- * says nothing for Backspace in an empty field
- */
-const KEYBOARD_BASE = '________'
-
-/** keys a keyboard names itself (a phone names few: most come as text) */
-const NAMED_KEYS: Record<string, { keysym: number; code: string }> = {
-    Enter: { keysym: XK.Return, code: 'Enter' },
-    Backspace: { keysym: XK.BackSpace, code: 'Backspace' },
-    Tab: { keysym: XK.Tab, code: 'Tab' },
-    Escape: { keysym: XK.Escape, code: 'Escape' },
-    ArrowLeft: { keysym: XK.Left, code: 'ArrowLeft' },
-    ArrowUp: { keysym: XK.Up, code: 'ArrowUp' },
-    ArrowRight: { keysym: XK.Right, code: 'ArrowRight' },
-    ArrowDown: { keysym: XK.Down, code: 'ArrowDown' },
-}
-
-const ROW_KEYS: Array<{ label: string; name: string; keysym: number; code: string }> = [
-    { label: 'Esc', name: 'Esc', keysym: XK.Escape, code: 'Escape' },
-    { label: 'Tab', name: 'Tab', keysym: XK.Tab, code: 'Tab' },
-    { label: 'Enter', name: 'Enter', keysym: XK.Return, code: 'Enter' },
-    { label: '◀', name: 'Left', keysym: XK.Left, code: 'ArrowLeft' },
-    { label: '▲', name: 'Up', keysym: XK.Up, code: 'ArrowUp' },
-    { label: '▼', name: 'Down', keysym: XK.Down, code: 'ArrowDown' },
-    { label: '▶', name: 'Right', keysym: XK.Right, code: 'ArrowRight' },
-]
-
-/** a key of the row keeps the focus where it is, so the phone's keyboard stays open */
-const keepFocus = (event: React.MouseEvent) => event.preventDefault()
-
-/**
- * MB4-B: one row of keys while the user has the screen on a phone: ⌨ opens the phone's
- * keyboard, Paste, Esc, Tab, Enter and the four arrows. ⌨ gives the focus to a field nobody
- * sees (16 px text, so iOS does not zoom the page); what the keyboard does to it is sent as
- * keys: `onText` for new text, `onKey` for Backspace, Enter and the named keys
- */
-export const ComputerKeyRow: React.FC<{
-    onKey: (keysym: number, code: string) => void
-    onText: (text: string) => void
-    onPaste: () => void
-    /** the phone's keyboard opened or closed */
-    onKeyboard?: (isOpen: boolean) => void
-    /** the zoom of the user's view: lit at 2x; a tap shows the whole screen, and zooms again */
-    isZoomed: boolean
-    onZoom: () => void
-    className?: string
-}> = ({ onKey, onText, onPaste, onKeyboard, isZoomed, onZoom, className }) => {
-    const inputRef = React.useRef<HTMLInputElement | null>(null)
-    const [isKeyboardOpen, setIsKeyboardOpen] = React.useState(false)
-    const onKeyRef = React.useRef(onKey)
-    const onTextRef = React.useRef(onText)
-    const onKeyboardRef = React.useRef(onKeyboard)
-    React.useEffect(() => {
-        onKeyRef.current = onKey
-        onTextRef.current = onText
-        onKeyboardRef.current = onKeyboard
-    }, [onKey, onText, onKeyboard])
-
-    React.useEffect(() => {
-        const input = inputRef.current
-        if (!input) return
-        // what the field held after the last send
-        let last = KEYBOARD_BASE
-        let isComposing = false
-        let isOpen = false
-        let endTimer: ReturnType<typeof setTimeout> | null = null
-        const reset = () => {
-            input.value = KEYBOARD_BASE
-            last = KEYBOARD_BASE
-            input.setSelectionRange(KEYBOARD_BASE.length, KEYBOARD_BASE.length)
-        }
-        const send = () => {
-            const { backspaces, text } = diffTyped(last, input.value)
-            for (let count = 0; count < backspaces; count += 1) {
-                onKeyRef.current(XK.BackSpace, 'Backspace')
-            }
-            if (text) onTextRef.current(text)
-            // a word the keyboard still writes (Android) stays: only its changes are sent
-            if (isComposing) last = input.value
-            else reset()
-        }
-        const onBeforeInput = (event: InputEvent) => {
-            // Enter changes no text in a one-line field
-            if (event.inputType !== 'insertLineBreak' && event.inputType !== 'insertParagraph') {
-                return
-            }
-            event.preventDefault()
-            onKeyRef.current(XK.Return, 'Enter')
-        }
-        const onKeyDown = (event: KeyboardEvent) => {
-            const key = NAMED_KEYS[event.key]
-            // "Unidentified" (most keys of a phone) and a word in the making come as input
-            if (!key || event.isComposing) return
-            event.preventDefault()
-            onKeyRef.current(key.keysym, key.code)
-        }
-        const onCompositionStart = () => {
-            isComposing = true
-        }
-        const onCompositionEnd = () => {
-            isComposing = false
-            // after the browser's own last change of the field (Safari changes it after this)
-            if (endTimer) clearTimeout(endTimer)
-            endTimer = setTimeout(() => {
-                if (!isComposing) send()
-            }, 0)
-        }
-        const setOpen = (next: boolean) => {
-            if (isOpen === next) return
-            isOpen = next
-            setIsKeyboardOpen(next)
-            onKeyboardRef.current?.(next)
-        }
-        const onFocus = () => {
-            reset()
-            setOpen(true)
-        }
-        const onBlur = () => setOpen(false)
-        input.addEventListener('input', send)
-        input.addEventListener('beforeinput', onBeforeInput)
-        input.addEventListener('keydown', onKeyDown)
-        input.addEventListener('compositionstart', onCompositionStart)
-        input.addEventListener('compositionend', onCompositionEnd)
-        input.addEventListener('focus', onFocus)
-        input.addEventListener('blur', onBlur)
-        return () => {
-            if (endTimer) clearTimeout(endTimer)
-            input.removeEventListener('input', send)
-            input.removeEventListener('beforeinput', onBeforeInput)
-            input.removeEventListener('keydown', onKeyDown)
-            input.removeEventListener('compositionstart', onCompositionStart)
-            input.removeEventListener('compositionend', onCompositionEnd)
-            input.removeEventListener('focus', onFocus)
-            input.removeEventListener('blur', onBlur)
-            // the row goes (Give back) with the keyboard open
-            setOpen(false)
-        }
-    }, [])
-
-    const toggleKeyboard = () => {
-        const input = inputRef.current
-        if (!input) return
-        // in the tap itself: iOS opens its keyboard only then
-        if (isKeyboardOpen) input.blur()
-        else input.focus({ preventScroll: true })
-    }
-
-    return (
-        <div
-            data-testid="computer-key-row"
-            className={cn(
-                'relative flex h-[38px] shrink-0 items-center gap-1.5 overflow-x-auto border-t border-[#262626] bg-[var(--ws-bg,#191919)] px-3 no-scrollbar',
-                className
-            )}
-        >
-            <input
-                ref={inputRef}
-                type="text"
-                data-testid="computer-keyboard-input"
-                aria-label="Type on the computer"
-                defaultValue={KEYBOARD_BASE}
-                autoCapitalize="none"
-                autoCorrect="off"
-                autoComplete="off"
-                spellCheck={false}
-                enterKeyHint="enter"
-                tabIndex={-1}
-                className="pointer-events-none absolute bottom-0 left-0 h-px w-px border-0 bg-transparent p-0 opacity-0 outline-none"
-                style={{ fontSize: 16 }}
-            />
-            <button
-                type="button"
-                aria-label="Keyboard"
-                aria-pressed={isKeyboardOpen}
-                onMouseDown={keepFocus}
-                onClick={toggleKeyboard}
-                className={cn(
-                    computerLineButtonClass,
-                    'text-[14px]',
-                    isKeyboardOpen && 'border-[#555] bg-[#333231]'
-                )}
-            >
-                ⌨
-            </button>
-            <button
-                type="button"
-                onMouseDown={keepFocus}
-                onClick={onPaste}
-                className={computerLineButtonClass}
-            >
-                Paste
-            </button>
-            {ROW_KEYS.map((key) => (
-                <button
-                    key={key.name}
-                    type="button"
-                    aria-label={key.name}
-                    onMouseDown={keepFocus}
-                    onClick={() => onKey(key.keysym, key.code)}
-                    className={cn(computerLineButtonClass, key.label !== key.name && 'text-[9px]')}
-                >
-                    {key.label}
-                </button>
-            ))}
-            {/* in the row, not on the picture: nothing may sit on a screen the user works on */}
-            <button
-                type="button"
-                data-testid="computer-control-zoom"
-                aria-label="Zoom"
-                aria-pressed={isZoomed}
-                onMouseDown={keepFocus}
-                onClick={onZoom}
-                className={cn(computerLineButtonClass, isZoomed && 'border-[#555] bg-[#333231]')}
-            >
-                2×
-            </button>
-        </div>
-    )
-}
-
-/**
  * MB3-B: the one small bar of the sideways view, floating at the bottom centre: the step's
- * words, Steps (opens the step panel), Back to live while a step shows, and what the tab puts
- * in it (the Agent | You switch, the ⋯ menu, the keys of a user who has the screen). MB3-C:
- * `onLeave` adds the ✕ of the turned view. Hidden (`isHidden`) after 3 s with no touch
+ * words, Steps (opens the step panel), Back to live while a step shows, and the ⋯ menu.
+ * MB3-C: `onLeave` adds the way out of the turned view. Hidden (`isHidden`) after 3 s with no
+ * touch
  */
 export const ComputerFloatingBar: React.FC<{
     words: string
@@ -479,9 +161,7 @@ export const ComputerFloatingBar: React.FC<{
     onBackToLive: () => void
     isHidden: boolean
     onLeave?: () => void
-    control?: React.ReactNode
     menu?: React.ReactNode
-    keys?: React.ReactNode
 }> = ({
     words,
     stepCount,
@@ -491,9 +171,7 @@ export const ComputerFloatingBar: React.FC<{
     onBackToLive,
     isHidden,
     onLeave,
-    control,
     menu,
-    keys,
 }) => (
     <div
         data-testid="computer-floating-bar"
@@ -504,14 +182,12 @@ export const ComputerFloatingBar: React.FC<{
             isHidden && 'pointer-events-none translate-y-2 opacity-0'
         )}
     >
-        {keys}
         <div
             className={cn(
                 floatingClass,
                 'flex h-9 max-w-full items-center gap-2 rounded-[11px] px-2 text-[12px] text-[#C9C8C6]'
             )}
         >
-            {control}
             <span
                 data-testid="computer-floating-words"
                 role="status"
@@ -548,11 +224,12 @@ export const ComputerFloatingBar: React.FC<{
                 <button
                     type="button"
                     data-testid="computer-turn-leave"
-                    aria-label="Leave the sideways view"
+                    aria-label="Leave full screen"
+                    title="Leave full screen"
                     onClick={onLeave}
-                    className="grid h-6 w-6 shrink-0 place-items-center rounded-[6px] text-[12px] text-[#A3A2A0] hover:text-white outline-none cursor-pointer focus-visible:bg-white/[0.06]"
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded-[6px] text-[#A3A2A0] hover:text-white outline-none cursor-pointer focus-visible:bg-white/[0.06]"
                 >
-                    ✕
+                    <Minimize2 className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
                 </button>
             )}
         </div>

@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { afterAll, describe, expect, it } from 'bun:test'
 
-import { readBranchDiff } from '../../src/git-diff'
+import { markSessionStartCommand, readBranchDiff } from '../../src/git-diff'
 
 // issue 654: the changes tab diffs against the base branch, so it survives the pull request commit
 
@@ -162,19 +162,72 @@ describe('the changes tab diff (#654)', () => {
         expect(sh(work, 'git rev-parse --verify --quiet refs/remotes/origin/release')).toBeTruthy()
     })
 
-    it('falls back to git diff HEAD in a repo with no remote', async () => {
+    it('keeps every turn of a session with no repository after the end-of-turn commits', async () => {
+        // what a session with no repository starts with: git init, no commit
         const root = tempRoot()
-        sh(root, 'git init -q -b main && echo one > a.txt && git add -A && git commit -q -m first')
-        fs.writeFileSync(path.join(root, 'a.txt'), 'uno\n')
+        sh(root, 'git init -q -b main')
         const { sandbox, commands } = localSandbox(root)
+
+        // turn 1, then the end-of-turn commit
+        fs.writeFileSync(path.join(root, 'a.txt'), 'one\n')
+        sh(root, 'git add -A && git commit -q -m "wip: turn 1"')
+        // turn 2
+        fs.writeFileSync(path.join(root, 'b.txt'), 'bee\n')
 
         const diff = await readBranchDiff({ sandbox, sessionId: 'no-remote', baseBranch: 'main' })
 
-        expect(changedFiles(diff)).toEqual(['a.txt'])
-        expect(commands).toContain('git diff HEAD')
-        // the missing remote is asked once per session, not on every tool call
-        await readBranchDiff({ sandbox, sessionId: 'no-remote', baseBranch: 'main' })
-        expect(commands.filter((c) => c.includes('git fetch')).length).toBe(1)
+        expect(changedFiles(diff)).toEqual(['a.txt', 'b.txt'])
+        expect(commands).not.toContain('git diff HEAD')
+        // no origin: no fetch for a base that cannot be there
+        expect(commands.some((c) => c.includes('git fetch'))).toBe(false)
+    })
+
+    it('keeps every turn when the base cannot be read, from the commit the sandbox started at', async () => {
+        const { work } = clonedRepo()
+        sh(work, markSessionStartCommand())
+        const { sandbox, commands } = localSandbox(work)
+        // turn 1, then the end-of-turn commit on the task branch
+        makeChanges(work)
+        sh(work, 'git checkout -q -B december/s4 && git add -A && git commit -q -m "wip: 1"')
+        // turn 2
+        fs.writeFileSync(path.join(work, 'b.txt'), 'bee\nsting\n')
+
+        const diff = await readBranchDiff({ sandbox, sessionId: 'start-ref', baseBranch: 'gone' })
+
+        expect(changedFiles(diff)).toEqual(['a.txt', 'b.txt', 'new.ts'])
+        expect(commands).not.toContain('git diff HEAD')
+    })
+
+    it('marks the start once: a later mark does not move it', async () => {
+        const { work } = clonedRepo()
+        sh(work, markSessionStartCommand())
+        const start = sh(work, 'git rev-parse refs/december/start')
+        makeChanges(work)
+        sh(work, 'git add -A && git commit -q -m "wip: 1"')
+        sh(work, markSessionStartCommand())
+
+        expect(sh(work, 'git rev-parse refs/december/start')).toBe(start)
+    })
+
+    it('tries a failed base fetch again on a later turn, not on every call', async () => {
+        const { work } = clonedRepo()
+        makeChanges(work)
+        const { sandbox, commands } = localSandbox(work)
+        const fetches = () => commands.filter((c) => c.includes('git fetch')).length
+        const realNow = Date.now
+        try {
+            let now = realNow()
+            Date.now = () => now
+            await readBranchDiff({ sandbox, sessionId: 'retry', baseBranch: 'later' })
+            await readBranchDiff({ sandbox, sessionId: 'retry', baseBranch: 'later' })
+            expect(fetches()).toBe(1)
+
+            now += 6 * 60_000
+            await readBranchDiff({ sandbox, sessionId: 'retry', baseBranch: 'later' })
+            expect(fetches()).toBe(2)
+        } finally {
+            Date.now = realNow
+        }
     })
 
     it('falls back to git diff HEAD when the base branch does not exist', async () => {
@@ -201,6 +254,9 @@ describe('the changes tab diff (#654)', () => {
                     if (command.startsWith('git merge-base')) {
                         throw Object.assign(new Error('exit 1'), { exitCode: 1 })
                     }
+                    if (command === 'git remote get-url origin') {
+                        return { stdout: 'https://example.com/repo.git\n' }
+                    }
                     if (command === 'git diff HEAD') return { stdout: 'diff --git a/x b/x\n' }
                     return { stdout: '' }
                 },
@@ -210,6 +266,7 @@ describe('the changes tab diff (#654)', () => {
         const diff = await readBranchDiff({ sandbox, sessionId: 'mb-fails', baseBranch: 'main' })
 
         expect(diff).toBe('diff --git a/x b/x\n')
+        expect(commands.some((c) => c.startsWith('git merge-base'))).toBe(true)
         expect(commands).toContain('git diff HEAD')
     })
 

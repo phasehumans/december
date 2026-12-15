@@ -1,11 +1,11 @@
-import type { ScreenControlMode, ScreenSizeInfo } from '@/features/preview/api/screen'
+import type { ScreenSizeInfo } from '@/features/preview/api/screen'
 
 import { getSharedSocket } from '@/features/generation/api/generation'
 import { getWebSocketUrl } from '@/shared/config/env'
 
 /**
  * The session's real screen (CU1-B): its state from the worker's events (ScreenStatus,
- * ScreenControl, ComputerStep), kept per session so every view of it (the workspace tab, the
+ * ScreenSize, ComputerStep), kept per session so every view of it (the workspace tab, the
  * phone tab, a remount) reads the same. The picture itself comes over noVNC, see
  * useComputerScreen.
  */
@@ -37,7 +37,6 @@ export interface ComputerPointer {
 export interface ComputerScreenSnapshot {
     status: ScreenState
     step: ScreenStartStep | null
-    control: ScreenControlMode
     pointer: ComputerPointer | null
     /** the last picture of the stream (a data URL), for paused and connection lost */
     lastPicture: string | null
@@ -45,7 +44,7 @@ export interface ComputerScreenSnapshot {
     sleepStepId: string | null
     /** off after a start that failed: the words, and whether a new try can help */
     startError: ScreenStartFailure | null
-    /** the screen's size and who set it (GET /screen, ScreenSize events); null: not known */
+    /** the screen's size (GET /screen, ScreenSize events); null: not known */
     size: ScreenSizeInfo | null
     /**
      * off because the computer pauses (the screen's off event or GET /screen said pause):
@@ -75,7 +74,6 @@ export const SCREEN_SIZE = { width: 1024, height: 768 }
 const INITIAL: ComputerScreenSnapshot = {
     status: 'unknown',
     step: null,
-    control: 'agent',
     pointer: null,
     lastPicture: null,
     sleepStepId: null,
@@ -85,12 +83,7 @@ const INITIAL: ComputerScreenSnapshot = {
 }
 
 const sameSize = (a: ScreenSizeInfo | null, b: ScreenSizeInfo | null) =>
-    a === b ||
-    (a !== null &&
-        b !== null &&
-        a.width === b.width &&
-        a.height === b.height &&
-        a.source === b.source)
+    a === b || (a !== null && b !== null && a.width === b.width && a.height === b.height)
 
 /** a size from GET /screen, a ScreenSize event or POST /screen/size; null when it is not one */
 export const screenSizeOf = (value: unknown): ScreenSizeInfo | null => {
@@ -101,7 +94,7 @@ export const screenSizeOf = (value: unknown): ScreenSizeInfo | null => {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
         return null
     }
-    return { width, height, source: raw.source === 'user' ? 'user' : 'tab' }
+    return { width, height }
 }
 
 /** SZ1-C: the screen sizes the server takes */
@@ -119,12 +112,6 @@ export const SCREEN_SIZE_LIMITS = {
  * may still go to SCREEN_SIZE_LIMITS.maxWidth
  */
 export const SCREEN_TAB_MAX_WIDTH = 1280
-
-/** the fixed sizes of ⋯ > Screen size */
-export const SCREEN_SIZE_PRESETS = [
-    { width: 1024, height: 768 },
-    { width: 1280, height: 800 },
-] as const
 
 /**
  * SZ1-C: the screen size that takes the tab's shape: the stage's CSS width rounded to 8 and
@@ -220,7 +207,6 @@ export const applyScreenEvent = (sessionId: string, raw: unknown): boolean => {
                 updateComputerScreen(sessionId, {
                     status: 'off',
                     step: null,
-                    control: 'agent',
                     startError: startFailureOf(event),
                     pausing: event.reason === 'pause',
                 })
@@ -243,17 +229,11 @@ export const applyScreenEvent = (sessionId: string, raw: unknown): boolean => {
                     pausing: false,
                     status: 'sleeping',
                     step: null,
-                    control: 'agent',
                     sleepStepId: typeof event.stepId === 'string' ? event.stepId : null,
                 })
             } else {
                 return false
             }
-            return true
-        }
-        case 'ScreenControl': {
-            if (event.mode !== 'user' && event.mode !== 'agent') return false
-            updateComputerScreen(sessionId, { control: event.mode })
             return true
         }
         case 'ComputerStep':
@@ -431,9 +411,6 @@ export const screenPicture = {
             }, 'image/png')
         }),
 }
-
-/** RC5-A: the cap of a file dropped on the screen (the server's) */
-export { SCREEN_FILE_MAX_BYTES, SCREEN_FILE_MAX_MB } from '@december/shared/attachments'
 
 /**
  * DT9-A: the picture quality for the link: lighter on slow links and on phones. noVNC's

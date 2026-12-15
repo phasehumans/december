@@ -61,6 +61,10 @@ export interface ChatSlice {
     ) => void
     addCompactionBlock: (messageId: string, summary: string) => void
     addInterruptBlock: (messageId: string) => void
+    /** ST1-B: the run used all its steps; the turn ends with "Step limit reached" */
+    addStepLimitBlock: (messageId: string, limit?: number) => void
+    /** ST6-B: nobody answered this question in time; its card stays open for the answer */
+    markQuestionParked: (messageId: string, questionId: string) => void
     appendAssistantChunk: (messageId: string, chunk: string, streamMessageId?: string) => void
     setAssistantError: (messageId: string, errorMessage: string, options?: RunErrorFacts) => void
     setAssistantAppliedFiles: (messageId: string, appliedFiles: string[]) => void
@@ -345,6 +349,23 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
                 updatedAt: new Date().toISOString(),
             }
         })
+    },
+    addStepLimitBlock: (messageId, limit) => {
+        get().updateAssistantMessage(messageId, (message) => {
+            const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
+            blocks.push({ type: 'step_limit', ...(limit ? { limit } : {}) })
+            return { ...message, blocks }
+        })
+    },
+    markQuestionParked: (messageId, questionId) => {
+        get().updateAssistantMessage(messageId, (message) => ({
+            ...message,
+            blocks: message.blocks?.map((block) =>
+                block.type === 'command' && block.toolCallId === questionId
+                    ? { ...block, parked: true }
+                    : block
+            ),
+        }))
     },
     appendAssistantChunk: (messageId, chunk, streamMessageId) => {
         get().updateAssistantMessage(messageId, (message) => {

@@ -253,7 +253,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                             <span className="truncate text-[14px] font-medium text-[#D6D5C9]">
                                 {row.title}
                             </span>
-                            <RunStatus vmStatus={row.vmStatus} />
+                            <RunStatus vmStatus={row.vmStatus} needsAnswer={row.needsAnswer} />
                         </div>
                         {menuButton('p-1.5')}
                     </div>
@@ -350,7 +350,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                     >
                         {row.title}
                     </a>
-                    <RunStatus vmStatus={row.vmStatus} />
+                    <RunStatus vmStatus={row.vmStatus} needsAnswer={row.needsAnswer} />
                 </div>
                 <PullRequestMeta row={row} showCreated={showCreated} showLines />
             </div>

@@ -127,19 +127,12 @@ describe('the Computer line above the phone prompt box (MB5-B)', () => {
         expect(screen.getAllByTestId('computer-chat-line')).toHaveLength(1)
     })
 
-    test('a live screen with no step yet says "Computer" only, and goes when the user takes it', () => {
+    test('a live screen with no step yet says "Computer" only, and goes when the turn ends', () => {
         setPhone(true)
         updateComputerScreen(SESSION, { status: 'live' })
         const { rerender } = render(<ComputerChatLine sessionId={SESSION} isGenerating />)
         expect(screen.getByTestId('computer-chat-line-words').textContent).toBe('Computer')
 
-        // the user has the screen: the agent does not use it
-        act(() => updateComputerScreen(SESSION, { control: 'user' }))
-        expect(screen.queryByTestId('computer-chat-line')).toBeNull()
-
-        // the agent has it again, then the turn ends
-        act(() => updateComputerScreen(SESSION, { control: 'agent' }))
-        expect(screen.getByTestId('computer-chat-line')).toBeDefined()
         rerender(<ComputerChatLine sessionId={SESSION} isGenerating={false} />)
         expect(screen.queryByTestId('computer-chat-line')).toBeNull()
     })

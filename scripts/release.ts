@@ -6,9 +6,27 @@ import { updateReleaseHighlightsFile } from './extract-release-notes'
 
 const version = process.argv[2]
 const force = process.argv.includes('--force')
+const headlineFlag = process.argv.find((arg) => arg.startsWith('--headline='))
 
 if (!version) {
-    console.error('Usage: bun run release <version>')
+    console.error('Usage: bun run release <version> [--headline="..."] [--force]')
+    process.exit(1)
+}
+
+// "Recently shipped" on the landing page shows one hand-written line per release
+// (apps/docs/src/data/release-headlines.json). Ask for it first, so no release ships without one.
+const headlinesPath = path.resolve(process.cwd(), 'apps/docs/src/data/release-headlines.json')
+const headlines: Record<string, string> = await Bun.file(headlinesPath).json()
+const cleanVersion = version.replace(/^v/, '')
+const headline = (
+    headlineFlag?.slice('--headline='.length) ??
+    headlines[cleanVersion] ??
+    prompt(`Headline for v${cleanVersion} on the landing page (Recently shipped):`) ??
+    ''
+).trim()
+
+if (!headline) {
+    console.error('A release needs a headline: pass --headline="..." or type one at the prompt')
     process.exit(1)
 }
 
@@ -38,8 +56,10 @@ await $`bun run format`
 
 await $`bun install` // to update lockfile if needed
 
+headlines[cleanVersion] = headline
+await Bun.write(headlinesPath, JSON.stringify(headlines, null, 4) + '\n')
+
 // Generate CHANGELOG.md with the new release tag
-const cleanVersion = version.replace(/^v/, '')
 await $`git-cliff --tag ${cleanVersion} -o CHANGELOG.md`
 
 const changelogPath = path.resolve(process.cwd(), 'CHANGELOG.md')

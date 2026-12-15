@@ -14,7 +14,3 @@ export const startScreenBodySchema = z
             .optional(),
     })
     .default({})
-
-export const screenControlBodySchema = z.object({
-    mode: z.enum(['user', 'agent']),
-})

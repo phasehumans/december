@@ -604,39 +604,12 @@ describe('sandbox settings page (#637)', () => {
         })
     })
 
-    describe('blocked commands (AD5)', () => {
-        test('an empty list says so, and Add rule saves the whole list', async () => {
+    describe('blocked commands removed', () => {
+        test('the page has no Blocked commands section (rules stay in /permissions)', async () => {
             wrap(<ProfileSandboxSettings />)
-            expect(await screen.findByRole('heading', { name: 'Nothing is blocked' })).toBeDefined()
-            fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
-            const input = await screen.findByLabelText('Rule')
-            fireEvent.change(input, { target: { value: '  git push --force*  ' } })
-            fireEvent.submit(input.closest('form')!)
-            await waitFor(() => expect(savedRules).toEqual([['git push --force*']]))
-            expect(await screen.findByText('git push --force*')).toBeDefined()
-        })
-
-        test('a rule that is on the list cannot be added again', async () => {
-            denyRules = ['rm -rf*']
-            wrap(<ProfileSandboxSettings />)
-            await screen.findByText('rm -rf*')
-            fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
-            fireEvent.change(await screen.findByLabelText('Rule'), {
-                target: { value: 'rm -rf*' },
-            })
-            expect(screen.getByText('This rule is already on the list.')).toBeDefined()
-            const add = screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement
-            expect(add.disabled).toBe(true)
-        })
-
-        test('Remove in the ⋯ menu saves the list without the rule', async () => {
-            denyRules = ['rm -rf*', 'git push --force*']
-            wrap(<ProfileSandboxSettings />)
-            await screen.findByText('rm -rf*')
-            fireEvent.click(screen.getByRole('button', { name: 'Actions for rm -rf*' }))
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
-            await waitFor(() => expect(savedRules).toEqual([['git push --force*']]))
-            await waitFor(() => expect(screen.queryByText('rm -rf*')).toBeNull())
+            await screen.findAllByText('fix-login-redirect')
+            expect(screen.queryByRole('heading', { name: 'Blocked commands' })).toBeNull()
+            expect(screen.queryByRole('button', { name: 'Add rule' })).toBeNull()
         })
     })
 

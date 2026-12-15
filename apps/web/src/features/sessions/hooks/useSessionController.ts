@@ -7,6 +7,7 @@ import { getViewForPath, toProjectSlug, type ViewState } from '@/app/types'
 import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
 import { generationAPI, getSharedSocket } from '@/features/generation/api/generation'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { isSessionWorking } from '@/features/sessions/lib/runState'
 
 export const useSessionController = (
     view: ViewState,
@@ -96,13 +97,18 @@ export const useSessionController = (
                 detail.session?.vmStatus ||
                 (detail.project as any)?.vmStatus
 
-            if (vmStatus === 'RUNNING' || vmStatus === 'PROVISIONING') {
+            // R5: the run mark says a run is queued or works, also before the worker saved
+            // a status (a reload while the run waits in the queue)
+            const isRunActive =
+                projectOrSession?.isRunActive === true || detail.session?.isRunActive === true
+
+            if (isSessionWorking({ vmStatus }) || isRunActive) {
                 setIsGenerating(true)
                 setGenerationPhase('building')
                 setActiveOperation('build')
                 void generationAPI
                     .listenToSessionStream(projectId, (event) => {
-                        if (event.type === 'AgentEnd' || event.type === 'result') {
+                        if (event.type === 'AgentEnd') {
                             setIsGenerating(false)
                             setGenerationPhase('done')
                             setActiveOperation(null)

@@ -14,8 +14,8 @@
 #   december-screen wallpaper <night|day|horse|snow>
 #
 # VNC: TigerVNC's Xvnc is the X server and the VNC server in one (127.0.0.1:5900, shared,
-# password from /home/user/.december/vnc.pass, written by the worker). websockify serves it
-# on 0.0.0.0:6080 for the Computer tab. Everything runs as `user` with DISPLAY=:0.
+# view only, password from /home/user/.december/vnc.pass, written by the worker). websockify
+# serves it on 0.0.0.0:6080 for the Computer tab. Everything runs as `user` with DISPLAY=:0.
 #
 # The size: `start` uses DECEMBER_SCREEN_SIZE=<W>x<H> (and DECEMBER_SCREEN_SIZE_SOURCE) when
 # set, else 1024x768. Every start and size change writes $RUN_DIR/size as one line
@@ -276,12 +276,18 @@ start() {
 
     close_local_ports || fail "could not close the VNC port to the outside"
     write_size "$geometry" "$source"
+    # IN3-A: view only. A VNC client (the Computer tab) cannot send keys, pointer moves or
+    # clipboard text, and gets no clipboard. The agent is not a VNC client: xdotool talks to X
     launch xvnc Xvnc :0 -geometry "$geometry" -depth 24 -dpi 96 \
         -rfbport "$VNC_PORT" -localhost=1 -nolisten tcp -s 0 \
         -SecurityTypes VncAuth -PasswordFile "$RUN_DIR/vnc.passwd" \
-        -AlwaysShared -AcceptSetDesktopSize=0 -desktop december
+        -AlwaysShared -AcceptSetDesktopSize=0 -AcceptKeyEvents=0 -AcceptPointerEvents=0 \
+        -AcceptCutText=0 -SendCutText=0 -desktop december
     wait_for 100 xdpyinfo || fail "the X screen did not start"
     xset s off -dpms >/dev/null 2>&1
+    # RC2-A: the normal arrow, never X11's X-shaped default pointer (before the window manager
+    # is up, or where no window sets a pointer)
+    xsetroot -cursor_name left_ptr >/dev/null 2>&1
     echo "DECEMBER_SCREEN_STEP:screen"
 
     local dbus

@@ -1,8 +1,9 @@
 /**
  * "Keep logins" (DV2-B), the worker's part: a new sandbox of a session starts with the
  * Chromium profile the user kept for the session's repository (the server saves it), so
- * the sign-ins made by Take over are there again. It runs when the sandbox is made, before
- * any Chromium opens. Logins are secrets: nothing of the profile is logged.
+ * the sign-ins the agent made (with codes asked by ask_question) are there again. It runs
+ * when the sandbox is made, before any Chromium opens. Logins are secrets: nothing of the
+ * profile is logged.
  */
 import { randomUUID } from 'node:crypto'
 

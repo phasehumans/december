@@ -67,7 +67,6 @@ export const useSuperCrewIntro = (enabled: boolean) => {
     )
     const next = React.useCallback(() => goTo(current + 1), [goTo, current])
     const back = React.useCallback(() => goTo(current - 1), [goTo, current])
-    const skip = React.useCallback(() => setStep(LAST_STEP), [])
     const replay = React.useCallback(() => {
         setPlayedIntro(true)
         setStep(0)
@@ -89,13 +88,11 @@ export const useSuperCrewIntro = (enabled: boolean) => {
         text: onLast && joined ? JOINED_TEXT : STEP_TEXT[name],
         /** one screen back is open: not on the first screen, and not once joined */
         canBack: current > 0 && playedIntro && !(onLast && joined),
-        canSkip: !onLast,
         isJoining: join.isPending,
         joinFailed: join.isError,
         goTo,
         next,
         back,
-        skip,
         replay,
         joinNow,
         pickGoal,

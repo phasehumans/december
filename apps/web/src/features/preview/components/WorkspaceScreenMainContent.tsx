@@ -21,7 +21,6 @@ import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useArtifactsCount } from '@/features/preview/hooks/useSessionArtifacts'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
-import { requestComputerStart } from '@/features/preview/lib/computerStartRequest'
 import {
     clearWorkspaceTabRequest,
     onWorkspaceTabRequest,
@@ -171,14 +170,9 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     const showComputer = React.useCallback(() => setActiveTab('desktop'), [])
     // the id the Computer tab knows its session by
     const computerId = previewSession?.previewId || projectId || sessionId || ''
-    // AS3-A: a click on the Computer tab wakes a paused computer
-    const pickTab = React.useCallback(
-        (tab: WorkspaceTabId) => {
-            if (tab === 'desktop') requestComputerStart(sessionId)
-            setActiveTab(tab)
-        },
-        [sessionId]
-    )
+    // AS1-B: a click on the Computer tab only shows it. A paused computer shows Resume; only
+    // Test the app and Open on the computer (computerOpen.ts) wake it
+    const pickTab = React.useCallback((tab: WorkspaceTabId) => setActiveTab(tab), [])
 
     // a pull request row, a chat row or the /diff command asked for a tab. the pull request
     // tab waits until the session's pull request is loaded. on a phone the phone tabs show
@@ -258,11 +252,12 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
 
             {/* RN2-B: the Computer tab and its small window show one stream, held here */}
             <ComputerStreamProvider sessionId={computerId} machineStatus={machine.status}>
-                {agentOnScreen.onScreen && shownTab !== 'desktop' && sessionId && (
+                {agentOnScreen.showWindow && shownTab !== 'desktop' && sessionId && (
                     <ComputerMiniWindow
                         sessionId={sessionId}
                         machineStatus={machine.status}
                         lastStep={agentOnScreen.lastStep}
+                        tab={shownTab}
                         onOpen={showComputer}
                     />
                 )}

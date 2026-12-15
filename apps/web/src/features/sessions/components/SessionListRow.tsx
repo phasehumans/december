@@ -206,9 +206,6 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
             </span>
         </Tooltip>
     )
-    const needsAnswerMark = session.needsAnswer && (
-        <span className="shrink-0 text-[12px] text-[#E5B567]">Needs answer</span>
-    )
 
     const menuButton = (extra: string, ref?: React.Ref<HTMLButtonElement>) => (
         <button
@@ -247,8 +244,8 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                             {title}
                         </span>
                         {pinMark}
-                        {needsAnswerMark}
-                        <RunStatus vmStatus={session.vmStatus} />
+                        {/* one mark: Needs answer wins over Running (R1) */}
+                        <RunStatus vmStatus={session.vmStatus} needsAnswer={session.needsAnswer} />
                         {archivedIcon}
                     </div>
                     <div onClick={(e) => e.stopPropagation()}>{menuButton('')}</div>
@@ -321,8 +318,8 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                             {title}
                         </a>
                         {pinMark}
-                        {needsAnswerMark}
-                        <RunStatus vmStatus={session.vmStatus} />
+                        {/* one mark: Needs answer wins over Running (R1) */}
+                        <RunStatus vmStatus={session.vmStatus} needsAnswer={session.needsAnswer} />
                         {archivedIcon}
                     </div>
                     <ListMeta session={session} timeField={timeField} />

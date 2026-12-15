@@ -252,6 +252,77 @@ describe('the backup of a run that did not end well', () => {
             expect(pullRequestCalls()).toEqual([])
         })
 
+        it('ST1-B: a run at its step limit backs up its work, opens no pull request and saves the line', async () => {
+            const saved: any[] = []
+            prisma.message.create = (async (args: any) => {
+                saved.push(args.data)
+                return {}
+            }) as any
+            await run([
+                { type: 'AgentStart' },
+                { type: 'StreamChunk', content: 'Clicked the button.' },
+                { type: 'TurnEnd' },
+                { type: 'TurnLimitReached', limit: 400 },
+                { type: 'AgentEnd' },
+            ])
+
+            expect(commands.find((command) => command.includes('git commit'))).toContain('wip:')
+            expect(pullRequestCalls()).toEqual([])
+            expect(saved.flatMap((row) => row.blocks ?? [])).toContainEqual({
+                type: 'step_limit',
+                limit: 400,
+            })
+        })
+
+        it('ST6-B: a parked question keeps its card open and opens no pull request', async () => {
+            const saved: any[] = []
+            prisma.message.create = (async (args: any) => {
+                saved.push(args.data)
+                return {}
+            }) as any
+            await run([
+                { type: 'AgentStart' },
+                {
+                    type: 'ToolCallStart',
+                    toolCall: { id: 'q1', name: 'ask_question', input: { questions: [] } },
+                },
+                {
+                    type: 'ToolCallResult',
+                    result: { toolCallId: 'q1', result: 'No answer yet.' },
+                },
+                { type: 'QuestionParked', questionId: 'q1' },
+                { type: 'TurnEnd' },
+                { type: 'AgentEnd' },
+            ])
+
+            const block = saved
+                .flatMap((row) => row.blocks ?? [])
+                .find((b) => b.toolCallId === 'q1')
+            expect(block).toMatchObject({ parked: true, output: 'No answer yet.' })
+            expect(pullRequestCalls()).toEqual([])
+        })
+
+        it('ST5-B: a run handed to another worker queues the run that goes on and touches no git', async () => {
+            let queued = 0
+            const stream = (async function* () {
+                yield { data: JSON.stringify({ type: 'AgentStart' }) }
+                yield { data: JSON.stringify({ type: 'AgentInterrupt' }) }
+                yield { data: JSON.stringify({ type: 'AgentEnd' }) }
+            })()
+            await processGrpcStream(SESSION, stream, sandbox, {
+                handOff: {
+                    requested: () => true,
+                    queueContinue: async () => {
+                        queued++
+                    },
+                },
+            })
+
+            expect(queued).toBe(1)
+            expect(commands.filter((command) => command.startsWith('git '))).toEqual([])
+            expect(pullRequestCalls()).toEqual([])
+        })
+
         it('a run that ends well commits as feat, once', async () => {
             await run([
                 { type: 'AgentStart' },

@@ -216,12 +216,12 @@ describe('notification settings and delivery', () => {
                 where: { userId: user.userId },
                 orderBy: { createdAt: 'asc' },
             })
-            expect(rows.map((row) => row.title)).toEqual([
-                'December needs your input',
-                'A session failed',
-                'Your credits are low',
+            // S2-B: a session item's title is the session's name, the message says what happened
+            expect(rows.map((row) => [row.title, row.message])).toEqual([
+                ['Fix the login page', 'Waiting for your answer'],
+                ['Fix the login page', 'Failed: tests failed'],
+                ['Your credits are low', '$0.42 left. Add credits to keep sessions running.'],
             ])
-            expect(rows[1]?.message).toContain('tests failed')
             // the web path of a session (B3)
             expect(rows[1]?.link).toBe(`/sessions/${sessionId}`)
             expect(rows[2]?.message).toContain('$0.42')
@@ -232,7 +232,9 @@ describe('notification settings and delivery', () => {
         it('everything: finished goes out too', async () => {
             await setPrefs({ notifyLevel: 'ALL' })
             await event('SESSION_FINISHED')
-            expect(await inboxTitles()).toEqual(['A session finished'])
+            expect(await inboxTitles()).toEqual(['Fix the login page'])
+            const [row] = await prisma.notification.findMany({ where: { userId: user.userId } })
+            expect(row?.message).toBe('Finished')
             expect(emailsTo()).toHaveLength(0)
         })
 
@@ -297,8 +299,8 @@ describe('notification settings and delivery', () => {
 
             const payload = decryptPush(sent.body, browser)
             expect(payload).toMatchObject({
-                title: 'December needs your input',
-                body: '"Fix the login page" is waiting for your answer.',
+                title: 'Fix the login page',
+                body: 'Waiting for your answer',
             })
             expect(payload.url).toContain(`/sessions/${sessionId}`)
         })
@@ -364,8 +366,8 @@ describe('notification settings and delivery', () => {
             await sessionService.handleRunEvent({ sessionId: id, event: { type: 'AgentEnd' } })
 
             const rows = await prisma.notification.findMany({ where: { userId: user.userId } })
-            expect(rows.map((row) => row.title)).toEqual(['A session failed'])
-            expect(rows[0]?.message).toContain('model timed out')
+            expect(rows.map((row) => [row.title, row.type])).toEqual([['Run events', 'ERROR']])
+            expect(rows[0]?.message).toBe('Failed: model timed out')
             expect(emailsTo()).toHaveLength(0)
         })
 
@@ -374,7 +376,32 @@ describe('notification settings and delivery', () => {
             const id = await newSession()
             await sessionService.handleRunEvent({ sessionId: id, event: { type: 'AgentEnd' } })
             await sessionService.handleRunEvent({ sessionId: id, event: { type: 'AgentEnd' } })
-            expect(await inboxTitles()).toEqual(['A session finished'])
+            expect(await inboxTitles()).toEqual(['Run events'])
+        })
+
+        it('ST1-B: a run at its step limit asks to continue, it is not "finished"', async () => {
+            await setPrefs({ notifyLevel: 'ALL' })
+            const id = await newSession()
+            const end = { type: 'AgentEnd', waiting: 'step_limit' }
+            await sessionService.handleRunEvent({ sessionId: id, event: end })
+            await sessionService.handleRunEvent({ sessionId: id, event: end })
+            const rows = await prisma.notification.findMany({ where: { userId: user.userId } })
+            expect(rows.map((row) => row.message)).toEqual(['Asks: Step limit reached. Continue?'])
+        })
+
+        it('ST6-B and ST5-B: a parked question or a hand-off tells nothing at the end', async () => {
+            await setPrefs({ notifyLevel: 'ALL' })
+            const id = await newSession()
+            await sessionService.handleRunEvent({
+                sessionId: id,
+                event: { type: 'AgentEnd', waiting: 'question' },
+            })
+            const other = await newSession()
+            await sessionService.handleRunEvent({
+                sessionId: other,
+                event: { type: 'AgentEnd', handedOff: true },
+            })
+            expect(await inboxTitles()).toEqual([])
         })
 
         it('a question notifies once, however many nodes see it', async () => {
@@ -388,9 +415,9 @@ describe('notification settings and delivery', () => {
                 question: 'Keep the old cookie?',
             })
             const rows = await prisma.notification.findMany({ where: { userId: user.userId } })
-            expect(rows.map((row) => row.title)).toEqual(['December needs your input'])
+            expect(rows.map((row) => row.title)).toEqual(['Run events'])
             // the agent's question is in the item (it used to be a second item from the worker)
-            expect(rows[0]?.message).toBe('Run events: Keep the old cookie?')
+            expect(rows[0]?.message).toBe('Asks: Keep the old cookie?')
             expect(rows[0]?.link).toBe(`/sessions/${id}`)
             expect(emailsTo()).toHaveLength(0)
         })

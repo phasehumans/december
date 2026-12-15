@@ -4,6 +4,7 @@ export * from './conversation-manager'
 
 export * from './utils/compaction'
 export * from './utils/evaporation'
+export * from './utils/plan-stop-check'
 export * from './utils/schema-trimmer'
 export * from './harness/session-repository'
 export * from './harness/agent-harness'

@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
-import { BlockedCommandsSection } from './BlockedCommandsSection'
 import {
     PAGE_SUBTITLES,
     listBoxClass,
@@ -414,8 +413,6 @@ export const ProfileSandboxSettings: React.FC = () => {
             >
                 {renderLimits()}
             </SettingsSection>
-
-            <BlockedCommandsSection />
 
             <SettingsSection
                 title="Running now"

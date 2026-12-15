@@ -432,6 +432,68 @@ describe('chat details', () => {
         expect(sent).toEqual(['add a rate limit'])
     })
 
+    test('ST1-B: a run at its step limit says so, and Continue sends "Continue"', () => {
+        const sent: string[] = []
+        const turn: Message = {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            status: 'done',
+            blocks: [cmd('b1', 'bash', { command: 'ls' }), { type: 'step_limit', limit: 400 }],
+        }
+        renderThread({
+            messages: [user('u1', 'test the app'), turn],
+            onPromptSubmit: (prompt) => sent.push(prompt),
+        })
+        expect(screen.getByTestId('step-limit-row').textContent).toContain('Step limit reached')
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+        expect(sent).toEqual(['Continue'])
+    })
+
+    test('ST1-B: an older step limit, or one while December works, has no Continue', () => {
+        const turn: Message = {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            status: 'done',
+            blocks: [{ type: 'step_limit', limit: 400 }],
+        }
+        renderThread({
+            messages: [
+                user('u1', 'test the app'),
+                turn,
+                user('u2', 'Continue'),
+                { id: 'a2', role: 'assistant', content: 'Done.', status: 'done' },
+            ],
+        })
+        expect(screen.getByTestId('step-limit-row')).not.toBeNull()
+        expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+    })
+
+    test('ST6-B: a parked question stays open, and its answer goes out as a message', () => {
+        const sent: string[] = []
+        const question = {
+            ...cmd(
+                'q1',
+                'ask_question',
+                { questions: [{ question: 'Approve this plan?', options: ['Approve', 'Change'] }] },
+                'success',
+                'No answer yet.'
+            ),
+            parked: true,
+        } as MessageBlock
+        renderThread({
+            messages: [
+                user('u1', 'plan it'),
+                { id: 'a1', role: 'assistant', content: '', status: 'done', blocks: [question] },
+            ],
+            onPromptSubmit: (prompt) => sent.push(prompt),
+        })
+        expect(screen.queryByText('No answer yet.')).toBeNull()
+        fireEvent.click(screen.getByText('Approve'))
+        expect(sent).toEqual(['Approve'])
+    })
+
     test('an error with a code gets its own words and buttons', () => {
         renderThread({
             messages: [

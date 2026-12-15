@@ -61,7 +61,7 @@ import { checkRunSpend, prismaSpendLimitStore, spendLimitEvent } from './spend-l
 import type { BillingSource } from './llm-source'
 import type { RunSteering } from './run-steering'
 import type { RunStop } from './run-stop'
-import type { PullRequestSettingsValues } from '@december/shared'
+import type { PullRequestSettingsValues, RunWaiting } from '@december/shared'
 import type { GitProviderName } from '@december/shared/git'
 
 export const MUTATING_TOOL_NAMES = new Set([
@@ -824,6 +824,12 @@ export async function processGrpcStream(
         stop?: RunStop
         /** the messages sent while this run works (#637). it ends here, with the run */
         steering?: RunSteering
+        /**
+         * ST5-B: the worker shuts down and handed this run to another worker. `requested`
+         * is true once the agent was stopped for it; `queueContinue` then queues the run
+         * that goes on, before the run mark is closed
+         */
+        handOff?: { requested: () => boolean; queueContinue: () => Promise<void> }
     }
 ) {
     const billingSource: BillingSource = options?.billingSource ?? 'CREDITS'
@@ -861,16 +867,23 @@ export async function processGrpcStream(
     let runFinished = false
     // the run ended with a stop (#637): no pull request, its work is only backed up
     let runStopped = false
+    // the run ended before the task was done and waits for the user (ST1-B, ST6-B): no pull
+    // request and no "finished", its work is only backed up
+    let runWaiting: RunWaiting | null = null
+    const handedOff = () => options?.handOff?.requested() === true
 
     // the end of the run, once: the github step for sessions the github app started,
     // otherwise the task branch and pull request
     const finishRun = async (runHasError: boolean) => {
         if (runFinished) return
         runFinished = true
+        // a run handed to another worker goes on there, in the same sandbox (ST5-B)
+        if (handedOff()) return
         const activeSandbox = sandbox || E2BSandboxService.getActiveSandbox(sessionId)
-        // no github step and no pull request for a run that was stopped. its work is
-        // committed and pushed to the task branch, so it is not only in the sandbox
-        if (runStopped) {
+        // no github step and no pull request for a run that was stopped or that waits for
+        // the user. its work is committed and pushed to the task branch, so it is not only
+        // in the sandbox
+        if (runStopped || runWaiting) {
             await backUpRunWork({ sessionId, sandbox: activeSandbox })
             return
         }
@@ -897,7 +910,9 @@ export async function processGrpcStream(
         })
     }
 
-    const persistTurnMessage = async () => {
+    // waitForDiff: only the run's last save waits for the git diff. Mid-run the diff is read
+    // in the background, so the next turn's text is not held behind `git status` in the sandbox
+    const persistTurnMessage = async (waitForDiff = false) => {
         if (currentTurn.content.trim()) {
             lastAssistantText = currentTurn.content
         }
@@ -970,7 +985,17 @@ export async function processGrpcStream(
             // Real git diff & status streamed from sandbox repository (deprecating per-turn s3 file sync)
             const activeSandbox = sandbox || E2BSandboxService.getActiveSandbox(sessionId)
             if (activeSandbox) {
-                await updateSandboxGitDiff(sessionId, activeSandbox, await readDiffBase())
+                const diff = readDiffBase().then((base) =>
+                    updateSandboxGitDiff(sessionId, activeSandbox, base)
+                )
+                if (waitForDiff) await diff
+                else
+                    void diff.catch((diffErr) =>
+                        console.warn(
+                            `[WORKER LISTENER] git diff after the turn failed for ${sessionId}:`,
+                            diffErr
+                        )
+                    )
             }
         } catch (err) {
             console.error(
@@ -997,10 +1022,19 @@ export async function processGrpcStream(
 
             const eventType = parsedEvent.type
             // the end of a run that failed says so: the server sends no "finished" for it
+            // the end of a run that failed says so: the server sends no "finished" for it.
+            // nor for a run that waits for the user or goes on on another worker
             const published =
                 eventType === 'AgentEnd' && hasError && !parsedEvent.stopped
                     ? JSON.stringify({ ...parsedEvent, failed: true })
-                    : event.data
+                    : eventType === 'AgentEnd' && handedOff()
+                      ? JSON.stringify({ ...parsedEvent, handedOff: true })
+                      : eventType === 'AgentEnd' && runWaiting && !parsedEvent.stopped
+                        ? JSON.stringify({ ...parsedEvent, waiting: runWaiting })
+                        : event.data
+
+            // the agent stopped for the hand-off: the chat shows no "Stopped" (ST5-B)
+            if (eventType === 'AgentInterrupt' && handedOff()) continue
 
             // publish to socket rooms if redis is connected
             if (redisPub.status === 'ready') {
@@ -1080,6 +1114,10 @@ export async function processGrpcStream(
                 if (block) {
                     block.status = result.error ? 'error' : 'success'
                     block.output = result.output || result.content || result.error || block.output
+                    // the answer of a question is its result: the card shows it after a reload
+                    if (block.toolName === 'ask_question' && typeof result.result === 'string') {
+                        block.output = result.result
+                    }
                 }
 
                 // Query updated git status & diff when mutating tools or shell commands finish
@@ -1151,6 +1189,18 @@ export async function processGrpcStream(
                         error
                     )
                 })
+            } else if (eventType === 'TurnLimitReached') {
+                // ST1-B: the chat shows "Step limit reached" with Continue
+                runWaiting = 'step_limit'
+                currentTurn.blocks.push({ type: 'step_limit', limit: parsedEvent.limit })
+            } else if (eventType === 'QuestionParked') {
+                // ST6-B: nobody answered in time. The card stays open, the answer of the user
+                // starts the next run
+                runWaiting = 'question'
+                const block = currentTurn.blocks.find(
+                    (b) => b.type === 'command' && b.toolCallId === parsedEvent.questionId
+                )
+                if (block) block.parked = true
             } else if (eventType === 'AgentEnd') {
                 if (parsedEvent.stopped === true) {
                     runStopped = true
@@ -1183,10 +1233,20 @@ export async function processGrpcStream(
         hasError = true
         console.error(`[WORKER LISTENER] Stream ended for ${sessionId}: ${e?.message || e}`)
     } finally {
-        await persistTurnMessage()
+        await persistTurnMessage(true)
         await finishRun(hasError)
+        // ST5-B: the run that goes on is queued with the messages that nobody took
+        if (handedOff()) {
+            await options?.handOff?.queueContinue().catch((error: unknown) => {
+                console.error(`[WORKER LISTENER] could not hand on the run of ${sessionId}`, error)
+            })
+        }
+        // messages that nobody took start a run right after this one (#637): the session
+        // keeps showing as running, not idle in between (R4). written before the run mark
+        // is closed, so a prompt that comes after the close always writes after this
+        const runFollows = !runStopped && (await options?.steering?.hasWaiting()) === true
         console.log(
-            `[WORKER LISTENER] Stream finished for session '${sessionId}'. Setting Prisma session status -> ${hasError ? 'FAILED' : 'PARKED'}`
+            `[WORKER LISTENER] Stream finished for session '${sessionId}'. Setting Prisma session status -> ${runFollows ? 'RUNNING (a run follows)' : hasError ? 'FAILED' : 'PARKED'}`
         )
         await prisma.session
             .update({
@@ -1194,7 +1254,7 @@ export async function processGrpcStream(
                 // the agent run ends here. the sandbox (sandboxStatus) keeps running for the
                 // preview, terminal and next prompt until the idle sweeper pauses it
                 data: {
-                    vmStatus: hasError ? 'FAILED' : 'STOPPED',
+                    vmStatus: runFollows ? 'RUNNING' : hasError ? 'FAILED' : 'STOPPED',
                     status: hasError ? 'FAILED' : 'PARKED',
                     leaseOwner: null,
                     leaseExpiresAt: null,

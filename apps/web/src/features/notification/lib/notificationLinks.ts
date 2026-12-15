@@ -28,3 +28,10 @@ export const shortTime = (iso?: string | null) => {
     if (label === 'just now') return 'now'
     return label.replace(/ ago$/, '')
 }
+
+/**
+ * an item that waits for the user: an agent question or a spend limit pause. the server
+ * counts the same ones for the bell (a WARNING that opens a session)
+ */
+export const isWaitingItem = (n: { type: string; link: string | null }) =>
+    n.type === 'WARNING' && !!n.link && /^\/sessions?\//.test(n.link)

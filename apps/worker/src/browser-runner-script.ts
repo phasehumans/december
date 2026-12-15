@@ -161,7 +161,8 @@ const playwright = await loadPlaywright()
 if (!playwright) leave()
 
 // started with DISPLAY (december-open chromium, the Computer screen): a headed window that
-// fills the screen, without the "controlled by automated software" bar
+// fills the screen, without the "controlled by automated software" bar, and (AP1) without the
+// "Chrome for Testing ... only for automated testing" and "unsupported flag" bars
 const headed = Boolean(process.env.DISPLAY)
 const context = await playwright.chromium.launchPersistentContext(PROFILE_DIR, {
     headless: !headed,
@@ -172,6 +173,9 @@ const context = await playwright.chromium.launchPersistentContext(PROFILE_DIR, {
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
         '--disable-gpu',
+        '--disable-infobars',
+        // a kept browser that died shows no "Restore pages?" bubble on its next start
+        '--hide-crash-restore-bubble',
         headed ? '--start-maximized' : '--window-size=1280,800',
         '--remote-debugging-address=127.0.0.1',
         '--remote-debugging-port=' + DEVTOOLS_PORT,
@@ -406,6 +410,68 @@ async function connectKeptBrowser(playwright) {
     return null
 }
 
+// the kept browser's window on the screen, through its DevTools. A headless browser has a
+// window too: nothing is changed there
+async function windowOf(page) {
+    const session = await page.context().newCDPSession(page)
+    const { windowId, bounds } = await session.send('Browser.getWindowForTarget')
+    return { session, windowId, state: bounds && bounds.windowState }
+}
+
+function detach(session) {
+    return session.detach().catch(() => {
+        // Intentionally swallowed: the process ends and the session with it
+    })
+}
+
+/** IN2-B: a warmed browser waits minimised, so the screen shows the desktop */
+async function minimiseWindow(page) {
+    try {
+        const { session, windowId } = await windowOf(page)
+        await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } })
+        await detach(session)
+        return true
+    } catch {
+        // Intentionally swallowed: the browser stays as it opened
+        return false
+    }
+}
+
+/** a minimised window (a warmed browser) fills the screen again before a step on it */
+async function showWindow(page) {
+    try {
+        const { session, windowId, state } = await windowOf(page)
+        if (state === 'minimized') {
+            await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } })
+            await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'maximized' } })
+        }
+        await detach(session)
+    } catch {
+        // Intentionally swallowed: the step runs on the window as it is
+    }
+}
+
+/**
+ * IN2-B: the first start of a new session opens the kept browser at once, so the agent's
+ * first browser step does not wait for it. Only a browser this step started, on a blank
+ * page, is minimised: one the agent already uses stays as it is.
+ */
+async function warm(playwright) {
+    if (!playwright || !playwright.chromium) return { success: false, action, error: 'No browser in this sandbox.' }
+    const running = await fetch(CDP_URL + '/json/version', { signal: AbortSignal.timeout(2000) }).then(
+        (res) => res.ok,
+        () => false
+    )
+    if (running) return { success: true, action, started: false, minimised: false }
+    const kept = await connectKeptBrowser(playwright)
+    if (!kept) return { success: false, action, error: 'The browser did not start.' }
+    const context = kept.contexts()[0]
+    const pages = context ? context.pages().filter((p) => !p.isClosed()) : []
+    const blank = pages.length > 0 && pages.every((p) => p.url() === 'about:blank' || p.url().startsWith('chrome://'))
+    const minimised = blank && Boolean(process.env.DISPLAY) ? await minimiseWindow(pages[pages.length - 1]) : false
+    return { success: true, action, started: true, minimised }
+}
+
 function sameUrl(a, b) {
     try {
         const left = new URL(a)
@@ -503,7 +569,12 @@ async function runOnPage(page, consoleErrors, networkErrors, kept) {
         await goIfNeeded()
         const label = await targetLabel(page, selector)
         const screenPoint = await screenPointOf(page, selector, process.env.DISPLAY)
-        await page.fill(selector, text || '', { timeout: 10000 })
+        // SG1-B: a text that is only "$NAME" types the secret from this sandbox's environment,
+        // so its value is never in the step, the chat or a log (the result names $NAME)
+        const secretRef = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$/.exec((text || '').trim())
+        const secretName = secretRef ? secretRef[1] || secretRef[2] : null
+        if (secretName && !process.env[secretName]) throw new Error('$' + secretName + ' is not set in this sandbox.')
+        await page.fill(selector, secretName ? process.env[secretName] : text || '', { timeout: 10000 })
         const shot = await shoot(page, 'screenshot-type')
         return {
             success: true,
@@ -578,6 +649,7 @@ function collectErrors(page, consoleErrors, networkErrors) {
 
 async function run() {
     const playwright = await loadPlaywright()
+    if (action === 'warm') return warm(playwright)
 
     if (playwright && playwright.chromium) {
         const consoleErrors = []
@@ -589,6 +661,7 @@ async function run() {
             const context = kept.contexts()[0] || (await kept.newContext({ viewport: { width: 1280, height: 800 } }))
             const open = context.pages().filter((p) => !p.isClosed())
             const page = open[open.length - 1] || (await context.newPage())
+            if (process.env.DISPLAY) await showWindow(page)
             collectErrors(page, consoleErrors, networkErrors)
             // never closed: the process ends and the connection with it, the browser stays
             return runOnPage(page, consoleErrors, networkErrors, true)

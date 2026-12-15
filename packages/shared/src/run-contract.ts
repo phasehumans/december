@@ -19,6 +19,12 @@ export const RUN_MARK_PREFIX = 'session_run:'
 export const STEERING_LIST_PREFIX = 'session_steering:'
 export const INTERRUPT_CHANNEL_PREFIX = 'session_interrupts:'
 export const STOP_REQUEST_PREFIX = 'session_stop:'
+/**
+ * `session_status:<sessionId>`: the run state of a session changed in the database (R2).
+ * The server and the worker publish it after a status write; every API server reads the row
+ * again and sends the user-level `session_status` socket event to the owner's tabs.
+ */
+export const SESSION_STATUS_PREFIX = 'session_status:'
 
 /** the mark of a run that works: renewed by the heartbeat, so a dead worker frees it */
 export const RUN_MARK_SECONDS = 90
@@ -43,6 +49,7 @@ export const runMarkKey = (sessionId: string) => `${RUN_MARK_PREFIX}${sessionId}
 export const steeringListKey = (sessionId: string) => `${STEERING_LIST_PREFIX}${sessionId}`
 export const interruptChannel = (sessionId: string) => `${INTERRUPT_CHANNEL_PREFIX}${sessionId}`
 export const stopRequestKey = (sessionId: string) => `${STOP_REQUEST_PREFIX}${sessionId}`
+export const sessionStatusChannel = (sessionId: string) => `${SESSION_STATUS_PREFIX}${sessionId}`
 
 /** who asked for the stop: the user (stop button) or a spend limit */
 export type RunStopReason = 'user' | 'limit'

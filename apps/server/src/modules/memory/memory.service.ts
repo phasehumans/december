@@ -1,13 +1,18 @@
-import { MEMORIES_PER_USER_MAX } from '@december/shared/agent-context'
+import {
+    MEMORIES_PER_USER_MAX,
+    USER_MEMORIES_TOTAL_MAX_BYTES,
+} from '@december/shared/agent-context'
 
 import { AppError } from '../../shared/appError'
 
 import { memoryRepository } from './memory.repository'
-import { toPublicMemory } from './memory.utils'
+import { isOverUserTotal, memoryLengthError, toPublicMemory } from './memory.utils'
 
 import type { AddMemory, MemoryRef, SetMemoryEnabled, UpdateMemory, UserRef } from './memory.types'
 
-/** the memories, newest first, and whether the agent reads and saves them */
+const USER_TOTAL_ERROR = `All your memories together can be up to ${USER_MEMORIES_TOTAL_MAX_BYTES / 1024} KiB. Make one shorter.`
+
+/** every memory, newest first, and whether December saves and reads its own (M4) */
 const listMemories = async (data: UserRef) => {
     const { userId } = data
     const [enabled, memories] = await Promise.all([
@@ -23,23 +28,44 @@ const setMemoryEnabled = async (data: SetMemoryEnabled) => {
     return { enabled: user.memoryEnabled }
 }
 
+/** a memory from the user: up to 16 KiB, and 100 memories in all (M7, M8) */
 const addMemory = async (data: AddMemory) => {
     const { userId, content } = data
+    const lengthError = memoryLengthError('user', content)
+    if (lengthError) throw new AppError(lengthError, 400)
     if ((await memoryRepository.countMemories(userId)) >= MEMORIES_PER_USER_MAX) {
         throw new AppError(
             `You can keep up to ${MEMORIES_PER_USER_MAX} memories. Delete one first.`,
             409
         )
     }
+    const memories = await memoryRepository.findMemories(userId)
+    if (isOverUserTotal({ memories, before: '', after: content })) {
+        throw new AppError(USER_TOTAL_ERROR, 400)
+    }
     const memory = await memoryRepository.createMemory({ userId, content })
     return { memory: toPublicMemory(memory) }
 }
 
+/** a new text, the switch (M3), or both. the text keeps the limit of its source (M7) */
 const updateMemory = async (data: UpdateMemory) => {
-    const { userId, id, content } = data
+    const { userId, id, content, enabled } = data
     const existing = await memoryRepository.findMemory(userId, id)
     if (!existing) throw new AppError('Memory not found', 404)
-    const memory = await memoryRepository.updateMemory(existing.id, content)
+    if (content !== undefined) {
+        const lengthError = memoryLengthError(existing.source, content)
+        if (lengthError) throw new AppError(lengthError, 400)
+        if (existing.source !== 'agent') {
+            const memories = await memoryRepository.findMemories(userId)
+            if (isOverUserTotal({ memories, before: existing.content, after: content })) {
+                throw new AppError(USER_TOTAL_ERROR, 400)
+            }
+        }
+    }
+    const memory = await memoryRepository.updateMemory(existing.id, {
+        ...(content !== undefined ? { content } : {}),
+        ...(enabled !== undefined ? { enabled } : {}),
+    })
     return { memory: toPublicMemory(memory) }
 }
 

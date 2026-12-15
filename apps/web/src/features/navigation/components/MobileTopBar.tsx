@@ -6,7 +6,7 @@ import { menuButtonBadge } from '../lib/mobileBadge'
 
 import { useAppStore } from '@/app/store'
 import { notificationAPI } from '@/features/notification/api/notification'
-import { useSessions } from '@/features/sessions/hooks/useSessions'
+import { useRunningSessions } from '@/features/sessions/hooks/useSessions'
 import { cn } from '@/shared/lib/utils'
 
 // the one mobile top bar (phones only): menu on the left, title in the middle, one action
@@ -20,15 +20,9 @@ const useMobileBadgeData = () => {
         enabled: isAuthenticated,
         refetchInterval: 30 * 1000,
     })
-    const { data: sessionsData } = useSessions()
-    const running = React.useMemo(
-        () =>
-            (sessionsData?.sessions || []).some(
-                (s) => s.vmStatus === 'RUNNING' || s.vmStatus === 'PROVISIONING'
-            ),
-        [sessionsData?.sessions]
-    )
-    return { unread: (unreadData?.count ?? 0) > 0, running }
+    // the same list as the Sessions nav dot and the Recent Running count (R6)
+    const { sessions: runningSessions } = useRunningSessions()
+    return { unread: (unreadData?.count ?? 0) > 0, running: runningSessions.length > 0 }
 }
 
 const iconButton =

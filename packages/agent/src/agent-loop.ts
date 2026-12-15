@@ -70,6 +70,15 @@ export function getAdaptiveThinkingLevel(
 /** a level that reasons more than the lightest one: the status reads "Thinking..." */
 const isThinkingLevel = (level: ThinkingLevel) => level !== 'off' && level !== 'low'
 
+/**
+ * The most model turns of one run (ST1-B). A computer step is one click or one screenshot
+ * a turn, so a browser task needs many. At the limit the run ends with TurnLimitReached
+ */
+export const MAX_TURNS_PER_RUN = 400
+
+/** while a tool's input streams, its status is sent again this often (the web's sign of life) */
+const TOOL_INPUT_PULSE_MS = 2_000
+
 export function isSimpleConversationalTurn(messages: AgentMessage[]): boolean {
     const userMsgs = messages.filter((m) => m.role === 'user' && !m.isUI)
     if (userMsgs.length === 0) return true
@@ -410,9 +419,10 @@ async function runOuterLoop(
 ) {
     while (!signal.aborted) {
         // run inner loop for turns
-        await runInnerLoop(agent, eventQueue, signal, options)
+        const innerEnd = await runInnerLoop(agent, eventQueue, signal, options)
 
-        if (signal.aborted) break
+        // a run at its turn limit ends here: queued messages wait for the next run
+        if (signal.aborted || innerEnd === 'turn_limit') break
 
         // follow up queue
         if (agent.followUpQueue.length > 0) {
@@ -432,14 +442,18 @@ async function runInnerLoop(
     eventQueue: AsyncQueue<AgentEvent>,
     signal: AbortSignal,
     options?: { readOnly?: boolean }
-) {
+): Promise<'turn_limit' | undefined> {
     let isDone = false
     let turnCount = 0
+    // a failed model call ends the turn as an error, not at the turn limit
+    let failed = false
+    // the silent-end message goes once a turn: a second silent end stays silent
+    let askedForReply = false
     // One thinking level for every model call of this user turn: a level change between
     // calls in the tool loop invalidates the provider's prompt cache
     const turnThinkingLevel = getAdaptiveThinkingLevel(agent.messages, agent.thinkingLevel)
 
-    while (!isDone && turnCount < 100 && !signal.aborted) {
+    while (!isDone && turnCount < MAX_TURNS_PER_RUN && !signal.aborted) {
         turnCount++
 
         try {
@@ -475,19 +489,31 @@ async function runInnerLoop(
             })
 
         if (error || signal.aborted) {
+            failed = Boolean(error)
             break
         }
 
         if (toolCalls.length === 0) {
-            agent.addMessage({
-                role: 'assistant',
-                content: assistantMessage,
-                thinking,
-                thoughtSignature,
-                ...(providerBlocks ? { providerBlocks } : {}),
-            })
+            const isSilent = assistantMessage.trim().length === 0
+            // an answer with no text and no thinking is not kept: a provider refuses an
+            // empty assistant message in the history
+            if (!isSilent || thinking) {
+                agent.addMessage({
+                    role: 'assistant',
+                    content: assistantMessage,
+                    thinking,
+                    thoughtSignature,
+                    ...(providerBlocks ? { providerBlocks } : {}),
+                })
+            }
             isDone = true
-            if (agent.hooks?.beforeStop && !signal.aborted) {
+            const silentEndMessage = agent.hooks?.silentEndMessage
+            if (silentEndMessage && isSilent && turnCount > 1 && !askedForReply) {
+                // the turn used tools and ends with no words: one more answer, for the user
+                askedForReply = true
+                agent.addMessage({ role: 'user', content: silentEndMessage })
+                isDone = false
+            } else if (agent.hooks?.beforeStop && !signal.aborted) {
                 const stopRes = (await agent.hooks.beforeStop()) as
                     | { continue?: boolean; message?: string }
                     | undefined
@@ -532,6 +558,14 @@ async function runInnerLoop(
             if (shouldStop) isDone = true
         }
     }
+
+    // ST1-B: the turns ran out before the task was done. Not a normal finish: the event
+    // lets the caller offer Continue (a new run) instead of treating the work as done
+    if (!isDone && !failed && !signal.aborted && turnCount >= MAX_TURNS_PER_RUN) {
+        eventQueue.push({ type: 'TurnLimitReached', limit: MAX_TURNS_PER_RUN })
+        return 'turn_limit'
+    }
+    return undefined
 }
 
 function getToolStatusMessage(toolName: string): string {
@@ -601,6 +635,39 @@ async function* withStreamTimeout<T>(
     }
 }
 
+/** the tries of a model call whose stream timed out or closed early (ST4-B) */
+const STREAM_DROP_TRIES = 3
+
+/**
+ * Compacts the context when it is full. A compaction that fails does not fail the run
+ * (ST4-B): it is logged, the run goes on with the old context, and the next model call
+ * tries again. A stop still ends the run.
+ */
+async function compactOrKeepContext(
+    agent: Agent,
+    eventQueue: AsyncQueue<AgentEvent>,
+    signal: AbortSignal,
+    options: Parameters<Agent['conversation']['compactIfNeeded']>[4]
+): ReturnType<Agent['conversation']['compactIfNeeded']> {
+    try {
+        return await agent.conversation.compactIfNeeded(
+            agent.llm,
+            agent.getContextWindow(),
+            agent.modelOptions,
+            signal,
+            options
+        )
+    } catch (error) {
+        if (signal.aborted) throw new AbortError(new Error('Aborted'))
+        console.warn(
+            '[agent] compaction failed, going on with the old context:',
+            formatError(error)
+        )
+        eventQueue.push({ type: 'AgentStatus', message: 'Working...' })
+        return { compacted: false }
+    }
+}
+
 async function streamAssistantResponse(
     agent: Agent,
     eventQueue: AsyncQueue<AgentEvent>,
@@ -644,19 +711,13 @@ async function streamAssistantResponse(
                 lastUsage = undefined
                 if (signal.aborted) throw new AbortError(new Error('Aborted'))
 
-                const compactionResult = await agent.conversation.compactIfNeeded(
-                    agent.llm,
-                    agent.getContextWindow(),
-                    agent.modelOptions,
-                    signal,
-                    {
-                        minTokens: 4000,
-                        force: forceCompact || undefined,
-                        onStatus: (status) => {
-                            eventQueue.push({ type: 'AgentStatus', message: status })
-                        },
-                    }
-                )
+                const compactionResult = await compactOrKeepContext(agent, eventQueue, signal, {
+                    minTokens: 4000,
+                    force: forceCompact || undefined,
+                    onStatus: (status) => {
+                        eventQueue.push({ type: 'AgentStatus', message: status })
+                    },
+                })
                 forceCompact = false
                 // the provider's token count for this request belongs to these messages
                 const sentMessageCount = agent.messages.length
@@ -767,6 +828,7 @@ async function streamAssistantResponse(
                     string,
                     { id: string; name: string; input: string; thoughtSignature?: string }
                 >()
+                let lastInputPulseAt = Date.now()
 
                 for await (const chunk of streamWithTimeout) {
                     if (signal.aborted) throw new AbortError(new Error('Aborted'))
@@ -807,6 +869,17 @@ async function streamAssistantResponse(
                         }
                         if (chunk.inputDelta) {
                             tc.input += chunk.inputDelta
+                            // a long tool input (a big file) streams with nothing else to show:
+                            // the same status again every 2 s tells the web the model still
+                            // writes, so it does not say "Still waiting on the provider"
+                            const now = Date.now()
+                            if (tc.name && now - lastInputPulseAt >= TOOL_INPUT_PULSE_MS) {
+                                lastInputPulseAt = now
+                                eventQueue.push({
+                                    type: 'AgentStatus',
+                                    message: getToolStatusMessage(tc.name),
+                                })
+                            }
                         }
                     } else if (chunk.type === 'tool_call') {
                         const call = {
@@ -853,8 +926,12 @@ async function streamAssistantResponse(
                     ...tc,
                     thoughtSignature: tc.thoughtSignature || thoughtSignature || undefined,
                 }))
+                // after tool steps, an empty answer is the end of the turn when the silent-end
+                // message is set: the loop asks for the words instead of sending this again
+                const silentEndAsks = Boolean(agent.hooks?.silentEndMessage) && turnCount > 1
                 if (
                     !signal.aborted &&
+                    !silentEndAsks &&
                     assistantMessage.trim().length === 0 &&
                     toolCalls.length === 0 &&
                     !thinkingText
@@ -940,19 +1017,23 @@ async function streamAssistantResponse(
                         msg.includes('connection may have closed') ||
                         msg.includes('without returning any content')
 
-                    if (isTimeoutOrDrop && error.attemptNumber <= 1) {
+                    // ST4-B: a slow or dropped stream is tried 3 times in all, with the same
+                    // backoff as the retry (2 s, then 4 s)
+                    if (isTimeoutOrDrop && error.attemptNumber < STREAM_DROP_TRIES) {
                         const providerName = getCleanProviderDisplayName(
                             agent.llm?.id,
                             (agent.modelOptions as any)?.model
                         )
+                        const delaySeconds = Math.round(Math.pow(2, error.attemptNumber - 1) * 2)
                         eventQueue.push({
                             type: 'AgentStatus',
-                            message: `${providerName} connection timed out or closed early. Retrying once... (attempt 1/2)\n`,
+                            message: `${providerName} connection timed out or closed early. Retrying in ${delaySeconds}s... (attempt ${error.attemptNumber + 1}/${STREAM_DROP_TRIES})\n`,
                         })
                         eventQueue.push({
                             type: 'AgentRetry',
-                            attempt: 1,
-                            maxAttempts: 2,
+                            attempt: error.attemptNumber,
+                            maxAttempts: STREAM_DROP_TRIES,
+                            delayMs: delaySeconds * 1000,
                             reason: `${providerName} connection dropped`,
                         })
                         return

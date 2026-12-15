@@ -20,7 +20,7 @@ import type {
     ScreenCloseRecord,
     ScreenProxyTiming,
 } from './screen.types'
-import type { ScreenControlMode, ScreenSignal, ScreenState } from '@december/shared'
+import type { ScreenSignal, ScreenState } from '@december/shared'
 import type { IncomingMessage, Server } from 'http'
 import type { Duplex } from 'node:stream'
 import type { RawData } from 'ws'
@@ -29,8 +29,9 @@ import type { RawData } from 'ws'
  * The screen's websocket (CU5-B): GET /api/v1/session/:id/screen/ws?ticket=... upgrades on
  * the API server, next to socket.io. The ticket (one use, 60 s, made for the owner) opens
  * one socket; the server then pipes binary frames both ways to the sandbox's websockify
- * (port 6080). The browser never gets the sandbox's address. While the agent holds the
- * screen, the keys, clicks and clipboard of the browser are dropped (screen.utils.ts).
+ * (port 6080). The browser never gets the sandbox's address. The screen is view only
+ * (TK1-B, IN3-A): the keys, clicks and clipboard of the browser are always dropped
+ * (screen.utils.ts); only the handshake and the frame requests reach the sandbox.
  */
 
 /** close codes the web reads */
@@ -73,10 +74,7 @@ const PING_MS = 25_000
 /** RN8: a link that stays quiet after its close frame is dropped after this long */
 const STALE_DROP_MS = 5_000
 const CHECK_MS = 2_000
-/** how often a take over that ran out (no Give back) gets its chat row */
-const CONTROL_SWEEP_MS = 60_000
 const ACTIVITY_TOUCH_MS = 30_000
-const CONTROL_REFRESH_MS = 60_000
 const UPSTREAM_CONNECT_MS = 15_000
 const MAX_QUEUED_BYTES = 256 * 1024
 const MAX_TICKET_LENGTH = 128
@@ -84,7 +82,6 @@ const MAX_TICKET_LENGTH = 128
 interface ScreenConnection {
     sessionId: string
     sandboxId: string
-    mode: ScreenControlMode
     /** when the socket opened (IM1-B: watching keeps the sandbox awake from here) */
     openedAt: number
     /** `by`: who closed first (RN11); the server when not given */
@@ -97,13 +94,9 @@ const closeCounts = new Map<number, number>()
 /** the ping interval and the wait before a stale link is dropped; tests make them short */
 let pingMs = PING_MS
 let staleDropMs = STALE_DROP_MS
-const lastTouch = new Map<string, number>()
-const lastControlRefresh = new Map<string, number>()
-/** IM1-B: the user's last key, click or clipboard, and the last touch of a watched screen */
-const lastInput = new Map<string, number>()
+/** IM1-B: the last touch of a watched screen */
 const lastWatchTouch = new Map<string, number>()
 let checkTimer: ReturnType<typeof setInterval> | null = null
-let sweepTimer: ReturnType<typeof setInterval> | null = null
 let subscriber: ReturnType<typeof screenRepository.duplicateSubscriber> = null
 
 const toBuffer = (data: RawData): Buffer => {
@@ -146,14 +139,11 @@ const forEachConnection = (sessionId: string, run: (connection: ScreenConnection
     for (const connection of Array.from(set)) run(connection)
 }
 
-/** a control change or a closed screen, from any server node */
+/** a closed screen, from any server node */
 const applySignal = (signal: ScreenSignal) => {
+    if (!signal.closed) return
     forEachConnection(signal.sessionId, (connection) => {
-        if (signal.closed) {
-            connection.close(SCREEN_CLOSE.screenOff, 'screen off')
-            return
-        }
-        if (signal.mode === 'user' || signal.mode === 'agent') connection.mode = signal.mode
+        connection.close(SCREEN_CLOSE.screenOff, 'screen off')
     })
 }
 
@@ -162,8 +152,7 @@ const isLiveFor = (state: ScreenState | null, sandboxId: string) =>
 
 /**
  * IM1-B: a screen someone watches keeps its sandbox awake (the idle pause waits), until
- * 60 min after the newest socket opened or the user's last input. The web closes the
- * socket when its page is hidden.
+ * 60 min after the newest socket opened. The web closes the socket when its page is hidden.
  */
 const touchWatchedScreen = (sessionId: string, now: number) => {
     const openedAt: number[] = []
@@ -171,7 +160,6 @@ const touchWatchedScreen = (sessionId: string, now: number) => {
     const keepsAwake = watchKeepsAwake({
         now,
         openedAt,
-        lastInputAt: lastInput.get(sessionId) ?? null,
         lastTouchAt: lastWatchTouch.get(sessionId) ?? null,
         everyMs: ACTIVITY_TOUCH_MS,
     })
@@ -180,25 +168,19 @@ const touchWatchedScreen = (sessionId: string, now: number) => {
     void screenRepository.touchSandboxActivity(sessionId)
 }
 
-/** reads the control and the state of every open screen: a missed signal heals here */
+/** reads the state of every open screen: a missed signal heals here */
 const checkConnections = async () => {
     for (const sessionId of Array.from(connections.keys())) {
         touchWatchedScreen(sessionId, Date.now())
         try {
-            const { state, mode } = await screenRepository.readStateAndControl(sessionId)
-            let ranOut = false
+            const state = await screenRepository.readState(sessionId)
             forEachConnection(sessionId, (connection) => {
                 if (!isLiveFor(state, connection.sandboxId)) {
                     connection.close(SCREEN_CLOSE.screenOff, 'screen off')
-                    return
                 }
-                // held, and now gone with no signal: the 30 min control ran out
-                if (connection.mode === 'user' && mode === 'agent') ranOut = true
-                connection.mode = mode
             })
-            if (ranOut) await screenService.expireControl({ sessionId })
         } catch (error) {
-            // Redis is down for a moment: the sockets keep their last mode
+            // Redis is down for a moment: the sockets stay open until the next check
             console.warn('[screen] could not check the screen:', (error as Error)?.message)
         }
     }
@@ -246,27 +228,7 @@ const unregister = (connection: ScreenConnection) => {
     set.delete(connection)
     if (set.size === 0) {
         connections.delete(connection.sessionId)
-        lastTouch.delete(connection.sessionId)
-        lastControlRefresh.delete(connection.sessionId)
-        lastInput.delete(connection.sessionId)
         lastWatchTouch.delete(connection.sessionId)
-    }
-}
-
-/** the user's keys and clicks keep the sandbox awake and the control held */
-const onUserInput = (sessionId: string) => {
-    const now = Date.now()
-    lastInput.set(sessionId, now)
-    if (now - (lastTouch.get(sessionId) ?? 0) >= ACTIVITY_TOUCH_MS) {
-        lastTouch.set(sessionId, now)
-        void screenRepository.touchSandboxActivity(sessionId)
-    }
-    if (now - (lastControlRefresh.get(sessionId) ?? 0) >= CONTROL_REFRESH_MS) {
-        lastControlRefresh.set(sessionId, now)
-        screenRepository.refreshControl(sessionId).catch((error: unknown) => {
-            // the control lasts 30 min from the last refresh: the next input tries again
-            console.warn('[screen] could not refresh the control:', (error as Error)?.message)
-        })
     }
 }
 
@@ -278,10 +240,9 @@ const pipeScreen = (data: {
     state: ScreenState & { host: string }
     /** websockify's token; the url that holds it is never logged or sent to the browser */
     wsToken: string | null
-    mode: ScreenControlMode
     userId: string
 }) => {
-    const { client, sessionId, sandboxId, state, wsToken, mode, userId } = data
+    const { client, sessionId, sandboxId, state, wsToken, userId } = data
     const upstream = new WebSocket(toScreenUpstreamUrl(state.host, wsToken), ['binary'], {
         handshakeTimeout: UPSTREAM_CONNECT_MS,
         perMessageDeflate: false,
@@ -299,7 +260,6 @@ const pipeScreen = (data: {
     const connection: ScreenConnection = {
         sessionId,
         sandboxId,
-        mode,
         openedAt: Date.now(),
         close: (code, reason, by = 'server') => {
             if (closed) return
@@ -324,17 +284,6 @@ const pipeScreen = (data: {
         },
     }
     register(connection)
-    // a take over between the first read and register() has no signal for this socket:
-    // read the control again now that signals reach it (Q12)
-    screenRepository
-        .readControl(sessionId)
-        .then((current) => {
-            if (!closed) connection.mode = current
-        })
-        .catch((error: unknown) => {
-            // the 2 s check reads it again
-            console.warn('[screen] could not read the control:', (error as Error)?.message)
-        })
 
     // RN8: a ping nobody answers. Two in a row from the browser or from websockify and the
     // link is dead: both sides close (4008) and the tab opens a new stream
@@ -370,13 +319,12 @@ const pipeScreen = (data: {
         // anything the browser sends shows the link is up
         clientPongs.heard()
         if (closed || !isBinary) return
-        const result = filter.push(toBuffer(raw), connection.mode === 'user')
+        const result = filter.push(toBuffer(raw))
         if (result.error) {
             console.warn(`[screen] closing the screen of ${sessionId}: ${result.error}`)
             connection.close(SCREEN_CLOSE.badStream, 'bad stream')
             return
         }
-        if (result.inputPassed) onUserInput(sessionId)
         if (!result.forward) return
         if (upstream.readyState === WebSocket.OPEN) {
             upstream.send(result.forward)
@@ -459,7 +407,7 @@ const handleUpgrade = async (
         if (!session || session.vmId !== seen.sandboxId || session.sandboxStatus !== 'RUNNING') {
             return refuse(wss, upgrade, SCREEN_CLOSE.notLive, 'not live')
         }
-        const { state, mode } = await screenRepository.readStateAndControl(seen.sessionId)
+        const state = await screenRepository.readState(seen.sessionId)
         if (!state || !isLiveFor(state, seen.sandboxId) || !state.host) {
             return refuse(wss, upgrade, SCREEN_CLOSE.notLive, 'not live')
         }
@@ -482,7 +430,6 @@ const handleUpgrade = async (
                 sandboxId: ticket.sandboxId,
                 state: { ...state, host },
                 wsToken,
-                mode,
                 userId: ticket.userId,
             })
         })
@@ -506,22 +453,7 @@ const attachScreenProxy = (httpServer: Server): WebSocketServer => {
     httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
         void handleUpgrade(wss, req, socket, head)
     })
-    startControlSweep()
     return wss
-}
-
-/**
- * A take over that ran out with no Give back (the tab was closed) still gets its chat row
- * and the agent's mark. Every server node sweeps; the claim in Redis writes each row once.
- */
-const startControlSweep = () => {
-    if (sweepTimer) return
-    sweepTimer = setInterval(() => {
-        screenService.sweepExpiredControls().catch((error: unknown) => {
-            console.warn('[screen] control sweep failed:', (error as Error)?.message || error)
-        })
-    }, CONTROL_SWEEP_MS)
-    sweepTimer.unref?.()
 }
 
 /**
@@ -537,10 +469,6 @@ const closeAllScreens = async (data: CloseAllScreens = {}) => {
     if (checkTimer) {
         clearInterval(checkTimer)
         checkTimer = null
-    }
-    if (sweepTimer) {
-        clearInterval(sweepTimer)
-        sweepTimer = null
     }
     if (subscriber) {
         const sub = subscriber

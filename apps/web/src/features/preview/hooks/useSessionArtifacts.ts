@@ -1,15 +1,16 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import React from 'react'
 
 import { useAppStore } from '@/app/store'
 import { latestPlan, planProgress, type PlanProgress } from '@/features/chat/lib/agentPlan'
 import { getSharedSocket } from '@/features/generation/api/generation'
 import {
+    artifactContentKey,
     artifactsAPI,
     sessionArtifactsKey,
     type SessionArtifactView,
 } from '@/features/preview/api/artifacts'
-import { artifactTargetOfSearch } from '@/features/preview/lib/artifacts'
+import { artifactTargetOfSearch, artifactViewer } from '@/features/preview/lib/artifacts'
 import { requestWorkspaceArtifact } from '@/features/preview/lib/workspaceTabRequest'
 
 interface ArtifactSharedEvent {
@@ -25,6 +26,29 @@ const sharedArtifactOf = (event: ArtifactSharedEvent | null) => {
     const artifact = event.artifact ?? event.data?.artifact
     const sessionId = event.sessionId ?? event.data?.sessionId
     return { artifact: artifact?.id ? artifact : null, sessionId: sessionId ?? null }
+}
+
+/**
+ * A new artifact goes on top of the session's list at once (S1-A), then the list is read
+ * again. A picture starts loading now, so its row's thumbnail is not empty for long (S3-A).
+ */
+export const addSharedArtifact = (
+    queryClient: QueryClient,
+    sessionId: string,
+    artifact: SessionArtifactView
+) => {
+    queryClient.setQueryData<SessionArtifactView[]>(sessionArtifactsKey(sessionId), (old) =>
+        old?.some((item) => item.id === artifact.id) ? old : [artifact, ...(old ?? [])]
+    )
+    const viewer = artifactViewer(artifact)
+    if (viewer === 'image' || viewer === 'svg') {
+        void queryClient.prefetchQuery({
+            queryKey: artifactContentKey(sessionId, artifact.id),
+            queryFn: () => artifactsAPI.contentBlob(sessionId, artifact.id),
+            staleTime: Infinity,
+        })
+    }
+    void queryClient.invalidateQueries({ queryKey: sessionArtifactsKey(sessionId) })
 }
 
 /**
@@ -49,15 +73,9 @@ export const useSessionArtifacts = (sessionId?: string | null) => {
             if (!shared) return
             // the socket stays in the rooms of sessions opened before
             if (shared.sessionId && shared.sessionId !== sessionId) return
-            const artifact = shared.artifact
-            if (artifact) {
-                queryClient.setQueryData<SessionArtifactView[]>(
-                    sessionArtifactsKey(sessionId),
-                    (old) =>
-                        old?.some((item) => item.id === artifact.id)
-                            ? old
-                            : [artifact, ...(old ?? [])]
-                )
+            if (shared.artifact) {
+                addSharedArtifact(queryClient, sessionId, shared.artifact)
+                return
             }
             void queryClient.invalidateQueries({ queryKey: sessionArtifactsKey(sessionId) })
         }

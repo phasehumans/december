@@ -101,11 +101,11 @@ export type FoundMcp = {
     reason?: string
 }
 
-/** a rule file at the root of a repository, imported as an account rule */
+/** a rule file at the root of a repository, imported as a memory from the user */
 export type FoundRule = {
     /** AGENTS.md or CLAUDE.md */
     path: string
-    /** the account rule it becomes */
+    /** the name it shows in the import list and in a skip: the path */
     name: string
     /** null when the file cannot be imported */
     body: string | null

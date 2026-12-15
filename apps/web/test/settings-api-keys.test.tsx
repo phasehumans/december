@@ -218,22 +218,15 @@ describe('API keys page: the list', () => {
 })
 
 describe('API keys page: add a key', () => {
-    it('opens the provider list from the Add key button, with search', async () => {
+    it('opens the provider list from the Add key button, with no search', async () => {
         mockList()
         renderPage()
         fireEvent.click(await screen.findByRole('button', { name: 'Add key' }))
         expect(await screen.findByRole('button', { name: /^OpenAI$/ })).toBeDefined()
         // a saved provider says so; picking it replaces the key
         expect(screen.getByRole('button', { name: /^Groq\s*Saved$/ })).toBeDefined()
-
-        typeInto(screen.getByLabelText('Search providers') as HTMLInputElement, 'open')
-        await waitFor(() =>
-            expect(screen.queryByRole('button', { name: /^Groq\s*Saved$/ })).toBeNull()
-        )
-        expect(screen.getByRole('button', { name: /^OpenAI$/ })).toBeDefined()
-
-        typeInto(screen.getByLabelText('Search providers') as HTMLInputElement, 'nothing-like')
-        expect(await screen.findByText('No provider matches')).toBeDefined()
+        // the provider list has no search box
+        expect(screen.queryByPlaceholderText('Search providers')).toBeNull()
     })
 
     it('the search filters saved keys by provider name or id, and says when none match', async () => {
@@ -370,7 +363,7 @@ describe('API keys page: add a key', () => {
         const { input } = await openAddFor(/^Groq$/)
         typeInto(input, 'gsk_typed')
         fireEvent.click(screen.getByRole('button', { name: 'Change provider' }))
-        expect(await screen.findByLabelText('Search providers')).toBeDefined()
+        expect(await screen.findByLabelText('Providers')).toBeDefined()
         fireEvent.click(screen.getByRole('button', { name: /^OpenAI$/ }))
         expect((screen.getByLabelText('API key') as HTMLInputElement).value).toBe('')
     })
@@ -419,7 +412,7 @@ describe('API keys page: add a key', () => {
         await waitFor(() => expect(screen.queryByLabelText('API key')).toBeNull())
         // the header button (the empty state has one too)
         fireEvent.click(screen.getAllByRole('button', { name: 'Add key' })[0]!)
-        expect(await screen.findByLabelText('Search providers')).toBeDefined()
+        expect(await screen.findByLabelText('Providers')).toBeDefined()
     })
 
     it('with no keys, the empty state shows the key drawing and its Add key opens the dialog', async () => {
@@ -433,7 +426,7 @@ describe('API keys page: add a key', () => {
         const buttons = screen.getAllByRole('button', { name: 'Add key' })
         expect(buttons.length).toBe(1)
         fireEvent.click(buttons[0]!)
-        expect(await screen.findByLabelText('Search providers')).toBeDefined()
+        expect(await screen.findByLabelText('Providers')).toBeDefined()
     })
 })
 

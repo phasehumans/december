@@ -57,6 +57,9 @@ const DESKTOP_PACKAGES = [
 /** F4: editors for the user's shells; nano is the default (EDITOR, VISUAL) */
 const TERMINAL_PACKAGES = ['nano', 'vim-tiny']
 
+/** AP4: 2FA codes for a repo's test login: oathtool --totp -b "$TEST_LOGIN_TOTP" */
+const TOOL_PACKAGES = ['oathtool']
+
 /** F5: the default ls colours with folders anyone can write to (ow, tw) in plain bold blue */
 const DIRCOLORS_COMMAND = [
     'dircolors -p',
@@ -107,7 +110,7 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
     .runCmd(
         [
             'apt-get update',
-            `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${DESKTOP_PACKAGES.join(' ')} ${TERMINAL_PACKAGES.join(' ')}`,
+            `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${DESKTOP_PACKAGES.join(' ')} ${TERMINAL_PACKAGES.join(' ')} ${TOOL_PACKAGES.join(' ')}`,
             'rm -rf /var/lib/apt/lists/*',
             // Geist, the font of the windows (WL-A), and Geist Mono for the terminal
             `cd /tmp && npm pack geist@${GEIST_VERSION} >/dev/null && tar xzf geist-${GEIST_VERSION}.tgz`,

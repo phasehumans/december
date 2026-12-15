@@ -318,16 +318,16 @@ describe('E2BSandboxService (Unit & Integration)', () => {
     })
 
     it('should support RemotePlatformAdapter shell escaping and CWD /workspace', async () => {
-        const { RemotePlatformAdapter } = await import('../src/remote-operations')
+        const { NO_ONE_TO_ASK_RESULT, RemotePlatformAdapter } =
+            await import('../src/remote-operations')
         const adapter = new RemotePlatformAdapter('mock-vm-123')
         expect(adapter.env.cwd()).toBe('/workspace')
 
         const uiRes = await adapter.ui.askQuestion([
             { question: 'Proceed?', options: ['Yes', 'No'] },
         ])
-        // no session or redis to ask the user through: the first option is the answer, the
-        // same as a question that times out or a run that stops (#590)
-        expect(uiRes).toBe('Yes')
+        // no session or redis to ask the user through: no answer is picked for them (ST6-B)
+        expect(uiRes).toBe(NO_ONE_TO_ASK_RESULT)
     })
 
     it('should route ephemeral tasks security_audit and one_click_fix cleanly', async () => {

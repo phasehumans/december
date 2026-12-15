@@ -112,7 +112,7 @@ describe('Connections: import setup from a repository (#637)', () => {
         const userId = { in: [ownerId, otherId] }
         await prisma.userSkill.deleteMany({ where: { userId } })
         await prisma.userMcpServer.deleteMany({ where: { userId } })
-        await prisma.userRule.deleteMany({ where: { userId } })
+        await prisma.userMemory.deleteMany({ where: { userId } })
         githubCalls = []
         repos = {
             'acme/app': {
@@ -211,8 +211,8 @@ describe('Connections: import setup from a repository (#637)', () => {
                 importable: true,
             })
             expect(res.body.data.rules).toEqual([
-                { path: 'AGENTS.md', name: 'app-agents', exists: false, importable: true },
-                { path: 'CLAUDE.md', name: 'app-claude', exists: false, importable: true },
+                { path: 'AGENTS.md', name: 'AGENTS.md', exists: false, importable: true },
+                { path: 'CLAUDE.md', name: 'CLAUDE.md', exists: false, importable: true },
             ])
             expect(res.body.data.truncated).toBe(false)
         })
@@ -790,56 +790,47 @@ describe('Connections: import setup from a repository (#637)', () => {
         }
     })
 
-    // rule files at the root become account rules (connections, rules tab)
+    // rule files at the root become memories from the user (connections, memory tab)
     describe('rule files', () => {
-        const ruleRows = async (userId: string) =>
-            prisma.userRule.findMany({ where: { userId }, orderBy: { name: 'asc' } })
+        const memoryRows = async (userId: string) =>
+            prisma.userMemory.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } })
 
-        it('imports a ticked rule file as an account rule named after the repository', async () => {
+        it('imports a ticked rule file as a memory from the user', async () => {
             const res = await importSetup(ownerToken, {
                 repoFullName: 'acme/app',
                 rules: ['AGENTS.md'],
             })
             expect(res.status).toBe(200)
             expect(res.body.data).toEqual({
-                imported: { skills: [], mcps: [], rules: ['app-agents'] },
+                imported: { skills: [], mcps: [], rules: ['AGENTS.md'] },
                 skipped: [],
             })
-            const rows = await ruleRows(ownerId)
-            expect(rows.map((row) => [row.name, row.body, row.enabled])).toEqual([
-                ['app-agents', 'use bun', true],
+            const rows = await memoryRows(ownerId)
+            expect(rows.map((row) => [row.content, row.source, row.enabled])).toEqual([
+                ['use bun', 'user', true],
             ])
-            // the preview now says the rule is saved
+            // the preview now says the file is in memory
             const again = await preview(ownerToken, 'acme/app')
-            expect(again.body.data.rules[0]).toMatchObject({ name: 'app-agents', exists: true })
+            expect(again.body.data.rules[0]).toMatchObject({ name: 'AGENTS.md', exists: true })
         })
 
-        it('skips a saved rule unless overwrite is set, then replaces its text', async () => {
-            await prisma.userRule.create({
-                data: { userId: ownerId, name: 'app-agents', body: 'mine', enabled: false },
+        it('skips a file whose text is a memory already, also with overwrite', async () => {
+            await prisma.userMemory.create({
+                data: { userId: ownerId, content: 'use bun', enabled: false },
             })
-            const skipped = await importSetup(ownerToken, {
-                repoFullName: 'acme/app',
-                rules: ['AGENTS.md'],
-            })
-            expect(skipped.body.data.skipped).toEqual([
-                {
-                    kind: 'rule',
-                    name: 'app-agents',
-                    reason: 'A rule with this name exists already.',
-                },
-            ])
-            expect((await ruleRows(ownerId))[0]?.body).toBe('mine')
-
-            const replaced = await importSetup(ownerToken, {
-                repoFullName: 'acme/app',
-                rules: ['AGENTS.md'],
-                overwrite: true,
-            })
-            expect(replaced.body.data.imported.rules).toEqual(['app-agents'])
-            const row = (await ruleRows(ownerId))[0]
-            // the text changes, the switch the user set stays
-            expect(row).toMatchObject({ body: 'use bun', enabled: false })
+            for (const overwrite of [false, true]) {
+                const skipped = await importSetup(ownerToken, {
+                    repoFullName: 'acme/app',
+                    rules: ['AGENTS.md'],
+                    overwrite,
+                })
+                expect(skipped.body.data.skipped).toEqual([
+                    { kind: 'rule', name: 'AGENTS.md', reason: 'It is in your memory already.' },
+                ])
+            }
+            const rows = await memoryRows(ownerId)
+            // the switch the user set stays
+            expect(rows.map((row) => [row.content, row.enabled])).toEqual([['use bun', false]])
         })
 
         it('refuses a path that is not a rule file, and skips one the repository does not have', async () => {
@@ -858,7 +849,7 @@ describe('Connections: import setup from a repository (#637)', () => {
             expect(missing.body.data.skipped).toEqual([
                 { kind: 'rule', name: 'CLAUDE.md', reason: 'It is not in the repository.' },
             ])
-            expect(await ruleRows(ownerId)).toEqual([])
+            expect(await memoryRows(ownerId)).toEqual([])
         })
 
         it('skips a rule file over 16 KiB and an empty one', async () => {
@@ -869,14 +860,14 @@ describe('Connections: import setup from a repository (#637)', () => {
             expect(found.body.data.rules).toEqual([
                 {
                     path: 'AGENTS.md',
-                    name: 'app-agents',
+                    name: 'AGENTS.md',
                     exists: false,
                     importable: false,
                     reason: 'The file is larger than 16 KiB.',
                 },
                 {
                     path: 'CLAUDE.md',
-                    name: 'app-claude',
+                    name: 'CLAUDE.md',
                     exists: false,
                     importable: false,
                     reason: 'The file is empty.',
@@ -893,11 +884,11 @@ describe('Connections: import setup from a repository (#637)', () => {
             ])
         })
 
-        it('keeps the 32 KiB limit of all rules together', async () => {
-            await prisma.userRule.createMany({
+        it('keeps the 32 KiB limit of all memories from the user together', async () => {
+            await prisma.userMemory.createMany({
                 data: [
-                    { userId: ownerId, name: 'big-1', body: 'a'.repeat(16 * 1024) },
-                    { userId: ownerId, name: 'big-2', body: 'b'.repeat(16 * 1024 - 3) },
+                    { userId: ownerId, content: 'a'.repeat(16 * 1024) },
+                    { userId: ownerId, content: 'b'.repeat(16 * 1024 - 3) },
                 ],
             })
             const res = await importSetup(ownerToken, {
@@ -907,18 +898,18 @@ describe('Connections: import setup from a repository (#637)', () => {
             expect(res.body.data.skipped).toEqual([
                 {
                     kind: 'rule',
-                    name: 'app-agents',
-                    reason: 'All rules together can be up to 32 KiB.',
+                    name: 'AGENTS.md',
+                    reason: 'All your memories together can be up to 32 KiB.',
                 },
             ])
         })
 
-        it('keeps the limit of 20 rules', async () => {
-            await prisma.userRule.createMany({
-                data: Array.from({ length: 20 }, (_, i) => ({
+        it('keeps the limit of 100 memories', async () => {
+            await prisma.userMemory.createMany({
+                data: Array.from({ length: 100 }, (_, i) => ({
                     userId: ownerId,
-                    name: `rule-${i}`,
-                    body: 'x',
+                    content: `note ${i}`,
+                    source: 'agent',
                 })),
             })
             const res = await importSetup(ownerToken, {
@@ -926,7 +917,7 @@ describe('Connections: import setup from a repository (#637)', () => {
                 rules: ['AGENTS.md'],
             })
             expect(res.body.data.skipped).toEqual([
-                { kind: 'rule', name: 'app-agents', reason: 'You can save up to 20 rules.' },
+                { kind: 'rule', name: 'AGENTS.md', reason: 'You can keep up to 100 memories.' },
             ])
         })
 
@@ -936,7 +927,7 @@ describe('Connections: import setup from a repository (#637)', () => {
                 rules: ['AGENTS.md'],
             })
             expect(res.status).toBe(404)
-            expect(await ruleRows(otherId)).toEqual([])
+            expect(await memoryRows(otherId)).toEqual([])
         })
     })
 })

@@ -13,10 +13,26 @@ describe('AskQuestionTool (Unit)', () => {
             context
         )
 
-        expect(context.operations.ui.askQuestion).toHaveBeenCalledWith([
-            { question: 'Q1', options: ['A', 'B'] },
-        ])
+        expect(context.operations.ui.askQuestion).toHaveBeenCalledWith(
+            [{ question: 'Q1', options: ['A', 'B'] }],
+            undefined
+        )
         expect(result).toBe('Option A')
+    })
+
+    test('passes the id of the call, so the chat card answers this question', async () => {
+        const context = { ...createMockContext(), toolCallId: 'call-7' }
+        context.operations.ui.askQuestion = mock(async () => 'B')
+
+        await AskQuestionTool.execute(
+            { questions: [{ question: 'Q1', options: ['A', 'B'] }] },
+            context
+        )
+
+        expect(context.operations.ui.askQuestion).toHaveBeenCalledWith(
+            [{ question: 'Q1', options: ['A', 'B'] }],
+            { questionId: 'call-7' }
+        )
     })
 
     test('should return error string if interactive ui is unsupported in environment', async () => {

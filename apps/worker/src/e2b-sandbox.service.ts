@@ -1,7 +1,7 @@
-import { runAgentLoop, AgentHarness } from '@december/agent'
+import { runAgentLoop, AgentHarness, createOpenPlanStopCheck } from '@december/agent'
 import { prisma } from '@december/database'
 import { modelReadsImages } from '@december/providers'
-import { isGithubRun } from '@december/shared'
+import { isGithubRun, sessionStatusChannel } from '@december/shared'
 import { AskQuestionTool, CORE_TOOLS, DEFERRED_TOOLS } from '@december/tools'
 import { NotFoundError, Sandbox } from 'e2b'
 import Redis from 'ioredis'
@@ -15,7 +15,12 @@ import {
 import { artifactSharedEvent } from './artifacts'
 import { readJobAttachments, writeTurnAttachments } from './attachments'
 import { restoreBrowserProfile } from './browser-profile'
-import { COMPUTER_PROMPT_LINE, computerToolFor } from './computer-tool'
+import {
+    COMPUTER_PROMPT_LINE,
+    SANDBOX_APPS_PROMPT_LINE,
+    TEST_LOGIN_PROMPT_LINE,
+    computerToolFor,
+} from './computer-tool'
 import {
     buildSkillRules,
     connectAgentMcpServers,
@@ -65,6 +70,7 @@ import { createShareFileTool, SHARE_FILE_PROMPT_LINE } from './share-file-tool'
 import { shellQuote } from './shell-quote'
 import { settleTaskBranch, withSandboxNote } from './task-branch'
 import { TerminalBridgeService } from './terminal-bridge.service'
+import { SILENT_END_MESSAGE, TURN_END_PROMPT_LINE } from './turn-end-reply'
 
 import type {
     ProvisionSandboxInput,
@@ -160,6 +166,23 @@ const emitSessionEvent = async (data: EmitSessionEventInput): Promise<void> => {
         })
     } catch {
         // Intentionally swallowed: Redis pub connection fallback in test environment
+    }
+}
+
+/**
+ * The run state of the session changed in the database (R2): the server reads the row
+ * again and tells the owner's open tabs, and clears the cached lists.
+ */
+const announceSessionStatus = async (data: { sessionId: string }): Promise<void> => {
+    const { sessionId } = data
+    try {
+        await publishWhenReady({
+            client: getRedisPub(),
+            channel: sessionStatusChannel(sessionId),
+            message: '{}',
+        })
+    } catch {
+        // Intentionally swallowed: the lists still read the status on their next refresh
     }
 }
 
@@ -449,6 +472,12 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
             activeSandboxes.set(sessionId, sandbox)
             activeSandboxes.set(sandboxId, sandbox)
             void TerminalBridgeService.onSandboxReady({ sessionId, sandbox })
+            // AS1-B, IN2-A/B: the first sandbox of a new session (not a resume, a follow-up
+            // or a wake) starts its screen and browser now, in the background. GitHub app
+            // runs have nobody to watch them
+            if (!withoutRun && !previousSandboxId && !isGithubRun(sessionRecord?.githubRun)) {
+                void startFirstScreen({ sessionId, sandbox })
+            }
 
             // Initialize sandbox workspace strictly via repository clone and task branch
             await setupStep('computer', 'done', 'Started computer', Date.now() - computerStarted)
@@ -764,6 +793,7 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
             .catch(() => {
                 // Intentionally swallowed: the session may be gone
             })
+        await announceSessionStatus({ sessionId })
 
         await emitSessionEvent({
             sessionId,
@@ -793,6 +823,22 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
 }
 
 /** the words of a wake that failed while the sandbox is still on E2B */
+/** a short fingerprint of the written files (path, length and a hash of each), '' when none */
+export const filesSignature = (files: Record<string, string>): string => {
+    const paths = Object.keys(files).sort()
+    if (paths.length === 0) return ''
+    return paths
+        .map((path) => {
+            const content = files[path] ?? ''
+            let hash = 0
+            for (let index = 0; index < content.length; index++) {
+                hash = (Math.imul(hash, 31) + content.charCodeAt(index)) | 0
+            }
+            return `${path}:${content.length}:${hash}`
+        })
+        .join('\n')
+}
+
 export const WAKE_FAILED_WORDS = 'Could not wake the computer. Try again.'
 
 /**
@@ -828,6 +874,21 @@ const sandboxStillThere = async (data: SandboxStillThereInput): Promise<boolean>
         console.warn(`[E2BSandboxService] could not check sandbox ${sandboxId}:`, error)
         return true
     }
+}
+
+/**
+ * The screen of a new session's first sandbox (AS1-B): started in the background with the
+ * account's time zone (the tab no longer starts it, so no tab gives one). Never fails.
+ */
+const startFirstScreen = async (data: { sessionId: string; sandbox: any }): Promise<void> => {
+    const { sessionId, sandbox } = data
+    const owner = await prisma.session
+        .findUnique({ where: { id: sessionId }, select: { user: { select: { timezone: true } } } })
+        .catch((error: unknown) => {
+            console.warn(`[E2BSandboxService] could not read the time zone of ${sessionId}:`, error)
+            return null
+        })
+    await ScreenService.startFirstScreen({ sessionId, sandbox, tz: owner?.user?.timezone })
 }
 
 const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandboxResult> => {
@@ -1311,9 +1372,12 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         if (!sandbox) throw new Error('the computer is not running')
         return ScreenService.ensureScreen(sessionId, sandbox)
     }
+    // the secret values of this run: a typed value shows as $NAME in the steps and results
+    const runSecretEnvs = toSecretEnvs(secrets)
     const adapter = new RemotePlatformAdapter(effectiveSandboxId, {
         sessionId,
         redisClient: getRedisPub(),
+        secretEnvs: runSecretEnvs,
         ensureScreen: ensureRunScreen,
         currentSandboxId: () => activeSandboxes.get(effectiveSandboxId)?.sandboxId,
         // the inbox item, the toast and the push come from the server's AskQuestionPrompt
@@ -1350,8 +1414,9 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         .filter(Boolean)
         .join('\n\n')
 
-    // the account rules and the memory (connections): the rules and memories go into the
-    // prompt, and the memory tool saves new ones while the user has memory on
+    // the memory (connections): the user's memories that are on always go into the prompt;
+    // December's own, and the memory tool that saves them, only while the user lets December
+    // save memories
     const account = await loadAccountContext(userId)
     const accountRules = withAccountContext({ context: account, userRules: rulesWithSkills })
     const memoryTool =
@@ -1412,6 +1477,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
               onRecordingStart: () => {
                   recordingStarted = true
               },
+              secretEnvs: runSecretEnvs,
           })
         : null
 
@@ -1447,12 +1513,15 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         localDiscovery: false,
         sessionId,
         userId,
-        // the agent's own rules have no cloud part: the share_file line joins the user's rules
+        // the agent's own rules have no cloud part: the cloud lines join the user's rules
         userRules:
             [
                 accountRules,
+                TURN_END_PROMPT_LINE,
                 shareFileTool ? SHARE_FILE_PROMPT_LINE : '',
                 computerTool ? COMPUTER_PROMPT_LINE : '',
+                SANDBOX_APPS_PROMPT_LINE,
+                TEST_LOGIN_PROMPT_LINE,
             ]
                 .filter(Boolean)
                 .join('\n\n') || undefined,
@@ -1464,6 +1533,27 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     })
 
     const agent = harness.getAgent()
+    // ST5-B: the worker shuts down and hands the run on: the agent stops where it is
+    data.handOffSignal?.addEventListener('abort', () => agent.abort(), { once: true })
+    // T1-B: a turn that used tools and ends with no words gets one more answer
+    agent.hooks = { ...agent.hooks, silentEndMessage: SILENT_END_MESSAGE }
+
+    // ST2-B: a text reply while the plan still has open items is not the end: the agent
+    // hears which items are open and goes on (at most twice for one message of the user).
+    // ST6-B: a question nobody answered parks, and the run ends after that turn
+    const ownBeforeStop = agent.hooks?.beforeStop
+    const openPlanCheck = createOpenPlanStopCheck(() => agent.messages)
+    const ownStopAfterTurn = agent.hooks?.shouldStopAfterTurn
+    agent.hooks = {
+        ...agent.hooks,
+        beforeStop: async () => {
+            const own = (await ownBeforeStop?.()) || undefined
+            if (own?.continue) return own
+            return openPlanCheck()
+        },
+        shouldStopAfterTurn: async () =>
+            adapter.getParkedQuestionId() !== null || (await ownStopAfterTurn?.()) === true,
+    }
 
     // /permissions (#632): tool calls that match the user's deny rules are blocked
     const owner = userId
@@ -1685,10 +1775,13 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             // the loop starts at its first read. with a stop watch (#637), a stop ends the
             // run at once, and a stop that came before this point never starts the agent
             // a sandbox that replaced another: the agent learns that the old files are gone
+            // a question an earlier run parked (ST6-B) is answered by this run's prompt
+            await clearPendingQuestion(sessionId, getRedisPub())
             const agentLoop = runAgentLoop(agent, withSandboxNote(turnPrompt, data.sandboxNote))
             const runEvents = data.stop
                 ? stoppableRun({ events: agentLoop, stop: data.stop, abort: () => agent.abort() })
                 : agentLoop
+            let sentFilesSignature = ''
             for await (const event of runEvents) {
                 // the messages the agent reads at this turn (#637), before the turn starts
                 for (const delivered of steering?.eventsBefore(event) ?? []) {
@@ -1708,17 +1801,33 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     )
                 }
                 yield { data: JSON.stringify(event) }
-
-                const modifiedFiles = adapter.getModifiedFiles()
+                // ST6-B: the question nobody answered is parked: the chat keeps it open
                 if (
-                    Object.keys(modifiedFiles).length > 0 &&
-                    (event.type === 'ToolCallResult' || event.type === 'TurnEnd')
+                    event.type === 'ToolCallResult' &&
+                    event.result.toolCallId === adapter.getParkedQuestionId()
                 ) {
                     yield {
                         data: JSON.stringify({
-                            type: 'result',
-                            generatedFiles: modifiedFiles,
+                            type: 'QuestionParked',
+                            questionId: event.result.toolCallId,
                         }),
+                    }
+                }
+
+                // the files the agent wrote, sent only when they changed since the last send. Not
+                // named `result`: the web takes `result` as the end of the run and stopped
+                // listening after the first file edit
+                if (event.type === 'ToolCallResult' || event.type === 'TurnEnd') {
+                    const modifiedFiles = adapter.getModifiedFiles()
+                    const signature = filesSignature(modifiedFiles)
+                    if (signature && signature !== sentFilesSignature) {
+                        sentFilesSignature = signature
+                        yield {
+                            data: JSON.stringify({
+                                type: 'FilesUpdated',
+                                generatedFiles: modifiedFiles,
+                            }),
+                        }
                     }
                 }
             }
@@ -1738,8 +1847,11 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             activeAdapters.delete(adapter)
             // the mcp connections belong to this run: the next run connects again
             await disconnectAgentMcpServers(agent)
-            // a run that ends (or is stopped) no longer waits for an answer
-            await clearPendingQuestion(sessionId, getRedisPub())
+            // a run that ends (or is stopped) no longer waits for an answer. a parked
+            // question still does (ST6-B): the session keeps its "needs answer" mark
+            if (adapter.getParkedQuestionId() === null) {
+                await clearPendingQuestion(sessionId, getRedisPub())
+            }
             // a recording the agent did not stop is kept now. never fails the run
             if (recordingStarted) {
                 await finishRecording({
@@ -1928,6 +2040,22 @@ const forgetSessionSandbox = (sessionId: string) => {
     remoteSandboxes.delete(sessionId)
 }
 
+/**
+ * The worker shuts down (ST5-B): every question that waits for its answer parks now, so its
+ * run ends by itself, and the answer starts the next run on another worker
+ */
+const parkWaitingQuestions = async (): Promise<number> => {
+    let parked = 0
+    for (const adapter of activeAdapters) {
+        try {
+            if (await adapter.parkQuestionNow()) parked += 1
+        } catch (error) {
+            console.error('[SANDBOX SERVICE] could not park a question:', error)
+        }
+    }
+    return parked
+}
+
 const detachAllActiveAdapters = async (): Promise<void> => {
     console.log(`[SANDBOX SERVICE] Detaching ${activeAdapters.size} active platform adapter(s)...`)
     for (const adapter of activeAdapters) {
@@ -1946,6 +2074,8 @@ export const E2BSandboxService = {
     resetMockClient,
     emitSessionEvent,
     emitRunFailure,
+    announceSessionStatus,
+    parkWaitingQuestions,
     provisionSandbox,
     sandboxStillThere,
     isSandboxGone,

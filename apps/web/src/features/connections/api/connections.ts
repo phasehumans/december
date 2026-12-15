@@ -139,7 +139,7 @@ export type ImportPreviewMcp = {
     note?: string
 }
 
-/** a rule file at the root of the repository; it becomes the account rule `name` */
+/** a rule file at the root of the repository; it becomes a memory from the user */
 export type ImportPreviewRule = {
     path: string
     name: string
@@ -161,11 +161,12 @@ export type ImportSetupInput = ImportRepo & {
     mcps: string[]
     /** the ticked rule files, by path */
     rules: string[]
-    /** replace the saved skill, server or rule of the same name */
+    /** replace the saved skill or server of the same name */
     overwrite: boolean
 }
 
 export type ImportResult = {
+    /** rules: the paths of the rule files saved as memories */
     imported: { skills: string[]; mcps: string[]; rules: string[] }
     skipped: { kind: 'skill' | 'mcp' | 'rule'; name: string; reason: string }[]
 }

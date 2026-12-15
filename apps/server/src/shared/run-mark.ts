@@ -5,6 +5,7 @@ import {
     QUEUED_RUN_MARK_SECONDS,
     releaseRunMark,
     requestRunStopKey,
+    runMarkKey,
 } from '@december/shared'
 
 import { redisClient } from '../config/redis'
@@ -99,6 +100,21 @@ export const leaveStopRequest = async (
     } catch (error) {
         console.warn('[run mark] could not leave the stop request', error)
         return null
+    }
+}
+
+/**
+ * True while the session has a run that is queued or works (R5): the open session attaches
+ * to it. False when the mark cannot be read.
+ */
+export const isRunMarked = async (sessionId: string): Promise<boolean> => {
+    if (localOwner(sessionId) !== null) return true
+    if (!redisReady()) return false
+    try {
+        return (await redisClient!.exists(runMarkKey(sessionId))) === 1
+    } catch (error) {
+        console.warn('[run mark] could not read the run mark', error)
+        return false
     }
 }
 

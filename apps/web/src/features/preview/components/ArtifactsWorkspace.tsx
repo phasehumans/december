@@ -81,7 +81,13 @@ const ArtifactThumb: React.FC<{ sessionId?: string; artifact: SessionArtifactVie
                         alt=""
                         className="h-full w-full object-cover"
                     />
-                ) : null
+                ) : content.isError ? null : (
+                    // S3-A: a soft pulse while the picture loads
+                    <span
+                        data-testid="artifact-thumb-loading"
+                        className="h-full w-full bg-[#2A2928] motion-safe:animate-pulse"
+                    />
+                )
             ) : (
                 artifactExtensionLabel(artifact.name)
             )}
@@ -502,8 +508,11 @@ export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
             className="flex flex-1 min-h-0 flex-col overflow-y-auto bg-[var(--ws-bg,#191919)] px-2 py-2"
         >
             {plan && <PlanBlock plan={plan} isWorking={isWorking} />}
-            {plan && artifacts.length > 0 && (
-                <div className="px-2.5 pb-1 pt-1 font-sans text-[12px] text-[#8E8D8C]">Shared</div>
+            {/* NS1-A: the same text as the Plan heading; NS3-B: shown with no plan too */}
+            {artifacts.length > 0 && (
+                <div className="px-2.5 pb-1 pt-1.5 font-sans text-[13.5px] font-medium text-[#EDEDEF]">
+                    Shared
+                </div>
             )}
             {artifacts.map((artifact) => (
                 <ArtifactRow

@@ -345,7 +345,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
             default:
                 return (
                     <div className="flex flex-col gap-6">
-                        <h1 className="text-[20px] font-medium text-[#D6D5C9]">{activeTab}</h1>
+                        <h1 className="text-[20px] font-medium text-[#EDEDED]">{activeTab}</h1>
                     </div>
                 )
         }

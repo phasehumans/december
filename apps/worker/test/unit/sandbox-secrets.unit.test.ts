@@ -4,7 +4,9 @@ import {
     SECRETS_FILE,
     applySecretsToSandbox,
     buildSecretsFile,
+    maskSecretValues,
     secretEnvsOf,
+    secretRefName,
     toSecretEnvs,
 } from '../../src/sandbox-secrets'
 
@@ -152,6 +154,48 @@ describe('sandbox secrets', () => {
                 secrets: [{ key: 'A', value: '1' }],
             })
             expect(applied).toBe(false)
+        })
+    })
+
+    describe('maskSecretValues (SG1-B)', () => {
+        const envs = {
+            TEST_LOGIN_PASSWORD: 'hunter22!',
+            TEST_LOGIN_EMAIL: 'qa@acme.dev',
+            PIN: '42',
+        }
+
+        it('writes each secret value as its $NAME', () => {
+            expect(maskSecretValues('Typed "hunter22!" into #pw', envs)).toBe(
+                'Typed "$TEST_LOGIN_PASSWORD" into #pw'
+            )
+            expect(maskSecretValues('qa@acme.dev / hunter22! / qa@acme.dev', envs)).toBe(
+                '$TEST_LOGIN_EMAIL / $TEST_LOGIN_PASSWORD / $TEST_LOGIN_EMAIL'
+            )
+        })
+
+        it('leaves short values, other text and no secrets alone', () => {
+            expect(maskSecretValues('room 42', envs)).toBe('room 42')
+            expect(maskSecretValues('nothing here', envs)).toBe('nothing here')
+            expect(maskSecretValues('hunter22!', undefined)).toBe('hunter22!')
+        })
+
+        it('masks the longer value first when one holds another', () => {
+            expect(maskSecretValues('abcd-efgh', { SHORT: 'abcd', LONG: 'abcd-efgh' })).toBe(
+                '$LONG'
+            )
+        })
+    })
+
+    describe('secretRefName', () => {
+        it('reads $NAME and ${NAME} when they are the whole text', () => {
+            expect(secretRefName('$TEST_LOGIN_PASSWORD')).toBe('TEST_LOGIN_PASSWORD')
+            expect(secretRefName(' ${TEST_LOGIN_EMAIL} ')).toBe('TEST_LOGIN_EMAIL')
+        })
+
+        it('is null for any other text', () => {
+            for (const text of ['price is $5', '$1A', 'a$B', '$B c', '${B', '$', '', 'hello']) {
+                expect(secretRefName(text)).toBeNull()
+            }
         })
     })
 })

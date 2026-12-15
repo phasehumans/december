@@ -91,15 +91,13 @@ describe('inbox review: inbox items and no extra mail', () => {
             expect(res.status).toBe(200)
         }
 
-        it('a new account gets a short welcome item and no welcome mail (E1-A)', async () => {
+        it('a new account starts with an empty inbox and no welcome mail (E1-A, S10-B)', async () => {
             await signIn(CHROME_LINUX)
             const user = await prisma.user.findUniqueOrThrow({ where: { email } })
             userIds.push(user.id)
 
             const rows = await prisma.notification.findMany({ where: { userId: user.id } })
-            expect(rows.map((row) => [row.title, row.message])).toEqual([
-                ['Welcome to December', 'Start a session from the home page.'],
-            ])
+            expect(rows).toEqual([])
             // the first sign-in of a new account is not a "new sign-in"
             expect('sendWelcomeEmail' in emailService).toBe(false)
             expect(mails.filter((mail) => mail.to === email)).toEqual([])
@@ -108,7 +106,7 @@ describe('inbox review: inbox items and no extra mail', () => {
         it('the same browser again: no new sign-in item', async () => {
             await signIn(CHROME_LINUX)
             const user = await prisma.user.findUniqueOrThrow({ where: { email } })
-            expect(await titlesOf(user.id)).toEqual(['Welcome to December'])
+            expect(await titlesOf(user.id)).toEqual([])
         })
 
         it('another browser: "New sign-in" in the inbox, once for that browser (N3)', async () => {
@@ -117,10 +115,7 @@ describe('inbox review: inbox items and no extra mail', () => {
             const user = await prisma.user.findUniqueOrThrow({ where: { email } })
             const label = describeUserAgent(FIREFOX_WINDOWS).label
             expect(label).toBe('Firefox on Windows')
-            expect(await titlesOf(user.id)).toEqual([
-                'Welcome to December',
-                'New sign-in: Firefox on Windows',
-            ])
+            expect(await titlesOf(user.id)).toEqual(['New sign-in: Firefox on Windows'])
             const item = await prisma.notification.findFirst({
                 where: { userId: user.id, title: 'New sign-in: Firefox on Windows' },
             })

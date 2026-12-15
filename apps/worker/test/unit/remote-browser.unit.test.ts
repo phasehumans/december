@@ -279,4 +279,32 @@ describe('RemotePlatformAdapter Browser Automation Bridge (Ticket #591 - Seam 1)
         const steps = lists.get('session_browser_steps:sess-browser-105')!
         expect(JSON.parse(steps[0]!)).toMatchObject({ id: event.stepId, toolCallId: 'toolu_42' })
     })
+
+    it('gives a typed secret value back as its $NAME (SG1-B)', async () => {
+        const adapter = new RemotePlatformAdapter('mock-vm-secret', {
+            secretEnvs: { TEST_LOGIN_PASSWORD: 'hunter22!' },
+        })
+        adapter.bash.exec = mock(async (cmd: string) => {
+            if (cmd.includes('december-browser-runner.mjs')) {
+                const result = {
+                    success: true,
+                    action: 'type',
+                    output: 'Typed "hunter22!" into element "#pw" successfully.',
+                    consoleErrors: [],
+                    networkErrors: [],
+                }
+                return {
+                    exitCode: 0,
+                    output: `DECEMBER_BROWSER_RESULT:${JSON.stringify(result)}\n`,
+                }
+            }
+            return { exitCode: 0, output: '' }
+        }) as any
+        const result = await adapter.browser.action!({
+            action: 'type',
+            selector: '#pw',
+            text: 'hunter22!',
+        })
+        expect(result.output).toBe('Typed "$TEST_LOGIN_PASSWORD" into element "#pw" successfully.')
+    })
 })

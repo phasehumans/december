@@ -21,7 +21,11 @@ const { formatListDate } = await import('../src/shared/lib/format')
 
 const { SECRETS_GRID } = await import('../src/features/profile/components/settingsStyles')
 
-import type { CreateSecretInput, SecretSummary } from '../src/features/profile/api/secrets'
+import type {
+    CreateSecretInput,
+    CreateSecretsInput,
+    SecretSummary,
+} from '../src/features/profile/api/secrets'
 
 const row = (
     id: string,
@@ -120,6 +124,7 @@ describe('secrets settings page', () => {
     let secrets: SecretSummary[]
     let repos: Array<{ id: number; fullName: string; defaultBranch: string }>
     let created: CreateSecretInput[]
+    let savedLogins: CreateSecretsInput[]
     let deleted: Array<[string, string | null | undefined]>
     let read: Array<[string, string | null | undefined]>
     let getSecretsCalls: number
@@ -136,6 +141,7 @@ describe('secrets settings page', () => {
             { id: 2, fullName: 'acme/api', defaultBranch: 'main' },
         ]
         created = []
+        savedLogins = []
         deleted = []
         read = []
         getSecretsCalls = 0
@@ -159,6 +165,14 @@ describe('secrets settings page', () => {
             const saved = row(`sec-${created.length}-new`, data.name, data.repoFullName ?? null)
             secrets = [saved, ...secrets]
             return { secret: saved }
+        })
+        spyOn(secretsAPI, 'createSecrets').mockImplementation(async (data) => {
+            savedLogins.push(data)
+            const saved = data.secrets.map((item, i) =>
+                row(`login-${savedLogins.length}-${i}`, item.name, data.repoFullName ?? null)
+            )
+            secrets = [...saved, ...secrets]
+            return { secrets: saved }
         })
         spyOn(secretsAPI, 'deleteSecret').mockImplementation(async (name, repoFullName) => {
             deleted.push([name, repoFullName])
@@ -646,6 +660,102 @@ describe('secrets settings page', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Use in' }))
             fireEvent.click(screen.getByRole('option', { name: 'Acme/Web' }))
             expect(submitButton(form).textContent).toBe('Replace secret')
+        })
+    })
+
+    describe('test login', () => {
+        const openTestLogin = async () => {
+            const form = await openAdd()
+            fireEvent.click(screen.getByRole('radio', { name: 'Test login' }))
+            await screen.findByPlaceholderText('Email or username')
+            return form
+        }
+
+        test('saves email, password and the 2FA key for the first repository', async () => {
+            wrap()
+            await screen.findAllByText('$API_URL')
+            const form = await openTestLogin()
+            expect(screen.getByRole('heading', { name: 'Add test login' })).toBeTruthy()
+            expect(screen.queryByPlaceholderText('SERVICE_USERNAME')).toBeNull()
+            expect((await screen.findByRole('button', { name: 'Use in' })).textContent).toContain(
+                'Acme/Web'
+            )
+            expect((submitButton(form) as HTMLButtonElement).disabled).toBe(true)
+
+            typeInto(screen.getByPlaceholderText('Email or username'), ' qa@acme.dev ')
+            typeInto(screen.getByPlaceholderText('Password'), ' pa ss ')
+            typeInto(
+                screen.getByPlaceholderText('Optional'),
+                'otpauth://totp/Acme:qa?secret=jbsw y3dp ehpk 3pxp&issuer=Acme'
+            )
+            expect(submitButton(form).textContent).toBe('Add test login')
+            fireEvent.submit(form)
+            await waitFor(() => expect(savedLogins).toHaveLength(1))
+            expect(savedLogins[0]).toEqual({
+                repoFullName: 'Acme/Web',
+                secrets: [
+                    { name: 'TEST_LOGIN_EMAIL', value: 'qa@acme.dev' },
+                    { name: 'TEST_LOGIN_PASSWORD', value: ' pa ss ' },
+                    { name: 'TEST_LOGIN_TOTP', value: 'JBSWY3DPEHPK3PXP' },
+                ],
+            })
+            expect(created).toHaveLength(0)
+            await waitFor(() =>
+                expect(screen.queryByRole('heading', { name: 'Add test login' })).toBeNull()
+            )
+        })
+
+        test('leaves the 2FA key out when it is empty, and refuses a bad key', async () => {
+            wrap()
+            await screen.findAllByText('$API_URL')
+            const form = await openTestLogin()
+            typeInto(screen.getByPlaceholderText('Email or username'), 'qa')
+            typeInto(screen.getByPlaceholderText('Password'), 'pw')
+            typeInto(screen.getByPlaceholderText('Optional'), '123456')
+            expect(
+                screen.getByText(
+                    'Use the setup key of the 2FA app: 16 or more letters A-Z and digits 2-7.'
+                )
+            ).toBeTruthy()
+            expect((submitButton(form) as HTMLButtonElement).disabled).toBe(true)
+            typeInto(screen.getByPlaceholderText('Optional'), '')
+            fireEvent.submit(form)
+            await waitFor(() => expect(savedLogins).toHaveLength(1))
+            expect(savedLogins[0]!.secrets.map((item) => item.name)).toEqual([
+                'TEST_LOGIN_EMAIL',
+                'TEST_LOGIN_PASSWORD',
+            ])
+        })
+
+        test('says Replace when the repository has a test login already', async () => {
+            secrets = [row('old-login', 'TEST_LOGIN_PASSWORD', 'acme/web'), ...secrets]
+            wrap()
+            await screen.findAllByText('$API_URL')
+            const form = await openTestLogin()
+            expect(submitButton(form).textContent).toBe('Replace test login')
+            fireEvent.click(screen.getByRole('button', { name: 'Use in' }))
+            fireEvent.click(screen.getByRole('option', { name: 'acme/api' }))
+            expect(submitButton(form).textContent).toBe('Add test login')
+        })
+
+        test('shows the error of a save that failed and keeps the fields', async () => {
+            spyOn(secretsAPI, 'createSecrets').mockImplementation(async () => {
+                throw new Error('You can keep up to 100 secrets. Delete one to add another.')
+            })
+            wrap()
+            await screen.findAllByText('$API_URL')
+            const form = await openTestLogin()
+            typeInto(screen.getByPlaceholderText('Email or username'), 'qa')
+            typeInto(screen.getByPlaceholderText('Password'), 'pw')
+            fireEvent.submit(form)
+            expect(
+                await screen.findByText(
+                    'You can keep up to 100 secrets. Delete one to add another.'
+                )
+            ).toBeTruthy()
+            expect(
+                (screen.getByPlaceholderText('Email or username') as HTMLInputElement).value
+            ).toBe('qa')
         })
     })
 

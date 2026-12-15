@@ -7,7 +7,6 @@ import {
     parseScreenSizeLine,
     parseScreenSizeState,
     parseScreenState,
-    SCREEN_CONTROL_TTL_SECONDS,
     SCREEN_ERROR_TTL_SECONDS,
     SCREEN_SIGNAL_CHANNEL,
     SCREEN_START_ERROR_TEXT,
@@ -15,7 +14,6 @@ import {
     SCREEN_STEP_MARKER,
     SCREEN_STEPS,
     SCREEN_TOKEN_PATH,
-    SCREEN_USER_USED_TTL_SECONDS,
     SCREEN_VNC_PASS_PATH,
     SCREEN_WS_PORT,
     screenKeys,
@@ -406,8 +404,7 @@ const hostOf = (sandbox: ScreenSandbox): string | undefined => {
 }
 
 /**
- * Forgets a session's screen: the state, the password and the user's control. Open
- * sockets close (the proxies get the signal), the tab shows the screen off. Run when the
+ * Forgets a session's screen: the state and the password. Open sockets close (the proxies get the signal), the tab shows the screen off. Run when the
  * sandbox pauses or stops, or a start failed.
  */
 const forgetScreen = async (data: {
@@ -427,31 +424,15 @@ const forgetScreen = async (data: {
         return
     }
     try {
-        const [state, control] = await redis.mget(
-            screenKeys.state(sessionId),
-            screenKeys.control(sessionId)
-        )
+        const state = await redis.get(screenKeys.state(sessionId))
         await redis.del(
             screenKeys.state(sessionId),
             screenKeys.vncPass(sessionId),
             screenKeys.wsToken(sessionId),
-            screenKeys.control(sessionId),
             // an old sleep must not win over this stop (Q9)
             screenKeys.sleeping(sessionId)
         )
         await redis.publish(SCREEN_SIGNAL_CHANNEL, JSON.stringify({ sessionId, closed: true }))
-        if (control === 'user') {
-            // the agent's next step says the user used the screen. the server's sweep writes
-            // the "You used the computer" row (its start time is kept) and ends it now (Q11)
-            await redis.set(screenKeys.userUsed(sessionId), '1', 'EX', SCREEN_USER_USED_TTL_SECONDS)
-            await redis.set(
-                screenKeys.controlEnded(sessionId),
-                String(Date.now()),
-                'EX',
-                SCREEN_CONTROL_TTL_SECONDS + 600
-            )
-            await emit(sessionId, { type: 'ScreenControl', mode: 'agent' })
-        }
         if (state) {
             await emit(sessionId, {
                 type: 'ScreenStatus',
@@ -829,6 +810,94 @@ const handleScreenStartJob = async (data: {
     }
 }
 
+/** the warm step of the kept browser (IN2-B): Chromium starts in 2 to 10 s */
+const BROWSER_WARM_TIMEOUT_MS = 60_000
+const BROWSER_RESULT_MARKER = 'DECEMBER_BROWSER_RESULT:'
+
+/** what the runner's warm step printed: whether it started the browser and minimised it */
+export const parseBrowserWarm = (
+    stdout: string
+): { ok: boolean; started: boolean; minimised: boolean; error?: string } => {
+    const line = String(stdout ?? '')
+        .split('\n')
+        .find((part) => part.startsWith(BROWSER_RESULT_MARKER))
+    try {
+        const result = line ? JSON.parse(line.slice(BROWSER_RESULT_MARKER.length)) : null
+        if (!result || typeof result !== 'object') {
+            return { ok: false, started: false, minimised: false, error: 'no result' }
+        }
+        return {
+            ok: result.success === true,
+            started: result.started === true,
+            minimised: result.minimised === true,
+            ...(typeof result.error === 'string' ? { error: result.error } : {}),
+        }
+    } catch {
+        // Intentionally swallowed: a line that is not JSON is a warm that did not answer
+        return { ok: false, started: false, minimised: false, error: 'bad result' }
+    }
+}
+
+/**
+ * AS1-B, IN2-A, IN2-B: the first run of a new session starts the screen right after its
+ * sandbox is ready, in the background, so it is live when the user opens the Computer tab.
+ * Then the agent's kept Chromium starts on it, minimised (the desktop shows), so the
+ * agent's first browser step does not wait for it; that step shows the window again.
+ * Never throws and never blocks the run: what is off when the agent needs it, its own
+ * computer and browser steps start (as before). `tz`: the account's time zone, kept for
+ * every later start of this session's screen unless the tab gave one.
+ */
+const startFirstScreen = async (data: {
+    sessionId: string
+    sandbox: ScreenSandbox
+    tz?: string | null
+}): Promise<{ screen: boolean; browser: boolean }> => {
+    const { sessionId, sandbox, tz } = data
+    const zone = isScreenTimeZone(tz) ? tz : undefined
+    if (zone) {
+        try {
+            const redis = await readyRedis()
+            await redis.set(
+                screenKeys.timeZone(sessionId),
+                zone,
+                'EX',
+                SCREEN_STATE_TTL_SECONDS * 7,
+                'NX'
+            )
+        } catch (error) {
+            // this start still gets the zone; a later start shows UTC
+            console.warn('[Screen] could not keep the time zone:', (error as Error)?.message)
+        }
+    }
+    try {
+        await ensureScreen(sessionId, sandbox, zone)
+    } catch (error) {
+        console.warn(
+            `[Screen] the first screen of ${sessionId} did not start:`,
+            (error as Error)?.message || error
+        )
+        return { screen: false, browser: false }
+    }
+    try {
+        const payload = shellQuote(JSON.stringify({ action: 'warm' }))
+        const result = await sandbox.commands.run(
+            `DISPLAY=:0 node ${BROWSER_RUNNER_PATH} ${payload}`,
+            { timeoutMs: BROWSER_WARM_TIMEOUT_MS }
+        )
+        const warm = parseBrowserWarm(String(result?.stdout ?? ''))
+        if (!warm.ok) {
+            console.warn(`[Screen] the browser of ${sessionId} did not warm: ${warm.error}`)
+        }
+        return { screen: true, browser: warm.ok }
+    } catch (error) {
+        console.warn(
+            `[Screen] the browser of ${sessionId} did not warm:`,
+            (error as Error)?.message || error
+        )
+        return { screen: true, browser: false }
+    }
+}
+
 const setMockRedis = (mock: ScreenRedis | null) => {
     redisOverride = mock
 }
@@ -848,6 +917,7 @@ const setSleepForTesting = (sleep: (ms: number) => Promise<void>) => {
 
 export const ScreenService = {
     ensureScreen,
+    startFirstScreen,
     stopScreen,
     forgetScreen,
     markPausing,

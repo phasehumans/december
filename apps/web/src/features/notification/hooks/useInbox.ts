@@ -7,7 +7,7 @@ import {
     type Notification,
     type UnreadCount,
 } from '../api/notification'
-import { notificationKind } from '../lib/notificationKind'
+import { isWaitingItem } from '../lib/notificationLinks'
 
 type NotificationPage = { notifications: Notification[] }
 type NotificationCache = { pages: NotificationPage[] } | undefined
@@ -72,8 +72,7 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
         if (!changes) return
         const step = isRead ? -1 : 1
         const isMention = cached?.category === 'MENTION'
-        const kind = cached ? notificationKind(cached) : null
-        const isQuestion = kind === 'question' || kind === 'paused'
+        const isQuestion = cached ? isWaitingItem(cached) : false
         queryClient.setQueryData(['notifications-unread-count'], (old: UnreadCount | undefined) =>
             old
                 ? {

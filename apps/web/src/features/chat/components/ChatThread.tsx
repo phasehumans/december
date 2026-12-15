@@ -184,6 +184,12 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         }
     }, [])
 
+    // Continue at the step limit and the answer of a parked question go out like a message
+    // from the box (ST1-B, ST6-B)
+    const handleSend = React.useCallback((text: string) => {
+        onPromptSubmitRef.current(text)
+    }, [])
+
     const rows = React.useMemo(() => groupChatRows(messages), [messages])
     // notice rows ("You restarted Chromium") as they happen
     useChatNotices(projectId)
@@ -348,6 +354,9 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                                 sessionId={projectId}
                                 onRetry={
                                     index === lastTurnIndex && !isWorking ? handleRetry : undefined
+                                }
+                                onSend={
+                                    index === lastTurnIndex && !isWorking ? handleSend : undefined
                                 }
                             />
                             {pullRequestAfterRow &&

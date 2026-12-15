@@ -39,7 +39,6 @@ import {
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useSessionMenu } from '@/features/preview/hooks/useSessionMenu'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
-import { requestComputerStart } from '@/features/preview/lib/computerStartRequest'
 import {
     offeredPushedBranch,
     realPullRequestOf,
@@ -544,11 +543,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             ? `PR #${realPullRequest.number}`
                             : MOBILE_WORKSPACE_TABS[id].label
                     }
-                    onSelect={(id) => {
-                        // AS3-A: a tap on Computer wakes a paused computer
-                        if (id === 'desktop') requestComputerStart(projectId)
-                        setMobileActiveTab(id)
-                    }}
+                    // AS1-B: a tap on Computer only shows it (a paused computer shows Resume)
+                    onSelect={setMobileActiveTab}
                     addedTabs={mobileAddedTabs}
                     addableTabs={mobileAddableTabs}
                     onAdd={addMobileTab}

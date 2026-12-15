@@ -1,5 +1,4 @@
 import type {
-    ScreenControlMode,
     ScreenSizeSource,
     ScreenStartErrorKind,
     ScreenState,
@@ -38,7 +37,6 @@ export interface StartScreenResult {
 export interface ScreenStatusResult {
     status: 'off' | 'starting' | 'live' | 'sleeping'
     step?: ScreenStep
-    mode: ScreenControlMode
     /** while sleeping (DT10-A): the browser step that holds the last picture */
     stepId?: string
     /** off after a start of this sandbox failed (10 min): the words for the tab */
@@ -62,11 +60,7 @@ export interface ScreenTicketResult {
     wsPath: string
 }
 
-export interface SetScreenControl extends SessionOfUser {
-    mode: ScreenControlMode
-}
-
-/** the chat notice row of a give back, as the web gets it with the ScreenControl event */
+/** a chat notice row of the screen (a restart), as the web gets it with ChatNotice */
 export interface ScreenNoticeRow {
     id: string
     role: 'SYSTEM'
@@ -83,7 +77,6 @@ export interface ScreenNoticeBlock {
     type: 'notice'
     kind: string
     text: string
-    minutes?: number
 }
 
 export interface AppendScreenNotice {
@@ -93,28 +86,13 @@ export interface AppendScreenNotice {
     block: ScreenNoticeBlock
 }
 
-/** the end of a take over: `since` is when the user took it, null when not held */
-export interface RecordGiveBack {
-    sessionId: string
-    since: number | null
-    endedAt: number
-}
-
-export interface ExpireScreenControl {
-    sessionId: string
-}
-
-/** reads the real size of the screen (a give back: the user may have changed it) */
+/** reads the real size of the screen (after a restart) */
 export interface SyncScreenSize {
     sessionId: string
 }
 
 export interface SaveScreenSize extends ScreenSizeView {
     sessionId: string
-}
-
-export interface SetScreenControlResult {
-    mode: ScreenControlMode
 }
 
 /** a live screen of a running sandbox of this user (the 409 checks passed) */
@@ -181,14 +159,12 @@ export interface ScreenProxyCheck {
 export interface RfbFilterResult {
     /** the bytes to send on, or null when nothing passes */
     forward: Buffer | null
-    /** messages dropped (input of a viewer not in control) */
+    /** messages dropped (the viewer's input: the screen is view only) */
     dropped: number
-    /** a key, click or clipboard of the user in control passed */
-    inputPassed: boolean
     /** the stream cannot be read: close the socket */
     error?: string
 }
 
 export interface RfbInputFilter {
-    push: (chunk: Buffer, allowInput: boolean) => RfbFilterResult
+    push: (chunk: Buffer) => RfbFilterResult
 }

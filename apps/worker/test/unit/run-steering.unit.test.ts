@@ -22,6 +22,7 @@ const fakeStore = () => {
             lists.delete(sessionId)
             return items
         },
+        count: async (sessionId) => (lists.get(sessionId) ?? []).length,
         close: async ({ sessionId, runId, keepMark, nextRunId }) => {
             if (marks.get(sessionId) !== runId) return []
             const items = lists.get(sessionId) ?? []
@@ -199,6 +200,22 @@ describe('a new message while December works: the worker', () => {
         expect([...redis.marks]).toEqual([['session-a', startedRunIds[0]!]])
     })
 
+    // R4: the listener keeps the session Running when a run for these messages follows
+    it('says that messages wait before the run ends, and nothing after the end', async () => {
+        const redis = fakeStore()
+        const { steering } = watch(redis)
+        await steering.ready
+        expect(await steering.hasWaiting()).toBe(false)
+
+        redis.send('session-a', { prompt: 'after this', userMessageSequence: 3 })
+        expect(await steering.hasWaiting()).toBe(true)
+        // counting takes nothing: the run that follows still gets the message
+        expect(redis.lists.get('session-a')).toHaveLength(1)
+
+        await steering.end({ discard: false })
+        expect(await steering.hasWaiting()).toBe(false)
+    })
+
     it('the end of a run does not free the session of another run', async () => {
         const redis = fakeStore()
         // the mark of this run ran out, and another run claimed the session
@@ -303,9 +320,11 @@ describe('a new message while December works: the worker', () => {
             },
             set: async () => 'OK',
             get: async () => null,
+            llen: async (key: string) => (calls.push(['llen', key]), 2),
         }
         const store = createRedisSteeringStore(() => redis)
 
+        expect(await store.count('s1')).toBe(2)
         expect(await store.take('s1')).toEqual(['{"prompt":"a"}'])
         expect(
             await store.close({ sessionId: 's1', runId: 'r1', keepMark: true, nextRunId: 'r2' })
@@ -313,6 +332,7 @@ describe('a new message while December works: the worker', () => {
         expect(await store.touch({ sessionId: 's1', runId: 'r1' })).toBe(true)
 
         expect(calls).toEqual([
+            ['llen', 'session_steering:s1'],
             ['lrange', 'session_steering:s1', 0, -1],
             ['del', 'session_steering:s1'],
             ['eval', 2, 'session_steering:s1', 'session_run:s1', 'r1', '1', 'r2', '600'],

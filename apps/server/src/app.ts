@@ -25,7 +25,6 @@ import memoryRouter from './modules/memory/memory.routes'
 import notificationRouter from './modules/notification/notification.routes'
 import platformRouter from './modules/platform/platform.routes'
 import pluginRouter from './modules/plugin/plugin.routes'
-import ruleRouter from './modules/rule/rule.routes'
 import runtimeRouter from './modules/runtime/runtime.routes'
 import screenRouter from './modules/screen/screen.routes'
 import screenFilesRouter from './modules/screenfiles/screenfiles.routes'
@@ -122,13 +121,13 @@ app.use('/api/v1/sessions', artifactRouter)
 // "Keep logins" of the Computer tab (DV2-B): GET/POST/DELETE /session/:id/browser-profile
 app.use('/api/v1/session', browserProfileRouter)
 app.use('/api/v1/sessions', browserProfileRouter)
-// files in and out of the Computer tab's screen: /session/:id/screen/files, /screen/downloads
+// files out of the Computer tab's screen: /session/:id/screen/downloads
 app.use('/api/v1/session', screenFilesRouter)
 app.use('/api/v1/sessions', screenFilesRouter)
 // the Computer tab's ⋯ menu: /screen/restart, /screen/clipboard, /screen/size, /screen/screenshot
 app.use('/api/v1/session', screenToolsRouter)
 app.use('/api/v1/sessions', screenToolsRouter)
-// the Computer tab's real screen: /session/:id/screen, /screen/start, /screen/ticket, /screen/control
+// the Computer tab's real screen: /session/:id/screen, /screen/start, /screen/ticket
 app.use('/api/v1/session', screenRouter)
 app.use('/api/v1/sessions', screenRouter)
 // the Computer tab starts, wakes and pauses the computer: /session/:id/machine/start, /pause
@@ -140,8 +139,7 @@ app.use('/api/v1/sessions', sessionCommandRouter)
 app.use('/api/v1/session', sessionRouter)
 app.use('/api/v1/sessions', sessionRouter)
 app.use('/api/v1/secrets', secretsRouter)
-// account rules and agent memory, before the rest of connections
-app.use('/api/v1/connections/rules', ruleRouter)
+// memory (the old account rules are memories now), before the rest of connections
 app.use('/api/v1/connections/memory', memoryRouter)
 // plugins of the connections page, before the rest of /connections
 app.use('/api/v1/connections/plugins', pluginRouter)

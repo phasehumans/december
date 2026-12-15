@@ -120,17 +120,16 @@ describe('connections routes', () => {
         }
     })
 
-    test('rules open the Memory tab, a rule keeps its page, hooks open Plugins', async () => {
-        renderAt('/settings/connections/rules')
-        expect(location()).toBe('/settings/connections/memory')
-        cleanup()
-        renderAt('/settings/connections/rules/new')
-        expect(location()).toBe('/settings/connections/rules/new')
-        expect(await screen.findByRole('heading', { name: 'New rule' })).toBeDefined()
-        // the back links (phone top bar and page) go to the Memory tab
-        fireEvent.click(screen.getAllByRole('button', { name: 'Memory' })[1] as HTMLElement)
-        expect(location()).toBe('/settings/connections/memory')
-        cleanup()
+    test('rules and rule pages open the Memory tab (M1), hooks open Plugins', async () => {
+        for (const path of [
+            '/settings/connections/rules',
+            '/settings/connections/rules/new',
+            '/settings/connections/rules/code-style',
+        ]) {
+            renderAt(path)
+            expect(location()).toBe('/settings/connections/memory')
+            cleanup()
+        }
         renderAt('/settings/connections/hooks')
         expect(location()).toBe('/settings/connections/plugins')
         cleanup()

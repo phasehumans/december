@@ -11,12 +11,11 @@ import { WebSocket, WebSocketServer } from 'ws'
 import app from '../../src/app'
 import { redisClient as serverRedis } from '../../src/config/redis'
 import { SOCKET_IO_UPGRADE_OPTIONS, screenProxy } from '../../src/modules/screen/screen.proxy'
-import { screenService } from '../../src/modules/screen/screen.service'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
 
 import type { AddressInfo } from 'net'
 
-// the Computer tab's real screen (CU1-B, CU3-B, CU5-B): start, ticket, control, websocket
+// the Computer tab's real screen (CU1-B, CU5-B): start, ticket, websocket (view only, TK1-B)
 describe('screen routes and websocket', () => {
     const stamp = Date.now()
     const sharedRedis = getRedisClient()
@@ -84,9 +83,6 @@ describe('screen routes and websocket', () => {
             screenKeys.state(sessionId),
             screenKeys.vncPass(sessionId),
             screenKeys.wsToken(sessionId),
-            screenKeys.control(sessionId),
-            screenKeys.controlSince(sessionId),
-            screenKeys.userUsed(sessionId),
             screenKeys.timeZone(sessionId),
             `screen_start_request:${sessionId}`,
             `screen_verify_request:${sessionId}`,
@@ -334,20 +330,14 @@ describe('screen routes and websocket', () => {
         // SZ1-C: no size saved yet is the start size, the tab's to change
         const START_SIZE = { width: 1024, height: 768, source: 'tab' }
 
-        it('says off, then live with who holds it', async () => {
+        it('says off, then live (no one but the agent holds it: no mode)', async () => {
             const session = await runningSession('status')
             let res = await as(owner.token).get(`/session/${session.id}/screen`)
-            expect(res.body.data).toEqual({ status: 'off', mode: 'agent', size: START_SIZE })
+            expect(res.body.data).toEqual({ status: 'off', size: START_SIZE })
 
             await markLive(session)
-            await redis().set(screenKeys.control(session.id), 'user')
             res = await as(owner.token).get(`/session/${session.id}/screen`)
-            expect(res.body.data).toEqual({
-                status: 'live',
-                step: 'ready',
-                mode: 'user',
-                size: START_SIZE,
-            })
+            expect(res.body.data).toEqual({ status: 'live', step: 'ready', size: START_SIZE })
 
             const other = await as(stranger.token).get(`/session/${session.id}/screen`)
             expect(other.status).toBe(404)
@@ -369,7 +359,6 @@ describe('screen routes and websocket', () => {
             let res = await as(owner.token).get(`/session/${session.id}/screen`)
             expect(res.body.data).toEqual({
                 status: 'off',
-                mode: 'agent',
                 error: 'This computer has no screen. Start a new session to get one.',
                 errorKind: 'no_screen',
                 size: START_SIZE,
@@ -381,7 +370,7 @@ describe('screen routes and websocket', () => {
                 JSON.stringify({ kind: 'failed', error: 'x', sandboxId: 'older', at: 1 })
             )
             res = await as(owner.token).get(`/session/${session.id}/screen`)
-            expect(res.body.data).toEqual({ status: 'off', mode: 'agent', size: START_SIZE })
+            expect(res.body.data).toEqual({ status: 'off', size: START_SIZE })
         })
 
         it('E #2: a start error from before the last wake is old: plain off, so the tab starts it', async () => {
@@ -399,7 +388,7 @@ describe('screen routes and websocket', () => {
                 )
             await saveError(wokeAt.getTime() - 60_000)
             let res = await as(owner.token).get(`/session/${session.id}/screen`)
-            expect(res.body.data).toEqual({ status: 'off', mode: 'agent', size: START_SIZE })
+            expect(res.body.data).toEqual({ status: 'off', size: START_SIZE })
 
             // one of this wake still counts
             await saveError(wokeAt.getTime() + 1_000)
@@ -414,7 +403,6 @@ describe('screen routes and websocket', () => {
             const res = await as(owner.token).get(`/session/${session.id}/screen`)
             expect(res.body.data).toEqual({
                 status: 'off',
-                mode: 'agent',
                 reason: 'pause',
                 size: START_SIZE,
             })
@@ -472,140 +460,14 @@ describe('screen routes and websocket', () => {
         })
     })
 
-    describe('POST /session/:id/screen/control', () => {
-        it('needs a live screen to take it, and only the owner', async () => {
-            const session = await runningSession('control-off')
-            const off = await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'user' })
-            expect(off.status).toBe(409)
-
+    describe('POST /session/:id/screen/control (TK1-B: take over is gone)', () => {
+        it('is not a route any more', async () => {
+            const session = await runningSession('control-gone')
             await markLive(session)
-            const other = await as(stranger.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'user' })
-            expect(other.status).toBe(404)
-            const bad = await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'both' })
-            expect(bad.status).toBe(400)
-            expect(await redis().get(screenKeys.control(session.id))).toBeNull()
-        })
-
-        it('take over, then give back adds the chat row once and marks the agent', async () => {
-            const session = await runningSession('control-flow')
-            await markLive(session)
-
-            const take = await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'user' })
-            expect(take.body.data).toEqual({ mode: 'user' })
-            expect(await redis().get(screenKeys.control(session.id))).toBe('user')
-            const ttl = await redis().ttl(screenKeys.control(session.id))
-            expect(ttl).toBeGreaterThan(29 * 60)
-            // every screen event names its session (Q1)
-            expect(screenEvents(session.id)).toEqual([
-                { sessionId: session.id, type: 'ScreenControl', mode: 'user' },
-            ])
-
-            // the user held it for 3 minutes
-            await redis().set(screenKeys.controlSince(session.id), String(Date.now() - 3 * 60_000))
-            events.length = 0
-            const give = await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'agent' })
-            expect(give.body.data).toEqual({ mode: 'agent' })
-            expect(await redis().get(screenKeys.control(session.id))).toBeNull()
-            expect(await redis().get(screenKeys.userUsed(session.id))).toBe('1')
-
-            const rows = await prisma.message.findMany({ where: { sessionId: session.id } })
-            expect(rows.length).toBe(1)
-            expect(rows[0]!.role).toBe('SYSTEM')
-            expect(rows[0]!.blocks).toEqual([
-                {
-                    type: 'notice',
-                    kind: 'screen_control',
-                    text: 'You used the computer · 3 min',
-                    minutes: 3,
-                },
-            ])
-            expect(rows[0]!.content).toContain('took over the computer for 3 min')
-            const chatNotice = screenEvents(session.id).find((item) => item.type === 'ChatNotice')
-            expect(chatNotice.message.id).toBe(rows[0]!.id)
-            expect(chatNotice.message.role).toBe('SYSTEM')
-            const event = screenEvents(session.id).find((item) => item.type === 'ScreenControl')
-            expect(event.type).toBe('ScreenControl')
-            expect(event.mode).toBe('agent')
-            expect(event.notice.id).toBe(rows[0]!.id)
-            expect(event.notice.blocks[0].text).toBe('You used the computer · 3 min')
-
-            // a second give back writes nothing more
-            await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'agent' })
-            expect(await prisma.message.count({ where: { sessionId: session.id } })).toBe(1)
-        })
-
-        it('a take over that ran out (no Give back) still gets its row, once', async () => {
-            const session = await runningSession('control-ran-out')
-            const held = await runningSession('control-still-held')
-            // took it 40 min ago; the 30 min control ran out (no key left)
-            await redis().set(screenKeys.controlSince(session.id), String(Date.now() - 40 * 60_000))
-            await redis().set(screenKeys.controlSince(held.id), String(Date.now() - 40 * 60_000))
-            await redis().set(screenKeys.control(held.id), 'user')
-
-            await screenService.sweepExpiredControls()
-
-            const rows = await prisma.message.findMany({ where: { sessionId: session.id } })
-            expect(rows.length).toBe(1)
-            // used until its last input, 30 min before the control ran out
-            expect((rows[0]!.blocks as any)[0].text).toBe('You used the computer · 10 min')
-            expect(await redis().get(screenKeys.userUsed(session.id))).toBe('1')
-            const types = screenEvents(session.id).map((event) => event.type)
-            expect(types).toEqual(['ChatNotice', 'ScreenControl'])
-
-            // still held: nothing; a second sweep: nothing more
-            expect(await prisma.message.count({ where: { sessionId: held.id } })).toBe(0)
-            expect(await redis().get(screenKeys.control(held.id))).toBe('user')
-            await screenService.sweepExpiredControls()
-            expect(await prisma.message.count({ where: { sessionId: session.id } })).toBe(1)
-            await redis().del(screenKeys.control(held.id), screenKeys.controlSince(held.id))
-        })
-
-        it('a take over ended by a pause gets the minutes until the pause (Q11)', async () => {
-            const session = await runningSession('control-paused-under')
-            // took it 40 min ago, the screen stopped (pause) 5 min after that
-            const since = Date.now() - 40 * 60_000
-            await redis().set(screenKeys.controlSince(session.id), String(since))
-            await redis().set(screenKeys.controlEnded(session.id), String(since + 5 * 60_000))
-
-            await screenService.sweepExpiredControls()
-
-            const row = await prisma.message.findFirst({ where: { sessionId: session.id } })
-            expect((row!.blocks as any)[0].text).toBe('You used the computer · 5 min')
-            expect(await redis().get(screenKeys.controlEnded(session.id))).toBeNull()
-        })
-
-        it('a Give back forgets an end saved by a pause (Q11)', async () => {
-            const session = await runningSession('control-ended-give-back')
-            await markLive(session)
-            await redis().set(screenKeys.controlSince(session.id), String(Date.now() - 60_000))
-            await redis().set(screenKeys.controlEnded(session.id), String(Date.now()))
-            await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'agent' })
-            expect(await redis().get(screenKeys.controlEnded(session.id))).toBeNull()
-        })
-
-        it('gives back even when the computer paused meanwhile', async () => {
-            const session = await runningSession('control-paused', { sandboxStatus: 'PAUSED' })
-            await redis().set(screenKeys.controlSince(session.id), String(Date.now() - 1000))
             const res = await as(owner.token)
                 .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'agent' })
-            expect(res.status).toBe(200)
-            const row = await prisma.message.findFirst({ where: { sessionId: session.id } })
-            expect((row!.blocks as any)[0].text).toBe('You used the computer · 1 min')
+                .send({ mode: 'user' })
+            expect(res.status).toBe(404)
         })
     })
 
@@ -705,7 +567,7 @@ describe('screen routes and websocket', () => {
             }
         })
 
-        it('pipes both ways, and drops keys and clicks until the user takes the screen', async () => {
+        it('pipes the screen to the browser, and never passes a key or a click (IN3-A)', async () => {
             const session = await runningSession('ws-pipe')
             await markLive(session)
             const index = upstreamReceived.length
@@ -719,42 +581,21 @@ describe('screen routes and websocket', () => {
             expect(upstreamUrls[index]).toBe(`/?token=token-${session.id}`)
             expect(Buffer.concat(fromScreen).toString('latin1')).toBe('RFB 003.008\n')
 
-            // the agent holds the screen: the update request passes, the key and click do not
+            // the handshake and the update request pass, the key and the click do not
             socket.send(Buffer.concat([HANDSHAKE, UPDATE_REQUEST, KEY_EVENT, POINTER_EVENT]))
             await waitFor(() => received(index).length >= HANDSHAKE.length + UPDATE_REQUEST.length)
             await sleep(100)
             expect(received(index)).toEqual(Buffer.concat([HANDSHAKE, UPDATE_REQUEST]))
 
-            // take over: the same socket now passes keys and clicks
-            await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'user' })
-            await sleep(150)
-            // a message split over two frames is read whole
-            socket.send(KEY_EVENT.subarray(0, 3))
-            socket.send(Buffer.concat([KEY_EVENT.subarray(3), POINTER_EVENT]))
-            await waitFor(
-                () =>
-                    received(index).length ===
-                    HANDSHAKE.length +
-                        UPDATE_REQUEST.length +
-                        KEY_EVENT.length +
-                        POINTER_EVENT.length
-            )
-            expect(received(index)).toEqual(
-                Buffer.concat([HANDSHAKE, UPDATE_REQUEST, KEY_EVENT, POINTER_EVENT])
-            )
-
-            // give back: dropped again
-            await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'agent' })
-            await sleep(150)
+            // a message split over two frames is read whole, and still dropped
             const before = received(index).length
-            socket.send(Buffer.concat([KEY_EVENT, UPDATE_REQUEST]))
+            socket.send(KEY_EVENT.subarray(0, 3))
+            socket.send(Buffer.concat([KEY_EVENT.subarray(3), POINTER_EVENT, UPDATE_REQUEST]))
             await waitFor(() => received(index).length > before)
             await sleep(100)
             expect(received(index).subarray(before)).toEqual(UPDATE_REQUEST)
+            // the socket stays open: a viewer that sends input is not cut off
+            expect(screenProxy.openScreenCount(session.id)).toBe(1)
             socket.close()
         })
 
@@ -778,24 +619,6 @@ describe('screen routes and websocket', () => {
                 if (!touched) await sleep(200)
             }
             expect(touched).toBe(true)
-            socket.close()
-        })
-
-        it('an open screen notices a take over that ran out and writes the row', async () => {
-            const session = await runningSession('ws-ran-out')
-            await markLive(session)
-            await as(owner.token)
-                .post(`/session/${session.id}/screen/control`)
-                .send({ mode: 'user' })
-            const { wsPath } = await ticketFor(session.id)
-            const socket = await connectScreen(wsPath)
-            await waitFor(() => screenProxy.openScreenCount(session.id) === 1)
-            // the control key runs out (no signal is sent for an expiry)
-            await redis().set(screenKeys.controlSince(session.id), String(Date.now() - 31 * 60_000))
-            await redis().del(screenKeys.control(session.id))
-            await waitFor(() => screenEvents(session.id).some((e) => e.type === 'ChatNotice'), 5000)
-            const row = await prisma.message.findFirst({ where: { sessionId: session.id } })
-            expect((row!.blocks as any)[0].text).toBe('You used the computer · 1 min')
             socket.close()
         })
 

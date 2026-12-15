@@ -1,17 +1,17 @@
 import { RULE_FILE_NAMES, checkMcpUrl, splitRepoFullName } from '@december/shared'
 import {
-    RULE_MAX_BYTES,
-    RULES_PER_USER_MAX,
-    RULES_TOTAL_MAX_BYTES,
-    utf8Bytes,
+    MEMORIES_PER_USER_MAX,
+    USER_MEMORIES_TOTAL_MAX_BYTES,
+    USER_MEMORY_MAX_BYTES,
 } from '@december/shared/agent-context'
 import { getGitProvider } from '@december/shared/git'
 import { enqueueJob } from '@december/shared/queue'
 
 import { AppError } from '../../shared/appError'
+import { memoryRepository } from '../memory/memory.repository'
+import { isOverUserTotal } from '../memory/memory.utils'
 import { platformService } from '../platform/platform.service'
 import { pluginRepository } from '../plugin/plugin.repository'
-import { ruleRepository } from '../rule/rule.repository'
 
 import { connectionRepository } from './connection.repository'
 import {
@@ -351,13 +351,14 @@ const readRepoSetup = async (data: RepoSetupRef): Promise<FoundSetup> => {
               )
             : null
 
-        // the rule files at the root become account rules
+        // the rule files at the root become memories from the user
         const rules = await Promise.all(
             RULE_FILE_NAMES.filter((name) => rootFiles.has(name)).map(async (path) =>
                 toFoundRule(
-                    repoFullName,
                     path,
-                    await orNull(host.readTextFile({ ...repo, path, maxBytes: RULE_MAX_BYTES }))
+                    await orNull(
+                        host.readTextFile({ ...repo, path, maxBytes: USER_MEMORY_MAX_BYTES })
+                    )
                 )
             )
         )
@@ -373,24 +374,29 @@ const readRepoSetup = async (data: RepoSetupRef): Promise<FoundSetup> => {
     }
 }
 
-/** what a repository has to import, and which names the account has already */
+/**
+ * What a repository has to import, and which of it the account has already. A rule file is
+ * there already when a memory has its text.
+ */
 const previewImport = async (data: RepoSetupRef) => {
     const { userId, repoFullName, provider } = data
-    const [found, savedSkills, savedServers, savedRules] = await Promise.all([
+    const [found, savedSkills, savedServers, savedMemories] = await Promise.all([
         readRepoSetup({ userId, repoFullName, provider }),
         connectionRepository.findSkills(userId),
         connectionRepository.findMcpServers(userId),
-        ruleRepository.findRules(userId),
+        memoryRepository.findMemories(userId),
     ])
     const skillNames = new Set(savedSkills.map((skill) => skill.name))
     const serverNames = new Set(savedServers.map((server) => server.name))
-    const ruleNames = new Set(savedRules.map((rule) => rule.name))
+    const memoryTexts = new Set(savedMemories.map((memory) => memory.content.trim()))
     return {
         repoFullName,
         provider,
         skills: found.skills.map((skill) => toPreviewSkill(skill, skillNames.has(skill.name))),
         mcps: found.mcps.map((server) => toPreviewMcp(server, serverNames.has(server.name))),
-        rules: found.rules.map((rule) => toPreviewRule(rule, ruleNames.has(rule.name))),
+        rules: found.rules.map((rule) =>
+            toPreviewRule(rule, rule.body !== null && memoryTexts.has(rule.body))
+        ),
         truncated: found.truncated,
     }
 }
@@ -401,11 +407,11 @@ const previewImport = async (data: RepoSetupRef) => {
  */
 const importSetup = async (data: ImportSetup) => {
     const { userId, repoFullName, provider, skills, mcps, rules, overwrite } = data
-    const [found, savedSkills, savedServers, savedRules] = await Promise.all([
+    const [found, savedSkills, savedServers, savedMemories] = await Promise.all([
         readRepoSetup({ userId, repoFullName, provider }),
         connectionRepository.findSkills(userId),
         connectionRepository.findMcpServers(userId),
-        ruleRepository.findRules(userId),
+        memoryRepository.findMemories(userId),
     ])
 
     const imported = { skills: [] as string[], mcps: [] as string[], rules: [] as string[] }
@@ -489,37 +495,29 @@ const importSetup = async (data: ImportSetup) => {
         }
     }
 
-    // a rule file becomes the account rule named after the repository and the file
-    const ruleBytes = new Map(savedRules.map((rule) => [rule.name, utf8Bytes(rule.body)]))
-    const totalRuleBytes = () => [...ruleBytes.values()].reduce((sum, size) => sum + size, 0)
+    // a rule file becomes a memory from the user (M1), with the limits of the memory tab. a
+    // memory with the same text is the file imported already: nothing to replace
+    const memories = [...savedMemories]
     for (const path of new Set(rules)) {
         const rule = found.rules.find((row) => row.path === path)
-        const skip = (reason: string) =>
-            skipped.push({ kind: 'rule', name: rule?.name ?? path, reason })
-        const saved = rule ? savedRules.find((row) => row.name === rule.name) : undefined
-        const size = rule?.body ? utf8Bytes(rule.body) : 0
+        const skip = (reason: string) => skipped.push({ kind: 'rule', name: path, reason })
 
         if (!rule) {
             skip('It is not in the repository.')
         } else if (!rule.importable || rule.body === null) {
             skip(rule.reason ?? 'It cannot be imported.')
-        } else if (saved && !overwrite) {
-            skip('A rule with this name exists already.')
-        } else if (!saved && ruleBytes.size >= RULES_PER_USER_MAX) {
-            skip(`You can save up to ${RULES_PER_USER_MAX} rules.`)
-        } else if (
-            totalRuleBytes() - (ruleBytes.get(rule.name) ?? 0) + size >
-            RULES_TOTAL_MAX_BYTES
-        ) {
-            skip('All rules together can be up to 32 KiB.')
+        } else if (memories.some((memory) => memory.content.trim() === rule.body)) {
+            skip('It is in your memory already.')
+        } else if (memories.length >= MEMORIES_PER_USER_MAX) {
+            skip(`You can keep up to ${MEMORIES_PER_USER_MAX} memories.`)
+        } else if (isOverUserTotal({ memories, before: '', after: rule.body })) {
+            skip(
+                `All your memories together can be up to ${USER_MEMORIES_TOTAL_MAX_BYTES / 1024} KiB.`
+            )
         } else {
-            if (saved) {
-                await ruleRepository.updateRule(saved.id, { body: rule.body })
-            } else {
-                await ruleRepository.createRule({ userId, name: rule.name, body: rule.body })
-            }
-            ruleBytes.set(rule.name, size)
-            imported.rules.push(rule.name)
+            const memory = await memoryRepository.createMemory({ userId, content: rule.body })
+            memories.unshift(memory)
+            imported.rules.push(path)
         }
     }
 

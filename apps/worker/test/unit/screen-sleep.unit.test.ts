@@ -164,12 +164,11 @@ describe('screen sleep in the sandbox', () => {
         expect(SCREEN_WATCH_SCRIPT).toContain('$4 == "01"')
     })
 
-    const fakeRedis = (control: string | null = null) => {
+    const fakeRedis = () => {
         const values = new Map<string, string>()
         const lists = new Map<string, string[]>()
         const published: Array<{ channel: string; message: any }> = []
         values.set('screen_state:s1', '{"status":"live"}')
-        if (control) values.set(screenKeys.control('s1'), control)
         return {
             values,
             lists,
@@ -284,29 +283,24 @@ describe('screen sleep in the sandbox', () => {
         expect(sleeper.pending()).toEqual([])
     })
 
-    it('does not sleep while the user holds the screen or a viewer is connected', async () => {
-        for (const [control, watch] of [
-            ['user', 'free'],
-            [null, 'viewed'],
-        ] as const) {
-            const clock = fakeTimers()
-            const redis = fakeRedis(control)
-            const { sandbox, commands } = fakeSandbox(watch)
-            const sleeper = createSandboxScreenSleeper({
-                getSandbox: () => sandbox,
-                redis,
-                store: memoryStore().store,
-                now: clock.now,
-                setTimer: clock.setTimer,
-                clearTimer: clock.clearTimer,
-            })
-            sleeper.touch('s1')
-            await clock.advance(SCREEN_SLEEP_MS)
-            expect(commands.some((command) => command.includes('december-screen stop'))).toBe(false)
-            expect(redis.values.has(screenKeys.sleeping('s1'))).toBe(false)
-            expect(sleeper.pending()).toEqual(['s1'])
-            sleeper.stop()
-        }
+    it('does not sleep while a viewer is connected', async () => {
+        const clock = fakeTimers()
+        const redis = fakeRedis()
+        const { sandbox, commands } = fakeSandbox('viewed')
+        const sleeper = createSandboxScreenSleeper({
+            getSandbox: () => sandbox,
+            redis,
+            store: memoryStore().store,
+            now: clock.now,
+            setTimer: clock.setTimer,
+            clearTimer: clock.clearTimer,
+        })
+        sleeper.touch('s1')
+        await clock.advance(SCREEN_SLEEP_MS)
+        expect(commands.some((command) => command.includes('december-screen stop'))).toBe(false)
+        expect(redis.values.has(screenKeys.sleeping('s1'))).toBe(false)
+        expect(sleeper.pending()).toEqual(['s1'])
+        sleeper.stop()
     })
 
     // Q10: nothing stops the desktop under an agent step or a viewer that came meanwhile

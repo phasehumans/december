@@ -5,11 +5,7 @@ import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
 
-import {
-    downloadParamsSchema,
-    putFileQuerySchema,
-    screenSessionParamsSchema,
-} from './screenfiles.schema'
+import { downloadParamsSchema, screenSessionParamsSchema } from './screenfiles.schema'
 import { screenFilesService } from './screenfiles.service'
 import { attachmentDisposition } from './screenfiles.utils'
 
@@ -21,24 +17,6 @@ const signedInUser = (req: Request): string => {
     if (!userId) throw new AppError('unauthorized', 401)
     return userId
 }
-
-const putFileOnDesktop = asyncHandler(async (req: Request, res: Response) => {
-    const userId = signedInUser(req)
-    const { id } = screenSessionParamsSchema.parse(req.params)
-    const { name } = putFileQuerySchema.parse(req.query)
-    // the body is the file itself. any other content type leaves no bytes here
-    if (!Buffer.isBuffer(req.body)) {
-        throw new AppError('send the file as application/octet-stream', 400)
-    }
-
-    const file = await screenFilesService.putFileOnDesktop({
-        userId,
-        sessionId: id,
-        name,
-        content: req.body,
-    })
-    return sendSuccess(res, 'file put on the desktop', file, 201)
-})
 
 const listDownloads = asyncHandler(async (req: Request, res: Response) => {
     const userId = signedInUser(req)
@@ -73,7 +51,6 @@ const getDownload = asyncHandler(async (req: Request, res: Response) => {
 })
 
 export const screenFilesController = {
-    putFileOnDesktop,
     listDownloads,
     getDownload,
 }

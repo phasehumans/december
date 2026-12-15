@@ -2,7 +2,12 @@ import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
 
-import { CreateSecretSchema, SecretNameParamsSchema, SecretRepoQuerySchema } from './secrets.schema'
+import {
+    CreateSecretSchema,
+    CreateSecretsSchema,
+    SecretNameParamsSchema,
+    SecretRepoQuerySchema,
+} from './secrets.schema'
 import { secretsService } from './secrets.service'
 
 import type { Request, Response } from 'express'
@@ -49,6 +54,20 @@ const createSecret = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'secret created successfully', { secret }, 201)
 })
 
+// a few secrets of one repository at once, all or none (the Test login of the Secrets page)
+const createSecrets = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+
+    const data = CreateSecretsSchema.parse(req.body)
+    const secrets = await secretsService.createSecrets({
+        userId,
+        secrets: data.secrets,
+        repoFullName: data.repoFullName,
+    })
+    return sendSuccess(res, 'secrets saved successfully', { secrets }, 201)
+})
+
 const deleteSecret = asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
@@ -63,5 +82,6 @@ export const secretsController = {
     getSecrets,
     getSecretValue,
     createSecret,
+    createSecrets,
     deleteSecret,
 }

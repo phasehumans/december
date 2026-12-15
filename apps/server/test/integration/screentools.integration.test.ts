@@ -119,7 +119,6 @@ describe('screen tools routes', () => {
         for (const session of sessions) {
             await redis().del(
                 screenKeys.state(session.id),
-                screenKeys.userUsed(session.id),
                 screenKeys.timeZone(session.id),
                 screenKeys.size(session.id)
             )
@@ -127,6 +126,8 @@ describe('screen tools routes', () => {
         await prisma.session.deleteMany({ where: { userId: { in: ids } } })
         for (const id of ids) await cleanupTestUser({ id })
     })
+
+    const TAB_SIZE = { width: 1280, height: 800, source: 'tab' }
 
     describe('owner checks and 409s', () => {
         it("answers 404 for another user's session on every route and runs nothing", async () => {
@@ -137,7 +138,7 @@ describe('screen tools routes', () => {
                     target: 'chromium',
                 }),
                 as(stranger.token).get(`/session/${session.id}/screen/clipboard`),
-                as(stranger.token).post(`/session/${session.id}/screen/size`, { size: '1280x800' }),
+                as(stranger.token).post(`/session/${session.id}/screen/size`, TAB_SIZE),
                 as(stranger.token).post(`/session/${session.id}/screen/screenshot`),
                 as(stranger.token).post(`/session/${session.id}/screen/open-port`, { port: 3000 }),
             ])
@@ -170,7 +171,7 @@ describe('screen tools routes', () => {
 
             for (const res of [
                 await as(owner.token).get(`/session/${off.id}/screen/clipboard`),
-                await as(owner.token).post(`/session/${off.id}/screen/size`, { size: '1280x800' }),
+                await as(owner.token).post(`/session/${off.id}/screen/size`, TAB_SIZE),
                 await as(owner.token).post(`/session/${off.id}/screen/screenshot`),
                 await as(owner.token).post(`/session/${off.id}/screen/open-port`, { port: 3000 }),
                 await as(owner.token).post(`/session/${off.id}/screen/restart`, {
@@ -197,7 +198,10 @@ describe('screen tools routes', () => {
             for (const body of [
                 { width: 1284, height: 800, source: 'tab' },
                 { width: 1016, height: 800, source: 'tab' },
-                { width: 1608, height: 800, source: 'user' },
+                { width: 1608, height: 800, source: 'tab' },
+                // TK1-B: the user picks no size of their own any more
+                { width: 1280, height: 800, source: 'user' },
+                { size: '1280x800' },
                 { width: 1280, height: 632, source: 'tab' },
                 { width: 1280, height: 1208, source: 'tab' },
                 { width: 1280, height: 800, source: 'agent' },
@@ -240,8 +244,6 @@ describe('screen tools routes', () => {
             expect(sessionEvents(session.id)).toContainEqual(
                 expect.objectContaining({ type: 'ChatNotice' })
             )
-            // the agent's next computer step looks first
-            expect(await redis().get(screenKeys.userUsed(session.id))).toBe('1')
         })
 
         it('restarts the screen with the saved time zone, closes the sockets and adds the row', async () => {
@@ -421,12 +423,7 @@ describe('screen tools routes', () => {
                 source: 'tab',
             })
             expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({
-                width: 1280,
-                height: 880,
-                source: 'tab',
-                applied: true,
-            })
+            expect(res.body.data).toEqual({ width: 1280, height: 880, source: 'tab' })
             expect(commands[0]!.envs).toEqual({ SIZE: '1280x880', SOURCE: 'tab' })
             expect(commands[0]!.command).toContain(
                 'december-screen size "$SIZE" --source "$SOURCE"'
@@ -452,70 +449,23 @@ describe('screen tools routes', () => {
             })
         })
 
-        it('Q1: a picked size stays; tab sizes change nothing until Fit the tab', async () => {
+        it('a size picked before (or on the desktop) no longer holds: the tab size applies', async () => {
             const session = await runningSession('size-pick')
             await markLive(session)
+            await redis().set(
+                screenKeys.size(session.id),
+                JSON.stringify({ width: 1024, height: 768, source: 'user', at: Date.now() })
+            )
             answer = () => 'DECEMBER_SIZE:ok\n'
-            const picked = await as(owner.token).post(`/session/${session.id}/screen/size`, {
-                width: 1024,
-                height: 768,
-                source: 'user',
-            })
-            expect(picked.body.data).toEqual({
-                width: 1024,
-                height: 768,
-                source: 'user',
-                applied: true,
-            })
-
             const tab = await as(owner.token).post(`/session/${session.id}/screen/size`, {
                 width: 1600,
                 height: 1000,
                 source: 'tab',
             })
             expect(tab.status).toBe(200)
-            expect(tab.body.data).toEqual({
-                width: 1024,
-                height: 768,
-                source: 'user',
-                applied: false,
-            })
+            expect(tab.body.data).toEqual({ width: 1600, height: 1000, source: 'tab' })
             expect(commands).toHaveLength(1)
-            expect(sizeEvents(session.id)).toHaveLength(1)
-
-            // the older body is a pick too
-            const older = await as(owner.token).post(`/session/${session.id}/screen/size`, {
-                size: '1280x800',
-            })
-            expect(older.body.data).toEqual({
-                width: 1280,
-                height: 800,
-                source: 'user',
-                applied: true,
-            })
-
-            const fit = await as(owner.token).post(`/session/${session.id}/screen/size`, {
-                width: 1600,
-                height: 1000,
-                source: 'tab',
-                fit: true,
-            })
-            expect(fit.body.data).toEqual({
-                width: 1600,
-                height: 1000,
-                source: 'tab',
-                applied: true,
-            })
             expect(await savedSize(session.id)).toMatchObject({ source: 'tab', width: 1600 })
-
-            // the tab leads again
-            const next = await as(owner.token).post(`/session/${session.id}/screen/size`, {
-                width: 1280,
-                height: 800,
-                source: 'tab',
-            })
-            expect(next.body.data.applied).toBe(true)
-            expect(commands).toHaveLength(4)
         })
 
         it('answers 409 when the screen cannot take the size, 502 when it fails', async () => {
@@ -589,8 +539,6 @@ describe('screen tools routes', () => {
             expect(commands[0]!.command).toContain(
                 'december-open chromium "http://localhost:$PORT"'
             )
-            // the agent's browser has a new tab: its next step looks first
-            expect(await redis().get(screenKeys.userUsed(session.id))).toBe('1')
             await redis().del(`session_preview_port:${session.id}`)
         })
 
@@ -691,7 +639,6 @@ describe('screen tools routes', () => {
             expect(commands).toHaveLength(1)
             expect(commands[0]!.envs).toEqual({ URL: `file://${path}` })
             expect(commands[0]!.command).toContain('december-open chromium "$URL"')
-            expect(await redis().get(screenKeys.userUsed(session.id))).toBe('1')
         })
 
         it('refuses another file, another user, a missing one and a screen that is off', async () => {

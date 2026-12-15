@@ -34,6 +34,7 @@ import {
 import { readPreviousStatus, runMachineStart } from './machine-start'
 import { createMachineStartDeps } from './machine-start-deps'
 import { retrySessionPush } from './push-retry'
+import { createRunTracker, queueContinueRun, shutdownRuns } from './run-handoff'
 import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steering'
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
 import { IdleSandboxSweeper } from './sandbox-limits'
@@ -87,6 +88,9 @@ const getAgentJobsQueue = () => {
 
 console.log("Worker started, waiting for jobs on 'agent_jobs'...")
 
+/** the runs this worker works on: a shutdown waits for them, then hands them on (ST5-B) */
+const activeRuns = createRunTracker()
+
 export const worker = new Worker(
     'agent_jobs',
     async (job: Job) => {
@@ -132,6 +136,7 @@ export const worker = new Worker(
                         // Intentionally swallowed: the session may be gone
                     })
                 if (sessionId) {
+                    await E2BSandboxService.announceSessionStatus({ sessionId })
                     await TerminalBridgeService.destroyPtySession({ sessionId, status: 'none' })
                     await ScreenService.forgetScreen({ sessionId })
                     await E2BSandboxService.emitSessionEvent({
@@ -383,6 +388,19 @@ export const worker = new Worker(
                                 : {}),
                             ...(last.attachments ? { attachments: last.attachments } : {}),
                         })
+                        // the session keeps showing as working until that run starts (R4).
+                        // the mark passed to it, so no prompt of the server writes in between
+                        await prisma.session
+                            .updateMany({
+                                where: { id: sessionId, vmStatus: { in: ['STOPPED', 'FAILED'] } },
+                                data: { vmStatus: 'PROVISIONING' },
+                            })
+                            .catch((error: unknown) => {
+                                console.warn(
+                                    `[WORKER ENGINE] could not mark the next run of '${sessionId}'`,
+                                    error
+                                )
+                            })
                     },
                 })
 
@@ -522,6 +540,16 @@ export const worker = new Worker(
                         where: { id: sessionId },
                         data: { limitHeldRun: toHeldRun(job.data) as any },
                     })
+                    // the server showed the run as starting when it took the prompt (R3).
+                    // RunClosed, at the end of this job, tells the lists
+                    await prisma.session
+                        .updateMany({
+                            where: { id: sessionId, vmStatus: 'PROVISIONING' },
+                            data: { vmStatus: 'STOPPED' },
+                        })
+                        .catch(() => {
+                            // Intentionally swallowed: the stop of the run ends the status
+                        })
                     await E2BSandboxService.emitSessionEvent({
                         sessionId,
                         event: spendLimitEvent(reached),
@@ -573,6 +601,8 @@ export const worker = new Worker(
             console.log(
                 `[WORKER ENGINE] E2B Sandbox container '${provisionResult.sandboxId}' is RUNNING (isMock: ${provisionResult.isMock}). Initializing agent session...`
             )
+            // the session moved from Starting to Running: the lists hear it at once (R2)
+            await E2BSandboxService.announceSessionStatus({ sessionId })
 
             // the api the agent in the sandbox calls back, from SERVER_URL
             const serverUrl = process.env.SERVER_URL?.trim()
@@ -580,6 +610,8 @@ export const worker = new Worker(
                 throw new Error('SERVER_URL must be configured in production for Worker.')
             }
             const apiHostUrl = `${(serverUrl || 'http://localhost:4000').replace(/\/+$/, '')}/api/v1`
+            // aborted when a shutdown hands this run to another worker (ST5-B)
+            const handOff = new AbortController()
             const stream = await E2BSandboxService.runAgentSession({
                 sessionId,
                 userId,
@@ -606,6 +638,7 @@ export const worker = new Worker(
                 attachments: readJobAttachments({ sessionId, value: job.data.attachments }),
                 stop,
                 steering,
+                handOffSignal: handOff.signal,
             })
 
             console.log(
@@ -618,13 +651,27 @@ export const worker = new Worker(
             // start listening in the background without blocking the worker pool
             // the listener ends the stop watch and the steering when the run ends
             runStarted = true
-            processGrpcStream(sessionId, eventStream, undefined, {
+            const runSteering = steering
+            const done = processGrpcStream(sessionId, eventStream, undefined, {
                 billingSource,
                 stop,
                 steering,
+                // ST5-B: a shutdown hands the run to another worker with a "Continue"
+                handOff: {
+                    requested: () => handOff.signal.aborted,
+                    queueContinue: async () => {
+                        await queueContinueRun({
+                            sessionId,
+                            hasWaiting: async () => (await runSteering?.hasWaiting()) === true,
+                            store: steeringStore,
+                        })
+                    },
+                },
             }).catch((e: any) =>
                 console.error(`[WORKER ENGINE] Stream failed for session ${sessionId}`, e)
             )
+            // a shutdown waits for this run, then hands it on (ST5-B)
+            activeRuns.track({ sessionId, done, handOff: () => handOff.abort() })
 
             return { status: 'RUNNING', sandboxId: provisionResult.sandboxId, token }
         } catch (e: any) {
@@ -694,17 +741,28 @@ if (process.env.NODE_ENV !== 'test') {
     )
 }
 
+let shuttingDown = false
 const shutdownGracefully = async () => {
+    // SIGINT and SIGTERM can both arrive: the second changes nothing
+    if (shuttingDown) return
+    shuttingDown = true
     console.log('Shutting down worker process gracefully...')
     try {
         wakeUpSweeper.stop()
         idleSandboxSweeper.stop()
+        // ST5-B: no new job (the jobs that started finish their start), then the runs end
+        // by themselves within 2 min or go on on another worker
+        await worker.close()
+        const { handedOff } = await shutdownRuns({
+            tracker: activeRuns,
+            parkQuestions: E2BSandboxService.parkWaitingQuestions,
+        })
+        if (handedOff > 0) console.log(`Handed ${handedOff} run(s) to another worker.`)
         await heartbeat?.stop()
         await TerminalBridgeService.stop()
         await ScreenRelayService.stop()
         screenSleep.use(null)
         await E2BSandboxService.detachAllActiveAdapters()
-        await worker.close()
         await redisConnection.quit()
     } catch {
         // Intentionally swallowed: Force exit on shutdown fallback

@@ -90,7 +90,7 @@ export const SpendLimitQuestionCard: React.FC<{
             setActiveOperation('build')
             void generationAPI
                 .listenToSessionStream(sessionId, (event) => {
-                    if (event.type === 'AgentEnd' || event.type === 'result') runEnded('done')
+                    if (event.type === 'AgentEnd') runEnded('done')
                     else if (event.type === 'AgentError') runEnded(null)
                 })
                 .catch(() => {

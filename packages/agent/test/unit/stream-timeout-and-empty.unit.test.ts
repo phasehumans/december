@@ -10,6 +10,16 @@ import {
 
 import type { LLMProvider } from '@december/providers'
 
+/** the retry waits (2 s, 4 s) take 1 ms, so a test of 3 tries stays fast */
+const fastRetryWaits = () => {
+    const realSetTimeout = globalThis.setTimeout
+    ;(globalThis as any).setTimeout = (fn: () => void, ms?: number) =>
+        realSetTimeout(fn, ms && ms >= 1000 && ms <= 10000 ? 1 : ms)
+    return () => {
+        globalThis.setTimeout = realSetTimeout
+    }
+}
+
 describe('Stream Timeouts and Empty Responses (Unit)', () => {
     it('getModelStreamTimeouts returns 90s firstTokenTimeout and 60s gap for reasoning models', () => {
         const reasoningTimeouts = getModelStreamTimeouts('gemini-2.5-pro')
@@ -33,6 +43,7 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
     })
 
     it('throws descriptive error and emits AgentError when stream finishes without any tokens or tool calls', async () => {
+        const restore = fastRetryWaits()
         const mockEmptyLLM: LLMProvider = {
             id: 'mock',
             stream: async function* () {
@@ -52,10 +63,61 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
             events.push(event)
         }
 
+        restore()
         const errorEvent = events.find((e) => e.type === 'AgentError')
         expect(errorEvent).toBeDefined()
         expect(errorEvent.error).toContain(
             'The model completed the request without returning any content or tool calls'
+        )
+    })
+
+    it('T1-B: a turn that used tools and ends with no text asks once for a reply', async () => {
+        const requests: any[][] = []
+        let call = 0
+        const llm: LLMProvider = {
+            id: 'mock',
+            stream: async function* (messages: any[]) {
+                requests.push(messages.map((m: any) => ({ role: m.role, content: m.content })))
+                call++
+                if (call === 1) {
+                    yield {
+                        type: 'tool_call',
+                        toolCall: { id: 't1', name: 'echo', input: '{}' },
+                    } as any
+                    return
+                }
+                if (call === 2) return // the silent end: no text, no tools
+                yield { type: 'text', text: 'Ran echo. Nothing is left.' }
+            } as any,
+        }
+        const agent = new Agent({
+            systemPrompt: 'You are an agent',
+            llm,
+            tools: [
+                {
+                    name: 'echo',
+                    description: 'echo',
+                    inputSchema: { type: 'object', properties: {} },
+                    execute: async () => 'ok',
+                },
+            ],
+            operations: {} as any,
+        })
+        agent.hooks = { silentEndMessage: 'Write a short reply.' }
+
+        const events: any[] = []
+        for await (const event of runAgentLoop(agent, 'go')) events.push(event)
+
+        expect(events.find((e) => e.type === 'AgentError')).toBeUndefined()
+        expect(call).toBe(3)
+        const last = requests[2]!
+        expect(last[last.length - 1]).toEqual({ role: 'user', content: 'Write a short reply.' })
+        // the empty answer is not kept: no empty assistant message before the ask
+        expect(
+            agent.messages.some((m) => m.role === 'assistant' && !m.content && !m.toolCalls)
+        ).toBe(false)
+        expect(agent.messages[agent.messages.length - 1]!.content).toBe(
+            'Ran echo. Nothing is left.'
         )
     })
 
@@ -118,6 +180,7 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
     })
 
     it('a timeout after a tool call leaves the history the model saw unchanged', async () => {
+        const restore = fastRetryWaits()
         let calls = 0
         const llm: LLMProvider = {
             id: 'anthropic',
@@ -146,12 +209,67 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
             ],
             operations: {} as any,
         })
-        for await (const _ of runAgentLoop(agent, 'make it in react')) {
-            // consume stream
+        try {
+            for await (const _ of runAgentLoop(agent, 'make it in react')) {
+                // consume stream
+            }
+        } finally {
+            restore()
         }
         const sent = agent.convertToLlm(agent.messages)
         expect(sent.some((m: any) => m.role === 'user' && m.content === 'make it in react')).toBe(
             true
         )
+    })
+    it('ST4-B: a dropped stream is tried 3 times, with backoff, before the run fails', async () => {
+        const restore = fastRetryWaits()
+        let calls = 0
+        const llm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* () {
+                calls++
+                yield* []
+                throw new Error('Request to Anthropic timed out after 90s without response.')
+            },
+        }
+        const agent = new Agent({ systemPrompt: 'x', llm, tools: [], operations: {} as any })
+        const events: any[] = []
+        try {
+            for await (const event of runAgentLoop(agent, 'hello')) events.push(event)
+        } finally {
+            restore()
+        }
+        expect(calls).toBe(3)
+        const retries = events.filter((e) => e.type === 'AgentRetry')
+        expect(retries.map((e) => [e.attempt, e.maxAttempts, e.delayMs])).toEqual([
+            [1, 3, 2000],
+            [2, 3, 4000],
+        ])
+        expect(events.find((e) => e.type === 'AgentError')?.code).toBe('TIMEOUT')
+    })
+
+    it('ST4-B: a dropped stream that works on the third try ends the run as usual', async () => {
+        const restore = fastRetryWaits()
+        let calls = 0
+        const llm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* () {
+                calls++
+                if (calls < 3) throw new Error('The connection may have closed prematurely.')
+                yield { type: 'text', text: 'done' }
+            },
+        }
+        const agent = new Agent({ systemPrompt: 'x', llm, tools: [], operations: {} as any })
+        const events: any[] = []
+        try {
+            for await (const event of runAgentLoop(agent, 'hello')) events.push(event)
+        } finally {
+            restore()
+        }
+        expect(calls).toBe(3)
+        expect(events.find((e) => e.type === 'AgentError')).toBeUndefined()
+        expect(events.filter((e) => e.type === 'StreamChunk').map((e) => e.content)).toEqual([
+            'done',
+        ])
     })
 })

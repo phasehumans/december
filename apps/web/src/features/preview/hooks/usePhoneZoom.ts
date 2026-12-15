@@ -1,7 +1,7 @@
 import React from 'react'
 
 /**
- * The phone's zoom of the Computer's screen (MB2-B, MB4-B).
+ * The phone's zoom of the Computer's screen (MB2-B). A phone only watches (TK1-B).
  *
  * What noVNC 1.7.0 does with a touch (read in node_modules/@novnc/novnc/core):
  *
@@ -23,20 +23,10 @@ import React from 'react'
  *   `onTouchStart` of an ancestor (it listens in the bubble phase) is never called for a touch
  *   on the canvas, and the browser never scrolls or zooms from one.
  *
- * What the tab does with that:
- *
- * - Watching (the agent has the screen): the zoom is a CSS transform, as before. Its handlers
- *   are capture handlers, so they run before noVNC stops the touch. noVNC sends nothing in
- *   view-only mode, so a wrong point harms nothing; and the canvas fills its box by CSS
- *   there (PHONE_WATCH_CANVAS_CLASS in DesktopWorkspace), whatever size noVNC gave it.
- * - The user has the screen: NO transform. The screen's box itself grows inside the stage,
- *   which scrolls (`useControlZoom`); noVNC's ResizeObserver rescales its canvas, as it does
- *   when the tab changes size, and its own scale stays the only one. When the user takes
- *   the screen noVNC measures once more (`refit`), with every transform gone. Every touch
- *   belongs to
- *   noVNC there (tap = click, drag = drag, two fingers = scroll, long press = right click,
- *   pinch = ctrl + scroll), so the view moves with the edge arrows, not with two fingers.
- * - The turned view (MB3-C) is a CSS rotation: it only watches.
+ * What the tab does with that: the zoom is a CSS transform. Its handlers are capture
+ * handlers, so they run before noVNC stops the touch. noVNC is always view only, so a wrong
+ * point harms nothing; and the canvas fills its box by CSS (PHONE_WATCH_CANVAS_CLASS in
+ * DesktopWorkspace), whatever size noVNC gave it. The turned view (MB3-C) is a CSS rotation.
  */
 
 /** the numbers of the phone's zoom. An object so tests can change them */
@@ -44,15 +34,11 @@ export const phoneZoom = {
     max: 4,
     /** MB2-B: a double tap zooms this much */
     doubleTap: 2.5,
-    /** MB4-B: the zoom while the user has the screen */
-    control: 2,
     /** two taps this close in time and place are a double tap */
     doubleTapMs: 300,
     doubleTapPx: 30,
     /** a finger that moved less than this tapped */
     tapPx: 10,
-    /** MB4-B: a touch older than this is not where the user looks any more */
-    lastTouchMs: 10_000,
 }
 
 interface Point {
@@ -146,8 +132,6 @@ export const usePhoneZoom = ({
     const boxRef = React.useRef(box)
     const gestureRef = React.useRef<Gesture | null>(null)
     const tapRef = React.useRef<{ at: number; point: Point } | null>(null)
-    // where the user last touched the picture, as a part of the box (0..1)
-    const lastTouchRef = React.useRef<{ at: number; point: Point } | null>(null)
 
     const apply = React.useCallback((next: ZoomView, glide: boolean) => {
         viewRef.current = next
@@ -167,16 +151,6 @@ export const usePhoneZoom = ({
 
     React.useEffect(() => {
         if (enabled) return
-        // MB4-B: the user's zoom starts where this one looked
-        const current = viewRef.current
-        const size = boxRef.current
-        if (current.scale > 1 && size.width > 0 && size.height > 0) {
-            const middle = pointUnder(current, { x: size.width / 2, y: size.height / 2 })
-            lastTouchRef.current = {
-                at: Date.now(),
-                point: { x: middle.x / size.width, y: middle.y / size.height },
-            }
-        }
         gestureRef.current = null
         tapRef.current = null
         apply(NONE, false)
@@ -211,14 +185,6 @@ export const usePhoneZoom = ({
             return
         }
         const now = Date.now()
-        const size = boxRef.current
-        if (size.width > 0 && size.height > 0) {
-            const point = pointUnder(current, at)
-            lastTouchRef.current = {
-                at: now,
-                point: { x: point.x / size.width, y: point.y / size.height },
-            }
-        }
         gestureRef.current = {
             kind: 'one',
             start: at,
@@ -328,21 +294,6 @@ export const usePhoneZoom = ({
         )
     }
 
-    /**
-     * MB4-B: where the user looks, as a part of the box (0..1): the middle of a zoomed view,
-     * else a touch of the last 10 s; null: nowhere known (the middle)
-     */
-    const focusPoint = React.useCallback((): Point | null => {
-        const size = boxRef.current
-        const current = viewRef.current
-        if (current.scale > 1 && size.width > 0 && size.height > 0) {
-            const middle = pointUnder(current, { x: size.width / 2, y: size.height / 2 })
-            return { x: middle.x / size.width, y: middle.y / size.height }
-        }
-        const touch = lastTouchRef.current
-        return touch && Date.now() - touch.at <= phoneZoom.lastTouchMs ? touch.point : null
-    }, [])
-
     const follow = React.useCallback(() => setIsFollowing(true), [])
     const reset = React.useCallback(() => apply(NONE, false), [apply])
 
@@ -360,7 +311,6 @@ export const usePhoneZoom = ({
         isGliding,
         follow,
         reset,
-        focusPoint,
         style,
         handlers: enabled
             ? {
@@ -371,62 +321,6 @@ export const usePhoneZoom = ({
               }
             : {},
     }
-}
-
-/**
- * MB4-B: the zoom while the user has the screen on a phone, with NO transform (see the top of
- * this file): the box is `scale` times the fitted one and the stage scrolls. It starts at 2x
- * with `focus()` (where the user looked) in the middle; `toggle` shows the whole screen again
- */
-export const useControlZoom = ({
-    active,
-    stage,
-    view,
-    base,
-    focus,
-}: {
-    active: boolean
-    /** the scrolling box around the frame, and its size */
-    stage: HTMLElement | null
-    view: Size
-    /** the frame's size with no zoom */
-    base: Size
-    focus: () => Point | null
-}) => {
-    const [scale, setScale] = React.useState(1)
-    // the part of the box (0..1) that goes to the middle once the larger box is on the page
-    const centreRef = React.useRef<Point | null>(null)
-
-    React.useEffect(() => {
-        if (!active) {
-            centreRef.current = null
-            setScale(1)
-            return
-        }
-        centreRef.current = focus() ?? { x: 0.5, y: 0.5 }
-        setScale(phoneZoom.control)
-    }, [active, focus])
-
-    const width = Math.round(base.width * scale)
-    const height = Math.round(base.height * scale)
-    React.useLayoutEffect(() => {
-        const centre = centreRef.current
-        if (!stage || !centre || scale <= 1 || width <= 0 || height <= 0) return
-        centreRef.current = null
-        stage.scrollLeft = Math.max(0, Math.round(centre.x * width - view.width / 2))
-        stage.scrollTop = Math.max(0, Math.round(centre.y * height - view.height / 2))
-    }, [stage, scale, width, height, view.width, view.height])
-
-    const toggle = React.useCallback(() => {
-        if (scale > 1) {
-            setScale(1)
-            return
-        }
-        centreRef.current = { x: 0.5, y: 0.5 }
-        setScale(phoneZoom.control)
-    }, [scale])
-
-    return { scale, isZoomed: scale > 1, box: { width, height }, toggle }
 }
 
 /** MB3-B: how long the sideways bar stays with no touch. An object so tests can shorten it */

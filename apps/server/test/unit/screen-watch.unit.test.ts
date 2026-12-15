@@ -8,9 +8,9 @@ import {
     withEventSessionId,
 } from '../../src/modules/screen/screen.utils'
 
-// IM1-B: a watched screen keeps its sandbox awake, for at most an hour without input
+// IM1-B: a watched screen keeps its sandbox awake, for at most an hour after a socket opens
 describe('watchKeepsAwake', () => {
-    const base = { everyMs: 30_000, lastTouchAt: null, lastInputAt: null }
+    const base = { everyMs: 30_000, lastTouchAt: null }
 
     it('touches at once, then every 30 s while someone watches', () => {
         expect(watchKeepsAwake({ ...base, now: 1_000_000, openedAt: [1_000_000] })).toBe(true)
@@ -32,13 +32,10 @@ describe('watchKeepsAwake', () => {
         ).toBe(true)
     })
 
-    it('stops 60 min after the socket opened or the last input, whichever is later', () => {
+    it('stops 60 min after the newest socket opened', () => {
         const opened = 0
         const late = WATCH_AWAKE_MS + 1
         expect(watchKeepsAwake({ ...base, now: late, openedAt: [opened] })).toBe(false)
-        expect(
-            watchKeepsAwake({ ...base, now: late, openedAt: [opened], lastInputAt: 10 * 60_000 })
-        ).toBe(true)
         // a socket opened later (another tab) counts from its own start
         expect(watchKeepsAwake({ ...base, now: late, openedAt: [opened, 5 * 60_000] })).toBe(true)
         expect(watchKeepsAwake({ ...base, now: late, openedAt: [] })).toBe(false)
@@ -72,8 +69,8 @@ describe('withEventSessionId (Q1)', () => {
     })
 
     it('keeps an id that is there, and leaves other events as they are', () => {
-        expect(withEventSessionId({ type: 'ScreenControl', sessionId: 'a' }, 'b')).toEqual({
-            type: 'ScreenControl',
+        expect(withEventSessionId({ type: 'ScreenSize', sessionId: 'a' }, 'b')).toEqual({
+            type: 'ScreenSize',
             sessionId: 'a',
         })
         const text = { type: 'AgentText', text: 'hi' }

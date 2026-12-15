@@ -44,7 +44,7 @@ describe('worker redis subscriptions on the test redis', () => {
         const adapter = new RemotePlatformAdapter('mock-vm', {
             sessionId,
             redisClient: publisher,
-            // the fallback is the first option: a lost answer shows as 'Tailwind CSS'
+            // a lost answer parks the question (ST6-B) instead of returning the answer
             timeoutMs: 3000,
         })
 

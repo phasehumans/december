@@ -18,8 +18,8 @@ const { notificationAPI } = await import('../src/features/notification/api/notif
 const item = (patch: Record<string, unknown>) => ({
     id: 'n1',
     userId: 'u1',
-    title: 'A session finished',
-    message: '"Fix login" is done.',
+    title: 'Fix login',
+    message: 'Finished',
     isRead: false,
     type: 'SUCCESS',
     category: 'GENERAL',
@@ -89,7 +89,7 @@ describe('inbox popover', () => {
         const read = spyOn(notificationAPI, 'markAsRead').mockResolvedValue({} as never)
         spies.push(read)
         const state = await show([item({})])
-        const title = await screen.findByText('A session finished')
+        const title = await screen.findByText('Fix login')
         await act(async () => {
             fireEvent.click(title)
         })
@@ -98,44 +98,64 @@ describe('inbox popover', () => {
         expect(state.closed()).toBe(1)
     })
 
-    test('D12-B: a row with no link opens the detail view with mark unread and delete', async () => {
+    test('S8-B: a row with no link opens the detail view with back and delete only', async () => {
         spies.push(spyOn(notificationAPI, 'markAsRead').mockResolvedValue({} as never))
-        const unread = spyOn(notificationAPI, 'markAsUnread').mockResolvedValue({} as never)
-        spies.push(unread)
+        const remove = spyOn(notificationAPI, 'deleteNotification').mockResolvedValue({} as never)
+        spies.push(remove)
         await show([item({ title: 'New sign-in: Chrome on Mac', link: null, type: 'WARNING' })])
         const title = await screen.findByText('New sign-in: Chrome on Mac')
         await act(async () => {
             fireEvent.click(title)
         })
         expect(screen.getByRole('button', { name: 'Back' })).toBeDefined()
-        expect(screen.getByRole('button', { name: 'Delete notification' })).toBeDefined()
+        expect(screen.queryByRole('button', { name: 'Mark unread' })).toBeNull()
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+            fireEvent.click(screen.getByRole('button', { name: 'Delete notification' }))
         })
-        expect(unread.mock.calls[0][0]).toBe('n1')
+        expect(remove.mock.calls[0][0]).toBe('n1')
         expect(path).toBe('/')
     })
 
-    test('D4-B D6-C D8-B D5-B: hover actions, mentions count, Answer, day label', async () => {
-        const unread = spyOn(notificationAPI, 'markAsUnread').mockResolvedValue({} as never)
-        spies.push(unread)
+    test('S1-S7: no icons, buttons, day labels or mentions count; the × deletes', async () => {
+        const remove = spyOn(notificationAPI, 'deleteNotification').mockResolvedValue({} as never)
+        spies.push(remove)
         await show([
             item({
                 id: 'q1',
-                title: 'December needs your input',
-                message: 'Fix login: Keep the old cookie name?',
+                title: 'Fix login',
+                message: 'Asks: Keep the old cookie name?',
                 type: 'WARNING',
             }),
             item({ id: 'r1', title: '#479 merged', isRead: true, link: '/pull-requests' }),
         ])
-        expect(await screen.findByRole('button', { name: 'Answer' })).toBeDefined()
-        expect(screen.getByText('Today')).toBeDefined()
-        expect(screen.getByRole('button', { name: /Mentions\s*1/ })).toBeDefined()
+        expect(await screen.findByText('Asks: Keep the old cookie name?')).toBeDefined()
+        expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+        expect(screen.queryByText('Today')).toBeNull()
+        expect(screen.getByRole('button', { name: 'Mentions' })).toBeDefined()
+        expect(screen.queryByRole('button', { name: 'Mark all read' })).toBeNull()
+        expect(document.querySelectorAll('[data-testid="inbox-row"] svg')).toHaveLength(2)
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+            fireEvent.click(screen.getAllByRole('button', { name: 'Delete notification' })[1])
         })
-        expect(unread.mock.calls[0][0]).toBe('r1')
-        // the row's own action did not open its link
+        expect(remove.mock.calls[0][0]).toBe('r1')
+        // the × did not open its link
         expect(path).toBe('/')
+    })
+
+    test('S6-B: mark all read sits in the ⋯ menu', async () => {
+        const all = spyOn(notificationAPI, 'markAllAsRead').mockResolvedValue({} as never)
+        spies.push(all)
+        await show([item({})])
+        await screen.findByText('Fix login')
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'More options' }))
+        })
+        expect(screen.getByRole('menuitem', { name: 'Delete all read' })).toBeDefined()
+        expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeDefined()
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Mark all read' }))
+        })
+        expect(all).toHaveBeenCalled()
+        expect(screen.queryByRole('menu')).toBeNull()
     })
 })

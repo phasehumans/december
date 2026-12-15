@@ -161,6 +161,16 @@ export type GenerationStreamEvent =
           data?: any
       }
     | {
+          // ST1-B: the run used all its steps; "Step limit reached" with Continue
+          type: 'TurnLimitReached'
+          data?: { limit?: number }
+      }
+    | {
+          // ST6-B: nobody answered the question in time; its card stays open
+          type: 'QuestionParked'
+          data?: { questionId?: string }
+      }
+    | {
           // the running agent now reads these messages, sent while it worked (#637)
           type: 'SteeringDelivered'
           data?: {
@@ -854,7 +864,12 @@ const runOverSocket = async (
         }
 
         const handleAgentEvent = (rawEvent: any) => {
-            const streamEvent = normalizeAgentStreamEvent(rawEvent)
+            let streamEvent = normalizeAgentStreamEvent(rawEvent)
+            // a worker from before FilesUpdated sent the written files as `result` after each
+            // tool call: it is not the end of the run, so it must not end the chat's stream
+            if (streamEvent.type === 'result') {
+                streamEvent = { type: 'FilesUpdated', data: streamEvent.data } as any
+            }
             onEvent(streamEvent)
 
             if (streamEvent.data?.generatedFiles) {
@@ -914,7 +929,7 @@ const runOverSocket = async (
                 }
             }
 
-            if (streamEvent.type === 'result' || streamEvent.type === 'AgentEnd') {
+            if (streamEvent.type === 'AgentEnd') {
                 resultData = streamEvent.data
                 hasResolved = true
                 cleanup()

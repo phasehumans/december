@@ -3,17 +3,14 @@ import { describe, expect, it, mock } from 'bun:test'
 
 import { browserStepShotKey, browserStepsKey } from '../../src/browser-steps'
 import {
+    COMPUTER_PROMPT_LINE,
     COMPUTER_TOOL_NAME,
-    USER_HAS_SCREEN_TEXT,
-    USER_USED_COMPUTER_TEXT,
     computerToolFor,
     createComputerTool,
     READ_SIZE_COMMAND,
     parseSizeReading,
     planComputerStep,
-    screenControlKey,
     screenMapFor,
-    screenUserUsedKey,
 } from '../../src/computer-tool'
 import { RemotePlatformAdapter } from '../../src/remote-operations'
 
@@ -166,6 +163,24 @@ describe('computer tool', () => {
         expect(plan.pointer).toEqual({ x: 1023, y: 3 })
     })
 
+    it('types a secret by its $NAME from the sandbox, never its value (SG1-B)', () => {
+        const plan = planComputerStep({ action: 'type', text: '$TEST_LOGIN_PASSWORD' })
+        if ('error' in plan) throw new Error(plan.error)
+        expect(plan.label).toBe('Typed $TEST_LOGIN_PASSWORD')
+        expect(plan.command).toBe(
+            `{ test -n "$TEST_LOGIN_PASSWORD" || { echo '$TEST_LOGIN_PASSWORD is not set in this sandbox.'; exit 1; }; } && DISPLAY=:0 timeout 30 xdotool type --delay 12 -- "$TEST_LOGIN_PASSWORD"`
+        )
+    })
+
+    it('shows a secret value typed as it is by its $NAME in the label', () => {
+        const plan = planComputerStep({ action: 'type', text: 'hunter22!' }, undefined, {
+            TEST_LOGIN_PASSWORD: 'hunter22!',
+        })
+        if ('error' in plan) throw new Error(plan.error)
+        expect(plan.label).toBe("Typed '$TEST_LOGIN_PASSWORD'")
+        expect(plan.command).toContain("'hunter22!'")
+    })
+
     it('shell-quotes typed text and app targets', () => {
         const typed = planComputerStep({ action: 'type', text: "it's $(rm -rf /) `x`; echo" })
         if ('error' in typed) throw new Error(typed.error)
@@ -196,36 +211,24 @@ describe('computer tool', () => {
         expect(sizeReads).toEqual([])
     })
 
-    it('does nothing while the user holds the screen', async () => {
-        const redis = fakeRedis({ [screenControlKey(SESSION)]: 'user' })
-        const { run, commands, events, ensureScreen } = setup({ redis })
-        expect(await run({ action: 'left_click', x: 1, y: 1 })).toBe(USER_HAS_SCREEN_TEXT)
-        expect(await run({ action: 'screenshot' })).toBe(USER_HAS_SCREEN_TEXT)
-        expect(commands).toEqual([])
-        expect(events).toEqual([])
-        expect(ensureScreen).not.toHaveBeenCalled()
-    })
-
-    it('can wait while the user holds the screen', async () => {
-        const redis = fakeRedis({ [screenControlKey(SESSION)]: 'user' })
-        const { run, commands, sleeps } = setup({ redis })
-        expect(await run({ action: 'wait', seconds: 3 })).toBe(
-            'Waited 3 s. The user still has the screen.'
-        )
-        expect(sleeps).toEqual([3000])
-        expect(commands).toEqual([])
-    })
-
-    it('says the user used the computer once, after a give back', async () => {
+    // TK1-B: the screen is the agent's alone; a key left from an old take over changes nothing
+    it('acts whatever an old take over left in Redis, and says nothing of the user', async () => {
         const redis = fakeRedis({
-            [screenControlKey(SESSION)]: 'agent',
-            [screenUserUsedKey(SESSION)]: '1',
+            'screen_control:sess-computer-1': 'user',
+            'screen_user_used:sess-computer-1': '1',
         })
-        const { run } = setup({ redis })
+        const { run, sleeps } = setup({ redis })
         const first = await run({ action: 'screenshot' })
-        expect(first.text).toBe(`${USER_USED_COMPUTER_TEXT}\nTook a screenshot.`)
-        const second = await run({ action: 'screenshot' })
-        expect(second.text).toBe('Took a screenshot.')
+        expect(first.text).toBe('Took a screenshot.')
+        expect(await run({ action: 'wait', seconds: 3 })).toBe('Waited 3 s.')
+        expect(sleeps).toEqual([3000])
+    })
+
+    it('tells the agent to ask for codes and passwords and wait (TK2-A)', () => {
+        expect(COMPUTER_PROMPT_LINE).toContain(
+            'For a sign-in code or password, ask with ask_question and wait.'
+        )
+        expect(COMPUTER_PROMPT_LINE).not.toMatch(/take over|ask in the chat/i)
     })
 
     it('publishes a ComputerStep and records it in the browser steps list', async () => {
@@ -320,27 +323,8 @@ describe('browser_action and the screen', () => {
     const runnerOutput = (result: Record<string, unknown>) =>
         `DECEMBER_BROWSER_RESULT:${JSON.stringify(result)}\n`
 
-    it('waits while the user holds the screen', async () => {
-        const redis = fakeRedis({ [screenControlKey(SESSION)]: 'user' })
-        const ensureScreen = mock(async () => undefined)
-        const adapter = new RemotePlatformAdapter('vm-1', {
-            sessionId: SESSION,
-            redisClient: redis,
-            ensureScreen,
-        })
-        const exec = mock(async () => ({ exitCode: 0, output: '' }))
-        adapter.bash.exec = exec as any
-
-        const action = await adapter.browser.action!({ action: 'click', selector: '#go' })
-        expect(action.output).toBe(USER_HAS_SCREEN_TEXT)
-        const navigated = await adapter.browser.navigate('http://localhost:3000')
-        expect(navigated.text).toBe(USER_HAS_SCREEN_TEXT)
-        expect(exec).not.toHaveBeenCalled()
-        expect(ensureScreen).not.toHaveBeenCalled()
-    })
-
-    it('starts the screen once, before the first step, and passes on the give back', async () => {
-        const redis = fakeRedis({ [screenUserUsedKey(SESSION)]: '1' })
+    it('starts the screen once, before the first step', async () => {
+        const redis = fakeRedis({ 'screen_control:sess-computer-1': 'user' })
         const order: string[] = []
         const ensureScreen = mock(async () => {
             order.push('screen')
@@ -361,7 +345,7 @@ describe('browser_action and the screen', () => {
         }) as any
 
         const first = await adapter.browser.action!({ action: 'click', selector: '#go' })
-        expect(first.output).toBe(`${USER_USED_COMPUTER_TEXT}\nClicked #go.`)
+        expect(first.output).toBe('Clicked #go.')
         const second = await adapter.browser.action!({ action: 'click', selector: '#go' })
         expect(second.output).toBe('Clicked #go.')
 

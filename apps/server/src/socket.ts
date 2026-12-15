@@ -1,4 +1,4 @@
-import { readSessionEffort } from '@december/shared'
+import { readSessionEffort, SESSION_STATUS_PREFIX } from '@december/shared'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { Queue } from 'bullmq'
 import Redis from 'ioredis'
@@ -85,6 +85,8 @@ export function initSocket(httpServer: any) {
         'session_terminal_data:*',
         ...WORKER_STREAM_PATTERNS,
         'user_notifications:*',
+        // R2: a session's run state changed (server or worker): its owner's tabs hear it
+        `${SESSION_STATUS_PREFIX}*`,
         (err, count) => {
             if (err) console.error('Failed to psubscribe:', err)
             else console.log(`[Socket] Subscribed to ${count} Redis pattern(s)`)
@@ -150,6 +152,12 @@ export function initSocket(httpServer: any) {
         } else if (WORKER_STREAM_PATTERNS.includes(pattern)) {
             const delivery = toSocketDelivery(pattern, channel, message)
             if (delivery) io.local.to(delivery.to).emit(delivery.event, delivery.payload)
+        } else if (pattern === `${SESSION_STATUS_PREFIX}*`) {
+            // every server reads the row and tells its own sockets of the owner
+            const sessionId = channel.slice(SESSION_STATUS_PREFIX.length)
+            sessionService.relaySessionStatus({ sessionId }).catch((error: unknown) => {
+                console.error('[SERVER CORE] could not relay the session status', error)
+            })
         } else if (pattern === 'user_notifications:*') {
             // new inbox notification: every open tab of that user refreshes its badge
             const userId = channel.replace('user_notifications:', '')

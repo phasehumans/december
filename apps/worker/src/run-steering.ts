@@ -87,6 +87,8 @@ export interface CloseRun extends RunOfSession {
 export interface SteeringStore {
     /** reads and clears the waiting messages of a session, in one step */
     take: (sessionId: string) => Promise<string[]>
+    /** how many messages wait for the run of a session, without taking them */
+    count: (sessionId: string) => Promise<number>
     /**
      * The run ended: reads and clears the waiting messages. The run mark is cleared, or it
      * passes to `nextRunId` when `keepMark` is set and messages were left (a run for them
@@ -105,6 +107,7 @@ export interface SteeringStore {
 /** the part of an ioredis client that the store uses */
 export interface SteeringRedis extends RunContractRedis {
     multi: () => any
+    llen: (key: string) => Promise<number>
 }
 
 export const createRedisSteeringStore = (getRedis: () => SteeringRedis): SteeringStore => ({
@@ -114,6 +117,7 @@ export const createRedisSteeringStore = (getRedis: () => SteeringRedis): Steerin
         const items = results?.[0]?.[1]
         return Array.isArray(items) ? items : []
     },
+    count: async (sessionId) => Number(await getRedis().llen(steeringListKey(sessionId))) || 0,
     close: (data) => closeRunMark(getRedis(), data),
     touch: (data) => adoptRunMark(getRedis(), data),
     push: ({ sessionId, item }) =>
@@ -208,6 +212,11 @@ export interface RunSteering {
     beforeTurnStart: () => SteeringItem[]
     /** the events to send before this run event (SteeringDelivered before its TurnStart) */
     eventsBefore: (event: RunEventLike) => ReturnType<typeof steeringEvents>
+    /**
+     * True when messages wait that nobody took: unless the run is stopped, a run for them
+     * follows at the end. The session then keeps showing as working (R4). False after end
+     */
+    hasWaiting: () => Promise<boolean>
     /** the run ended: no more messages are read, and what still waits starts a run */
     end: (data: EndRunSteering) => Promise<void>
 }
@@ -271,6 +280,16 @@ export const watchRunSteering = (data: WatchRunSteering): RunSteering => {
         beforeTurnStart,
         eventsBefore: (event) =>
             event.type === 'TurnStart' ? steeringEvents(beforeTurnStart()) : [],
+        hasWaiting: async () => {
+            if (ended) return false
+            try {
+                return (await store.count(sessionId)) > 0
+            } catch (error) {
+                // the end of the run still starts the run that follows; the status says idle
+                console.warn(`[RUN STEERING] could not count the messages of ${sessionId}`, error)
+                return false
+            }
+        },
         end: async ({ discard }) => {
             if (ended) return
             ended = true

@@ -46,7 +46,9 @@ export interface PlatformAdapter {
     }
     ui?: {
         askQuestion: (
-            questions: Array<{ question: string; options: string[]; is_multi_select?: boolean }>
+            questions: Array<{ question: string; options: string[]; is_multi_select?: boolean }>,
+            /** the id of the ask_question call: the chat card answers with it */
+            options?: { questionId?: string }
         ) => Promise<string>
         requestPermission?: (toolCall: any) => Promise<{ block: boolean; reason?: string }>
         reviewArtifact?: (

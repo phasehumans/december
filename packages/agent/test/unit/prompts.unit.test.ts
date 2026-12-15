@@ -2,8 +2,8 @@ import { describe, test, expect } from 'bun:test'
 
 import {
     assembleSystemPrompt,
+    CLOUD_RUN_RULES,
     getModelFamily,
-    getModelFamilyPrompt,
     getModelTier,
     isCompactModel,
     isReasoningModel,
@@ -64,52 +64,6 @@ describe('Prompts & Model Specialization (Unit)', () => {
         })
     })
 
-    describe('Model Specialization Prompts', () => {
-        test('provides diff-first protocol and concise chat output for reasoning models', () => {
-            const result = getModelFamilyPrompt({ model: 'o3-pro' })
-            expect(result.roleGuidelines).toContain('Autonomous Reasoning & Verification')
-            expect(result.roleGuidelines).toContain('Diff-First Protocol ("Diff Model")')
-            expect(result.roleGuidelines).toContain('plan surgical patches in your thinking trace')
-            expect(result.roleGuidelines).toContain("exclusively via 'edit_file'")
-            expect(result.roleGuidelines).toContain('Concise Chat Output')
-            expect(result.suppressThoughtTags).toBe(true)
-        })
-
-        test('provides step-by-step cadence and strict schema adherence for compact models', () => {
-            const result = getModelFamilyPrompt({ model: 'gpt-4o-mini' })
-            expect(result.roleGuidelines).toContain('Compact Model Execution & Grounding')
-            expect(result.roleGuidelines).toContain('Step-by-Step Cadence')
-            expect(result.roleGuidelines).toContain('1) Locate: verify file path')
-            expect(result.roleGuidelines).toContain('2) Read: inspect exact lines')
-            expect(result.roleGuidelines).toContain('3) Edit: apply targeted edits')
-            expect(result.roleGuidelines).toContain('4) Verify: run tests')
-            expect(result.roleGuidelines).toContain('Strict Schema Adherence')
-            expect(result.roleGuidelines).toContain('Direct Grounding')
-        })
-
-        test('combines family guidelines and tier guidelines for Claude reasoning models', () => {
-            const result = getModelFamilyPrompt({ model: 'claude-sonnet-5' })
-            // Anthropic family
-            expect(result.roleGuidelines).toContain('Anthropic / Claude')
-            expect(result.roleGuidelines).toContain('Objectivity & Discipline')
-            expect(result.roleGuidelines).toContain('Proactive Task Breakdown')
-            // Reasoning tier
-            expect(result.roleGuidelines).toContain('Autonomous Reasoning & Verification')
-            expect(result.roleGuidelines).toContain('Diff-First Protocol ("Diff Model")')
-        })
-
-        test('combines family guidelines and tier guidelines for Gemini reasoning models', () => {
-            const result = getModelFamilyPrompt({ model: 'gemini-3.8-flash' })
-            // Gemini family
-            expect(result.roleGuidelines).toContain('Model Specialization (Gemini)')
-            expect(result.roleGuidelines).toContain('STRICTLY specify absolute file paths')
-            expect(result.roleGuidelines).toContain('Structured Execution')
-            // Reasoning tier
-            expect(result.roleGuidelines).toContain('Autonomous Reasoning & Verification')
-            expect(result.roleGuidelines).toContain('Diff-First Protocol ("Diff Model")')
-        })
-    })
-
     describe('System Prompt Assembly & Caching Order', () => {
         test('assembles system prompt with static-first ordering for prompt caching', () => {
             const prompt = assembleSystemPrompt({
@@ -149,6 +103,21 @@ describe('Prompts & Model Specialization (Unit)', () => {
             expect(prompt).not.toContain('Reasoning Protocol')
             const wordCount = prompt.trim().split(/\s+/).length
             expect(wordCount).toBeLessThan(150)
+        })
+
+        test('a cloud run gets the rule to work until the task is done, after the rules', () => {
+            const cloud = assembleSystemPrompt({ workspaceDir: '/workspace', runtime: 'cloud' })
+            expect(cloud).toContain(
+                'Work until the task is done. Do not stop to report progress. Use ask_question only when you are blocked.'
+            )
+            expect(cloud.indexOf(CLOUD_RUN_RULES)).toBeGreaterThan(cloud.indexOf('</rules>'))
+            expect(cloud.indexOf(CLOUD_RUN_RULES)).toBeLessThan(cloud.indexOf('<cwd>'))
+
+            const cli = assembleSystemPrompt({ workspaceDir: '/workspace', runtime: 'cli' })
+            expect(cli).not.toContain(CLOUD_RUN_RULES)
+            expect(assembleSystemPrompt({ workspaceDir: '/workspace' })).not.toContain(
+                CLOUD_RUN_RULES
+            )
         })
     })
 })

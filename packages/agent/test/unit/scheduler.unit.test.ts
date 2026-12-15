@@ -43,9 +43,16 @@ describe('Partitioned Read/Write Parallel Tool Scheduler', () => {
             },
         }
 
+        // one turn of tool calls, then the answer (the loop would run to its turn limit)
+        let calls = 0
         const mockLlm: any = {
             name: 'mock',
             stream: async function* () {
+                calls++
+                if (calls > 1) {
+                    yield { type: 'text', text: 'done' }
+                    return
+                }
                 yield {
                     type: 'tool_call',
                     toolCall: { id: 'tc-1', name: 'read_file_1', input: '{}' },

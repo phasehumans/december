@@ -27,25 +27,13 @@ export const openPortBodySchema = z.object({
 const SIZE_RULE = 'Width 1024-1600 and height 640-1200, multiples of 8'
 
 /**
- * SZ1-C: any size, from the Computer tab's shape (`tab`) or picked (`user`). `fit: true`
- * with `tab` is Fit the tab: it ends a picked size (Q1). The older `{ size }` of the ⋯ menu
- * is a picked size.
+ * SZ1-C: any size within the limits, from the Computer tab's shape. A size the user picks
+ * (`source: 'user'`, Fit the tab, the older `{ size }`) is gone with take over (TK1-B).
  */
 export const screenSizeBodySchema = z
-    .union([
-        z.object({
-            width: z.number().int(),
-            height: z.number().int(),
-            source: z.enum(['tab', 'user']),
-            fit: z.boolean().optional(),
-        }),
-        z.object({ size: z.enum(['1024x768', '1280x800']) }),
-    ])
-    .transform((body) => {
-        if ('size' in body) {
-            const [width, height] = body.size.split('x').map(Number) as [number, number]
-            return { width, height, source: 'user' as const, fit: false }
-        }
-        return { ...body, fit: body.source === 'tab' && body.fit === true }
+    .object({
+        width: z.number().int(),
+        height: z.number().int(),
+        source: z.literal('tab'),
     })
     .refine((body) => isAllowedScreenSize(body.width, body.height), { message: SIZE_RULE })

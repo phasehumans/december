@@ -1,4 +1,5 @@
 import { PlatformAdapter } from '@december/agent'
+import { PARKED_QUESTION_RESULT } from '@december/shared'
 
 import { artifactSharedEvent, saveScreenshotArtifact } from './artifacts'
 import {
@@ -8,9 +9,9 @@ import {
     BROWSER_RUNNER_SCRIPT,
 } from './browser-runner-script'
 import { browserStepLabel, recordBrowserStep } from './browser-steps'
-import { USER_HAS_SCREEN_TEXT, USER_USED_COMPUTER_TEXT, readScreenGate } from './computer-tool'
 import { subscribeWhenReady } from './redis-subscriber'
 import { executeCommand } from './runtime'
+import { maskSecretValues } from './sandbox-secrets'
 import { readScreenNow } from './screen-sleep'
 import { shellQuote } from './shell-quote'
 
@@ -26,6 +27,20 @@ import type {
     LspOperations,
     OutlineItem,
 } from '@december/shared'
+
+/**
+ * How long ask_question waits inside the run for the answer (ST6-B). The idle sweeper
+ * pauses a sandbox with no agent step for 10 minutes, so the run does not wait longer: the
+ * question parks, the run ends, and the answer starts the next run.
+ */
+export const QUESTION_WAIT_MS = 5 * 60 * 1000
+
+/** the result of ask_question in a run with no way to reach the user (tests, scripts) */
+export const NO_ONE_TO_ASK_RESULT =
+    'Error: nobody can answer questions in this run. Do not guess an answer for the user: go on with what does not need it, and say in your reply what is still open.'
+
+/** the result of ask_question when the run was stopped while it waited */
+export const STOPPED_BEFORE_ANSWER_RESULT = 'The run was stopped before the user answered.'
 
 /** the runner's `screenPoint` (screen pixels of the element it acted on), or null */
 export const screenPointOfResult = (result: unknown): { x: number; y: number } | null => {
@@ -77,10 +92,12 @@ export interface RemotePlatformAdapterOptions {
     handsDaemonPath?: string
     sessionId?: string
     redisClient?: any
+    /** how long a question waits in the run before it parks; QUESTION_WAIT_MS by default */
     timeoutMs?: number
     // called once the question is published, e.g. to put it in the user's inbox
     onQuestion?: (questions: Array<{ question: string }>) => Promise<unknown>
-    // called once the wait ends (answer or timeout), e.g. to clear the "needs answer" mark
+    // called once the wait ends with an answer or a stop, e.g. to clear the "needs answer"
+    // mark. A parked question keeps the mark until the user answers
     onQuestionSettled?: () => Promise<unknown>
     // the stop signal of the run (#637): kills the command in flight, ends a wait for an answer
     signal?: AbortSignal
@@ -90,16 +107,37 @@ export interface RemotePlatformAdapterOptions {
     ensureScreen?: () => Promise<unknown>
     // the id of the sandbox the run uses now: a live screen of another sandbox is not its own
     currentSandboxId?: () => string | null | undefined
+    // the secrets of the run (name: value): a typed value shows as $NAME in a step's result
+    secretEnvs?: Record<string, string>
 }
 
 export class RemotePlatformAdapter implements PlatformAdapter {
     private modifiedFiles: Record<string, string> = {}
     private activeOpIds = new Set<string>()
+    /** ends the wait of the question being asked now as parked; null with no wait */
+    private parkWaitingQuestion: (() => Promise<void>) | null = null
+    /** the id of the question this run parked (ST6-B): the run ends after this turn */
+    private parkedQuestionId: string | null = null
 
     constructor(
         private vmId: string,
         private options?: RemotePlatformAdapterOptions
     ) {}
+
+    /** the question this run parked, or null: the run ends, and the answer starts the next */
+    getParkedQuestionId(): string | null {
+        return this.parkedQuestionId
+    }
+
+    /**
+     * The worker shuts down (ST5-B): a question that waits for its answer parks now, so the
+     * run ends by itself and the answer starts a run on another worker. False with no wait
+     */
+    async parkQuestionNow(): Promise<boolean> {
+        if (!this.parkWaitingQuestion) return false
+        await this.parkWaitingQuestion()
+        return true
+    }
 
     getModifiedFiles(): Record<string, string> {
         return { ...this.modifiedFiles }
@@ -286,17 +324,22 @@ export class RemotePlatformAdapter implements PlatformAdapter {
 
     ui = {
         askQuestion: async (
-            questions: Array<{ question: string; options: string[]; is_multi_select?: boolean }>
+            questions: Array<{ question: string; options: string[]; is_multi_select?: boolean }>,
+            askOptions?: { questionId?: string }
         ): Promise<string> => {
-            const fallbackOption = questions?.[0]?.options?.[0] || 'Option A'
             const sessionId = this.options?.sessionId
             const redis = this.options?.redisClient
 
+            // ST6-B: an answer is never picked for the user. With no way to reach them, the
+            // agent hears that nobody can answer
             if (!sessionId || !redis) {
-                return fallbackOption
+                return NO_ONE_TO_ASK_RESULT
             }
 
-            const questionId = `qid-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+            // the id of the ask_question call: the chat card of the call answers with it
+            const questionId =
+                askOptions?.questionId ||
+                `qid-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
             const promptPayload = JSON.stringify({
                 type: 'AskQuestionPrompt',
                 sessionId,
@@ -304,14 +347,14 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                 questions,
                 createdAt: Date.now(),
             })
+            const pendingKey = `session_pending_question:${sessionId}`
+            const answerChannel = `session_question_answer:${sessionId}`
 
             // Cache pending question state in Redis (10 min TTL)
             if (typeof redis.set === 'function') {
-                await redis
-                    .set(`session_pending_question:${sessionId}`, promptPayload, 'EX', 600)
-                    .catch(() => {
-                        // Intentionally swallowed: Redis set fallback
-                    })
+                await redis.set(pendingKey, promptPayload, 'EX', 600).catch(() => {
+                    // Intentionally swallowed: Redis set fallback
+                })
             }
 
             // Publish prompt event over session_events channel
@@ -327,84 +370,80 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                 })
             }
 
-            // Await answer on session_question_answer:${sessionId}
+            // Await the answer. With none in QUESTION_WAIT_MS, or when the worker shuts down,
+            // the question parks (ST6-B): see PARKED_QUESTION_RESULT
             return new Promise<string>((resolve) => {
                 const sub = typeof redis.duplicate === 'function' ? redis.duplicate() : null
-                const timeoutMs = this.options?.timeoutMs || 300000 // default 5m
+                const waitMs = this.options?.timeoutMs || QUESTION_WAIT_MS
                 let settled = false
+                let timer: ReturnType<typeof setTimeout> | undefined
 
-                const cleanup = async () => {
+                const finish = async (parked: boolean, result: string) => {
+                    if (settled) return
+                    settled = true
+                    clearTimeout(timer)
+                    if (this.parkWaitingQuestion === park) this.parkWaitingQuestion = null
+                    if (parked) this.parkedQuestionId = questionId
                     if (sub) {
                         try {
                             if (typeof sub.unsubscribe === 'function') {
-                                await sub.unsubscribe(`session_question_answer:${sessionId}`)
+                                await sub.unsubscribe(answerChannel)
                             }
-                            if (typeof sub.quit === 'function') {
-                                await sub.quit()
-                            }
+                            if (typeof sub.quit === 'function') await sub.quit()
                         } catch {
                             // Intentionally swallowed: Redis cleanup fallback
                         }
                     }
                     if (typeof redis.del === 'function') {
-                        await redis.del(`session_pending_question:${sessionId}`).catch(() => {
+                        await redis.del(pendingKey).catch(() => {
                             // Intentionally swallowed: Redis del fallback
                         })
                     }
-                    if (this.options?.onQuestionSettled) {
+                    // parked: the "needs answer" mark of the session stays until the user answers
+                    if (!parked && this.options?.onQuestionSettled) {
                         await this.options.onQuestionSettled().catch((err: unknown) => {
                             console.error('[RemotePlatformAdapter] question settle failed:', err)
                         })
                     }
+                    resolve(result)
                 }
 
-                const timer = setTimeout(async () => {
-                    if (!settled) {
-                        settled = true
-                        await cleanup()
-                        resolve(fallbackOption)
-                    }
-                }, timeoutMs)
+                // the run ends after this turn, and the answer starts the next run
+                const park = () => finish(true, PARKED_QUESTION_RESULT)
+                this.parkWaitingQuestion = park
+                timer = setTimeout(() => void park(), waitMs)
 
                 if (!sub) {
-                    clearTimeout(timer)
-                    resolve(fallbackOption)
+                    // no connection that can hear the answer: wait for it in the next run
+                    void park()
                     return
                 }
 
                 // a stop of the run (#637) ends the wait, so it cannot settle inside a later run
                 const stopSignal = this.options?.signal
-                const onStop = async () => {
-                    if (settled) return
-                    settled = true
-                    clearTimeout(timer)
-                    await cleanup()
-                    resolve(fallbackOption)
-                }
+                const onStop = () => finish(false, STOPPED_BEFORE_ANSWER_RESULT)
                 if (stopSignal?.aborted) void onStop()
                 else stopSignal?.addEventListener('abort', onStop, { once: true })
 
                 if (typeof sub.on === 'function') {
                     sub.on('message', async (channel: string, message: string) => {
-                        if (channel === `session_question_answer:${sessionId}` && !settled) {
-                            try {
-                                const parsed =
-                                    typeof message === 'string' ? JSON.parse(message) : message
-                                if (parsed.questionId && parsed.questionId !== questionId) {
-                                    return // Answer is for a different question
-                                }
-                                settled = true
-                                clearTimeout(timer)
-                                await cleanup()
-
-                                const answer = parsed.answer
-                                const formattedAnswer = Array.isArray(answer)
-                                    ? answer.join(', ')
-                                    : String(answer ?? fallbackOption)
-                                resolve(formattedAnswer)
-                            } catch {
-                                // Intentionally swallowed: Parse error ignored, waiting for valid answer
-                            }
+                        if (channel !== answerChannel || settled) return
+                        try {
+                            const parsed =
+                                typeof message === 'string' ? JSON.parse(message) : message
+                            // an answer to another card is not this one
+                            if (parsed.questionId && parsed.questionId !== questionId) return
+                            const answer = parsed.answer
+                            const text = Array.isArray(answer)
+                                ? answer.join(', ')
+                                : typeof answer === 'string'
+                                  ? answer
+                                  : ''
+                            // an empty answer is no answer: the wait goes on
+                            if (!text.trim()) return
+                            await finish(false, text)
+                        } catch {
+                            // Intentionally swallowed: Parse error ignored, waiting for valid answer
                         }
                     })
                 }
@@ -414,7 +453,7 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                     // subscribe sent now is refused, and the answer never arrives
                     subscribeWhenReady({
                         client: sub,
-                        subscribe: () => sub.subscribe(`session_question_answer:${sessionId}`),
+                        subscribe: () => sub.subscribe(answerChannel),
                         label: 'RemotePlatformAdapter',
                     })
                 }
@@ -430,19 +469,11 @@ export class RemotePlatformAdapter implements PlatformAdapter {
     private screenStartFailed = false
 
     /**
-     * Take over (CU3-B): no browser step while the user holds the screen. Starts the screen
-     * before the first step (CU2-B); the notice says the user used the computer since.
-     * `onScreen`: the screen is live, so the runner starts the kept browser on it.
+     * Starts the screen before a browser step when it is off (CU2-B). `onScreen`: the
+     * screen is live, so the runner starts the kept browser on it.
      */
-    private async browserScreenGate(): Promise<
-        { wait: string } | { notice: string; onScreen: boolean }
-    > {
+    private async browserScreen(): Promise<{ onScreen: boolean }> {
         const sessionId = this.options?.sessionId
-        const gate = await readScreenGate({
-            redis: sessionId ? this.options?.redisClient : null,
-            sessionId: sessionId ?? '',
-        })
-        if (gate.blocked) return { wait: USER_HAS_SCREEN_TEXT }
         // before each step: a live screen costs one Redis read; a screen that went to sleep
         // (DT10-A) or was stopped starts again, so steps never go headless after a sleep
         let onScreen = false
@@ -465,7 +496,7 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                 )
             }
         }
-        return { notice: gate.userUsed ? `${USER_USED_COMPUTER_TEXT}\n` : '', onScreen }
+        return { onScreen }
     }
 
     /**
@@ -603,11 +634,10 @@ export class RemotePlatformAdapter implements PlatformAdapter {
 
     browser: BrowserOperations = {
         navigate: async (url: string): Promise<BrowserNavigateResult> => {
-            const gate = await this.browserScreenGate()
-            if ('wait' in gate) return { text: gate.wait, consoleErrors: [], networkErrors: [] }
+            const { onScreen } = await this.browserScreen()
             await this.ensureBrowserRunner()
             const payload = JSON.stringify({ action: 'navigate', url })
-            const { output } = await this.runBrowserStep(payload, gate.onScreen)
+            const { output } = await this.runBrowserStep(payload, onScreen)
 
             const parsed = this.parseBrowserResult(output)
             const result = parsed || {
@@ -622,19 +652,18 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             await this.publishBrowserViewportUpdate(result, url)
 
             return {
-                text: gate.notice + (result.text || result.output || ''),
+                text: result.text || result.output || '',
                 consoleErrors: result.consoleErrors || [],
                 networkErrors: result.networkErrors || [],
                 error: result.error,
             }
         },
         action: async (params: BrowserActionInput): Promise<BrowserActionResult> => {
-            const gate = await this.browserScreenGate()
-            if ('wait' in gate) return { success: true, action: params.action, output: gate.wait }
+            const { onScreen } = await this.browserScreen()
             await this.ensureBrowserRunner()
             const { toolCallId, ...runnerParams } = params
             const payload = JSON.stringify(runnerParams)
-            const { output } = await this.runBrowserStep(payload, gate.onScreen)
+            const { output } = await this.runBrowserStep(payload, onScreen)
 
             const parsed = this.parseBrowserResult(output)
             const result = parsed || {
@@ -660,18 +689,20 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                 )
             }
 
+            // a secret's value the agent typed as it is goes back as its $NAME (SG1-B)
+            const secretEnvs = this.options?.secretEnvs
+            const mask = (value: unknown) =>
+                typeof value === 'string' ? maskSecretValues(value, secretEnvs) : value
             return {
                 success: result.success ?? true,
                 action: params.action,
-                output: gate.notice
-                    ? `${gate.notice}${result.output || result.text || `Browser action "${params.action}" completed successfully.`}`
-                    : result.output,
+                output: mask(result.output) as string | undefined,
                 text: result.text,
                 screenshotPath: result.screenshotPath,
                 screenshotBase64: result.screenshotBase64,
                 consoleErrors: result.consoleErrors,
                 networkErrors: result.networkErrors,
-                error: result.error,
+                error: mask(result.error) as string | undefined,
             }
         },
         close: async (): Promise<void> => {

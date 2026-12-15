@@ -136,6 +136,31 @@ describe('the rows of a chat', () => {
         expect(layout.tail.map((item) => item.kind)).toEqual(['error'])
     })
 
+    test('T2-B: a turn that ended on a step shows its last text under the closed row too', () => {
+        const items = buildTurnItems(
+            [
+                assistant('a', [
+                    { type: 'text', content: 'Checking the routes.' },
+                    cmd('1', 'bash', { command: 'bun test' }),
+                    { type: 'text', content: 'Added the limit. Tests pass.' },
+                    cmd('2', 'read_file', { path: 'c.ts' }),
+                ]),
+            ],
+            false
+        )
+        const layout = layoutFinishedTurn(items)
+        expect(layout.reply.map((item) => item.kind === 'text' && item.content)).toEqual([
+            'Added the limit. Tests pass.',
+        ])
+        // it stays in the fold too
+        expect(layout.steps.filter((item) => item.kind === 'text')).toHaveLength(2)
+        // a turn with no text at all keeps no reply
+        const silent = layoutFinishedTurn(
+            buildTurnItems([assistant('b', [cmd('3', 'bash', { command: 'ls' })])], false)
+        )
+        expect(silent.reply).toEqual([])
+    })
+
     test('a turn takes its time from the prompt to the last save of the reply', () => {
         expect(
             turnDurationMs('2026-12-05T10:00:00.000Z', [

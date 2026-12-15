@@ -16,9 +16,6 @@ export type RestartScreenPart = ScreenToolsSessionRef & {
 export type SetScreenSize = ScreenToolsSessionRef & {
     width: number
     height: number
-    source: ScreenSizeSource
-    /** Fit the tab: a `tab` size that ends a picked one (Q1) */
-    fit: boolean
 }
 
 /** the screen's start lock, held by one restart */
@@ -58,12 +55,11 @@ export type ClipboardResult = {
     text: string
 }
 
-/** `applied: false`: a tab size while the user's pick holds (Q1); the size is the current one */
+/** the size the screen has now */
 export type ScreenSizeResult = {
     width: number
     height: number
     source: ScreenSizeSource
-    applied: boolean
 }
 
 export type ScreenshotResult = {

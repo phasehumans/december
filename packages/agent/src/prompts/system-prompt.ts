@@ -16,6 +16,14 @@ export const DEFAULT_PI_RULES = `<rules>
 - Show file paths clearly when working with files
 </rules>`
 
+/**
+ * ST2-B: a cloud run has nobody at the terminal, and a reply with no tool call ends it. So
+ * it works until the task is done, and asks only when it cannot go on
+ */
+export const CLOUD_RUN_RULES = `<cloud_run>
+Work until the task is done. Do not stop to report progress. Use ask_question only when you are blocked.
+</cloud_run>`
+
 export const BASE_IDENTITY = DEFAULT_PI_IDENTITY
 export const LEAN_IDENTITY = DEFAULT_PI_IDENTITY
 
@@ -27,6 +35,7 @@ export function assembleSystemPrompt(options: AssembleSystemPromptOptions): stri
         rules = [],
         userRules,
         availableSecrets = [],
+        runtime,
     } = options
 
     const effectiveRules = [...rules]
@@ -43,6 +52,10 @@ export function assembleSystemPrompt(options: AssembleSystemPromptOptions): stri
 
     if (baseSystemPrompt) {
         let finalPrompt = baseSystemPrompt
+
+        if (runtime === 'cloud') {
+            finalPrompt += `\n\n${CLOUD_RUN_RULES}`
+        }
 
         if (skills.length > 0) {
             finalPrompt += `\n\n${formatSkillsCatalog(skills)}`
@@ -66,6 +79,7 @@ export function assembleSystemPrompt(options: AssembleSystemPromptOptions): stri
 
     // Default Pi-style static-prefix system prompt
     const sections: string[] = [DEFAULT_PI_IDENTITY, DEFAULT_PI_RULES]
+    if (runtime === 'cloud') sections.push(CLOUD_RUN_RULES)
 
     if (skills.length > 0) {
         sections.push(formatSkillsCatalog(skills))

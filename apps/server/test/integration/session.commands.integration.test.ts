@@ -140,6 +140,17 @@ describe('Session commands (#632)', () => {
             expect(res.body.data.usedTokens).toBeGreaterThan(0)
             expect(res.body.data.model).toBe('gemini-2.5-pro')
             expect(res.body.data.limitTokens).toBeGreaterThan(100_000)
+            expect(typeof res.body.data.modelLabel).toBe('string')
+        })
+
+        it('/context finds the limit of a known model with no provider saved', async () => {
+            const session = await makeSession(1)
+            await prisma.sessionSettings.create({
+                data: { sessionId: session.id, config: { model: 'gemini-2.5-pro' } },
+            })
+            const res = await as(ownerToken).get(`/${session.id}/context`)
+            expect(res.status).toBe(200)
+            expect(res.body.data.limitTokens).toBeGreaterThan(100_000)
         })
 
         it('/clear moves the context start past the last message', async () => {
@@ -653,6 +664,7 @@ describe('Session commands (#632)', () => {
                 costInCents: 2.5,
             })
             expect(res.body.data.byModel).toHaveLength(2)
+            for (const row of res.body.data.byModel) expect(row).toHaveProperty('modelLabel')
         })
 
         it('/check reports the account and the machine', async () => {

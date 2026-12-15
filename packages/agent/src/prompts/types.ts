@@ -3,17 +3,6 @@ import type { Tool, DiscoveredSkill } from '@december/shared'
 export type ModelTier = 'reasoning' | 'compact' | 'frontier'
 export type ModelFamily = 'anthropic' | 'google' | 'openai' | 'deepseek' | 'generic'
 
-export interface ModelFamilyPromptOptions {
-    model?: string
-    thinkingLevel?: string
-}
-
-export interface ModelFamilyPromptResult {
-    roleGuidelines: string
-    reasoningProtocol: string
-    suppressThoughtTags: boolean
-}
-
 export interface AssembleSystemPromptOptions {
     baseSystemPrompt?: string
     workspaceDir: string
@@ -25,4 +14,6 @@ export interface AssembleSystemPromptOptions {
     userRules?: string
     availableSecrets?: string[]
     lean?: boolean
+    /** a cloud run adds CLOUD_RUN_RULES: nobody watches it, so it works until the task is done */
+    runtime?: 'cloud' | 'cli'
 }

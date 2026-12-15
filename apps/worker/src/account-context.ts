@@ -1,9 +1,10 @@
 /**
- * The account rules and the agent memory of a cloud run (the Rules and Memory tabs of
- * Connections). The rules that are on and the memories go into the system prompt, next to
- * the user rules; the memory tool lets the agent save, update and delete memories. The tool
- * runs in the worker, never in the sandbox, and only ever reads or writes the rows of the
- * user of the run.
+ * The memory of a cloud run (the Memory tab of Connections). The memories from the user that
+ * are on (the old account rules moved in here) always go into the system prompt; December's
+ * own memories that are on go in, and the memory tool may save new ones, only while the user
+ * lets December save memories (User.memoryEnabled). The tool changes only December's own
+ * memories (M5). It runs in the worker, never in the sandbox, and only ever reads or writes
+ * the rows of the user of the run.
  */
 import { prisma } from '@december/database'
 import {
@@ -11,8 +12,6 @@ import {
     MEMORY_MAX_CHARS,
     MEMORY_WRITES_PER_RUN,
     buildMemorySection,
-    buildRulesSection,
-    type RuleForPrompt,
 } from '@december/shared/agent-context'
 
 import type { Tool } from '@december/shared'
@@ -20,66 +19,77 @@ import type { Tool } from '@december/shared'
 export type MemoryRow = { id: string; content: string }
 
 export type AccountContext = {
-    rules: RuleForPrompt[]
+    /** the text of the memories from the user that are on, newest first: always read (M4) */
+    userMemories: string[]
+    /** "Let December save memories" */
     memoryEnabled: boolean
-    /** newest first */
+    /** December's own memories that are on, newest first. empty while memoryEnabled is off */
     memories: MemoryRow[]
 }
 
-const NO_CONTEXT: AccountContext = { rules: [], memoryEnabled: false, memories: [] }
+const NO_CONTEXT: AccountContext = { userMemories: [], memoryEnabled: false, memories: [] }
 
 /**
- * The user's rules and, while memory is on, the memories. A run with no user, or a read that
- * fails, has none: the run goes on without them.
+ * The memories of the user that are on (M3): those from the user always, December's own only
+ * while memory is on (M4). A run with no user, or a read that fails, has none: the run goes on
+ * without them.
  */
 export const loadAccountContext = async (userId: string | undefined): Promise<AccountContext> => {
     if (!userId) return NO_CONTEXT
     try {
-        const [user, rules] = await Promise.all([
-            prisma.user.findUnique({ where: { id: userId }, select: { memoryEnabled: true } }),
-            prisma.userRule.findMany({
-                where: { userId, enabled: true },
-                orderBy: { name: 'asc' },
-                select: { name: true, body: true, enabled: true },
-            }),
-        ])
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { memoryEnabled: true },
+        })
         const memoryEnabled = Boolean(user?.memoryEnabled)
-        const memories = memoryEnabled
-            ? await prisma.userMemory.findMany({
-                  where: { userId },
-                  orderBy: { updatedAt: 'desc' },
-                  take: MEMORIES_PER_USER_MAX,
-                  select: { id: true, content: true },
-              })
-            : []
-        return { rules, memoryEnabled, memories }
+        const rows = await prisma.userMemory.findMany({
+            where: {
+                userId,
+                enabled: true,
+                ...(memoryEnabled ? {} : { source: { not: 'agent' } }),
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+            select: { id: true, content: true, source: true },
+        })
+        return {
+            userMemories: rows.filter((row) => row.source !== 'agent').map((row) => row.content),
+            memoryEnabled,
+            memories: memoryEnabled
+                ? rows
+                      .filter((row) => row.source === 'agent')
+                      .slice(0, MEMORIES_PER_USER_MAX)
+                      .map((row) => ({ id: row.id, content: row.content }))
+                : [],
+        }
     } catch (error) {
-        console.warn('[WORKER] could not load the account rules and memory:', error)
+        console.warn('[WORKER] could not load the memory:', error)
         return NO_CONTEXT
     }
 }
 
-/** the short name of the memory at this place of the list, for the prompt and the tool */
+/** the short name of December's memory at this place of the list, for the prompt and the tool */
 export const memoryHandle = (index: number) => `m${index + 1}`
 
 /**
- * The account parts of the system prompt: the rules first (like the global AGENTS.md of the
- * cli, the lowest level), then what the run already has, then the memory.
+ * The account parts of the system prompt: the one Memory section first (M9: the memories from
+ * the user as instructions, the lowest level like the global AGENTS.md of the cli, then
+ * December's notes with their handles), then what the run already has.
  */
 export const withAccountContext = (data: {
     context: AccountContext
     userRules: string | undefined
 }): string => {
     const { context, userRules } = data
-    const memory = context.memoryEnabled
-        ? buildMemorySection(
-              context.memories.map((row, index) => ({
+    const memory = buildMemorySection({
+        userMemories: context.userMemories,
+        notes: context.memoryEnabled
+            ? context.memories.map((row, index) => ({
                   handle: memoryHandle(index),
                   content: row.content,
               }))
-          )
-        : ''
-    return [buildRulesSection(context.rules), userRules, memory]
+            : [],
+    })
+    return [memory, userRules]
         .map((part) => (part ?? '').trim())
         .filter(Boolean)
         .join('\n\n')
@@ -95,7 +105,7 @@ export type MemoryStore = {
         sessionId: string | null
         sessionTitle: string | null
     }) => Promise<MemoryRow>
-    /** returns false when the row is not the user's or is gone */
+    /** returns false when the row is not the user's, is not December's own, or is gone */
     update: (userId: string, id: string, content: string) => Promise<boolean>
     remove: (userId: string, id: string) => Promise<boolean>
 }
@@ -114,11 +124,16 @@ export const prismaMemoryStore: MemoryStore = {
             data: { ...row, source: 'agent' },
             select: { id: true, content: true },
         }),
+    // only December's own memories: the user's are read-only to the tool (M5)
     update: async (userId, id, content) =>
-        (await prisma.userMemory.updateMany({ where: { id, userId }, data: { content } })).count >
-        0,
+        (
+            await prisma.userMemory.updateMany({
+                where: { id, userId, source: 'agent' },
+                data: { content },
+            })
+        ).count > 0,
     remove: async (userId, id) =>
-        (await prisma.userMemory.deleteMany({ where: { id, userId } })).count > 0,
+        (await prisma.userMemory.deleteMany({ where: { id, userId, source: 'agent' } })).count > 0,
 }
 
 export type MemoryToolInput = {
@@ -142,16 +157,18 @@ const MEMORY_TOOL_SCHEMA = {
         },
         id: {
             type: 'string',
-            description: 'For "update" and "delete": the handle of the memory, like m3.',
+            description:
+                'For "update" and "delete": the handle of one of your notes, like m3. The memories from the user have no handle and cannot be changed.',
         },
     },
     required: ['action'],
 }
 
 /**
- * The memory tool of one run. `memories` is the list the prompt shows, so the handles match
- * (m1 is the newest). A memory saved in the run gets the next handle. Secret values of the
- * run are refused, and a run can make at most `MEMORY_WRITES_PER_RUN` changes.
+ * The memory tool of one run. `memories` is the list of December's notes the prompt shows,
+ * so the handles match (m1 is the newest). A memory saved in the run gets the next handle.
+ * The memories from the user have no handle, so the tool cannot reach them (M5). Secret
+ * values of the run are refused, and a run can make at most `MEMORY_WRITES_PER_RUN` changes.
  */
 export const createMemoryTool = (data: {
     userId: string
@@ -191,7 +208,7 @@ export const createMemoryTool = (data: {
     return {
         name: 'memory',
         description:
-            'Save, update or delete what you remember about the user across sessions. Save only lasting facts and preferences the user tells you or that will help in later tasks, one short fact per memory. Never save secrets, keys, passwords or personal data the user did not ask you to keep.',
+            'Save, update or delete what you remember about the user across sessions. Save only lasting facts and preferences the user tells you or that will help in later tasks, one short fact per memory. Never save secrets, keys, passwords or personal data the user did not ask you to keep. You can update or delete only your own notes; the memories from the user are read-only.',
         inputSchema: MEMORY_TOOL_SCHEMA,
         executionMode: 'sequential',
         execute: async (input) => {
@@ -203,7 +220,7 @@ export const createMemoryTool = (data: {
                 return `Error: this session already changed ${MEMORY_WRITES_PER_RUN} memories.`
             }
             if (!(await store.isEnabled(userId))) {
-                return 'Error: the user turned memory off.'
+                return 'Error: the user turned off saving memories.'
             }
 
             if (action === 'save') {
@@ -221,19 +238,21 @@ export const createMemoryTool = (data: {
 
             const handle = (input.id ?? '').trim()
             const id = ids.get(handle)
-            if (!id) return `Error: no memory ${handle || 'with that id'}.`
+            if (!id) {
+                return `Error: no note ${handle || 'with that id'}. You can change only your own notes, by their handle; the memories from the user are read-only.`
+            }
 
             if (action === 'update') {
                 const text = checkContent(input.content)
                 if (typeof text !== 'string') return text.error
                 if (!(await store.update(userId, id, text))) {
-                    return `Error: memory ${handle} is gone.`
+                    return `Error: note ${handle} is gone.`
                 }
                 writes++
                 return `Updated ${handle}.`
             }
 
-            if (!(await store.remove(userId, id))) return `Error: memory ${handle} is gone.`
+            if (!(await store.remove(userId, id))) return `Error: note ${handle} is gone.`
             ids.delete(handle)
             writes++
             return `Deleted ${handle}.`

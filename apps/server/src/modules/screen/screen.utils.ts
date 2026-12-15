@@ -9,11 +9,12 @@ import type {
 } from './screen.types'
 
 /**
- * The client side of an RFB (VNC) stream, read message by message, so the proxy can drop
- * the keys, clicks and clipboard of a viewer who does not hold the screen (CU3-B). Every
- * other message passes as it came. A stream it cannot read (another protocol version, a
- * security type or a message it does not know) is an error: the proxy closes the socket
- * rather than pass input it cannot see.
+ * The client side of an RFB (VNC) stream, read message by message, so the proxy drops every
+ * key, click and clipboard of the browser: the screen is view only (TK1-B, IN3-A), and
+ * Xvnc refuses input from VNC clients too. The handshake and the frame requests still pass
+ * (the stream needs them). A stream it cannot read (another protocol version, a security
+ * type or a message it does not know) is an error: the proxy closes the socket rather than
+ * pass input it cannot see.
  *
  * RFB 3.7 / 3.8 client to server: ProtocolVersion (12 bytes), the security type (1), the
  * VNC auth response (16, type 2 only), ClientInit (1), then messages:
@@ -28,10 +29,11 @@ export const PAUSED_MESSAGE = 'The computer is paused. Resume it to see this.'
 export const STARTING_MESSAGE = 'The computer is starting. Try again in a moment.'
 export const SCREEN_OFF_MESSAGE = 'The screen is not on. Start it first.'
 
-/** keys, pointer, clipboard, screen size and QEMU keys: only from the user in control */
-export const RFB_INPUT_TYPES = new Set([4, 5, 6, 251, 255])
-/** xvp asks the server to shut down or reboot: never passed */
-export const RFB_BLOCKED_TYPES = new Set([250])
+/**
+ * never passed: keys, pointer, clipboard, screen size, QEMU keys (input), and xvp (asks
+ * the server to shut down or reboot)
+ */
+export const RFB_BLOCKED_TYPES = new Set([4, 5, 6, 250, 251, 255])
 /** a clipboard text or a partial message larger than this closes the socket */
 export const RFB_MAX_MESSAGE_BYTES = 1024 * 1024
 
@@ -101,15 +103,14 @@ export const createRfbInputFilter = (): RfbInputFilter => {
     const fail = (error: string, dropped: number): RfbFilterResult => {
         phase = 'failed'
         pending = Buffer.alloc(0)
-        return { forward: null, dropped, inputPassed: false, error }
+        return { forward: null, dropped, error }
     }
 
-    const push = (chunk: Buffer, allowInput: boolean): RfbFilterResult => {
+    const push = (chunk: Buffer): RfbFilterResult => {
         if (phase === 'failed') return fail('the stream was closed', 0)
         pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk])
         const parts: Buffer[] = []
         let dropped = 0
-        let inputPassed = false
 
         for (;;) {
             if (phase === 'version') {
@@ -165,11 +166,10 @@ export const createRfbInputFilter = (): RfbInputFilter => {
             const type = pending.readUInt8(0)
             const message = pending.subarray(0, length)
             pending = pending.subarray(length)
-            if (RFB_BLOCKED_TYPES.has(type) || (RFB_INPUT_TYPES.has(type) && !allowInput)) {
+            if (RFB_BLOCKED_TYPES.has(type)) {
                 dropped += 1
                 continue
             }
-            if (RFB_INPUT_TYPES.has(type)) inputPassed = true
             parts.push(message)
         }
 
@@ -177,7 +177,7 @@ export const createRfbInputFilter = (): RfbInputFilter => {
         if (pending.length > 0) pending = Buffer.from(pending)
         const forward =
             parts.length === 0 ? null : parts.length === 1 ? parts[0]! : Buffer.concat(parts)
-        return { forward, dropped, inputPassed }
+        return { forward, dropped }
     }
 
     return { push }
@@ -220,14 +220,6 @@ export const parseScreenWsPath = (
 /** the ws path the web opens with a ticket */
 export const toScreenWsPath = (sessionId: string, ticket: string): string =>
     `/api/v1/session/${encodeURIComponent(sessionId)}/screen/ws?ticket=${encodeURIComponent(ticket)}`
-
-/** the chat row text of a give back */
-export const screenNoticeText = (minutes: number): string =>
-    `You used the computer · ${minutes} min`
-
-/** what the agent reads for that row (history) */
-export const screenNoticeForAgent = (minutes: number): string =>
-    `The user took over the computer for ${minutes} min, then gave it back. The screen may have changed: take a screenshot before acting on it.`
 
 const SIZE_MARKER = 'DECEMBER_SCREEN_SIZE:'
 
@@ -286,24 +278,22 @@ export const createPongWatch = (limit: number = SCREEN_MAX_MISSED_PONGS): PongWa
     }
 }
 
-/** IM1-B: a screen someone watches keeps its sandbox awake this long without input */
+/** IM1-B: a screen someone watches keeps its sandbox awake this long after a socket opens */
 export const WATCH_AWAKE_MS = 60 * 60 * 1000
 
 /**
  * IM1-B: whether an open screen socket touches the sandbox's activity now. Watching keeps
- * the computer awake, every `everyMs`, until 60 min after the later of the newest socket
- * opening and the user's last key, click or clipboard.
+ * the computer awake, every `everyMs`, until 60 min after the newest socket opened.
  */
 export const watchKeepsAwake = (data: {
     now: number
     openedAt: number[]
-    lastInputAt: number | null
     lastTouchAt: number | null
     everyMs: number
 }): boolean => {
-    const { now, openedAt, lastInputAt, lastTouchAt, everyMs } = data
+    const { now, openedAt, lastTouchAt, everyMs } = data
     if (openedAt.length === 0) return false
-    const since = Math.max(...openedAt, lastInputAt ?? 0)
+    const since = Math.max(...openedAt)
     if (now - since >= WATCH_AWAKE_MS) return false
     return now - (lastTouchAt ?? 0) >= everyMs
 }
@@ -311,7 +301,6 @@ export const watchKeepsAwake = (data: {
 /** the screen and computer events a Computer tab applies: each must name its session (Q1) */
 const SESSION_SCOPED_EVENTS = new Set([
     'ScreenStatus',
-    'ScreenControl',
     'ScreenSize',
     'ComputerStep',
     'SandboxStatus',

@@ -14,7 +14,9 @@ import { useIsPhone } from '@/shared/lib/useIsPhone'
  * RN2-B: one stream per session, held above the workspace tabs. The Computer tab and the
  * small window show the same picture: noVNC draws in one element (the host) that moves into
  * whichever of them is on screen. Changing tabs never opens a new connection, and the sandbox
- * encodes the screen once, not once per view (SP3).
+ * encodes the screen once, not once per view (SP3). IN2-D: the stream opens with the session
+ * page (when the screen is live), so the Computer tab shows a live picture at once. It is
+ * always view only (TK1-B).
  */
 
 type ComputerViewer = 'tab' | 'mini'
@@ -24,8 +26,6 @@ interface Viewers {
     tab: boolean
     /** its stage has a size, so the picture has room */
     tabSized: boolean
-    /** MB3-C: the tab shows the screen turned with CSS: touches would land in the wrong place */
-    tabWatchOnly: boolean
     /** the small window is on screen */
     mini: boolean
 }
@@ -41,14 +41,14 @@ export interface ComputerStreamValue {
     /** DT6-A: Fit, or real pixels */
     scale: ComputerScale
     setScale: (scale: ComputerScale) => void
-    /** MB4-B: the phone layout (a phone, upright or sideways); a phone can take control too */
+    /** MB4-B: the phone layout (a phone, upright or sideways) */
     isPhoneLayout: boolean
     setViewer: (next: Partial<Viewers>) => void
 }
 
 const ComputerStreamContext = React.createContext<ComputerStreamValue | null>(null)
 
-const NO_VIEWERS: Viewers = { tab: false, tabSized: false, tabWatchOnly: false, mini: false }
+const NO_VIEWERS: Viewers = { tab: false, tabSized: false, mini: false }
 
 export const ComputerStreamProvider: React.FC<{
     sessionId: string
@@ -66,7 +66,6 @@ export const ComputerStreamProvider: React.FC<{
             const merged = { ...prev, ...next }
             return merged.tab === prev.tab &&
                 merged.tabSized === prev.tabSized &&
-                merged.tabWatchOnly === prev.tabWatchOnly &&
                 merged.mini === prev.mini
                 ? prev
                 : merged
@@ -83,19 +82,15 @@ export const ComputerStreamProvider: React.FC<{
         return element
     }, [sessionId])
 
-    // mouse, touches and keys go to the screen only from the tab, while the user has control
-    // (MB4-B: on a phone too; not in the turned view, MB3-C)
-    const hasControl = viewers.tab && screen.control === 'user' && !viewers.tabWatchOnly
+    // AS1-B: nothing here starts or wakes the screen; the stream opens only when it is live
     const computer = useComputerScreen({
         sessionId,
         screen,
         machineStatus,
-        active: viewers.tab || viewers.mini,
-        // the tab starts an off screen by itself (once per visit); the small window never
-        autoStart: viewers.tab,
+        active: true,
         watch: (viewers.tab && viewers.tabSized) || viewers.mini,
+        watchOnOpen: true,
         container: host,
-        viewOnly: !hasControl,
         scale: viewers.tab && !isPhoneLayout ? scale : 'fit',
         isPhone: isPhoneLayout,
     })
@@ -125,24 +120,15 @@ export const useComputerViewer = (
     kind: ComputerViewer,
     isShown: boolean,
     /** the tab: its stage has a size */
-    isSized: boolean = true,
-    /** the tab: nothing goes to the computer from it now (MB3-C, the turned view) */
-    isWatchOnly: boolean = false
+    isSized: boolean = true
 ) => {
     const { setViewer } = useComputerStream()
     React.useEffect(() => {
         setViewer(
-            kind === 'tab'
-                ? { tab: isShown, tabSized: isShown && isSized, tabWatchOnly: isWatchOnly }
-                : { mini: isShown }
+            kind === 'tab' ? { tab: isShown, tabSized: isShown && isSized } : { mini: isShown }
         )
-        return () =>
-            setViewer(
-                kind === 'tab'
-                    ? { tab: false, tabSized: false, tabWatchOnly: false }
-                    : { mini: false }
-            )
-    }, [kind, isShown, isSized, isWatchOnly, setViewer])
+        return () => setViewer(kind === 'tab' ? { tab: false, tabSized: false } : { mini: false })
+    }, [kind, isShown, isSized, setViewer])
 }
 
 /**

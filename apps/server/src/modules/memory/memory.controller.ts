@@ -2,7 +2,12 @@ import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
 
-import { memoryContentSchema, memoryIdParamsSchema, memorySettingsSchema } from './memory.schema'
+import {
+    memoryContentSchema,
+    memoryIdParamsSchema,
+    memorySettingsSchema,
+    memoryUpdateSchema,
+} from './memory.schema'
 import { memoryService } from './memory.service'
 
 import type { Request, Response } from 'express'
@@ -37,11 +42,11 @@ const addMemory = asyncHandler(async (req: Request, res: Response) => {
 const updateMemory = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUser(req)
     const { id } = memoryIdParamsSchema.parse(req.params)
-    const { content } = memoryContentSchema.parse(req.body)
+    const { content, enabled } = memoryUpdateSchema.parse(req.body)
     return sendSuccess(
         res,
         'memory saved',
-        await memoryService.updateMemory({ userId, id, content })
+        await memoryService.updateMemory({ userId, id, content, enabled })
     )
 })
 

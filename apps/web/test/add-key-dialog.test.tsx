@@ -143,7 +143,7 @@ describe('Credits | Key switch with no key saved (K1-A)', () => {
         fireEvent.click(keys)
 
         expect(useAddKeyDialog.getState().open).toBe(true)
-        expect(await screen.findByLabelText('Search providers')).toBeDefined()
+        expect(await screen.findByLabelText('Providers')).toBeDefined()
         expect(screen.getByText('Add key')).toBeDefined()
         expect(screen.queryByText('Settings keys page')).toBeNull()
     })
@@ -228,7 +228,7 @@ describe('opened at a provider (K3-B)', () => {
         mockByok()
         renderApp(<div />)
         act(() => useAddKeyDialog.getState().show({ provider: 'not-a-provider' }))
-        expect(await screen.findByLabelText('Search providers')).toBeDefined()
+        expect(await screen.findByLabelText('Providers')).toBeDefined()
         expect(await screen.findByRole('button', { name: 'Groq' })).toBeDefined()
     })
 
@@ -240,7 +240,7 @@ describe('opened at a provider (K3-B)', () => {
         typeInto(input, 'half a key')
         act(() => useAddKeyDialog.getState().close())
         act(() => useAddKeyDialog.getState().show({}))
-        expect(await screen.findByLabelText('Search providers')).toBeDefined()
+        expect(await screen.findByLabelText('Providers')).toBeDefined()
         act(() => useAddKeyDialog.getState().show({ provider: 'groq' }))
         const again = (await screen.findByLabelText('API key')) as HTMLInputElement
         expect(again.value).toBe('')

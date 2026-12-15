@@ -1,5 +1,7 @@
 import { prisma } from '@december/database'
 
+import type { EncryptedSecretRow } from './secrets.types'
+
 // repoFullName here is always the stored form: lower case, '' for "all repositories"
 
 // the columns a caller may see. the value is never in them
@@ -44,6 +46,35 @@ export async function upsertSecret(
         },
         select: summarySelect,
     })
+}
+
+/** saves a few secrets of one repository in one transaction: all of them, or none */
+export async function upsertSecrets(userId: string, rows: EncryptedSecretRow[], repoFullName = '') {
+    return prisma.$transaction(
+        rows.map((row) =>
+            prisma.secret.upsert({
+                where: { userId_name_repoFullName: { userId, name: row.name, repoFullName } },
+                update: { value: row.encryptedValue, ...noteUpdate(row.note) },
+                create: {
+                    userId,
+                    name: row.name,
+                    value: row.encryptedValue,
+                    note: row.note || null,
+                    repoFullName,
+                },
+                select: summarySelect,
+            })
+        )
+    )
+}
+
+/** which of these names the user has already in this repository */
+export async function findSecretNamesIn(userId: string, names: string[], repoFullName = '') {
+    const rows = await prisma.secret.findMany({
+        where: { userId, repoFullName, name: { in: names } },
+        select: { name: true },
+    })
+    return rows.map((row) => row.name)
 }
 
 export async function findSecretsByUser(userId: string) {
@@ -102,6 +133,8 @@ export async function findSessionRepo(userId: string, sessionId: string) {
 
 export const secretsRepository = {
     upsertSecret,
+    upsertSecrets,
+    findSecretNamesIn,
     findSecretsByUser,
     countSecretsByUser,
     findSecretByName,

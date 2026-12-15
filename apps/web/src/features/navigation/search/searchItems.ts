@@ -18,6 +18,9 @@ export interface SearchItem {
     /** session rows: repo name and compact time on the right */
     repo?: string | null
     time?: string | null
+    /** session rows: the run state, shown as in every list (R7) */
+    vmStatus?: string | null
+    needsAnswer?: boolean
     /** Cmd+Enter opens this in a new tab */
     href?: string
     /** always opens in a new tab (docs, legal) */

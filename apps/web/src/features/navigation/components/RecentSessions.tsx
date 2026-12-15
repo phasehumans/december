@@ -21,7 +21,8 @@ import {
 } from '@/features/sessions/components/SessionMenu'
 import { LINK_COPIED_MS, useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
-import { useSessions } from '@/features/sessions/hooks/useSessions'
+import { useRunningSessions, useSessions } from '@/features/sessions/hooks/useSessions'
+import { sessionRunState } from '@/features/sessions/lib/runState'
 import { isNewTabClick, sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { filtersLabel, shortRepoName } from '@/features/sessions/lib/sessionsView'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
@@ -59,8 +60,6 @@ interface RecentView {
 
 const VIEW_KEY = 'december:recent-view'
 const RECENT_LIMIT = 20
-/** how many running sessions the count and "Stop running sessions" cover */
-const RUNNING_LIMIT = 50
 const MENU_WIDTH = SESSION_MENU_WIDTH
 /** the height of the list menu with every row, to keep it inside the window */
 const VIEW_MENU_ROOM = 400
@@ -118,9 +117,6 @@ export const SidebarSessionsSkeleton: React.FC = () => (
         ))}
     </div>
 )
-
-const isActive = (session: BackendSession) =>
-    session.vmStatus === 'RUNNING' || session.vmStatus === 'PROVISIONING'
 
 /** one row of the sort and filter menu: the session menu row with no icon and a tick at
  * the right end (H1-B) */
@@ -225,10 +221,13 @@ const RecentRow: React.FC<RecentRowProps> = ({
                     )}
                 </span>
                 <div className="flex items-center gap-1.5 text-[11px] text-[#8F8E8D] tracking-tight truncate mt-[2px]">
-                    {session.needsAnswer ? (
-                        <span className="text-[#E5B567]">Needs answer</span>
-                    ) : isActive(session) ? (
-                        <RunStatus vmStatus={session.vmStatus} className="text-[11px] gap-1" />
+                    {sessionRunState(session) ? (
+                        // Needs answer, Running or Starting: the same in every list (R1)
+                        <RunStatus
+                            vmStatus={session.vmStatus}
+                            needsAnswer={session.needsAnswer}
+                            className="text-[11px] gap-1"
+                        />
                     ) : (
                         <span>{formatRelativeTime(session.updatedAt)}</span>
                     )}
@@ -340,14 +339,8 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     const mergedCount = counts?.merged ?? 0
     // every running session, also when the list shows other rows: the count beside
     // Running and the sessions that "Stop running sessions" stops
-    const { data: runningData } = useSessions(
-        { type: 'WEB', isArchived: false, vmStatus: 'running', limit: RUNNING_LIMIT },
-        { enabled: isAuthenticated }
-    )
-    const runningSessions = React.useMemo(
-        () => (runningData?.sessions || []).filter((s) => !s.isArchived && isActive(s)),
-        [runningData?.sessions]
-    )
+    // the same list as the Sessions nav dot and the phone menu dot (R6)
+    const { sessions: runningSessions } = useRunningSessions({ enabled: isAuthenticated })
     const runningCount = runningSessions.length
 
     // archive updates the cache before the refetch, so drop archived rows here too. with

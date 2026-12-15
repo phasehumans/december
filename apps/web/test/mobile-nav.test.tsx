@@ -202,7 +202,7 @@ describe('mobile menu sheet', () => {
         const sheet = screen.getByRole('dialog', { name: 'Super Crew' })
         // the first screen shows once the waitlist state is in
         await waitFor(() => expect(sheet.querySelector('h1')?.textContent).toBe('Super Crew'))
-        expect(screen.getByRole('button', { name: 'Skip' })).toBeDefined()
+        expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
 
         // K1-A: Continue, then ‹ one screen back, then ‹ to the menu
         await act(async () => {
@@ -313,13 +313,13 @@ describe('mobile inbox message', () => {
         expect(useAppStore.getState().isMobileSidebarOpen).toBe(false)
     })
 
-    test('M6-B: a question row shows Answer; M7-B rows sit under Today', async () => {
+    test('S1-S6 on phones: no Answer button, day label or mentions count, one line', async () => {
         spies.push(
             spyOn(notificationAPI, 'getNotifications').mockResolvedValue({
                 notifications: [
                     note({
-                        title: 'December needs your input',
-                        message: 'Fix login: Keep the old cookie name?',
+                        title: 'Fix login',
+                        message: 'Asks: Keep the old cookie name?',
                         type: 'WARNING',
                         link: '/sessions/s1',
                     }),
@@ -333,10 +333,11 @@ describe('mobile inbox message', () => {
         )
         useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
         wrap(<MobileMenuSheet {...props} />)
-        expect(await screen.findByRole('button', { name: 'Answer' })).toBeDefined()
-        expect(screen.getByText('Today')).toBeDefined()
-        // M5-C: unread mentions beside the filter
-        expect(screen.getByRole('button', { name: /Mentions\s*2/ })).toBeDefined()
+        expect(await screen.findByText('Asks: Keep the old cookie name?')).toBeDefined()
+        expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+        expect(screen.queryByText('Today')).toBeNull()
+        expect(screen.getByRole('button', { name: 'Mentions' })).toBeDefined()
+        expect(screen.getByTestId('inbox-row').querySelector('svg')).toBeNull()
     })
 
     test('M4-B: the ⋯ menu marks all read and clears read', async () => {

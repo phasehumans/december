@@ -18,7 +18,6 @@ import { ChoiceGroup } from './ConnectionsUi'
 import { McpsTab } from './McpsTab'
 import { MemoryTab } from './MemoryTab'
 import { PluginsTab } from './PluginsTab'
-import { RuleEditor } from './RulesTab'
 import { SkillsTab } from './SkillsTab'
 
 import { useAppStore } from '@/app/store'
@@ -39,7 +38,7 @@ const TAB_SUBTITLES: Record<ConnectionsTab, string> = {
     plugins: 'Bundles of skills and MCPs for your sessions.',
     skills: 'Instructions a session loads when it needs them.',
     mcps: 'Servers that give your sessions more tools.',
-    memory: 'Rules every session follows, and what December remembers.',
+    memory: 'What December remembers in every session.',
 }
 
 /**
@@ -67,7 +66,7 @@ const AttentionCount: React.FC<{ count: number; tab: string }> = ({ count, tab }
 )
 
 const isSection = (value: string | undefined): value is ConnectionsSection =>
-    Boolean(value && (value === 'rules' || (CONNECTIONS_TABS as readonly string[]).includes(value)))
+    Boolean(value && (CONNECTIONS_TABS as readonly string[]).includes(value))
 
 /** old urls of this page. each one moves to its place under settings */
 const redirectFor = (pathname: string, search: string): string | null => {
@@ -93,8 +92,8 @@ const redirectFor = (pathname: string, search: string): string | null => {
     // tabs that were removed: apps moved to Repositories, hooks are gone (H-A)
     if (section === 'apps') return REPOSITORIES_PATH
     if (section === 'hooks') return `${CONNECTIONS_BASE_PATH}/${DEFAULT_TAB}`
-    // rules are a section of the Memory tab; a rule keeps its own page
-    if (section === 'rules' && !itemId) return `${CONNECTIONS_BASE_PATH}/memory${search}`
+    // rules are memories now (M1): the old rule list and rule pages open the Memory tab
+    if (section === 'rules') return `${CONNECTIONS_BASE_PATH}/memory`
     if (section === 'memory' && itemId) return `${CONNECTIONS_BASE_PATH}/memory`
     if (!isSection(section)) return `${CONNECTIONS_BASE_PATH}/${DEFAULT_TAB}`
     return null
@@ -128,8 +127,6 @@ export const ConnectionsPage: React.FC = () => {
                 return <McpsTab itemId={itemId} />
             case 'memory':
                 return <MemoryTab />
-            case 'rules':
-                return itemId ? <RuleEditor itemId={itemId} /> : null
             default:
                 return null
         }

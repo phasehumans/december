@@ -16,7 +16,8 @@
         "./secrets": "./src/secrets.ts",
         "./agent-context": "./src/agent-context.ts",
         "./reasoning": "./src/reasoning.ts",
-        "./provider-logos": "./src/provider-logos.ts"
+        "./provider-logos": "./src/provider-logos.ts",
+        "./run-waiting": "./src/run-waiting.ts"
     },
     "private": true,
     "scripts": {

@@ -12,7 +12,6 @@ import { FormError, ModalActions, Pill, SectionTitle, fieldLabelClass } from './
 import type {
     ImportPreview,
     ImportPreviewMcp,
-    ImportPreviewRule,
     ImportPreviewSkill,
     ImportRepo,
     ImportResult,
@@ -144,10 +143,7 @@ const FoundLists: React.FC<{
                 new Set([...current].filter((name) => !names.includes(name)))
             setSkills(without(result.imported.skills))
             setMcps(without(result.imported.mcps))
-            const importedRules = tickedRules
-                .filter((row: ImportPreviewRule) => result.imported.rules.includes(row.name))
-                .map((row) => row.path)
-            setRules(without(importedRules))
+            setRules(without(result.imported.rules))
             setSkipped(result.skipped)
         } catch (failure) {
             setError(connectionErrorMessage(failure, 'Could not import the setup.'))
@@ -212,7 +208,7 @@ const FoundLists: React.FC<{
                                 key={row.path}
                                 label={`Import rule ${row.path}`}
                                 name={row.path}
-                                detail={`Saved as ${row.name}`}
+                                detail="Saved as a memory"
                                 note={row.reason}
                                 exists={row.exists}
                                 importable={row.importable}

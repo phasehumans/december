@@ -15,6 +15,8 @@ mark under an icon shows an open app; the app in front has a blue mark. The thin
 import json
 import os
 import subprocess
+import sys
+import time
 import warnings
 
 import gi
@@ -30,7 +32,9 @@ try:
     gi.require_version('GdkX11', '3.0')
     gi.require_version('Wnck', '3.0')
     from gi.repository import GdkX11, Wnck  # noqa: E402,F401
-except (ImportError, ValueError):
+except (ImportError, ValueError) as error:
+    # said in desktop.log: a missing dock was silent before (an image built without gir1.2-wnck)
+    print(f'december-desktop: no dock, {error}', file=sys.stderr, flush=True)
     Wnck = None
 
 # Gdk.Screen sizes are deprecated but they are the X screen's size, which is what this needs
@@ -49,9 +53,14 @@ WORDMARKS = {'day': 'wordmark-dark.png', 'night': 'wordmark-light.png', 'snow': 
 # in the clear sky above the calm sea (halfway between the middle and the top), in the
 # middle on snow
 WORDMARK_TOPS = {'day': 0.26, 'night': 0.26, 'snow': 0.44}
-# Right click > Wallpaper, WP-A first (RC11-A); "day" is WB-B, the default
+# Right click > Wallpaper, WP-A first (RC11-A)
 WALLPAPERS = [('night', 'Night'), ('day', 'Day'), ('horse', 'Horse'), ('snow', 'Snow')]
-DEFAULT_WALLPAPER = 'day'
+# RC2-B: with no wallpaper picked, the time of day where the user is (TZ, from
+# `december-screen start --tz`) when the desktop starts: night from 19:00 to 06:00, else day
+NIGHT_FROM_HOUR = 19
+NIGHT_UNTIL_HOUR = 6
+_HOUR = time.localtime().tm_hour
+DEFAULT_WALLPAPER = 'night' if _HOUR >= NIGHT_FROM_HOUR or _HOUR < NIGHT_UNTIL_HOUR else 'day'
 SCREEN_SIZES = [('1024x768', '1024 x 768'), ('1280x800', '1280 x 800')]
 
 ICON_SIZE = 40
@@ -567,10 +576,23 @@ class Dock(Gtk.Window):
         self.screen.force_update()
         for signal in ('window-opened', 'window-closed', 'active-window-changed'):
             self.screen.connect(signal, lambda *_: self.queue_rebuild())
+        # connected after force_update: only windows opened from now on
+        self.screen.connect('window-opened', lambda _screen, window: self.maximize_new(window))
         Gdk.Screen.get_default().connect('size-changed', lambda *_: self.place(force=True))
         Gtk.IconTheme.get_default().connect('changed', lambda *_: self.queue_rebuild())
         self.connect('size-allocate', lambda *_: self.place())
         self.rebuild()
+
+    # RC2-C: a new app window opens maximised in the work area (between the top bar and the
+    # dock, whose room is kept by _NET_WM_STRUT), like on a laptop. Dialogs, windows of another
+    # window and windows of a fixed size keep their size
+    @staticmethod
+    def maximize_new(window):
+        if (window.get_window_type() != Wnck.WindowType.NORMAL or window.get_transient() is not None
+                or window.is_maximized()
+                or not window.get_actions() & Wnck.WindowActions.MAXIMIZE):
+            return
+        window.maximize()
 
     def set_dark(self, dark):
         context = self.get_style_context()
@@ -673,7 +695,10 @@ class Dock(Gtk.Window):
             context.add_class('front' if is_front else 'open')
         box.pack_start(mark, False, False, 0)
         button.add(box)
-        button.connect('clicked', lambda *_: self.on_click(windows, launch))
+        # the X ids, not the windows: a WnckWindow kept past its window-closed brings the
+        # program down when it is let go (libwnck frees its class group first)
+        xids = [window.get_xid() for window in windows]
+        button.connect('clicked', lambda *_: self.on_click(xids, launch))
         self.row.pack_start(button, False, False, 0)
 
     @staticmethod
@@ -685,7 +710,8 @@ class Dock(Gtk.Window):
 
     # no window: open the app. Else its window comes in front; a click on the app in front
     # shows its next window, or hides the one it has
-    def on_click(self, windows, launch):
+    def on_click(self, xids, launch):
+        windows = [window for window in map(Wnck.Window.get, xids) if window is not None]
         if not windows:
             if launch is not None:
                 launch()

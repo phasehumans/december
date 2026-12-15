@@ -13,7 +13,7 @@ import HowItWorksSection from '../components/HowItWorksSection.astro';
 import ProviderLogos from '../components/ProviderLogos.astro';
 import ProviderMarquee from '../components/ProviderMarquee.astro';
 import ShippedSection from '../components/ShippedSection.astro';
-import { latestHeadline, releaseCount } from '../lib/changelog';
+import { releaseCount } from '../lib/changelog';
 import { formatCount, npmStats, roundDownForText } from '../lib/npm-stats';
 import { landingFaq, faqParagraphHtml, landingFaqJsonLd } from '../lib/landing-faq';
 
@@ -111,28 +111,6 @@ const pricingPlans = [
         <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-8 pb-6 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
-          <!-- Release Changelog Badge with Signature Corner Brackets (hidden on mobile).
-               It shows only a hand-written headline (data/release-headlines.json), never a changelog line -->
-          {latestHeadline && (
-          <a
-            href="/docs/changelog/"
-            data-dither-hole="box"
-            class="corner-brackets group mb-5 sm:mb-6 hidden sm:inline-flex items-center gap-2.5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:bg-[#fafbfc] px-2.5 py-1 font-mono text-xs transition-all duration-150 rounded-none active:scale-[0.98] whitespace-nowrap overflow-hidden"
-            title="View latest release changelog"
-          >
-            <span class="corner-brackets-tr"></span>
-            <span class="corner-brackets-bl"></span>
-            <span class="font-semibold text-[#090a0f] shrink-0">New</span>
-            <span class="text-[#cbd5e1] font-normal shrink-0">/</span>
-            <span class="text-[#52525b] group-hover:text-[#090a0f] transition-colors text-[11px] sm:text-xs font-normal truncate whitespace-nowrap">
-              {latestHeadline}
-            </span>
-            <svg class="w-3 h-3 text-[#64748b] group-hover:text-[#87b2f4] transition-transform duration-150 ease-out group-hover:translate-x-0.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 12h14M12 5l7 7-7 7" />
-            </svg>
-          </a>
-          )}
-
         <!-- Headline -->
         <h1 data-dither-hole="text" class="text-[38px] sm:text-4xl md:text-5xl lg:text-[64px] font-medium tracking-[-0.035em] text-[#090a0f] leading-[1.12] sm:leading-[1.08] text-center select-none">
           <span class="block">

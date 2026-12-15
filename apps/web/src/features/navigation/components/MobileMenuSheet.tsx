@@ -22,12 +22,6 @@ import { getViewForPath } from '@/app/types'
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { notificationAPI } from '@/features/notification/api/notification'
 import { useInbox } from '@/features/notification/hooks/useInbox'
-import {
-    KIND_ICON,
-    actionLabel,
-    groupByDay,
-    notificationKind,
-} from '@/features/notification/lib/notificationKind'
 import { openLabelForLink, shortTime } from '@/features/notification/lib/notificationLinks'
 import { profileAPI } from '@/features/profile/api/profile'
 import {
@@ -42,6 +36,7 @@ import { useCopySessionLink } from '@/features/sessions/hooks/useCopySessionLink
 import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { useSessions } from '@/features/sessions/hooks/useSessions'
+import { sessionRunState } from '@/features/sessions/lib/runState'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import {
     SUPER_CREW_SHEET_CLASS,
@@ -107,8 +102,8 @@ const RecentSheetRow: React.FC<{
     }
     React.useEffect(() => cancel, [])
 
-    const starting = session.vmStatus === 'PROVISIONING'
-    const running = session.vmStatus === 'RUNNING'
+    // the R1 rule: Needs answer wins over Running and Starting
+    const runState = sessionRunState(session)
     return (
         <button
             type="button"
@@ -146,11 +141,11 @@ const RecentSheetRow: React.FC<{
                 isCurrent ? 'bg-[#262626]' : 'active:bg-[#242424]'
             )}
         >
-            {(running || starting) && (
+            {(runState === 'running' || runState === 'starting') && (
                 <span
                     className={cn(
                         'w-1.5 h-1.5 rounded-full shrink-0',
-                        starting ? 'bg-[#E5B567]' : 'bg-[#4ADE80]'
+                        runState === 'starting' ? 'bg-[#E5B567]' : 'bg-[#4ADE80]'
                     )}
                 />
             )}
@@ -163,9 +158,13 @@ const RecentSheetRow: React.FC<{
                     <Icons.Pin aria-label="Pinned" className="w-3 h-3 shrink-0 text-[#8F8E8D]" />
                 )}
             </span>
-            <span className="text-[11.5px] text-[#7B7A79] shrink-0">
-                {formatRelativeTime(session.updatedAt)}
-            </span>
+            {runState === 'needs-answer' ? (
+                <span className="text-[11.5px] text-[#E5B567] shrink-0">Needs answer</span>
+            ) : (
+                <span className="text-[11.5px] text-[#7B7A79] shrink-0">
+                    {formatRelativeTime(session.updatedAt)}
+                </span>
+            )}
         </button>
     )
 }
@@ -414,7 +413,7 @@ const AccountRow: React.FC<{ onOpenInbox: () => void; unread: boolean }> = ({
     )
 }
 
-/** M4-B: the inbox header's ⋯ menu, the same items as the desktop popover */
+/** M4-B: the inbox header's ⋯ menu, the same items and colours as the Recent ⋯ menu */
 const InboxMenu: React.FC<{
     onMarkAllRead: () => void
     onClearRead: () => void
@@ -449,7 +448,7 @@ const InboxMenu: React.FC<{
             {isOpen && (
                 <div
                     role="menu"
-                    className="absolute right-0 top-8 z-20 w-[200px] rounded-[14px] border border-[#2E2D2C] bg-[#1E1E1E] shadow-2xl p-1 flex flex-col animate-popover-in"
+                    className="absolute right-0 top-8 z-20 w-[200px] rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-2xl p-1 flex flex-col animate-popover-in"
                 >
                     {items.map(({ label, icon: ItemIcon, run }) => (
                         <button
@@ -460,9 +459,9 @@ const InboxMenu: React.FC<{
                                 setIsOpen(false)
                                 run()
                             }}
-                            className="flex items-center gap-2.5 px-2.5 py-2.5 rounded-[10px] text-left text-[13.5px] text-[#CBCACA] active:bg-[#262626] outline-none cursor-pointer"
+                            className="flex items-center gap-2.5 px-2.5 py-2.5 rounded-md text-left text-[13.5px] text-[#EDEDEF] active:bg-[#2A2A2A] outline-none cursor-pointer"
                         >
-                            <ItemIcon className="w-[15px] h-[15px]" strokeWidth={1.7} />
+                            <ItemIcon className="w-4 h-4 text-[#8E8D8C]" />
                             {label}
                         </button>
                     ))}
@@ -475,7 +474,7 @@ const InboxMenu: React.FC<{
 const SWIPE_PX = 80
 
 /**
- * One inbox row on the phone (M1-B, M3-B, M6-B): the kind icon, two lines, the time and the
+ * One inbox row on the phone (inbox S1-S5, P1): the title, one grey line, the time and the
  * unread dot. Swipe left deletes, swipe right marks read or unread; a short swipe snaps back.
  */
 const InboxRow: React.FC<{
@@ -491,8 +490,6 @@ const InboxRow: React.FC<{
     const swipingRef = React.useRef(false)
     // a swipe ends with a click on the row; this skips that click
     const skipClickRef = React.useRef(false)
-    const Icon = KIND_ICON[notificationKind(n)]
-    const action = actionLabel(n)
 
     const end = () => {
         const moved = dxRef.current
@@ -572,60 +569,33 @@ const InboxRow: React.FC<{
                     touchAction: 'pan-y',
                 }}
                 className={cn(
-                    'relative w-full flex items-start gap-2.5 px-2.5 py-2.5 rounded-[10px] text-left bg-[#1E1E1E] active:bg-[#242424] outline-none cursor-pointer',
+                    'relative w-full flex flex-col gap-0.5 px-2.5 py-2.5 rounded-[10px] text-left bg-[#1E1E1E] active:bg-[#2A2A2A] outline-none cursor-pointer',
                     !dx && 'transition-transform duration-150'
                 )}
             >
-                <Icon
-                    aria-hidden="true"
-                    className={cn(
-                        'w-4 h-4 shrink-0 mt-[1px]',
-                        n.isRead ? 'text-[#7B7A79]' : 'text-[#CBCACA]'
-                    )}
-                    strokeWidth={1.8}
-                />
-                <span className="flex-1 min-w-0">
-                    <span className="flex items-center justify-between gap-2">
-                        {/* read titles go grey so unread ones stand out (L2) */}
-                        <span
-                            className={cn(
-                                'text-[13.5px] font-medium truncate',
-                                n.isRead ? 'text-[#A3A2A1]' : 'text-[#EDEDED]'
-                            )}
-                        >
-                            {n.title}
-                        </span>
-                        <span className="shrink-0 flex items-center gap-[5px]">
-                            <span className="text-[11px] text-[#7B7A79]">
-                                {shortTime(n.createdAt)}
-                            </span>
-                            {!n.isRead && (
-                                <span
-                                    aria-label="Unread"
-                                    className="w-1.5 h-1.5 rounded-full bg-[#87B2F4]"
-                                />
-                            )}
-                        </span>
+                <span className="flex items-center justify-between gap-2">
+                    {/* read titles go grey so unread ones stand out (L2) */}
+                    <span
+                        className={cn(
+                            'text-[13.5px] font-medium truncate',
+                            n.isRead ? 'text-[#A3A2A1]' : 'text-[#EDEDEF]'
+                        )}
+                    >
+                        {n.title}
                     </span>
-                    {/* two lines of the message, most fit whole (L1) */}
-                    <span className="block text-[12.5px] leading-[1.4] text-[#919191] line-clamp-2">
-                        {n.message}
+                    <span className="shrink-0 flex items-center gap-[5px]">
+                        <span className="text-[11px] text-[#7B7A79]">{shortTime(n.createdAt)}</span>
+                        {!n.isRead && (
+                            <span
+                                aria-label="Unread"
+                                className="w-1.5 h-1.5 rounded-full bg-[#87B2F4]"
+                            />
+                        )}
                     </span>
-                    {action && (
-                        <span className="block">
-                            <button
-                                type="button"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={(e) => {
-                                    e.stopPropagation()
-                                    onPick(n)
-                                }}
-                                className="mt-1.5 h-8 px-3 rounded-lg border border-[#2E2D2C] bg-[#252525] active:bg-[#2C2C2C] text-[12.5px] font-medium text-[#E8E8E8] outline-none cursor-pointer"
-                            >
-                                {action}
-                            </button>
-                        </span>
-                    )}
+                </span>
+                {/* S3-B: one line of the message */}
+                <span className="block text-[12.5px] leading-[1.4] text-[#919191] truncate">
+                    {n.message}
                 </span>
             </div>
         </div>
@@ -684,22 +654,14 @@ const InboxList: React.FC<{
     }
     return (
         <div className="flex flex-col pb-2">
-            {groupByDay<Notification>(items).map((group) => (
-                <div key={group.label} className="flex flex-col">
-                    {/* M7-B: Today, Yesterday, Earlier */}
-                    <div className="px-2.5 pt-2.5 pb-0.5 text-[11.5px] font-medium text-[#8F8E8D]">
-                        {group.label}
-                    </div>
-                    {group.items.map((n) => (
-                        <InboxRow
-                            key={n.id}
-                            n={n}
-                            onPick={open}
-                            onToggleRead={onToggleRead}
-                            onDelete={onDelete}
-                        />
-                    ))}
-                </div>
+            {items.map((n) => (
+                <InboxRow
+                    key={n.id}
+                    n={n}
+                    onPick={open}
+                    onToggleRead={onToggleRead}
+                    onDelete={onDelete}
+                />
             ))}
             {hasMore && (
                 <button
@@ -959,7 +921,6 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
         )
         body = <SuperCrewSheetBody intro={superCrew} />
     } else if (level === 'inbox') {
-        const unreadMentions = unreadData?.mentions ?? 0
         header = (
             <>
                 <SheetHeader
@@ -983,17 +944,11 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                             className={cn(
                                 'pr-2.5 py-0.5 text-[13px] font-medium outline-none cursor-pointer',
                                 inboxFilter === value
-                                    ? 'text-[#EDEDED]'
-                                    : 'text-[#7B7A79] active:text-[#D6D5D4]'
+                                    ? 'text-[#EDEDEF]'
+                                    : 'text-[#8E8D8C] active:text-[#EDEDEF]'
                             )}
                         >
                             {value === 'all' ? 'All' : 'Mentions'}
-                            {/* M5-C: unread mentions */}
-                            {value === 'mentions' && unreadMentions > 0 && (
-                                <span className="ml-1 text-[11.5px] text-[#87B2F4]">
-                                    {unreadMentions > 99 ? '99+' : unreadMentions}
-                                </span>
-                            )}
                         </button>
                     ))}
                 </div>

@@ -38,7 +38,6 @@ const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { vncLoader } = await import('../src/features/preview/hooks/useComputerScreen')
 const { phoneBar, phoneZoom, clampZoomView, centreZoomOn } =
     await import('../src/features/preview/hooks/usePhoneZoom')
-const { XK, keysymOfChar, diffTyped } = await import('../src/features/preview/lib/computerKeys')
 const lib = await import('../src/features/preview/lib/computerScreen')
 const activity = await import('../src/features/preview/lib/computerActivity')
 const { DesktopWorkspace } = await import('../src/features/preview/components/DesktopWorkspace')
@@ -72,8 +71,6 @@ class FakeRfb {
     focusOnClick = false
     background = ''
     compressionLevel = 2
-    pasted: string[] = []
-    keys: Array<[number, string | null, boolean | undefined]> = []
     listeners: Record<string, Array<(event: any) => void>> = {}
     constructor(target: HTMLElement) {
         const canvas = document.createElement('canvas')
@@ -92,20 +89,9 @@ class FakeRfb {
     focus() {}
     blur() {}
     sendCredentials() {}
-    clipboardPasteFrom(text: string) {
-        this.pasted.push(text)
-    }
-    sendKey(keysym: number, code: string | null, down?: boolean) {
-        this.keys.push([keysym, code, down])
-    }
 }
 
 const latest = () => FakeRfb.all[FakeRfb.all.length - 1]!
-/** a key pressed and released, as the fake stream keeps it */
-const pressed = (keysym: number, code: string | null) => [
-    [keysym, code, true],
-    [keysym, code, false],
-]
 
 const eventListeners = new Set<(event: unknown) => void>()
 const emit = (event: unknown) => eventListeners.forEach((listener) => listener(event))
@@ -207,9 +193,8 @@ beforeEach(() => {
                 eventListeners.delete(onEvent)
             }
         }),
-        spyOn(screenAPI, 'state').mockResolvedValue({ status: 'live', mode: 'agent' }),
+        spyOn(screenAPI, 'state').mockResolvedValue({ status: 'live' }),
         spyOn(screenAPI, 'ticket').mockResolvedValue(ticket),
-        spyOn(screenAPI, 'control').mockImplementation(async (_id, mode) => ({ mode })),
         spyOn(vncLoader, 'load').mockResolvedValue(FakeRfb as any),
         spyOn(vncLoader, 'openSocket').mockImplementation(
             (url: string) => new FakeSocket(url) as unknown as WebSocket
@@ -436,252 +421,17 @@ describe('MB2-B: reading a small screen', () => {
     })
 })
 
-describe('MB4-B: a phone takes the screen', () => {
-    const takeScreen = async () => {
+describe('TK1-B: a phone only watches', () => {
+    it('no Agent | You, no key row: the stream is view only and takes no focus', async () => {
         await live()
-        fireEvent.click(screen.getByRole('button', { name: 'You' }))
-        await waitFor(() => expect(latest().viewOnly).toBe(false))
-    }
-
-    it('Agent | You is there on a phone; You asks the server and the stream takes touches', async () => {
-        await live()
-        expect(screen.getByTestId('computer-control-switch')).toBeDefined()
-        expect(latest().viewOnly).toBe(true)
+        expect(screen.queryByRole('button', { name: 'You' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Give back' })).toBeNull()
         expect(screen.queryByTestId('computer-key-row')).toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'You' }))
-        await waitFor(() => expect(latest().viewOnly).toBe(false))
-        expect((screenAPI.control as any).mock.calls[0]).toEqual(['s1', 'user'])
-        expect(frame().getAttribute('data-control')).toBe('user')
-        expect(screen.getByTestId('computer-now').textContent).toBe(
-            'You have the screen · the agent waits'
-        )
-        // the browser leaves every touch on the screen to noVNC
-        expect(frame().className).toContain('touch-none')
-    })
-
-    it("another tab's take over reaches the phone's stream too (no phone rule)", async () => {
-        await live()
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-        expect(latest().viewOnly).toBe(false)
-        expect(screen.getByTestId('computer-key-row')).toBeDefined()
-    })
-
-    it('the zoom of a user who has the screen is a larger box, never a transform', async () => {
-        await live()
-        // a watched screen, zoomed with a transform
-        tap(frame(), { x: 100, y: 100 })
-        tap(frame(), { x: 100, y: 100 })
-        expect(zoomed().style.transform).toContain('scale(2.5)')
-        // while it only watches, the canvas fills its box whatever noVNC measured under that
-        expect(screen.getByTestId('computer-vnc').className).toContain('[&_canvas]:w-full!')
-        const fitsBefore = latest().fits
-
-        fireEvent.click(screen.getByRole('button', { name: 'You' }))
-        await waitFor(() => expect(latest().viewOnly).toBe(false))
-        // noVNC reads a touch from the canvas's place on the page and its own scale: no
-        // transform may sit between them
-        expect(zoomed().style.transform).toBe('')
-        expect(zoomed().getAttribute('style')).toBeNull()
-        // and its canvas has the size noVNC gives it, measured again with the transform gone
-        expect(screen.getByTestId('computer-vnc').className).not.toContain('canvas')
-        expect(latest().fits).toBe(fitsBefore + 1)
-        // 2x of the fitted 389x292 box, in the stage that scrolls
-        expect(frame().style.width).toBe('778px')
-        expect(frame().style.height).toBe('584px')
-        expect(screen.getByTestId('computer-stage').className).toContain('overflow-auto')
-        // it starts where the watched view looked: (100, 100), now (200, 200), in the middle
-        // of the 390x292 stage
-        expect(screen.getByTestId('computer-stage').scrollLeft).toBe(5)
-        expect(screen.getByTestId('computer-stage').scrollTop).toBe(54)
-        // touches are the computer's: the watch zoom's own handlers are gone
-        tap(frame(), { x: 100, y: 100 })
-        tap(frame(), { x: 100, y: 100 })
-        expect(zoomed().getAttribute('style')).toBeNull()
-        expect(screen.queryByTestId('computer-follow')).toBeNull()
-        expect(screen.queryByTestId('computer-turn')).toBeNull()
-    })
-
-    it('the view moves with arrows at its edges; 2× in the key row shows all of it', async () => {
-        await takeScreen()
-        const stage = screen.getByTestId('computer-stage')
-        // the middle of the 778x584 box in the 390x292 stage
-        expect(stage.scrollLeft).toBe(194)
-        expect(stage.scrollTop).toBe(146)
-        for (const name of ['left', 'right', 'up', 'down']) {
-            expect(screen.getByTestId(`computer-pan-${name}`)).toBeDefined()
-        }
-        fireEvent.click(screen.getByTestId('computer-pan-left'))
-        expect(stage.scrollLeft).toBe(0)
-        expect(screen.queryByTestId('computer-pan-left')).toBeNull()
-        expect(screen.getByTestId('computer-pan-right')).toBeDefined()
-
-        // in the key row, so nothing but the arrows sits on a screen the user works on
-        const zoomKey = screen.getByTestId('computer-control-zoom')
-        expect(screen.getByTestId('computer-key-row').contains(zoomKey)).toBe(true)
-        expect(zoomKey.getAttribute('aria-pressed')).toBe('true')
-        fireEvent.click(zoomKey)
-        expect(frame().style.width).toBe('389px')
-        expect(zoomKey.getAttribute('aria-pressed')).toBe('false')
-        expect(screen.queryByTestId('computer-pan-right')).toBeNull()
-        fireEvent.click(zoomKey)
-        expect(frame().style.width).toBe('778px')
-    })
-
-    it('the key row sends Esc, Tab, Enter and the arrows as keysyms', async () => {
-        await takeScreen()
-        const row = screen.getByTestId('computer-key-row')
-        expect(Array.from(row.querySelectorAll('button')).map((key) => key.textContent)).toEqual([
-            '⌨',
-            'Paste',
-            'Esc',
-            'Tab',
-            'Enter',
-            '◀',
-            '▲',
-            '▼',
-            '▶',
-            '2×',
-        ])
-        const keys: Array<[string, number, string]> = [
-            ['Esc', 0xff1b, 'Escape'],
-            ['Tab', 0xff09, 'Tab'],
-            ['Enter', 0xff0d, 'Enter'],
-            ['Left', 0xff51, 'ArrowLeft'],
-            ['Up', 0xff52, 'ArrowUp'],
-            ['Down', 0xff54, 'ArrowDown'],
-            ['Right', 0xff53, 'ArrowRight'],
-        ]
-        for (const [name, keysym, code] of keys) {
-            latest().keys = []
-            fireEvent.click(screen.getByRole('button', { name }))
-            expect(latest().keys).toEqual(pressed(keysym, code) as any)
-        }
-    })
-
-    it('⌨ opens the keyboard on a hidden 16 px field; what is typed goes as keys', async () => {
-        await takeScreen()
-        const input = screen.getByTestId('computer-keyboard-input') as HTMLInputElement
-        // 16 px: iOS does not zoom the page for it
-        expect(input.style.fontSize).toBe('16px')
-        expect(input.className).toContain('opacity-0')
-        expect(latest().focusOnClick).toBe(true)
-        fireEvent.click(screen.getByRole('button', { name: 'Keyboard' }))
-        expect(document.activeElement).toBe(input)
-        // a tap on the screen keeps the phone's keyboard: noVNC does not take the focus
+        expect(latest().viewOnly).toBe(true)
         expect(latest().focusOnClick).toBe(false)
-        expect(screen.getByRole('button', { name: 'Keyboard' }).getAttribute('aria-pressed')).toBe(
-            'true'
-        )
-
-        const base = input.value
-        latest().keys = []
-        fireEvent.input(input, { target: { value: `${base}Hi é` } })
-        expect(latest().keys).toEqual([
-            ...pressed(0x48, null),
-            ...pressed(0x69, null),
-            ...pressed(0x20, null),
-            ...pressed(0xe9, null),
-        ] as any)
-        // the field is as before after each send
-        expect(input.value).toBe(base)
-
-        // Backspace takes a character of the field away
-        latest().keys = []
-        fireEvent.input(input, { target: { value: base.slice(0, -1) } })
-        expect(latest().keys).toEqual(pressed(XK.BackSpace, 'Backspace') as any)
-        expect(input.value).toBe(base)
-
-        // Enter and Backspace of a keyboard that names its keys
-        latest().keys = []
-        fireEvent.keyDown(input, { key: 'Enter' })
-        fireEvent.keyDown(input, { key: 'Backspace' })
-        fireEvent.keyDown(input, { key: 'Unidentified' })
-        expect(latest().keys).toEqual([
-            ...pressed(XK.Return, 'Enter'),
-            ...pressed(XK.BackSpace, 'Backspace'),
-        ] as any)
-
-        // the same button closes it; noVNC takes the focus on a touch again
-        fireEvent.click(screen.getByRole('button', { name: 'Keyboard' }))
-        expect(document.activeElement).not.toBe(input)
-        expect(latest().focusOnClick).toBe(true)
-    })
-
-    it('a word the keyboard still writes sends only its changes (Android)', async () => {
-        await takeScreen()
-        const input = screen.getByTestId('computer-keyboard-input') as HTMLInputElement
-        const base = input.value
-        latest().keys = []
-        fireEvent.compositionStart(input)
-        fireEvent.input(input, { target: { value: `${base}t` } })
-        fireEvent.input(input, { target: { value: `${base}te` } })
-        // the keyboard corrects the word: one character back, two new
-        fireEvent.input(input, { target: { value: `${base}that` } })
-        expect(latest().keys).toEqual([
-            ...pressed(0x74, null),
-            ...pressed(0x65, null),
-            ...pressed(XK.BackSpace, 'Backspace'),
-            ...pressed(0x68, null),
-            ...pressed(0x61, null),
-            ...pressed(0x74, null),
-        ] as any)
-        expect(input.value).toBe(`${base}that`)
-        fireEvent.compositionEnd(input)
-        await waitFor(() => expect(input.value).toBe(base))
-    })
-
-    it("Paste puts the phone's clipboard on the computer, then ctrl+v", async () => {
-        const readText = async () => 'from the phone'
-        const before = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-        Object.defineProperty(navigator, 'clipboard', { value: { readText }, configurable: true })
-        try {
-            await takeScreen()
-            latest().keys = []
-            fireEvent.click(screen.getByRole('button', { name: 'Paste' }))
-            await waitFor(() => expect(latest().pasted).toEqual(['from the phone']))
-            expect(latest().keys.map(([keysym, , down]) => [keysym, down])).toEqual([
-                [0xffe3, true],
-                [0x76, true],
-                [0x76, false],
-                [0xffe3, false],
-            ])
-        } finally {
-            if (before) Object.defineProperty(navigator, 'clipboard', before)
-            else delete (navigator as any).clipboard
-        }
-    })
-
-    it('Give back in the line and Agent in the switch return the screen', async () => {
-        await takeScreen()
-        fireEvent.click(screen.getByRole('button', { name: 'Give back' }))
-        await waitFor(() => expect(latest().viewOnly).toBe(true))
-        expect((screenAPI.control as any).mock.calls[1]).toEqual(['s1', 'agent'])
-        expect(screen.queryByTestId('computer-key-row')).toBeNull()
-        expect(frame().style.width).toBe('389px')
-
-        fireEvent.click(screen.getByRole('button', { name: 'You' }))
-        await waitFor(() => expect(latest().viewOnly).toBe(false))
-        fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
-        await waitFor(() => expect(latest().viewOnly).toBe(true))
-    })
-
-    it('Esc twice is the desktop only: on a phone it gives nothing back', async () => {
-        await takeScreen()
-        const calls = (screenAPI.control as any).mock.calls.length
-        fireEvent.keyDown(frame(), { key: 'Escape' })
-        fireEvent.keyDown(frame(), { key: 'Escape' })
-        await wait(20)
-        expect((screenAPI.control as any).mock.calls.length).toBe(calls)
-    })
-
-    it('nothing is sent while the agent has the screen', async () => {
-        await live()
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-        const row = screen.getByTestId('computer-key-row')
-        expect(row).toBeDefined()
-        act(() => emit({ type: 'ScreenControl', mode: 'agent' }))
-        expect(screen.queryByTestId('computer-key-row')).toBeNull()
-        expect(latest().viewOnly).toBe(true)
+        // the browser leaves every touch on the screen to the watch zoom
+        expect(frame().className).toContain('touch-none')
+        expect(screen.getByTestId('computer-vnc').className).toContain('[&_canvas]:w-full!')
     })
 })
 
@@ -691,7 +441,7 @@ describe('MB3-B: a phone turned sideways', () => {
         setSizes({ width: 844, height: 390 })
     })
 
-    it('the screen is alone and full, with one floating bar: words, Steps, the switch, ⋯', async () => {
+    it('the screen is alone and full, with one floating bar: words, Steps, ⋯', async () => {
         withSteps(['Opened /import', 'Clicked Import'])
         await live()
         await waitFor(() =>
@@ -705,8 +455,8 @@ describe('MB3-B: a phone turned sideways', () => {
         expect(screen.queryByTestId('computer-step-list')).toBeNull()
         expect(screen.queryByTestId('browser-steps')).toBeNull()
         const bar = screen.getByTestId('computer-floating-bar')
-        expect(bar.querySelector('[data-testid="computer-control-switch"]')).not.toBeNull()
         expect(bar.querySelector('[aria-label="More for the computer"]')).not.toBeNull()
+        expect(screen.queryByRole('button', { name: 'You' })).toBeNull()
         expect(screen.getAllByRole('button', { name: 'More for the computer' }).length).toBe(1)
         expect(screen.getByTestId('computer-floating-words').textContent).toBe('Ready')
         expect(screen.queryByTestId('computer-turn-leave')).toBeNull()
@@ -768,23 +518,10 @@ describe('MB3-B: a phone turned sideways', () => {
         await wait(120)
         expect(bar.getAttribute('data-hidden')).toBeNull()
     })
-
-    it('You in the floating bar takes the screen; the keys float over the bar', async () => {
-        phoneBar.hideMs = 40
-        await live()
-        fireEvent.click(screen.getByRole('button', { name: 'You' }))
-        await waitFor(() => expect(latest().viewOnly).toBe(false))
-        const bar = screen.getByTestId('computer-floating-bar')
-        expect(bar.querySelector('[data-testid="computer-key-row"]')).not.toBeNull()
-        expect(zoomed().getAttribute('style')).toBeNull()
-        // it holds the switch and the keys: it stays
-        await wait(120)
-        expect(bar.getAttribute('data-hidden')).toBeNull()
-    })
 })
 
 describe('MB3-C: the sideways view on a phone held upright', () => {
-    it('⤢ turns the view with CSS; it only watches; ✕ leaves', async () => {
+    it('full screen turns the view with CSS where the page cannot go full screen; it only watches; leave ends it', async () => {
         withSteps(['Opened /import'])
         await live()
         const wrap = () => screen.getByTestId('computer-stage').parentElement as HTMLElement
@@ -796,10 +533,8 @@ describe('MB3-C: the sideways view on a phone held upright', () => {
         expect(wrap().style.transform).toBe('rotate(90deg) translateY(-100%)')
         expect(wrap().className).toContain('origin-top-left')
         expect(wrap().className).toContain('fixed')
-        // the same bar as sideways, with no Agent | You
+        // the same bar as sideways
         const bar = screen.getByTestId('computer-floating-bar')
-        expect(screen.queryByTestId('computer-control-switch')).toBeNull()
-        expect(screen.queryByRole('button', { name: 'You' })).toBeNull()
         expect(bar.querySelector('[data-testid="computer-floating-steps"]')).not.toBeNull()
         expect(screen.queryByTestId('computer-line')).toBeNull()
         expect(screen.queryByTestId('computer-step-list')).toBeNull()
@@ -807,19 +542,42 @@ describe('MB3-C: the sideways view on a phone held upright', () => {
 
         fireEvent.click(screen.getByTestId('computer-turn-leave'))
         expect(wrap().getAttribute('data-turned')).toBeNull()
-        expect(screen.getByTestId('computer-control-switch')).toBeDefined()
         expect(screen.getByTestId('computer-line')).toBeDefined()
     })
 
-    it('a take over from another tab ends the turned view before touches go anywhere', async () => {
+    it('full screen goes real full screen and turns the phone where the browser allows it', async () => {
         await live()
-        fireEvent.click(screen.getByTestId('computer-turn'))
-        act(() => emit({ type: 'ScreenControl', mode: 'user' }))
-        const wrap = screen.getByTestId('computer-stage').parentElement as HTMLElement
-        expect(wrap.getAttribute('data-turned')).toBeNull()
-        expect(latest().viewOnly).toBe(false)
-        // and there is no way into it while the user has the screen
-        expect(screen.queryByTestId('computer-turn')).toBeNull()
+        const root = screen.getByTestId('desktop-workspace')
+        const calls: string[] = []
+        const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+        const savedRequest = proto.requestFullscreen
+        // happy-dom has no screen.orientation
+        const savedOrientation = Object.getOwnPropertyDescriptor(window.screen, 'orientation')
+        const orientation: Record<string, unknown> = {}
+        Object.defineProperty(window.screen, 'orientation', {
+            value: orientation,
+            configurable: true,
+        })
+        proto.requestFullscreen = function (this: HTMLElement) {
+            calls.push(this === root ? 'full screen: tab' : 'full screen: other')
+            return Promise.resolve()
+        }
+        orientation.lock = (to: string) => {
+            calls.push(`lock: ${to}`)
+            return Promise.resolve()
+        }
+        try {
+            fireEvent.click(screen.getByTestId('computer-turn'))
+            await waitFor(() => expect(calls).toEqual(['full screen: tab', 'lock: landscape']))
+            // the phone turns for real: no CSS turn
+            const wrap = screen.getByTestId('computer-stage').parentElement as HTMLElement
+            expect(wrap.getAttribute('data-turned')).toBeNull()
+        } finally {
+            proto.requestFullscreen = savedRequest
+            if (savedOrientation)
+                Object.defineProperty(window.screen, 'orientation', savedOrientation)
+            else delete (window.screen as unknown as Record<string, unknown>).orientation
+        }
     })
 
     it('a double tap in the turned view reads the touch along the turned axes', async () => {
@@ -854,11 +612,10 @@ describe('MB6: every state on a phone', () => {
         await waitFor(() => expect(screen.getByTestId('computer-connecting')).toBeDefined(), {
             timeout: 3000,
         })
-        expect(screen.getByRole('button', { name: 'You' }).hasAttribute('disabled')).toBe(true)
     })
 
     it('upright: a screen that starts for the first time shows the wallpaper', async () => {
-        ;(screenAPI.state as any).mockResolvedValue({ status: 'starting', mode: 'agent' })
+        ;(screenAPI.state as any).mockResolvedValue({ status: 'starting' })
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
         await waitFor(() => expect(screen.getByTestId('computer-start-screen')).toBeDefined())
         expect(screen.getByTestId('computer-wallpaper')).toBeDefined()
@@ -914,44 +671,9 @@ describe('a desktop width is as it was', () => {
         tap(frame(), { x: 100, y: 100 })
         expect(zoomed().getAttribute('style')).toBeNull()
     })
-
-    it('You: the same box, no key row, no zoom chip, Esc twice in the line', async () => {
-        await live()
-        fireEvent.click(screen.getByRole('button', { name: 'You' }))
-        await waitFor(() => expect(latest().viewOnly).toBe(false))
-        expect(frame().style.width).toBe('800px')
-        expect(screen.queryByTestId('computer-key-row')).toBeNull()
-        expect(screen.queryByTestId('computer-control-zoom')).toBeNull()
-        expect(screen.queryByTestId('computer-pan-right')).toBeNull()
-        expect(screen.getByTestId('computer-now').textContent).toBe(
-            'You have the screen · the agent waits · Esc twice to give it back'
-        )
-        expect(latest().focusOnClick).toBe(true)
-    })
 })
 
-describe('the keys and the zoom, by themselves', () => {
-    it('keysymOfChar: Latin-1 is its own code, the rest is 0x01000000 + the code point', () => {
-        expect(keysymOfChar('a')).toBe(0x61)
-        expect(keysymOfChar('A')).toBe(0x41)
-        expect(keysymOfChar(' ')).toBe(0x20)
-        expect(keysymOfChar('é')).toBe(0xe9)
-        expect(keysymOfChar('€')).toBe(0x010020ac)
-        expect(keysymOfChar('😀')).toBe(0x0101f600)
-        expect(keysymOfChar('\n')).toBe(XK.Return)
-        expect(keysymOfChar('\t')).toBe(XK.Tab)
-        expect(keysymOfChar('\u0007')).toBeNull()
-    })
-
-    it('diffTyped: what was taken from the end and what was put there', () => {
-        expect(diffTyped('____', '____a')).toEqual({ backspaces: 0, text: 'a' })
-        expect(diffTyped('____', '___')).toEqual({ backspaces: 1, text: '' })
-        expect(diffTyped('____teh', '____the ')).toEqual({ backspaces: 2, text: 'he ' })
-        expect(diffTyped('____', '____')).toEqual({ backspaces: 0, text: '' })
-        // one Backspace for one emoji
-        expect(diffTyped('____😀', '____')).toEqual({ backspaces: 1, text: '' })
-    })
-
+describe('the zoom, by itself', () => {
     it('the zoomed view stays between 1x and 4x and inside the picture', () => {
         const box = { width: 400, height: 300 }
         expect(clampZoomView({ scale: 0.5, x: -10, y: -10 }, box)).toEqual({ scale: 1, x: 0, y: 0 })
@@ -966,7 +688,7 @@ describe('the keys and the zoom, by themselves', () => {
     })
 })
 
-describe('what noVNC 1.7.0 does with a touch (why the user never zooms with a transform)', () => {
+describe('what noVNC 1.7.0 does with a touch (why the watch zoom is a transform)', () => {
     const core = join(import.meta.dir, '../../../node_modules/@novnc/novnc/core')
     const read = (file: string) => readFileSync(join(core, file), 'utf8')
 

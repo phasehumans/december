@@ -240,65 +240,6 @@ export const ComputerStateCard: React.FC<{
 }
 
 /**
- * SW1-B: who has the screen, one click either way. 13 px words in a 28 px box with a thin
- * edge; the lit side slides across (150 ms). `nudge` counts the clicks on a screen the agent
- * has: each one flashes the edge twice (TO1-B)
- */
-export const ComputerSwitch: React.FC<{
-    hasControl: boolean
-    canTake: boolean
-    isBusy: boolean
-    error?: string | null
-    nudge?: number
-    onAgent: () => void
-    onUser: () => void
-}> = ({ hasControl, canTake, isBusy, error, nudge = 0, onAgent, onUser }) => (
-    <div
-        key={nudge}
-        data-testid="computer-control-switch"
-        className={cn(
-            'relative grid h-7 shrink-0 grid-cols-2 rounded-[8px] bg-[#1E1E1E] p-[3px] text-[13px] font-medium shadow-[inset_0_0_0_1px_#2B2A2D]',
-            nudge > 0 && 'computer-nudge'
-        )}
-    >
-        <span
-            aria-hidden
-            className={cn(
-                'absolute bottom-[3px] left-[3px] top-[3px] w-[calc(50%-3px)] rounded-[6px] transition-[transform,background-color] duration-150 motion-reduce:transition-none',
-                hasControl ? 'translate-x-full bg-[#24406E]' : 'bg-[#333231]'
-            )}
-        />
-        <button
-            type="button"
-            aria-pressed={!hasControl}
-            disabled={isBusy || !hasControl}
-            onClick={onAgent}
-            className={cn(
-                'relative z-[1] rounded-[6px] px-3.5 outline-none transition-colors cursor-pointer disabled:cursor-default focus-visible:ring-1 focus-visible:ring-[#87B2F4]',
-                hasControl ? 'text-[#8E8D8C] hover:text-white' : 'text-white'
-            )}
-        >
-            Agent
-        </button>
-        <button
-            type="button"
-            aria-pressed={hasControl}
-            title={error ?? undefined}
-            disabled={isBusy || hasControl || !canTake}
-            onClick={onUser}
-            className={cn(
-                'relative z-[1] rounded-[6px] px-3.5 outline-none transition-colors cursor-pointer disabled:cursor-default focus-visible:ring-1 focus-visible:ring-[#87B2F4]',
-                hasControl ? 'text-[#E2EDFF]' : 'text-[#8E8D8C] hover:text-white',
-                !hasControl && !canTake && 'opacity-50',
-                error && 'text-[#F87171]'
-            )}
-        >
-            You
-        </button>
-    </div>
-)
-
-/**
  * RC2-A: the agent's pointer, drawn over the stream at its last mouse place, with a ring on
  * a click. The ring is keyed by the step, so each click draws it again.
  */
@@ -355,7 +296,7 @@ export const ComputerPresencePill: React.FC = () => (
     </div>
 )
 
-/** a button in the line under the screen (Steps, Give back, Try now) */
+/** a button in the line under the screen (Steps, Try now) */
 export const computerLineButtonClass =
     'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] border border-[#383736] bg-[#262626] px-2.5 text-[12px] font-medium text-white hover:bg-[#2F2F2F] transition-colors cursor-pointer outline-none focus-visible:border-[#87B2F4] disabled:opacity-60 disabled:cursor-default'
 
@@ -545,50 +486,11 @@ export const ComputerStepPictures: React.FC<{
     )
 }
 
-/**
- * CT5-B (back on the user's word, 2026-12-14): pointing at an idle screen shows Take over in
- * the middle; a click anywhere on it takes over. Never while the agent works: a click then
- * only says how to take the screen (TO1-B)
- */
-export const ComputerTakeOver: React.FC<{ onTakeOver: () => void; isBusy: boolean }> = ({
-    onTakeOver,
-    isBusy,
-}) => (
-    <div
-        data-testid="computer-take-over"
-        onClick={() => {
-            if (!isBusy) onTakeOver()
-        }}
-        className={cn(
-            'group/take absolute inset-0 z-10 flex items-center justify-center',
-            !isBusy && 'cursor-pointer'
-        )}
-    >
-        <button
-            type="button"
-            disabled={isBusy}
-            onClick={(event) => {
-                event.stopPropagation()
-                onTakeOver()
-            }}
-            className="rounded-md bg-[#0066F5] px-3 py-1.5 text-[12.5px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.5)] opacity-0 transition-opacity group-hover/take:opacity-100 focus-visible:opacity-100 cursor-pointer outline-none disabled:cursor-default"
-        >
-            Take over
-        </button>
-    </div>
-)
-
-/** DT7-A: the short hint when control starts, and other short notes over the screen */
-export const ComputerNote: React.FC<{ text: string; tone?: 'blue' | 'plain' }> = ({
-    text,
-    tone = 'plain',
-}) => (
+/** a short note over the screen (Copied, Saved to Artifacts, an error) */
+export const ComputerNote: React.FC<{ text: string }> = ({ text }) => (
     <div
         role="status"
-        className={cn(
-            'pointer-events-none absolute left-1/2 top-2.5 z-30 -translate-x-1/2 rounded-[7px] px-2.5 py-1 text-[11.5px] whitespace-nowrap',
-            tone === 'blue' ? 'bg-[#1F3354] text-[#CFE0FF]' : 'bg-[#262626] text-[#D6D5D4]'
-        )}
+        className="pointer-events-none absolute left-1/2 top-2.5 z-30 -translate-x-1/2 rounded-[7px] bg-[#262626] px-2.5 py-1 text-[11.5px] whitespace-nowrap text-[#D6D5D4]"
     >
         {text}
     </div>

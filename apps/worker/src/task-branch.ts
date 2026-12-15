@@ -1,5 +1,6 @@
 import { prisma } from '@december/database'
 
+import { markSessionStartCommand } from './git-diff'
 import { shellQuote as sh } from './shell-quote'
 
 /**
@@ -239,6 +240,20 @@ export const announceReplacedSandbox = async (data: {
 }
 
 /**
+ * Marks the commit the sandbox starts from, so the changes tab keeps every turn's work after
+ * the end-of-turn commits even when the base branch cannot be read. It never throws: a repo
+ * with no commit yet cannot be marked.
+ */
+export const markSessionStart = async (sandbox: SandboxLike | null | undefined) => {
+    if (!sandbox?.commands?.run) return
+    try {
+        await sandbox.commands.run(markSessionStartCommand(), { cwd: WORKSPACE })
+    } catch {
+        // Intentionally swallowed: no commit to mark yet, the diff starts from the empty tree
+    }
+}
+
+/**
  * The branch step of a new sandbox, after the clone (or the `git init` of a session with
  * no repository) and before the first `git checkout -B` of the task branch: that checkout
  * changes nothing once the branch is restored. Returns the words for the agent when this
@@ -266,6 +281,8 @@ export const settleTaskBranch = async (data: {
 }): Promise<string | null> => {
     const { sandbox, sessionId, sandboxId, previousSandboxId, hasRepo, branchStepDone } = data
     const { branch, baseBranch, runFollows, publish, save, envs, tries, waitMs } = data
+    // before the restore: the start is the base the clone checked out, not the pushed work
+    await markSessionStart(sandbox)
     const work: SandboxWorkState = branchStepDone
         ? 'unknown'
         : hasRepo

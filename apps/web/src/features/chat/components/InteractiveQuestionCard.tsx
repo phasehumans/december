@@ -21,7 +21,18 @@ export interface InteractiveQuestionCardProps {
     initialAnswer?: string | string[]
     /** a small grey line over the first question (Spend limit); none for the agent's questions */
     title?: string
+    /**
+     * sends the answer in place of the socket and the API: a parked question (ST6-B), whose
+     * run ended, is answered with a normal message that starts the next run
+     */
+    onSubmitAnswer?: (answer: string | string[]) => void
 }
+
+/** the words of an answer: the picked options, with no "(Recommended)" mark */
+export const formatQuestionAnswer = (answer: string | string[]): string =>
+    (Array.isArray(answer) ? answer : [answer])
+        .map((a) => String(a).replace(/^\(Recommended\)\s*/, ''))
+        .join(', ')
 
 export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = ({
     sessionId,
@@ -31,6 +42,7 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
     disabled = false,
     initialAnswer,
     title,
+    onSubmitAnswer,
 }) => {
     const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string[]>>({})
     const [submittedAnswer, setSubmittedAnswer] = useState<string | string[] | null>(
@@ -58,6 +70,13 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
 
     const submitFinalAnswer = async (answerPayload: string | string[]) => {
         setIsSubmitting(true)
+        if (onSubmitAnswer) {
+            onSubmitAnswer(answerPayload)
+            setSubmittedAnswer(answerPayload)
+            onAnswerSubmitted?.(answerPayload)
+            setIsSubmitting(false)
+            return
+        }
         try {
             // 1. Submit via WebSocket if connected
             try {
@@ -105,11 +124,6 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
             : submittedAnswer === rawOpt || submittedAnswer === cleanLabel
     }
 
-    const answerText = (ans: string | string[]) =>
-        (Array.isArray(ans) ? ans : [ans])
-            .map((a) => String(a).replace(/^\(Recommended\)\s*/, ''))
-            .join(', ')
-
     // the same quiet card as the error card in the chat: grey box, the question as the title
     return (
         <div
@@ -142,7 +156,9 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                     className="w-3.5 h-3.5 shrink-0 text-[#8E8D8C]"
                                     strokeWidth={2}
                                 />
-                                <span className="min-w-0">{answerText(submittedAnswer)}</span>
+                                <span className="min-w-0">
+                                    {formatQuestionAnswer(submittedAnswer)}
+                                </span>
                             </div>
                         ) : (
                             <div

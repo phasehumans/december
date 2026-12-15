@@ -24,8 +24,8 @@ export type ChatRow =
     | { type: 'notice'; key: string; message: Message; text: string }
 
 /**
- * notices the server saves for the agent but the chat does not show (CU-A): "You used the
- * computer · 4 min" after a take over. The agent still reads them
+ * notices the chat does not show (CU-A): "You used the computer · 4 min" after a take over.
+ * The server makes none since TK1-B; old saved rows stay hidden
  */
 const HIDDEN_NOTICE_KINDS = new Set(['screen_control'])
 
@@ -107,6 +107,8 @@ export type TurnItem =
     | { kind: 'text'; key: string; content: string }
     | { kind: 'compaction'; key: string; summary: string }
     | { kind: 'interrupt'; key: string }
+    /** ST1-B: the run used all its steps; the row offers Continue */
+    | { kind: 'step_limit'; key: string }
     | { kind: 'error'; key: string; error: string; facts: RunErrorFacts }
 
 const isStep = (item: TurnItem) =>
@@ -244,6 +246,11 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
                     items.push({ kind: 'interrupt', key })
                     return
                 }
+                case 'step_limit': {
+                    endExplore()
+                    items.push({ kind: 'step_limit', key })
+                    return
+                }
                 case 'error': {
                     endExplore()
                     items.push({
@@ -271,25 +278,34 @@ export interface FinishedTurnLayout {
     questions: TurnItem[]
     /** the text after the last step */
     reply: TurnItem[]
-    /** errors and the stop notice, after the reply */
+    /** errors, the stop notice and the step limit, after the reply */
     tail: TurnItem[]
 }
 
+/** the rows after the reply: what went wrong, the stop notice and the step limit */
+const isTailItem = (item: TurnItem) =>
+    item.kind === 'error' || item.kind === 'interrupt' || item.kind === 'step_limit'
+
 /** a finished turn: its steps fold away, the reply and what went wrong stay in view */
 export const layoutFinishedTurn = (items: TurnItem[]): FinishedTurnLayout => {
-    const tail = items.filter((item) => item.kind === 'error' || item.kind === 'interrupt')
+    const tail = items.filter(isTailItem)
     const questions = items.filter((item) => item.kind === 'question')
-    const rest = items.filter(
-        (item) => item.kind !== 'error' && item.kind !== 'interrupt' && item.kind !== 'question'
-    )
+    const rest = items.filter((item) => !isTailItem(item) && item.kind !== 'question')
     let replyStart = rest.length
     while (replyStart > 0 && rest[replyStart - 1]!.kind === 'text') replyStart--
     const steps = rest.slice(0, replyStart)
+    let reply = rest.slice(replyStart)
+    // T2-B: the turn ended on a step (older turns, before the end-of-turn reply). its last
+    // text shows under the closed row too, so the turn does not end with no words
+    if (reply.length === 0) {
+        const lastText = [...steps].reverse().find((item) => item.kind === 'text')
+        if (lastText) reply = [lastText]
+    }
     return {
         steps,
         stepCount: steps.reduce((sum, item) => sum + stepsIn(item), 0),
         questions,
-        reply: rest.slice(replyStart),
+        reply,
         tail,
     }
 }

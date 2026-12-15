@@ -6,10 +6,8 @@
  * are scaled down to fit inside 1280x800, and the points it gives (in the screenshot's
  * pixels) are scaled back up to screen pixels, like Anthropic's reference computer use tool. It is offered only to models that read images, and the
  * agent prompt says to use browser_action for web pages first. The tool runs in the worker,
- * never in the sandbox, and the CLI does not have it.
- *
- * While the user holds the screen (Take over, `screen_control:<id>` = user), it does
- * nothing. After the user gives the screen back, its next result says so.
+ * never in the sandbox, and the CLI does not have it. The screen is the agent's alone: the
+ * user only watches it (TK1-B).
  */
 import { randomUUID } from 'node:crypto'
 
@@ -25,8 +23,14 @@ import {
     toRealScreenPoint,
 } from '@december/shared'
 
-import { artifactSharedEvent, prismaArtifactStore, storeArtifact } from './artifacts'
+import {
+    artifactSharedEvent,
+    prismaArtifactStore,
+    saveScreenshotArtifact,
+    storeArtifact,
+} from './artifacts'
 import { recordBrowserStep } from './browser-steps'
+import { maskSecretValues, secretRefName } from './sandbox-secrets'
 import { readScreenNow } from './screen-sleep'
 import { shellQuote } from './shell-quote'
 
@@ -37,19 +41,25 @@ export const COMPUTER_TOOL_NAME = 'computer'
 
 /** the one line of the cloud run prompt about the tool */
 export const COMPUTER_PROMPT_LINE =
-    'Use browser_action for web pages first. Use computer for anything else on the screen (file pickers, dialogs, desktop apps). Record the screen (computer start_recording, then stop_recording) only when you test an app on the screen or the user asks for a recording.'
+    'Use browser_action for web pages first. Use computer for anything else on the screen (file pickers, dialogs, desktop apps). Record the screen (computer start_recording, then stop_recording) only when you test an app on the screen or the user asks for a recording. The user only watches the screen and cannot type on it. For a sign-in code or password, ask with ask_question and wait.'
+
+/**
+ * AP2 + AP3 + AP5: the agent installs an app when a task needs it. `user` has sudo with no
+ * password; the image has no apt lists, so `apt-get update` comes first. Playwright's
+ * browsers live in /opt/ms-playwright (root's cache points there), so the install needs sudo
+ */
+export const SANDBOX_APPS_PROMPT_LINE =
+    'You can install apps with sudo: run `sudo apt-get update` first, then `sudo apt-get install -y <package>` (for example libreoffice, to look at a .docx, .xlsx or .pptx you made), or `sudo playwright install --with-deps firefox` to test in Firefox. New apps show in the dock.'
+
+/**
+ * SG1-B + SG2-A: the repo's test login from the Secrets page. A value is typed as its
+ * "$NAME" (browser_action and computer fill it in from the sandbox), so it never shows
+ */
+export const TEST_LOGIN_PROMPT_LINE =
+    'To test a sign-in, prefer the repo\'s seed user; else, if TEST_LOGIN_EMAIL is set, sign in with TEST_LOGIN_EMAIL / TEST_LOGIN_PASSWORD, and make a 2FA code with `oathtool --totp -b "$TEST_LOGIN_TOTP"`. Never print these values; type them with browser_action or computer by giving the text "$TEST_LOGIN_EMAIL" or "$TEST_LOGIN_PASSWORD" (any secret works this way: the sandbox types its value).'
 
 export const SCREEN_WIDTH = 1024
 export const SCREEN_HEIGHT = 768
-
-export const USER_HAS_SCREEN_TEXT = 'The user has the screen. Wait for them, or ask in the chat.'
-export const USER_USED_COMPUTER_TEXT =
-    'The user used the computer; take a screenshot before acting.'
-
-/** `user` while the user holds the screen (set by the server's /screen/control route) */
-export const screenControlKey = screenKeys.control
-/** set by the server when the user gives the screen back; the next result reads and clears it */
-export const screenUserUsedKey = screenKeys.userUsed
 
 const SHOT_PATH = '/tmp/december-computer-shot.jpg'
 const COMMAND_TIMEOUT_SECONDS = 30
@@ -106,12 +116,13 @@ export type ComputerInput = {
     app?: string
     target?: string
     title?: string
+    /** S2-A: for screenshot, keep the picture in the Artifacts tab */
+    keep?: boolean
 }
 
 /** the part of an ioredis client the tool needs (the step list needs its own part) */
 export type ComputerRedis = Parameters<typeof recordBrowserStep>[0]['redis'] & {
     get?: (key: string) => Promise<string | null>
-    getdel?: (key: string) => Promise<string | null>
     set?: (...args: any[]) => Promise<unknown>
 }
 
@@ -139,42 +150,11 @@ export type ComputerToolDeps = {
     now?: () => Date
     /** a recording runs now (started, or one already running): the run's end keeps it */
     onRecordingStart?: () => void
+    /** the secrets of the run (name: value): a typed value shows as $NAME in the steps */
+    secretEnvs?: Record<string, string>
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-type ScreenGate = { blocked: boolean; userUsed: boolean }
-
-/**
- * Whether the user holds the screen; when not, whether the user used it since the last
- * step of the agent (that mark is cleared here). Shared with browser_action. Redis errors
- * let the step run.
- */
-export const readScreenGate = async (data: {
-    redis?: ComputerRedis | null
-    sessionId: string
-}): Promise<ScreenGate> => {
-    const { redis, sessionId } = data
-    if (!redis) return { blocked: false, userUsed: false }
-    try {
-        if (typeof redis.get === 'function') {
-            const mode = await redis.get(screenControlKey(sessionId))
-            if (mode === 'user') return { blocked: true, userUsed: false }
-        }
-        const usedKey = screenUserUsedKey(sessionId)
-        let used: string | null = null
-        if (typeof redis.getdel === 'function') {
-            used = await redis.getdel(usedKey)
-        } else if (typeof redis.get === 'function') {
-            used = await redis.get(usedKey)
-            if (used && typeof redis.del === 'function') await redis.del(usedKey)
-        }
-        return { blocked: false, userUsed: Boolean(used) }
-    } catch (error) {
-        console.warn('[ComputerTool] could not read the screen control:', (error as Error)?.message)
-        return { blocked: false, userUsed: false }
-    }
-}
 
 const clamp = (value: number, max: number) => Math.min(max - 1, Math.max(0, Math.round(value)))
 
@@ -237,7 +217,8 @@ const needPoint = (name: string, size: ScreenDimensions) =>
  */
 export const planComputerStep = (
     input: ComputerInput,
-    screen: ScreenMap = START_MAP
+    screen: ScreenMap = START_MAP,
+    secretEnvs?: Record<string, string>
 ): PlannedStep | { error: string } => {
     const action = input.action as ComputerAction
     const { real, shown } = screen
@@ -308,9 +289,22 @@ export const planComputerStep = (
                     error: `Error: the text is longer than ${TYPE_MAX_LENGTH} characters. Type it in parts.`,
                 }
             }
+            // SG1-B: "$NAME" types the secret from the sandbox's environment, so its value
+            // is never in the step, the chat or a log. a name that is not set is an error
+            const secretName = secretRefName(text)
+            if (secretName) {
+                const ref = `"$${secretName}"`
+                return {
+                    command: `{ test -n ${ref} || { echo '$${secretName} is not set in this sandbox.'; exit 1; }; } && ${display(`xdotool type --delay 12 -- ${ref}`)}`,
+                    label: `Typed $${secretName}`,
+                    settleMs: SETTLE_MS,
+                }
+            }
+            // a secret's value typed as it is still shows as its $NAME
+            const shownText = maskSecretValues(text, secretEnvs).replace(/\s+/g, ' ')
             return {
                 command: display(`xdotool type --delay 12 -- ${shellQuote(text)}`),
-                label: `Typed '${clip(text.replace(/\s+/g, ' '), LABEL_TEXT_MAX)}'`,
+                label: `Typed '${clip(shownText, LABEL_TEXT_MAX)}'`,
                 settleMs: SETTLE_MS,
             }
         }
@@ -424,16 +418,18 @@ const COMPUTER_SCHEMA = {
         },
         title: {
             type: 'string',
-            description: 'For stop_recording: a short title of what the recording shows.',
+            description: 'For stop_recording or a kept screenshot: a short title of what it shows.',
+        },
+        keep: {
+            type: 'boolean',
+            description:
+                'For screenshot: true keeps it in the Artifacts tab for the user. Use it only when the user should see the screen.',
         },
     },
     required: ['action'],
 }
 
 const tail = (output: string) => clip(output.trim().split('\n').slice(-3).join(' '), 300)
-
-const withNotice = (text: string, userUsed: boolean) =>
-    userUsed ? `${USER_USED_COMPUTER_TEXT}\n${text}` : text
 
 /**
  * Reads the size of the screen itself (never only Redis): xdotool's display size, and the
@@ -674,6 +670,7 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
         newRecordingId = randomUUID,
         now = () => new Date(),
         onRecordingStart,
+        secretEnvs,
     } = data
     /**
      * the size of the last screenshot the agent got: its points are in it. Read from Redis
@@ -916,7 +913,6 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
         execute: async (input, context): Promise<string | ToolOutput> => {
             // one Redis read: whether the screen is live (on this sandbox), and its saved size
             const screen = await readScreenNow({ redis, sessionId, sandboxId: sandboxId?.() })
-            // recordings never touch the screen's input: they run while the user has it too
             if (input?.action === 'start_recording') return startRecording(screen.live)
             if (input?.action === 'stop_recording') return stopRecording(input.title)
             // the input is checked first (in the size the agent last saw), before any command
@@ -927,19 +923,10 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
             if ('error' in checked) return checked.error
             const action = input.action as ComputerAction
 
-            const gate = await readScreenGate({ redis, sessionId })
-            // a wait does not touch the screen: the agent may wait for the user
-            if (gate.blocked && action !== 'wait') return USER_HAS_SCREEN_TEXT
-            const userUsed = !gate.blocked && gate.userUsed
-
+            // a wait does not touch the screen
             if (checked.waitMs) {
                 await sleep(checked.waitMs)
-                const after = await readScreenGate({ redis, sessionId })
-                const still = after.blocked ? ' The user still has the screen.' : ''
-                return withNotice(
-                    `${checked.label}.${still}`,
-                    userUsed || (!after.blocked && after.userUsed)
-                )
+                return `${checked.label}.`
             }
 
             try {
@@ -951,17 +938,14 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
 
             // the real size, read from the screen for every action
             const map = screenMapFor(await readScreenSize(screen.size))
-            const plan = planComputerStep(input, map)
+            const plan = planComputerStep(input, map, secretEnvs)
             if ('error' in plan) return plan.error
 
             // the screen changed size since the agent's last screenshot: its point is stale
             const seen = plan.pointed ? await loadLastShown() : lastShown
             if (plan.pointed && seen && !sameSize(seen, map.shown)) {
                 const { shot, error } = await shoot(map)
-                const text = withNotice(
-                    `The screen changed size since your last screenshot: it is now ${sizeName(map.shown)}. Nothing was done; find the point again on this screenshot.`,
-                    userUsed
-                )
+                const text = `The screen changed size since your last screenshot: it is now ${sizeName(map.shown)}. Nothing was done; find the point again on this screenshot.`
                 if (!shot) return `${text} The screenshot failed: ${error}`
                 return { text, images: [{ mediaType: 'image/jpeg', data: shot.base64 }] }
             }
@@ -970,7 +954,7 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
                 const { exitCode, output } = await exec(plan.command)
                 if (exitCode !== 0) {
                     const reason = tail(output) || `exit code ${exitCode}`
-                    return withNotice(`Error: ${plan.label} failed: ${reason}`, userUsed)
+                    return `Error: ${plan.label} failed: ${reason}`
                 }
                 if (plan.settleMs) await sleep(plan.settleMs)
             }
@@ -986,10 +970,27 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
                 real: map.real,
             })
 
-            const line = shot
-                ? `${plan.label}.${sizeNote(map.shown)}`
+            // S2-A: a screenshot the agent keeps goes to the Artifacts tab, like the
+            // browser's; the others stay step pictures only
+            let keptNote = ''
+            if (action === 'screenshot' && input.keep === true && shot) {
+                const kept = await saveScreenshotArtifact({
+                    sessionId,
+                    screenshotBase64: `data:image/jpeg;base64,${shot.base64}`,
+                    url: null,
+                    title: typeof input.title === 'string' ? input.title : null,
+                    store: artifactStore,
+                    now: now(),
+                    publish: (artifact) => publish(artifactSharedEvent(sessionId, artifact)),
+                })
+                keptNote = kept
+                    ? ' Kept in the Artifacts tab.'
+                    : ' It could not be kept in the Artifacts tab (the session may have its most screenshots).'
+            }
+
+            const text = shot
+                ? `${plan.label}.${sizeNote(map.shown)}${keptNote}`
                 : `${plan.label}.${sizeNote(map.shown)} The screenshot failed: ${shotError}`
-            const text = withNotice(line, userUsed)
             if (!shot) return text
             return { text, images: [{ mediaType: 'image/jpeg', data: shot.base64 }] }
         },

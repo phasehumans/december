@@ -183,22 +183,6 @@ describe('computer tool start_recording / stop_recording', () => {
         expect(result).toContain('Recording the screen (at most 10 minutes)')
     })
 
-    it('runs while the user holds the screen and leaves the "user used it" mark', async () => {
-        const redis = fakeRedis({
-            [screenKeys.state(SESSION)]: liveState('sbx-now'),
-            [screenKeys.control(SESSION)]: 'user',
-            [screenKeys.userUsed(SESSION)]: '1',
-        })
-        const { run, ensureScreen } = setup({
-            redis,
-            answer: () => 'DECEMBER_RECORDING:started',
-        })
-        const result = await run({ action: 'start_recording' })
-        expect(result).toContain('Recording the screen')
-        expect(ensureScreen).not.toHaveBeenCalled()
-        expect(redis.values[screenKeys.userUsed(SESSION)]).toBe('1')
-    })
-
     it('says so when a recording runs, ffmpeg is missing, or the cap is reached', async () => {
         expect(
             await setup({ answer: () => 'DECEMBER_RECORDING:busy' }).run({

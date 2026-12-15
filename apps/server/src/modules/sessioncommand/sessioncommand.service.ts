@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { getModelDetails } from '@december/providers'
+import { findMetadataModelName, getModelDetails, resolveContextWindow } from '@december/providers'
 import {
     buildRestoreCommand,
     buildReviewPrompt,
@@ -193,8 +193,12 @@ const getContext = async (data: SessionRef): Promise<ContextUsage> => {
     const config = (session.settings?.config ?? {}) as Record<string, unknown>
     const model = typeof config.model === 'string' ? config.model : null
     const provider = typeof config.provider === 'string' ? config.provider : null
+    // the same window the chat and the agent use (resolveContextWindow), so the insights
+    // dialog and /context agree with the chat ruler
     const limitTokens =
-        model && provider ? (getModelDetails(provider, model)?.contextWindow ?? null) : null
+        (model && provider ? getModelDetails(provider, model)?.contextWindow : undefined) ??
+        (model ? resolveContextWindow({ model, provider: provider ?? undefined }) : undefined) ??
+        null
 
     const conversationTokens = messages.reduce(
         (sum, message) => sum + estimateTokens(messageText(message)),
@@ -208,6 +212,7 @@ const getContext = async (data: SessionRef): Promise<ContextUsage> => {
         percent: limitTokens ? Math.min(100, Math.round((usedTokens / limitTokens) * 100)) : null,
         messages: messages.length,
         model,
+        modelLabel: model ? (findMetadataModelName(model) ?? null) : null,
     }
 }
 
@@ -598,6 +603,8 @@ const getUsage = async (data: SessionRef) => {
     const rows = await sessionCommandRepository.sumSessionUsage(session.id)
     const byModel = rows.map((row) => ({
         model: row.model,
+        // the name from the model list December ships ("Claude Sonnet 5.5"), null if unknown
+        modelLabel: findMetadataModelName(row.model) ?? null,
         billingSource: row.billingSource,
         requests: row._count._all,
         inputTokens: row._sum.inputTokens ?? 0,

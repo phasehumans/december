@@ -7,7 +7,6 @@ import {
     FolderOpen,
     FolderPlus,
     MessageSquare,
-    MoreHorizontal,
     Pencil,
     Trash2,
 } from 'lucide-react'
@@ -173,7 +172,7 @@ export interface ExplorerProps {
 /**
  * The Explorer (I1, I2, I7): the files of the session machine as a tree with chevrons,
  * file icons, indent guides and the changed files' letters. Arrow keys move, Enter
- * opens. Right-click or ⋯: New file, New folder, Rename, Delete, Copy path, Add to chat.
+ * opens. Right-click: New file, New folder, Rename, Delete, Copy path, Add to chat.
  */
 export const Explorer: React.FC<ExplorerProps> = ({
     variant,
@@ -525,25 +524,6 @@ export const Explorer: React.FC<ExplorerProps> = ({
                 <span className={cn('flex-1 min-w-0 truncate', isDesktop && 'ml-0.5')}>
                     {node.name}
                 </span>
-                {isDesktop && (
-                    <button
-                        type="button"
-                        tabIndex={-1}
-                        aria-label={`More for ${node.name}`}
-                        aria-haspopup="menu"
-                        onClick={(event) => {
-                            event.stopPropagation()
-                            const box = event.currentTarget.getBoundingClientRect()
-                            openMenuAt(node.path, node.isFolder, box.left, box.bottom + 2)
-                        }}
-                        className={cn(
-                            'shrink-0 hidden group-hover:flex items-center justify-center w-4 h-4 rounded text-[#8E8D8C] hover:text-white hover:bg-white/[0.08] outline-none cursor-pointer',
-                            menu?.path === node.path && 'flex'
-                        )}
-                    >
-                        <MoreHorizontal className="w-3 h-3" />
-                    </button>
-                )}
                 {marker && (
                     <span
                         data-testid="change-marker"

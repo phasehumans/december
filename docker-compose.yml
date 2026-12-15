@@ -74,6 +74,9 @@ services:
             target: worker
         container_name: december-worker
         restart: unless-stopped
+        # ST5-B: on SIGTERM the worker waits up to 2 min for its runs, then hands the rest on
+        # (30 s to close). The default 10 s would SIGKILL it first and lose the runs
+        stop_grace_period: 3m
         depends_on:
             db-migrate:
                 condition: service_completed_successfully

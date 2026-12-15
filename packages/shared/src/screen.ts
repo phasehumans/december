@@ -49,19 +49,14 @@ export const SCREEN_HEIGHT_PX = 768
 
 /** a ticket opens one websocket, within this time */
 export const SCREEN_TICKET_TTL_SECONDS = 60
-/** Take over lasts this long after the last key or click of the user */
-export const SCREEN_CONTROL_TTL_SECONDS = 30 * 60
 /** the saved state and password of a screen; refreshed on each start or use */
 export const SCREEN_STATE_TTL_SECONDS = 24 * 60 * 60
-/** the "the user used the computer" mark for the agent's next computer step */
-export const SCREEN_USER_USED_TTL_SECONDS = 24 * 60 * 60
 
-/** one channel for every session: control changes and closed screens, for the ws proxies */
+/** one channel for every session: closed screens, for the ws proxies */
 export const SCREEN_SIGNAL_CHANNEL = 'screen_signal'
 
 export type ScreenStatusValue = 'off' | 'starting' | 'live' | 'sleeping'
 export type ScreenStep = 'screen' | 'desktop' | 'ready'
-export type ScreenControlMode = 'user' | 'agent'
 
 /** the line `december-screen start` prints for each step */
 export const SCREEN_STEP_MARKER = 'DECEMBER_SCREEN_STEP:'
@@ -83,8 +78,7 @@ export interface ScreenState {
 /** a message on SCREEN_SIGNAL_CHANNEL */
 export interface ScreenSignal {
     sessionId: string
-    mode?: ScreenControlMode
-    /** the screen stopped (pause, stop): open sockets close */
+    /** the screen stopped (pause, stop, restart): open sockets close */
     closed?: boolean
 }
 
@@ -93,19 +87,8 @@ export const screenKeys = {
     vncPass: (sessionId: string) => `screen_vnc_pass:${sessionId}`,
     /** websockify's token (server only, never sent to the browser) */
     wsToken: (sessionId: string) => `screen_ws_token:${sessionId}`,
-    /** the user's time zone from the last Start screen, for a start by the agent */
+    /** the user's time zone (the last Start screen, else the account's at the first start) */
     timeZone: (sessionId: string) => `screen_tz:${sessionId}`,
-    /** `user` while the user holds the screen; gone (or anything else) = the agent */
-    control: (sessionId: string) => `screen_control:${sessionId}`,
-    /** when the user took the screen (ms), for the "You used the computer · N min" row */
-    controlSince: (sessionId: string) => `screen_control_since:${sessionId}`,
-    /**
-     * when a take over ended with no Give back because the screen stopped (pause, stop):
-     * the sweep writes the row with this end, not 30 min after the last input (Q11)
-     */
-    controlEnded: (sessionId: string) => `screen_control_ended:${sessionId}`,
-    /** set on give back; the agent's next computer or browser step reads and clears it */
-    userUsed: (sessionId: string) => `screen_user_used:${sessionId}`,
     ticket: (ticket: string) => `screen_ticket:${ticket}`,
     /** one start at a time, across workers */
     startLock: (sessionId: string) => `screen_start_lock:${sessionId}`,
@@ -158,10 +141,6 @@ export const isScreenTimeZone = (value: unknown): value is string => {
         return false
     }
 }
-
-/** the "You used the computer · N min" row: whole minutes, at least 1 */
-export const screenUseMinutes = (sinceMs: number, nowMs: number): number =>
-    Math.max(1, Math.round(Math.max(0, nowMs - sinceMs) / 60_000))
 
 /** the screen sleeps after this long with no agent step and no viewer (DT10-A) */
 export const SCREEN_SLEEP_MS = 10 * 60 * 1000

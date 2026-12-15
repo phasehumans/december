@@ -81,3 +81,32 @@ export const applySecretsToSandbox = async (data: ApplySecretsInput): Promise<bo
         return false
     }
 }
+
+// a value this short is too likely to be in other text: it is not masked
+const MASK_MIN_LENGTH = 4
+
+/**
+ * The text with each secret value in it written as `$NAME`, so a typed password or a test
+ * login never shows in a step label or a tool result. Longer values go first.
+ */
+export const maskSecretValues = (
+    text: string,
+    envs: Record<string, string> | undefined
+): string => {
+    if (!text || !envs) return text
+    const entries = Object.entries(envs)
+        .filter(([, value]) => typeof value === 'string' && value.length >= MASK_MIN_LENGTH)
+        .sort(([, a], [, b]) => b.length - a.length)
+    let masked = text
+    for (const [name, value] of entries) masked = masked.split(value).join(`$${name}`)
+    return masked
+}
+
+// `$NAME` or `${NAME}`, the whole text: the agent types a secret by its name
+const SECRET_REF = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$/
+
+/** the name in a text that is only `$NAME` or `${NAME}`, else null */
+export const secretRefName = (text: string): string | null => {
+    const match = SECRET_REF.exec(text.trim())
+    return match ? (match[1] ?? match[2] ?? null) : null
+}

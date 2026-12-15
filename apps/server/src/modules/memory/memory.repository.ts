@@ -1,11 +1,12 @@
 import { prisma } from '@december/database'
-import { MEMORIES_PER_USER_MAX } from '@december/shared/agent-context'
 
+import type { MemoryChange } from './memory.types'
+
+/** every memory of the account, newest first (M6). old rules may put it over the cap (M8) */
 const findMemories = async (userId: string) => {
     return prisma.userMemory.findMany({
         where: { userId },
-        orderBy: { updatedAt: 'desc' },
-        take: MEMORIES_PER_USER_MAX,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     })
 }
 
@@ -17,12 +18,13 @@ const findMemory = async (userId: string, id: string) => {
     return prisma.userMemory.findFirst({ where: { id, userId } })
 }
 
+/** a memory from the user */
 const createMemory = async (data: { userId: string; content: string }) => {
-    return prisma.userMemory.create({ data: { ...data, source: 'user' } })
+    return prisma.userMemory.create({ data: { ...data, source: 'user', enabled: true } })
 }
 
-const updateMemory = async (id: string, content: string) => {
-    return prisma.userMemory.update({ where: { id }, data: { content } })
+const updateMemory = async (id: string, data: MemoryChange) => {
+    return prisma.userMemory.update({ where: { id }, data })
 }
 
 const deleteMemory = async (userId: string, id: string) => {

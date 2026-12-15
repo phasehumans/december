@@ -16,7 +16,9 @@ import { useSearchModel } from '../search/useSearchModel'
 
 import type { SearchItem, SearchRow } from '../search/searchItems'
 
+import { RunStatus } from '@/features/sessions/components/ListParts'
 import { useArchiveConfirm } from '@/features/sessions/components/SessionArchiveModal'
+import { sessionRunState } from '@/features/sessions/lib/runState'
 import { Icons } from '@/shared/components/ui/Icons'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { cn } from '@/shared/lib/utils'
@@ -497,6 +499,7 @@ const ItemRowContent: React.FC<{
     flashLabel: string | null
 }> = ({ row, isSelected, isMobile, hasQuery, flashLabel }) => {
     const { item, indexes } = row
+    const runState = sessionRunState(item)
     const labelColor = hasQuery
         ? isSelected
             ? 'text-[#CFCECD]'
@@ -518,10 +521,19 @@ const ItemRowContent: React.FC<{
                 {flashLabel ?? <Highlight text={item.label} indexes={indexes} />}
             </span>
             <span className="flex-1" />
-            {(item.repo || item.time) && (
+            {(runState || item.repo || item.time) && (
                 <span className="shrink-0 flex items-center gap-2.5 text-[11.5px] text-[#7B7A79] tabular-nums">
                     {item.repo && <span className="max-w-[140px] truncate">{item.repo}</span>}
-                    {item.time && <span className="min-w-[22px] text-right">{item.time}</span>}
+                    {/* Needs answer, Running or Starting take the place of the time (R7) */}
+                    {runState ? (
+                        <RunStatus
+                            vmStatus={item.vmStatus}
+                            needsAnswer={item.needsAnswer}
+                            className="text-[11.5px]"
+                        />
+                    ) : (
+                        item.time && <span className="min-w-[22px] text-right">{item.time}</span>
+                    )}
                 </span>
             )}
         </>

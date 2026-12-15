@@ -46,19 +46,42 @@ export const timeWorked = (messages: Message[]): { ms: number; turns: number } |
 export const chatChanges = (messages: Message[]): FilesSummary =>
     summarizeFileChanges(messages.flatMap((message) => message.blocks ?? []))
 
+/** the name of a model: its name from the model list ("Claude Sonnet 5.5"), else its id
+ * without a provider in front ("my-model" for "openrouter/my-model") */
+export const modelName = (model: string, label?: string | null): string =>
+    label || model.split('/').pop() || model
+
 /** one row per model the session used, its tokens and cost added up over both sources */
 export const usageByModel = (usage: SessionUsageTotals) => {
-    const models = new Map<string, { model: string; costInCents: number; ownKeyOnly: boolean }>()
+    const models = new Map<
+        string,
+        { model: string; name: string; costInCents: number; ownKeyOnly: boolean }
+    >()
     for (const row of usage.byModel) {
         const seen = models.get(row.model)
         models.set(row.model, {
             model: row.model,
+            name: seen?.name ?? modelName(row.model, row.modelLabel),
             costInCents: (seen?.costInCents ?? 0) + row.costInCents,
             ownKeyOnly: (seen?.ownKeyOnly ?? true) && row.billingSource === 'OWN_KEY',
         })
     }
     return [...models.values()]
 }
+
+/** what one model cost: "your key", "under $0.01" for a cost below a cent, else dollars */
+export const modelCostWords = (
+    row: { costInCents: number; ownKeyOnly: boolean },
+    formatUsd: (cents: number) => string
+): string => {
+    if (row.ownKeyOnly) return 'your key'
+    if (row.costInCents > 0 && row.costInCents < 1) return 'under $0.01'
+    return formatUsd(row.costInCents)
+}
+
+/** a session id short enough for one row: the first and last 8 characters */
+export const shortSessionId = (id: string): string =>
+    id.length > 20 ? `${id.slice(0, 8)}…${id.slice(-8)}` : id
 
 /** "Open", not "open" or "OPEN" */
 export const prStateWord = (state: string): string =>

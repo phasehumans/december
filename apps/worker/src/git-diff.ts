@@ -5,7 +5,9 @@ import { shellQuote } from './shell-quote'
 /**
  * The diff of the changes tab (#654): the working tree against the merge base with the
  * branch the session started from, so the diff stays the same after December commits for
- * a pull request. Falls back to `git diff HEAD` when the base is not there.
+ * a pull request. December commits at the end of every turn, so the diff never falls back
+ * to `git diff HEAD` while a better base is there: the commit the sandbox started from
+ * (SESSION_START_REF), or the empty tree in a session with no repository.
  */
 
 type SandboxLike = {
@@ -22,10 +24,23 @@ const FETCH_TIMEOUT_MS = 30_000
 // a shallow clone gets this many commits of the base, then this many more once
 const SHALLOW_FETCH_DEPTH = 50
 const SHALLOW_DEEPEN_BY = 200
-// a fetch for the base is tried once per session and base, not on every tool call
+// a fetch for the base is tried again after this long, not on every tool call
+const FETCH_RETRY_MS = 5 * 60_000
 const MAX_FETCH_MARKS = 1000
-const triedBaseFetch = new Set<string>()
-const triedDeepen = new Set<string>()
+const triedBaseFetch = new Map<string, number>()
+const triedDeepen = new Map<string, number>()
+
+/** the commit a new sandbox started from, before the task branch and any turn */
+export const SESSION_START_REF = 'refs/december/start'
+
+/**
+ * Marks HEAD as the start of the session, once per sandbox. Run after the clone and before
+ * the task branch is restored. A repo with no commit yet (a session with no repository)
+ * cannot be marked, and the diff then starts from the empty tree.
+ */
+export const markSessionStartCommand = (): string =>
+    `git rev-parse --verify --quiet ${SESSION_START_REF} >/dev/null || ` +
+    `git update-ref ${SESSION_START_REF} HEAD`
 
 /** the output of a command, or null when it failed (e2b throws on a non-zero exit) */
 const run = async (
@@ -46,11 +61,15 @@ const run = async (
     }
 }
 
-/** true the first time per key, so a missing remote is not asked again on every call */
-const firstTry = (marks: Set<string>, key: string): boolean => {
-    if (marks.has(key)) return false
+/** true the first time per key and again after FETCH_RETRY_MS, so a missing base is not
+ * asked on every tool call, and a fetch that failed once (a timeout, an old token) is tried
+ * again on a later turn */
+const firstTry = (marks: Map<string, number>, key: string): boolean => {
+    const now = Date.now()
+    const last = marks.get(key)
+    if (last !== undefined && now - last < FETCH_RETRY_MS) return false
     if (marks.size >= MAX_FETCH_MARKS) marks.clear()
-    marks.add(key)
+    marks.set(key, now)
     return true
 }
 
@@ -110,10 +129,21 @@ const findMergeBase = async (data: {
     return await mergeBase()
 }
 
+/** a full object id from a git command, or null */
+const readSha = async (sandbox: SandboxLike, cmd: string): Promise<string | null> => {
+    const out = (await run(sandbox, cmd))?.trim()
+    return out && SHA.test(out) ? out : null
+}
+
+/** true when the repo has an origin: a session with a repository */
+const hasOrigin = async (sandbox: SandboxLike): Promise<boolean> =>
+    Boolean((await run(sandbox, 'git remote get-url origin'))?.trim())
+
 /**
- * The diff for the changes tab. `git add -N .` first, so new files show. Against the merge
- * base with origin/<base> when there is one, else `git diff HEAD`, else `git diff` (a repo
- * with no commit yet).
+ * The diff for the changes tab. `git add -N .` first, so new files show. Against the first
+ * base there is: the merge base with origin/<base>, the commit the sandbox started from,
+ * the empty tree in a repo with no origin (every commit there is the session's). Else
+ * `git diff HEAD`, else `git diff`.
  */
 export const readBranchDiff = async (data: {
     sandbox: SandboxLike
@@ -124,9 +154,16 @@ export const readBranchDiff = async (data: {
     // intent-to-add so untracked new files appear in git diff
     await run(sandbox, 'git add -N .')
 
-    const mergeBase = await findMergeBase({ sandbox, sessionId, base: baseBranch })
-    if (mergeBase) {
-        const diff = await run(sandbox, `git diff ${mergeBase}`)
+    const origin = await hasOrigin(sandbox)
+    const bases = [
+        () => (origin ? findMergeBase({ sandbox, sessionId, base: baseBranch }) : null),
+        () => readSha(sandbox, `git rev-parse --verify --quiet ${SESSION_START_REF}^{commit}`),
+        () => (origin ? null : readSha(sandbox, 'git hash-object -t tree /dev/null')),
+    ]
+    for (const readBase of bases) {
+        const base = await readBase()
+        if (!base) continue
+        const diff = await run(sandbox, `git diff ${base}`)
         if (diff !== null) return diff
     }
     const headDiff = await run(sandbox, 'git diff HEAD')

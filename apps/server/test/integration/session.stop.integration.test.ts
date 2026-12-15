@@ -609,13 +609,15 @@ describe('stop and running sandboxes', () => {
         const newSession = async () =>
             (await prisma.session.create({ data: { userId: owner.userId, title: 'Run events' } }))
                 .id
+        // a session item's title is the session's name (inbox S2-B), so its message tells the
+        // events apart: "Failed: ..." or "Finished"
         const inboxTitles = async () =>
             (
                 await prisma.notification.findMany({
                     where: { userId: owner.userId },
                     orderBy: { createdAt: 'asc' },
                 })
-            ).map((row) => row.title)
+            ).map((row) => (row.type === 'ERROR' ? 'failed' : row.message))
 
         beforeEach(async () => {
             await prisma.notification.deleteMany({ where: { userId: owner.userId } })
@@ -640,7 +642,7 @@ describe('stop and running sandboxes', () => {
             // the user adds credits and sends the prompt again
             await sessionService.handleRunEvent({ sessionId: id, event: { type: 'AgentEnd' } })
 
-            expect(await inboxTitles()).toEqual(['A session failed', 'A session finished'])
+            expect(await inboxTitles()).toEqual(['failed', 'Finished'])
         })
 
         it('a stopped run is not "finished", and the run after it is', async () => {
@@ -652,7 +654,7 @@ describe('stop and running sandboxes', () => {
             expect(await inboxTitles()).toEqual([])
 
             await sessionService.handleRunEvent({ sessionId: id, event: { type: 'AgentEnd' } })
-            expect(await inboxTitles()).toEqual(['A session finished'])
+            expect(await inboxTitles()).toEqual(['Finished'])
         })
     })
     // deleting one session must not leave its run or its sandbox going (E2B bills it)

@@ -48,6 +48,8 @@ export type ContextUsage = {
     percent: number | null
     messages: number
     model: string | null
+    /** the model's name from the model list December ships, null if unknown */
+    modelLabel: string | null
 }
 
 export type CodeSearchMatch = {

@@ -5,11 +5,8 @@ import {
     parseScreenSizeState,
     parseScreenSleep,
     parseScreenState,
-    SCREEN_CONTROL_TTL_SECONDS,
-    SCREEN_SIGNAL_CHANNEL,
     SCREEN_STATE_TTL_SECONDS,
     SCREEN_TICKET_TTL_SECONDS,
-    SCREEN_USER_USED_TTL_SECONDS,
     screenKeys,
 } from '@december/shared'
 
@@ -18,8 +15,6 @@ import { AppError } from '../../shared/appError'
 
 import type { SaveScreenSize, ScreenNoticeBlock, ScreenSession, ScreenTicket } from './screen.types'
 import type {
-    ScreenControlMode,
-    ScreenSignal,
     ScreenSizeState,
     ScreenSleepState,
     ScreenStartErrorState,
@@ -27,7 +22,7 @@ import type {
 } from '@december/shared'
 import type Redis from 'ioredis'
 
-/** the screen keeps its tickets, password and control in Redis: no Redis, no screen */
+/** the screen keeps its tickets and password in Redis: no Redis, no screen */
 const redis = (): Redis => {
     if (!redisClient || redisClient.status !== 'ready') {
         throw new AppError('The computer screen is not available right now. Try again.', 503)
@@ -46,7 +41,7 @@ export async function findScreenSession(
     })
 }
 
-/** the sandbox fields of a session, whoever owns it (the take over sweep has no user) */
+/** the sandbox fields of a session, whoever owns it (a size read has no user) */
 export async function findSessionSandbox(sessionId: string): Promise<ScreenSession | null> {
     return prisma.session.findUnique({
         where: { id: sessionId },
@@ -85,7 +80,7 @@ export async function appendNoticeMessage(data: {
     })
 }
 
-/** the user's keys and clicks on the screen are activity: the idle pause waits */
+/** a watched screen is activity: the idle pause waits (IM1-B) */
 export async function touchSandboxActivity(sessionId: string) {
     await prisma.session
         .updateMany({
@@ -100,21 +95,6 @@ export async function touchSandboxActivity(sessionId: string) {
 
 export async function readState(sessionId: string): Promise<ScreenState | null> {
     return parseScreenState(await redis().get(screenKeys.state(sessionId)))
-}
-
-export async function readControl(sessionId: string): Promise<ScreenControlMode> {
-    return (await redis().get(screenKeys.control(sessionId))) === 'user' ? 'user' : 'agent'
-}
-
-/** the state and the control in one round trip (the ws proxy checks both often) */
-export async function readStateAndControl(
-    sessionId: string
-): Promise<{ state: ScreenState | null; mode: ScreenControlMode }> {
-    const [state, control] = await redis().mget(
-        screenKeys.state(sessionId),
-        screenKeys.control(sessionId)
-    )
-    return { state: parseScreenState(state), mode: control === 'user' ? 'user' : 'agent' }
 }
 
 /** the last start that failed (the worker saves it for 10 min), or null */
@@ -185,90 +165,6 @@ export async function takeTicket(ticket: string): Promise<ScreenTicket | null> {
     return parseTicket(await redis().getdel(screenKeys.ticket(ticket)))
 }
 
-/** the user takes the screen; the start time is kept from the first take */
-export async function holdControl(sessionId: string): Promise<void> {
-    const now = Date.now()
-    await redis()
-        .multi()
-        .set(screenKeys.control(sessionId), 'user', 'EX', SCREEN_CONTROL_TTL_SECONDS)
-        // a little longer than the control, so a late give back still counts the minutes
-        .set(
-            screenKeys.controlSince(sessionId),
-            String(now),
-            'EX',
-            SCREEN_CONTROL_TTL_SECONDS + 600,
-            'NX'
-        )
-        .exec()
-}
-
-/** pushes the control's expiry forward while the user still uses the screen */
-export async function refreshControl(sessionId: string): Promise<void> {
-    await redis()
-        .multi()
-        .set(screenKeys.control(sessionId), 'user', 'EX', SCREEN_CONTROL_TTL_SECONDS, 'XX')
-        .expire(screenKeys.controlSince(sessionId), SCREEN_CONTROL_TTL_SECONDS + 600)
-        .exec()
-}
-
-/**
- * Gives the screen back to the agent. Returns when the user took it (ms), or null when it
- * was not held: only the caller that gets the time writes the chat row.
- */
-export async function releaseControl(sessionId: string): Promise<number | null> {
-    const client = redis()
-    const since = await client.getdel(screenKeys.controlSince(sessionId))
-    await client.del(screenKeys.control(sessionId), screenKeys.controlEnded(sessionId))
-    const ms = since === null ? NaN : Number(since)
-    return Number.isFinite(ms) ? ms : null
-}
-
-// the start time of a take over whose control key is gone (ran out), taken in one step
-const CLAIM_EXPIRED_SCRIPT = `if redis.call('exists', KEYS[1]) == 1 then return false end
-return redis.call('getdel', KEYS[2])`
-
-/**
- * When the user took a screen whose control ran out (30 min with no input, no Give back),
- * removed in the same step so one caller writes the row. Null while it is still held, or
- * when nothing was held.
- */
-export async function claimExpiredControl(sessionId: string): Promise<number | null> {
-    const since = await redis().eval(
-        CLAIM_EXPIRED_SCRIPT,
-        2,
-        screenKeys.control(sessionId),
-        screenKeys.controlSince(sessionId)
-    )
-    const ms = typeof since === 'string' ? Number(since) : NaN
-    return Number.isFinite(ms) ? ms : null
-}
-
-/** when a stopped screen ended the user's take over (Q11), removed in the same step */
-export async function takeControlEnded(sessionId: string): Promise<number | null> {
-    const raw = await redis().getdel(screenKeys.controlEnded(sessionId))
-    const ms = raw === null ? NaN : Number(raw)
-    return Number.isFinite(ms) ? ms : null
-}
-
-/** the sessions with a take over on record (held now, or ran out a short while ago) */
-export async function findHeldControlSessions(): Promise<string[]> {
-    const client = redis()
-    const prefix = screenKeys.controlSince('')
-    const sessionIds = new Set<string>()
-    let cursor = '0'
-    do {
-        const [next, keys] = await client.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 200)
-        cursor = next
-        for (const key of keys) sessionIds.add(key.slice(prefix.length))
-    } while (cursor !== '0')
-    return Array.from(sessionIds)
-}
-
-/** the agent's next computer or browser step says the user changed the screen */
-export async function markUserUsed(sessionId: string): Promise<void> {
-    await redis().set(screenKeys.userUsed(sessionId), '1', 'EX', SCREEN_USER_USED_TTL_SECONDS)
-}
-
 /** the saved size of the screen (SZ1-C), or null */
 export async function readScreenSize(sessionId: string): Promise<ScreenSizeState | null> {
     return parseScreenSizeState(await redis().get(screenKeys.size(sessionId)))
@@ -291,11 +187,6 @@ export async function saveTimeZone(sessionId: string, tz: string): Promise<void>
     await redis().set(screenKeys.timeZone(sessionId), tz, 'EX', SCREEN_STATE_TTL_SECONDS * 7)
 }
 
-/** tells the ws proxies of every server node */
-export async function publishSignal(signal: ScreenSignal): Promise<void> {
-    await redis().publish(SCREEN_SIGNAL_CHANNEL, JSON.stringify(signal))
-}
-
 /** a second connection for the proxies' subscription, or null without Redis */
 export function duplicateSubscriber(): Redis | null {
     if (!redisClient) return null
@@ -308,8 +199,6 @@ export const screenRepository = {
     appendNoticeMessage,
     touchSandboxActivity,
     readState,
-    readControl,
-    readStateAndControl,
     readSleep,
     readStartError,
     isPausing,
@@ -318,16 +207,8 @@ export const screenRepository = {
     saveTicket,
     peekTicket,
     takeTicket,
-    holdControl,
-    refreshControl,
-    releaseControl,
-    claimExpiredControl,
-    takeControlEnded,
-    findHeldControlSessions,
-    markUserUsed,
     readScreenSize,
     saveScreenSize,
     saveTimeZone,
-    publishSignal,
     duplicateSubscriber,
 }

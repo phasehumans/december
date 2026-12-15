@@ -1,4 +1,4 @@
-import { ArrowUpRight, Eye, EyeOff, Search } from 'lucide-react'
+import { ArrowUpRight, Eye, EyeOff } from 'lucide-react'
 import React, { useMemo, useState } from 'react'
 
 import type { ByokCredential } from '../api/byok'
@@ -46,7 +46,6 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
     const { saveKey } = useByokMutations()
 
     const [selectedId, setSelectedId] = useState<string | null>(isOpen ? initialProvider : null)
-    const [providerQuery, setProviderQuery] = useState('')
     const [apiKey, setApiKey] = useState('')
     const [showKey, setShowKey] = useState(false)
     const [formError, setFormError] = useState<string | null>(null)
@@ -58,7 +57,6 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
         setOpenedFor({ isOpen, initialProvider })
         if (isOpen) {
             setSelectedId(initialProvider)
-            setProviderQuery('')
             setApiKey('')
             setShowKey(false)
             setFormError(null)
@@ -70,15 +68,6 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
     const isSaved = (id: string) => credentials.some((c) => c.provider === id)
     // a provider id the list does not know starts at the provider list
     const selectedProvider = providers.find((p) => p.id === selectedId) ?? null
-
-    const filteredProviders = useMemo(() => {
-        const q = providerQuery.trim().toLowerCase()
-        return q
-            ? providers.filter(
-                  (p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)
-              )
-            : providers
-    }, [providers, providerQuery])
 
     const pickProvider = (id: string | null) => {
         setSelectedId(id)
@@ -131,25 +120,16 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
         >
             {!selectedProvider ? (
                 <div className="flex flex-col gap-3">
-                    <div className="relative">
-                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7B7A79]" />
-                        <input
-                            type="text"
-                            autoFocus
-                            placeholder="Search providers"
-                            aria-label="Search providers"
-                            value={providerQuery}
-                            onChange={(e) => setProviderQuery(e.target.value)}
-                            className={cn(inputClass, 'pl-9')}
-                        />
-                    </div>
                     {isLoading ? (
                         <div aria-label="Loading providers">
                             <ListSkeleton />
                         </div>
                     ) : (
-                        <div className="max-h-[320px] overflow-y-auto no-scrollbar flex flex-col">
-                            {filteredProviders.map((provider) => (
+                        <div
+                            aria-label="Providers"
+                            className="max-h-[320px] overflow-y-auto no-scrollbar flex flex-col"
+                        >
+                            {providers.map((provider) => (
                                 <button
                                     key={provider.id}
                                     type="button"
@@ -173,11 +153,6 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
                                     )}
                                 </button>
                             ))}
-                            {filteredProviders.length === 0 && (
-                                <span className="px-3 py-2 text-[13px] text-[#7B7A79]">
-                                    No provider matches
-                                </span>
-                            )}
                         </div>
                     )}
                 </div>

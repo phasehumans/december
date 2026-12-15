@@ -87,6 +87,11 @@ export interface AgentHooks {
      * `{ continue: true, message }` adds `message` as a user message and keeps going.
      */
     beforeStop?: () => Promise<{ continue?: boolean; message?: string } | void>
+    /**
+     * A user message sent once when a turn that used tools ends with no text for the user,
+     * so the turn still ends with a short reply. Unset: such a turn ends with no text.
+     */
+    silentEndMessage?: string
     getSteeringMessages?: () => Promise<AgentMessage[]>
     prepareNextTurn?: () => Promise<{ modelOptions?: any; systemPrompt?: string } | void>
 }
@@ -203,6 +208,16 @@ export interface AgentInterruptEvent {
     type: 'AgentInterrupt'
 }
 
+/**
+ * The run used all its model turns (ST1-B) and ends before the task is done. Sent before
+ * AgentEnd: the run is not a normal finish, and the chat offers Continue
+ */
+export interface TurnLimitReachedEvent {
+    type: 'TurnLimitReached'
+    /** the most model turns of one run */
+    limit: number
+}
+
 export type AgentEvent =
     | AgentStartEvent
     | TurnStartEvent
@@ -215,6 +230,7 @@ export type AgentEvent =
     | AgentEndEvent
     | AgentErrorEvent
     | AgentInterruptEvent
+    | TurnLimitReachedEvent
     | AgentStatusEvent
     | AgentRetryEvent
     | AgentUsageEvent

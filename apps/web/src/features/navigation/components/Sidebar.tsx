@@ -9,7 +9,7 @@ import type { SidebarProps } from '@/features/navigation/types'
 
 import { useAppStore } from '@/app/store'
 import { getViewForPath } from '@/app/types'
-import { useSessions } from '@/features/sessions/hooks/useSessions'
+import { useRunningSessions } from '@/features/sessions/hooks/useSessions'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -42,8 +42,9 @@ const Sidebar: React.FC<
     isCollapsed,
     onExpand,
 }) => {
-    const { data: sessionsData } = useSessions()
-    const sessions = React.useMemo(() => sessionsData?.sessions || [], [sessionsData?.sessions])
+    // web sessions that run or start and are not archived: the same list as the phone menu
+    // dot and the Recent Running count (R6)
+    const { sessions: runningSessions } = useRunningSessions()
     const navigate = useNavigate()
     const location = useLocation()
     const path = location.pathname
@@ -114,11 +115,7 @@ const Sidebar: React.FC<
         activeIndex = 0
     }
 
-    const hasActiveRunningSessions = React.useMemo(() => {
-        return (sessions || []).some(
-            (s) => s.vmStatus === 'RUNNING' || s.vmStatus === 'PROVISIONING'
-        )
-    }, [sessions])
+    const hasActiveRunningSessions = runningSessions.length > 0
 
     // archiving or deleting the session on screen lands on home (M4-a)
     const goHome = () => {

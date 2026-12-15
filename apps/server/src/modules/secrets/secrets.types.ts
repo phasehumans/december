@@ -36,6 +36,28 @@ export type CreateSecret = {
     repoFullName?: string | null
 }
 
+/** one secret of a save of a few (CreateSecrets) */
+export type CreateSecretsItem = {
+    name: string
+    value: string
+    /** '' or null clears the note on an update; no field keeps it */
+    note?: string | null
+}
+
+export type CreateSecrets = {
+    userId: string
+    secrets: CreateSecretsItem[]
+    /** `owner/name`. null, '' or no field: all repositories */
+    repoFullName?: string | null
+}
+
+/** a secret to save, with its value already encrypted */
+export type EncryptedSecretRow = {
+    name: string
+    encryptedValue: string
+    note?: string | null
+}
+
 export type GetSecrets = {
     userId: string
 }

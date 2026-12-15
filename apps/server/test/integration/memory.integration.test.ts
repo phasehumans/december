@@ -5,8 +5,9 @@ import request from 'supertest'
 import app from '../../src/app'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
 
-// agent memory (connections, memory tab): /connections/memory
-describe('Connections: agent memory', () => {
+// what December remembers (connections, memory tab): /connections/memory. the old account
+// rules are memories from the user now (M1)
+describe('Connections: memory', () => {
     const stamp = Date.now()
     const ownerEmail = `memory-owner-${stamp}@example.com`
     const otherEmail = `memory-other-${stamp}@example.com`
@@ -87,6 +88,7 @@ describe('Connections: agent memory', () => {
         expect(one.body.data.memory).toMatchObject({
             content: 'prefers bun',
             source: 'user',
+            enabled: true,
             sessionId: null,
             sessionTitle: null,
         })
@@ -102,9 +104,12 @@ describe('Connections: agent memory', () => {
         })
         expect(edited.status).toBe(200)
         expect(edited.body.data.memory.content).toBe('prefers bun over npm')
-        // an edited memory is the newest
+        // the list stays newest saved first: an edit does not move a memory
         const after = await as(ownerToken).get('')
-        expect(after.body.data.memories[0].content).toBe('prefers bun over npm')
+        expect(after.body.data.memories.map((row: any) => row.content)).toEqual([
+            'lowercase commits',
+            'prefers bun over npm',
+        ])
 
         expect((await as(ownerToken).delete(`/${two.body.data.memory.id}`)).status).toBe(200)
         expect((await as(ownerToken).delete(`/${two.body.data.memory.id}`)).status).toBe(404)
@@ -117,7 +122,7 @@ describe('Connections: agent memory', () => {
             {},
             { content: '' },
             { content: '   ' },
-            { content: 'x'.repeat(501) },
+            { content: 'x'.repeat(16 * 1024 + 1) },
             { content: 5 },
             { content: 'ok', source: 'agent' },
         ]) {
@@ -126,17 +131,65 @@ describe('Connections: agent memory', () => {
         expect((await owner.patch('/not-a-uuid', { content: 'x' })).status).toBe(400)
         expect((await owner.delete('/not-a-uuid')).status).toBe(400)
         expect((await owner.patch(`/${missingId}`, { content: 'x' })).status).toBe(404)
+        expect((await owner.patch(`/${missingId}`, {})).status).toBe(400)
+        expect((await owner.patch(`/${missingId}`, { enabled: 'no' })).status).toBe(400)
         expect(await prisma.userMemory.count({ where: { userId: ownerId } })).toBe(0)
     })
 
-    it('keeps the limit of 100 memories', async () => {
+    it('takes a long memory from the user, up to 16 KiB (M7)', async () => {
+        const long = `# Style\n${'- use arrow functions\n'.repeat(700)}`.trim()
+        const res = await as(ownerToken).post('', { content: long })
+        expect(res.status).toBe(201)
+        expect(res.body.data.memory.content).toBe(long)
+        expect((await as(ownerToken).post('', { content: 'x'.repeat(16 * 1024) })).status).toBe(201)
+        // all of them together stay at 32 KiB
+        expect((await as(ownerToken).post('', { content: 'x'.repeat(16 * 1024) })).status).toBe(400)
+    })
+
+    it("keeps December's memories at 500 characters when the user edits them (M7)", async () => {
+        const note = await prisma.userMemory.create({
+            data: { userId: ownerId, content: 'uses pnpm', source: 'agent' },
+        })
+        const long = await as(ownerToken).patch(`/${note.id}`, { content: 'x'.repeat(501) })
+        expect(long.status).toBe(400)
+        const ok = await as(ownerToken).patch(`/${note.id}`, { content: 'uses pnpm 9' })
+        expect(ok.status).toBe(200)
+        expect(ok.body.data.memory).toMatchObject({ content: 'uses pnpm 9', source: 'agent' })
+    })
+
+    it('turns one memory off and on (M3)', async () => {
+        const one = await as(ownerToken).post('', { content: 'use bun' })
+        const id = one.body.data.memory.id
+        const off = await as(ownerToken).patch(`/${id}`, { enabled: false })
+        expect(off.status).toBe(200)
+        expect(off.body.data.memory).toMatchObject({ content: 'use bun', enabled: false })
+        expect((await as(ownerToken).get('')).body.data.memories[0].enabled).toBe(false)
+        const on = await as(ownerToken).patch(`/${id}`, { enabled: true })
+        expect(on.body.data.memory.enabled).toBe(true)
+        expect((await as(otherToken).patch(`/${id}`, { enabled: false })).status).toBe(404)
+    })
+
+    it('keeps the limit of 100 memories, from the user and December together (M8)', async () => {
         await prisma.userMemory.createMany({
-            data: Array.from({ length: 100 }, (_, i) => ({ userId: ownerId, content: `m${i}` })),
+            data: Array.from({ length: 100 }, (_, i) => ({
+                userId: ownerId,
+                content: `m${i}`,
+                source: i % 2 === 0 ? 'agent' : 'user',
+            })),
         })
         const res = await as(ownerToken).post('', { content: 'one more' })
         expect(res.status).toBe(409)
         const list = await as(ownerToken).get('')
         expect(list.body.data.memories).toHaveLength(100)
+    })
+
+    it('lists every memory of an account over the cap (old rules moved in)', async () => {
+        await prisma.userMemory.createMany({
+            data: Array.from({ length: 103 }, (_, i) => ({ userId: ownerId, content: `m${i}` })),
+        })
+        const list = await as(ownerToken).get('')
+        expect(list.body.data.memories).toHaveLength(103)
+        expect((await as(ownerToken).post('', { content: 'one more' })).status).toBe(409)
     })
 
     it('deletes all memories of the user only', async () => {
