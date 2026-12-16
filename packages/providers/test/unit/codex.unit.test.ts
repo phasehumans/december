@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test'
 import {
     codexResponsesProvider,
     CodexProvider,
-    resolveCodexModel,
+    CODEX_FALLBACK_MODEL,
     extractChatGPTAccountId,
     CODEX_DEFAULT_ENDPOINT,
 } from '../../src/providers/codex'
@@ -11,18 +11,81 @@ import {
 import type { Message, ProviderTool } from '../../src/types'
 
 describe('Codex Responses Provider Adapter (Unit)', () => {
-    it('resolves supported models correctly and defaults invalid/legacy models to gpt-5.6-sol', () => {
-        expect(resolveCodexModel('gpt-5.4')).toBe('gpt-5.4')
-        expect(resolveCodexModel('gpt-5.5')).toBe('gpt-5.5')
-        expect(resolveCodexModel('gpt-5.6-sol')).toBe('gpt-5.6-sol')
-        expect(resolveCodexModel('gpt-5.6-terra')).toBe('gpt-5.6-terra')
-        expect(resolveCodexModel('gpt-5.6-luna')).toBe('gpt-5.6-luna')
-        expect(resolveCodexModel('gpt-5.4-mini')).toBe('gpt-5.4-mini')
-        expect(resolveCodexModel('gpt-4.1')).toBe('gpt-5.6-sol')
-        expect(resolveCodexModel('gpt-4o')).toBe('gpt-5.6-sol')
-        expect(resolveCodexModel('gpt-4o-mini')).toBe('gpt-5.4-mini')
-        expect(resolveCodexModel('unknown-model')).toBe('gpt-5.6-sol')
-        expect(resolveCodexModel()).toBe('gpt-5.6-sol')
+    /** the body of the request a mock fetch receives */
+    const requestBodyFor = async (modelOptions?: Record<string, any>) => {
+        let body: any = null
+        const mockFetch: typeof fetch = async (_url, options) => {
+            body = JSON.parse(String(options?.body || '{}'))
+            return new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'))
+                        controller.close()
+                    },
+                }),
+                { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+            )
+        }
+        const provider = codexResponsesProvider('tok', { fetchFn: mockFetch, accountId: 'acc' })
+        for await (const _chunk of provider.stream(
+            [{ role: 'user', content: 'hi' }],
+            [],
+            '',
+            modelOptions
+        )) {
+            // drain
+        }
+        return body
+    }
+
+    it('sends the picked model id as it is', async () => {
+        for (const id of [
+            'gpt-5.4',
+            'gpt-5.5',
+            'gpt-5.6-sol',
+            'gpt-5.6-terra',
+            'gpt-5.4-mini',
+            'gpt-4.1',
+            'gpt-4o',
+            'gpt-4o-mini',
+            'unknown-model',
+        ]) {
+            expect((await requestBodyFor({ model: id })).model).toBe(id)
+        }
+    })
+
+    it('uses the fallback model only when no model is given', async () => {
+        expect(CODEX_FALLBACK_MODEL).toBe('gpt-5.6-sol')
+        expect((await requestBodyFor()).model).toBe(CODEX_FALLBACK_MODEL)
+        expect((await requestBodyFor({})).model).toBe(CODEX_FALLBACK_MODEL)
+    })
+
+    it('keeps medium as medium, and sends no effort when the level is off', async () => {
+        const medium = await requestBodyFor({ model: 'gpt-5.5', thinkingLevel: 'medium' })
+        expect(medium.reasoning).toEqual({ effort: 'medium', summary: 'auto' })
+        const off = await requestBodyFor({ model: 'gpt-5.5', thinkingLevel: 'off' })
+        expect(off.reasoning).toBeUndefined()
+    })
+
+    it('sends xhigh and max as they are when the model states them', async () => {
+        const reasoningLevels = ['low', 'medium', 'high', 'xhigh', 'max']
+        for (const level of reasoningLevels) {
+            const body = await requestBodyFor({
+                model: 'gpt-5.6-sol',
+                thinkingLevel: level,
+                reasoningLevels,
+            })
+            expect(body.reasoning.effort).toBe(level)
+        }
+    })
+
+    it('fits the level to the nearest one the model has', async () => {
+        const body = await requestBodyFor({
+            model: 'gpt-5.5',
+            thinkingLevel: 'max',
+            reasoningLevels: ['low', 'medium', 'high'],
+        })
+        expect(body.reasoning.effort).toBe('high')
     })
 
     it('extracts chatgpt_account_id from valid JWT token payload', () => {

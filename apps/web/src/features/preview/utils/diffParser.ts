@@ -369,12 +369,28 @@ export function extractSessionFileDiffs(
                     block.toolName === 'edit_diff'
                 ) {
                     action = 'modified'
-                    const targetContent = parsedInput.targetContent ?? parsedInput.TargetContent
+                    // oldText / newText are the names the tool has now; the others are from
+                    // sessions saved before
+                    const targetContent =
+                        parsedInput.oldText ??
+                        parsedInput.targetContent ??
+                        parsedInput.TargetContent
                     const replacementContent =
-                        parsedInput.replacementContent ?? parsedInput.ReplacementContent
+                        parsedInput.newText ??
+                        parsedInput.replacementContent ??
+                        parsedInput.ReplacementContent
 
                     if (targetContent !== undefined || replacementContent !== undefined) {
                         diff = parseDiffChunks(targetContent, replacementContent)
+                    } else if (Array.isArray(parsedInput.edits)) {
+                        diff = parsedInput.edits
+                            .map((edit: any) =>
+                                parseDiffChunks(
+                                    edit?.oldText ?? edit?.targetContent ?? '',
+                                    edit?.newText ?? edit?.replacementContent ?? ''
+                                )
+                            )
+                            .join('\n')
                     } else if (
                         parsedInput.ReplacementChunks &&
                         Array.isArray(parsedInput.ReplacementChunks)

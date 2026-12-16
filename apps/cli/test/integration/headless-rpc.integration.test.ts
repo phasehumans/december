@@ -87,7 +87,6 @@ describe('Headless RPC Protocol & Foundational 4-Tool Kernel (Integration)', () 
             tools: FOUNDATIONAL_TOOLS,
             operations: localOperations,
             workspaceDir: tempDir,
-            lean: true,
             sessionId: 'rpc-test-session',
             modelOptions: { model: 'mock-model' },
         })
@@ -166,7 +165,6 @@ describe('Headless RPC Protocol & Foundational 4-Tool Kernel (Integration)', () 
             tools: FOUNDATIONAL_TOOLS,
             operations: localOperations,
             workspaceDir: tempDir,
-            lean: true,
             sessionId: 'rpc-test-session-2',
             modelOptions: { model: 'mock-model' },
         })
@@ -212,7 +210,6 @@ describe('Headless RPC Protocol & Foundational 4-Tool Kernel (Integration)', () 
             tools: FOUNDATIONAL_TOOLS,
             operations: localOperations,
             workspaceDir: tempDir,
-            lean: true,
             sessionId: 'rpc-abort-session',
         })
 

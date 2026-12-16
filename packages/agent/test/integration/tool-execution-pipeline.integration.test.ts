@@ -82,7 +82,8 @@ describe('Tool Execution Pipeline (Integration)', () => {
         }
 
         const toolResultMsg = agent.messages.find((m) => m.role === 'tool')
-        expect(toolResultMsg?.content).toContain('Tool nonexistent_tool not found.')
-        expect(toolResultMsg?.content).toContain('adjust your arguments')
+        // P6: the real error and nothing else, with the error flag
+        expect(toolResultMsg?.content).toBe('Tool nonexistent_tool not found.')
+        expect(toolResultMsg?.isError).toBe(true)
     })
 })

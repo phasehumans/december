@@ -38,7 +38,7 @@ export function buildSettingsFromConfig(
             title: 'Files outside workspace',
             value: cfg.nonWorkspaceAccess ? 'on' : 'off',
         },
-        { id: 'thinking_level', title: 'Thinking level', value: cfg.thinkingLevel || 'fast' },
+        { id: 'thinking_level', title: 'Thinking level', value: cfg.thinkingLevel || 'medium' },
         { id: 'steering_mode', title: 'Steering', value: cfg.steeringMode || 'all' },
         {
             id: 'browser_visible',

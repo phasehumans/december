@@ -13,6 +13,7 @@ import {
     providerName,
     redactKey,
     toCredentialSummary,
+    toCredentialView,
     verifyFailureMessage,
 } from './byok.utils'
 
@@ -64,10 +65,35 @@ const checkKey = async (data: CheckKey) => {
     return { models, defaultModel }
 }
 
+const STALE_CREDENTIAL_MS = 24 * 60 * 60 * 1000
+const inFlightRefreshes = new Set<string>()
+
+const refreshCredentialInBackground = async (data: RefreshCredential) => {
+    const { userId, provider } = data
+    const key = `${userId}:${provider}`
+    if (inFlightRefreshes.has(key)) return
+    inFlightRefreshes.add(key)
+    try {
+        await refreshCredential({ userId, provider })
+    } catch {
+        // Intentionally swallowed: background key refresh must not break listing
+    } finally {
+        inFlightRefreshes.delete(key)
+    }
+}
+
 const listCredentials = async (data: ListCredentials) => {
     const { userId } = data
     const rows = await byokRepository.findCredentialsByUser(userId)
-    return { providers: BYOK_PROVIDERS, credentials: rows.map(toCredentialSummary) }
+    if (process.env.NODE_ENV !== 'test') {
+        const now = Date.now()
+        for (const row of rows) {
+            if (now - row.verifiedAt.getTime() > STALE_CREDENTIAL_MS) {
+                void refreshCredentialInBackground({ userId, provider: row.provider })
+            }
+        }
+    }
+    return { providers: BYOK_PROVIDERS, credentials: rows.map(toCredentialView) }
 }
 
 const saveCredential = async (data: SaveCredential) => {
@@ -93,7 +119,7 @@ const saveCredential = async (data: SaveCredential) => {
         verifiedAt: new Date(),
     })
     await auditService.recordForUser({ userId, action: 'key.created', target: provider })
-    return toCredentialSummary(row)
+    return toCredentialView(row)
 }
 
 const refreshCredential = async (data: RefreshCredential) => {
@@ -122,7 +148,7 @@ const refreshCredential = async (data: RefreshCredential) => {
         verifiedAt,
     })
     if (isSaved) {
-        return toCredentialSummary({
+        return toCredentialView({
             ...stored,
             models: verified.models,
             defaultModel: verified.defaultModel,
@@ -133,7 +159,7 @@ const refreshCredential = async (data: RefreshCredential) => {
     // the key was replaced or removed during the check: show what is saved now
     const current = await byokRepository.findCredentialSummary(userId, provider)
     if (!current) throw new AppError(`no ${providerName(provider)} key saved`, 404)
-    return toCredentialSummary(current)
+    return toCredentialView(current)
 }
 
 const deleteCredential = async (data: DeleteCredential) => {
@@ -144,22 +170,16 @@ const deleteCredential = async (data: DeleteCredential) => {
 }
 
 // gate for cloud runs that pay with the user's own key: a key must be saved for the
-// provider and the model must be one that key serves
+// provider. The model is not checked against the saved list: the id goes to the provider
+// as it was picked, and the provider's own answer says what is wrong when it refuses
 const assertOwnKeyUsable = async (data: AssertOwnKeyUsable) => {
-    const { userId, provider, model } = data
+    const { userId, provider } = data
     if (!provider) throw new AppError('choose a provider for your own key', 400)
     const credential = await byokRepository.findCredentialSummary(userId, provider)
     if (!credential) {
         throw new AppError(`add your ${providerName(provider)} key in settings first`, 400)
     }
-    const summary = toCredentialSummary(credential)
-    if (model && !summary.models.includes(model)) {
-        throw new AppError(
-            `${model} is not available with your ${providerName(provider)} key. Refresh the key or pick another model.`,
-            400
-        )
-    }
-    return summary
+    return toCredentialSummary(credential)
 }
 
 export const byokService = {

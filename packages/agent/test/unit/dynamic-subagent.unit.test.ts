@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'bun:test'
 
 import { Agent } from '../../src/agent'
-import { executeDynamicSubagent, resolveScopedTools } from '../../src/subagent/dynamic-subagent'
+import {
+    buildSubagentSystemPrompt,
+    executeDynamicSubagent,
+    resolveScopedTools,
+} from '../../src/subagent/dynamic-subagent'
 
 import type { LLMProvider } from '@december/providers'
 import type { Tool } from '@december/shared'
@@ -86,6 +90,53 @@ describe('DynamicSubagent (Unit)', () => {
         })
     })
 
+    describe('buildSubagentSystemPrompt (T6)', () => {
+        it('keeps the prompt of the parent and adds what is different for a subagent', () => {
+            const prompt = buildSubagentSystemPrompt({
+                parentSystemPrompt: 'PARENT RULES',
+                role: 'verifier',
+                depth: 1,
+                maxDepth: 5,
+            })
+            expect(prompt.startsWith('PARENT RULES\n\n<subagent>')).toBe(true)
+            expect(prompt).toContain('role "verifier" (delegation depth 1 of 5)')
+            expect(prompt).toContain('Do not ask the user questions')
+            expect(prompt).toContain('End with a report for the main agent')
+            expect(prompt).toContain('You may hand a self-contained part to a child subagent')
+            expect(prompt.endsWith('</subagent>')).toBe(true)
+        })
+
+        it('at the deepest level it says not to start subagents', () => {
+            const prompt = buildSubagentSystemPrompt({
+                parentSystemPrompt: 'PARENT RULES',
+                role: 'coder',
+                depth: 5,
+                maxDepth: 5,
+            })
+            expect(prompt).toContain('do the work yourself, do not start subagents')
+            expect(prompt).not.toContain('You may hand a self-contained part')
+        })
+
+        it('names the worktree when the subagent has a folder of its own', () => {
+            const prompt = buildSubagentSystemPrompt({
+                parentSystemPrompt: 'PARENT RULES',
+                role: 'coder',
+                depth: 1,
+                maxDepth: 5,
+                workspaceDir: '/tmp/wt/feature',
+                worktreeBranch: 'december/sub-1',
+            })
+            expect(prompt).toContain(
+                'Your working directory is /tmp/wt/feature, a separate git worktree on branch december/sub-1.'
+            )
+        })
+
+        it('works with no prompt from the parent', () => {
+            const prompt = buildSubagentSystemPrompt({ role: 'x', depth: 1, maxDepth: 2 })
+            expect(prompt.startsWith('<subagent>')).toBe(true)
+        })
+    })
+
     describe('executeDynamicSubagent', () => {
         it('should execute subagent and return structured rollup summary without polluting parent agent', async () => {
             let turn = 0
@@ -135,6 +186,45 @@ describe('DynamicSubagent (Unit)', () => {
 
             // Crucial: Parent agent context must remain clean (isolated context)
             expect(parentAgent.messages.length).toBe(1)
+        })
+
+        it('T6: the subagent gets the full prompt of the parent, then the subagent block', async () => {
+            const seen: Array<{ systemPrompt?: string; first?: string }> = []
+            const mockLlm: LLMProvider = {
+                id: 'mock',
+                stream: async function* (messages: any[], _tools: any, systemPrompt?: string) {
+                    seen.push({ systemPrompt, first: messages[0]?.content })
+                    yield { type: 'text', text: 'Report: nothing to change.' }
+                },
+            }
+
+            const parentPrompt =
+                'You are December, a coding agent.\n<how_to_work>\n- Understand before you change.\n</how_to_work>\n<project_context>\nNever use em dashes. Use bun, not npm.\n</project_context>'
+            const parentAgent = new Agent({
+                tools: [readFileTool, bashTool, writeFileTool],
+                llm: mockLlm,
+                operations: {} as any,
+                workspaceDir: '/test/workspace',
+                systemPrompt: parentPrompt,
+            })
+
+            const result = await executeDynamicSubagent({
+                role: 'researcher',
+                task: 'Find where the router is defined',
+                parentAgent,
+            })
+
+            expect(result.status).toBe('completed')
+            const child = seen[0]!
+            // the rules of the project reach the subagent
+            expect(child.systemPrompt!.startsWith(parentPrompt)).toBe(true)
+            expect(child.systemPrompt).toContain('Use bun, not npm.')
+            expect(child.systemPrompt).toContain('<subagent>')
+            expect(child.systemPrompt).toContain('with the role "researcher"')
+            expect(child.systemPrompt!.indexOf('<subagent>')).toBeGreaterThan(parentPrompt.length)
+            // the task is the first message only, not a part of the prompt
+            expect(child.first).toContain('Find where the router is defined')
+            expect(child.systemPrompt).not.toContain('Find where the router is defined')
         })
 
         it('should handle subagent execution error gracefully', async () => {

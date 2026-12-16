@@ -3,6 +3,7 @@ import {
     ATTACHMENT_MAX_MB,
     checkAttachment,
 } from '@december/shared/attachments'
+import { isPickableModel, visibleModelRecords } from '@december/shared/model-record'
 import { REASONING_LABELS, WALLET_MODELS, WALLET_PROVIDER } from '@december/shared/reasoning'
 import { useQuery } from '@tanstack/react-query'
 import { KeyRound, Folder } from 'lucide-react'
@@ -29,6 +30,7 @@ import {
 import { onHomePrefill, takeHomePrefill } from '@/features/home/prefill'
 import { usePromptConfig } from '@/features/home/promptConfig'
 import { useSlashMenu } from '@/features/home/slash/useSlashMenu'
+import { credentialRecords } from '@/features/profile/api/byok'
 import { profileAPI } from '@/features/profile/api/profile'
 import { SECRETS_MENTION_KEY, secretsAPI, uniqueSecretNames } from '@/features/profile/api/secrets'
 import { useByokList } from '@/features/profile/hooks/useByokData'
@@ -520,16 +522,20 @@ export const usePromptInputController = ({
                 const providerName =
                     byokData?.providers.find((p) => p.id === credential.provider)?.name ||
                     credential.provider
-                return credential.models.map((model) => ({
-                    id: `${credential.provider}:${model}`,
-                    label: model,
-                    hint: providerName,
-                    selected:
-                        !isOnCredits &&
-                        selectedProvider === credential.provider &&
-                        selectedModel === model,
-                    pick: pickModel(model, credential.provider),
-                }))
+                // as in the model menu: named, newest first, and only the models that can
+                // run (a search by id still finds a dated copy in the menu)
+                return visibleModelRecords(credentialRecords(credential), '', undefined)
+                    .filter(isPickableModel)
+                    .map((record) => ({
+                        id: `${credential.provider}:${record.value}`,
+                        label: record.label,
+                        hint: providerName,
+                        selected:
+                            !isOnCredits &&
+                            selectedProvider === credential.provider &&
+                            selectedModel === record.value,
+                        pick: pickModel(record.value, credential.provider),
+                    }))
             }),
         [byokData, isOnCredits, selectedModel, selectedProvider, pickModel]
     )

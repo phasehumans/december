@@ -54,7 +54,7 @@ const pricingPlans = [
     price: '$0',
     caption: 'For the CLI',
     lines: [
-      'Free and open source (MIT)',
+      'Free and open source',
       'Your own keys or your plan',
       'No December fee',
     ],
@@ -392,10 +392,10 @@ const pricingPlans = [
                   <span class="text-[#cbd5e1]">/</span>
                   <span>Community</span>
                 </div>
-                <span class="font-mono text-xs text-[#87b2f4] font-medium">MIT license</span>
+                <span class="font-mono text-xs text-[#87b2f4] font-medium">Open source</span>
               </div>
               <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-                All the code is on GitHub under the MIT license. Read how December works before you trust it with your repo.
+                All the code is on GitHub. Read how December works before you trust it with your repo.
               </p>
               <ul class="mt-3 space-y-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
                 <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Read the agent loop and every tool definition.</span></li>
@@ -767,7 +767,10 @@ const pricingPlans = [
 
     const triggerInstallCliCopy = async () => {
       try {
-        const cmd = 'npm install -g @trydecember/cli';
+        // Same command as the hero bar shows (curl, PowerShell on Windows, or the user's pick).
+        const cmd =
+          document.querySelector<HTMLElement>('[data-install-cmd]')?.dataset.installCmd ||
+          'curl -fsSL https://trydecember.com/install.sh | bash';
         await navigator.clipboard.writeText(cmd);
 
         if (bottomInstallCliIcon) {

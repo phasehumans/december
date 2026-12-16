@@ -2,7 +2,13 @@ import { describe, expect, it } from 'bun:test'
 
 import { supportsModelThinking } from '../../src/models'
 import { geminiProvider, resolveGeminiModel } from '../../src/providers/gemini'
-import { openaiProvider } from '../../src/providers/openai'
+import {
+    OPENAI_FALLBACK_MODEL,
+    openaiProvider,
+    requestReasoningEffort,
+} from '../../src/providers/openai'
+
+import type { LLMProvider } from '../../src/types'
 
 /** a mock Gemini client that records each request and streams nothing */
 const geminiRequestFor = async (modelOptions: Record<string, any>) => {
@@ -30,21 +36,23 @@ const geminiRequestFor = async (modelOptions: Record<string, any>) => {
 }
 
 /** a mock OpenAI client that records each request and streams nothing */
-const openaiRequestFor = async (modelOptions: Record<string, any>) => {
-    const calls: any[] = []
-    const client: any = {
-        chat: {
-            completions: {
-                create: async (payload: any) => {
-                    calls.push(payload)
-                    return (async function* () {
-                        // an empty answer
-                    })()
-                },
-            },
-        },
+const mockOpenAIClient = () => {
+    const chat: any[] = []
+    const responses: any[] = []
+    const emptyAnswer = (calls: any[]) => async (payload: any) => {
+        calls.push(payload)
+        return (async function* () {
+            // an empty answer
+        })()
     }
-    const provider = openaiProvider(undefined, 'test-key', undefined, client)
+    const client: any = {
+        chat: { completions: { create: emptyAnswer(chat) } },
+        responses: { create: emptyAnswer(responses) },
+    }
+    return { client, chat, responses }
+}
+
+const drainOpenAI = async (provider: LLMProvider, modelOptions: Record<string, any>) => {
     for await (const _chunk of provider.stream(
         [{ role: 'user', content: 'hello' }],
         undefined,
@@ -53,7 +61,24 @@ const openaiRequestFor = async (modelOptions: Record<string, any>) => {
     )) {
         // drain
     }
-    return calls[0]
+}
+
+/** the Chat Completions request of an endpoint that is not openai's own */
+const openaiRequestFor = async (modelOptions: Record<string, any>) => {
+    const { client, chat } = mockOpenAIClient()
+    await drainOpenAI(
+        openaiProvider('https://llm.example.test/v1', 'test-key', undefined, client),
+        modelOptions
+    )
+    return chat[0]
+}
+
+/** the Responses API request of openai's own endpoint */
+const openaiResponsesRequestFor = async (modelOptions: Record<string, any>) => {
+    const { client, chat, responses } = mockOpenAIClient()
+    await drainOpenAI(openaiProvider(undefined, 'test-key', undefined, client), modelOptions)
+    expect(chat).toHaveLength(0)
+    return responses[0]
 }
 
 describe('resolveGeminiModel keeps the picked id', () => {
@@ -230,12 +255,121 @@ describe('OpenAI request: the reasoning effort of each level', () => {
         expect(payload.reasoning_effort).toBeUndefined()
     })
 
-    // BUG: resolveOpenAIModel (src/providers/openai.ts) swaps every gpt-5 id for gpt-4o, so
-    // an own OpenAI key on GPT-5.5 runs GPT-4o with no reasoning effort, although
-    // supportsModelThinking says gpt-5* takes a level. Run with `bun test --todo` to see it fail.
-    it.todo('sends a GPT-5 id as it is, with the reasoning effort of the level', async () => {
+    it('sends a GPT-5 id as it is, with the reasoning effort of the level', async () => {
         const payload = await openaiRequestFor({ model: 'gpt-5.5', thinkingLevel: 'medium' })
         expect(payload.model).toBe('gpt-5.5')
         expect(payload.reasoning_effort).toBe('medium')
+    })
+})
+
+describe('OpenAI chat request: the model id goes out as it is', () => {
+    it('sends every picked id unchanged', async () => {
+        for (const id of [
+            'gpt-5.5',
+            'gpt-5.6-sol',
+            'gpt-4o-mini',
+            'o4-mini',
+            'vendor/some-model:free',
+            'my-local-model',
+        ]) {
+            const payload = await openaiRequestFor({ model: id })
+            expect(payload.model).toBe(id)
+        }
+    })
+
+    it('uses the fallback model only when no model is given', async () => {
+        expect(OPENAI_FALLBACK_MODEL).toBe('gpt-4o')
+        expect((await openaiRequestFor({})).model).toBe(OPENAI_FALLBACK_MODEL)
+    })
+})
+
+describe('OpenAI chat request: the levels a model states', () => {
+    const all = ['low', 'medium', 'high', 'xhigh', 'max']
+
+    it('sends the picked level as it is when the model has it', async () => {
+        for (const level of all) {
+            const payload = await openaiRequestFor({
+                model: 'my-local-model',
+                thinkingLevel: level,
+                reasoningLevels: all,
+            })
+            expect(payload.reasoning_effort).toBe(level)
+        }
+    })
+
+    it('sends no effort when the level is off or the model states no levels', async () => {
+        const off = await openaiRequestFor({
+            model: 'my-local-model',
+            thinkingLevel: 'off',
+            reasoningLevels: all,
+        })
+        expect(off.reasoning_effort).toBeUndefined()
+        const none = await openaiRequestFor({
+            model: 'gpt-5.5',
+            thinkingLevel: 'high',
+            reasoningLevels: [],
+        })
+        expect(none.reasoning_effort).toBeUndefined()
+    })
+
+    it('requestReasoningEffort fits the level to the nearest one the model has', () => {
+        expect(
+            requestReasoningEffort({ thinkingLevel: 'max', reasoningLevels: ['low', 'high'] })
+        ).toBe('high')
+        expect(requestReasoningEffort({ thinkingLevel: 'xhigh', reasoningLevels: all })).toBe(
+            'xhigh'
+        )
+        expect(requestReasoningEffort({ thinkingLevel: 'off', reasoningLevels: all })).toBe(
+            undefined
+        )
+        expect(requestReasoningEffort({ reasoningLevels: all })).toBe(undefined)
+    })
+})
+
+describe('OpenAI Responses request (own endpoint): the model id and the reasoning effort', () => {
+    it('sends a GPT-5 id as it is, with the reasoning effort of the level', async () => {
+        const payload = await openaiResponsesRequestFor({
+            model: 'gpt-5.5',
+            thinkingLevel: 'medium',
+        })
+        expect(payload.model).toBe('gpt-5.5')
+        expect(payload.reasoning.effort).toBe('medium')
+    })
+
+    it('removes the openai/ prefix and keeps the id', async () => {
+        const payload = await openaiResponsesRequestFor({ model: 'openai/gpt-5.6-sol' })
+        expect(payload.model).toBe('gpt-5.6-sol')
+    })
+
+    const expected: Record<string, string | undefined> = {
+        fast: 'low',
+        low: 'low',
+        medium: 'medium',
+        high: 'high',
+        // the same mapping as Chat Completions: extra high and max run at high
+        xhigh: 'high',
+        max: 'high',
+        off: undefined,
+    }
+    for (const [level, effort] of Object.entries(expected)) {
+        it(`o4-mini at ${level} sends reasoning effort ${effort ?? 'none'}`, async () => {
+            const payload = await openaiResponsesRequestFor({
+                model: 'o4-mini',
+                thinkingLevel: level,
+            })
+            expect(payload.model).toBe('o4-mini')
+            expect(payload.reasoning?.effort).toBe(effort)
+        })
+    }
+
+    it('sends no reasoning to a model with no reasoning, at any level', async () => {
+        for (const level of ['low', 'medium', 'high', 'xhigh', 'max']) {
+            const payload = await openaiResponsesRequestFor({
+                model: 'gpt-4.1',
+                thinkingLevel: level,
+            })
+            expect(payload.reasoning).toBeUndefined()
+            expect(payload.include).toBeUndefined()
+        }
     })
 })

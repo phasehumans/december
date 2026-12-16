@@ -1123,14 +1123,22 @@ function makeTurnEntry(
     }
 }
 
-/** Turn boundaries [start, end): a user message and the messages after it, up to the next one */
+/**
+ * The first message of a turn: a prompt of the user, or the notice of a background task
+ * whose end started the turn.
+ */
+export function isTurnStart(m: MessageItem | undefined): boolean {
+    return Boolean(m && (m.role === 'user' || m.startsTurn))
+}
+
+/** Turn boundaries [start, end): a turn's first message and the messages after it, up to the next one */
 function splitTurns(messages: MessageItem[]): [number, number][] {
     const turns: [number, number][] = []
     let i = 0
     while (i < messages.length) {
         let j = i
-        if (messages[j]?.role === 'user') j++
-        while (j < messages.length && messages[j]?.role !== 'user') j++
+        if (isTurnStart(messages[j])) j++
+        while (j < messages.length && !isTurnStart(messages[j])) j++
         turns.push([i, j])
         i = j
     }
@@ -1509,7 +1517,7 @@ export class MessageLineCache {
         // Fast path: only the live turn changed since the last complete pass
         if (live) {
             let liveStart = messages.length - 1
-            while (liveStart > 0 && messages[liveStart]?.role !== 'user') liveStart--
+            while (liveStart > 0 && !isTurnStart(messages[liveStart])) liveStart--
             const last = this.lastSettled
             if (
                 last &&

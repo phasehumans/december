@@ -1,10 +1,9 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { scoreItem } from './fuzzy'
 import {
-    CLI_INSTALL_COMMAND,
     GROUP_LIMIT,
     SETTINGS_PAGES,
     compactTime,
@@ -15,10 +14,10 @@ import {
     type SearchRow,
     type SearchSection,
 } from './searchItems'
+import { useSearchActions, type SearchCommands } from './useSearchActions'
 
-import type { BackendSession, BackendSessionDetail } from '@/features/sessions/api/session'
+import type { BackendSession } from '@/features/sessions/api/session'
 
-import { useAppStore } from '@/app/store'
 import { requestHomePrefill } from '@/features/home/prefill'
 import { profileAPI, toRepoList } from '@/features/profile/api/profile'
 import { sessionAPI } from '@/features/sessions/api/session'
@@ -32,11 +31,9 @@ interface SearchModelOptions {
     isMobile: boolean
     onNewThread?: () => void
     onOpenSession?: (sessionId: string) => void
-    /** desktop only; leave out to hide the sidebar action */
-    onToggleSidebar?: () => void
     isSidebarCollapsed?: boolean
-    /** asks before "Archive this session" runs; left out, it archives at once */
-    confirmArchive?: (run: () => void) => void
+    /** what the action rows run */
+    commands: Omit<SearchCommands, 'startNewSession'>
 }
 
 const SESSION_SEARCH_DEBOUNCE_MS = 150
@@ -68,13 +65,10 @@ export const useSearchModel = (options: SearchModelOptions) => {
         isMobile,
         onNewThread,
         onOpenSession,
-        onToggleSidebar,
         isSidebarCollapsed,
-        confirmArchive,
+        commands,
     } = options
     const navigate = useNavigate()
-    const queryClient = useQueryClient()
-    const activeSessionId = useAppStore((s) => s.activeProjectId)
 
     const trimmed = query.trim()
     const isCommandMode = trimmed.startsWith('>')
@@ -136,118 +130,15 @@ export const useSearchModel = (options: SearchModelOptions) => {
         [recentData?.sessions]
     )
 
-    const actions = useMemo<SearchItem[]>(() => {
-        const list: SearchItem[] = [
-            {
-                id: 'action-new-session',
-                group: 'Actions',
-                label: 'New session',
-                keywords: ['home', 'start', 'create', 'chat', 'prompt'],
-                run: startNewSession,
-            },
-        ]
-        if (isAuthenticated && activeSessionId) {
-            const detailOrSession = queryClient.getQueryData<BackendSession | BackendSessionDetail>(
-                ['session', activeSessionId]
-            )
-            const detailSession = !detailOrSession
-                ? undefined
-                : 'project' in detailOrSession
-                  ? detailOrSession.project
-                  : detailOrSession
-            const cached =
-                recentData?.sessions?.find((s) => s.id === activeSessionId) ?? detailSession
-            const isArchived = Boolean(cached?.isArchived)
-            list.push({
-                id: 'action-archive',
-                group: 'Actions',
-                label: isArchived ? 'Unarchive this session' : 'Archive this session',
-                keywords: ['archive', 'hide', 'session'],
-                run: () => {
-                    const toggle = () => {
-                        const request = isArchived
-                            ? sessionAPI.unarchiveSession(activeSessionId)
-                            : sessionAPI.archiveSession(activeSessionId)
-                        request
-                            .catch((err) => console.error('Failed to toggle archive:', err))
-                            .finally(() => {
-                                queryClient.invalidateQueries({ queryKey: ['sessions'] })
-                                queryClient.invalidateQueries({
-                                    queryKey: ['session', activeSessionId],
-                                })
-                            })
-                    }
-                    // an archive asks first, like the session menus; an unarchive does not
-                    if (!isArchived && confirmArchive) confirmArchive(toggle)
-                    else toggle()
-                },
-            })
-        }
-        if (onToggleSidebar) {
-            list.push({
-                id: 'action-sidebar',
-                group: 'Actions',
-                label: isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar',
-                keywords: ['sidebar', 'toggle', 'hide', 'show'],
-                run: onToggleSidebar,
-            })
-        }
-        list.push({
-            id: 'action-copy-cli',
-            group: 'Actions',
-            label: 'Copy CLI install command',
-            keywords: ['cli', 'npm', 'install', 'terminal'],
-            flashLabel: 'Copied',
-            run: () => {
-                navigator.clipboard?.writeText(CLI_INSTALL_COMMAND).catch((err) => {
-                    console.error('Failed to copy the CLI install command:', err)
-                })
-            },
-        })
-        return list
-    }, [
+    const { sessionItems, actions, navigation } = useSearchActions({
+        ...commands,
         startNewSession,
+        isOpen,
         isAuthenticated,
-        activeSessionId,
-        confirmArchive,
-        recentData?.sessions,
-        queryClient,
-        onToggleSidebar,
+        isMobile,
         isSidebarCollapsed,
-    ])
-
-    const navigation = useMemo<SearchItem[]>(() => {
-        const docsHref = `${getWebUrl()}/docs`
-        const list: SearchItem[] = []
-        if (isAuthenticated) {
-            list.push({
-                id: 'nav-sessions',
-                group: 'Navigation',
-                label: 'Sessions',
-                keywords: ['all sessions', 'history', 'projects', 'threads', 'chats'],
-                href: `${window.location.origin}/sessions`,
-                run: () => navigate('/sessions'),
-            })
-            list.push({
-                id: 'nav-pull-requests',
-                group: 'Navigation',
-                label: 'Pull requests',
-                keywords: ['prs', 'pr', 'github', 'review', 'merge'],
-                href: `${window.location.origin}/pull-requests`,
-                run: () => navigate('/pull-requests'),
-            })
-        }
-        list.push({
-            id: 'nav-docs',
-            group: 'Navigation',
-            label: 'Documentation',
-            keywords: ['docs', 'help', 'guide', 'manual', 'reference'],
-            href: docsHref,
-            external: true,
-            run: () => window.open(docsHref, '_blank', 'noopener,noreferrer'),
-        })
-        return list
-    }, [isAuthenticated, navigate])
+        recentSessions: recentData?.sessions,
+    })
 
     const settings = useMemo<SearchItem[]>(
         () =>
@@ -294,6 +185,8 @@ export const useSearchModel = (options: SearchModelOptions) => {
 
     const plainSections = useMemo<SearchSection[]>(() => {
         if (!trimmed) {
+            const shown = (items: SearchItem[]) =>
+                items.filter((item) => !item.typedOnly).map((item) => itemRow(item))
             const result: SearchSection[] = []
             if (isAuthenticated && recentSessions.length > 0) {
                 result.push({
@@ -304,13 +197,17 @@ export const useSearchModel = (options: SearchModelOptions) => {
                         .map((s) => itemRow(sessionItem(s))),
                 })
             }
+            // under Recent sessions: Enter on an empty search still opens the latest one (L2)
+            if (sessionItems.length > 0) {
+                result.push({
+                    key: 'this-session',
+                    title: 'This session',
+                    rows: shown(sessionItems),
+                })
+            }
             result.push(
-                { key: 'actions', title: 'Actions', rows: actions.map((a) => itemRow(a)) },
-                {
-                    key: 'navigation',
-                    title: 'Navigation',
-                    rows: navigation.map((n) => itemRow(n)),
-                }
+                { key: 'actions', title: 'Actions', rows: shown(actions) },
+                { key: 'navigation', title: 'Navigation', rows: shown(navigation) }
             )
             if (settings.length > 0) {
                 result.push({
@@ -331,6 +228,15 @@ export const useSearchModel = (options: SearchModelOptions) => {
 
         if (isCommandMode && !searchText) {
             return [
+                ...(sessionItems.length
+                    ? [
+                          {
+                              key: 'this-session',
+                              title: 'This session',
+                              rows: sessionItems.map((item) => itemRow(item)),
+                          },
+                      ]
+                    : []),
                 {
                     key: 'actions',
                     title: 'Actions',
@@ -362,9 +268,10 @@ export const useSearchModel = (options: SearchModelOptions) => {
             for (const s of recentSessions) sessionPool.set(s.id, s)
         }
         const pool: SearchItem[] = isCommandMode
-            ? [...actions, ...navigation, ...settings]
+            ? [...sessionItems, ...actions, ...navigation, ...settings]
             : [
                   ...[...sessionPool.values()].map(sessionItem),
+                  ...sessionItems,
                   ...actions,
                   ...navigation,
                   ...repoItems,
@@ -407,6 +314,7 @@ export const useSearchModel = (options: SearchModelOptions) => {
         recentSessions,
         searchData?.sessions,
         sessionItem,
+        sessionItems,
         actions,
         navigation,
         settings,

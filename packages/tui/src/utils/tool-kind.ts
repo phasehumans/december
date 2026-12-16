@@ -41,7 +41,7 @@ const EDIT = new Set([
 const WRITE = new Set(['write_file', 'write_to_file', 'create_file', 'write'])
 const COMMAND = new Set(['bash', 'run_command', 'execute_command', 'terminal', 'shell'])
 const WEB = new Set(['search_web', 'web_search'])
-const FETCH = new Set(['fetch', 'read_url_content'])
+const FETCH = new Set(['fetch', 'read_url_content', 'web_fetch'])
 const AGENT = new Set(['invoke_subagent', 'spawn_subagent'])
 /** MCP servers that December ships tools for under the server name */
 const MCP_SERVERS = new Set([

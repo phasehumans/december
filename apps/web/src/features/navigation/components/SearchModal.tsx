@@ -1,23 +1,39 @@
 import {
+    Archive,
+    ArchiveRestore,
     BarChart3,
     Box,
     Brain,
     CreditCard,
+    FileDiff,
     FileText,
+    GitBranchPlus,
+    History,
+    Inbox,
+    Keyboard,
     KeyRound,
+    Link2,
     Lock,
     MessageSquare,
+    Monitor,
+    Pencil,
     Puzzle,
+    Square,
     UserCircle,
 } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { useSearchModel } from '../search/useSearchModel'
 
+import { ActionToast } from './ActionToast'
+
 import type { SearchItem, SearchRow } from '../search/searchItems'
 
+import { AddCreditsModal } from '@/features/profile/components/AddCreditsModal'
+import { ProfileFeedbackModal } from '@/features/profile/components/ProfileFeedbackModal'
 import { RunStatus } from '@/features/sessions/components/ListParts'
-import { useArchiveConfirm } from '@/features/sessions/components/SessionArchiveModal'
+import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
 import { Icons } from '@/shared/components/ui/Icons'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
@@ -28,6 +44,7 @@ interface SearchModalProps {
     onClose: () => void
     onNewThread?: () => void
     onOpenSession?: (sessionId: string) => void
+    onHome?: () => void
     /** desktop only; leave out to hide the sidebar action */
     onToggleSidebar?: () => void
     /** runs after an item or Ask December runs (not on a plain close) */
@@ -97,25 +114,46 @@ const SETTINGS_ICONS: Record<string, React.ReactNode> = {
     usage: <BarChart3 className={iconClass} strokeWidth={1.5} />,
 }
 
+/** the session rows use the icons of the session ⋯ menu, the rest those of the sidebar */
+const ITEM_ICONS: Record<string, React.ReactNode> = {
+    'session-open-pr': <Icons.GitPullRequest className={iconClass} strokeWidth={1.5} />,
+    'session-changes': <FileDiff className={iconClass} strokeWidth={1.5} />,
+    'session-rename': <Pencil className={iconClass} strokeWidth={1.5} />,
+    'session-copy-link': <Link2 className={iconClass} strokeWidth={1.5} />,
+    'session-stop': <Square className={iconClass} strokeWidth={1.5} />,
+    'session-terminal': <Icons.Terminal className={iconClass} />,
+    'session-computer': <Monitor className={iconClass} strokeWidth={1.5} />,
+    'session-pin': <Icons.Pin className={iconClass} />,
+    'session-unpin': <Icons.PinOff className={iconClass} />,
+    'session-new-in-repo': <GitBranchPlus className={iconClass} strokeWidth={1.5} />,
+    'session-insights': <BarChart3 className={iconClass} strokeWidth={1.5} />,
+    'action-new-session': <Icons.Plus className={iconClass} />,
+    'action-inbox': <Inbox className={iconClass} strokeWidth={1.5} />,
+    'action-add-credits': <CreditCard className={iconClass} strokeWidth={1.5} />,
+    'action-add-key': <KeyRound className={iconClass} strokeWidth={1.5} />,
+    'action-sidebar': <Icons.SidebarToggle className={iconClass} />,
+    'action-shortcuts': <Keyboard className={iconClass} strokeWidth={1.5} />,
+    'action-copy-cli': <Icons.Copy className={iconClass} />,
+    'action-feedback': <MessageSquare className={iconClass} strokeWidth={1.5} />,
+    'action-stop-running': <Square className={iconClass} strokeWidth={1.5} />,
+    'action-archive-merged': <Archive className={iconClass} strokeWidth={1.5} />,
+    'nav-home': <Icons.Home className={iconClass} />,
+    'nav-sessions': <Icons.Folder className={iconClass} />,
+    'nav-pull-requests': <Icons.GitPullRequest className={iconClass} strokeWidth={1.5} />,
+    'nav-super-crew': <Icons.CrewDots className={iconClass} />,
+    'nav-docs': <Icons.DocsBook className={iconClass} />,
+    'nav-changelog': <History className={iconClass} strokeWidth={1.5} />,
+}
+
 const itemIcon = (item: SearchItem): React.ReactNode => {
-    switch (item.id) {
-        case 'action-new-session':
-            return <Icons.Plus className={iconClass} />
-        case 'action-archive':
-            return <Icons.Archive className={iconClass} />
-        case 'action-sidebar':
-            return <Icons.SidebarToggle className={iconClass} />
-        case 'action-copy-cli':
-            return <Icons.Copy className={iconClass} />
-        case 'nav-sessions':
-            return <Icons.Folder className={iconClass} />
-        case 'nav-pull-requests':
-            return <Icons.GitPullRequest className={iconClass} strokeWidth={1.5} />
-        case 'nav-docs':
-            return <Icons.DocsBook className={iconClass} />
-        default:
-            break
+    if (item.id === 'session-archive') {
+        return item.label.startsWith('Unarchive') ? (
+            <ArchiveRestore className={iconClass} strokeWidth={1.5} />
+        ) : (
+            <Archive className={iconClass} strokeWidth={1.5} />
+        )
     }
+    if (ITEM_ICONS[item.id]) return ITEM_ICONS[item.id]
     switch (item.group) {
         case 'Sessions':
             return <MessageSquare className={iconClass} strokeWidth={1.5} />
@@ -185,6 +223,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     onClose,
     onNewThread,
     onOpenSession,
+    onHome,
     onToggleSidebar,
     onAction,
     isAuthenticated,
@@ -192,6 +231,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 }) => {
     const [query, setQuery] = useState('')
     const [selectedIndex, setSelectedIndex] = useState(0)
+    // the row that asked ("Stop 2 sessions?") and waits for the second Enter
+    const [armedId, setArmedId] = useState<string | null>(null)
+    const [isCreditsOpen, setIsCreditsOpen] = useState(false)
+    const [isFeedbackOpen, setIsFeedbackOpen] = useState(false)
+    const navigate = useNavigate()
     const [flash, setFlash] = useState<{ id: string; label: string } | null>(null)
     const inputRef = useRef<HTMLInputElement>(null)
     const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -199,8 +243,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     const viewport = useVisualViewport(isOpen && isMobile)
     // back button and back swipe close the search instead of leaving the page
     const { closeThen } = useBackToClose({ isOpen, onClose })
-    // the palette closes before a command runs, so this dialog shows while it is closed
-    const { confirmArchive, archiveModal } = useArchiveConfirm()
+    // the palette closes before a command runs, so these dialogs show while it is closed.
+    // archiving the session on screen goes home, like the session menus
+    const sessionActions = useSessionActions(() => {
+        if (onNewThread) onNewThread()
+        else navigate('/')
+    })
 
     const { sections, askDecember, isAiSearching } = useSearchModel({
         isOpen,
@@ -209,9 +257,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         isMobile,
         onNewThread,
         onOpenSession,
-        onToggleSidebar: isMobile ? undefined : onToggleSidebar,
         isSidebarCollapsed,
-        confirmArchive,
+        commands: {
+            sessionActions,
+            onHome,
+            onToggleSidebar: isMobile ? undefined : onToggleSidebar,
+            onAddCredits: () => setIsCreditsOpen(true),
+            onFeedback: () => setIsFeedbackOpen(true),
+        },
     })
 
     const rows = useMemo<SearchRow[]>(() => sections.flatMap((s) => s.rows), [sections])
@@ -245,6 +298,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         setSelectedIndex(0)
     }, [query])
 
+    // moving to another row, typing or closing takes the question back
+    useEffect(() => {
+        setArmedId(null)
+    }, [query, selectedIndex, isOpen])
+
     useEffect(() => {
         if (selectedIndex >= rows.length && rows.length > 0) setSelectedIndex(rows.length - 1)
     }, [rows.length, selectedIndex])
@@ -256,6 +314,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
     const runItem = useCallback(
         (item: SearchItem, newTab: boolean) => {
+            if (item.confirmLabel && armedId !== item.id) {
+                setArmedId(item.id)
+                return
+            }
             if (item.flashLabel) {
                 item.run()
                 setFlash({ id: item.id, label: item.flashLabel })
@@ -278,7 +340,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 onAction?.()
             })
         },
-        [closeThen, onClose, onAction]
+        [armedId, closeThen, onClose, onAction]
     )
 
     const activate = useCallback(
@@ -320,7 +382,19 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         return () => window.removeEventListener('keydown', handleKeyDown)
     }, [isOpen, rows.length, selectedIndex, activate, onClose])
 
-    if (!isOpen) return archiveModal
+    const dialogs = (
+        <>
+            {sessionActions.modals}
+            {isCreditsOpen && <AddCreditsModal onClose={() => setIsCreditsOpen(false)} />}
+            <ProfileFeedbackModal
+                isOpen={isFeedbackOpen}
+                onClose={() => setIsFeedbackOpen(false)}
+            />
+            <ActionToast actions={sessionActions} isMobile={isMobile} />
+        </>
+    )
+
+    if (!isOpen) return dialogs
 
     let rowIndex = 0
     const list = (
@@ -330,7 +404,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 'flex flex-col py-1.5 overflow-y-auto no-scrollbar',
                 isMobile
                     ? 'flex-1 min-h-0 pb-[max(6px,env(safe-area-inset-bottom))]'
-                    : 'max-h-[440px]'
+                    : // the space above (16vh), the input and a gap below stay free
+                      'max-h-[min(440px,calc(84vh/var(--zoom)-72px))]'
             )}
         >
             {sections.map((section, sectionIndex) => (
@@ -400,6 +475,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                                         isMobile={isMobile}
                                         hasQuery={hasQuery}
                                         flashLabel={flash?.id === row.item.id ? flash.label : null}
+                                        isArmed={armedId === row.item.id}
                                     />
                                 )}
                             </button>
@@ -449,32 +525,35 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     if (isMobile) {
         const sheetHeight = viewport ? Math.min(viewport.height - 48, 640) : undefined
         return (
-            <div className="fixed inset-0 z-[200]">
-                <div className="fixed inset-0 bg-black/55" onClick={onClose} />
-                <div
-                    className="fixed left-0 right-0 flex flex-col bg-[#1E1E1E] border border-b-0 border-[#282828] rounded-t-[20px] shadow-[0_-10px_40px_rgba(0,0,0,0.6)] overflow-hidden font-sans animate-sheet-in"
-                    style={{
-                        bottom: viewport?.bottomInset ?? 0,
-                        height: sheetHeight ?? '80dvh',
-                    }}
-                >
-                    <div className="w-9 h-1 rounded-full bg-[#3A3A3A] mx-auto mt-2 shrink-0" />
-                    {input}
-                    {list}
+            <>
+                {dialogs}
+                <div className="fixed inset-0 z-[200]">
+                    <div className="fixed inset-0 bg-black/55" onClick={onClose} />
+                    <div
+                        className="fixed left-0 right-0 flex flex-col bg-[#1E1E1E] border border-b-0 border-[#282828] rounded-t-[20px] shadow-[0_-10px_40px_rgba(0,0,0,0.6)] overflow-hidden font-sans animate-sheet-in"
+                        style={{
+                            bottom: viewport?.bottomInset ?? 0,
+                            height: sheetHeight ?? '80dvh',
+                        }}
+                    >
+                        <div className="w-9 h-1 rounded-full bg-[#3A3A3A] mx-auto mt-2 shrink-0" />
+                        {input}
+                        {list}
+                    </div>
                 </div>
-            </div>
+            </>
         )
     }
 
     return (
         <>
-            {archiveModal}
+            {dialogs}
             <div className="fixed inset-0 z-[200]">
                 <div className="fixed inset-0 bg-black/50" onClick={onClose} />
                 {/* centered in the area right of the desktop sidebar */}
                 <div
                     className={cn(
-                        'fixed inset-0 flex items-start justify-center p-4 pt-[calc(12vh/var(--zoom))] pointer-events-none transition-[left] duration-300',
+                        'fixed inset-0 flex items-start justify-center p-4 pt-[calc(16vh/var(--zoom))] pointer-events-none transition-[left] duration-300',
                         isSidebarCollapsed ? 'md:left-[56px]' : 'md:left-[200px]'
                     )}
                 >
@@ -497,7 +576,9 @@ const ItemRowContent: React.FC<{
     isMobile: boolean
     hasQuery: boolean
     flashLabel: string | null
-}> = ({ row, isSelected, isMobile, hasQuery, flashLabel }) => {
+    /** the row asks and waits for the second Enter */
+    isArmed: boolean
+}> = ({ row, isSelected, isMobile, hasQuery, flashLabel, isArmed }) => {
     const { item, indexes } = row
     const runState = sessionRunState(item)
     const labelColor = hasQuery
@@ -515,14 +596,20 @@ const ItemRowContent: React.FC<{
                 className={cn(
                     'min-w-0 truncate font-medium',
                     isMobile ? 'text-[14px]' : 'text-[13px]',
-                    labelColor
+                    isArmed ? 'text-[#E5B567]' : labelColor
                 )}
             >
-                {flashLabel ?? <Highlight text={item.label} indexes={indexes} />}
+                {flashLabel ??
+                    (isArmed ? (
+                        item.confirmLabel
+                    ) : (
+                        <Highlight text={item.label} indexes={indexes} />
+                    ))}
             </span>
             <span className="flex-1" />
-            {(runState || item.repo || item.time) && (
+            {(runState || item.repo || item.time || item.meta) && (
                 <span className="shrink-0 flex items-center gap-2.5 text-[11.5px] text-[#7B7A79] tabular-nums">
+                    {item.meta && <span>{item.meta}</span>}
                     {item.repo && <span className="max-w-[140px] truncate">{item.repo}</span>}
                     {/* Needs answer, Running or Starting take the place of the time (R7) */}
                     {runState ? (

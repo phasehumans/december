@@ -197,6 +197,12 @@ export const useSlashMenu = ({
         if (!hasToken) setSubKind(null)
     }, [hasToken])
 
+    // Esc or a click outside closes the menu for this text only. without this, a "/" closed
+    // once would keep every later "/" closed too
+    useEffect(() => {
+        setDismissedInput((dismissed) => (dismissed === input ? dismissed : null))
+    }, [input])
+
     const items = useMemo<SlashItem[]>(() => {
         if (!token) return []
         return buildSlashItems({ token, scope, skills }).filter(

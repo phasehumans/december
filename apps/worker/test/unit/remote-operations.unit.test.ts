@@ -11,16 +11,24 @@ describe('RemotePlatformAdapter Unit Tests (Mock E2B)', () => {
     })
 
     it('should track modified files in writeFile and normalize /workspace paths', async () => {
-        spyOn(runtime, 'executeCommand').mockImplementation(
-            async (_vmId: string, _cmd: string, onData?: (chunk: string) => void) => {
-                if (onData) onData('')
-                return 0
-            }
-        )
+        const written: Record<string, string> = {}
+        const sandboxSpy = spyOn(runtime, 'connectedSandbox').mockImplementation(async () => ({
+            files: {
+                read: async (path: string) => written[path],
+                write: async (path: string, content: string) => {
+                    written[path] = content
+                },
+            },
+        }))
 
-        await adapter.fs.writeFile('/workspace/index.html', '<h1>Hello World</h1>')
-        await adapter.fs.writeFile('/workspace/src/App.tsx', 'export const App = () => null')
+        try {
+            await adapter.fs.writeFile('/workspace/index.html', '<h1>Hello World</h1>')
+            await adapter.fs.writeFile('/workspace/src/App.tsx', 'export const App = () => null')
+        } finally {
+            sandboxSpy.mockRestore()
+        }
 
+        expect(written['/workspace/index.html']).toBe('<h1>Hello World</h1>')
         const modified = adapter.getModifiedFiles()
         expect(modified['index.html']).toBe('<h1>Hello World</h1>')
         expect(modified['src/App.tsx']).toBe('export const App = () => null')
@@ -29,30 +37,39 @@ describe('RemotePlatformAdapter Unit Tests (Mock E2B)', () => {
         expect(Object.keys(adapter.getModifiedFiles()).length).toBe(0)
     })
 
-    it('should read file content via cat command', async () => {
-        spyOn(runtime, 'executeCommand').mockImplementation(
-            async (_vmId: string, _cmd: string, onData?: (chunk: string) => void) => {
-                const content = 'File content from mock cat'
-                if (onData) onData(content)
-                return 0
-            }
-        )
+    it('should read file content through the files API of the sandbox', async () => {
+        const sandboxSpy = spyOn(runtime, 'connectedSandbox').mockImplementation(async () => ({
+            files: {
+                read: async () => 'File content from the files API',
+                write: async () => {},
+            },
+        }))
 
-        const content = await adapter.fs.readFile('/workspace/index.html')
-        expect(content).toBe('File content from mock cat')
+        try {
+            const content = await adapter.fs.readFile('/workspace/index.html')
+            expect(content).toBe('File content from the files API')
+        } finally {
+            sandboxSpy.mockRestore()
+        }
     })
 
-    it('should throw error when reading non-existent file fails exitCode', async () => {
-        spyOn(runtime, 'executeCommand').mockImplementation(
-            async (_vmId: string, _cmd: string, onData?: (chunk: string) => void) => {
-                if (onData) onData('No such file or directory')
-                return 1
-            }
-        )
+    it('should throw error when reading a file that does not exist', async () => {
+        const sandboxSpy = spyOn(runtime, 'connectedSandbox').mockImplementation(async () => ({
+            files: {
+                read: async () => {
+                    throw Object.assign(new Error('path does not exist'), { name: 'NotFoundError' })
+                },
+                write: async () => {},
+            },
+        }))
 
-        expect(adapter.fs.readFile('/workspace/missing.txt')).rejects.toThrow(
-            'Failed to read file /workspace/missing.txt'
-        )
+        try {
+            await expect(adapter.fs.readFile('/workspace/missing.txt')).rejects.toThrow(
+                'Failed to read file /workspace/missing.txt'
+            )
+        } finally {
+            sandboxSpy.mockRestore()
+        }
     })
 
     it('should execute readdir and parse directory contents', async () => {

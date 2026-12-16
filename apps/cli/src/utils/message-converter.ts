@@ -1,3 +1,5 @@
+import { taskNotificationSummaries } from '../task-notifications'
+
 import { getToolSummary } from './formatters'
 
 import type { MessageItem } from '@december/tui'
@@ -14,13 +16,13 @@ export function convertAgentMessagesToDifferentialMessages(messages: any[]): Mes
             typeof msg.content === 'string' &&
             msg.content.startsWith('<task-notification>')
         ) {
-            // background task notes are context for the model, not prompts the user typed
-            const firstLine =
-                msg.content
-                    .replace(/^<task-notification>\s*/, '')
-                    .split('\n')[0]
-                    ?.trim() || 'Background task finished.'
-            result.push({ role: 'task_notice', content: firstLine, tone: 'muted' })
+            // background task notes are context for the model, not prompts the user typed.
+            // One message can hold the notes of several tasks that ended close together
+            const summaries = taskNotificationSummaries(msg.content)
+            if (summaries.length === 0) summaries.push('Background task finished.')
+            for (const summary of summaries) {
+                result.push({ role: 'task_notice', content: summary, tone: 'muted' })
+            }
             continue
         }
 
@@ -58,7 +60,8 @@ export function convertAgentMessagesToDifferentialMessages(messages: any[]): Mes
                         typeof tc.input === 'string' ? tc.input : JSON.stringify(tc.input || {})
                     const hasError =
                         toolMsg &&
-                        (toolMsg.content?.startsWith('Error executing tool:') ||
+                        (toolMsg.isError === true ||
+                            toolMsg.content?.startsWith('Error executing tool:') ||
                             toolMsg.content?.startsWith('Tool execution blocked:') ||
                             (toolMsg.content?.startsWith('Tool ') &&
                                 toolMsg.content?.endsWith(' not found.')))

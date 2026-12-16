@@ -116,12 +116,12 @@ export async function handleUpdateCommand(options?: {
             `v${result.activeVersion || 'older'} (${result.shadowingBinary.path})`
         )
         reporter.space()
-        if (result.legacyBinaryPath) {
-            reporter.tree('this is the retired standalone binary. remove it with:')
+        if (result.standaloneBinaryPath) {
+            reporter.tree('the older install is a standalone binary. remove it with:')
             reporter.tree(
                 process.platform === 'win32'
-                    ? `del "${result.legacyBinaryPath}"`
-                    : `rm "${result.legacyBinaryPath}"`
+                    ? `del "${result.standaloneBinaryPath}"`
+                    : `rm "${result.standaloneBinaryPath}"`
             )
         } else {
             reporter.tree(
@@ -135,7 +135,7 @@ export async function handleUpdateCommand(options?: {
         reporter.space()
         reporter.step('action required')
     } else if (result.isPermissionError) {
-        reporter.error('permission denied while installing the global package')
+        reporter.error('permission denied while installing the update')
         reporter.space()
         if (result.permissionHint) {
             reporter.tree(result.permissionHint)
@@ -225,8 +225,8 @@ export function formatUpdateNotice(result: import('../utils/updater').UpdateResu
     }
 
     if (result.shadowingBinary) {
-        const fix = result.legacyBinaryPath
-            ? `Remove the retired standalone binary: \`${process.platform === 'win32' ? 'del' : 'rm'} "${result.legacyBinaryPath}"\``
+        const fix = result.standaloneBinaryPath
+            ? `The older install is a standalone binary. Remove it: \`${process.platform === 'win32' ? 'del' : 'rm'} "${result.standaloneBinaryPath}"\``
             : 'Remove the older install with the package manager that created it, or put the updated install first in your PATH. Run `december doctor` to list every install.'
         return {
             toast: `Updated to v${result.installedVersion}, but your shell runs an older december.`,
@@ -245,7 +245,7 @@ export function formatUpdateNotice(result: import('../utils/updater').UpdateResu
             variant: 'error',
             message: {
                 role: 'error',
-                content: 'Permission denied while installing the global package.',
+                content: 'Permission denied while installing the update.',
                 hint:
                     result.permissionHint ||
                     `Run this in your terminal: \`${result.sudoCmd || result.manualCmd}\``,

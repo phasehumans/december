@@ -1,8 +1,10 @@
+import { creditModelRecords } from '@december/shared'
 import { describe, expect, it } from 'bun:test'
 
 import { getModelContextWindow } from '../../src/context-window'
 import {
     createProvider,
+    MODEL_CATALOG,
     MODEL_CONTEXT_WINDOWS,
     supportsModelThinking,
     isFixedReasoningModel,
@@ -64,9 +66,23 @@ describe('Models Utility & Context Windows (Unit)', () => {
         expect(MODEL_CONTEXT_WINDOWS['gemini-3.7-flash']).toBe(1048576)
         expect(MODEL_CONTEXT_WINDOWS['gemini-3.6-flash']).toBe(1048576)
         expect(MODEL_CONTEXT_WINDOWS['claude-opus-5']).toBe(1000000)
-        expect(MODEL_CONTEXT_WINDOWS['december-auto']).toBe(1000000)
+        // december credits has no model of its own name
+        expect(MODEL_CONTEXT_WINDOWS['december-auto']).toBeUndefined()
         expect(MODEL_CONTEXT_WINDOWS['claude-haiku-4.5']).toBe(200000)
         expect(MODEL_CONTEXT_WINDOWS['gpt-4o']).toBe(128000)
+    })
+
+    it('the december entry of the catalog is the four credits models', () => {
+        const december = MODEL_CATALOG.providers.december!
+        expect(december.defaultModel).toBe('claude-opus-5-5')
+        expect(december.models.map((m) => m.id)).toEqual(creditModelRecords().map((m) => m.value))
+        expect(december.models.map((m) => m.label)).toEqual([
+            'Opus 5.5',
+            'Fable 5.2',
+            'Sonnet 5.5',
+            'Haiku 5.5',
+        ])
+        expect(MODEL_CATALOG.providers.antigravity!.defaultModel).toBe('gemini-3.8-flash-tiered')
     })
 
     describe('supportsModelThinking', () => {
@@ -124,7 +140,9 @@ describe('Models Utility & Context Windows (Unit)', () => {
             expect(supportsModelThinking('gemini-2.5-flash')).toBe(true)
             expect(supportsModelThinking('gemini-3.8-flash')).toBe(true)
             expect(supportsModelThinking('gemini-2.0-flash-thinking-exp')).toBe(true)
-            expect(supportsModelThinking('december-auto')).toBe(true)
+            // the old credits names are not special: they are unknown ids now
+            expect(supportsModelThinking('december-auto')).toBe(false)
+            expect(supportsModelThinking('humans-r1')).toBe(false)
 
             // DeepSeek reasoning
             expect(supportsModelThinking('deepseek-reasoner')).toBe(true)

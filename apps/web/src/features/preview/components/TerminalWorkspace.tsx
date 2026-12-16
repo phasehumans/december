@@ -5,7 +5,7 @@ import { AgentCommands, useAgentCommands } from './AgentCommands'
 import { ProcessLogPane } from './terminal/ProcessLogPane'
 import { ShellMenu } from './terminal/ShellMenu'
 import { ShellPane, type ShellPaneHandle } from './terminal/ShellPane'
-import { WorkspaceEmptyState } from './WorkspaceEmptyState'
+import { WorkspaceCoverState, WorkspaceEmptyState } from './WorkspaceEmptyState'
 import { WorkspaceSubBar, type SubBarStatus } from './WorkspaceSubBar'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
@@ -438,12 +438,13 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                 )}
                 {view.kind !== 'agent' && shown === 'starting' && (
                     <div className="absolute inset-0 flex">
-                        <WorkspaceEmptyState art="starting" title="Starting the computer…" />
+                        {/* a cover over the shell has no drawing (review W1-A, W2-A) */}
+                        <WorkspaceCoverState title="Starting the computer…" isBusy />
                     </div>
                 )}
                 {view.kind !== 'agent' && shown === 'paused' && (
                     <div className="absolute inset-0 flex">
-                        <WorkspaceEmptyState art="terminalPaused" title="The computer is paused">
+                        <WorkspaceCoverState title="The computer is paused">
                             {onResume && (
                                 <button
                                     type="button"
@@ -457,7 +458,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                                     {isResuming ? 'Resuming…' : 'Resume'}
                                 </button>
                             )}
-                        </WorkspaceEmptyState>
+                        </WorkspaceCoverState>
                     </div>
                 )}
             </div>

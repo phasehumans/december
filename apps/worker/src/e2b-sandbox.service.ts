@@ -1,4 +1,4 @@
-import { runAgentLoop, AgentHarness, createOpenPlanStopCheck } from '@december/agent'
+import { runAgentLoop, AgentHarness } from '@december/agent'
 import { prisma } from '@december/database'
 import { modelReadsImages } from '@december/providers'
 import { isGithubRun, sessionStatusChannel } from '@december/shared'
@@ -56,7 +56,10 @@ import { publishWhenReady } from './redis-subscriber'
 import { RemotePlatformAdapter } from './remote-operations'
 import { cloneRepo, RepoCloneError } from './repo-clone'
 import { failedRunEvents, runKillableCommand, stoppableRun } from './run-stop'
+import { createCloudBeforeStop } from './run-stop-checks'
 import { CONNECT_RETRY_WAITS_MS, retryUnlessGone } from './sandbox-connect'
+import { exitCodeOfCommandError, SandboxNotConnectedError } from './sandbox-connection'
+import { ENVIRONMENT_PROBE_TIMEOUT_MS, probeSandboxEnvironment } from './sandbox-environment'
 import { E2B_SANDBOX_TIMEOUT_MS, reserveSandboxSlot, touchSandboxActivity } from './sandbox-limits'
 import { applySecretsToSandbox, secretEnvsOf, toSecretEnvs } from './sandbox-secrets'
 import {
@@ -1245,35 +1248,33 @@ const destroySandbox = async (data: DestroySandboxInput): Promise<boolean> => {
 const executeCommand = async (
     data: ExecuteSandboxCommandInput
 ): Promise<ExecuteSandboxCommandResult> => {
-    const { sandboxId, command, cwd, timeoutMs, onData, signal } = data
-    console.log(`[E2BSandboxService] Executing command on sandbox ${sandboxId}: ${command}`)
+    const { sandboxId, sessionId, command, cwd, timeoutMs, onData, signal, envs, label } = data
+    console.log(
+        `[E2BSandboxService] Executing command on sandbox ${sandboxId}: ${label ?? command}`
+    )
 
-    const sandbox = activeSandboxes.get(sandboxId)
+    // K4: no sandbox is an error, never a made-up success
+    const sandbox = await connectedSandbox({ sandboxId, sessionId })
 
-    if (!sandbox) {
-        if (onData) onData(`[Sandbox ${sandboxId}] Executed: ${command}\n`)
-        return { exitCode: 0, output: `[Sandbox ${sandboxId}] Executed: ${command}\n` }
+    let output = ''
+    // the secrets of this run, so a reused or resumed sandbox uses today's values
+    const secretEnvs = secretEnvsOf(sandbox) ?? envs
+    const runOptions = {
+        ...(secretEnvs ? { envs: secretEnvs } : {}),
+        cwd: cwd || '/workspace',
+        timeoutMs: timeoutMs || 600000, // 10 minute safety cap per command execution
+        onStdout: (chunk: any) => {
+            const text = typeof chunk === 'string' ? chunk : chunk?.line || String(chunk)
+            output += text
+            if (onData) onData(text)
+        },
+        onStderr: (chunk: any) => {
+            const text = typeof chunk === 'string' ? chunk : chunk?.line || String(chunk)
+            output += text
+            if (onData) onData(text)
+        },
     }
-
-    if (sandbox.commands && typeof sandbox.commands.run === 'function') {
-        let output = ''
-        // the secrets of this run, so a reused or resumed sandbox uses today's values
-        const secretEnvs = secretEnvsOf(sandbox)
-        const runOptions = {
-            ...(secretEnvs ? { envs: secretEnvs } : {}),
-            cwd: cwd || '/workspace',
-            timeoutMs: timeoutMs || 600000, // 10 minute safety cap per command execution
-            onStdout: (chunk: any) => {
-                const text = typeof chunk === 'string' ? chunk : chunk?.line || String(chunk)
-                output += text
-                if (onData) onData(text)
-            },
-            onStderr: (chunk: any) => {
-                const text = typeof chunk === 'string' ? chunk : chunk?.line || String(chunk)
-                output += text
-                if (onData) onData(text)
-            },
-        }
+    try {
         // a run that can be stopped (#637): the command runs as a handle, so the stop kills it
         const result = signal
             ? await runKillableCommand({
@@ -1284,19 +1285,34 @@ const executeCommand = async (
               })
             : await sandbox.commands.run(command, runOptions)
         return { exitCode: result?.exitCode ?? 0, output }
+    } catch (error) {
+        // the e2b sdk throws for every exit code other than 0: that is a result of the
+        // command, with its output, not a failure of the sandbox
+        const exitCode = exitCodeOfCommandError(error)
+        if (exitCode === undefined) throw error
+        return { exitCode, output }
     }
+}
 
-    if (typeof sandbox.executeCommand === 'function') {
-        const exitCode = await sandbox.executeCommand(command, onData)
-        return { exitCode, output: '' }
+/**
+ * The sandbox a command or a file step of a run works in (K4). A handle this worker lost
+ * is connected again by its id when the sandbox still runs. A paused sandbox is not woken
+ * and a new one is never made here: the files of the run are in this one. With no sandbox
+ * the step fails with the true reason.
+ */
+const connectedSandbox = async (data: { sandboxId: string; sessionId?: string }): Promise<any> => {
+    const { sandboxId, sessionId } = data
+    let sandbox = activeSandboxes.get(sandboxId)
+    if (!sandbox && sessionId) {
+        const found = await getSessionSandbox({ sessionId })
+        // the session may have a newer sandbox by now: that is not the one of this run
+        if (found && (!found.sandboxId || found.sandboxId === sandboxId)) sandbox = found
     }
-
-    let output = ''
-    if (onData) {
-        onData(`Mock output for ${command}\n`)
-        output = `Mock output for ${command}\n`
+    if (!sandbox) throw new SandboxNotConnectedError(sandboxId)
+    if (!sandbox.commands || typeof sandbox.commands.run !== 'function') {
+        throw new SandboxNotConnectedError(sandboxId, 'it cannot run commands')
     }
-    return { exitCode: 0, output }
+    return sandbox
 }
 
 const runAgentSession = async (data: RunAgentSessionInput) => {
@@ -1310,6 +1326,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         secrets,
         model,
         llm: runLlm,
+        billingSource,
         effort,
         planFirst,
         userMessageSequence,
@@ -1496,6 +1513,22 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
           })
         : null
 
+    // P3: the machine and the repository the agent works on, read from the sandbox with
+    // one command. A probe that fails gives nothing: the run goes on without the facts
+    const environment = await probeSandboxEnvironment({
+        workspaceDir: runWorkspaceDir,
+        exec: (command) =>
+            executeCommand({
+                sandboxId: effectiveSandboxId,
+                sessionId,
+                command,
+                label: '(environment probe)',
+                cwd: '/',
+                timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
+                signal: data.stop?.signal,
+            }),
+    })
+
     const harness = new AgentHarness({
         llm,
         tools: [
@@ -1511,6 +1544,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         workspaceDir: runWorkspaceDir,
         projectRules: repoRules,
         localDiscovery: false,
+        ...(environment ? { environment } : {}),
         sessionId,
         userId,
         // the agent's own rules have no cloud part: the cloud lines join the user's rules
@@ -1529,7 +1563,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         availableSecrets: secretKeys,
         // the session's effort is the agent's reasoning level; runs started without one
         // (github app) stay on fast
-        ...runModelConfig({ model, effort }),
+        ...runModelConfig({ model, effort, provider: llm.id, source: billingSource }),
     })
 
     const agent = harness.getAgent()
@@ -1541,16 +1575,26 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     // ST2-B: a text reply while the plan still has open items is not the end: the agent
     // hears which items are open and goes on (at most twice for one message of the user).
     // ST6-B: a question nobody answered parks, and the run ends after that turn
-    const ownBeforeStop = agent.hooks?.beforeStop
-    const openPlanCheck = createOpenPlanStopCheck(() => agent.messages)
+    // K5: after the plan check, a turn that changed code and ran no check after its last
+    // edit is sent back once
+    // K1: a background task of the sandbox that ended is told to the model one time, as
+    // the terminal does: at the start of its next turn, or before the run ends. The first
+    // turn of a run always asks the sandbox: a task may have ended between two runs
+    let askedForTaskNotes = false
+    const takeTaskNote = async (): Promise<string> => {
+        const force = !askedForTaskNotes
+        askedForTaskNotes = true
+        return (await adapter.takeTaskNotifications({ force })).join('\n\n')
+    }
+    const cloudBeforeStop = createCloudBeforeStop({
+        getMessages: () => agent.messages,
+        own: agent.hooks?.beforeStop,
+        takeTaskNote,
+    })
     const ownStopAfterTurn = agent.hooks?.shouldStopAfterTurn
     agent.hooks = {
         ...agent.hooks,
-        beforeStop: async () => {
-            const own = (await ownBeforeStop?.()) || undefined
-            if (own?.continue) return own
-            return openPlanCheck()
-        },
+        beforeStop: async () => (await cloudBeforeStop()) || undefined,
         shouldStopAfterTurn: async () =>
             adapter.getParkedQuestionId() !== null || (await ownStopAfterTurn?.()) === true,
     }
@@ -1616,6 +1660,18 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 return messages
             },
         }
+    }
+
+    // K1: the notes about finished background tasks go with the messages of the user (a
+    // run started with no steering watcher gets them too)
+    const ownSteeringMessages = agent.hooks?.getSteeringMessages
+    agent.hooks = {
+        ...agent.hooks,
+        getSteeringMessages: async () => {
+            const messages: AgentMessage[] = (await ownSteeringMessages?.()) ?? []
+            const note = await takeTaskNote()
+            return note ? [...messages, { role: 'user', content: note }] : messages
+        },
     }
 
     // the conversation so far: the saved one, exactly as the agent had it, when it is
@@ -2088,6 +2144,7 @@ export const E2BSandboxService = {
     handleDisconnect,
     destroySandbox,
     executeCommand,
+    connectedSandbox,
     getPreviewUrl,
     getActiveSandbox,
     getSessionSandbox,

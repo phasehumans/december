@@ -289,7 +289,7 @@ describe('Agent Loop Integration', () => {
         expect((statusEvent as any).message.endsWith('\n')).toBe(true)
     }, 10000)
 
-    it('should include billing CTA link when 402 insufficient credits error is raised', async () => {
+    it('should report no balance, with the next step as the hint, when a 402 is raised', async () => {
         const mockLlm = new MockLLM()
         const creditsErr: any = new Error('Insufficient credits in December Wallet')
         creditsErr.status = 402
@@ -309,11 +309,15 @@ describe('Agent Loop Integration', () => {
 
         const errEvent = events.find((e) => e.type === 'AgentError')
         expect(errEvent).toBeDefined()
-        expect((errEvent as any).error).toContain('https://app.trydecember.com/settings/billing')
-        expect((errEvent as any).error).toContain('Bring Your Own Key (BYOK)')
+        // the title, then what the provider said. The next step is in the hint
+        expect((errEvent as any).code).toBe('NO_CREDITS')
+        expect((errEvent as any).error).toContain('has no balance.')
+        expect((errEvent as any).error).toContain('Insufficient credits in December Wallet')
+        expect((errEvent as any).hint).toContain('Add credits at')
+        expect((errEvent as any).failure.kind).toBe('no_balance')
     })
 
-    it('should include pricing CTA link when 429 rate limit is exhausted', async () => {
+    it('should report the rate limit, with the next step as the hint, when 429 retries run out', async () => {
         const mockLlm = new MockLLM()
         const rateLimitErr: any = new Error('429 Too Many Requests')
         rateLimitErr.status = 429
@@ -335,7 +339,13 @@ describe('Agent Loop Integration', () => {
 
         const errEvent = events.find((e) => e.type === 'AgentError')
         expect(errEvent).toBeDefined()
-        expect((errEvent as any).error).toContain('https://app.trydecember.com/settings/billing')
+        expect((errEvent as any).code).toBe('RATE_LIMITED')
+        expect((errEvent as any).error).toContain('rate limit reached.')
+        expect((errEvent as any).error).toContain('Too Many Requests')
+        expect((errEvent as any).hint).toBe(
+            'Wait a minute and send again, or pick another model with /model.'
+        )
+        expect((errEvent as any).failure.retryable).toBe(true)
     }, 65000)
 
     it('should emit AgentInterrupt when aborted during execution loop', async () => {

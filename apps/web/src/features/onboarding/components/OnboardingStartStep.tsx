@@ -7,8 +7,9 @@ import { OnboardingWebMock } from './OnboardingWebMock'
 
 import { AuthModalGithubIcon } from '@/features/auth/components/AuthModalGithubIcon'
 import { authButtonClass, authPrimaryButtonClass } from '@/features/auth/components/authModalStyles'
+import { CLI_INSTALL_COMMAND } from '@/shared/lib/cliInstallCommand'
 
-export const CLI_INSTALL_COMMAND = 'npm install -g @trydecember/cli'
+export { CLI_INSTALL_COMMAND }
 export const GITHUB_EXAMPLE_COMMENT = '@trydecember fix the failing test'
 
 const COPIED_MS = 1500

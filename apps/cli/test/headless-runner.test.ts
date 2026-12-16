@@ -670,4 +670,108 @@ describe('runHeadlessTask', () => {
             expect(stderrData).toContain('[Error: api request failed]')
         })
     })
+
+    // T2: the process ends with the turn and stops every background task then
+    describe('background tasks at the end of the run', () => {
+        // the task list is one for the process: a real run starts with none, but another
+        // test file can leave a running one behind. Removed from the list only, not stopped
+        beforeEach(async () => {
+            const { taskManager } = await import('../src/task-manager')
+            for (const task of [...taskManager.getTasks()]) taskManager.removeTask(task.id)
+        })
+
+        // what the real loop does when the model ends its turn: it asks beforeStop, and a
+        // `continue` gives the model one more call with the message
+        async function* loopThatStops(agent: any) {
+            yield { type: 'StreamChunk', content: 'Started the build. ' }
+            let stop = await agent.hooks?.beforeStop?.()
+            while (stop?.continue) {
+                yield { type: 'StreamChunk', content: `[model got: ${stop.message}]` }
+                stop = await agent.hooks?.beforeStop?.()
+            }
+        }
+
+        const run = async (backgroundWaitMs?: number) => {
+            let stdoutData = ''
+            mockStdout.on('data', (chunk) => {
+                stdoutData += chunk.toString()
+            })
+            const startedAt = performance.now()
+            const result = await runHeadlessTask('build it', {
+                agent: mockAgent,
+                runLoop: ((agent: any) => loopThatStops(agent)) as any,
+                stdin: mockStdin as any,
+                stdout: mockStdout as any,
+                stderr: mockStderr as any,
+                print: true,
+                ...(backgroundWaitMs === undefined ? {} : { backgroundWaitMs }),
+            })
+            return { result, stdoutData, elapsed: performance.now() - startedAt }
+        }
+
+        it('waits for a command whose wait ran out, and gives its result to the model', async () => {
+            const { taskManager } = await import('../src/task-manager')
+            const task = taskManager.addTask('bun run build', {} as any, {
+                backgroundedBy: 'wait',
+            })
+            setTimeout(() => {
+                taskManager.appendOutput(task.id, 'built in 4s\n')
+                taskManager.markCompleted(task.id, 0)
+            }, 80)
+
+            const { result, stdoutData, elapsed } = await run(5_000)
+            expect(result.success).toBe(true)
+            expect(elapsed).toBeGreaterThanOrEqual(70)
+            expect(stdoutData).toContain('Started the build. [model got: <task-notification>')
+            expect(stdoutData).toContain(
+                `Background shell ${task.id} (bun run build) exited with code 0`
+            )
+            expect(stdoutData).toContain('built in 4s')
+            taskManager.removeTask(task.id)
+        })
+
+        it('does not wait for a server the model started with run_in_background', async () => {
+            const { taskManager } = await import('../src/task-manager')
+            const task = taskManager.addTask('bun dev', { kill: () => true } as any, {
+                backgroundedBy: 'request',
+            })
+
+            const { result, stdoutData, elapsed } = await run(5_000)
+            expect(result.success).toBe(true)
+            expect(elapsed).toBeLessThan(1_000)
+            expect(stdoutData).toBe('Started the build. ')
+            expect(task.status).toBe('running')
+            taskManager.killTask(task.id, 'exit')
+            taskManager.removeTask(task.id)
+        })
+
+        it('stops waiting at the bound and tells the model that the task still runs', async () => {
+            const { taskManager } = await import('../src/task-manager')
+            const task = taskManager.addTask('cargo build', { kill: () => true } as any, {
+                backgroundedBy: 'wait',
+            })
+
+            const { result, stdoutData, elapsed } = await run(60)
+            expect(result.success).toBe(true)
+            expect(elapsed).toBeLessThan(2_000)
+            expect(stdoutData).toContain(
+                `Background shell ${task.id} (cargo build) is still running`
+            )
+            // told once: the run ended after the model's next answer
+            expect(stdoutData.match(/model got/g)).toHaveLength(1)
+            taskManager.killTask(task.id, 'exit')
+            taskManager.removeTask(task.id)
+        })
+
+        it('puts the agent hooks back when the run ends', async () => {
+            await run(0)
+            const hooksAfter = mockAgent.hooks
+            // only the hooks of the user are left: a second run does not stack ours on top
+            await run(0)
+            expect(Object.keys(mockAgent.hooks ?? {}).sort()).toEqual(
+                Object.keys(hooksAfter ?? {}).sort()
+            )
+            expect(mockAgent.hooks?.getSteeringMessages).toBeUndefined()
+        })
+    })
 })

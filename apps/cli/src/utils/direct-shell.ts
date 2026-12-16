@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 
+import { spawnShellCommand } from '@december/tools'
+
 import { SERVER_READY_REGEX } from '../local-operations'
 import { taskManager } from '../task-manager'
 
@@ -26,15 +28,16 @@ export function startDirectCommand(command: string, options: DirectShellOptions 
     let isAborted = false
 
     const isWindows = process.platform === 'win32'
-    const shellCmd = isWindows ? 'cmd.exe' : '/bin/bash'
-    const shellArgs = isWindows ? ['/d', '/s', '/c', command] : ['-c', command]
-
-    const child: ChildProcess = spawn(shellCmd, shellArgs, {
+    const spawnOptions = {
         cwd: process.cwd(),
         env: process.env,
-        stdio: ['pipe', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'],
         detached: !isWindows,
-    })
+    }
+    // the same shell as the bash tool: /bin/bash is not on every machine (NixOS, Alpine)
+    const child: ChildProcess = isWindows
+        ? spawn('cmd.exe', ['/d', '/s', '/c', command], spawnOptions)
+        : spawnShellCommand(command, spawnOptions)
 
     // Immediately close stdin so direct commands don't stall waiting on stdin EOF
     try {
@@ -55,7 +58,8 @@ export function startDirectCommand(command: string, options: DirectShellOptions 
             unregisterForeground()
             if (timeoutTimer) clearTimeout(timeoutTimer)
             if (serverReadyTimer) clearTimeout(serverReadyTimer)
-            const task = taskManager.addTask(command, child)
+            // startedBy user: its end is told to the model, but starts no turn
+            const task = taskManager.addTask(command, child, { startedBy: 'user' })
             bgTaskId = task.id
             if (output) {
                 taskManager.appendOutput(task.id, output)

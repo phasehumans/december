@@ -1024,6 +1024,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 onClose={() => setIsSearchOpen(false)}
                 onNewThread={isAuthenticated ? onNewThread : onOpenAuth}
                 onOpenSession={(sessionId) => onOpenProject(sessionId)}
+                onHome={onHomeClick}
                 isAuthenticated={isAuthenticated}
             />
             {actions.modals}

@@ -1,8 +1,12 @@
+import { readReasoningLevels } from '@december/shared'
+
 import metadata from './model-metadata.json'
 import { MODEL_CATALOG } from './models.ts'
 
+import type { PickableReasoningLevel } from '@december/shared'
+
 /**
- * Model details from models.dev (bundled, regenerated weekly by scripts/sync-model-metadata.ts).
+ * Model details from models.dev (bundled with each release, and built again each day by scripts/sync-model-metadata.ts).
  * Which models exist comes from the user's own key (D1); this only fills in what a provider's
  * model list does not say: a proper name, the context window, tools, reasoning, deprecation.
  */
@@ -15,6 +19,10 @@ export interface ModelDetails {
     deprecated?: boolean
     /** the model reads images (models.dev modalities.input) */
     imageInput?: boolean
+    /** the day the model came out (yyyy-mm-dd) */
+    added?: string
+    /** the reasoning levels the model takes, when models.dev lists them */
+    levels?: PickableReasoningLevel[]
 }
 
 /** flag bits, see FLAG in scripts/sync-model-metadata.ts */
@@ -24,9 +32,75 @@ const REASONING = 4
 const DEPRECATED = 8
 const IMAGE_INPUT = 16
 
-type Entry = [string, number, number]
-const PROVIDERS = (metadata as unknown as { providers: Record<string, Record<string, Entry>> })
-    .providers
+/** bits of the reasoning levels in an entry, see LEVEL_BIT in scripts/sync-model-metadata.ts */
+const LEVEL_BITS: ReadonlyArray<[number, PickableReasoningLevel]> = [
+    [1, 'low'],
+    [2, 'medium'],
+    [4, 'high'],
+    [8, 'xhigh'],
+    [16, 'max'],
+]
+
+/** [name, context window, flags, release day, reasoning levels]: the last two are optional */
+type Entry = [string, number, number, string?, (number | string)?]
+type Providers = Record<string, Record<string, Entry>>
+
+/** the details this release ships with */
+const BUNDLED = metadata as unknown as { generated?: string; providers: Providers }
+let PROVIDERS: Providers = BUNDLED.providers
+let GENERATED: string = BUNDLED.generated || ''
+
+/** how many providers the details of this release have */
+export const bundledProviderCount = (): number => Object.keys(BUNDLED.providers).length
+
+/** the day the model details in use were built (yyyy-mm-dd) */
+export const modelDetailsDate = (): string => GENERATED
+
+/** true for a file with the shape of the model details: providers of model entries */
+export function isModelDetailsFile(value: unknown): value is {
+    generated: string
+    providers: Providers
+} {
+    if (!value || typeof value !== 'object') return false
+    const file = value as { generated?: unknown; providers?: unknown }
+    if (typeof file.generated !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(file.generated)) {
+        return false
+    }
+    if (!file.providers || typeof file.providers !== 'object') return false
+    const providers = Object.values(file.providers as Record<string, unknown>)
+    if (providers.length === 0) return false
+    return providers.every(
+        (entries) =>
+            entries &&
+            typeof entries === 'object' &&
+            Object.values(entries as Record<string, unknown>).every(
+                (entry) =>
+                    Array.isArray(entry) &&
+                    typeof entry[0] === 'string' &&
+                    typeof entry[1] === 'number' &&
+                    typeof entry[2] === 'number'
+            )
+    )
+}
+
+/**
+ * Takes newer model details (the daily file) in place of the bundled ones. A file with a
+ * wrong shape, or one older than the details in use, is refused: the result says which.
+ * A provider the newer file does not have keeps its bundled entries.
+ */
+export function applyModelDetails(file: unknown): 'used' | 'bad_shape' | 'not_newer' {
+    if (!isModelDetailsFile(file)) return 'bad_shape'
+    if (file.generated <= GENERATED) return 'not_newer'
+    PROVIDERS = { ...BUNDLED.providers, ...file.providers }
+    GENERATED = file.generated
+    return 'used'
+}
+
+/** back to the details this release ships with (tests) */
+export function resetModelDetails(): void {
+    PROVIDERS = BUNDLED.providers
+    GENERATED = BUNDLED.generated || ''
+}
 
 /** december provider ids whose metadata is filed under another id */
 const METADATA_ALIASES: Record<string, string> = {
@@ -56,7 +130,7 @@ export function getModelDetails(provider: string, model: string): ModelDetails |
     const id = model.toLowerCase().trim()
     const entry = entries[id] || entries[id.replace(/^models\//, '')]
     if (!entry) return undefined
-    const [name, context, flags] = entry
+    const [name, context, flags, added, levels] = entry
     return {
         name: name || undefined,
         contextWindow: context > 0 ? context : undefined,
@@ -64,6 +138,13 @@ export function getModelDetails(provider: string, model: string): ModelDetails |
         reasoning: Boolean(flags & REASONING),
         deprecated: Boolean(flags & DEPRECATED),
         imageInput: Boolean(flags & IMAGE_INPUT),
+        added: added || undefined,
+        levels:
+            typeof levels === 'number' && levels > 0
+                ? LEVEL_BITS.filter(([bit]) => levels & bit).map(([, level]) => level)
+                : typeof levels === 'string' && levels
+                  ? readReasoningLevels(levels.split(','))
+                  : undefined,
     }
 }
 

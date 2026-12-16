@@ -26,6 +26,13 @@ December es un agente de programación mejor. Lee tu código, escribe cambios y 
 1. Instala la CLI:
 
 ```bash
+# macOS, Linux, WSL
+curl -fsSL https://trydecember.com/install.sh | bash
+
+# Windows (PowerShell)
+irm https://trydecember.com/install.ps1 | iex
+
+# npm (Node.js 18 or later)
 npm install -g @trydecember/cli
 ```
 

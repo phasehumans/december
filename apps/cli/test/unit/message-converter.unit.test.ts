@@ -21,6 +21,29 @@ describe('convertAgentMessagesToDifferentialMessages', () => {
         })
     })
 
+    it('shows a task note as one notice for each task, never as a user prompt', () => {
+        const note = (id: string, command: string, code: number) =>
+            `<task-notification>\nBackground shell ${id} (${command}) exited with code ${code} after 40s.\nLast output:\n3 pass\n</task-notification>`
+        const items = convertAgentMessagesToDifferentialMessages([
+            { role: 'user', content: 'run the tests' },
+            { role: 'assistant', content: 'Started.' },
+            // the notes of two tasks that ended close together started one turn
+            {
+                role: 'user',
+                content: `${note('task-1', 'bun test', 0)}\n\n${note('task-2', 'bun run lint', 1)}`,
+            },
+            { role: 'assistant', content: 'Tests pass, lint fails.' },
+        ])
+
+        expect(items.filter((m) => m.role === 'user')).toHaveLength(1)
+        const notices = items.filter((m) => m.role === 'task_notice')
+        expect(notices.map((m) => m.content)).toEqual([
+            'Background shell task-1 (bun test) exited with code 0 after 40s.',
+            'Background shell task-2 (bun run lint) exited with code 1 after 40s.',
+        ])
+        expect(items.some((m) => (m.content || '').includes('<task-notification>'))).toBe(false)
+    })
+
     it('converts thinking and tool calls with outputs into structured message items', () => {
         const raw = [
             {

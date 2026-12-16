@@ -26,6 +26,13 @@ December 是一个更好的编程智能体。它读取你的代码、编写修�
 1. 安装 CLI：
 
 ```bash
+# macOS, Linux, WSL
+curl -fsSL https://trydecember.com/install.sh | bash
+
+# Windows (PowerShell)
+irm https://trydecember.com/install.ps1 | iex
+
+# npm (Node.js 18 or later)
 npm install -g @trydecember/cli
 ```
 

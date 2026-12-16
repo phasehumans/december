@@ -731,4 +731,81 @@ describe('MessageLineCache', () => {
             ])
         })
     })
+
+    // T2: the notice of a finished background task can open a turn, as a prompt does
+    describe('a turn that a task notice starts', () => {
+        const steps = (prefix: string, count: number): MessageItem[] =>
+            Array.from({ length: count }, (_, i) =>
+                tool(`${prefix}${i}`, 'bash', { command: `echo ${prefix}${i}` })
+            )
+
+        it('keeps the earlier answer when the live turn folds its steps', () => {
+            const before: MessageItem[] = [
+                { role: 'user', content: 'run the tests in the background' },
+                ...steps('a', 20),
+                { role: 'assistant', content: 'EARLIER ANSWER: tests are running.' },
+            ]
+            const liveSteps = steps('b', 20)
+
+            // no turn start: 40 steps count as one live turn, and the fold hides the answer
+            const merged = new MessageLineCache()
+            const mergedText = joined(
+                merged.getLines(
+                    [
+                        ...before,
+                        { role: 'task_notice', content: 'Task task-1 finished', tone: 'success' },
+                        ...liveSteps,
+                    ],
+                    100,
+                    { liveTurn: true }
+                )
+            )
+            expect(mergedText).not.toContain('EARLIER ANSWER')
+
+            // the notice opens the turn: the earlier turn is settled and stays whole
+            const cache = new MessageLineCache()
+            const text = joined(
+                cache.getLines(
+                    [
+                        ...before,
+                        {
+                            role: 'task_notice',
+                            content: 'Task task-1 finished',
+                            tone: 'success',
+                            startsTurn: true,
+                        },
+                        ...liveSteps,
+                    ],
+                    100,
+                    { liveTurn: true }
+                )
+            )
+            expect(text).toContain('EARLIER ANSWER: tests are running.')
+            expect(text).toContain('Task task-1 finished')
+            expect(text).not.toContain('earlier steps')
+        })
+
+        it('lays the same lines out when a notice becomes a turn start', () => {
+            const notice: MessageItem = {
+                role: 'task_notice',
+                content: 'Task task-1 finished',
+                tone: 'success',
+            }
+            const messages: MessageItem[] = [
+                { role: 'user', content: 'hello' },
+                { role: 'assistant', content: 'Hi there.' },
+                notice,
+            ]
+            const cache = new MessageLineCache()
+            const settled = joined(cache.getLines(messages, 80))
+
+            notice.startsTurn = true
+            messages.push({ role: 'assistant', content: 'The tests pass.' })
+            const after = joined(cache.getLines(messages, 80))
+            expect(after.startsWith(settled)).toBe(true)
+            expect(after).toContain('The tests pass.')
+            // two turns now: the prompt with its answer, and the notice with its answer
+            expect(cache.getLineSegments(messages, 80)).toHaveLength(2)
+        })
+    })
 })

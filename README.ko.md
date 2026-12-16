@@ -26,6 +26,13 @@ December는 더 나은 코딩 에이전트입니다. 코드를 읽고, 변경 �
 1. CLI를 설치합니다:
 
 ```bash
+# macOS, Linux, WSL
+curl -fsSL https://trydecember.com/install.sh | bash
+
+# Windows (PowerShell)
+irm https://trydecember.com/install.ps1 | iex
+
+# npm (Node.js 18 or later)
 npm install -g @trydecember/cli
 ```
 

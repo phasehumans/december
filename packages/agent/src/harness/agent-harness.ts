@@ -1,15 +1,16 @@
 import { SkillDiscoveryEngine } from '@december/shared'
 import { discoverProjectRules, type DiscoveredRuleFile } from '@december/shared'
+import { getCommandShellName } from '@december/tools'
 
 import { Agent } from '../agent'
 import {
-    DEFAULT_TOOL_PROMPTS,
     isReasoningModel,
     isCompactModel,
     getModelTier,
     getModelFamily,
-    buildDynamicToolGuidelines,
     assembleSystemPrompt,
+    collectLocalEnvironment,
+    type EnvironmentInfo,
 } from '../prompts'
 import { createRunSkillTool } from '../skills/run-skill-tool'
 import { InvokeSubagentTool, ManageSubagentTool } from '../subagent/subagent-tool'
@@ -17,15 +18,7 @@ import { InvokeSubagentTool, ManageSubagentTool } from '../subagent/subagent-too
 import type { AgentConfig } from '../agent'
 import type { Tool, DiscoveredSkill } from '@december/shared'
 
-export {
-    DEFAULT_TOOL_PROMPTS,
-    isReasoningModel,
-    isCompactModel,
-    getModelTier,
-    getModelFamily,
-    buildDynamicToolGuidelines,
-    assembleSystemPrompt,
-}
+export { isReasoningModel, isCompactModel, getModelTier, getModelFamily, assembleSystemPrompt }
 
 export { discoverProjectRules, type DiscoveredRuleFile }
 
@@ -47,7 +40,12 @@ export interface HarnessConfig extends Omit<AgentConfig, 'systemPrompt'> {
      */
     localDiscovery?: boolean
     availableSecrets?: string[]
-    lean?: boolean
+    /**
+     * The machine and the repository the agent works on, for the <environment> block of
+     * the prompt. A cloud run reads it from the sandbox and passes it. Without it the
+     * harness reads this machine once, unless localDiscovery is false.
+     */
+    environment?: EnvironmentInfo
 }
 
 export class AgentHarness {
@@ -56,6 +54,8 @@ export class AgentHarness {
     private skills: DiscoveredSkill[]
     private rules: { path: string; content: string }[]
     private effectiveTools: Tool[]
+    /** read once: the prompt must not change between requests of one session */
+    private environment: EnvironmentInfo | undefined
 
     constructor(config: HarnessConfig) {
         this.config = config
@@ -74,6 +74,13 @@ export class AgentHarness {
             config.projectRules ??
             (localDiscovery ? discoverProjectRules(config.workspaceDir, config.rootBoundary) : [])
 
+        this.environment =
+            config.environment ??
+            (localDiscovery
+                ? // the shell that the bash tool of this machine runs commands in
+                  collectLocalEnvironment(config.workspaceDir, { shell: getCommandShellName() })
+                : undefined)
+
         this.effectiveTools = [...config.tools]
         if (this.skills.length > 0 && !this.effectiveTools.some((t) => t.name === 'run_skill')) {
             this.effectiveTools.push(createRunSkillTool(() => this.skills))
@@ -85,19 +92,16 @@ export class AgentHarness {
             this.effectiveTools.push(ManageSubagentTool)
         }
 
-        // 3. assemble final system prompt with model-specific dispatch and dynamic tool guidelines
+        // 3. assemble the system prompt: rules, skills, project rules, then the environment
         const finalPrompt = assembleSystemPrompt({
             baseSystemPrompt: config.baseSystemPrompt,
             workspaceDir: config.workspaceDir,
-            tools: this.effectiveTools,
-            modelOptions: config.modelOptions,
-            thinkingLevel: config.thinkingLevel,
             skills: this.skills,
             rules: this.rules,
             userRules: config.userRules,
             availableSecrets: config.availableSecrets,
-            lean: config.lean,
             runtime: config.runtime,
+            environment: this.environment,
         })
 
         // 4. initialize core agent
@@ -105,11 +109,6 @@ export class AgentHarness {
             ...config,
             tools: this.effectiveTools,
             systemPrompt: finalPrompt,
-        })
-
-        // 5. listen for dynamically activated tools to update system prompt guidelines
-        this.agent.setOnToolActivated(() => {
-            this.refreshSystemPrompt()
         })
     }
 
@@ -121,15 +120,12 @@ export class AgentHarness {
         const finalPrompt = assembleSystemPrompt({
             baseSystemPrompt: this.config.baseSystemPrompt,
             workspaceDir: this.config.workspaceDir,
-            tools: this.agent.getTools(),
-            modelOptions: this.config.modelOptions,
-            thinkingLevel: this.config.thinkingLevel,
             skills: this.skills,
             rules: this.rules,
             userRules: this.config.userRules,
             availableSecrets: this.config.availableSecrets,
-            lean: this.config.lean,
             runtime: this.config.runtime,
+            environment: this.environment,
         })
         this.agent.setSystemPrompt(finalPrompt)
         return finalPrompt

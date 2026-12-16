@@ -76,6 +76,53 @@ describe('Ticket #391: Interactive Changes Workspace', () => {
         expect(diffs[0].diff).toContain('+const newVal = 2')
     })
 
+    it('reads an edit_file call with the input names the tool has now (oldText, newText, edits)', () => {
+        const messages: Message[] = [
+            {
+                id: 'm-new-names',
+                role: 'assistant',
+                content: '',
+                blocks: [
+                    {
+                        type: 'command',
+                        toolCallId: 'e1',
+                        toolName: 'edit_file',
+                        toolInput: {
+                            path: 'src/App.tsx',
+                            oldText: 'const oldVal = 1',
+                            newText: 'const newVal = 2',
+                        },
+                        status: 'success',
+                    },
+                    {
+                        type: 'command',
+                        toolCallId: 'e2',
+                        toolName: 'edit_file',
+                        toolInput: {
+                            path: 'src/config.ts',
+                            edits: [
+                                { oldText: 'debug: false', newText: 'debug: true' },
+                                { oldText: 'port = 3000', newText: 'port = 8080' },
+                            ],
+                        },
+                        status: 'success',
+                    },
+                ],
+            },
+        ]
+
+        const diffs = extractSessionFileDiffs(messages)
+        expect(diffs).toHaveLength(2)
+        const app = diffs.find((d) => d.filePath === 'src/App.tsx')!
+        expect(app.diff).toContain('-const oldVal = 1')
+        expect(app.diff).toContain('+const newVal = 2')
+        const config = diffs.find((d) => d.filePath === 'src/config.ts')!
+        expect(config.diff).toContain('-debug: false')
+        expect(config.diff).toContain('+debug: true')
+        expect(config.diff).toContain('-port = 3000')
+        expect(config.diff).toContain('+port = 8080')
+    })
+
     it('extracts diffs from write_file with /workspace prefix and normalizes paths', () => {
         const messages: Message[] = [
             {

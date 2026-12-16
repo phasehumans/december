@@ -1,4 +1,5 @@
 import type { JobAttachment } from './attachments'
+import type { BillingSource } from './llm-source'
 import type { RunSteering } from './run-steering'
 import type { RunStop } from './run-stop'
 import type { LLMProvider } from '@december/providers'
@@ -30,7 +31,13 @@ export interface ProvisionSandboxResult {
 
 export interface ExecuteSandboxCommandInput {
     sandboxId: string
+    /** the session of the run: a handle this worker lost is connected again by it (K4) */
+    sessionId?: string
     command: string
+    /** the secrets of the run, for a handle that was connected again and has none saved */
+    envs?: Record<string, string>
+    /** shown in the log in place of a long command the worker wrote itself */
+    label?: string
     cwd?: string
     timeoutMs?: number
     onData?: (chunk: string) => void
@@ -61,6 +68,8 @@ export interface RunAgentSessionInput {
      * run without one fails; only tests and mock sandboxes run without it
      */
     llm?: LLMProvider
+    /** what pays for the run (CREDITS or OWN_KEY), so errors name the right source */
+    billingSource?: BillingSource
     /** the reasoning level the user picked (low to max); a run without one runs at medium */
     effort?: SessionEffort
     /** write a plan and wait for approval before changing files (#632) */

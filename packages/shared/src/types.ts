@@ -26,6 +26,18 @@ export interface Message {
     providerBlocks?: { provider: string; blocks: unknown[] }
     /** images a tool returned with its text (tool messages only; never saved, see tool-output.ts) */
     images?: ToolImage[]
+    /** tool messages only: the call failed. Providers that have an error flag get it */
+    isError?: boolean
+}
+
+/**
+ * True for the text of a tool result that reports a failure. The tools use these starts
+ * for their own errors, and the loop uses them for a call that threw or was blocked.
+ */
+export function isToolErrorText(content: string): boolean {
+    return /^(Error:|Error executing tool:|Tool execution (failed|blocked):|Tool \S+ not found\.|Failed to |Command failed with exit code )/.test(
+        content.trimStart()
+    )
 }
 
 export interface AgentMessage extends Message {
@@ -182,6 +194,8 @@ export interface AgentErrorEvent {
     provider?: string
     /** the provider as people know it ("Anthropic"), for the web's error card */
     providerName?: string
+    /** a failed model call: the kind, and what the provider said (see failure.ts) */
+    failure?: import('./failure').FailureRecord
 }
 
 export interface ContextCompactedEvent {

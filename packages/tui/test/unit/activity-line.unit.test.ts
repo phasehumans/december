@@ -44,6 +44,27 @@ describe('activity line (L0)', () => {
         expect(new ActivityTracker().getLines(input({ isStreaming: false }), 100)).toEqual([])
     })
 
+    it('reads only the steps of a turn that a task notice started (T2)', () => {
+        // the turn before still has a running step in its history: it is not this turn's
+        const earlier = running('bash', { command: 'bun test' })
+        const notice: MessageItem = { role: 'task_notice', content: 'Task task-1 finished' }
+        const withEarlier = detectPhase(
+            input({ messages: [{ role: 'user', content: 'go' }, earlier, notice] })
+        )
+        expect(withEarlier?.phase).toBe('running')
+
+        const ownTurn = detectPhase(
+            input({
+                messages: [
+                    { role: 'user', content: 'go' },
+                    earlier,
+                    { ...notice, startsTurn: true },
+                ],
+            })
+        )
+        expect(ownTurn?.phase).not.toBe('running')
+    })
+
     it('uses plain sentences for each phase (W1-D)', () => {
         expect(activitySentence('thinking', 'session TTL source')).toBe(
             'Thinking about session TTL source'

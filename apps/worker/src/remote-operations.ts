@@ -10,8 +10,10 @@ import {
 } from './browser-runner-script'
 import { browserStepLabel, recordBrowserStep } from './browser-steps'
 import { subscribeWhenReady } from './redis-subscriber'
-import { executeCommand } from './runtime'
-import { maskSecretValues } from './sandbox-secrets'
+import { connectedSandbox, executeCommand } from './runtime'
+import { SandboxNotConnectedError } from './sandbox-connection'
+import { maskSecretValues, secretEnvsOf } from './sandbox-secrets'
+import { anySignal, SandboxTasks } from './sandbox-tasks'
 import { readScreenNow } from './screen-sleep'
 import { shellQuote } from './shell-quote'
 
@@ -21,8 +23,6 @@ import type {
     BrowserActionResult,
     BrowserNavigateResult,
     BrowserOperations,
-    DiagnosticItem,
-    DiagnosticsOperations,
     LocationItem,
     LspOperations,
     OutlineItem,
@@ -79,6 +79,16 @@ const extractWordAtPosition = (lineContent: string, column: number): string | nu
     return word || null
 }
 
+/** why a file step of the sandbox failed, in one line: "does not exist", "is a directory" */
+const fileErrorText = (error: unknown): string => {
+    const message = (error as Error)?.message || String(error)
+    const name = (error as Error)?.name
+    if (name === 'NotFoundError' && !/not exist|no such file|not found/i.test(message)) {
+        return `No such file or directory (${message})`
+    }
+    return message
+}
+
 const resolveWorkspacePath = (rawPath: string): string => {
     const trimmed = rawPath.trim()
     if (!trimmed || trimmed === '.' || trimmed === './') return '/workspace'
@@ -109,6 +119,8 @@ export interface RemotePlatformAdapterOptions {
     currentSandboxId?: () => string | null | undefined
     // the secrets of the run (name: value): a typed value shows as $NAME in a step's result
     secretEnvs?: Record<string, string>
+    // where the sandbox keeps its background tasks; tests pass a folder of their own
+    tasksDir?: string
 }
 
 export class RemotePlatformAdapter implements PlatformAdapter {
@@ -119,10 +131,21 @@ export class RemotePlatformAdapter implements PlatformAdapter {
     /** the id of the question this run parked (ST6-B): the run ends after this turn */
     private parkedQuestionId: string | null = null
 
+    /** the background tasks of the sandbox (K1); their truth is in the sandbox */
+    private tasks: SandboxTasks
+
     constructor(
         private vmId: string,
         private options?: RemotePlatformAdapterOptions
-    ) {}
+    ) {
+        this.tasks = new SandboxTasks({
+            getSandbox: () => connectedSandbox(this.vmId, this.options?.sessionId),
+            // the values the sandbox got for this run, as every other command gets them
+            getEnvs: (sandbox) => secretEnvsOf(sandbox) ?? this.options?.secretEnvs,
+            dir: this.options?.tasksDir,
+            defaultCwd: '/workspace',
+        })
+    }
 
     /** the question this run parked, or null: the run ends, and the answer starts the next */
     getParkedQuestionId(): string | null {
@@ -137,6 +160,22 @@ export class RemotePlatformAdapter implements PlatformAdapter {
         if (!this.parkWaitingQuestion) return false
         await this.parkWaitingQuestion()
         return true
+    }
+
+    /**
+     * The files API of the run's sandbox (K6). A sandbox that is not connected throws
+     * "the sandbox is not connected" (K4): a file step never reports a made-up result.
+     */
+    private async sandboxFiles(): Promise<{
+        read: (path: string) => Promise<unknown>
+        write: (path: string, content: string) => Promise<unknown>
+    }> {
+        const sandbox = await connectedSandbox(this.vmId, this.options?.sessionId)
+        const files = sandbox?.files
+        if (!files || typeof files.read !== 'function' || typeof files.write !== 'function') {
+            throw new SandboxNotConnectedError(this.vmId, 'it has no files API')
+        }
+        return files
     }
 
     getModifiedFiles(): Record<string, string> {
@@ -210,8 +249,28 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             command: string,
             cwdOrOnData?: string | ((chunk: string) => void),
             options?: any
-        ) => {
+        ): Promise<{ exitCode: number | null; output: string; taskId?: string; opId?: string }> => {
             const onData = typeof cwdOrOnData === 'function' ? cwdOrOnData : options?.onData
+
+            // K1: a command of the bash tool (it sends its wait, or asks for the background)
+            // runs as a task of the sandbox. It can outlive the wait, the turn and the run
+            if (
+                options &&
+                (typeof options.waitMsBeforeAsync === 'number' || options.runInBackground === true)
+            ) {
+                console.log(`[AGENT REMOTE TOOL] VM '${this.vmId}' running: ${command}`)
+                return this.tasks.exec(command, {
+                    cwd: typeof cwdOrOnData === 'string' && cwdOrOnData ? cwdOrOnData : undefined,
+                    waitMsBeforeAsync: options.waitMsBeforeAsync,
+                    runInBackground: options.runInBackground === true,
+                    // the stop of the run, or of this tool call: both end a foreground command
+                    signal: anySignal(options.signal, this.options?.signal),
+                    onData,
+                })
+            }
+
+            // every other caller (the adapter's own steps, the computer and share tools)
+            // waits for the end of its command and gets a number
             const opId =
                 options?.opId ||
                 options?.taskId ||
@@ -229,46 +288,58 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                         output += chunk
                         if (onData) onData(chunk)
                     },
-                    this.options?.signal
+                    this.options?.signal,
+                    { sessionId: this.options?.sessionId, envs: this.options?.secretEnvs }
                 )
                 return { exitCode, output, taskId: opId, opId }
             } finally {
                 this.activeOpIds.delete(opId)
             }
         },
-        getTaskStatus: async (taskId: string) => {
-            const status = this.activeOpIds.has(taskId) ? 'running' : 'completed'
-            return {
-                status,
-                output: `Task ${taskId} status: ${status}`,
-            }
-        },
+        listTasks: () => this.tasks.list(),
+        getTaskStatus: (taskId: string) => this.tasks.status(taskId),
+        readTaskOutput: (taskId: string, filter?: string) => this.tasks.readOutput(taskId, filter),
         killTask: async (taskId: string) => {
-            console.log(`[AGENT REMOTE TOOL] VM '${this.vmId}' terminating task: ${taskId}`)
-            this.activeOpIds.delete(taskId)
-            return true
+            console.log(`[AGENT REMOTE TOOL] VM '${this.vmId}' stopping task: ${taskId}`)
+            return this.tasks.kill(taskId)
         },
+    }
+
+    /**
+     * The notes about background tasks that ended, for the model's next turn (K1). `force`
+     * at the start of a run: a task may have ended while no run was there to hear it.
+     */
+    takeTaskNotifications(options: { force?: boolean } = {}): Promise<string[]> {
+        return this.tasks.takeNotifications(options)
     }
 
     fs = {
         readFile: async (filepath: string) => {
             const targetPath = resolveWorkspacePath(filepath)
             console.log(`[AGENT REMOTE TOOL] VM '${this.vmId}' reading file: ${targetPath}`)
-            const { exitCode, output } = await this.bash.exec(`cat ${shellQuote(targetPath)}`)
-            if (exitCode !== 0) throw new Error(`Failed to read file ${targetPath}: ${output}`)
-            return output
+            // K6: the files API of the sandbox, one call, no shell and no size limit of a
+            // command line. A sandbox that is not connected throws its own error (K4)
+            const files = await this.sandboxFiles()
+            try {
+                const content = await files.read(targetPath)
+                return typeof content === 'string' ? content : String(content ?? '')
+            } catch (error) {
+                throw new Error(`Failed to read file ${targetPath}: ${fileErrorText(error)}`)
+            }
         },
         writeFile: async (filepath: string, content: string) => {
             const targetPath = resolveWorkspacePath(filepath)
             console.log(
                 `[AGENT REMOTE TOOL] VM '${this.vmId}' writing file: ${targetPath} (${content.length} bytes)`
             )
-            const base64Content = Buffer.from(content).toString('base64')
-            await this.bash.exec(`mkdir -p "$(dirname ${shellQuote(targetPath)})"`)
-            const { exitCode, output } = await this.bash.exec(
-                `echo ${shellQuote(base64Content)} | base64 -d > ${shellQuote(targetPath)}`
-            )
-            if (exitCode !== 0) throw new Error(`Failed to write file ${targetPath}: ${output}`)
+            // K6: one call of the files API. It makes the parent folders, and the text goes
+            // as the body of a request, so its size and its characters do not matter
+            const files = await this.sandboxFiles()
+            try {
+                await files.write(targetPath, content)
+            } catch (error) {
+                throw new Error(`Failed to write file ${targetPath}: ${fileErrorText(error)}`)
+            }
 
             const relPath = targetPath.startsWith('/workspace/')
                 ? targetPath.replace('/workspace/', '')
@@ -712,12 +783,10 @@ export class RemotePlatformAdapter implements PlatformAdapter {
         },
     }
 
-    diagnostics: DiagnosticsOperations = {
-        getDiagnostics: async (filePath?: string): Promise<DiagnosticItem[] | string> => {
-            return this.lsp.getDiagnostics!(filePath)
-        },
-    }
-
+    // K2: no `diagnostics` here and no `lsp.getDiagnostics`. The cloud has no language
+    // server, and the old check ran `npx tsc --noEmit` over the whole project after every
+    // edit and write. Without them the edit tools skip the check, and code_intelligence
+    // says that diagnostics are not supported: the agent runs the project's own check.
     lsp: LspOperations = {
         getDefinition: async (
             filePath: string,
@@ -940,49 +1009,6 @@ export class RemotePlatformAdapter implements PlatformAdapter {
                 return symbols
             } catch {
                 // Intentionally swallowed: Outline extraction fallback
-                return []
-            }
-        },
-
-        getDiagnostics: async (filePath?: string): Promise<DiagnosticItem[]> => {
-            try {
-                const hasTsConfig = await this.fs.exists('/workspace/tsconfig.json')
-                const diags: DiagnosticItem[] = []
-
-                if (hasTsConfig) {
-                    const { output } = await this.bash.exec(
-                        'npx tsc --noEmit --pretty false || true'
-                    )
-                    if (output.trim()) {
-                        const lines = output.split('\n').filter(Boolean)
-                        for (const l of lines) {
-                            const match = l.match(
-                                /^(.+?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/
-                            )
-                            if (match) {
-                                const relFile = match[1]!.replace('/workspace/', '').trim()
-                                if (
-                                    !filePath ||
-                                    relFile.includes(filePath) ||
-                                    filePath.includes(relFile)
-                                ) {
-                                    diags.push({
-                                        filePath: relFile,
-                                        line: parseInt(match[2]!, 10),
-                                        column: parseInt(match[3]!, 10),
-                                        severity: match[4] === 'warning' ? 'warning' : 'error',
-                                        source: match[5],
-                                        message: match[6]!,
-                                    })
-                                }
-                            }
-                        }
-                    }
-                }
-
-                return diags
-            } catch {
-                // Intentionally swallowed: Diagnostics execution fallback
                 return []
             }
         },

@@ -3,6 +3,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { normalizeReasoningLevel } from '@december/shared'
+
 import {
     ensureValidModelForProvider,
     getDefaultModelForProvider,
@@ -10,6 +12,7 @@ import {
 } from './utils/models'
 
 import type { SubscriptionTokenBundle } from './auth/subscriptions/types'
+import type { ReasoningLevel } from '@december/shared'
 
 export type { SubscriptionTokenBundle } from './auth/subscriptions/types'
 
@@ -188,7 +191,8 @@ export interface DecemberConfig {
     approvedTools?: string[]
     /** deny rules; see utils/permission-rules */
     deniedTools?: string[]
-    thinkingLevel?: 'fast' | 'deep' | 'off' | string
+    /** low, medium, high, xhigh, max or off: the same scale as the cloud */
+    thinkingLevel?: ReasoningLevel | string
     steeringMode?: 'all' | 'one-at-a-time'
     /** No longer in /settings and not written to workspace settings. Still read so old configs load. */
     followUpMode?: 'all' | 'one-at-a-time'
@@ -348,15 +352,17 @@ export async function loadConfig(): Promise<DecemberConfig> {
             }
         }
 
-        // Auto-migrate legacy thinkingLevel
+        // the level is saved on the same scale as the cloud (low to max, or off). The old
+        // speeds still read: fast and minimal are low, deep is high. A real level is never
+        // changed here: a model without it runs at the nearest level it has
         if (config.thinkingLevel) {
-            const tl = String(config.thinkingLevel).toLowerCase()
-            if (tl === 'deep' || tl === 'high' || tl === 'medium') {
-                config.thinkingLevel = 'deep'
-            } else if (tl === 'off') {
-                config.thinkingLevel = 'off'
+            const tl = String(config.thinkingLevel).toLowerCase().trim()
+            if (tl === 'minimal') {
+                config.thinkingLevel = 'low'
             } else {
-                config.thinkingLevel = 'fast'
+                const level = normalizeReasoningLevel(tl)
+                if (level) config.thinkingLevel = level
+                else delete config.thinkingLevel
             }
         }
 
@@ -548,7 +554,7 @@ export async function getProviderConfig(
         return {
             provider: 'december_proxy',
             apiKey: config.decemberToken!,
-            model: 'december-auto',
+            model: getCreditsModel(config),
             authMethod: 'december',
         }
     }
@@ -611,7 +617,7 @@ export async function getProviderConfig(
         return {
             provider: 'december_proxy',
             apiKey: config.decemberToken!,
-            model: 'december-auto',
+            model: getCreditsModel(config),
             authMethod: 'december',
         }
     }
@@ -939,10 +945,19 @@ export function formatProviderName(provider: string): string {
     }
 }
 
+/**
+ * The model December credits run: the one the user picked last, else the default one. A
+ * saved `december-auto` (the old single credits model) runs the default.
+ */
+export function getCreditsModel(config: DecemberConfig): string {
+    const remembered = config.lastUsedModels?.december_proxy || config.lastUsedModels?.december
+    return ensureValidModelForProvider('december_proxy', remembered)
+}
+
 export function getTargetModelForProvider(config: DecemberConfig, provider: string): string {
     const normalized = (provider || '').toLowerCase().trim()
     if (normalized === 'december' || normalized === 'december_proxy') {
-        return 'december-auto'
+        return getCreditsModel(config)
     }
     const remembered = config.lastUsedModels?.[provider]
     if (remembered && isValidModelForProvider(provider, remembered)) {

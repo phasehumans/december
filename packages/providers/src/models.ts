@@ -1,4 +1,4 @@
-import { reasoningLevelsFor } from '@december/shared'
+import { DEFAULT_WALLET_MODEL, WALLET_MODELS, reasoningLevelsFor } from '@december/shared'
 
 import catalogData from './model-catalog.json' with { type: 'json' }
 
@@ -136,9 +136,7 @@ export function supportsModelThinking(model?: string): boolean {
     if (
         lower.includes('gemini-2.5') ||
         lower.includes('gemini-3') ||
-        /^gemini-(flash|pro)(-lite)?-latest$/.test(lower) ||
-        lower.includes('december-auto') ||
-        lower.includes('humans-r1')
+        /^gemini-(flash|pro)(-lite)?-latest$/.test(lower)
     ) {
         return true
     }
@@ -237,7 +235,8 @@ export function pickCatalogModel(provider?: string, exclude: string[] = []): str
     const normalized = (provider || '').toLowerCase().trim()
     const excluded = new Set(exclude.map((m) => m.toLowerCase().trim()))
     if (normalized === 'december' || normalized === 'december_proxy') {
-        return excluded.has('december-auto') ? undefined : 'december-auto'
+        // December credits run their own models, the default first
+        return WALLET_MODELS.find((m) => !excluded.has(m.id))?.id
     }
     const canonical = MODEL_CATALOG.aliases[normalized] || normalized
     const entry = MODEL_CATALOG.providers[canonical]
@@ -248,7 +247,7 @@ export function pickCatalogModel(provider?: string, exclude: string[] = []): str
 export function getDefaultModelForProvider(provider?: string): string {
     const normalized = (provider || '').toLowerCase().trim()
     if (normalized === 'december' || normalized === 'december_proxy') {
-        return 'december-auto'
+        return DEFAULT_WALLET_MODEL
     }
     const canonical = MODEL_CATALOG.aliases[normalized] || normalized
     const entry = MODEL_CATALOG.providers[canonical]

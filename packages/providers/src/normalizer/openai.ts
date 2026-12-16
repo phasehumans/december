@@ -6,7 +6,11 @@ import type { Message } from '../types.ts'
 import type { CanonicalMessage, OpenAINormalizeOptions } from './types.ts'
 import type OpenAI from 'openai'
 
-function sanitizeOpenAIToolCallId(id: string | undefined, idMap: Map<string, string>): string {
+/** a tool call id the openai apis take: a wrapped id is opened, other characters and length cut */
+export function sanitizeOpenAIToolCallId(
+    id: string | undefined,
+    idMap: Map<string, string>
+): string {
     if (!id) return 'call_unknown'
     if (idMap.has(id)) return idMap.get(id)!
 

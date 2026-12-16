@@ -1,3 +1,5 @@
+import type { ModelRecord } from '@december/shared'
+
 export type CredentialSummary = {
     provider: string
     keyHint: string
@@ -5,6 +7,14 @@ export type CredentialSummary = {
     defaultModel: string
     verifiedAt: Date
     lastUsedAt: Date | null
+}
+
+/**
+ * A saved key as the settings page and the model menu read it: the summary, and its models
+ * as records (name, release day, tools, reasoning levels) in menu order.
+ */
+export type CredentialView = CredentialSummary & {
+    modelRecords: ModelRecord[]
 }
 
 export type CredentialRow = {

@@ -9,6 +9,7 @@ import { useAppShortcuts } from '@/features/navigation/hooks/useAppShortcuts'
 import { NotificationToast } from '@/features/notification/components/NotificationToast'
 import { useSessionStatusLive } from '@/features/sessions/hooks/useSessionStatusLive'
 import { Modal } from '@/shared/components/ui/Modal'
+import { OPEN_SHORTCUTS_EVENT } from '@/shared/lib/appEvents'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 interface AppSideNavigationProps {
@@ -92,6 +93,11 @@ export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
         else onNewThread()
     }, [onHomeClick, onNewThread])
     const openShortcuts = React.useCallback(() => setIsShortcutsOpen(true), [])
+    // "Keyboard shortcuts" in the search modal
+    useEffect(() => {
+        window.addEventListener(OPEN_SHORTCUTS_EVENT, openShortcuts)
+        return () => window.removeEventListener(OPEN_SHORTCUTS_EVENT, openShortcuts)
+    }, [openShortcuts])
     useAppShortcuts({
         enabled: isAuthenticated && !isPhone,
         onNewSession: startNewSession,

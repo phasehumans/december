@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 
 import type { BackendSession } from '@/features/sessions/api/session'
 
-import { PULL_REQUEST_STATE_CLASS, repoNameOf } from '@/features/pullrequests/lib/pullRequests'
+import { PULL_REQUEST_STATE_CLASS } from '@/features/pullrequests/lib/pullRequests'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { MetaDot, RunStatus } from '@/features/sessions/components/ListParts'
 import {
@@ -24,7 +24,7 @@ import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { useRunningSessions, useSessions } from '@/features/sessions/hooks/useSessions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
 import { isNewTabClick, sessionPath } from '@/features/sessions/lib/sessionLinks'
-import { filtersLabel, shortRepoName } from '@/features/sessions/lib/sessionsView'
+import { filtersLabel } from '@/features/sessions/lib/sessionsView'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
@@ -40,8 +40,9 @@ import { cn } from '@/shared/lib/utils'
 //   ctrl, cmd and middle click open a new tab
 // - pinned sessions come first and show a pin after the title. a session that waits for an answer says so
 // - the ⋯ next to the header sorts, filters (Running, Pull request and Needs answer
-//   combine), groups by repository, stops the running sessions and archives the merged ones. it opens like the inbox popover (part over
-//   the sidebar, part over the page), stays open after a pick, and the view is remembered
+//   combine), stops the running sessions and archives the merged ones. it opens like the
+//   inbox popover (part over the sidebar, part over the page), stays open after a pick, and
+//   the view is remembered
 // - each row has a ⋯ with the same menu as the Sessions page. a right-click opens it at
 //   the pointer. archive leaves "Archived · Undo" for a few seconds
 
@@ -54,8 +55,6 @@ interface RecentView {
     hasPr: boolean
     /** only sessions where the agent waits for an answer */
     needsAnswer: boolean
-    /** rows sit under the name of their repository */
-    group: boolean
 }
 
 const VIEW_KEY = 'december:recent-view'
@@ -65,13 +64,11 @@ const MENU_WIDTH = SESSION_MENU_WIDTH
 const VIEW_MENU_ROOM = 400
 /** the room a row menu needs below its row before it opens up instead */
 const ROW_MENU_ROOM = 400
-const NO_REPO = 'No repository'
 const DEFAULT_VIEW: RecentView = {
     sort: 'updated',
     running: false,
     hasPr: false,
     needsAnswer: false,
-    group: false,
 }
 
 const readView = (): RecentView => {
@@ -83,7 +80,6 @@ const readView = (): RecentView => {
             running: saved?.running === true || saved?.show === 'running',
             hasPr: saved?.hasPr === true,
             needsAnswer: saved?.needsAnswer === true,
-            group: saved?.group === true,
         }
     } catch (err) {
         // Intentionally swallowed: storage blocked or bad json, the defaults are fine
@@ -146,23 +142,6 @@ const ViewOption: React.FC<{
         )}
     </button>
 )
-
-/** what groups a session: the repository as the list API names it, or none */
-const repoKeyOf = (session: BackendSession): string => repoNameOf(session) || NO_REPO
-
-/**
- * the sessions with those of one repository next to each other. repositories keep the
- * order of their first session, and sessions with no repository go last
- */
-const groupByRepo = (sessions: BackendSession[]): BackendSession[] => {
-    const keys: string[] = []
-    for (const session of sessions) {
-        const key = repoKeyOf(session)
-        if (!keys.includes(key)) keys.push(key)
-    }
-    keys.sort((a, b) => Number(a === NO_REPO) - Number(b === NO_REPO))
-    return keys.flatMap((key) => sessions.filter((session) => repoKeyOf(session) === key))
-}
 
 interface RecentRowProps {
     session: BackendSession
@@ -343,12 +322,11 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     const { sessions: runningSessions } = useRunningSessions({ enabled: isAuthenticated })
     const runningCount = runningSessions.length
 
-    // archive updates the cache before the refetch, so drop archived rows here too. with
-    // "Group by repository" on, the sessions of one repository sit next to each other
-    const sessions = React.useMemo(() => {
-        const rows = (data?.sessions || []).filter((s) => !s.isArchived && s.type !== 'SEARCH')
-        return view.group ? groupByRepo(rows) : rows
-    }, [data?.sessions, view.group])
+    // archive updates the cache before the refetch, so drop archived rows here too
+    const sessions = React.useMemo(
+        () => (data?.sessions || []).filter((s) => !s.isArchived && s.type !== 'SEARCH'),
+        [data?.sessions]
+    )
 
     // the menu stays open after a pick, like the menu of the Sessions page
     const pickView = (next: Partial<RecentView>) => {
@@ -593,8 +571,6 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
             undo && !sessions.some((s) => s.id === undo.session.id)
                 ? Math.min(undo.index, sessions.length)
                 : -1
-        // with groups on, the undo line stays in the group of the archived row
-        const undoKey = undo && view.group ? repoKeyOf(undo.session) : null
         const undoLine = (
             <div
                 key="archived-undo"
@@ -611,24 +587,8 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
             </div>
         )
         const rows: React.ReactNode[] = [noticeLine, mergedUndoLine].filter(Boolean)
-        let lastKey: string | null = null
         sessions.forEach((session, index) => {
-            const key = repoKeyOf(session)
-            const startsGroup = view.group && key !== lastKey
-            const undoInThisGroup = index === undoAt && startsGroup && undoKey === key
-            if (index === undoAt && !undoInThisGroup) rows.push(undoLine)
-            if (startsGroup) {
-                rows.push(
-                    <div
-                        key={`repo-${key}`}
-                        className="px-2.5 pt-2 pb-0.5 first:pt-0.5 text-[11px] text-[#7B7A79] tracking-tight truncate shrink-0"
-                    >
-                        {key === NO_REPO ? NO_REPO : shortRepoName(key)}
-                    </div>
-                )
-            }
-            if (undoInThisGroup) rows.push(undoLine)
-            lastKey = key
+            if (index === undoAt) rows.push(undoLine)
             rows.push(
                 <RecentRow
                     key={session.id}
@@ -744,11 +704,6 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                                 }}
                             />
                         )}
-                        <ViewOption
-                            label="Group by repository"
-                            checked={view.group}
-                            onPick={() => pickView({ group: !view.group })}
-                        />
                         {mergedCount > 0 && (
                             <MenuRow
                                 row={{

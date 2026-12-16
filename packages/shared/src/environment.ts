@@ -46,8 +46,14 @@ export interface Environment {
             options: {
                 onData: (chunk: string | Buffer) => void
                 signal?: AbortSignal
+                /** seconds until the command is stopped. The bash tool does not set it */
                 timeout?: number
                 env?: NodeJS.ProcessEnv
+                /**
+                 * how long the command runs in the foreground. After that it moves to the
+                 * background and keeps running: the call returns exitCode null and a taskId
+                 */
+                waitMsBeforeAsync?: number
                 /** start the command as a background task right away */
                 runInBackground?: boolean
             }

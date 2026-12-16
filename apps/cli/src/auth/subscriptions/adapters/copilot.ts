@@ -2,6 +2,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { COPILOT_CLIENT_HEADERS, COPILOT_USER_AGENT } from '@december/providers'
+
 import { openUrl } from '../../../utils/open'
 
 import type { SubscriptionAdapter, SubscriptionTokenBundle } from '../types'
@@ -15,10 +17,7 @@ export async function exchangeGitHubTokenForCopilot(
     const res = await fetch(COPILOT_TOKEN_ENDPOINT, {
         headers: {
             Authorization: `token ${githubOAuthToken}`,
-            'Editor-Version': 'vscode/1.95.0',
-            'Editor-Plugin-Version': 'copilot/1.240.0',
-            'Copilot-Integration-Id': 'vscode-chat',
-            'User-Agent': 'GithubCopilot/1.240.0',
+            ...COPILOT_CLIENT_HEADERS,
             Accept: 'application/json',
         },
     })
@@ -299,7 +298,7 @@ export const copilotAdapter: SubscriptionAdapter = {
             const userRes = await fetch('https://api.github.com/user', {
                 headers: {
                     Authorization: `token ${ghOAuthToken}`,
-                    'User-Agent': 'GithubCopilot/1.240.0',
+                    'User-Agent': COPILOT_USER_AGENT,
                     Accept: 'application/json',
                 },
             })

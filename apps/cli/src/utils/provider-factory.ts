@@ -9,9 +9,12 @@ import {
     getDynamicEndpoint,
     watsonxProvider,
     ollamaProvider,
+    decemberCreditsProvider,
 } from '@december/providers'
 
 import { resolveSubscriptionToken } from '../auth/subscriptions/subscription-manager'
+
+import { getDecemberServerUrl } from './december-credits'
 
 import type { SubscriptionTokenBundle } from '../auth/subscriptions/types'
 
@@ -210,13 +213,8 @@ export function instantiateProvider(
                 )
             }
 
-            const serverUrl =
-                process.env.SERVER_URL ||
-                (process.env.NODE_ENV !== 'production' && process.env.SERVER_PORT
-                    ? `http://localhost:${process.env.SERVER_PORT}`
-                    : 'https://api.trydecember.com')
-            const proxyUrl = `${serverUrl.replace(/\/+$/, '')}/api/v1/cli`
-            return openaiProvider(proxyUrl, apiKey)
+            // December credits: December's server runs the picked Claude model
+            return decemberCreditsProvider(getDecemberServerUrl(), apiKey)
         }
     }
 }

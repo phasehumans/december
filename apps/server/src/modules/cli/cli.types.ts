@@ -1,3 +1,5 @@
+import type { ModelRecord } from '@december/shared'
+
 export type VerifyWalletBalance = {
     userId: string
 }
@@ -19,4 +21,10 @@ export type ServerProviderResolution = {
     provider: any
     providerName: 'anthropic'
     model: string
+}
+
+/** the answer of GET /cli/models */
+export type CreditModelList = {
+    defaultModel: string
+    models: ModelRecord[]
 }

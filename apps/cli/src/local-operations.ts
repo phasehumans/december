@@ -1,16 +1,27 @@
 import { exec, spawn, spawnSync } from 'node:child_process'
 import nodeFs from 'node:fs'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { promisify } from 'node:util'
 
 import { PlatformAdapter, BashExecOptions, LspClient } from '@december/agent'
 import { getWorkspaceIgnores, isPathIgnored } from '@december/shared'
-import { createLocalBashOperations, killProcessGroup } from '@december/tools'
+import {
+    BASH_DEFAULT_WAIT_SECONDS,
+    createLocalBashOperations,
+    killProcessGroup,
+    spawnShellCommand,
+} from '@december/tools'
 import fg from 'fast-glob'
 
-import { getDisplayOutput, taskManager, type BackgroundTask } from './task-manager'
+import {
+    getDisplayOutput,
+    taskManager,
+    type BackgroundTask,
+    type TaskBackgroundReason,
+} from './task-manager'
 
 import type { BackgroundTaskInfo } from '@december/shared'
 
@@ -49,8 +60,19 @@ export function getScopedCwd(): string {
 export const SERVER_READY_REGEX =
     /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d+|listening on (?:port |http)|ready in \d+(?:\.\d+)?\s*(?:m?s)|ready on http|local:\s+http:\/\//i
 
-export const DEFAULT_BG_TIMEOUT_MS = 20_000
+/** the foreground wait of a call that names none: the bash tool's own default */
+export const DEFAULT_BG_TIMEOUT_MS = BASH_DEFAULT_WAIT_SECONDS * 1000
 export const DEFAULT_SERVER_READY_DELAY_MS = 2_500
+
+/**
+ * the exit code of a command that a signal ended: 128 + the signal number, as a shell
+ * reports it. Never null: for the bash tool a null code means "now a background task"
+ */
+export function exitCodeOf(code: number | null | undefined, signal?: string | null): number {
+    if (typeof code === 'number') return code
+    const signalNumber = signal ? (os.constants.signals as Record<string, number>)[signal] : 0
+    return signalNumber ? 128 + signalNumber : 1
+}
 
 let ripgrepAvailable: boolean | undefined
 
@@ -335,11 +357,11 @@ export const localOperations: PlatformAdapter = {
             const serverDelayMs = actualOptions.serverReadyDelayMs ?? DEFAULT_SERVER_READY_DELAY_MS
 
             return new Promise((resolve, reject) => {
-                const child = spawn(command, {
+                // bash when the machine has it (T1): the same env, cwd and process group as before
+                const child = spawnShellCommand(command, {
                     cwd: targetCwd,
                     detached: process.platform !== 'win32',
                     env: actualOptions.env ?? process.env,
-                    shell: true,
                     stdio: ['ignore', 'pipe', 'pipe'],
                 })
 
@@ -347,8 +369,10 @@ export const localOperations: PlatformAdapter = {
                 let resolved = false
                 let isBackground = false
                 let bgTaskId: string | undefined
+                // set when December stops a foreground command, so the result says why
+                let stoppedBy: 'interrupt' | 'timeout' | undefined
 
-                const promoteToBackground = () => {
+                const promoteToBackground = (reason: TaskBackgroundReason) => {
                     if (resolved || isBackground) return
                     isBackground = true
                     unregisterForeground()
@@ -357,7 +381,7 @@ export const localOperations: PlatformAdapter = {
                     if (actualOptions.signal) {
                         actualOptions.signal.removeEventListener('abort', onAbort)
                     }
-                    const task = taskManager.addTask(command, child)
+                    const task = taskManager.addTask(command, child, { backgroundedBy: reason })
                     bgTaskId = task.id
                     if (output) {
                         taskManager.appendOutput(task.id, output)
@@ -366,13 +390,15 @@ export const localOperations: PlatformAdapter = {
                     resolve({ exitCode: null, output, taskId: task.id })
                 }
                 // Ctrl+B in the TUI moves this command to the background
-                const unregisterForeground = taskManager.registerForeground(promoteToBackground)
+                const unregisterForeground = taskManager.registerForeground(() =>
+                    promoteToBackground('user')
+                )
 
                 let serverReadyTimer: NodeJS.Timeout | undefined
                 const checkServerReady = (text: string) => {
                     if (!isBackground && !serverReadyTimer && SERVER_READY_REGEX.test(text)) {
                         serverReadyTimer = setTimeout(() => {
-                            promoteToBackground()
+                            promoteToBackground('server')
                         }, serverDelayMs)
                     }
                 }
@@ -394,6 +420,7 @@ export const localOperations: PlatformAdapter = {
                 let timeoutHandle: NodeJS.Timeout | undefined
                 if (actualOptions.timeout) {
                     timeoutHandle = setTimeout(() => {
+                        if (!isBackground) stoppedBy = 'timeout'
                         if (child.pid) killProcessGroup(child.pid)
                         if (isBackground && bgTaskId) {
                             taskManager.killTask(bgTaskId, 'timeout')
@@ -410,6 +437,7 @@ export const localOperations: PlatformAdapter = {
                 // only reached while the command is in the foreground: moving it to the
                 // background removes this listener
                 function onAbort() {
+                    stoppedBy = 'interrupt'
                     if (child.pid) killProcessGroup(child.pid)
                     try {
                         child.kill('SIGKILL')
@@ -426,12 +454,12 @@ export const localOperations: PlatformAdapter = {
                 const bgTimeout =
                     fallbackTimeoutMs > 0 && fallbackTimeoutMs < Infinity
                         ? setTimeout(() => {
-                              promoteToBackground()
+                              promoteToBackground('wait')
                           }, fallbackTimeoutMs)
                         : undefined
 
                 if (actualOptions.runInBackground) {
-                    promoteToBackground()
+                    promoteToBackground('request')
                 }
 
                 const cleanup = () => {
@@ -443,21 +471,29 @@ export const localOperations: PlatformAdapter = {
                         actualOptions.signal.removeEventListener('abort', onAbort)
                 }
 
-                const finish = (code: number | null) => {
+                const finish = (code: number | null, signal?: string | null) => {
                     cleanup()
+                    // a signal leaves no exit code. A null code here would read as "moved to
+                    // the background" to the bash tool, so it becomes 128 + the signal number
+                    const exitCode = exitCodeOf(code, signal)
                     if (isBackground && bgTaskId) {
-                        taskManager.markCompleted(bgTaskId, code)
+                        taskManager.markCompleted(bgTaskId, exitCode)
                     }
                     if (!resolved) {
                         resolved = true
-                        resolve({ exitCode: code, output })
+                        if (stoppedBy === 'interrupt') {
+                            output += '\n[Stopped: the turn was interrupted.]\n'
+                        } else if (stoppedBy === 'timeout') {
+                            output += `\n[Stopped: the command ran past its ${actualOptions.timeout} second limit.]\n`
+                        }
+                        resolve({ exitCode, output })
                     }
                 }
 
                 ;(child as any).on('close', finish)
-                ;(child as any).on('exit', (code: number | null) => {
+                ;(child as any).on('exit', (code: number | null, signal: string | null) => {
                     // Fallback in case streams remain open after process exit
-                    setTimeout(() => finish(code), 50)
+                    setTimeout(() => finish(code, signal), 50)
                 })
                 ;(child as any).on('error', (err: any) => {
                     cleanup()

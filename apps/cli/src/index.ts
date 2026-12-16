@@ -15,6 +15,7 @@ import { parseCliArgs, getHelpText } from './args'
 import { AUTH_REQUIRED_NOTICE } from './constants/messages'
 import releaseHighlights from './constants/release-highlights.json' with { type: 'json' }
 import { purgeProjectEnvApiKeys } from './utils/env-sanitizer'
+import { isStandaloneBinary } from './utils/standalone'
 
 import type { DecemberConfig } from './config'
 import type { DifferentialApp, TaskItem } from '@december/tui'
@@ -281,7 +282,7 @@ async function main() {
             { runHeadlessTask },
             { localOperations, setActiveScopeDir },
             { instantiateProvider },
-            { ensureValidModelForProvider },
+            { ensureValidModelForProvider, loadDailyModelDetails, modelOptionsFor },
             { getAskPrompt },
         ] = await Promise.all([
             import('@december/agent'),
@@ -295,6 +296,11 @@ async function main() {
             import('./utils/models'),
             import('./constants/prompts'),
         ])
+        const { defaultReasoningLevelFor } = await import('@december/shared')
+        // the saved copy of the daily model details is taken now; a new one is read in the background
+        void loadDailyModelDetails().catch(() => {
+            // Intentionally swallowed: the details of this release stay in use
+        })
 
         if (parsedArgs.scope) {
             setActiveScopeDir(parsedArgs.scope)
@@ -334,7 +340,7 @@ async function main() {
         const activeProvider = providerConfig?.provider || config.activeProvider || 'gemini'
         // G2: headless runs pick their model from what the provider serves now (D1, D5)
         // a fresh cached list answers at once; a slow network costs at most 3s before the run
-        if (providerConfig?.apiKey && providerConfig.authMethod !== 'december') {
+        if (providerConfig?.apiKey) {
             const { fetchLiveProviderModels } = await import('./utils/models')
             await Promise.race([
                 fetchLiveProviderModels(
@@ -345,12 +351,21 @@ async function main() {
                 new Promise((resolve) => setTimeout(resolve, 3000)),
             ])
         }
+        // December credits run the Claude model the user picked (--model, or the last pick)
         const initialModel =
             providerConfig?.authMethod === 'december'
-                ? 'december-auto'
+                ? ensureValidModelForProvider(
+                      activeProvider,
+                      parsedArgs.model || providerConfig.model
+                  )
                 : parsedArgs.model ||
                   providerConfig?.model ||
                   ensureValidModelForProvider(activeProvider, config.activeModel)
+        // the id, the levels the provider lists for the model, and its api path
+        const initialModelOptions = modelOptionsFor(activeProvider, initialModel)
+        const initialThinkingLevel =
+            config.thinkingLevel ||
+            defaultReasoningLevelFor(initialModel, initialModelOptions.reasoningLevels)
 
         const effectiveTools = isAskMode
             ? [
@@ -382,17 +397,16 @@ async function main() {
             mcpClientManager,
             operations: localOperations,
             modelOptions: {
-                model: initialModel,
-                thinkingLevel: config.thinkingLevel || 'fast',
+                ...initialModelOptions,
+                thinkingLevel: initialThinkingLevel,
             },
             sessionRepository,
             sessionId,
             runtime: 'cli',
             workspaceDir,
-            thinkingLevel: config.thinkingLevel || 'fast',
+            thinkingLevel: initialThinkingLevel,
             steeringMode: config.steeringMode || 'all',
             followUpMode: config.followUpMode || 'all',
-            lean: true,
         })
 
         const agent = harness.getAgent()
@@ -445,6 +459,8 @@ async function main() {
             getModelLabel,
             getProviderModels,
             isValidModelForProvider,
+            loadDailyModelDetails,
+            modelOptionsFor,
             pickModelForProvider,
             getModelContextWindow,
         },
@@ -470,6 +486,11 @@ async function main() {
         import('./utils/december-credits'),
         import('./settings-menu'),
     ])
+    const { defaultReasoningLevelFor } = await import('@december/shared')
+    // the saved copy of the daily model details is taken now; a new one is read in the background
+    void loadDailyModelDetails().catch(() => {
+        // Intentionally swallowed: the details of this release stay in use
+    })
 
     if (parsedArgs.scope) {
         setActiveScopeDir(parsedArgs.scope)
@@ -560,12 +581,18 @@ async function main() {
     const sessionId = targetSessionId || `session-${Date.now()}`
     const config = await loadConfig()
     const activeProvider = providerConfig?.provider || config.activeProvider || 'gemini'
+    // December credits run the Claude model the user picked (--model, or the last pick)
     const initialModel =
         providerConfig?.authMethod === 'december'
-            ? 'december-auto'
+            ? ensureValidModelForProvider(activeProvider, parsedArgs.model || providerConfig.model)
             : parsedArgs.model ||
               providerConfig?.model ||
               ensureValidModelForProvider(activeProvider, config.activeModel)
+    // the id, the levels the provider lists for the model, and its api path
+    const initialModelOptions = modelOptionsFor(activeProvider, initialModel)
+    const initialThinkingLevel =
+        config.thinkingLevel ||
+        defaultReasoningLevelFor(initialModel, initialModelOptions.reasoningLevels)
 
     useCliStore.getState().setActiveModel(initialModel)
     useCliStore.getState().setSelectedProvider(activeProvider)
@@ -614,14 +641,14 @@ async function main() {
         mcpClientManager,
         operations: localOperations,
         modelOptions: {
-            model: initialModel,
-            thinkingLevel: config.thinkingLevel || 'fast',
+            ...initialModelOptions,
+            thinkingLevel: initialThinkingLevel,
         },
         sessionRepository,
         sessionId,
         runtime: 'cli',
         workspaceDir: targetWorkspaceDir,
-        thinkingLevel: config.thinkingLevel || 'fast',
+        thinkingLevel: initialThinkingLevel,
         steeringMode: config.steeringMode || 'all',
         followUpMode: config.followUpMode || 'all',
     })
@@ -731,9 +758,16 @@ async function main() {
     let activePlanGoal: string | null = null
     let activePlanText: string | null = null
     let userHooks: import('./utils/user-hooks-setup').UserHooksController | undefined
+    // set once the app runs: tells the agent when a background task ends (T2)
+    let taskNotifier: import('./task-notifications').TaskNotifier | undefined
 
     const runAgentExecution = async (promptText: string): Promise<string> => {
         let streamedResponse = ''
+        // a turn that the end of a background task started: its input is the task note, not
+        // a prompt, so it gets no @ mention lookup and no UserPromptSubmit hook
+        const isTaskTurn = promptText.startsWith('<task-notification>')
+        // the user sent something: tasks may start turns again (after Esc or a failed turn)
+        if (!isTaskTurn) taskNotifier?.release()
         differentialApp.state.isStreaming = true
         differentialApp.startSpinner()
         differentialApp.render()
@@ -744,42 +778,20 @@ async function main() {
             const providerCfg = await getProviderConfig(cfg)
             const activeProv = providerCfg?.provider || cfg.activeProvider || 'gemini'
             const activeMod = agent.modelOptions?.model || cfg.activeModel
-            const { isValidModelForProvider, pickModelForProvider, modelFallbackHint } =
-                await import('./utils/models')
-            const { getCleanProviderDisplayName } = await import('@december/shared')
-            if (activeMod && !isValidModelForProvider(activeProv, activeMod)) {
-                const displayName = getCleanProviderDisplayName(activeProv, activeMod)
-                // D5: the best model this key can use, never the one that is not available
-                const fallback = pickModelForProvider(activeProv, [activeMod])
-                const hasFallback = Boolean(fallback)
-                const hintText = modelFallbackHint(fallback)
-                const errorMsg = `Model '${activeMod}' is not available on ${displayName} for this key.`
-                differentialApp.clearStatusMessage()
-                differentialApp.state.messages.push({
-                    role: 'error',
-                    content: errorMsg,
-                    hint: hintText,
-                })
-                differentialApp.state.scrollOffset = undefined
-                differentialApp.showToast(
-                    `Model '${activeMod}' not supported on ${displayName}`,
-                    'error'
-                )
-                if (hasFallback) {
-                    differentialApp.setPendingModelFallback({
-                        provider: activeProv,
-                        failedModel: activeMod,
-                        fallbackModel: fallback,
-                        prompt: promptText,
-                    })
-                }
-                differentialApp.render()
-                return ''
-            }
+            // No check of the model before a send: the id goes to the provider as it was
+            // picked, and the provider's own answer says what is wrong when it refuses. The
+            // levels and the api path are read again here, so a list that was read after
+            // the session started is used
+            setCallFacts(providerCfg)
+            if (activeMod) applyModel(activeProv, activeMod)
 
             let executionPrompt = promptText
 
-            if (executionPrompt.includes('@') && !executionPrompt.includes('<context_file')) {
+            if (
+                !isTaskTurn &&
+                executionPrompt.includes('@') &&
+                !executionPrompt.includes('<context_file')
+            ) {
                 try {
                     const { resolveContextMentions } = await import('@december/shared')
                     const resolved = await resolveContextMentions(executionPrompt, process.cwd())
@@ -793,7 +805,7 @@ async function main() {
                 }
             }
 
-            if (userHooks) {
+            if (userHooks && !isTaskTurn) {
                 const { appendHookContext } = await import('./utils/user-hooks-setup')
                 const hookOutcome = await userHooks.runPromptSubmit(executionPrompt)
                 if (hookOutcome.block) {
@@ -831,46 +843,65 @@ async function main() {
                         differentialApp.clearStatusMessage()
                     }
                 } else if (event.type === 'AgentError') {
+                    // a failed turn needs the user: no task starts the next one
+                    taskNotifier?.hold()
                     differentialApp.clearStatusMessage()
                     differentialApp.stopSpinner()
                     differentialApp.state.isStreaming = false
-                    let errorHint = event.hint
-                    let errorContent = event.error
-                    let errorCode = event.code
-                    let fallbackModel: string | undefined
                     const failedModel = event.model || activeMod || 'unknown'
-                    if (errorCode === 'ENDPOINT_NOT_FOUND') {
-                        // some providers (nvidia) answer an unknown model with a bare 404; the
-                        // live list tells that apart from a wrong base url
-                        const { getLiveProviderModels } = await import('./utils/models')
-                        const errProvider = event.provider || activeProv
-                        if (
-                            getLiveProviderModels(errProvider) &&
-                            !isValidModelForProvider(errProvider, failedModel)
-                        ) {
-                            errorCode = 'MODEL_UNAVAILABLE'
-                            const { getCleanProviderDisplayName } = await import('@december/shared')
-                            errorContent = `Model '${failedModel}' is not available on ${getCleanProviderDisplayName(errProvider, failedModel)} for this key.\n${event.error}`
-                        }
-                    }
-                    if (errorCode === 'MODEL_UNAVAILABLE') {
-                        // D5 with the provider's live list; the agent only knows the catalog
-                        // the model is marked unavailable only when the user accepts the switch
-                        const { pickModelForProvider, modelFallbackHint } =
+                    const errProvider = event.provider || activeProv
+                    let errorContent = event.error
+                    let errorCause = event.cause
+                    let errorHint = event.hint
+                    let fallbackModel: string | undefined
+                    const failure = event.failure
+                    if (failure) {
+                        const { describeFailure, failureModelState, isModelFailure } =
+                            await import('@december/shared')
+                        const { getModelLabel, learnModelState, modelFallbackHint } =
                             await import('./utils/models')
-                        const errProvider = event.provider || activeProv
-                        fallbackModel = pickModelForProvider(errProvider, [failedModel])
-                        errorHint = modelFallbackHint(fallbackModel)
+                        let shown = failure
+                        if (isModelFailure(failure.kind)) {
+                            // the row of the model goes grey in /model, with the reason
+                            const state = failureModelState(failure.kind)
+                            if (state) {
+                                learnModelState(errProvider, failedModel, {
+                                    state,
+                                    note: failure.said,
+                                })
+                                differentialApp.refreshModelsForProvider(errProvider)
+                            }
+                            // D5 with the provider's own list: never the model that failed
+                            fallbackModel = pickModelForProvider(errProvider, [failedModel])
+                            shown = {
+                                ...failure,
+                                fallback: fallbackModel
+                                    ? {
+                                          model: fallbackModel,
+                                          name: getModelLabel(fallbackModel, errProvider),
+                                      }
+                                    : undefined,
+                            }
+                        }
+                        // the words come from one place: the title, what the provider said,
+                        // and the next step. The terminal adds only its key line
+                        const text = describeFailure(shown, 'terminal')
+                        errorContent = text.title
+                        errorCause = text.said
+                        errorHint =
+                            [text.action, modelFallbackHint(shown.fallback?.name)]
+                                .filter(Boolean)
+                                .join('\n') || undefined
                     }
                     differentialApp.state.messages.push({
                         role: 'error',
                         content: errorContent,
-                        cause: event.cause,
+                        cause: errorCause,
                         hint: errorHint,
                     })
-                    if (errorCode === 'MODEL_UNAVAILABLE' && fallbackModel) {
+                    if (fallbackModel) {
                         differentialApp.setPendingModelFallback({
-                            provider: event.provider || activeProv,
+                            provider: errProvider,
                             failedModel,
                             fallbackModel,
                             prompt: promptText,
@@ -928,6 +959,7 @@ async function main() {
                 }
             }
         } catch (err: any) {
+            taskNotifier?.hold()
             differentialApp.clearStatusMessage()
             differentialApp.state.messages.push({
                 role: 'error',
@@ -1015,6 +1047,31 @@ async function main() {
         harness.updateThinkingLevel(level)
     }
 
+    /**
+     * Sets the model of the running session: the id as the provider lists it, the reasoning
+     * levels the provider lists for it, and its api path. The id is never changed on the way.
+     */
+    const applyModel = (provider: string, model: string) => {
+        if (!agent?.modelOptions) return
+        Object.assign(agent.modelOptions, modelOptionsFor(provider, model, callFacts))
+    }
+    // what pays for the calls and whether the user set the base URL: read again at each send
+    let callFacts: { source?: 'key' | 'plan' | 'credits'; customBaseUrl?: boolean } = {}
+    const setCallFacts = (pc?: { authMethod?: string; baseURL?: string }) => {
+        callFacts = {
+            source:
+                pc?.authMethod === 'december'
+                    ? 'credits'
+                    : pc?.authMethod === 'subscription'
+                      ? 'plan'
+                      : pc?.authMethod
+                        ? 'key'
+                        : undefined,
+            customBaseUrl: Boolean(pc?.baseURL),
+        }
+    }
+    setCallFacts(providerConfig)
+
     differentialApp = new DifferentialApp({
         settings: buildSettingsFromConfig(config, activeProvider, initialModel),
         notifyMode: config.notify,
@@ -1036,7 +1093,7 @@ async function main() {
         hasDecember: authStatus.hasDecember,
         isAuthenticated,
         authRequiredNotice: AUTH_REQUIRED_NOTICE,
-        modelLabel: getModelLabel(initialModel),
+        modelLabel: getModelLabel(initialModel, activeProvider),
         activeModel: initialModel,
         authMethod: providerConfig?.authMethod,
         selectedProvider: activeProvider,
@@ -1045,8 +1102,10 @@ async function main() {
         contextTokens: 0,
         maxContextTokens: getModelContextWindow(initialModel, activeProvider),
         sessionId,
-        thinkingLevel: config.thinkingLevel || 'fast',
+        thinkingLevel: initialThinkingLevel,
         onAbort: () => {
+            // Esc must stop the agent: no ended task starts a turn until the user sends something
+            taskNotifier?.hold()
             if (agent?.activeAbortController) {
                 agent.activeAbortController.abort()
             }
@@ -1187,10 +1246,11 @@ async function main() {
                     return
                 }
                 cfg.activeModel = selected.value
+                // remembered for each provider, so a switch away and back keeps the pick
+                // (December credits read their model from here)
+                cfg.lastUsedModels = { ...cfg.lastUsedModels, [activeProv]: selected.value }
                 await saveConfig(cfg)
-                if (agent && agent.modelOptions) {
-                    agent.modelOptions.model = selected.value
-                }
+                applyModel(activeProv, selected.value)
                 if (providerConfig && agent) {
                     const { instantiateProvider } = await import('./utils/provider-factory')
                     const llm = instantiateProvider(
@@ -1226,14 +1286,13 @@ async function main() {
                 const { getProviderConfig } = await import('./config')
                 const providerConfig = await getProviderConfig()
                 const activeProv = providerConfig?.provider || cfg.activeProvider || 'gemini'
-                const { markModelUnavailable, getModelLabel } = await import('./utils/models')
-                markModelUnavailable(activeProv, failedModel)
+                // the failed model's row is grey already: the error handler kept the reason
+                const { getModelLabel } = await import('./utils/models')
 
                 cfg.activeModel = fallbackModel
+                cfg.lastUsedModels = { ...cfg.lastUsedModels, [activeProv]: fallbackModel }
                 await saveConfig(cfg)
-                if (agent && agent.modelOptions) {
-                    agent.modelOptions.model = fallbackModel
-                }
+                applyModel(activeProv, fallbackModel)
                 if (providerConfig && agent) {
                     const { instantiateProvider } = await import('./utils/provider-factory')
                     const llm = instantiateProvider(
@@ -1277,17 +1336,24 @@ async function main() {
             const result = await loginViaDeviceCode(undefined, onCode, signal)
             try {
                 const cfg = await loadConfig()
+                const { getCreditsModel } = await import('./config')
+                // the credits model the user picked last, else the default one
+                const creditsModel = getCreditsModel(cfg)
                 await saveConfig({
                     ...cfg,
                     decemberToken: result.token,
                     email: result.email || undefined,
                     authPriority: 'december',
-                    activeModel: 'december-auto',
+                    activeModel: creditsModel,
                 })
                 differentialApp.state.selectedProvider = 'december'
                 differentialApp.state.authMethod = 'december'
-                differentialApp.state.activeModel = 'december-auto'
-                differentialApp.state.modelLabel = getModelLabel('december-auto')
+                differentialApp.state.activeModel = creditsModel
+                differentialApp.state.modelLabel = getModelLabel(creditsModel, 'december')
+                differentialApp.state.maxContextTokens = getModelContextWindow(
+                    creditsModel,
+                    'december'
+                )
                 differentialApp.state.isAuthenticated = true
                 differentialApp.state.switchItems = getConfiguredProviders(await loadConfig())
                 differentialApp.refreshModelsForProvider('december')
@@ -1297,9 +1363,7 @@ async function main() {
                         authMethod: 'december',
                     })
                     agent.setLLM(llm)
-                    if (agent.modelOptions) {
-                        agent.modelOptions.model = 'december-auto'
-                    }
+                    applyModel('december', creditsModel)
                 }
                 differentialApp.render()
             } catch (err: any) {
@@ -1329,7 +1393,7 @@ async function main() {
                 differentialApp.state.selectedProvider = targetProvider
                 differentialApp.state.authMethod = 'subscription'
                 differentialApp.state.activeModel = targetModel
-                differentialApp.state.modelLabel = getModelLabel(targetModel)
+                differentialApp.state.modelLabel = getModelLabel(targetModel, targetProvider)
                 differentialApp.state.switchItems = getConfiguredProviders(cfg)
                 differentialApp.refreshModelsForProvider(targetProvider)
                 if (agent) {
@@ -1340,9 +1404,7 @@ async function main() {
                         baseURL: bundle.endpoint,
                     })
                     agent.setLLM(llm)
-                    if (agent.modelOptions) {
-                        agent.modelOptions.model = targetModel
-                    }
+                    applyModel(targetProvider, targetModel)
                 }
                 fetchLiveProviderModels(
                     bundle.provider || provider,
@@ -1391,7 +1453,7 @@ async function main() {
                 differentialApp.state.selectedProvider = provider
                 differentialApp.state.authMethod = 'byok'
                 differentialApp.state.activeModel = targetModel
-                differentialApp.state.modelLabel = getModelLabel(targetModel)
+                differentialApp.state.modelLabel = getModelLabel(targetModel, provider)
                 differentialApp.state.maxContextTokens = getModelContextWindow(
                     targetModel,
                     provider
@@ -1406,9 +1468,7 @@ async function main() {
                         baseURL: baseUrl,
                     })
                     agent.setLLM(llm)
-                    if (agent.modelOptions) {
-                        agent.modelOptions.model = targetModel
-                    }
+                    applyModel(provider, targetModel)
                 }
                 differentialApp.render()
             } catch (err: any) {
@@ -1567,9 +1627,7 @@ async function main() {
                     baseURL: normalizedBaseUrl,
                 })
                 agent.setLLM(llm)
-                if (agent.modelOptions) {
-                    agent.modelOptions.model = targetModel
-                }
+                applyModel('ollama', targetModel)
             }
             differentialApp.render()
             return { model: targetModel }
@@ -1599,12 +1657,10 @@ async function main() {
                     baseURL: providerConfig.baseURL,
                 })
                 agent.setLLM(llm)
-                if (agent.modelOptions) {
-                    agent.modelOptions.model = model
-                }
+                applyModel(target.provider, model)
             }
             differentialApp.state.activeModel = model
-            differentialApp.state.modelLabel = getModelLabel(model)
+            differentialApp.state.modelLabel = getModelLabel(model, target.provider)
             differentialApp.state.selectedProvider = target.provider
             differentialApp.state.authMethod = target.authPriority
             differentialApp.state.switchItems = getConfiguredProviders(updatedConfig)
@@ -1755,11 +1811,13 @@ async function main() {
         onLoadRewindTurns: async () => {
             try {
                 const snapshots = await agent.getRewindableSnapshots()
+                const { taskNotificationSummaries } = await import('./task-notifications')
                 return snapshots.map((s) => ({
                     id: s.id,
                     turnIndex: s.turnIndex,
                     commitHash: s.commitHash,
-                    prompt: s.prompt,
+                    // a turn that a background task started: its note, not the raw tags
+                    prompt: taskNotificationSummaries(s.prompt)[0] ?? s.prompt,
                     timestamp: s.timestamp,
                     touchedFiles: s.touchedFiles,
                 }))
@@ -1805,6 +1863,9 @@ async function main() {
                 differentialApp.render()
                 return newId
             }
+        },
+        onTaskTurn: (input: string) => {
+            void runAgentExecution(input)
         },
         onSubmit: async (promptText: string) => {
             if (differentialApp.state.isStreaming) {
@@ -2346,11 +2407,21 @@ async function main() {
     }
     taskManager.on('change', syncTasks)
 
-    const { attachTaskNotifications } = await import('./task-notifications')
-    const detachTaskNotifications = attachTaskNotifications(taskManager, {
-        steer: (text) => agent.steer({ role: 'user', content: text }),
+    // a running turn takes the notes through the agent hooks; an idle agent starts a turn
+    const { createTaskNotifier, hookTaskNotifier } = await import('./task-notifications')
+    const notifier = createTaskNotifier(taskManager, {
         notice: (text, tone) => differentialApp.appendTaskNotice(text, tone),
+        canStartTurn: () => differentialApp.canStartTaskTurn(),
+        startTurn: (input) => differentialApp.startTaskTurn(input),
+        sessionKey: () => agent.sessionId,
     })
+    taskNotifier = notifier
+    // after setupUserHooks: the Stop hooks of the user run first, then the notes
+    const unhookTaskNotifier = hookTaskNotifier(agent, notifier)
+    const detachTaskNotifications = () => {
+        unhookTaskNotifier()
+        notifier.detach()
+    }
 
     // Background workspace file and git status indexing for instantaneous @ and /open suggestions
     differentialApp.refreshWorkspaceFiles().catch(() => {
@@ -2415,7 +2486,10 @@ async function main() {
         process.off('SIGINT', handleExit)
         process.off('SIGTERM', handleExit)
 
-        const childArgs = [process.argv[1] ?? 'december', '--resume']
+        // A standalone binary has no script path: its argv[1] is a path inside the binary.
+        const childArgs = isStandaloneBinary()
+            ? ['--resume']
+            : [process.argv[1] ?? 'december', '--resume']
         if (agent.sessionId) {
             childArgs.push('--session-id', agent.sessionId)
         }

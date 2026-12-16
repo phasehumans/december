@@ -1,6 +1,6 @@
 import { describe, expect, test, mock } from 'bun:test'
 
-import { BashTool } from '../../src/bash'
+import { BashTool, resolveBashWaitSeconds } from '../../src/bash'
 import { createMockContext } from '../mock-context'
 
 describe('BashTool (Unit)', () => {
@@ -71,7 +71,7 @@ describe('BashTool (Unit)', () => {
         expect(context.onStream).toHaveBeenCalledWith('stream chunk')
     })
 
-    test('should pass waitMsBeforeAsync 20000 option to operations.bash.exec', async () => {
+    test('waits 120 seconds by default, and never passes a kill timeout', async () => {
         const context = createMockContext()
         let capturedOptions: any = null
         context.operations.bash.exec = mock(async (_cmd, _cwd, options: any) => {
@@ -81,7 +81,66 @@ describe('BashTool (Unit)', () => {
 
         await BashTool.execute({ command: 'echo test' }, context)
         expect(capturedOptions).toBeDefined()
-        expect(capturedOptions.waitMsBeforeAsync).toBe(20_000)
+        expect(capturedOptions.waitMsBeforeAsync).toBe(120_000)
+        expect(capturedOptions.timeout).toBeUndefined()
+    })
+
+    test('timeout sets the wait, capped at 10 minutes', async () => {
+        const waits: number[] = []
+        for (const timeout of [300, 5000, 0, -4, Number.NaN]) {
+            const context = createMockContext()
+            context.operations.bash.exec = mock(async (_cmd, _cwd, options: any) => {
+                waits.push(options.waitMsBeforeAsync)
+                return { exitCode: 0, output: 'ok' }
+            })
+            await BashTool.execute({ command: 'bun test', timeout }, context)
+        }
+        expect(waits).toEqual([300_000, 600_000, 120_000, 120_000, 120_000])
+        expect(resolveBashWaitSeconds('90')).toBe(120)
+        expect(resolveBashWaitSeconds(0.4)).toBe(1)
+    })
+
+    test('passes the abort signal of the turn to the command', async () => {
+        const context = createMockContext()
+        const controller = new AbortController()
+        context.signal = controller.signal
+        let capturedOptions: any = null
+        context.operations.bash.exec = mock(async (_cmd, _cwd, options: any) => {
+            capturedOptions = options
+            return { exitCode: 0, output: 'ok' }
+        })
+
+        await BashTool.execute({ command: 'sleep 5' }, context)
+        expect(capturedOptions.signal).toBe(controller.signal)
+    })
+
+    test('keeps up to 2000 lines of output, start and end, and never grows it', async () => {
+        const context = createMockContext()
+        const lines = Array.from({ length: 5000 }, (_, i) => `row ${i + 1}`).join('\n')
+        context.operations.bash.exec = mock(async () => ({ exitCode: 0, output: lines }))
+
+        const result = (await BashTool.execute({ command: 'seq' }, context)) as string
+        expect(result.startsWith('row 1\n')).toBe(true)
+        expect(result.endsWith('row 5000')).toBe(true)
+        expect(result).toContain('lines (')
+        expect(result).toContain('truncated')
+        expect(result.split('\n').length).toBeLessThanOrEqual(2002)
+        expect(result.length).toBeLessThan(lines.length)
+
+        // 600 lines is under the limit: it comes back whole
+        const small = Array.from({ length: 600 }, (_, i) => `row ${i + 1}`).join('\n')
+        context.operations.bash.exec = mock(async () => ({ exitCode: 0, output: small }))
+        expect(await BashTool.execute({ command: 'seq' }, context)).toBe(small)
+    })
+
+    test('one huge line of output is capped', async () => {
+        const context = createMockContext()
+        context.operations.bash.exec = mock(async () => ({
+            exitCode: 0,
+            output: 'x'.repeat(2 * 1024 * 1024),
+        }))
+        const result = (await BashTool.execute({ command: 'cat bundle.min.js' }, context)) as string
+        expect(result.length).toBeLessThan(60_000)
     })
 
     test('should normalize cmd alias to command via prepareArguments and execute', async () => {

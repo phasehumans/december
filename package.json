@@ -49,6 +49,7 @@
         "docker:kill": "docker rm -f $(docker ps -aq --filter \"name=december-preview\")",
         "stop": "tmux kill-session -t december || true",
         "release": "bun scripts/release.ts",
+        "build:binaries": "bun scripts/build-binaries.ts",
         "models:check": "bun scripts/model-parity.ts --validate",
         "models:gaps": "bun scripts/model-parity.ts --context-gaps",
         "models:sync": "bun scripts/model-parity.ts --apply --no-subscriptions",

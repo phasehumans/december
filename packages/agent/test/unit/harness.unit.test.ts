@@ -44,8 +44,8 @@ describe('AgentHarness (Unit)', () => {
         expect(systemPrompt).not.toContain('legacy memory entry')
         expect(systemPrompt).not.toContain('Legacy Root Rules')
         expect(systemPrompt).not.toContain('<project_memory>')
-        expect(systemPrompt).toContain('<rules>')
-        expect(systemPrompt).toContain('Use bash for file operations like ls, rg, find')
+        expect(systemPrompt).toContain('<how_to_work>')
+        expect(systemPrompt).toContain('Understand before you change')
     })
 
     test('a cloud run (localDiscovery false) never reads the disk, only the rules it is given', () => {
@@ -250,7 +250,7 @@ description: |
         expect(systemPrompt).not.toContain('Here are paragraphs of additional explanations')
     })
 
-    test('uses DEFAULT_PI_IDENTITY and DEFAULT_PI_RULES when baseSystemPrompt is omitted', () => {
+    test('uses the default identity and rules when baseSystemPrompt is omitted', () => {
         const harness = new AgentHarness({
             llm: new MockLLM(),
             tools: [],
@@ -259,14 +259,59 @@ description: |
         })
 
         const systemPrompt = harness.getAgent().systemPrompt
-        expect(systemPrompt).toContain('You are an expert coding assistant')
-        expect(systemPrompt).toContain('<rules>')
-        expect(systemPrompt).toContain('Use bash for file operations like ls, rg, find')
-        expect(systemPrompt).toContain('Be concise in your responses')
+        expect(systemPrompt.startsWith('You are December, a coding agent.')).toBe(true)
+        expect(systemPrompt).toContain('<how_to_work>')
+        expect(systemPrompt).toContain('<checks_before_done>')
         expect(systemPrompt).toContain(
-            'Do not paste code in the final reply unless the user asks for it'
+            'Do not paste code that is in the files, unless the user asks'
         )
-        expect(systemPrompt).toContain('Show file paths clearly when working with files')
+    })
+
+    test('P3: a terminal harness reads this machine once and puts it in the environment block', () => {
+        const harness = new AgentHarness({
+            llm: new MockLLM(),
+            tools: [],
+            operations: {} as any,
+            workspaceDir: tmpDir,
+        })
+        const prompt = harness.getAgent().systemPrompt
+        expect(prompt).toContain(`<environment>\nWorking directory: ${tmpDir}`)
+        expect(prompt).toContain('Platform: ')
+        expect(prompt).toContain('Shell of the bash tool: ')
+        // a temp folder is not a git repository
+        expect(prompt).toContain('Git repository: no')
+
+        // a refresh gives the same environment: the prompt must not change inside a session
+        fs.writeFileSync(path.join(tmpDir, 'new-file-after-start.txt'), 'x')
+        expect(harness.refreshSystemPrompt()).toBe(prompt)
+    })
+
+    test('P3: a cloud harness (localDiscovery false) never reads this machine', () => {
+        const none = new AgentHarness({
+            llm: new MockLLM(),
+            tools: [],
+            operations: {} as any,
+            workspaceDir: '/workspace/repo',
+            localDiscovery: false,
+            runtime: 'cloud',
+        })
+        const bare = none.getAgent().systemPrompt
+        expect(bare).toContain('<environment>\nWorking directory: /workspace/repo\n</environment>')
+        expect(bare).not.toContain('Platform:')
+        expect(bare).not.toContain('Tools found:')
+
+        const given = new AgentHarness({
+            llm: new MockLLM(),
+            tools: [],
+            operations: {} as any,
+            workspaceDir: '/workspace/repo',
+            localDiscovery: false,
+            runtime: 'cloud',
+            environment: { platform: 'Ubuntu 24.04 (linux)', shell: 'bash', tools: ['git'] },
+        })
+        const prompt = given.getAgent().systemPrompt
+        expect(prompt).toContain('Platform: Ubuntu 24.04 (linux)')
+        expect(prompt).toContain('Search: rg is not installed. Use grep -rn.')
     })
 
     test('climbs ancestor directories to root collecting rules with root-most rules ordered first', () => {
@@ -317,10 +362,10 @@ description: |
         const o3Prompt = o3Harness.getAgent().systemPrompt
         const anthropicPrompt = anthropicHarness.getAgent().systemPrompt
 
-        expect(o3Prompt).toContain('You are an expert coding assistant')
-        expect(o3Prompt).toContain('<rules>')
-        expect(anthropicPrompt).toContain('You are an expert coding assistant')
-        expect(anthropicPrompt).toContain('<rules>')
+        // one prompt for every model: nothing in it depends on the model
+        expect(o3Prompt).toBe(anthropicPrompt)
+        expect(o3Prompt).toContain('You are December, a coding agent.')
+        expect(o3Prompt).toContain('<how_to_work>')
     })
 
     test('keeps dynamic environment context (<cwd> and date) strictly at the end of the prompt', () => {
@@ -332,7 +377,7 @@ description: |
         })
 
         const prompt = harness.getAgent().systemPrompt
-        const rulesIndex = prompt.indexOf('</rules>')
+        const rulesIndex = prompt.indexOf('</messages_to_the_user>')
         const cwdIndex = prompt.indexOf('<cwd>')
         const dateIndex = prompt.indexOf('Current date:')
 

@@ -4,6 +4,7 @@ import type { BackendSession } from '@/features/sessions/api/session'
 
 export type SearchGroup =
     | 'Sessions'
+    | 'This session'
     | 'Actions'
     | 'Navigation'
     | 'Repositories'
@@ -18,6 +19,8 @@ export interface SearchItem {
     /** session rows: repo name and compact time on the right */
     repo?: string | null
     time?: string | null
+    /** action rows: a few grey characters on the right (#412, a count) */
+    meta?: string
     /** session rows: the run state, shown as in every list (R7) */
     vmStatus?: string | null
     needsAnswer?: boolean
@@ -27,6 +30,10 @@ export interface SearchItem {
     external?: boolean
     /** label flashed on the row before the modal closes */
     flashLabel?: string
+    /** shows only in a search, not in the list of an empty input */
+    typedOnly?: boolean
+    /** the row asks with this label first; a second Enter or click runs it */
+    confirmLabel?: string
     run: () => void
 }
 
@@ -41,12 +48,13 @@ export interface SearchSection {
     isAsk?: boolean
 }
 
-export const CLI_INSTALL_COMMAND = 'npm install -g @trydecember/cli'
+export { CLI_INSTALL_COMMAND } from '@/shared/lib/cliInstallCommand'
 
 /** most results each group shows while searching */
 export const GROUP_LIMIT: Record<SearchGroup, number> = {
     Sessions: 6,
-    Actions: 4,
+    'This session': 6,
+    Actions: 6,
     Navigation: 4,
     Repositories: 4,
     Settings: 4,

@@ -1,3 +1,4 @@
+import { watchModelDetails } from '@december/providers'
 import './env'
 import { prisma } from '@december/database'
 import {
@@ -87,6 +88,9 @@ const getAgentJobsQueue = () => {
 }
 
 console.log("Worker started, waiting for jobs on 'agent_jobs'...")
+
+// the daily model details (reasoning levels, names): read now and every 6 hours
+if (process.env.NODE_ENV !== 'test') watchModelDetails()
 
 /** the runs this worker works on: a shutdown waits for them, then hands them on (ST5-B) */
 const activeRuns = createRunTracker()
@@ -625,6 +629,7 @@ export const worker = new Worker(
                 secrets,
                 model: runModel,
                 ...(runLlm ? { llm: runLlm } : {}),
+                billingSource,
                 ...(jobEffort ? { effort: jobEffort } : {}),
                 planFirst: job.data.planFirst === true,
                 ...(Number.isInteger(job.data.userMessageSequence)

@@ -1,12 +1,120 @@
 name: Publish CLI to NPM & GitHub Release
 
+# A version tag builds the standalone binaries, runs the real installers on Linux,
+# macOS and Windows, and only then publishes. "Run workflow" (workflow_dispatch)
+# does the build and the installer checks without publishing anything.
 on:
     push:
         tags:
             - 'v*'
+    workflow_dispatch:
 
 jobs:
+    binaries:
+        name: Build standalone binaries
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@v4
+
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+
+            - name: Install dependencies
+              run: bun install
+
+            - name: Build binaries for all platforms
+              run: bun scripts/build-binaries.ts --out release-assets
+
+            - name: Upload binaries
+              uses: actions/upload-artifact@v4
+              with:
+                  name: december-binaries
+                  path: release-assets/
+                  if-no-files-found: error
+                  retention-days: 7
+
+    installers:
+        name: Installer on ${{ matrix.os }}
+        needs: binaries
+        runs-on: ${{ matrix.os }}
+        permissions:
+            contents: read
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@v4
+
+            # Same folder layout as GitHub Releases, served on this machine.
+            - name: Download binaries
+              uses: actions/download-artifact@v4
+              with:
+                  name: december-binaries
+                  path: served/latest/download
+
+            - name: Run install.sh and start december
+              if: runner.os != 'Windows'
+              shell: bash
+              run: |
+                  expected="$(node -p "require('./apps/cli/package.json').version")"
+                  (cd served && python3 -m http.server 8791 >/dev/null 2>&1 &)
+                  sleep 2
+                  export HOME="$RUNNER_TEMP/home"
+                  mkdir -p "$HOME"
+                  DECEMBER_DOWNLOAD_BASE=http://127.0.0.1:8791 bash apps/docs/public/install.sh
+                  actual="$("$HOME/.december/bin/december" --version)"
+                  echo "installed: $actual, expected: $expected"
+                  test "$actual" = "$expected"
+                  cat "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile" 2>/dev/null | grep -q '.december/bin'
+
+                  # A changed download must be refused.
+                  for f in served/latest/download/*.tar.gz; do echo tampered >> "$f"; done
+                  export HOME="$RUNNER_TEMP/home-tampered"
+                  mkdir -p "$HOME"
+                  if DECEMBER_DOWNLOAD_BASE=http://127.0.0.1:8791 bash apps/docs/public/install.sh; then
+                      echo "install.sh installed a download with a wrong checksum"
+                      exit 1
+                  fi
+                  test ! -e "$HOME/.december/bin/december"
+
+            - name: Run install.ps1 and start december
+              if: runner.os == 'Windows'
+              shell: powershell
+              run: |
+                  $expected = (Get-Content apps/cli/package.json -Raw | ConvertFrom-Json).version
+                  Start-Process python -ArgumentList '-m','http.server','8791' -WorkingDirectory served -WindowStyle Hidden
+                  Start-Sleep -Seconds 3
+                  $env:DECEMBER_DOWNLOAD_BASE = 'http://127.0.0.1:8791'
+                  $env:DECEMBER_NONINTERACTIVE = '1'
+                  $env:DECEMBER_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'december-bin'
+                  & ./apps/docs/public/install.ps1
+                  $actual = (& (Join-Path $env:DECEMBER_INSTALL_DIR 'december.exe') --version).Trim()
+                  Write-Host "installed: $actual, expected: $expected"
+                  if ($actual -ne $expected) { exit 1 }
+
+                  # A second run must replace the installed binary.
+                  & ./apps/docs/public/install.ps1
+                  if (-not (Test-Path (Join-Path $env:DECEMBER_INSTALL_DIR 'december.exe'))) { exit 1 }
+
+                  # A changed download must be refused.
+                  Add-Content -Path served/latest/download/december-x86_64-pc-windows-msvc.zip -Value 'tampered'
+                  $env:DECEMBER_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'december-bin-tampered'
+                  powershell -NoProfile -ExecutionPolicy Bypass -File ./apps/docs/public/install.ps1
+                  if ($LASTEXITCODE -eq 0) { Write-Host 'install.ps1 installed a download with a wrong checksum'; exit 1 }
+                  if (Test-Path (Join-Path $env:DECEMBER_INSTALL_DIR 'december.exe')) { exit 1 }
+                  exit 0
+
     publish:
+        name: Publish release and npm package
+        if: startsWith(github.ref, 'refs/tags/v')
+        needs: [binaries, installers]
         runs-on: ubuntu-latest
         permissions:
             contents: write
@@ -27,6 +135,24 @@ jobs:
             - name: Build CLI for Node
               run: cd apps/cli && bun run build
 
+            - name: Download binaries
+              uses: actions/download-artifact@v4
+              with:
+                  name: december-binaries
+                  path: release-assets
+
+            # The release (with the binaries) comes first: npm "latest" is what tells a
+            # binary install that an update exists, so the binaries must be there before it.
+            - name: Create GitHub Release
+              uses: softprops/action-gh-release@v2
+              with:
+                  generate_release_notes: true
+                  fail_on_unmatched_files: true
+                  files: |
+                      release-assets/december-*.tar.gz
+                      release-assets/december-*.zip
+                      release-assets/SHASUMS256.txt
+
             - name: Setup Node (for publishing)
               uses: actions/setup-node@v4
               with:
@@ -37,8 +163,3 @@ jobs:
               run: cd apps/cli && npm publish --access public --provenance
               env:
                   NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-            - name: Create GitHub Release
-              uses: softprops/action-gh-release@v2
-              with:
-                  generate_release_notes: true

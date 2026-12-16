@@ -4,7 +4,12 @@ import { COMMANDS } from '../../src/commands/commands'
 import { ScreenBuffer } from '../../src/renderer/buffer'
 import { CommandMenuView } from '../../src/renderer/views/command-menu-view'
 import { ContextMenuView } from '../../src/renderer/views/context-menu-view'
-import { EffortMenuView } from '../../src/renderer/views/effort-menu-view'
+import {
+    DEFAULT_REASONING_OPTION,
+    EffortMenuView,
+    normalizeReasoningLevel,
+    REASONING_OPTIONS,
+} from '../../src/renderer/views/effort-menu-view'
 import {
     FileAutocompleteMenuView,
     fitPath,
@@ -353,7 +358,7 @@ describe('menus group A', () => {
 
     describe('M7 reasoning', () => {
         it('draws short descriptions and "current" at the end of the row within 80 columns', () => {
-            const buffer = new ScreenBuffer(80, 6)
+            const buffer = new ScreenBuffer(80, 7)
             EffortMenuView.render(buffer, {
                 x: 0,
                 y: 0,
@@ -364,12 +369,49 @@ describe('menus group A', () => {
                 reasoningSupport: 'controllable',
             })
             expect(buffer.getLine(0)).toContain('Reasoning  Opus 5.5')
-            expect(buffer.getLine(2)).toContain('❭ Fast    Quick answers, lowest cost  current')
-            expect(buffer.getLine(3)).toContain(
-                'Deep    More reasoning for hard bugs and design work'
+            expect(buffer.getLine(2)).toContain('❭ Fast      Quick answers, lowest cost  current')
+            expect(buffer.getLine(3)).toContain('Medium    The default: reasons before it acts')
+            expect(buffer.getLine(4)).toContain(
+                'Deep      More reasoning for hard bugs and design work'
             )
             expect(buffer.getLine(3)).not.toContain('current')
+            expect(buffer.getLine(4)).not.toContain('current')
             expect(noBoldExcept(buffer, [0])).toBe(true)
+        })
+
+        it('a session with no level set shows Medium as the current level', () => {
+            const buffer = new ScreenBuffer(80, 7)
+            EffortMenuView.render(buffer, {
+                x: 0,
+                y: 0,
+                width: 80,
+                modelLabel: 'Opus 5.5',
+                currentLevel: normalizeReasoningLevel(undefined),
+                selectedIndex: 1,
+                reasoningSupport: 'controllable',
+            })
+            expect(buffer.getLine(3)).toContain('❭ Medium')
+            expect(buffer.getLine(3)).toContain('current')
+            expect(buffer.getLine(2)).not.toContain('current')
+        })
+
+        it('reads a saved level as one of the three rows of the menu', () => {
+            expect(normalizeReasoningLevel(undefined)).toBe('medium')
+            expect(normalizeReasoningLevel('')).toBe('medium')
+            expect(normalizeReasoningLevel('auto')).toBe('medium')
+            expect(normalizeReasoningLevel('medium')).toBe('medium')
+            expect(normalizeReasoningLevel('fast')).toBe('fast')
+            expect(normalizeReasoningLevel('low')).toBe('fast')
+            expect(normalizeReasoningLevel('deep')).toBe('deep')
+            expect(normalizeReasoningLevel('high')).toBe('deep')
+            expect(normalizeReasoningLevel('xhigh')).toBe('deep')
+            expect(normalizeReasoningLevel('MAX')).toBe('deep')
+            expect(REASONING_OPTIONS.map((option) => option.value)).toEqual([
+                'fast',
+                'medium',
+                'deep',
+            ])
+            expect(DEFAULT_REASONING_OPTION).toBe('medium')
         })
 
         it('shows one dim line for a model with fixed reasoning', () => {

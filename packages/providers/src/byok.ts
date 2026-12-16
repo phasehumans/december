@@ -11,11 +11,13 @@
  * every one of those options set.
  */
 import Anthropic from '@anthropic-ai/sdk'
+import { isModelFailure } from '@december/shared'
 import { GoogleGenAI } from '@google/genai'
 import OpenAI from 'openai'
 
-import { classifyProviderError } from './errors.ts'
+import { readFailure } from './errors.ts'
 import { fetchProviderModelIds, pickPreferredModel } from './model-endpoints.ts'
+import { buildModelRecords, pickPreferredRecord } from './model-records.ts'
 import { anthropicProvider } from './providers/anthropic.ts'
 import { getDynamicEndpoint } from './providers/dynamic-registry.ts'
 import { geminiProvider } from './providers/gemini.ts'
@@ -23,7 +25,8 @@ import { openaiProvider, providerFetch } from './providers/openai.ts'
 import { openrouterProvider } from './providers/openrouter.ts'
 import { watsonxProvider } from './providers/watsonx.ts'
 
-import type { LLMProvider } from './types.ts'
+import type { LLMProvider, ProviderTool } from './types.ts'
+import type { FailureKind, FailureRecord } from '@december/shared'
 
 export interface ByokProviderInfo {
     id: string
@@ -290,18 +293,34 @@ export type ByokVerifyResult =
     | { ok: true; models: string[]; defaultModel: string }
     | { ok: false; reason: ByokVerifyFailure; message?: string }
 
-// a 1-token request proves the key when the provider's model list does not need one
-const confirmWithCompletion = async (data: {
+const KEY_CHECK_TOOL: ProviderTool = {
+    name: 'echo',
+    description: 'Return a short text string',
+    inputSchema: { type: 'object', properties: { text: { type: 'string' } } },
+}
+
+export type KeyToolCheckFailure = {
+    ok: false
+    kind: FailureKind
+    reason: ByokVerifyFailure
+    message: string
+    failure: FailureRecord
+}
+
+/**
+ * Sends one 1-token request with a tool to prove the key works and the default model
+ * handles tool calls (K3).
+ */
+export const confirmModelWithTool = async (data: {
+    client: LLMProvider
     provider: string
-    apiKey: string
     model: string
-}): Promise<ByokVerifyResult | null> => {
-    const { provider, apiKey, model } = data
+}): Promise<{ ok: true } | KeyToolCheckFailure> => {
+    const { client, provider, model } = data
     try {
-        const client = createByokProvider({ provider, apiKey })
         const stream = client.stream(
             [{ role: 'user', content: 'Reply with OK.' }],
-            undefined,
+            [KEY_CHECK_TOOL],
             undefined,
             { model, max_tokens: 1 },
             AbortSignal.timeout(15000)
@@ -309,23 +328,24 @@ const confirmWithCompletion = async (data: {
         for await (const chunk of stream) {
             if (chunk) break
         }
-        return null
+        return { ok: true }
     } catch (error) {
-        const info = classifyProviderError(error, model)
-        if (info.kind === 'bad_key') return { ok: false, reason: 'bad_key', message: info.message }
-        if (info.kind === 'no_credits') {
-            return { ok: false, reason: 'no_credits', message: info.message }
-        }
-        if (info.kind === 'forbidden') {
-            return { ok: false, reason: 'forbidden', message: info.message }
-        }
-        return { ok: false, reason: 'network', message: info.message }
+        const failure = readFailure(error, { provider, model, source: 'key' })
+        const reason: ByokVerifyFailure =
+            failure.kind === 'bad_key'
+                ? 'bad_key'
+                : failure.kind === 'no_balance'
+                  ? 'no_credits'
+                  : failure.kind === 'forbidden'
+                    ? 'forbidden'
+                    : 'network'
+        return { ok: false, kind: failure.kind, reason, message: failure.said, failure }
     }
 }
 
 /**
- * Checks a key before it is saved: lists the models the key can use, and for
- * providers whose list does not check the key, sends one 1-token request.
+ * Checks a key before it is saved: lists the models the key can use, and sends one
+ * 1-token request with a tool to confirm the key and the default model.
  */
 export const verifyByokKey = async (data: {
     provider: string
@@ -345,12 +365,42 @@ export const verifyByokKey = async (data: {
         }
     }
 
-    const defaultModel = pickPreferredModel(provider, listed.ids) ?? listed.ids[0]
+    // the model the key starts on: never one that cannot call tools, when the key has another
+    const records = buildModelRecords(
+        provider,
+        listed.ids.map((id) => ({ label: id, value: id }))
+    )
+    let defaultModel =
+        pickPreferredRecord(provider, records)?.value ??
+        pickPreferredModel(provider, listed.ids) ??
+        listed.ids[0]
     if (!defaultModel) return { ok: false, reason: 'no_endpoint' }
 
-    if (!listed.verified) {
-        const failure = await confirmWithCompletion({ provider, apiKey, model: defaultModel })
-        if (failure) return failure
+    // when a custom fetchFn is injected for unit tests on a verified list, keep list-only verification;
+    // real key adds (no fetchFn) and unverified lists confirm the default model with a tool (K3).
+    if (!listed.verified || !data.fetchFn) {
+        const client = createByokProvider({ provider, apiKey })
+        const tried: string[] = []
+        let candidate: string | undefined = defaultModel
+        let lastFailure: KeyToolCheckFailure | undefined
+        for (let attempt = 0; attempt < 3 && candidate; attempt++) {
+            const check = await confirmModelWithTool({ client, provider, model: candidate })
+            if (check.ok === true) {
+                defaultModel = candidate
+                lastFailure = undefined
+                break
+            }
+            const failure = check as KeyToolCheckFailure
+            lastFailure = failure
+            if (!isModelFailure(failure.kind)) {
+                return { ok: false, reason: failure.reason, message: failure.message }
+            }
+            tried.push(candidate)
+            candidate = pickPreferredRecord(provider, records, tried)?.value
+        }
+        if (lastFailure) {
+            return { ok: false, reason: lastFailure.reason, message: lastFailure.message }
+        }
     }
 
     return { ok: true, models: listed.ids, defaultModel }

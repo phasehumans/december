@@ -12,10 +12,9 @@ import { ComputerLiveDot } from './ComputerLiveDot'
 import type { WorkspaceTabId } from './WorkspaceHeaderViewTabs'
 import type { MachineStatus } from '@/features/preview/api/workspace'
 import type { ComputerStepRef } from '@/features/preview/lib/computerActivity'
-import type { ListArtKind } from '@/features/sessions/components/ListParts'
 
 import { loadStepPicture } from '@/features/preview/lib/computerActivity'
-import { ListArt } from '@/features/sessions/components/ListParts'
+import { Spinner } from '@/shared/components/ui/Spinner'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cssRect, toCssPx } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -147,15 +146,18 @@ export const ComputerMiniWindow: React.FC<ComputerMiniWindowProps> = (props) => 
     )
 }
 
-/** MW6-B: what the window says and draws while the stream is not live */
-const useMiniState = (): { word: string; art: ListArtKind | null } => {
+/**
+ * MW6-B: what the window says while the stream is not live: one word, '' when it is live.
+ * isPassing: the state ends by itself, so the word gets the spinner (review C3-A)
+ */
+const useMiniState = (): { word: string; isPassing: boolean } => {
     const { screen, computer } = useComputerStream()
     const { connection } = computer
-    if (connection === 'connected') return { word: '', art: null }
-    if (screen.status === 'sleeping') return { word: 'Asleep', art: 'computerAsleep' }
-    if (connection === 'lost') return { word: 'Not live', art: 'computerLost' }
-    if (computer.hasConnected) return { word: 'Reconnecting', art: 'computerReconnecting' }
-    return { word: 'Connecting', art: 'computerConnecting' }
+    if (connection === 'connected') return { word: '', isPassing: false }
+    if (screen.status === 'sleeping') return { word: 'Asleep', isPassing: false }
+    if (connection === 'lost') return { word: 'Not live', isPassing: false }
+    if (computer.hasConnected) return { word: 'Reconnecting', isPassing: true }
+    return { word: 'Connecting', isPassing: true }
 }
 
 /** the step's picture until the stream draws, else the screen's last one */
@@ -331,12 +333,12 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                             draggable={false}
                             className={cn(
                                 'h-full w-full object-cover',
-                                state.art && 'grayscale brightness-[0.55]'
+                                state.word && 'grayscale brightness-[0.55]'
                             )}
                         />
                     )}
                 </span>
-                {!state.art && <ComputerLiveDot />}
+                {!state.word && <ComputerLiveDot />}
                 <span className="min-w-0 truncate">{words}</span>
             </button>
         )
@@ -374,7 +376,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                     className={cn(
                         'absolute inset-0 h-full w-full object-contain',
                         isStreaming && 'invisible',
-                        state.art && 'grayscale brightness-[0.55]'
+                        state.word && 'grayscale brightness-[0.55]'
                     )}
                 />
             )}
@@ -384,19 +386,25 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                 isActive
                 className={cn('absolute inset-0 pointer-events-none', !isStreaming && 'invisible')}
             />
-            {/* MW6-B: not live: a small doodle and one word over the grey picture */}
-            {state.art && (
-                <div
-                    data-testid="computer-mini-state"
-                    className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 text-[11.5px] text-[#B9B8B6]"
-                >
-                    <ListArt kind={state.art} widthPx={isBig ? 56 : 40} strokePx={2} animated />
-                    <span>{state.word}</span>
+            {/* MW6-B + C3-A: not live: one word in a small dark pill over the grey picture, so
+                it reads over a bright page too. No drawing */}
+            {state.word && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <span
+                        data-testid="computer-mini-state"
+                        data-passing={state.isPassing || undefined}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#2A2928] bg-[#191919] px-[11px] py-1 text-[11.5px] font-medium text-[#D6D5C9]"
+                    >
+                        {state.isPassing && (
+                            <Spinner className="h-[11px] w-[11px] border-[1.5px] text-[#B9B8B6]" />
+                        )}
+                        {state.word}
+                    </span>
                 </div>
             )}
             {/* MW3-B: the step words on the picture */}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-4 text-[11px] text-[#EDEDEF]">
-                {!state.art && <ComputerLiveDot />}
+                {!state.word && <ComputerLiveDot />}
                 <span className="min-w-0 truncate">{words}</span>
             </div>
             <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">

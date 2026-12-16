@@ -154,6 +154,8 @@ export function normalizeForAnthropic(
                     type: 'tool_result',
                     tool_use_id: tr.toolCallId || 'unknown_tool_use_id',
                     content: anthropicToolResultContent(tr),
+                    // only set for a failed call: an absent flag keeps old requests the same
+                    ...(tr.meta?.isError ? { is_error: true } : {}),
                 })
                 i++
             }

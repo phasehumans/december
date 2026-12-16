@@ -1,6 +1,6 @@
 import React from 'react'
 
-import { WorkspaceEmptyState } from '../WorkspaceEmptyState'
+import { WorkspaceEmptyLine } from '../WorkspaceEmptyState'
 
 import { WaitingCursor } from './WaitingCursor'
 import { XtermView } from './XtermView'
@@ -126,15 +126,13 @@ export const ProcessLogPane: React.FC<ProcessLogPaneProps> = ({
             {hasLog && isEmpty && (
                 <div className="absolute inset-0 flex">
                     {isRunning && <WaitingCursor fontSize={fontSize} />}
-                    <WorkspaceEmptyState
-                        art="terminal"
-                        title={isRunning ? 'No output yet' : 'No output'}
-                    />
+                    {/* one grey line, no drawing (review W3-A) */}
+                    <WorkspaceEmptyLine text={isRunning ? 'No output yet' : 'No output'} />
                 </div>
             )}
             {!hasLog && (
                 <div className="absolute inset-0 flex">
-                    <WorkspaceEmptyState art="terminal" title="No log to show" />
+                    <WorkspaceEmptyLine text="No log to show" />
                 </div>
             )}
         </div>

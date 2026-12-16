@@ -185,7 +185,9 @@ export const MetaDot: React.FC = () => <span className="text-[#4A4A4A]">·</span
 
 // the drawings of the empty states: one hand-drawn line drawing for each case (review picks
 // D1, then NS3, NP1, GH4, NR2, CL1 and size SZ2). the lines are plain paths in a 128 x 112
-// box; a small displacement filter gives the hand-drawn look. no decoration marks.
+// box; a small displacement filter gives the hand-drawn look. no decoration marks. a
+// drawing is for a page or tab with nothing in it: a state of the computer (starting,
+// paused, reconnecting) has none.
 
 export type ListArtKind =
     | 'sessions'
@@ -203,27 +205,14 @@ export type ListArtKind =
     | 'keys'
     | 'sandbox'
     | 'payments'
-    | 'plugins'
-    | 'rules'
     | 'memory'
     | 'skills'
     | 'mcps'
     | 'changes'
     | 'terminal'
-    | 'browser'
     | 'artifacts'
-    | 'starting'
-    | 'paused'
-    | 'terminalPaused'
     | 'editor'
-    | 'editorPaused'
     | 'commands'
-    | 'processes'
-    | 'computerConnecting'
-    | 'computerReconnecting'
-    | 'computerLost'
-    | 'computerAsleep'
-    | 'computerStopped'
 
 const circlePath = (cx: number, cy: number, r: number) =>
     `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
@@ -241,17 +230,7 @@ interface ListArtShapes {
     dashed?: string[]
     /** lines that cut through what is behind them: a gap in the page colour, then the line */
     cuts?: string[]
-    /** filled dots that light up one after the other when the drawing moves (DM-B) */
-    pulse?: string[]
-    /** lines that turn as one about their own middle when the drawing moves */
-    spin?: string[]
-    /** lines that fade in and out, one after the other, when the drawing moves */
-    float?: string[]
 }
-
-// the browser window that the Computer's drawings share
-const WINDOW_LINES = [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112']
-const WINDOW_DOTS = [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)]
 
 const LIST_ART: Record<ListArtKind, ListArtShapes> = {
     // no sessions yet: two chat bubbles, a message and a reply being typed
@@ -290,13 +269,15 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
             'M103 77l19 19',
         ],
     },
-    // connected, but no repositories (D2-A): the repository book with a bookmark
+    // connected, but no repositories (review S6-B): a folder with a branch in it, for any host
     repositories: {
         lines: [
-            roundRectPath(30, 10, 70, 80, 8),
-            'M44 10V90',
-            'M30 76H100',
-            'M60 90v16l8-6 8 6V90',
+            'M12 30a8 8 0 0 1 8-8h22l10 12h56a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H20a8 8 0 0 1-8-8Z',
+            circlePath(48, 52, 5.5),
+            circlePath(48, 82, 5.5),
+            circlePath(80, 56, 5.5),
+            'M48 57.5v19',
+            'M80 61.5c0 12-32 4-32 15',
         ],
     },
     // an empty inbox (D1): an inbox tray with nothing in it
@@ -337,79 +318,77 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
             'M66 72l6 2',
         ],
     },
-    // settings, no secrets yet (D2-B): a field with its value hidden, and the text cursor
+    // settings, no secrets yet (review S2-B): a closed padlock, the icon of the page
     secrets: {
-        lines: [roundRectPath(10, 36, 108, 40, 10), 'M100 46v20'],
-        dots: [
-            circlePath(28, 56, 4.5),
-            circlePath(42, 56, 4.5),
-            circlePath(56, 56, 4.5),
-            circlePath(70, 56, 4.5),
-            circlePath(84, 56, 4.5),
+        lines: [
+            roundRectPath(30, 48, 68, 52, 11),
+            'M45 48V36a19 19 0 0 1 38 0V48',
+            circlePath(64, 69, 5.5),
+            'M64 74.5v10',
         ],
     },
-    // settings, no API keys yet (D3-B): a key card
+    // settings, no API keys yet (review S1-B): a key, drawn as an outline at a tilt
     keys: {
         lines: [
-            roundRectPath(12, 26, 104, 60, 10),
-            circlePath(38, 56, 11),
-            'M60 48h40',
-            'M60 64h26',
+            circlePath(38, 72, 20),
+            circlePath(31, 76, 6),
+            'M53.3 58.5L112.2 24.5L116.2 31.5L109.3 35.5L113.8 43.3L106.9 47.3L102.4 39.5L95.4 43.5L98.4 48.7L93.2 51.7L90.2 46.5L57.3 65.5',
         ],
     },
-    // settings, no sandbox runs now: a closed box
+    // settings, no computer runs now (review S3-B): a monitor that is off
     sandbox: {
-        lines: ['M24 40L64 22 104 40V82L64 100 24 82Z', 'M24 40L64 58 104 40', 'M64 58V100'],
-        dashed: ['M44 31L84 49'],
+        lines: [
+            roundRectPath(16, 12, 96, 66, 9),
+            'M56 78l-3 16',
+            'M72 78l3 16',
+            'M40 96h48',
+            'M64 32v13',
+            'M54.5 37.5a13.5 13.5 0 1 0 19 0',
+        ],
     },
-    // settings, no payments yet: a receipt with a torn edge
+    // settings, no payments yet (review S4-B): a receipt with a label and an amount on each
+    // row, and a total that is not there yet
     payments: {
         lines: [
-            'M32 10H96V102L85 94 74 102 64 94 54 102 43 94 32 102Z',
-            'M46 32H82',
-            'M46 48H82',
-            'M46 64H66',
+            'M30 8H98V102L86.7 94 75.3 102 64 94 52.7 102 41.3 94 30 102Z',
+            'M43 27h24',
+            'M77 27h8',
+            'M43 41h17',
+            'M77 41h8',
+            'M43 56h42',
+            'M43 72h13',
         ],
+        dashed: ['M66 72h19'],
     },
-    // connections, no plugins yet (D7-A): a puzzle piece
-    plugins: {
-        lines: ['M24 34h22a10 10 0 1 1 20 0h22v22a10 10 0 1 1 0 20v22H24V76a10 10 0 1 0 0-20Z'],
-    },
-    // connections, no rules yet (D9-B): a checklist
-    rules: {
-        lines: [
-            roundRectPath(14, 16, 18, 18, 4),
-            'M42 25h70',
-            roundRectPath(14, 46, 18, 18, 4),
-            'M42 55h56',
-            roundRectPath(14, 76, 18, 18, 4),
-            'M42 85h42',
-            'M18 25l4 4 7-8',
-            'M18 55l4 4 7-8',
-        ],
-    },
-    // connections, no memories yet (D10-A): a sticky note
+    // connections, no memories yet (D10-A, review S9-B): a sticky note, its last line not
+    // written yet
     memory: {
-        lines: ['M20 16H108V78L84 102H20Z', 'M108 78H84V102', 'M36 42h56', 'M36 58h38'],
+        lines: ['M20 16H108V78L84 102H20Z', 'M108 78H84V102', 'M36 40h56', 'M36 55h40'],
+        dashed: ['M36 70h26'],
     },
-    // connections, no skills yet (D11-C): an open book
+    // connections, no skills yet (D11-C, review S7-B): an open book, the left page written
+    // and the right page not yet
     skills: {
         lines: [
             'M64 28C50 18 28 18 12 22V96c16-4 38-4 52 6c14-10 36-10 52-6V22c-16-4-38-4-52 6Z',
             'M64 28V102',
+            'M24 40c9-2 19-1 28 3',
+            'M24 55c9-2 19-1 28 3',
+            'M24 70c7-1.5 13-1 19 1',
         ],
+        dashed: ['M76 43c9-4 19-5 28-3', 'M76 58c9-4 19-5 28-3'],
     },
-    // connections, no MCPs yet (D12-B): a server rack
+    // connections, no MCPs yet (D12-B, review S8-B): a server rack, its third server not
+    // there yet
     mcps: {
         lines: [
             roundRectPath(22, 12, 84, 26, 6),
             roundRectPath(22, 43, 84, 26, 6),
-            roundRectPath(22, 74, 84, 26, 6),
             'M56 25h36',
             'M56 56h36',
-            'M56 87h36',
         ],
-        dots: [circlePath(36, 25, 3.4), circlePath(36, 56, 3.4), circlePath(36, 87, 3.4)],
+        dots: [circlePath(36, 25, 3.4), circlePath(36, 56, 3.4)],
+        dashed: [roundRectPath(22, 74, 84, 26, 6)],
     },
     // the workspace (review D1-B): no changes yet, a page with its last lines not written yet
     changes: {
@@ -422,12 +401,6 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
         dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
         dashed: ['M46 72h22'],
     },
-    // the workspace (D3-A): nothing open on the computer, a browser window and a pointer
-    browser: {
-        lines: [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112', 'M58 46v30l8-8 7 14 6-3-7-14h11Z'],
-        dots: [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)],
-    },
-    // the computer is starting (D2): the browser window with its lines not drawn yet
     // no artifacts yet: a framed picture (hills and a sun) on a page behind it
     artifacts: {
         lines: [
@@ -437,102 +410,17 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
             circlePath(78, 46, 6),
         ],
     },
-    starting: {
-        lines: [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112'],
-        dots: [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)],
-        dashed: ['M24 50h56', 'M24 64h80', 'M24 78h40'],
-    },
-    // the computer is paused (D3): the browser window with a pause mark
-    paused: {
-        lines: [roundRectPath(8, 14, 112, 80, 10), 'M8 32h112', 'M55 48v32', 'M73 48v32'],
-        dots: [circlePath(20, 23, 2.4), circlePath(30, 23, 2.4), circlePath(40, 23, 2.4)],
-    },
-    // the terminal of a paused computer (D5): the prompt and a pause mark
-    terminalPaused: {
-        lines: [
-            roundRectPath(10, 18, 108, 76, 10),
-            'M10 36h108',
-            'M28 54l10 8-10 8',
-            'M84 50v28',
-            'M100 50v28',
-        ],
-        dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
-    },
     // the Editor with no file open (L2-B): a code window, its last line not written yet
     editor: {
         lines: [roundRectPath(10, 18, 108, 76, 10), 'M10 36h108', 'M24 52h40', 'M34 64h52'],
         dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
         dashed: ['M34 78h34'],
     },
-    // the Editor of a paused computer (P2-A): the code window and a pause mark
-    editorPaused: {
-        lines: [
-            roundRectPath(10, 18, 108, 76, 10),
-            'M10 36h108',
-            'M24 52h26',
-            'M32 64h30',
-            'M32 76h20',
-            'M86 50v28',
-            'M102 50v28',
-        ],
-        dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
-    },
     // the agent ran no commands yet (D6): a terminal window with its lines not written
     commands: {
         lines: [roundRectPath(10, 18, 108, 76, 10), 'M10 36h108'],
         dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
         dashed: ['M24 52h60', 'M24 66h44', 'M24 80h70'],
-    },
-    // nothing runs on the computer (D7): an empty rack, dashed
-    processes: {
-        lines: [],
-        dashed: [
-            roundRectPath(22, 12, 84, 26, 6),
-            roundRectPath(22, 43, 84, 26, 6),
-            roundRectPath(22, 74, 84, 26, 6),
-        ],
-    },
-    // the Computer's states over the screen (review DD1-DD7): the same browser window
-    // the stream opens (DD1): three dots that light up in turn
-    computerConnecting: {
-        lines: WINDOW_LINES,
-        dots: WINDOW_DOTS,
-        pulse: [circlePath(46, 63, 4.2), circlePath(64, 63, 4.2), circlePath(82, 63, 4.2)],
-    },
-    // the stream dropped and opens again (DD2): two arrows that turn
-    computerReconnecting: {
-        lines: WINDOW_LINES,
-        dots: WINDOW_DOTS,
-        spin: [
-            'M50 63a14 14 0 0 1 24-10',
-            'M74 44v9h-9',
-            'M78 63a14 14 0 0 1-24 10',
-            'M54 82v-9h9',
-        ],
-    },
-    // the tries are over (DD3): a plug pulled apart
-    computerLost: {
-        lines: [
-            ...WINDOW_LINES,
-            'M22 63h20',
-            roundRectPath(42, 54, 15, 18, 4),
-            'M57 58h7',
-            'M57 68h7',
-            roundRectPath(74, 54, 15, 18, 4),
-            'M89 63h17',
-        ],
-        dots: WINDOW_DOTS,
-    },
-    // the screen went to sleep and wakes (DD5)
-    computerAsleep: {
-        lines: WINDOW_LINES,
-        dots: WINDOW_DOTS,
-        float: ['M44 54h17l-17 20h17', 'M72 46h11l-11 13h11'],
-    },
-    // the session's computer stopped (DD7): the window gone, a power mark
-    computerStopped: {
-        lines: ['M64 47v15', 'M54 53a14 14 0 1 0 20 0'],
-        dashed: WINDOW_LINES,
     },
     // the list could not load: a cloud with a line through it
     loadError: {
@@ -552,9 +440,7 @@ export const ListArt: React.FC<{
     kind: ListArtKind
     strokePx?: number
     widthPx?: number
-    /** DM-B: the passing states of the Computer move a little (not with reduced motion) */
-    animated?: boolean
-}> = ({ kind, strokePx, widthPx, animated = false }) => {
+}> = ({ kind, strokePx, widthPx }) => {
     // useId can hold characters that do not work inside url(#...)
     const filterId = `list-art-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
     const art = LIST_ART[kind]
@@ -567,7 +453,7 @@ export const ListArt: React.FC<{
             strokeWidth={stroke}
             strokeLinecap="round"
             strokeLinejoin="round"
-            className={cn('h-full w-full', animated && 'list-art-moves')}
+            className="h-full w-full"
             data-art={kind}
             aria-hidden="true"
         >
@@ -593,42 +479,11 @@ export const ListArt: React.FC<{
                 {art.lines.map((d) => (
                     <path key={d} d={d} />
                 ))}
-                {art.dashed?.map((d, index) => (
-                    <path
-                        key={d}
-                        d={d}
-                        strokeDasharray="5 6"
-                        className="list-art-dash"
-                        style={{ animationDelay: `${index * 0.3}s` }}
-                    />
+                {art.dashed?.map((d) => (
+                    <path key={d} d={d} strokeDasharray="5 6" />
                 ))}
                 {art.dots?.map((d) => (
                     <path key={d} d={d} fill="currentColor" stroke="none" />
-                ))}
-                {art.pulse?.map((d, index) => (
-                    <path
-                        key={d}
-                        d={d}
-                        fill="currentColor"
-                        stroke="none"
-                        className="list-art-pulse"
-                        style={{ animationDelay: `${index * 0.18}s` }}
-                    />
-                ))}
-                {art.spin && (
-                    <g className="list-art-spin">
-                        {art.spin.map((d) => (
-                            <path key={d} d={d} />
-                        ))}
-                    </g>
-                )}
-                {art.float?.map((d, index) => (
-                    <path
-                        key={d}
-                        d={d}
-                        className="list-art-float"
-                        style={{ animationDelay: `${index * 0.7}s` }}
-                    />
                 ))}
                 {art.cuts?.map((d) => (
                     <React.Fragment key={d}>

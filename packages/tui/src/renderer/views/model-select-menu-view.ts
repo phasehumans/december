@@ -1,3 +1,5 @@
+import { isPickableModel, modelStateNote, visibleModelRecords } from '@december/shared'
+
 import { THEME } from '../../theme'
 import { drawText } from '../ui'
 
@@ -12,18 +14,26 @@ import {
 } from './panel'
 
 import type { ScreenBuffer } from '../buffer'
+import type { ModelRecord } from '@december/shared'
 
 export const MODEL_WINDOW_SIZE = 7
 
-export interface ModelItem {
-    label: string
-    value: string
-    /** false: the model cannot call tools (picking it asks first) */
-    tools?: boolean
-    /** the provider still lists it, but models.dev marks it deprecated */
-    deprecated?: boolean
-    /** appeared since the previous refresh */
-    isNew?: boolean
+/**
+ * A row of the model menu: the shared model record. A record with a `state` (not in the
+ * plan, no tools, retired, not available) shows in grey with the reason and cannot be picked.
+ */
+export type ModelItem = ModelRecord
+
+/** the tags after the name of a row: current, new, deprecated, and why a grey row is grey */
+export function modelRowTags(item: ModelItem, isActive: boolean): string | undefined {
+    const tags = [
+        isActive ? 'current' : '',
+        item.isNew ? 'new' : '',
+        item.deprecated && !item.state ? 'deprecated' : '',
+        modelStateNote(item) || '',
+        !item.state && item.retires ? `retires ${item.retires}` : '',
+    ].filter(Boolean)
+    return tags.length > 0 ? tags.join(' · ') : undefined
 }
 
 export interface ModelSelectMenuViewProps {
@@ -40,8 +50,6 @@ export interface ModelSelectMenuViewProps {
     isSearching: boolean
     /** the picked model is not available on this key: offer `fallbackLabel` inline */
     confirmSwitch?: { failedValue: string; fallbackLabel: string } | null
-    /** the picked model cannot use tools: ask before switching */
-    confirmNoTools?: string | null
     /** `r` is reading the provider's list again */
     refreshing?: boolean
 }
@@ -55,12 +63,12 @@ export const ModelSelectMenuView = {
         return 3 + visible + (hasOverflow ? 1 : 0) + 2
     },
 
-    getFilteredModels(models: ModelItem[], query: string): ModelItem[] {
-        if (!query.trim()) return models
-        const q = query.toLowerCase().trim()
-        return models.filter(
-            (m) => m.label.toLowerCase().includes(q) || m.value.toLowerCase().includes(q)
-        )
+    /**
+     * The rows the menu shows. With no search text the dated copies of a listed id are
+     * hidden (the model in use always shows). A search finds every model.
+     */
+    getFilteredModels(models: ModelItem[], query: string, activeModel?: string): ModelItem[] {
+        return visibleModelRecords(models, query, activeModel)
     },
 
     render(buffer: ScreenBuffer, props: ModelSelectMenuViewProps): void {
@@ -73,7 +81,11 @@ export const ModelSelectMenuView = {
         const windowSize = MODEL_WINDOW_SIZE
 
         const models = props.models
-        const filtered = ModelSelectMenuView.getFilteredModels(models, props.searchQuery)
+        const filtered = ModelSelectMenuView.getFilteredModels(
+            models,
+            props.searchQuery,
+            props.activeModel
+        )
         const provider = props.providerName ? props.providerName.toLowerCase() : undefined
         const isFiltered = props.searchQuery.trim().length > 0
 
@@ -81,9 +93,9 @@ export const ModelSelectMenuView = {
         // No count when there are no models: the empty state says so below
         const count = isFiltered
             ? `${filtered.length} of ${models.length}`
-            : models.length === 0
+            : filtered.length === 0
               ? ''
-              : `${models.length} ${models.length === 1 ? 'model' : 'models'}`
+              : `${filtered.length} ${filtered.length === 1 ? 'model' : 'models'}`
         drawPanelTitle(buffer, {
             x,
             y,
@@ -143,31 +155,17 @@ export const ModelSelectMenuView = {
                 const item = visible[i]
                 const isActive =
                     props.activeModel === item.value || props.activeModel === item.label
-                // G3, G5: the current model gets the word "current", no green, no bold
+                // G3, G5: the current model gets the word "current", no green, no bold.
+                // a model that cannot be picked is grey, and its tag says why
                 drawListRow(buffer, {
                     x,
                     y: y + i,
                     width,
                     selected: windowStart + i === props.selectedIndex,
                     label: item.label,
-                    tag:
-                        [
-                            isActive ? 'current' : '',
-                            item.isNew ? 'new' : '',
-                            item.deprecated ? 'deprecated' : '',
-                        ]
-                            .filter(Boolean)
-                            .join(' · ') || undefined,
+                    labelColor: isPickableModel(item) ? undefined : THEME.colors.dim,
+                    tag: modelRowTags(item, isActive),
                 })
-                if (props.confirmNoTools && props.confirmNoTools === item.value) {
-                    const labelEnd = x + 2 + Math.min(item.label.length, Math.max(4, width - 2))
-                    drawInlineConfirm(buffer, {
-                        x: labelEnd,
-                        y: y + i,
-                        text: " [Can't use tools · switch anyway? (y/n)]",
-                        tone: 'warning',
-                    })
-                }
                 if (props.confirmSwitch && props.confirmSwitch.failedValue === item.value) {
                     const labelEnd = x + 2 + Math.min(item.label.length, Math.max(4, width - 2))
                     drawInlineConfirm(buffer, {
@@ -192,26 +190,25 @@ export const ModelSelectMenuView = {
 
         // Footer at bottom of viewport
         const footerY = (props.y ?? 0) + (props.height ?? this.getHeight(filtered.length)) - 1
-        const footerItems =
-            props.confirmSwitch || props.confirmNoTools
-                ? [
-                      { key: 'y', label: 'switch' },
-                      { key: 'n / esc', label: 'cancel' },
-                  ]
-                : props.isSearching
-                  ? [
-                        { key: 'enter / ↓', label: 'focus list' },
-                        { key: 'esc', label: 'exit search' },
-                    ]
-                  : [
-                        { key: '↑/↓', label: 'navigate' },
-                        { key: 'enter', label: 'select' },
-                        { key: '/', label: 'search' },
-                        { key: '/switch', label: 'provider' },
-                        // after /switch: at 80 columns today's footer stays as it was and r hides
-                        { key: 'r', label: 'refresh' },
-                        { key: 'esc', label: 'close' },
-                    ]
+        const footerItems = props.confirmSwitch
+            ? [
+                  { key: 'y', label: 'switch' },
+                  { key: 'n / esc', label: 'cancel' },
+              ]
+            : props.isSearching
+              ? [
+                    { key: 'enter / ↓', label: 'focus list' },
+                    { key: 'esc', label: 'exit search' },
+                ]
+              : [
+                    { key: '↑/↓', label: 'navigate' },
+                    { key: 'enter', label: 'select' },
+                    { key: '/', label: 'search' },
+                    { key: '/switch', label: 'provider' },
+                    // after /switch: at 80 columns today's footer stays as it was and r hides
+                    { key: 'r', label: 'refresh' },
+                    { key: 'esc', label: 'close' },
+                ]
 
         MenuFooterView.render(buffer, {
             x: props.x ?? 0,

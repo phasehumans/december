@@ -1,5 +1,53 @@
+import { readFailure } from '@december/providers'
+
 import type { ReconciledCliMessage } from './cli.types'
 import type { Message, ProviderTool } from '@december/providers'
+
+/**
+ * A failed model call on December credits, as the terminal gets it: the real http status
+ * and the provider's own sentence. A failure of December's own key (bad key, no balance,
+ * refused) is not the user's to fix, so it goes out as 502 and never as 401 or 402.
+ */
+export function readCreditsFailure(data: { error: unknown; model?: string }): {
+    status: number
+    code: string
+    message: string
+} {
+    const { error, model } = data
+    const failure = readFailure(error, { provider: 'anthropic', providerName: 'Anthropic', model })
+    switch (failure.kind) {
+        case 'bad_key':
+        case 'forbidden':
+        case 'no_balance':
+            return {
+                status: 502,
+                code: 'december_key_failed',
+                message:
+                    'December could not run the model. This is a problem at December, not with your account.',
+            }
+        case 'rate_limit':
+            return { status: 429, code: 'rate_limit_error', message: failure.said }
+        case 'busy':
+            return { status: 503, code: 'overloaded_error', message: failure.said }
+        case 'timeout':
+            return { status: 504, code: 'timeout', message: failure.said }
+        case 'retired':
+        case 'model_not_found':
+        case 'off_plan':
+        case 'not_chat':
+            return { status: 404, code: 'model_not_found', message: failure.said }
+        case 'too_long':
+        case 'bad_request':
+        case 'no_tools':
+            return { status: 400, code: 'invalid_request_error', message: failure.said }
+        default:
+            return {
+                status: failure.status && failure.status >= 400 ? failure.status : 500,
+                code: 'server_error',
+                message: failure.said || 'Error communicating with model provider',
+            }
+    }
+}
 
 export function generateCliSessionName(): string {
     return `cli-session-${Date.now()}`

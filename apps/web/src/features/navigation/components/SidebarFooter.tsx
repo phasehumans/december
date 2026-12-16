@@ -13,6 +13,8 @@ import { profileAPI } from '@/features/profile/api/profile'
 import { LetterAvatar } from '@/features/profile/components/ProfileSettingsContent'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { OPEN_INBOX_EVENT } from '@/shared/lib/appEvents'
+import { CLI_INSTALL_COMMAND } from '@/shared/lib/cliInstallCommand'
 import { cn } from '@/shared/lib/utils'
 
 // the fade of the Super Crew card picture (SuperCrewCard.tsx FADE_MASK)
@@ -27,6 +29,13 @@ export const SidebarFooter: React.FC<
     const anchorRef = useRef<HTMLButtonElement>(null)
     const notifAnchorRef = useRef<HTMLButtonElement>(null)
     const hideTimeoutRef = useRef<any>(null)
+
+    // "Open inbox" in the search modal
+    React.useEffect(() => {
+        const openInbox = () => setIsNotifPopoverOpen(true)
+        window.addEventListener(OPEN_INBOX_EVENT, openInbox)
+        return () => window.removeEventListener(OPEN_INBOX_EVENT, openInbox)
+    }, [])
 
     React.useEffect(() => {
         const handler = () => setShowCliCard((prev) => !prev)
@@ -85,8 +94,6 @@ export const SidebarFooter: React.FC<
             hideTimeoutRef.current = null
         }, 300)
     }
-
-    const CLI_INSTALL_COMMAND = 'npm install -g @trydecember/cli'
 
     // the profile button shows its name in a tooltip only when the sidebar is closed
     const wrapProfileTooltip = (button: React.ReactElement) =>

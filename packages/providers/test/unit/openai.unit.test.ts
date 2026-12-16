@@ -7,6 +7,10 @@ import {
     supportsStreamOptions,
 } from '../../src/providers/openai'
 
+// an endpoint that speaks the openai format but is not openai's own: it stays on Chat
+// Completions. openai's own endpoint uses the Responses API (openai-responses.unit.test.ts)
+const CHAT_BASE_URL = 'https://llm.example.test/v1'
+
 describe('OpenAI Provider Adapter (Unit)', () => {
     it('instantiates OpenAIProvider class wrapper correctly', () => {
         const provider = new OpenAIProvider('http://localhost:8000', 'test-key')
@@ -42,7 +46,7 @@ describe('OpenAI Provider Adapter (Unit)', () => {
             },
         }
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
 
         const messages = [
             { role: 'user', content: 'What is 2+2?' },
@@ -128,7 +132,7 @@ describe('OpenAI Provider Adapter (Unit)', () => {
                 },
             }
 
-            const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+            const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
 
             const stream = provider.stream(
                 [{ role: 'user', content: 'test' }],
@@ -202,7 +206,7 @@ describe('OpenAI Provider Adapter (Unit)', () => {
             },
         }
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
 
         const stream = provider.stream([{ role: 'user', content: 'read file' }])
         const chunks: any[] = []
@@ -268,7 +272,7 @@ describe('OpenAI Provider Adapter (Unit)', () => {
             },
         }
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
         const stream = provider.stream(
             [{ role: 'user', content: 'what is date tday' }],
             undefined,
@@ -348,7 +352,7 @@ describe('OpenAI Provider Adapter (Unit)', () => {
             },
         }
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
         const stream = provider.stream([{ role: 'user', content: 'test' }])
         const chunks: any[] = []
         for await (const chunk of stream) {
@@ -377,7 +381,7 @@ describe('OpenAI Provider Adapter (Unit)', () => {
             },
         }
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
 
         // Case 1: tools is empty array []
         const stream1 = provider.stream([{ role: 'user', content: 'hello' }], [])
@@ -437,7 +441,7 @@ describe('OpenAI Provider Adapter (Unit)', () => {
             },
         }
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
         const stream = provider.stream([{ role: 'user', content: 'test cached' }])
         const chunks: any[] = []
         for await (const chunk of stream) {
@@ -468,7 +472,7 @@ describe('OpenAI Provider Adapter (Unit)', () => {
             },
         }
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
         const messages = [
             { role: 'user', content: 'hello' },
             {

@@ -1,11 +1,15 @@
 ---
-// Install command bar with copy button. Used on the landing page hero and in the docs.
+// Install command bar with copy button, on the landing page hero.
+// The page starts with the curl command. On Windows the script below changes it to
+// the PowerShell command. The small arrow opens a list to pick another command.
+import { INSTALL_COMMANDS } from '../lib/install-commands';
+
 interface Props {
-  cmd?: string;
   class?: string;
 }
 
-const { cmd = 'npm install -g @trydecember/cli', class: className = '' } = Astro.props;
+const { class: className = '' } = Astro.props;
+const cmd = INSTALL_COMMANDS[0].cmd;
 ---
 
 <div class:list={['relative w-full min-w-0', className]} data-install-cmd={cmd}>
@@ -19,7 +23,7 @@ const { cmd = 'npm install -g @trydecember/cli', class: className = '' } = Astro
       title="Click to copy command"
     >
       <span class="text-[#090a0f] select-none font-semibold shrink-0">$</span>
-      <span class="font-normal text-[#0f172a] truncate">{cmd}</span>
+      <span data-install-text class="font-normal text-[#0f172a] truncate">{cmd}</span>
     </button>
 
     <div class="flex items-center gap-1 ml-2 shrink-0">
@@ -35,7 +39,41 @@ const { cmd = 'npm install -g @trydecember/cli', class: className = '' } = Astro
           <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
         </svg>
       </button>
+      <button
+        type="button"
+        data-install-toggle
+        class="w-7 h-7 flex items-center justify-center text-[#64748b] hover:text-[#090a0f] hover:bg-[#f8fafc] transition-colors cursor-pointer focus:outline-none rounded-[2px]"
+        title="Other install commands"
+        aria-label="Other install commands"
+        aria-haspopup="menu"
+        aria-expanded="false"
+      >
+        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
     </div>
+  </div>
+  <div
+    data-install-menu
+    role="menu"
+    hidden
+    class="absolute right-0 top-full z-30 mt-1 min-w-[170px] border border-[#e2e8f0] bg-white py-1 shadow-sm"
+  >
+    {
+      INSTALL_COMMANDS.map((option) => (
+        <button
+          type="button"
+          role="menuitemradio"
+          aria-checked={option.id === INSTALL_COMMANDS[0].id ? 'true' : 'false'}
+          data-install-option={option.id}
+          data-cmd={option.cmd}
+          class="flex w-full items-center px-3 py-1.5 text-left font-sans text-[13px] text-[#475569] hover:bg-[#f8fafc] hover:text-[#090a0f] aria-checked:text-[#090a0f] aria-checked:font-medium cursor-pointer focus:outline-none"
+        >
+          {option.label}
+        </button>
+      ))
+    }
   </div>
 </div>
 
@@ -44,14 +82,58 @@ const { cmd = 'npm install -g @trydecember/cli', class: className = '' } = Astro
     '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>';
   const CHECK_ICON = '<polyline points="20 6 9 17 4 12"></polyline>';
 
+  const isWindows = () => {
+    const nav = window.navigator as Navigator & { userAgentData?: { platform?: string } };
+    const platform = (nav.userAgentData?.platform || nav.platform || '').toLowerCase();
+    return platform.includes('win') || nav.userAgent.toLowerCase().includes('windows');
+  };
+
   const initInstallCommands = () => {
     document.querySelectorAll<HTMLElement>('[data-install-cmd]').forEach((bar) => {
-      const cmd = bar.dataset.installCmd ?? '';
       const icon = bar.querySelector<SVGElement>('[data-install-icon]');
+      const text = bar.querySelector<HTMLElement>('[data-install-text]');
+      const toggle = bar.querySelector<HTMLButtonElement>('[data-install-toggle]');
+      const menu = bar.querySelector<HTMLElement>('[data-install-menu]');
+      const options = Array.from(bar.querySelectorAll<HTMLButtonElement>('[data-install-option]'));
+
+      const select = (id: string) => {
+        const option = options.find((o) => o.dataset.installOption === id);
+        if (!option) return;
+        bar.dataset.installCmd = option.dataset.cmd ?? '';
+        if (text) text.textContent = option.dataset.cmd ?? '';
+        options.forEach((o) => o.setAttribute('aria-checked', o === option ? 'true' : 'false'));
+      };
+
+      const setOpen = (open: boolean) => {
+        if (!menu || !toggle) return;
+        menu.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+
+      if (isWindows()) select('powershell');
+
+      if (toggle && menu) {
+        toggle.onclick = (event) => {
+          event.stopPropagation();
+          setOpen(menu.hidden);
+        };
+        options.forEach((option) => {
+          option.onclick = () => {
+            select(option.dataset.installOption ?? '');
+            setOpen(false);
+          };
+        });
+        document.addEventListener('click', (event) => {
+          if (!bar.contains(event.target as Node)) setOpen(false);
+        });
+        bar.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') setOpen(false);
+        });
+      }
 
       const copy = async () => {
         try {
-          await navigator.clipboard.writeText(cmd);
+          await navigator.clipboard.writeText(bar.dataset.installCmd ?? '');
           if (icon) {
             icon.innerHTML = CHECK_ICON;
             setTimeout(() => {

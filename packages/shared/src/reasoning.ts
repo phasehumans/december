@@ -61,8 +61,11 @@ const REASONING_MODEL = /(^o\d|gpt-5|gpt-oss|gemini-(?:2\.5|[3-9])|thinking|deep
 export const reasoningLevelsFor = (data: {
     provider?: string
     model?: string
+    /** the levels the provider's own model list states. They win over the name rules below */
+    levels?: readonly string[] | null
 }): PickableReasoningLevel[] => {
-    const { model } = data
+    const { model, levels } = data
+    if (Array.isArray(levels)) return REASONING_LEVELS.filter((l) => levels.includes(l))
     if (!model) return []
     const id = stripPrefix(model)
 
@@ -95,6 +98,35 @@ export const fitReasoningLevel = (
     const below = levels.filter((l) => REASONING_LEVELS.indexOf(l) < rank)
     if (below.length > 0) return below[below.length - 1]
     return levels[0]
+}
+
+/**
+ * The level of a session whose user picked none. Medium where the model has levels: it is
+ * what Claude Code runs the Claude 5 models at, and the API default of OpenAI's reasoning
+ * models. 'low' for a model with no levels (the agent then sends no reasoning setting).
+ * The terminal used to start at low for every model, one level under the other agents.
+ */
+export const defaultReasoningLevelFor = (
+    model?: string | null,
+    levels?: readonly string[] | null
+): ReasoningLevel =>
+    fitReasoningLevel(
+        reasoningLevelsFor({ model: model || undefined, levels }),
+        DEFAULT_REASONING_LEVEL
+    ) ?? 'low'
+
+/**
+ * The levels a provider's model list states, as December's levels, lowest first. Providers
+ * name them `reasoning_effort` values: low, medium, high, xhigh, max (and none or minimal,
+ * which are not levels a user picks). undefined when the list states nothing, so the name
+ * rules of reasoningLevelsFor still apply.
+ */
+export const readReasoningLevels = (values: unknown): PickableReasoningLevel[] | undefined => {
+    if (!Array.isArray(values)) return undefined
+    const stated = values
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.toLowerCase())
+    return REASONING_LEVELS.filter((l) => stated.includes(l))
 }
 
 /** a model December credits pay for. December credits run on Anthropic only */

@@ -16,6 +16,8 @@
         "./secrets": "./src/secrets.ts",
         "./agent-context": "./src/agent-context.ts",
         "./reasoning": "./src/reasoning.ts",
+        "./model-record": "./src/model-record.ts",
+        "./failure": "./src/failure.ts",
         "./provider-logos": "./src/provider-logos.ts",
         "./run-waiting": "./src/run-waiting.ts"
     },

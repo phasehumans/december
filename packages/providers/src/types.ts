@@ -29,6 +29,8 @@ export interface Message {
      * the way its API takes images; the agent loop drops them for a model without image input.
      */
     images?: ToolImage[]
+    /** the tool call failed (tool messages only). Claude gets it as is_error on the result */
+    isError?: boolean
 }
 
 export interface ProviderBlocks {
@@ -92,6 +94,26 @@ export interface LLMProvider {
         modelOptions?: Record<string, any>,
         signal?: AbortSignal
     ): AsyncGenerator<ProviderStreamChunk, void, unknown>
+
+    /**
+     * a web search with the provider's own search tool (Claude, GPT, Gemini). One call,
+     * no tool loop: the provider searches and answers. Absent when the provider or the
+     * endpoint has no search tool; the web_search tool then uses its fallback.
+     */
+    webSearch?: (query: string, options?: WebSearchOptions) => Promise<WebSearchResult>
+}
+
+export interface WebSearchOptions {
+    signal?: AbortSignal
+    /** the model of the session: the search runs on it unless the provider needs another */
+    model?: string
+}
+
+export interface WebSearchResult {
+    /** what the provider found, as text the model can read */
+    text: string
+    /** the pages the answer came from */
+    sources: Array<{ title?: string; url: string }>
 }
 
 export interface CatalogModel {

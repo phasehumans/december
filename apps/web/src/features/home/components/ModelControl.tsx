@@ -1,4 +1,11 @@
 import {
+    findModelRecord,
+    isPickableModel,
+    modelStateNote,
+    visibleModelRecords,
+    type ModelRecord,
+} from '@december/shared/model-record'
+import {
     DEFAULT_REASONING_LEVEL,
     DEFAULT_WALLET_MODEL,
     REASONING_LABELS,
@@ -14,11 +21,13 @@ import { CascadeMenu, type CascadeItem } from './CascadeMenu'
 import { ListSearch } from './PromptMenus'
 
 import {
+    keyLevelsKey,
     levelsForModel,
     useModelSelection,
     type BillingSource,
     type ReasoningLevel,
 } from '@/features/home/model-selection'
+import { credentialRecords } from '@/features/profile/api/byok'
 import { useByokList } from '@/features/profile/hooks/useByokData'
 import { useAddKeyDialog } from '@/features/profile/lib/addKeyDialog'
 import { menuRowClass, sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
@@ -46,6 +55,8 @@ interface KeyGroup {
     provider: string
     name: string
     models: string[]
+    /** the models as records, in menu order: newest first, the ones that cannot run last */
+    records: ModelRecord[]
 }
 
 // lists longer than this get a search box
@@ -70,17 +81,37 @@ const modelName = (props: ModelControlProps) =>
         ? shortName(pickedModel(props).model)
         : walletModelLabel(pickedModel(props).model).replace(/^Claude /, '')
 
-/** the levels of the picked model; none for a model with no reasoning control */
+/** the name a saved key gives the picked model ("GPT-5.6 Sol"), when the keys have loaded */
+const useKeyModelName = (props: ModelControlProps): string | undefined => {
+    const isOwnKey = props.selectedSource === 'OWN_KEY'
+    const { data } = useByokList(Boolean(props.isAuthenticated) && isOwnKey)
+    if (!isOwnKey) return undefined
+    const credential = data?.credentials.find((c) => c.provider === props.selectedProvider)
+    if (!credential) return undefined
+    const record = findModelRecord(credentialRecords(credential), props.selectedModel)
+    // a record with no name of its own keeps the short id
+    return record && record.label !== record.value ? record.label : undefined
+}
+
+/**
+ * The levels of the picked model; none for a model with no reasoning control. On a key,
+ * the levels the key states for the model win over the levels of its family.
+ */
 const useLevels = (props: ModelControlProps) => {
     const { model, provider } = pickedModel(props)
-    return React.useMemo(() => levelsForModel(provider, model), [provider, model])
+    const isOwnKey = props.selectedSource === 'OWN_KEY'
+    const stated = useModelSelection((s) =>
+        isOwnKey ? s.keyLevels[keyLevelsKey(provider, model)] : undefined
+    )
+    return React.useMemo(() => levelsForModel(provider, model, stated), [provider, model, stated])
 }
 
 /** the model and its level, as the model button reads: "Opus 5.5 · Medium" */
 const useModelText = (props: ModelControlProps) => {
     const levels = useLevels(props)
     const level = props.selectedLevel ?? DEFAULT_REASONING_LEVEL
-    const name = modelName(props)
+    const keyName = useKeyModelName(props)
+    const name = keyName || modelName(props)
     return levels.includes(level) ? `${name} · ${REASONING_LABELS[level]}` : name
 }
 
@@ -149,30 +180,52 @@ const KeyModelList: React.FC<{
     onPick: (model: string) => void
 }> = ({ group, selectedModel, isSelectedProvider, onPick }) => {
     const [query, setQuery] = React.useState('')
-    const needle = query.trim().toLowerCase()
-    const models = group.models.filter((model) => !needle || model.toLowerCase().includes(needle))
+    // the dated copies of a listed id are hidden until a search names them
+    const models = visibleModelRecords(
+        group.records,
+        query,
+        isSelectedProvider ? selectedModel : undefined
+    )
 
     return (
         <>
-            {group.models.length >= SEARCH_FROM && (
+            {group.records.length >= SEARCH_FROM && (
                 <ListSearch value={query} onChange={setQuery} label="Search models" />
             )}
             {models.length === 0 ? (
                 <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">No models match</div>
             ) : (
-                models.map((model) => (
-                    <button
-                        key={model}
-                        type="button"
-                        onClick={() => onPick(model)}
-                        className={rowClass}
-                    >
-                        <span className="truncate">{model}</span>
-                        {isSelectedProvider && selectedModel === model && (
-                            <Check className="w-3.5 h-3.5 text-white shrink-0" />
-                        )}
-                    </button>
-                ))
+                models.map((model) => {
+                    const isPickable = isPickableModel(model)
+                    // why a grey row is grey, or that the model is new
+                    const note = modelStateNote(model) || (model.isNew ? 'new' : '')
+                    const isSelected = isSelectedProvider && selectedModel === model.value
+                    return (
+                        <button
+                            key={model.value}
+                            type="button"
+                            disabled={!isPickable}
+                            title={model.note || undefined}
+                            onClick={() => onPick(model.value)}
+                            className={cn(
+                                rowClass,
+                                !isPickable &&
+                                    'text-[#8F8E8D] cursor-default hover:bg-transparent hover:text-[#8F8E8D]'
+                            )}
+                        >
+                            <span className="truncate">{model.label}</span>
+                            {isSelected ? (
+                                <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                            ) : (
+                                note && (
+                                    <span className="shrink-0 text-[12px] text-[#8F8E8D]">
+                                        {note}
+                                    </span>
+                                )
+                            )}
+                        </button>
+                    )
+                })
             )}
         </>
     )
@@ -192,9 +245,22 @@ const useModelSource = (props: ModelControlProps) => {
                     byokData?.providers.find((p) => p.id === credential.provider)?.name ||
                     credential.provider,
                 models: credential.models,
+                records: credentialRecords(credential),
             })),
         [byokData]
     )
+    // the levels the keys state for their models: the level list and the level fit read them
+    const setKeyLevels = useModelSelection((s) => s.setKeyLevels)
+    React.useEffect(() => {
+        const stated: Record<string, ReasoningLevel[]> = {}
+        for (const group of groups) {
+            for (const record of group.records) {
+                if (record.levels)
+                    stated[keyLevelsKey(group.provider, record.value)] = record.levels
+            }
+        }
+        setKeyLevels(stated)
+    }, [groups, setKeyLevels])
     const hasKeys = groups.length > 0
     const isOnKey = selectedSource === 'OWN_KEY' && hasKeys
 

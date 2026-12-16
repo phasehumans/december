@@ -1,12 +1,12 @@
-import { readUsageTokens } from '@december/shared'
+import { DEFAULT_WALLET_MODEL, creditModelRecords, readUsageTokens } from '@december/shared'
 
 import { AppError } from '../../shared/appError'
 import { usageService } from '../usage/usage.service'
 
 import { cliDispatcher } from './cli.dispatcher'
-import { parseOpenAiChatRequest } from './cli.utils'
+import { parseOpenAiChatRequest, readCreditsFailure } from './cli.utils'
 
-import type { VerifyWalletBalance, ProxyChatCompletions } from './cli.types'
+import type { CreditModelList, VerifyWalletBalance, ProxyChatCompletions } from './cli.types'
 
 const verifyWalletBalance = async (data: VerifyWalletBalance) => {
     const { userId } = data
@@ -15,7 +15,7 @@ const verifyWalletBalance = async (data: VerifyWalletBalance) => {
 
 const proxyChatCompletions = async (data: ProxyChatCompletions) => {
     const { userId, body, res } = data
-    const requestedModel = body.model || 'december-auto'
+    const requestedModel = body.model || DEFAULT_WALLET_MODEL
 
     const { provider, model } = cliDispatcher.resolveServerProvider(requestedModel)
     const { systemPrompt, messages, tools, modelOptions } = parseOpenAiChatRequest(body)
@@ -166,14 +166,20 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
         res.write('data: [DONE]\n\n')
     } catch (streamErr: any) {
         console.error('[Proxy Stream Error]:', streamErr)
+        // the terminal gets the real status and the provider's own sentence, so it can say
+        // what happened (busy, rate limit, too long, model not found)
+        const failure = readCreditsFailure({
+            error: streamErr,
+            model: model || requestedModel,
+        })
         if (!res.headersSent) {
-            throw new AppError(streamErr?.message || 'Error communicating with model provider', 500)
+            throw new AppError(failure.message, failure.status, failure.code)
         } else {
             const errorSse = {
                 error: {
-                    message: streamErr?.message || 'Error communicating with model provider',
-                    type: 'server_error',
-                    code: '500',
+                    message: failure.message,
+                    type: failure.code,
+                    code: String(failure.status),
                 },
             }
             res.write(`data: ${JSON.stringify(errorSse)}\n\n`)
@@ -204,7 +210,17 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
     }
 }
 
+/**
+ * The models December credits run, as model records: the default first, each with its real
+ * reasoning levels. The terminal reads this list so a new credits model shows without a
+ * new release of the terminal.
+ */
+const listCreditModels = async (): Promise<CreditModelList> => {
+    return { defaultModel: DEFAULT_WALLET_MODEL, models: creditModelRecords() }
+}
+
 export const cliService = {
     verifyWalletBalance,
     proxyChatCompletions,
+    listCreditModels,
 }

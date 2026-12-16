@@ -4,38 +4,100 @@ import { Type, Static } from '@sinclair/typebox'
 import { withFileMutationQueue } from './file-mutation-queue'
 
 const singleEditSchema = Type.Object({
-    targetContent: Type.Optional(Type.String()),
-    replacementContent: Type.Optional(Type.String()),
-    oldText: Type.Optional(Type.String()),
-    newText: Type.Optional(Type.String()),
+    oldText: Type.String({ description: 'The exact text to replace.' }),
+    newText: Type.String({ description: 'The text that takes its place. Empty to delete.' }),
 })
 
 const editSchema = Type.Object({
-    path: Type.Optional(
-        Type.String({ description: 'Path to the file to edit (relative or absolute)' })
-    ),
-    filePath: Type.Optional(Type.String({ description: 'Alias for path' })),
-    targetContent: Type.Optional(
-        Type.String({ description: 'The exact block of text to replace (single edit mode)' })
-    ),
-    replacementContent: Type.Optional(
-        Type.String({ description: 'The replacement text (single edit mode)' })
-    ),
+    path: Type.String({
+        description: 'Path of the file to edit, absolute or relative to the working directory.',
+    }),
     oldText: Type.Optional(
-        Type.String({ description: 'Alias for targetContent (single edit mode)' })
+        Type.String({
+            description:
+                'For one change: the exact text in the file, with the same indentation and line breaks. It must match in one place only.',
+        })
     ),
     newText: Type.Optional(
-        Type.String({ description: 'Alias for replacementContent (single edit mode)' })
+        Type.String({ description: 'For one change: the text that takes the place of oldText.' })
     ),
     edits: Type.Optional(
         Type.Array(singleEditSchema, {
             description:
-                'One or more targeted disjoint replacements applied against the original file.',
+                'For several changes to this file in one call, in place of oldText and newText. Each oldText is matched against the file as it was before the call, so the changes must not overlap.',
         })
     ),
 })
 
-export type EditFileInput = Static<typeof editSchema>
+export type EditFileInput = Static<typeof editSchema> & {
+    /** old names, still accepted: see normalizeEditArguments */
+    filePath?: string
+    targetContent?: string
+    replacementContent?: string
+}
+
+const firstString = (...values: unknown[]): string | undefined =>
+    values.find((value): value is string => typeof value === 'string')
+
+/**
+ * One shape for every edit call. The schema has one name for each input (path, oldText,
+ * newText, edits); the names older December sessions and other agents use still work.
+ */
+export function normalizeEditArguments(args: any): any {
+    if (!args || typeof args !== 'object') return args
+    const out: Record<string, unknown> = { ...args }
+    out.path = firstString(args.path, args.filePath, args.file_path, args.file) ?? args.path
+    const oldText = firstString(
+        args.oldText,
+        args.targetContent,
+        args.old_text,
+        args.old_string,
+        args.TargetContent
+    )
+    const newText = firstString(
+        args.newText,
+        args.replacementContent,
+        args.new_text,
+        args.new_string,
+        args.ReplacementContent
+    )
+    if (oldText !== undefined) out.oldText = oldText
+    if (newText !== undefined) out.newText = newText
+
+    let edits = args.edits
+    if (typeof edits === 'string') {
+        // some models send the array as a JSON string
+        try {
+            edits = JSON.parse(edits)
+        } catch {
+            // Intentionally swallowed: not JSON, the call then fails with "no valid edit"
+            edits = undefined
+        }
+    }
+    if (Array.isArray(edits)) {
+        out.edits = edits
+            .filter((e) => e && typeof e === 'object')
+            .map((e: any) => ({
+                oldText: firstString(
+                    e.oldText,
+                    e.targetContent,
+                    e.old_text,
+                    e.old_string,
+                    e.TargetContent
+                ),
+                newText: firstString(
+                    e.newText,
+                    e.replacementContent,
+                    e.new_text,
+                    e.new_string,
+                    e.ReplacementContent
+                ),
+            }))
+    } else if (edits !== undefined) {
+        delete out.edits
+    }
+    return out
+}
 
 export function detectLineEnding(content: string): '\r\n' | '\n' {
     const crlfIdx = content.indexOf('\r\n')
@@ -132,7 +194,7 @@ export function editStartLines(
 export interface MatchSpan {
     startIndex: number
     endIndex: number
-    method: 'exact' | 'line-trimmed' | 'block-anchor' | 'unicode-fuzzy'
+    method: 'exact' | 'line-trimmed' | 'unicode-fuzzy'
 }
 
 export interface FindMatchResult {
@@ -169,7 +231,7 @@ export function findMatchSpan(
     if (exactCount > 1) {
         return {
             success: false,
-            error: `Error: Multiple occurrences found for edit in '${filePath}'. Provide more context lines.`,
+            error: `Error: oldText matches more than one place in '${filePath}'. Add lines around it until it matches one place only.`,
         }
     }
 
@@ -217,81 +279,16 @@ export function findMatchSpan(
     if (lineTrimmedMatches.length > 1) {
         return {
             success: false,
-            error: `Error: Multiple occurrences found for edit in '${filePath}'. Provide more context lines.`,
+            error: `Error: oldText matches more than one place in '${filePath}'. Add lines around it until it matches one place only.`,
         }
     }
 
     let detectedDisproportionate: { candidateLines: number; targetLines: number } | null = null
 
-    // 3. Block-anchor match with Levenshtein distance (for blocks >= 2 lines)
-    if (targetLen >= 2) {
-        const firstTarget = trimmedTargetLines[0]
-        const lastTarget = trimmedTargetLines[targetLen - 1]
+    // There is no match by first and last line only. It replaced whatever was between
+    // two lines that looked right, so a 2-line target could remove a whole function.
 
-        if (firstTarget && lastTarget) {
-            const anchorMatches: Array<MatchSpan & { sim: number }> = []
-
-            for (let i = 0; i < contentLines.length; i++) {
-                const startLine = contentLines[i]?.trimEnd() ?? ''
-                if (startLine === firstTarget) {
-                    for (let j = i + 1; j < contentLines.length; j++) {
-                        const endLine = contentLines[j]?.trimEnd() ?? ''
-                        if (endLine === lastTarget) {
-                            const candidateLines = j - i + 1
-                            const startOffset = lineOffsets[i] ?? 0
-                            const endOffset = (lineOffsets[j] ?? 0) + (contentLines[j]?.length ?? 0)
-                            const candidateChars = endOffset - startOffset
-                            const targetChars = targetLF.length
-
-                            if (
-                                isDisproportionateMatch(
-                                    candidateLines,
-                                    targetLen,
-                                    candidateChars,
-                                    targetChars
-                                )
-                            ) {
-                                detectedDisproportionate = {
-                                    candidateLines,
-                                    targetLines: targetLen,
-                                }
-                            } else {
-                                const innerTarget = targetLines.slice(1, -1).join('\n')
-                                const innerCandidate = contentLines.slice(i + 1, j).join('\n')
-                                const sim =
-                                    targetLen === 2
-                                        ? 1.0
-                                        : stringSimilarity(
-                                              normalizeForFuzzyMatch(innerTarget),
-                                              normalizeForFuzzyMatch(innerCandidate)
-                                          )
-                                if (sim >= 0.65) {
-                                    anchorMatches.push({
-                                        startIndex: startOffset,
-                                        endIndex: endOffset,
-                                        method: 'block-anchor',
-                                        sim,
-                                    })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (anchorMatches.length === 1) {
-                return { success: true, span: anchorMatches[0]! }
-            }
-            if (anchorMatches.length > 1) {
-                return {
-                    success: false,
-                    error: `Error: Multiple occurrences found for edit in '${filePath}'. Provide more context lines.`,
-                }
-            }
-        }
-    }
-
-    // 4. Unicode & Whitespace normalized fuzzy match
+    // 3. Unicode & Whitespace normalized fuzzy match
     const normContent = normalizeForFuzzyMatch(contentLF)
     const normTarget = normalizeForFuzzyMatch(targetLF)
     const fuzzyIdx = normContent.indexOf(normTarget)
@@ -299,7 +296,7 @@ export function findMatchSpan(
         if (normContent.split(normTarget).length - 1 > 1) {
             return {
                 success: false,
-                error: `Error: Multiple occurrences found for edit in '${filePath}'. Provide more context lines.`,
+                error: `Error: oldText matches more than one place in '${filePath}'. Add lines around it until it matches one place only.`,
             }
         }
 
@@ -334,33 +331,53 @@ export function findMatchSpan(
         }
     }
 
-    return {
-        success: false,
-        error: `Error: targetContent not found in file '${filePath}'. Ensure line breaks and indentation match, or view the file using read_file.`,
-    }
+    return { success: false, error: notFoundError(contentLines, targetLines, filePath) }
 }
 
-export const editToolSystemPromptContribution = {
-    name: 'edit_file',
-    snippet:
-        'Make precise file edits with exact or fuzzy text replacement, including multiple disjoint edits in one call',
-    guidelines: [
-        'Use edit_file for precise changes (edits[].oldText/targetContent must match uniquely)',
-        'When changing multiple separate locations in one file, use one edit_file call with multiple entries in edits[] instead of multiple sequential edit calls',
-        'Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping edits. Merge nearby changes into one edit.',
-        'Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.',
-    ],
-} as const
+/** read_file puts "<number><tab>" before each line: text copied with it never matches */
+const hasLineNumberPrefixes = (lines: string[]): boolean =>
+    lines.length > 0 && lines.every((line) => /^\d+\t/.test(line))
+
+/**
+ * Why oldText did not match, with the one fact that helps most: where its first line is.
+ * The model then reads those lines and sends the exact text, in place of a blind retry.
+ */
+function notFoundError(contentLines: string[], targetLines: string[], filePath: string): string {
+    if (hasLineNumberPrefixes(targetLines)) {
+        return `Error: oldText not found in '${filePath}'. It has the line numbers that read_file shows: remove the number and the tab at the start of each line.`
+    }
+    const first = (targetLines.find((line) => line.trim()) ?? '').trim()
+    const where: number[] = []
+    if (first) {
+        for (let i = 0; i < contentLines.length && where.length < 5; i++) {
+            if ((contentLines[i] ?? '').trim() === first) where.push(i + 1)
+        }
+    }
+    const hint =
+        where.length > 0
+            ? ` Its first line is at line ${where.join(', ')} of the file, but the lines after it are different (or the indentation is). Read those lines and send the exact text.`
+            : ' No line of the file matches its first line. Read the file and copy the text from it: the file may have changed.'
+    return `Error: oldText not found in '${filePath}'. It must match the file exactly, with the same indentation and line breaks.${hint}`
+}
+
+const METHOD_NOTE: Record<Exclude<MatchSpan['method'], 'exact'>, string> = {
+    'line-trimmed': 'spaces at the ends of lines ignored',
+    'unicode-fuzzy': 'quote, dash and space styles ignored',
+}
+
+const REPLACED_PREVIEW_LINES = 20
 
 export const EditFileTool: Tool<EditFileInput> = {
     name: 'edit_file',
     description:
-        'Edits an existing file with exact or fuzzy text replacement. Supports single replacements (targetContent -> replacementContent) or multiple disjoint replacements in a single turn via edits: [{ targetContent, replacementContent }].',
+        'Change an existing file by replacing text. oldText must be the exact text in the file, with the same indentation and line breaks, and it must match in one place only: add lines around the change until it is unique. Read the file before you edit it, and leave out the line numbers that read_file shows. For several changes to one file, send them together in edits. Example: {"path": "src/app.ts", "oldText": "const port = 3000", "newText": "const port = Number(process.env.PORT) || 3000"}. To create a file, use write_file.',
     inputSchema: editSchema,
-    execute: async (input, context: ToolExecuteContext) => {
-        const filePath = input.path || input.filePath || ''
+    prepareArguments: normalizeEditArguments,
+    execute: async (rawInput, context: ToolExecuteContext) => {
+        const input = normalizeEditArguments(rawInput) as EditFileInput
+        const filePath = input.path || ''
         if (!filePath) {
-            return 'Error: Path to file is required.'
+            return 'Error: The "path" argument is required.'
         }
         return withFileMutationQueue(filePath, async () => {
             try {
@@ -372,31 +389,28 @@ export const EditFileTool: Tool<EditFileInput> = {
                 const normalizedEdits: NormalizedEdit[] = []
                 if (Array.isArray(input.edits) && input.edits.length > 0) {
                     for (const e of input.edits) {
-                        const target = e.targetContent ?? e.oldText
-                        const replacement = e.replacementContent ?? e.newText
-                        if (typeof target === 'string' && typeof replacement === 'string') {
+                        if (typeof e.oldText === 'string' && typeof e.newText === 'string') {
                             normalizedEdits.push({
-                                target: normalizeToLF(target),
-                                replacement: normalizeToLF(replacement),
+                                target: normalizeToLF(e.oldText),
+                                replacement: normalizeToLF(e.newText),
                             })
                         }
                     }
-                } else if (
-                    (typeof input.targetContent === 'string' ||
-                        typeof input.oldText === 'string') &&
-                    (typeof input.replacementContent === 'string' ||
-                        typeof input.newText === 'string')
-                ) {
-                    const target = input.targetContent ?? input.oldText!
-                    const replacement = input.replacementContent ?? input.newText!
+                } else if (typeof input.oldText === 'string' && typeof input.newText === 'string') {
                     normalizedEdits.push({
-                        target: normalizeToLF(target),
-                        replacement: normalizeToLF(replacement),
+                        target: normalizeToLF(input.oldText),
+                        replacement: normalizeToLF(input.newText),
                     })
                 }
 
                 if (normalizedEdits.length === 0) {
-                    return `Error: No valid edit specifications provided for file '${filePath}'. Provide targetContent/replacementContent or edits array.`
+                    return `Error: No edit to apply to '${filePath}'. Send oldText and newText, or edits: [{ oldText, newText }].`
+                }
+                if (normalizedEdits.some((edit) => edit.target === '')) {
+                    return `Error: oldText is empty. Send the exact text to replace in '${filePath}', or use write_file to create a file.`
+                }
+                if (normalizedEdits.every((edit) => edit.target === edit.replacement)) {
+                    return `Error: oldText and newText are the same, so nothing would change in '${filePath}'.`
                 }
 
                 // Match each edit against the original file buffer
@@ -414,7 +428,7 @@ export const EditFileTool: Tool<EditFileInput> = {
                     if (!matchRes.success || !matchRes.span) {
                         return (
                             matchRes.error ||
-                            `Error: targetContent not found in file '${filePath}'. Ensure line breaks and indentation match, or view the file using read_file.`
+                            `Error: oldText not found in '${filePath}'. Read the file and send the exact text.`
                         )
                     }
                     resolvedSpans.push({ span: matchRes.span, replacement, target })
@@ -468,15 +482,31 @@ export const EditFileTool: Tool<EditFileInput> = {
                     }
                 }
 
-                const methods = resolvedSpans.map((r) => r.span.method)
-                const hasFuzzy = methods.some((m) => m !== 'exact')
-                const methodNotice = hasFuzzy ? ` (matched with normalized whitespace)` : ''
                 const lines = editStartLines(contentLF, resolvedSpans)
 
+                // A match that was not exact shows the text it replaced: the model sent
+                // something else, so it must see what the file really had there.
+                const inexact = resolvedSpans
+                    .map((item, i) => ({ item, line: lines[i] }))
+                    .filter(({ item }) => item.span.method !== 'exact')
+                    .map(({ item, line }) => {
+                        const replaced = contentLF
+                            .substring(item.span.startIndex, item.span.endIndex)
+                            .split('\n')
+                        const shown = replaced.slice(0, REPLACED_PREVIEW_LINES)
+                        const more =
+                            replaced.length > shown.length
+                                ? `\n... ${replaced.length - shown.length} more lines`
+                                : ''
+                        const note = METHOD_NOTE[item.span.method as keyof typeof METHOD_NOTE]
+                        return `\n\nThe edit at line ${line} was not an exact match (${note}). The file had this text, and it was replaced:\n${shown.join('\n')}${more}`
+                    })
+                    .join('')
+
                 if (resolvedSpans.length > 1) {
-                    return `Successfully edited file: ${filePath} (${resolvedSpans.length} disjoint replacements applied at lines ${lines.join(', ')})${lspNotice}`
+                    return `Successfully edited file: ${filePath} (${resolvedSpans.length} disjoint replacements applied at lines ${lines.join(', ')})${inexact}${lspNotice}`
                 }
-                return `Successfully edited file${methodNotice}: ${filePath} (line ${lines[0]})${lspNotice}`
+                return `Successfully edited file: ${filePath} (line ${lines[0]})${inexact}${lspNotice}`
             } catch (error: any) {
                 return `Failed to edit file: ${error.message}`
             }

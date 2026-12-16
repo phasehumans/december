@@ -1,6 +1,6 @@
-import { BYOK_PROVIDERS, verifyByokKey } from '@december/providers'
+import { BYOK_PROVIDERS, buildModelRecords, verifyByokKey } from '@december/providers'
 
-import type { CredentialRow, CredentialSummary } from './byok.types'
+import type { CredentialRow, CredentialSummary, CredentialView } from './byok.types'
 import type { ByokVerifyFailure } from '@december/providers'
 
 export const MAX_KEY_LENGTH = 4096
@@ -40,6 +40,20 @@ export const toCredentialSummary = (row: CredentialRow): CredentialSummary => ({
     verifiedAt: row.verifiedAt,
     lastUsedAt: row.lastUsedAt,
 })
+
+// a saved key with its models as records: the name, the release day, tool support and the
+// reasoning levels come from the model details December ships and updates daily. The order
+// is the order of the model menu: newest first, models that cannot be picked last
+export const toCredentialView = (row: CredentialRow): CredentialView => {
+    const summary = toCredentialSummary(row)
+    return {
+        ...summary,
+        modelRecords: buildModelRecords(
+            summary.provider,
+            summary.models.map((id) => ({ label: id, value: id }))
+        ),
+    }
+}
 
 // last 4 characters of the key part, and nothing for a short key. watsonx keys are
 // API_KEY:PROJECT_ID, so the project id is cut off first.

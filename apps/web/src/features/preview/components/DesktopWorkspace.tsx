@@ -9,11 +9,12 @@ import {
     ComputerPresencePill,
     ComputerStartScreen,
     ComputerStateCard,
+    ComputerStatePill,
     ComputerStepPictures,
     ComputerStepSlider,
     computerCardButtonClass,
-    computerCardLinkClass,
     computerLineButtonClass,
+    computerPillLinkClass,
     computerWallpaperButtonClass,
     computerWallpaperErrorClass,
     groupSteps,
@@ -37,7 +38,6 @@ import {
 import { WorkspaceSubBar } from './WorkspaceSubBar'
 
 import type { BrowserStep, MachineStatus } from '@/features/preview/api/workspace'
-import type { ListArtKind } from '@/features/sessions/components/ListParts'
 
 import { useAppStore } from '@/app/store'
 import { SCREEN_AREA_TEXT, requestAddToPrompt } from '@/features/chat/lib/promptRequest'
@@ -164,7 +164,8 @@ const useDelayedFlag = (value: boolean, waitMs: number) => {
 
 /**
  * what shows over the screen's box in a state: the picture behind (the last one, or the
- * wallpaper when `picture` is null) and, after the quiet time, one doodle card (DL-A)
+ * wallpaper when `picture` is null) and, after the quiet time, one card (a state that waits
+ * for a click) or one pill (a state that passes). Neither has a drawing (review C1-A, C2-A)
  */
 interface StateLook {
     tone: ComputerBackdropTone
@@ -175,10 +176,10 @@ interface StateLook {
     lineTone?: 'red'
     card?: {
         testId: string
-        art: ListArtKind
         title: string
         sub?: string
         error?: string | null
+        /** a state that passes without a click: the pill, not the card */
         isPassing?: boolean
         actions?: React.ReactNode
     }
@@ -1088,13 +1089,13 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             type="button"
             onClick={() => void machine.cancel()}
             disabled={machine.isCancelling}
-            className={computerCardLinkClass}
+            className={computerPillLinkClass}
         >
             Cancel
         </button>
     )
 
-    // DL-A: every state is one doodle card on the grey last picture. DW-A: a computer with no
+    // every state is one card or one pill on the grey last picture. DW-A: a computer with no
     // picture yet starts on the December wallpaper with its named steps instead
     let look: StateLook | null = null
     let startScreen: React.ReactNode = null
@@ -1104,7 +1105,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             tone: 'grey',
             picture: lastPicture,
             line: title,
-            card: { testId, art: 'starting', title, isPassing: true },
+            card: { testId, title, isPassing: true },
         }
     }
     switch (view) {
@@ -1120,16 +1121,13 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 card: isOpeningSaid
                     ? {
                           testId: 'computer-connecting',
-                          art: computer.hasConnected
-                              ? 'computerReconnecting'
-                              : 'computerConnecting',
                           title,
                           isPassing: true,
                           actions: canTryNow && (
                               <button
                                   type="button"
                                   onClick={computer.tryNow}
-                                  className={computerCardLinkClass}
+                                  className={computerPillLinkClass}
                               >
                                   Try now
                               </button>
@@ -1147,7 +1145,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 lineTone: 'red',
                 card: {
                     testId: 'computer-lost',
-                    art: 'computerLost',
                     title: 'Connection lost',
                     sub: computer.downSince !== null ? 'Tried for 2 min.' : undefined,
                     actions: cardButton('Reconnect', computer.reconnect),
@@ -1161,7 +1158,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 line: 'Waking the computer',
                 card: {
                     testId: 'computer-waking',
-                    art: 'computerConnecting',
                     title: 'Waking the computer',
                     isPassing: true,
                     error: machine.cancelError,
@@ -1206,12 +1202,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 lineTone: 'red',
                 card: {
                     testId: 'computer-refused',
-                    art:
-                        refusal.kind === 'no_credits'
-                            ? 'payments'
-                            : refusal.kind === 'sandbox_limit'
-                              ? 'sandbox'
-                              : 'computerLost',
                     title: refusal.text,
                     actions:
                         refusal.kind === 'no_credits' ? (
@@ -1244,7 +1234,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 line: 'Paused',
                 card: {
                     testId: 'desktop-paused',
-                    art: 'paused',
                     title: 'Paused',
                     sub: 'Files and logins are kept.',
                     // while it still pauses, a resume would find it running
@@ -1262,7 +1251,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 line: 'No computer yet',
                 card: {
                     testId: 'computer-none',
-                    art: 'browser',
                     title: 'No computer yet',
                     actions: cardButton('Start computer', () => void machine.start()),
                 },
@@ -1276,7 +1264,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 line: 'Asleep',
                 card: {
                     testId: 'desktop-sleeping',
-                    art: 'computerAsleep',
                     title: 'Asleep',
                     sub: 'No step for 10 min',
                     error: computer.startError,
@@ -1297,7 +1284,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                     lineTone: 'red',
                     card: {
                         testId: 'computer-off',
-                        art: 'computerLost',
                         title: 'The screen did not start.',
                         actions: cardButton('Try again', () => {
                             setStartRound((round) => round + 1)
@@ -1322,7 +1308,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 line: 'Computer stopped',
                 card: {
                     testId: 'computer-ended',
-                    art: 'computerStopped',
                     title: 'Computer stopped',
                     sub: 'The session ended.',
                     actions: cardButton('Start computer', () => void machine.start()),
@@ -1358,7 +1343,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 lineTone: title ? 'red' : undefined,
                 card: {
                     testId: 'computer-off',
-                    art: title ? 'computerLost' : 'computerStopped',
                     title: title ?? 'Computer is off',
                     sub: title ? undefined : 'It starts when December needs it',
                     error: failure?.text ? computer.startError : null,
@@ -1420,19 +1404,27 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                     />
                 </div>
             )}
-            {!openStep && look?.card && (
-                <ComputerStateCard
-                    art={look.card.art}
-                    title={look.card.title}
-                    sub={look.card.sub}
-                    error={look.card.error}
-                    isPassing={look.card.isPassing}
-                    isPhone={isPhoneLayout}
-                    testId={look.card.testId}
-                >
-                    {look.card.actions}
-                </ComputerStateCard>
-            )}
+            {!openStep &&
+                look?.card &&
+                (look.card.isPassing ? (
+                    <ComputerStatePill
+                        title={look.card.title}
+                        error={look.card.error}
+                        testId={look.card.testId}
+                    >
+                        {look.card.actions}
+                    </ComputerStatePill>
+                ) : (
+                    <ComputerStateCard
+                        title={look.card.title}
+                        sub={look.card.sub}
+                        error={look.card.error}
+                        isPhone={isPhoneLayout}
+                        testId={look.card.testId}
+                    >
+                        {look.card.actions}
+                    </ComputerStateCard>
+                ))}
             {openStep && (
                 <div
                     className={cn(

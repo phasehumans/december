@@ -14,6 +14,11 @@ const { takeHomePrefill } = await import('../src/features/home/prefill')
 const { SearchModal } = await import('../src/features/navigation/components/SearchModal')
 const { CLI_INSTALL_COMMAND } = await import('../src/features/navigation/search/searchItems')
 const { profileAPI } = await import('../src/features/profile/api/profile')
+const { useAddKeyDialog } = await import('../src/features/profile/lib/addKeyDialog')
+const { sandboxAPI } = await import('../src/features/profile/api/sandbox')
+const { onWorkspaceTabRequest, peekWorkspaceTabRequest, clearWorkspaceTabRequest } =
+    await import('../src/features/preview/lib/workspaceTabRequest')
+const { OPEN_INBOX_EVENT, OPEN_SHORTCUTS_EVENT } = await import('../src/shared/lib/appEvents')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
@@ -23,16 +28,17 @@ const originalInnerWidth = window.innerWidth
 // the search reads sessions and repositories through react-query, so it needs a client
 const renderModal = (
     props: Partial<React.ComponentProps<typeof SearchModal>> & { onClose?: () => void } = {},
-    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    path = '/'
 ) => {
-    let currentPath = '/'
+    let currentPath = path
     const PathProbe = () => {
         currentPath = useLocation().pathname
         return null
     }
     const result = render(
         <QueryClientProvider client={queryClient}>
-            <MemoryRouter>
+            <MemoryRouter initialEntries={[path]}>
                 <PathProbe />
                 <SearchModal
                     isOpen={true}
@@ -57,6 +63,9 @@ describe('SearchModal component', () => {
         })
         spyOn(sessionAPI, 'getSessions').mockResolvedValue({ sessions: [], total: 0 } as never)
         spyOn(profileAPI, 'getGithubRepos').mockResolvedValue([] as never)
+        spyOn(sessionAPI, 'getSession').mockRejectedValue(new Error('not found'))
+        spyOn(sessionAPI, 'getSessionCounts').mockResolvedValue({ merged: 0 } as never)
+        useAddKeyDialog.getState().close()
     })
 
     afterEach(() => {
@@ -343,7 +352,7 @@ describe('SearchModal component', () => {
         const archiveSpy = spyOn(sessionAPI, 'archiveSession').mockResolvedValue({} as never)
         const onClose = mock(() => {})
 
-        renderModal({ onClose })
+        renderModal({ onClose }, undefined, '/sessions/sess-active')
 
         const archiveOption = screen
             .getAllByRole('option')
@@ -374,7 +383,7 @@ describe('SearchModal component', () => {
         })
         const unarchiveSpy = spyOn(sessionAPI, 'unarchiveSession').mockResolvedValue({} as never)
 
-        renderModal({ onClose: mock(() => {}) }, queryClient)
+        renderModal({ onClose: mock(() => {}) }, queryClient, '/sessions/sess-archived')
 
         const option = screen
             .getAllByRole('option')
@@ -468,7 +477,7 @@ describe('SearchModal component', () => {
         })
         const unarchiveSpy = spyOn(sessionAPI, 'unarchiveSession').mockResolvedValue({} as never)
 
-        renderModal({}, queryClient)
+        renderModal({}, queryClient, '/sessions/sess-archived')
 
         const unarchiveOption = screen
             .getAllByRole('option')
@@ -623,5 +632,159 @@ describe('SearchModal component', () => {
         expect(onClose).toHaveBeenCalledTimes(1)
         expect(onNewThread).toHaveBeenCalledTimes(1)
         expect(takeHomePrefill()).toBeNull()
+    })
+
+    const typeQuery = async (value: string) => {
+        await act(async () => {
+            fireEvent.change(screen.getByPlaceholderText('Search'), { target: { value } })
+        })
+    }
+    const option = (label: string) =>
+        screen.queryAllByRole('option').find((el) => el.textContent?.includes(label))
+    const pick = async (label: string) => {
+        const row = option(label)
+        expect(row === undefined).toBe(false)
+        await act(async () => {
+            fireEvent.click(row!)
+        })
+    }
+    const openSession = {
+        id: 'sess-open',
+        title: 'Fix login',
+        type: 'WEB',
+        vmStatus: 'RUNNING',
+        prNumber: 412,
+        prUrl: 'https://github.com/acme/shop-api/pull/412',
+        githubRepoOwner: 'acme',
+        githubRepoName: 'shop-api',
+        isArchived: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastMessage: null,
+    }
+    const renderInSession = async () => {
+        useAppStore.setState({ activeProjectId: 'sess-open', activeSessionId: 'sess-open' })
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        queryClient.setQueryData(['session', 'sess-open'], openSession)
+        await act(async () => {
+            renderModal({}, queryClient, '/sessions/sess-open')
+        })
+    }
+
+    test('everyday actions show at once, the others only in a search (L1)', async () => {
+        renderModal()
+        for (const label of ['Open inbox', 'Add credits', 'Add API key', 'Keyboard shortcuts']) {
+            expect(option(label) === undefined).toBe(false)
+        }
+        expect(option('Home') === undefined).toBe(false)
+        expect(option('Super Crew') === undefined).toBe(false)
+        expect(option('Give feedback')).toBeUndefined()
+        expect(option('Changelog')).toBeUndefined()
+        expect(screen.queryByText('This session')).toBeNull()
+
+        await typeQuery('feedback')
+        expect(option('Give feedback') === undefined).toBe(false)
+        await typeQuery('changelog')
+        expect(option('Changelog') === undefined).toBe(false)
+    })
+
+    test('the actions open the inbox, the shortcuts, Add key, Add credits and feedback', async () => {
+        const onInbox = mock(() => {})
+        const onShortcuts = mock(() => {})
+        window.addEventListener(OPEN_INBOX_EVENT, onInbox)
+        window.addEventListener(OPEN_SHORTCUTS_EVENT, onShortcuts)
+        renderModal()
+
+        await pick('Open inbox')
+        expect(onInbox).toHaveBeenCalledTimes(1)
+        await pick('Keyboard shortcuts')
+        expect(onShortcuts).toHaveBeenCalledTimes(1)
+        await pick('Add API key')
+        expect(useAddKeyDialog.getState()).toMatchObject({ open: true, switchOnSave: false })
+        await pick('Add credits')
+        expect(await screen.findByText('From $', { exact: false })).toBeTruthy()
+        await typeQuery('feedback')
+        await pick('Give feedback')
+        expect(await screen.findByText('Send feedback')).toBeTruthy()
+
+        window.removeEventListener(OPEN_INBOX_EVENT, onInbox)
+        window.removeEventListener(OPEN_SHORTCUTS_EVENT, onShortcuts)
+    })
+
+    test('This session: shows in an open session and runs on it', async () => {
+        const openMock = mock((_url?: string | URL) => null)
+        window.open = openMock as unknown as typeof window.open
+        const stop = spyOn(sandboxAPI, 'stop').mockResolvedValue({} as never)
+        const pin = spyOn(sessionAPI, 'pinSession').mockResolvedValue({} as never)
+        const off = onWorkspaceTabRequest(() => {})
+        await renderInSession()
+
+        expect(screen.getByText('This session')).toBeTruthy()
+        expect(screen.getByText('#412')).toBeTruthy()
+        expect(option('Open terminal')).toBeUndefined()
+        expect(option('Delete')).toBeUndefined()
+
+        await pick('Open pull request')
+        expect(String(openMock.mock.calls[0][0])).toBe(openSession.prUrl)
+        await pick('Show changes')
+        expect(peekWorkspaceTabRequest()).toBe('changes')
+        await typeQuery('terminal')
+        await pick('Open terminal')
+        expect(peekWorkspaceTabRequest()).toBe('shell')
+        await typeQuery('pin session')
+        await pick('Pin session')
+        expect(pin).toHaveBeenCalledWith('sess-open')
+        await typeQuery('')
+        await pick('Stop session')
+        expect(stop).toHaveBeenCalledWith('sess-open')
+        await pick('Rename session')
+        expect(await screen.findByDisplayValue('Fix login')).toBeTruthy()
+
+        clearWorkspaceTabRequest()
+        off()
+    })
+
+    test('This session hides on other pages, also when a session was open before', () => {
+        useAppStore.setState({ activeProjectId: 'sess-open', activeSessionId: 'sess-open' })
+        renderModal({}, undefined, '/sessions')
+        expect(screen.queryByText('This session')).toBeNull()
+        expect(option('Archive this session')).toBeUndefined()
+    })
+
+    test('Stop running sessions asks first, and typing takes the question back', async () => {
+        spyOn(sessionAPI, 'getSessions').mockResolvedValue({ sessions: [openSession] } as never)
+        const stop = spyOn(sandboxAPI, 'stop').mockResolvedValue({} as never)
+        await act(async () => {
+            renderModal()
+        })
+        await typeQuery('stop running')
+        await pick('Stop running sessions')
+        expect(stop).not.toHaveBeenCalled()
+        expect(option('Stop 1 session?') === undefined).toBe(false)
+
+        await typeQuery('stop run')
+        expect(option('Stop 1 session?')).toBeUndefined()
+        await pick('Stop running sessions')
+        await pick('Stop 1 session?')
+        expect(stop).toHaveBeenCalledWith('sess-open')
+    })
+
+    test('Archive merged sessions leaves an Undo', async () => {
+        spyOn(sessionAPI, 'getSessionCounts').mockResolvedValue({ merged: 3 } as never)
+        spyOn(sessionAPI, 'archiveMergedSessions').mockResolvedValue({
+            sessionIds: ['a', 'b', 'c'],
+            pins: [],
+        } as never)
+        const unarchive = spyOn(sessionAPI, 'unarchiveSessions').mockResolvedValue({} as never)
+        await act(async () => {
+            renderModal()
+        })
+        await typeQuery('archive merged')
+        await pick('Archive merged sessions')
+        expect(await screen.findByText('Archived 3')).toBeTruthy()
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+        })
+        expect(unarchive).toHaveBeenCalledWith(['a', 'b', 'c'], [])
     })
 })

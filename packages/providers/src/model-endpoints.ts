@@ -1,4 +1,7 @@
+import { readModelDate, readReasoningLevels } from '@december/shared'
+
 import { MODEL_CATALOG } from './models.ts'
+import { COPILOT_CLIENT_HEADERS } from './providers/copilot.ts'
 import { DYNAMIC_ENDPOINTS } from './providers/dynamic-registry.ts'
 import { normalizeOllamaBaseUrl } from './providers/ollama.ts'
 import {
@@ -7,30 +10,26 @@ import {
     WATSONX_DEFAULT_BASE_URL,
 } from './providers/watsonx.ts'
 
+import type { ModelRecord, PickableReasoningLevel } from '@december/shared'
+
 /**
  * One place that decides how december asks a provider "which models can this key use?".
  * The URL comes from the same base url that chat requests use, so the key check and the
  * model list never talk to a different host than the agent does (see issue #619).
  */
 
-export interface ModelOption {
-    label: string
-    value: string
-    /** from the provider's own model list, when it says (G3) */
-    contextWindow?: number
-    /** from models.dev: false means the model cannot call tools */
-    tools?: boolean
-    /** from models.dev: the provider still lists it, but it is deprecated */
-    deprecated?: boolean
-    /** appeared in the provider's list since the previous refresh */
-    isNew?: boolean
-}
+/**
+ * One model of a provider's list: the shared model record. `value` is the exact id the
+ * provider lists, and December sends it unchanged.
+ */
+export type ModelOption = ModelRecord
 
 export type ModelsParser =
     | 'openai'
     | 'google'
     | 'anthropic'
     | 'antigravity'
+    | 'copilot'
     | 'openrouter'
     | 'watsonx'
 
@@ -82,11 +81,7 @@ const LIST_IGNORES_KEY = new Set([
     'sarvam-ai',
 ])
 
-const COPILOT_HEADERS = {
-    'Editor-Version': 'vscode/1.95.0',
-    'Editor-Plugin-Version': 'copilot/1.240.0',
-    'User-Agent': 'GithubCopilot/1.240.0',
-}
+const COPILOT_HEADERS = COPILOT_CLIENT_HEADERS
 
 function isGoogleOAuthToken(key: string): boolean {
     return key.startsWith('ya29.') || key.startsWith('Bearer ')
@@ -217,7 +212,7 @@ function buildModelsRequest(
             url: `${base}/models`,
             method: 'GET',
             headers: { ...headers, ...bearerAuth(apiKey), ...COPILOT_HEADERS },
-            parser: 'openai',
+            parser: 'copilot',
         }
     }
 
@@ -418,6 +413,15 @@ export function isChatModel(id: string, meta?: any): boolean {
         }
         const output = meta.output_modalities
         if (Array.isArray(output) && output.length > 0 && !output.includes('text')) return false
+        // nvidia (`/v1/decisions`), inception (`decisions`): the paths the model answers on
+        const paths = meta.supported_endpoints
+        if (
+            Array.isArray(paths) &&
+            paths.length > 0 &&
+            !paths.some((e: unknown) => typeof e === 'string' && CHAT_PATH.test(e))
+        ) {
+            return false
+        }
         // deepinfra: metadata.tags holds chat / image-gen / embed / tts
         const tags = meta.metadata?.tags
         if (Array.isArray(tags) && tags.length > 0 && !tags.includes('chat')) return false
@@ -425,31 +429,8 @@ export function isChatModel(id: string, meta?: any): boolean {
     return !NON_CHAT_NAME.test(id)
 }
 
-/** labels openrouter models and puts free ones first */
-export function toOpenRouterModelItems(data: any[]): ModelOption[] {
-    const models: ModelOption[] = data
-        .filter((m: any) => m && typeof m.id === 'string')
-        .map((m: any) => {
-            const isFree =
-                (parseFloat(m.pricing?.prompt) === 0 && parseFloat(m.pricing?.completion) === 0) ||
-                m.id.endsWith(':free') ||
-                m.name?.toLowerCase().includes('(free)')
-            const cleanName = String(m.name || m.id)
-                .replace(/\(free\)/gi, '')
-                .trim()
-            return withContext(
-                { label: isFree ? `(free) ${cleanName}` : cleanName, value: m.id },
-                readContextWindow(m)
-            )
-        })
-    models.sort((a, b) => {
-        const aFree = a.label.startsWith('(free)')
-        const bFree = b.label.startsWith('(free)')
-        if (aFree !== bFree) return aFree ? -1 : 1
-        return a.label.localeCompare(b.label)
-    })
-    return models
-}
+/** an api path a chat model answers on: chat completions, responses or messages */
+const CHAT_PATH = /chat|responses|messages/i
 
 /** the context window a provider states in its model list, under any of the names they use */
 export function readContextWindow(m: any): number | undefined {
@@ -466,6 +447,7 @@ export function readContextWindow(m: any): number | undefined {
         m.model_limits?.max_sequence_length,
         m.limits?.max_context_window_tokens,
         m.capabilities?.limits?.max_context_window_tokens,
+        m.wafer?.context_length,
     ]
     for (const c of candidates) {
         const n = typeof c === 'string' ? Number(c) : c
@@ -473,9 +455,6 @@ export function readContextWindow(m: any): number | undefined {
     }
     return undefined
 }
-
-const withContext = (option: ModelOption, contextWindow?: number): ModelOption =>
-    contextWindow ? { ...option, contextWindow } : option
 
 export function formatModelLabel(id: string): string {
     if (!id) return ''
@@ -486,81 +465,245 @@ export function formatModelLabel(id: string): string {
         .join(' ')
 }
 
-/** turns a provider's model list json into chat model options */
-export function parseModelsResponse(parser: ModelsParser, json: any): ModelOption[] {
-    const items: ModelOption[] = []
-    if (!json || typeof json !== 'object') return items
+/**
+ * The fields a list row states about its model, under the names the providers use. Every
+ * reader below fills a record with them, so a field one provider adds is read in one place.
+ */
 
-    if (parser === 'openrouter') {
-        const data = Array.isArray(json.data) ? json.data : []
-        const textOnly = data.filter((m: any) => {
-            const out = m?.architecture?.output_modalities
-            return !Array.isArray(out) || out.includes('text')
+/** true, false, or undefined when the row does not say if the model can call tools */
+export function readModelTools(m: any): boolean | undefined {
+    if (!m || typeof m !== 'object') return undefined
+    const flags = [
+        m.supports_tools, // nvidia
+        m.tools, // abacus
+        m.capabilities?.supports?.tool_calls, // copilot
+        m.capabilities?.function_calling, // mistral
+        m.wafer?.capabilities?.tools, // wafer
+    ]
+    for (const flag of flags) {
+        if (typeof flag === 'boolean') return flag
+    }
+    const lists: Array<[unknown, RegExp]> = [
+        [m.supported_features, /^tools$/], // groq, inception
+        [m.features, /^(tools|function-calling)$/], // cohere, novita
+        [m.supported_parameters, /^tools$/], // openrouter, arcee
+    ]
+    for (const [list, word] of lists) {
+        if (Array.isArray(list)) return list.some((v) => typeof v === 'string' && word.test(v))
+    }
+    return undefined
+}
+
+/** the reasoning levels a row states, and the level the provider runs when none is sent */
+export function readModelLevels(m: any): {
+    levels?: PickableReasoningLevel[]
+    defaultLevel?: PickableReasoningLevel
+} {
+    if (!m || typeof m !== 'object') return {}
+    let levels = readReasoningLevels(
+        m.reasoning?.supported_efforts ?? // openrouter, huggingface
+            m.reasoning_efforts?.valid_efforts ?? // moonshot
+            m.reasoning_effort_support_list ?? // stepfun
+            m.capabilities?.supports?.reasoning_effort // copilot
+    )
+    // anthropic: capabilities.effort.<level>.supported
+    const effort = m.capabilities?.effort
+    if (!levels && effort && typeof effort === 'object') {
+        const named = Object.entries(effort)
+            .filter(([, v]) => (v as { supported?: unknown } | null)?.supported === true)
+            .map(([level]) => level)
+        if (named.length > 0 || effort.supported === false) levels = readReasoningLevels(named)
+    }
+    // openrouter, arcee: a parameter list with no reasoning parameter states "no levels"
+    const params = m.supported_parameters
+    if (
+        !levels &&
+        Array.isArray(params) &&
+        params.length > 0 &&
+        !params.some((p: unknown) => typeof p === 'string' && p.includes('reasoning'))
+    ) {
+        levels = []
+    }
+    // google, antigravity, nvidia: a plain "no thinking" flag
+    if (
+        !levels &&
+        (m.thinking === false || m.supportsThinking === false || m.supports_thinking === false)
+    ) {
+        levels = []
+    }
+    const stated = readReasoningLevels([
+        m.reasoning?.default_effort ?? m.reasoning_efforts?.default_effort,
+    ])?.[0]
+    return {
+        levels,
+        defaultLevel: stated && levels?.includes(stated) ? stated : undefined,
+    }
+}
+
+/** a day a list states (retirement), as yyyy-mm-dd. It may be in the future */
+function readDay(value: unknown): string | undefined {
+    const ms =
+        typeof value === 'number'
+            ? value > 1e12
+                ? value
+                : value * 1000
+            : typeof value === 'string' && value.trim()
+              ? Date.parse(value)
+              : NaN
+    return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : undefined
+}
+
+/** the record of one list row: what the row says, and nothing guessed from the id */
+function toRecord(id: string, label: string, m: any, now: number): ModelOption {
+    const record: ModelOption = { label, value: id }
+    if (!m || typeof m !== 'object') return record
+    const contextWindow = readContextWindow(m)
+    if (contextWindow) record.contextWindow = contextWindow
+    const tools = readModelTools(m)
+    if (tools !== undefined) record.tools = tools
+    const { levels, defaultLevel } = readModelLevels(m)
+    if (levels) record.levels = levels
+    if (defaultLevel) record.defaultLevel = defaultLevel
+    const added = readModelDate(m.created ?? m.created_at ?? m.createdAt ?? m.release_date, now)
+    if (added) record.added = added
+    if (m.is_deprecated === true || m.deprecated === true) record.deprecated = true
+    // openrouter: the day the provider stops serving the model
+    const retires = readDay(m.expiration_date ?? m.deprecation_date)
+    if (retires) {
+        record.retires = retires
+        if (Date.parse(retires) <= now) record.state = 'retired'
+    }
+    // groq: the model is listed but switched off
+    if (m.active === false) record.state = 'retired'
+    return record
+}
+
+/**
+ * Removes what a whole list cannot be trusted on:
+ * - one release day on every row is the day of the request (moonshot, wafer) or a constant
+ *   (nvidia), not a release day
+ * - "no tools" counts only when the same list says "tools" for another model. A list that
+ *   never says yes does not use that field for tools
+ */
+function withoutListNoise(items: ModelOption[]): ModelOption[] {
+    const days = new Set(items.map((i) => i.added).filter(Boolean))
+    const dated = items.filter((i) => i.added).length
+    const sameDay = dated >= 2 && days.size === 1
+    const saysTools = items.some((i) => i.tools === true)
+    if (!sameDay && saysTools) return items
+    return items.map((item) => {
+        const out = { ...item }
+        if (sameDay) delete out.added
+        if (!saysTools && out.tools === false) delete out.tools
+        return out
+    })
+}
+
+/** labels openrouter models: free ones say so in the label */
+export function toOpenRouterModelItems(data: any[], now: number = Date.now()): ModelOption[] {
+    return data
+        .filter((m: any) => m && typeof m.id === 'string')
+        .map((m: any) => {
+            const isFree =
+                (parseFloat(m.pricing?.prompt) === 0 && parseFloat(m.pricing?.completion) === 0) ||
+                m.id.endsWith(':free') ||
+                m.name?.toLowerCase().includes('(free)')
+            const cleanName = String(m.name || m.id)
+                .replace(/\(free\)/gi, '')
+                .trim()
+            return toRecord(m.id, isFree ? `(free) ${cleanName}` : cleanName, m, now)
         })
-        return toOpenRouterModelItems(textOnly)
-    }
+}
 
-    if (parser === 'watsonx') {
-        for (const m of json.resources || []) {
-            if (typeof m?.model_id !== 'string') continue
-            items.push(
-                withContext(
-                    { label: m.label || formatModelLabel(m.model_id), value: m.model_id },
-                    readContextWindow(m)
-                )
-            )
+/** copilot: its list says which models the plan has switched on, and the api path of each */
+function readCopilotModels(json: any, now: number): ModelOption[] {
+    const items: ModelOption[] = []
+    for (const m of Array.isArray(json?.data) ? json.data : []) {
+        const id = m?.id
+        if (typeof id !== 'string' || !id) continue
+        const type = m.capabilities?.type
+        if (typeof type === 'string' && type !== 'chat') continue
+        if (!isChatModel(id, m)) continue
+        const record = toRecord(id, m.name || formatModelLabel(id), m, now)
+        if (m.policy?.state === 'disabled') record.state = 'off_plan'
+        // a model with no chat completions path is called on the path its list names
+        const paths: string[] = Array.isArray(m.supported_endpoints) ? m.supported_endpoints : []
+        if (paths.length > 0 && !paths.includes('/chat/completions')) {
+            if (paths.includes('/responses')) record.endpoint = 'responses'
+            else if (paths.includes('/v1/messages')) record.endpoint = 'messages'
         }
-        return items
+        items.push(record)
     }
+    return items
+}
 
-    if (parser === 'antigravity') {
-        for (const [id, m] of Object.entries((json.models || {}) as Record<string, any>)) {
-            if (!id || id.startsWith('tab_') || id.startsWith('chat_2')) continue
-            if (/image|embedding|tts/.test(id)) continue
-            let label = m?.displayName || formatModelLabel(id)
-            let value = id
-            if (id === 'gemini-3.8-flash-tiered') {
-                value = 'gemini-3.8-flash'
-                label = 'Gemini 3.8 Flash (High)'
-            }
-            items.push(withContext({ label, value }, readContextWindow(m)))
+/** antigravity (the gemini plan): a map of id to model, with `disabled` for models off the plan */
+function readAntigravityModels(json: any, now: number): ModelOption[] {
+    const items: ModelOption[] = []
+    const notChat = new Set<string>(
+        [json?.imageGenerationModelIds, json?.audioTranscriptionModelIds]
+            .flat()
+            .filter((id): id is string => typeof id === 'string')
+    )
+    for (const [id, m] of Object.entries((json?.models || {}) as Record<string, any>)) {
+        if (!id || id.startsWith('tab_') || id.startsWith('chat_2')) continue
+        if (notChat.has(id) || /image|embedding|tts/.test(id)) continue
+        // the plan lists some models under a longer id (gemini-3.8-flash-tiered). The long id
+        // is the one the plan answers to, so it is the id of the record; the short id is the
+        // name on the row and an id that older settings may still hold
+        const plain = id.replace(/-(tiered|disabled)$/, '')
+        const record = toRecord(id, m?.displayName || formatModelLabel(plain), m, now)
+        if (plain !== id && id.endsWith('-tiered')) record.aliases = [plain]
+        if (m?.disabled === true || id.endsWith('-disabled')) record.state = 'off_plan'
+        items.push(record)
+    }
+    return items
+}
+
+/** watsonx: `lifecycle` holds the day a model came out, was deprecated and is withdrawn */
+function readWatsonxModels(json: any, now: number): ModelOption[] {
+    const items: ModelOption[] = []
+    for (const m of json?.resources || []) {
+        if (typeof m?.model_id !== 'string') continue
+        const record = toRecord(m.model_id, m.label || formatModelLabel(m.model_id), m, now)
+        const stage = (name: string): string | undefined => {
+            const entry = Array.isArray(m.lifecycle)
+                ? m.lifecycle.find((l: any) => l?.id === name)
+                : undefined
+            return readDay(entry?.start_date)
         }
-        return items
-    }
-
-    if (parser === 'google') {
-        for (const m of json.models || []) {
-            const id = String(m?.name || '').replace(/^models\//, '')
-            if (!id) continue
-            const methods = m?.supportedGenerationMethods
-            if (Array.isArray(methods) && !methods.includes('generateContent')) continue
-            if (!(id.includes('gemini') || id.includes('gemma'))) continue
-            if (!isChatModel(id)) continue
-            if (/image|banana|deep-research|embedding|aqa|tts|live|native-audio/.test(id)) continue
-            items.push(
-                withContext(
-                    { label: m.displayName || formatModelLabel(id), value: id },
-                    readContextWindow(m)
-                )
-            )
+        const added = readModelDate(stage('available'), now)
+        if (added) record.added = added
+        const deprecated = stage('deprecated')
+        if (deprecated && Date.parse(deprecated) <= now) record.deprecated = true
+        const withdrawn = stage('withdrawn')
+        if (withdrawn) {
+            record.retires = withdrawn
+            if (Date.parse(withdrawn) <= now) record.state = 'retired'
         }
-        return items
+        items.push(record)
     }
+    return items
+}
 
-    if (parser === 'anthropic') {
-        for (const m of json.data || []) {
-            if (m?.id) {
-                items.push(
-                    withContext(
-                        { label: m.display_name || formatModelLabel(m.id), value: m.id },
-                        readContextWindow(m)
-                    )
-                )
-            }
-        }
-        return items
+function readGoogleModels(json: any, now: number): ModelOption[] {
+    const items: ModelOption[] = []
+    for (const m of json?.models || []) {
+        const id = String(m?.name || '').replace(/^models\//, '')
+        if (!id) continue
+        const methods = m?.supportedGenerationMethods
+        if (Array.isArray(methods) && !methods.includes('generateContent')) continue
+        if (!(id.includes('gemini') || id.includes('gemma'))) continue
+        if (!isChatModel(id)) continue
+        if (/image|banana|deep-research|embedding|aqa|tts|live|native-audio/.test(id)) continue
+        items.push(toRecord(id, m.displayName || formatModelLabel(id), m, now))
     }
+    return items
+}
 
+/** the list shape most providers use: `data` (or `models`) holds rows with an `id` */
+function readOpenAIStyleModels(json: any, now: number): ModelOption[] {
+    const items: ModelOption[] = []
     const list = Array.isArray(json.data)
         ? json.data
         : Array.isArray(json.models)
@@ -569,14 +712,53 @@ export function parseModelsResponse(parser: ModelsParser, json: any): ModelOptio
             ? json
             : []
     for (const m of list) {
-        const id = typeof m === 'string' ? m : m?.id || m?.name
+        const row = typeof m === 'object' && m ? m : undefined
+        const id = typeof m === 'string' ? m : row?.id || row?.name
         if (!id || typeof id !== 'string') continue
-        if (!isChatModel(id, typeof m === 'object' ? m : undefined)) continue
-        const label =
-            (typeof m === 'object' && (m.display_name || m.displayName)) || formatModelLabel(id)
-        items.push(withContext({ label, value: id }, readContextWindow(m)))
+        if (!isChatModel(id, row)) continue
+        // `name` is the label only where the row has an `id` too (cohere uses `name` as the id)
+        const named =
+            row?.display_name ||
+            row?.displayName ||
+            row?.wafer?.display_name ||
+            (row?.id && typeof row.name === 'string' && row.name !== row.id ? row.name : '')
+        items.push(toRecord(id, named || formatModelLabel(id), row, now))
     }
     return items
+}
+
+/**
+ * Turns a provider's model list json into model records: one reader for each list shape.
+ * A record holds what the list says (name, release day, tools, reasoning levels, plan
+ * state, api path). Rows that are not chat models are left out.
+ */
+export function parseModelsResponse(
+    parser: ModelsParser,
+    json: any,
+    now: number = Date.now()
+): ModelOption[] {
+    if (!json || typeof json !== 'object') return []
+
+    if (parser === 'openrouter') {
+        const data = Array.isArray(json.data) ? json.data : []
+        const textOnly = data.filter((m: any) => {
+            const out = m?.architecture?.output_modalities
+            return !Array.isArray(out) || out.includes('text')
+        })
+        return withoutListNoise(toOpenRouterModelItems(textOnly, now))
+    }
+    if (parser === 'watsonx') return readWatsonxModels(json, now)
+    if (parser === 'antigravity') return readAntigravityModels(json, now)
+    if (parser === 'copilot') return withoutListNoise(readCopilotModels(json, now))
+    if (parser === 'google') return readGoogleModels(json, now)
+    if (parser === 'anthropic') {
+        const items: ModelOption[] = []
+        for (const m of json.data || []) {
+            if (m?.id) items.push(toRecord(m.id, m.display_name || formatModelLabel(m.id), m, now))
+        }
+        return items
+    }
+    return withoutListNoise(readOpenAIStyleModels(json, now))
 }
 
 /**

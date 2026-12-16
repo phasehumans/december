@@ -1,3 +1,4 @@
+import { getCommandShell } from '@december/tools'
 import { describe, it, expect } from 'bun:test'
 
 import { taskManager } from '../src/task-manager'
@@ -17,6 +18,15 @@ describe('Direct Shell Runner (Unit)', () => {
         expect(result.output).toContain('hello world')
         expect(output).toContain('hello world')
     })
+
+    it.skipIf(getCommandShell()?.name !== 'bash')(
+        'runs in the same shell as the bash tool',
+        async () => {
+            const result = await runDirectCommand('[[ -n "$BASH_VERSION" ]] && echo in-bash')
+            expect(result.exitCode).toBe(0)
+            expect(result.output.trim()).toBe('in-bash')
+        }
+    )
 
     it('captures non-zero exit codes from failed shell commands', async () => {
         const result = await runDirectCommand('ls /nonexistent-dir-for-test-987654321', {})
@@ -46,6 +56,9 @@ describe('Direct Shell Runner (Unit)', () => {
         expect(result.isBackground).toBe(true)
         expect(result.taskId).toBeDefined()
         expect(bgTaskId).toBe(result.taskId!)
+
+        // a command of the user: its end is told to the model, but starts no turn
+        expect(taskManager.getTask(result.taskId!)?.startedBy).toBe('user')
 
         const task = taskManager.getTask(result.taskId!)
         expect(task).toBeDefined()

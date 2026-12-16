@@ -1,6 +1,7 @@
 import React from 'react'
 
 import { ListArt, type ListArtKind } from '@/features/sessions/components/ListParts'
+import { Spinner } from '@/shared/components/ui/Spinner'
 import { cn } from '@/shared/lib/utils'
 
 /**
@@ -26,5 +27,51 @@ export const WorkspaceEmptyState: React.FC<{
         </div>
         <h2 className="text-[15px] font-medium text-[#D6D5C9]">{title}</h2>
         {children && <div className="mt-4 flex flex-col items-center gap-3">{children}</div>}
+    </div>
+)
+
+/**
+ * A cover over a tab that has content while the computer starts or is paused (review W1-A,
+ * W2-A): one title and an optional button. isBusy: the state ends by itself, so the app's
+ * spinner stands before the title. No drawing: the tab is not empty
+ */
+export const WorkspaceCoverState: React.FC<{
+    title: string
+    isBusy?: boolean
+    children?: React.ReactNode
+    className?: string
+}> = ({ title, isBusy = false, children, className }) => (
+    <div
+        data-testid="workspace-cover-state"
+        role="status"
+        className={cn(
+            'flex flex-1 w-full h-full flex-col items-center justify-center bg-[var(--ws-bg,#191919)] px-6 py-10 text-center font-sans select-none',
+            className
+        )}
+    >
+        <div className="flex items-center gap-[9px]">
+            {isBusy && <Spinner className="text-[#B9B8B6]" />}
+            <h2 className="text-[15px] font-medium text-[#D6D5C9]">{title}</h2>
+        </div>
+        {children && <div className="mt-4 flex flex-col items-center gap-3">{children}</div>}
+    </div>
+)
+
+/**
+ * A pane with nothing to print (review W3-A, the log of one process): one grey line in its
+ * middle. No drawing
+ */
+export const WorkspaceEmptyLine: React.FC<{ text: string; className?: string }> = ({
+    text,
+    className,
+}) => (
+    <div
+        data-testid="workspace-empty-line"
+        className={cn(
+            'flex flex-1 w-full h-full items-center justify-center bg-[var(--ws-bg,#191919)] px-6 text-center font-sans text-[13px] text-[#7B7A79] select-none',
+            className
+        )}
+    >
+        {text}
     </div>
 )

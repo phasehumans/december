@@ -355,6 +355,20 @@ describe('slash menu on Home', () => {
         expect(screen.queryByRole('listbox')).toBeNull()
     })
 
+    test('a menu closed with Esc opens again for the next slash', () => {
+        for (const promptBox of [<HomeBox />, <SessionBox />]) {
+            wrap(promptBox)
+            type('/')
+            expect(screen.queryAllByRole('listbox')).toHaveLength(1)
+            press('Escape')
+            expect(screen.queryAllByRole('listbox')).toHaveLength(0)
+            type('')
+            type('/')
+            expect(screen.queryAllByRole('listbox')).toHaveLength(1)
+            cleanup()
+        }
+    })
+
     test('/switch with no saved key offers to add one', () => {
         wrap(<HomeBox />)
         type('/switch')

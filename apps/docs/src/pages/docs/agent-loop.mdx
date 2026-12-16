@@ -77,7 +77,7 @@ The loop stops when the model answers without a tool call. The loop also stops a
 
 ## 1. Inspect
 
-December reads your code before it changes it. In the CLI, December uses `read_file` to read a file. It uses `bash` to run search commands, such as `grep`.
+December reads your code before it changes it. In the CLI, December uses `read_file` to read a file. It uses `bash` to run search commands, such as `grep`. It uses `web_search` and `web_fetch` to read documentation on the web.
 
 December Cloud uses the same tools. The read-only command `december ask` also has `grep_search` to search file contents, `find_files` to find files by name, and `list_dir` to list a folder.
 

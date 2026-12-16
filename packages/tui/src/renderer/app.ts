@@ -3,8 +3,15 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { getReasoningSupportType } from '@december/providers'
-import { CHANGELOG_URL, PROVIDER_BILLING_LINKS, SkillDiscoveryEngine } from '@december/shared'
+import {
+    CHANGELOG_URL,
+    PROVIDER_BILLING_LINKS,
+    SkillDiscoveryEngine,
+    findModelRecord,
+    isPickableModel,
+    modelStateNote,
+    reasoningLevelsFor,
+} from '@december/shared'
 
 import { COMMANDS } from '../commands/commands'
 import {
@@ -68,8 +75,12 @@ import { DiffViewMenuView, DIFF_WINDOW_SIZE, type DiffScope } from './views/diff
 import {
     EffortMenuView,
     type ReasoningLevel,
-    REASONING_OPTIONS,
+    type ReasoningOption,
+    effectiveReasoningLevel,
+    getReasoningSupportType,
     normalizeReasoningLevel,
+    reasoningLabel,
+    reasoningOptions,
 } from './views/effort-menu-view'
 import { FileAutocompleteMenuView, FILE_WINDOW_SIZE } from './views/file-autocomplete-menu-view'
 import { FileViewMenuView } from './views/file-view-menu-view'
@@ -80,7 +91,7 @@ import { LoginMenuView, LOGIN_OPTIONS } from './views/login-menu-view'
 import { McpMenuView, type McpServerMenuItem, type McpViewMode } from './views/mcp-menu-view'
 import { MemoryViewMenuView, type AgentsFileViewItem } from './views/memory-view-menu-view'
 import { type MenuFooterItem } from './views/menu-footer-view'
-import { MessageLineCache } from './views/message-line-cache'
+import { isTurnStart, MessageLineCache } from './views/message-line-cache'
 import { MessageListView, type MessageItem } from './views/message-list-view'
 import {
     ModelSelectMenuView,
@@ -433,8 +444,6 @@ export interface DifferentialAppState {
     authKeyChecking: boolean
     /** /model: the picked model is not available on this key, waiting for y/n */
     modelSwitchConfirm: { failed: ModelItem; fallback: ModelItem } | null
-    /** /model: the picked model cannot use tools, waiting for y/n */
-    modelToolsConfirm: ModelItem | null
     /** /model: `r` is reading the provider's list again */
     modelRefreshing: boolean
     authMenuSelectedIndex: number
@@ -560,6 +569,11 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
     sessionTitle?: string
     configPath?: string
     onSubmit?: (prompt: string) => void
+    /**
+     * starts a turn whose input is the notes of background tasks that ended while the
+     * agent was idle. The notices in the transcript stand for it: no user message is added
+     */
+    onTaskTurn?: (input: string) => void
     onAbort?: () => void
     onExit?: () => void
     onModelSelect?: (model: ModelItem) => void
@@ -796,7 +810,7 @@ export const DEFAULT_SETTINGS: SettingItem[] = [
     { id: 'tool_permission', title: 'Tool permission', value: 'always-proceed' },
     { id: 'pathguard', title: 'Path guard', value: 'on' },
     { id: 'non_workspace', title: 'Files outside workspace', value: 'off' },
-    { id: 'thinking_level', title: 'Thinking level', value: 'fast' },
+    { id: 'thinking_level', title: 'Thinking level', value: 'medium' },
     { id: 'steering_mode', title: 'Steering', value: 'all' },
     { id: 'browser_visible', title: 'Browser window', value: 'on' },
     { id: 'notify', title: 'Notify me', value: 'off' },
@@ -864,6 +878,9 @@ export class DifferentialApp {
     /** task notices that arrived mid-turn; shown when the turn ends */
     private pendingTaskNotices: MessageItem[] = []
     private onSubmitCallback?: (prompt: string) => void
+    private onTaskTurnCallback?: (input: string) => void
+    /** prompts whose handler has not returned yet: a turn, or the steps before it starts */
+    private submitsInFlight = 0
     private onAbortCallback?: () => void
     private onExitCallback?: () => void
     private onModelSelectCallback?: (model: ModelItem) => void
@@ -1004,7 +1021,23 @@ export class DifferentialApp {
         this.scheduleFrame =
             options?.scheduleFrame ?? (isTestEnv ? null : (callback) => setImmediate(callback))
         this.virtualizeHistory = this.scheduleFrame !== null
-        this.onSubmitCallback = options?.onSubmit
+        const onSubmit = options?.onSubmit
+        if (onSubmit) {
+            // counted, so a task turn does not start in the moment between a prompt and its turn
+            this.onSubmitCallback = (prompt: string) => {
+                this.submitsInFlight++
+                let result: unknown
+                try {
+                    result = onSubmit(prompt)
+                } finally {
+                    // no catch here: a handler that fails is reported as it was before
+                    void Promise.resolve(result).finally(() => {
+                        this.submitsInFlight--
+                    })
+                }
+            }
+        }
+        this.onTaskTurnCallback = options?.onTaskTurn
         this.onAbortCallback = options?.onAbort
         this.onExitCallback = options?.onExit
         this.onModelSelectCallback = options?.onModelSelect
@@ -1059,8 +1092,13 @@ export class DifferentialApp {
         this.workspaceFiles = options?.workspaceFiles ? [...options.workspaceFiles] : []
         this.recentFiles = options?.recentFiles ? new Set(options.recentFiles) : new Set<string>()
 
-        const initialThinking = options?.thinkingLevel || 'fast'
-        const initialEffortIdx = REASONING_OPTIONS.findIndex((opt) => opt.value === initialThinking)
+        // the saved level as it is (Low to Max). The old speeds still read: fast is low
+        const initialThinking =
+            options?.thinkingLevel === 'off'
+                ? 'off'
+                : normalizeReasoningLevel(options?.thinkingLevel)
+        // the row of the menu is set when the menu opens: the levels are those of the model
+        const initialEffortIdx = 0
 
         this.state = {
             input: '',
@@ -1169,7 +1207,6 @@ export class DifferentialApp {
             authKeyError: null,
             authKeyChecking: false,
             modelSwitchConfirm: null,
-            modelToolsConfirm: null,
             modelRefreshing: false,
             authMenuSelectedIndex: 0,
             authConfirmDeleteValue: null,
@@ -2891,11 +2928,11 @@ export class DifferentialApp {
         this.state.activeOverlay = 'none'
         this.state.overlayHistory = []
 
-        // Auto-adjust reasoning support on model switch
-        const support = getReasoningSupportType(selected.value)
-        if (support === 'controllable') {
+        // a model with levels never stays at "off" after a switch. A saved level the new
+        // model does not have is not changed: it runs at the nearest level the model has
+        if (this.effortLevels().length > 0) {
             if (!this.state.thinkingLevel || this.state.thinkingLevel === 'off') {
-                void this.commitThinkingLevel('fast')
+                void this.commitThinkingLevel('medium')
             }
         }
 
@@ -3290,6 +3327,55 @@ export class DifferentialApp {
         this.state.messages.push(...this.pendingTaskNotices)
         this.pendingTaskNotices = []
         if (!this.state.isReadingMode) this.state.scrollOffset = undefined
+    }
+
+    /**
+     * Whether a background task that ended may start a turn now: the agent is idle, no
+     * prompt, question, plan review or menu is open, and the user is not writing a prompt
+     * (the turn of that prompt takes the note with it).
+     */
+    canStartTaskTurn(): boolean {
+        return (
+            Boolean(this.onTaskTurnCallback) &&
+            !this.state.isStreaming &&
+            this.submitsInFlight === 0 &&
+            this.state.activeOverlay === 'none' &&
+            !this.state.pendingQuestions &&
+            !this.state.pendingPlan &&
+            !this.state.pendingModelFallback &&
+            !this.updateInProgress &&
+            this.state.isAuthenticated !== false &&
+            this.state.promptQueue.length === 0 &&
+            this.state.input.trim().length === 0
+        )
+    }
+
+    /**
+     * Starts a turn with the notes of ended background tasks as its input. Their notices
+     * are already in the transcript: the first of them opens the turn, where a prompt of
+     * the user would be. Returns false when a turn cannot start now.
+     */
+    startTaskTurn(input: string): boolean {
+        if (!input.trim() || !this.canStartTaskTurn()) return false
+        this.flushTaskNotices()
+        const messages = this.state.messages
+        let first = messages.length
+        while (first > 0 && messages[first - 1]?.role === 'task_notice') first--
+        if (first < messages.length) {
+            messages[first]!.startsTurn = true
+        } else {
+            // something was written after the notices: the turn still needs its first line
+            messages.push({
+                role: 'task_notice',
+                content: 'Background task finished',
+                tone: 'muted',
+                startsTurn: true,
+            })
+        }
+        if (!this.state.isReadingMode) this.state.scrollOffset = undefined
+        this.render()
+        this.onTaskTurnCallback?.(input)
+        return true
     }
 
     /** runs a 1s re-render while the tasks overlay shows a running task */
@@ -4655,7 +4741,8 @@ export class DifferentialApp {
 
         if (cmd === 'effort' || cmd === 'reasoning') {
             const rawModel = this.state.activeModel || this.state.modelLabel
-            const support = getReasoningSupportType(rawModel)
+            const options = this.effortOptions()
+            const support = this.effortSupport()
 
             if (args) {
                 const lower = args.toLowerCase().trim()
@@ -4664,15 +4751,23 @@ export class DifferentialApp {
                     'fast',
                     'deep',
                     'off',
+                    'minimal',
                     'low',
                     'medium',
                     'high',
-                    'minimal',
+                    'xhigh',
+                    'extra high',
+                    'max',
                 ]
                 if (validArgs.includes(lower)) {
                     const normalized = normalizeReasoningLevel(lower)
-                    const label = normalized.charAt(0).toUpperCase() + normalized.slice(1)
-                    void this.commitThinkingLevel(normalized).then((saved) => {
+                    // a level the model does not have runs at the nearest one it has
+                    const runs =
+                        normalized === 'off'
+                            ? undefined
+                            : effectiveReasoningLevel(this.effortLevels(), normalized)
+                    const label = reasoningLabel(runs ?? normalized)
+                    void this.commitThinkingLevel(runs ?? normalized).then((saved) => {
                         if (!saved) return
                         if (support === 'none') {
                             this.showToast(
@@ -4690,15 +4785,16 @@ export class DifferentialApp {
                     })
                     return
                 } else {
-                    this.showToast('Invalid reasoning level. Valid options: fast, deep', 'error')
+                    const names = options.map((o) => o.value).join(', ')
+                    this.showToast(
+                        `Invalid reasoning level. Valid options: ${names || 'low, medium, high'}`,
+                        'error'
+                    )
                     return
                 }
             }
 
-            this.state.activeOverlay = 'effort'
-            const normalized = normalizeReasoningLevel(this.state.thinkingLevel)
-            const idx = REASONING_OPTIONS.findIndex((opt) => opt.value === normalized)
-            this.state.effortSelectedIndex = idx >= 0 ? idx : 0
+            this.openEffortMenu()
             this.render()
             return
         }
@@ -5238,10 +5334,53 @@ export class DifferentialApp {
     /** Show a reasoning level in the state, the effort menu and the settings row */
     private showThinkingLevel(level: string): void {
         this.state.thinkingLevel = level
-        const idx = REASONING_OPTIONS.findIndex((opt) => opt.value === level)
+        const idx = this.effortOptions().findIndex((opt) => opt.value === level)
         if (idx >= 0) this.state.effortSelectedIndex = idx
         const setting = this.state.settings.find((s) => s.id === 'thinking_level')
         if (setting) setting.value = level
+    }
+
+    /** the record of the model in use, from the list of its provider */
+    private activeModelRecord(): ModelItem | undefined {
+        return findModelRecord(this.state.models, this.state.activeModel)
+    }
+
+    /**
+     * The reasoning levels of the model in use, lowest first: the levels its provider lists
+     * for it, else the levels of its family. Empty for a model with no level to set.
+     */
+    private effortLevels(): ReturnType<typeof reasoningLevelsFor> {
+        return reasoningLevelsFor({
+            provider: this.state.selectedProvider,
+            model: this.state.activeModel || this.state.modelLabel,
+            levels: this.activeModelRecord()?.levels,
+        })
+    }
+
+    /** the rows of the reasoning menu for the model in use */
+    private effortOptions(): ReasoningOption[] {
+        return reasoningOptions(this.effortLevels())
+    }
+
+    private effortSupport(): 'controllable' | 'fixed' | 'none' {
+        return getReasoningSupportType(
+            this.state.activeModel || this.state.modelLabel,
+            this.effortLevels()
+        )
+    }
+
+    /** the level the model in use runs at: the saved level, or the nearest one it has */
+    private currentEffort(): ReturnType<typeof effectiveReasoningLevel> {
+        if (this.state.thinkingLevel === 'off') return undefined
+        return effectiveReasoningLevel(this.effortLevels(), this.state.thinkingLevel)
+    }
+
+    /** opens the reasoning menu on the row of the level in use */
+    private openEffortMenu(): void {
+        this.state.activeOverlay = 'effort'
+        const current = this.currentEffort()
+        const idx = this.effortOptions().findIndex((opt) => opt.value === current)
+        this.state.effortSelectedIndex = idx >= 0 ? idx : 0
     }
 
     /**
@@ -5711,9 +5850,9 @@ export class DifferentialApp {
         }
 
         if (overlay === 'effort') {
-            const rawModel = this.state.activeModel || this.state.modelLabel
-            const support = getReasoningSupportType(rawModel)
-            if (support === 'none' || support === 'fixed') {
+            const effortRows = this.effortOptions()
+            const support = this.effortSupport()
+            if (support === 'none' || support === 'fixed' || effortRows.length === 0) {
                 if (key === '\x1b' || key === '\r' || key === '\n' || key === ' ') {
                     this.state.activeOverlay = 'none'
                     this.render()
@@ -5723,21 +5862,20 @@ export class DifferentialApp {
 
             if (key === '\x1b[A' || key === 'k') {
                 this.state.effortSelectedIndex =
-                    (this.state.effortSelectedIndex - 1 + REASONING_OPTIONS.length) %
-                    REASONING_OPTIONS.length
+                    (this.state.effortSelectedIndex - 1 + effortRows.length) % effortRows.length
                 this.render()
                 return
             }
 
             if (key === '\x1b[B' || key === 'j') {
                 this.state.effortSelectedIndex =
-                    (this.state.effortSelectedIndex + 1) % REASONING_OPTIONS.length
+                    (this.state.effortSelectedIndex + 1) % effortRows.length
                 this.render()
                 return
             }
 
             if (key === '\r' || key === '\n' || key === ' ') {
-                const selected = REASONING_OPTIONS[this.state.effortSelectedIndex]
+                const selected = effortRows[this.state.effortSelectedIndex]
                 if (selected) {
                     this.state.activeOverlay = 'none'
                     this.state.overlayHistory = []
@@ -5891,10 +6029,7 @@ export class DifferentialApp {
                     }
                     if (current.id === 'thinking_level') {
                         this.state.overlayHistory.push('settings')
-                        this.state.activeOverlay = 'effort'
-                        const normalized = normalizeReasoningLevel(this.state.thinkingLevel)
-                        const idx = REASONING_OPTIONS.findIndex((opt) => opt.value === normalized)
-                        this.state.effortSelectedIndex = idx >= 0 ? idx : 0
+                        this.openEffortMenu()
                         this.render()
                         return
                     }
@@ -6768,22 +6903,9 @@ export class DifferentialApp {
             const models = this.state.models
             const filtered = ModelSelectMenuView.getFilteredModels(
                 models,
-                this.state.modelSearchQuery
+                this.state.modelSearchQuery,
+                this.state.activeModel
             )
-
-            if (this.state.modelToolsConfirm) {
-                const target = this.state.modelToolsConfirm
-                if (key === 'y' || key === 'Y' || key === '\r' || key === '\n') {
-                    this.state.modelToolsConfirm = null
-                    this.applyModelSelection(target)
-                    return
-                }
-                if (key === 'n' || key === 'N' || key === '\x1b') {
-                    this.state.modelToolsConfirm = null
-                    this.render()
-                }
-                return
-            }
 
             if (this.state.modelSwitchConfirm) {
                 const pending = this.state.modelSwitchConfirm
@@ -6861,6 +6983,16 @@ export class DifferentialApp {
             if (key === '\r' || key === '\n') {
                 const selected = filtered[this.state.modelSelectedIndex]
                 if (!selected) return
+                // a grey row cannot be picked: say why, in the provider's words when it gave any
+                if (!isPickableModel(selected)) {
+                    const why = modelStateNote(selected) || 'not available'
+                    this.showToast(
+                        `${selected.label} is ${why}${selected.note ? `: ${selected.note}` : '.'}`,
+                        'error'
+                    )
+                    this.render()
+                    return
+                }
                 const check = this.onCheckModelCallback?.(selected)
                 if (check && !check.available) {
                     if (check.fallback) {
@@ -6874,12 +7006,6 @@ export class DifferentialApp {
                             'error'
                         )
                     }
-                    this.render()
-                    return
-                }
-                // decision 2c: a model without tools is allowed, after an inline confirm
-                if (selected.tools === false) {
-                    this.state.modelToolsConfirm = selected
                     this.render()
                     return
                 }
@@ -9292,6 +9418,11 @@ export class DifferentialApp {
     }
 
     drainPromptQueue(): boolean {
+        // a `!` command ends without finishStream(): show the notices it held back
+        if (!this.state.isStreaming && this.pendingTaskNotices.length > 0) {
+            this.flushTaskNotices()
+            this.render()
+        }
         if (this.state.isStreaming || this.state.promptQueue.length === 0) {
             return false
         }
@@ -9471,7 +9602,7 @@ export class DifferentialApp {
         const messages = this.state.messages
         for (let i = messages.length - 1; i >= 0; i--) {
             const m = messages[i]!
-            if (m.role === 'user') return true
+            if (isTurnStart(m)) return true
             if (m.role === 'error') return false
             if (
                 m.role === 'assistant' &&
@@ -9492,7 +9623,7 @@ export class DifferentialApp {
         const durationMs = Math.max(0, now - this.streamStartTime - paused)
         const messages = this.state.messages
         let start = messages.length
-        while (start > 0 && messages[start - 1]?.role !== 'user') start--
+        while (start > 0 && !isTurnStart(messages[start - 1])) start--
         const turn = messages.slice(start)
         if (turn.length === 0) return
         // An interrupted turn already ends with the interrupt notice
@@ -10244,10 +10375,10 @@ export class DifferentialApp {
                 activeModel: this.state.activeModel,
                 modelLabel: this.state.modelLabel,
                 isAuthenticated: this.state.isAuthenticated,
-                isDeepEffort:
-                    normalizeReasoningLevel(this.state.thinkingLevel) === 'deep' &&
-                    getReasoningSupportType(this.state.activeModel || this.state.modelLabel) ===
-                        'controllable',
+                effortLabel: (() => {
+                    const level = this.currentEffort()
+                    return level ? reasoningLabel(level) : undefined
+                })(),
                 authMethod: this.state.authMethod,
                 contextTokens: this.getEffectiveContextTokens(),
                 maxContextTokens: this.state.maxContextTokens,
@@ -10306,10 +10437,10 @@ export class DifferentialApp {
             } else if (overlay === 'diff') {
                 naturalHeight = DiffViewMenuView.getHeight(this.state.diffFiles.length)
             } else if (overlay === 'effort') {
-                const support = getReasoningSupportType(
-                    this.state.activeModel || this.state.modelLabel
+                naturalHeight = EffortMenuView.getHeight(
+                    this.effortSupport(),
+                    this.effortLevels().length
                 )
-                naturalHeight = EffortMenuView.getHeight(support)
             } else if (overlay === 'login') {
                 naturalHeight = LoginMenuView.getHeight(this.state.loginConfirmSwitch)
             } else if (overlay === 'session') {
@@ -10464,7 +10595,6 @@ export class DifferentialApp {
                               fallbackLabel: this.state.modelSwitchConfirm.fallback.label,
                           }
                         : null,
-                    confirmNoTools: this.state.modelToolsConfirm?.value ?? null,
                     refreshing: this.state.modelRefreshing,
                 })
             } else if (overlay === 'tasks') {
@@ -10537,9 +10667,6 @@ export class DifferentialApp {
                     cursorLineIndex: this.state.diffCursorLineIndex,
                 })
             } else if (overlay === 'effort') {
-                const support = getReasoningSupportType(
-                    this.state.activeModel || this.state.modelLabel
-                )
                 EffortMenuView.render(this.screen.backBuffer, {
                     x: 0,
                     y: overlayY,
@@ -10548,7 +10675,8 @@ export class DifferentialApp {
                     modelLabel: this.state.modelLabel || this.state.activeModel,
                     currentLevel: this.state.thinkingLevel,
                     selectedIndex: this.state.effortSelectedIndex,
-                    reasoningSupport: support,
+                    levels: this.effortLevels(),
+                    reasoningSupport: this.effortSupport(),
                 })
             } else if (overlay === 'login') {
                 LoginMenuView.render(this.screen.backBuffer, {

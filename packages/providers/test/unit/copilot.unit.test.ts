@@ -1,13 +1,56 @@
 import { describe, it, expect } from 'vitest'
 
-import { copilotProvider, CopilotProvider, resolveCopilotModel } from '../../src/providers/copilot'
+import {
+    copilotProvider,
+    CopilotProvider,
+    COPILOT_FALLBACK_MODEL,
+} from '../../src/providers/copilot'
 
 describe('Copilot Provider (Unit)', () => {
-    it('resolves model aliases correctly', () => {
-        expect(resolveCopilotModel('copilot/gpt-4o')).toBe('gpt-4o')
-        expect(resolveCopilotModel('gpt-4o-mini')).toBe('gpt-4o-mini')
-        expect(resolveCopilotModel('claude-3.5-sonnet')).toBe('claude-3.5-sonnet')
-        expect(resolveCopilotModel()).toBe('gpt-4o')
+    /** the model id of the request a mock client receives */
+    const requestModelFor = async (modelOptions?: Record<string, any>) => {
+        let model: unknown
+        const client: any = {
+            chat: {
+                completions: {
+                    create: async (payload: any) => {
+                        model = payload.model
+                        return (async function* () {
+                            // an empty answer
+                        })()
+                    },
+                },
+            },
+        }
+        const provider = copilotProvider('test-copilot-token', { customClient: client })
+        for await (const _chunk of provider.stream(
+            [{ role: 'user', content: 'hi' }],
+            undefined,
+            undefined,
+            modelOptions
+        )) {
+            // drain
+        }
+        return model
+    }
+
+    it('sends the picked model id as it is', async () => {
+        for (const id of [
+            'gpt-4o',
+            'gpt-4o-mini',
+            'claude-3.5-sonnet',
+            'gpt-5.5',
+            'gemini-3.1-pro-preview',
+            'some-new-model-2026-12-01',
+        ]) {
+            expect(await requestModelFor({ model: id })).toBe(id)
+        }
+    })
+
+    it('uses the fallback model only when no model is given', async () => {
+        expect(COPILOT_FALLBACK_MODEL).toBe('gpt-4o')
+        expect(await requestModelFor()).toBe(COPILOT_FALLBACK_MODEL)
+        expect(await requestModelFor({})).toBe(COPILOT_FALLBACK_MODEL)
     })
 
     it('instantiates CopilotProvider class wrapper and LLMProvider correctly', () => {
@@ -75,7 +118,7 @@ describe('Copilot Provider (Unit)', () => {
             [{ role: 'user', content: 'Say hi' }],
             undefined,
             'You are a helpful assistant',
-            { model: 'copilot/gpt-4o' }
+            { model: 'gpt-4o' }
         )
 
         const chunks = []

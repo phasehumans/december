@@ -12,6 +12,8 @@ import {
     webQuery,
 } from '../../utils/tool-kind'
 
+import { isTurnStart } from './message-line-cache'
+
 import type { FormattedLine, TextSegment } from './markdown'
 import type { MessageItem } from './message-list-view'
 
@@ -161,7 +163,7 @@ export function parseRetryStatus(
 
 function currentTurn(messages: MessageItem[]): MessageItem[] {
     let start = messages.length
-    while (start > 0 && messages[start - 1]?.role !== 'user') start--
+    while (start > 0 && !isTurnStart(messages[start - 1])) start--
     return messages.slice(start)
 }
 

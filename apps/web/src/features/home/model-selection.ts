@@ -36,15 +36,27 @@ interface ModelSelectionState extends ModelChoice {
     lastOwnKey: { model: string; provider: string } | null
     /** the last Claude model used on credits, so the switch back from a key restores it */
     lastWalletModel: string
+    /** the levels the saved keys state for their models, by `provider:model` */
+    keyLevels: Record<string, ReasoningLevel[]>
+    setKeyLevels: (levels: Record<string, ReasoningLevel[]>) => void
     select: (selection: ModelChoice) => void
     setLevel: (level: ReasoningLevel) => void
     applyDefault: (selection: ModelChoice) => void
     reset: () => void
 }
 
-/** the levels of a model; none for a model with no reasoning control */
-export const levelsForModel = (provider: string, model: string) =>
-    model ? reasoningLevelsFor({ provider, model }) : []
+/** the key of a model of a saved key in `keyLevels` */
+export const keyLevelsKey = (provider: string, model: string) => `${provider}:${model}`
+
+/**
+ * The levels of a model; none for a model with no reasoning control. The levels a saved
+ * key states for the model win over the levels of its family.
+ */
+export const levelsForModel = (
+    provider: string,
+    model: string,
+    stated?: readonly ReasoningLevel[]
+) => (model ? reasoningLevelsFor({ provider, model, levels: stated }) : [])
 
 /**
  * A pick, as the state it leaves. Credits keep a Claude model (another model, or none,
@@ -69,7 +81,13 @@ const toChoice = (selection: ModelChoice, state: ModelSelectionState) => {
                       lastWalletModel: model,
                   }
               })()
-    const levels = levelsForModel(choice.provider, choice.model)
+    const levels = levelsForModel(
+        choice.provider,
+        choice.model,
+        choice.source === 'OWN_KEY'
+            ? state.keyLevels[keyLevelsKey(choice.provider, choice.model)]
+            : undefined
+    )
     return {
         ...choice,
         level: levels.length > 0 ? fitReasoningLevel(levels, state.level) : state.level,
@@ -82,6 +100,7 @@ const START = {
     userChosen: false,
     lastOwnKey: null,
     lastWalletModel: DEFAULT_WALLET_MODEL,
+    keyLevels: {} as Record<string, ReasoningLevel[]>,
 }
 
 /**
@@ -93,9 +112,11 @@ export const useModelSelection = create<ModelSelectionState>()((set) => ({
     ...START,
     select: (selection) => set((state) => ({ ...toChoice(selection, state), userChosen: true })),
     setLevel: (level) => set({ level }),
+    setKeyLevels: (keyLevels) => set({ keyLevels }),
     applyDefault: (selection) =>
         set((state) => (state.userChosen ? state : { ...state, ...toChoice(selection, state) })),
-    reset: () => set({ ...START }),
+    // the levels of the saved keys are not a choice of the user: a reset keeps them
+    reset: () => set((state) => ({ ...START, keyLevels: state.keyLevels })),
 }))
 
 export const getModelSelection = () => {

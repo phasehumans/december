@@ -8,6 +8,7 @@ import { ManageTaskTool } from './manage_task'
 import { ReadFileTool } from './read'
 import { SearchToolsTool } from './search_tools'
 import { UpdatePlanTool } from './update_plan'
+import { WebFetchTool } from './web_fetch'
 import { WebSearchTool } from './web_search'
 import { EnterWorktreeTool, ExitWorktreeTool } from './worktree'
 import { WriteFileTool } from './write'
@@ -29,6 +30,7 @@ export * from './update_plan'
 export * from './browser'
 export * from './browser_action'
 export * from './web_search'
+export * from './web_fetch'
 export * from './diff_preview'
 export * from './fuzzy_patch'
 export * from './deferred-registry'
@@ -42,23 +44,24 @@ export { Type, type Static } from '@sinclair/typebox'
 
 export const FOUNDATIONAL_TOOLS = [ReadFileTool, WriteFileTool, EditFileTool, BashTool]
 
-// search_tools is the only way the agent can activate DEFERRED_TOOLS and non-eager MCP tools
+// search_tools is the only way the agent can activate DEFERRED_TOOLS and non-eager MCP tools.
+// manage_task is always loaded: the bash tool moves a long command to the background and
+// tells the model to read it with manage_task, so the model must have it at that moment.
+// web_search and web_fetch are always loaded too: the model reads docs and error pages
+// with them, and a tool it must find first is a tool it does not use.
 export const CORE_TOOLS = [
     ReadFileTool,
     WriteFileTool,
     EditFileTool,
     BashTool,
+    ManageTaskTool,
+    WebSearchTool,
+    WebFetchTool,
     SearchToolsTool,
     UpdatePlanTool,
 ]
 
-export const DEFERRED_TOOLS = [
-    ManageTaskTool,
-    BrowserTool,
-    BrowserActionTool,
-    WebSearchTool,
-    EditDiffTool,
-]
+export const DEFERRED_TOOLS = [BrowserTool, BrowserActionTool, EditDiffTool]
 
 // Pre-register standard deferred tools in defaultDeferredRegistry
 defaultDeferredRegistry.register(BrowserTool, {
@@ -79,14 +82,6 @@ defaultDeferredRegistry.register(BrowserActionTool, {
         'ui',
         'localhost',
     ],
-})
-defaultDeferredRegistry.register(WebSearchTool, {
-    category: 'web',
-    keywords: ['search', 'google', 'duckduckgo', 'tavily', 'internet', 'docs', 'websearch'],
-})
-defaultDeferredRegistry.register(ManageTaskTool, {
-    category: 'task',
-    keywords: ['task', 'background', 'kill', 'status', 'process', 'pid', 'manage_task'],
 })
 defaultDeferredRegistry.register(EnterWorktreeTool, {
     category: 'git',

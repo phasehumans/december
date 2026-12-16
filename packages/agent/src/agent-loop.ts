@@ -1,25 +1,30 @@
 import util from 'util'
 
 import {
-    classifyProviderError,
     isContextOverflowError,
     parseContextLimitFromError,
     pickCatalogModel,
+    readFailure,
     rememberContextWindow,
     supportsModelThinking,
 } from '@december/providers'
 import {
     cleanToolImages,
+    defaultReasoningLevelFor,
+    describeFailure,
+    failureCode,
+    fitReasoningLevel,
+    isModelFailure,
+    isToolErrorText,
     isToolOutput,
     normalizeReasoningLevel,
+    readReasoningLevels,
     safeParseJson,
-    formatInsufficientCreditsNotice,
-    formatRateLimitNotice,
     getCleanProviderDisplayName,
 } from '@december/shared'
 import pRetry, { AbortError } from 'p-retry'
 
-import { Agent } from './agent'
+import { Agent, TOOL_NOT_RUN_TEXT } from './agent'
 import { NoopTracer } from './telemetry/noop-tracer'
 import { trimToolSchema } from './utils/schema-trimmer'
 import { toolImagesForModel } from './utils/tool-images'
@@ -27,6 +32,9 @@ import { toolImagesForModel } from './utils/tool-images'
 import type {
     AgentEvent,
     AgentMessage,
+    FailureSource,
+    FailureSurface,
+    PickableReasoningLevel,
     ReasoningLevel,
     ToolCall,
     ToolImage,
@@ -40,16 +48,31 @@ function isTracing(agent: Agent): boolean {
     return Boolean(agent.tracer) && !(agent.tracer instanceof NoopTracer)
 }
 
+/** the reasoning levels the provider lists for the model of the session, when it lists any */
+function statedReasoningLevels(agent: Agent): PickableReasoningLevel[] | undefined {
+    return readReasoningLevels(
+        (agent.modelOptions as { reasoningLevels?: unknown } | undefined)?.reasoningLevels
+    )
+}
+
 /** Applies the per-call limits (model support, thinking turned off) to the turn's level */
 function resolveThinkingLevel(agent: Agent, turnLevel: ThinkingLevel): ThinkingLevel {
+    if (agent.thinkingLevel === 'off' || turnLevel === 'off') return 'off'
+    // the provider's own list of levels wins over the name of the model: the level the
+    // user picked goes out as it is, or as the nearest level the model has
+    const stated = statedReasoningLevels(agent)
+    if (stated) return fitReasoningLevel(stated, turnLevel) ?? 'off'
     const modelName = (agent.modelOptions as any)?.model
     const modelSupportsThinking = modelName ? supportsModelThinking(modelName) : true
-    return modelSupportsThinking && agent.thinkingLevel !== 'off' ? turnLevel : 'off'
+    return modelSupportsThinking ? turnLevel : 'off'
 }
 
 export function getAdaptiveThinkingLevel(
     messages: AgentMessage[],
-    configuredLevel?: string
+    configuredLevel?: string,
+    model?: string,
+    /** the levels the provider lists for the model, when it lists any */
+    levels?: readonly string[] | null
 ): ThinkingLevel {
     const userMsgs = messages.filter((m) => m.role === 'user' && !m.isUI)
     if (userMsgs.length === 0) return 'off'
@@ -63,8 +86,8 @@ export function getAdaptiveThinkingLevel(
     if (text.startsWith('/')) return 'off'
 
     // the level the user picked; the old cli speeds read as levels (fast is low, deep
-    // is high). no level runs at low
-    return normalizeReasoningLevel(configuredLevel) ?? 'low'
+    // is high). no level runs at the default of the model (medium where it has levels)
+    return normalizeReasoningLevel(configuredLevel) ?? defaultReasoningLevelFor(model, levels)
 }
 
 /** a level that reasons more than the lightest one: the status reads "Thinking..." */
@@ -293,6 +316,7 @@ export const READ_ONLY_TOOLS = new Set([
     'find_files',
     'grep_search',
     'web_search',
+    'web_fetch',
     'browser',
     'ask_question',
 ])
@@ -451,7 +475,12 @@ async function runInnerLoop(
     let askedForReply = false
     // One thinking level for every model call of this user turn: a level change between
     // calls in the tool loop invalidates the provider's prompt cache
-    const turnThinkingLevel = getAdaptiveThinkingLevel(agent.messages, agent.thinkingLevel)
+    const turnThinkingLevel = getAdaptiveThinkingLevel(
+        agent.messages,
+        agent.thinkingLevel,
+        (agent.modelOptions as { model?: string } | undefined)?.model,
+        statedReasoningLevels(agent)
+    )
 
     while (!isDone && turnCount < MAX_TURNS_PER_RUN && !signal.aborted) {
         turnCount++
@@ -780,12 +809,22 @@ async function streamAssistantResponse(
                 const effectiveThinkingLevel = resolveThinkingLevel(
                     agent,
                     options?.turnThinkingLevel ??
-                        getAdaptiveThinkingLevel(agent.messages, agent.thinkingLevel)
+                        getAdaptiveThinkingLevel(
+                            agent.messages,
+                            agent.thinkingLevel,
+                            (agent.modelOptions as { model?: string } | undefined)?.model,
+                            statedReasoningLevels(agent)
+                        )
                 )
 
                 const providerModelOptions = {
                     ...agent.modelOptions,
                     thinkingLevel: effectiveThinkingLevel,
+                    // OpenAI's Responses API takes it as the prompt cache key, so the steps
+                    // of one session reach the same cache. 'default' is no session
+                    ...(agent.sessionId && agent.sessionId !== 'default'
+                        ? { sessionId: agent.sessionId }
+                        : {}),
                 }
 
                 loggedMessages = dialogueMessages
@@ -1167,108 +1206,52 @@ async function streamAssistantResponse(
         let errorProvider: string | undefined
         let errorHint: string | undefined
 
-        // issue #619: the kind comes from the http status and the provider's error code
+        // One failure record for every surface: the kind comes from the status, the
+        // provider's code and its own sentence. The words come from describeFailure.
         const providerId = (agent.llm?.id || '').toLowerCase().trim()
         const currentModel: string | undefined = (agent.modelOptions as any)?.model
         const providerName = getCleanProviderDisplayName(agent.llm?.id, currentModel)
-        let { kind } = classifyProviderError(error, currentModel)
-        if (kind === 'unknown') {
-            // errors raised mid-stream carry no status; keep the few plain-text signals we trust
-            const lower = errorMsg.toLowerCase()
-            if (lower.includes('insufficient credits') || /\b402\b/.test(lower)) kind = 'no_credits'
-            else if (/\b429\b|rate limit|quota/.test(lower)) kind = 'rate_limit'
-            else if (lower.includes('session expired')) kind = 'bad_key'
-            else if (lower.includes('timed out') || lower.includes('etimedout')) kind = 'timeout'
+        // what the runtime knows about the model: its name, what pays, its list (see modelFacts)
+        const facts = ((agent.modelOptions as any)?.modelFacts || {}) as {
+            name?: string
+            source?: FailureSource
+            listed?: boolean
+            customBaseUrl?: boolean
+            /** where the text shows: the cloud worker sets 'web' */
+            surface?: FailureSurface
         }
-
-        // a request longer than the model takes: the web offers a new session for it
-        const tooLong =
-            /prompt is too long|context (length|window)|maximum context|too many tokens|input is too long/i.test(
-                errorMsg
-            )
-
-        switch (kind) {
-            case 'no_credits': {
-                errorCode = 'NO_CREDITS'
-                errorProvider = providerId
-                const notice = formatInsufficientCreditsNotice(providerId, currentModel, errorMsg)
-                if (!errorMsg.includes(notice)) {
-                    errorMsg = `${notice}\n${errorMsg}`
-                }
-                break
-            }
-            case 'model_unavailable': {
-                const failed = currentModel || 'the selected model'
-                // D5: never offer the model that failed. The cli swaps in the best model from
-                // the provider's live list before it shows the confirm.
-                const fallback = currentModel
-                    ? pickCatalogModel(providerId, [currentModel])
-                    : undefined
-                errorCode = 'MODEL_UNAVAILABLE'
-                errorModel = failed
-                errorFallbackModel = fallback
-                errorProvider = providerId
-                errorHint = fallback
-                    ? `Press [Enter] to switch to '${fallback}' & retry · [m] /model · [Esc] dismiss`
-                    : 'Pick an available model with `/model` or change provider with `/switch`.'
-                errorMsg = `Model '${failed}' is not available on ${providerName} for this key.\n${errorMsg}`
-                break
-            }
-            case 'bad_key':
-                errorCode = 'BAD_KEY'
-                errorProvider = providerId
-                errorHint =
-                    providerId === 'december' || providerId === 'december_proxy'
-                        ? 'Run `/login` to sign in to December again.'
-                        : `Run \`/login\` to enter a new ${providerName} key.`
-                errorMsg = `${providerName} rejected the API key or session.\n${errorMsg}`
-                break
-            case 'forbidden':
-                errorCode = 'FORBIDDEN'
-                errorProvider = providerId
-                errorHint = `Check billing, region and key permissions in your ${providerName} account, or change provider with \`/switch\`.`
-                errorMsg = `${providerName} accepted the key but refused the request.\n${errorMsg}`
-                break
-            case 'rate_limit': {
-                errorCode = 'RATE_LIMITED'
-                errorProvider = providerId
-                const notice = formatRateLimitNotice(providerId, currentModel, errorMsg)
-                if (!errorMsg.includes(notice)) {
-                    errorMsg = `${notice}\n${errorMsg}`
-                }
-                break
-            }
-            case 'endpoint_not_found':
-                errorCode = 'ENDPOINT_NOT_FOUND'
-                errorProvider = providerId
-                errorHint = `Check the base URL for ${providerName}, or change provider with \`/switch\`.`
-                errorMsg = `${providerName} returned 404 Not Found for the request URL.\n${errorMsg}`
-                break
-            case 'bad_request':
-                errorCode = tooLong ? 'CONTEXT_TOO_LONG' : 'BAD_REQUEST'
-                errorProvider = providerId
-                errorMsg = `${providerName} rejected the request as invalid.\n${errorMsg}`
-                break
-            case 'overloaded':
-                errorCode = 'OVERLOADED'
-                errorProvider = providerId
-                errorMsg =
-                    'This model is currently experiencing high demand or capacity limits from the provider. Spikes in demand are usually temporary. Please try again in a few moments or switch to a different model with `/model`.\n' +
-                    errorMsg
-                break
-            case 'timeout':
-                errorCode = 'TIMEOUT'
-                errorProvider = providerId
-                errorMsg =
-                    `${errorMsg}\n` +
-                    'The model took too long to respond. Please try again or switch to a faster model using `/model`.'
-                break
-            default:
-                if (tooLong) {
-                    errorCode = 'CONTEXT_TOO_LONG'
-                    errorProvider = providerId
-                }
-                break
+        // D5: never offer the model that failed. The cli swaps in the best model from the
+        // provider's live list before it shows the confirm.
+        const catalogFallback = currentModel
+            ? pickCatalogModel(providerId, [currentModel])
+            : undefined
+        const failure = readFailure(error, {
+            provider: providerId,
+            providerName,
+            model: currentModel,
+            modelName: facts.name,
+            source:
+                facts.source ||
+                (providerId === 'december' || providerId === 'december_proxy'
+                    ? 'credits'
+                    : undefined),
+            listed: facts.listed,
+            customBaseUrl: facts.customBaseUrl,
+            ...(catalogFallback
+                ? { fallback: { model: catalogFallback, name: catalogFallback } }
+                : {}),
+        })
+        const failureText = describeFailure(failure, facts.surface || 'terminal')
+        // an error that is not a provider answer keeps its own text
+        if (failure.kind !== 'unknown') {
+            errorMsg = [failureText.title, failureText.said].filter(Boolean).join('\n')
+        }
+        errorCode = failureCode(failure.kind)
+        errorHint = failureText.action
+        if (errorCode) errorProvider = providerId
+        if (isModelFailure(failure.kind)) {
+            errorModel = currentModel || 'the selected model'
+            errorFallbackModel = failure.fallback?.model
         }
 
         eventQueue.push({
@@ -1280,6 +1263,7 @@ async function streamAssistantResponse(
             provider: errorProvider,
             providerName: errorProvider ? providerName : undefined,
             hint: errorHint,
+            ...(failure.kind !== 'unknown' ? { failure } : {}),
         })
 
         if (!assistantMessage) {
@@ -1324,23 +1308,71 @@ async function executeToolCalls(
         )
     }
 
-    const parallelReadCalls: ToolCall[] = []
-    const sequentialWriteCalls: ToolCall[] = []
+    // The calls run in the order the model sent them, and their results are saved in that
+    // order. Calls that only read run together when they are next to each other; a call
+    // that can change something (bash, an edit, a write) runs alone, in its place. So
+    // "edit a.ts, then read a.ts" reads the edited file.
+    let readBatch: ToolCall[] = []
+    const runReadBatch = async () => {
+        if (readBatch.length === 0) return
+        const batch = readBatch
+        readBatch = []
+        await executeToolCallsParallel(agent, batch, eventQueue, signal, options)
+    }
 
     for (const tc of toolCalls) {
+        if (signal.aborted) break
         if (isSequentialTool(tc)) {
-            sequentialWriteCalls.push(tc)
+            await runReadBatch()
+            if (signal.aborted) break
+            await executeToolCallsSequential(agent, [tc], eventQueue, signal, options)
         } else {
-            parallelReadCalls.push(tc)
+            readBatch.push(tc)
         }
     }
+    if (!signal.aborted) await runReadBatch()
 
-    if (parallelReadCalls.length > 0) {
-        await executeToolCallsParallel(agent, parallelReadCalls, eventQueue, signal, options)
+    // A stop (Esc) can end the step before each call ran. Each call still needs a result:
+    // the saved assistant message lists them all, and a provider refuses each later request
+    // that has a tool call with no result, so the session could not go on.
+    const answered = new Set<string>()
+    for (let i = agent.messages.length - 1; i >= 0; i--) {
+        const message = agent.messages[i]!
+        if (message.role === 'assistant') break
+        if (message.role === 'tool' && message.toolCallId) answered.add(message.toolCallId)
     }
+    for (const tc of toolCalls) {
+        if (answered.has(tc.id)) continue
+        agent.addMessage({
+            role: 'tool',
+            content: TOOL_NOT_RUN_TEXT,
+            toolCallId: tc.id,
+            toolName: tc.name,
+            isError: true,
+        })
+    }
+}
 
-    if (sequentialWriteCalls.length > 0 && !signal.aborted) {
-        await executeToolCallsSequential(agent, sequentialWriteCalls, eventQueue, signal, options)
+/**
+ * What a failed tool call says to the model: the real error and nothing else. The old text
+ * added "adjust your arguments" to every failure, also to a network error or a blocked
+ * permission, so the model changed arguments that were right.
+ */
+function toolResultMessage(r: {
+    toolCall: ToolCall
+    resultStr: string
+    errorStr?: string
+    images?: ToolImage[]
+}): AgentMessage {
+    const failed = Boolean(r.errorStr)
+    const content = failed ? r.errorStr!.trim() : r.resultStr || ''
+    return {
+        role: 'tool',
+        content,
+        toolCallId: r.toolCall.id,
+        toolName: r.toolCall.name,
+        ...(failed || isToolErrorText(content) ? { isError: true } : {}),
+        ...(r.images && !failed ? { images: r.images } : {}),
     }
 }
 
@@ -1523,19 +1555,7 @@ async function executeToolCallsSequential(
     for (const toolCall of toolCalls) {
         if (signal.aborted) break
         const r = await executeSingleTool(agent, toolCall, eventQueue, signal, options)
-
-        let finalContent = r.resultStr || ''
-        if (r.errorStr) {
-            finalContent = `Tool execution failed: ${r.errorStr}\nPlease adjust your arguments and try again.`
-        }
-
-        agent.addMessage({
-            role: 'tool',
-            content: finalContent,
-            toolCallId: r.toolCall.id,
-            toolName: r.toolCall.name,
-            ...(r.images && !r.errorStr ? { images: r.images } : {}),
-        })
+        agent.addMessage(toolResultMessage(r))
     }
 }
 
@@ -1551,17 +1571,6 @@ async function executeToolCallsParallel(
     )
     const results = await Promise.all(promises)
     for (const r of results) {
-        let finalContent = r.resultStr || ''
-        if (r.errorStr) {
-            finalContent = `Tool execution failed: ${r.errorStr}\nPlease adjust your arguments and try again.`
-        }
-
-        agent.addMessage({
-            role: 'tool',
-            content: finalContent,
-            toolCallId: r.toolCall.id,
-            toolName: r.toolCall.name,
-            ...(r.images && !r.errorStr ? { images: r.images } : {}),
-        })
+        agent.addMessage(toolResultMessage(r))
     }
 }

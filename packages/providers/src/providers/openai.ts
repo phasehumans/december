@@ -1,9 +1,15 @@
+import { fitReasoningLevel, normalizeReasoningLevel, reasoningLevelsFor } from '@december/shared'
 import { OpenAI } from 'openai'
 
 import { createProvider, supportsModelThinking } from '../models.ts'
 import { normalizeForOpenAI } from '../normalizer/index.ts'
+import { openaiWebSearch } from '../web-search/openai.ts'
+import { createSearchUsageLedger } from '../web-search/usage.ts'
+
+import { createOpenAIResponsesState, streamOpenAIResponses } from './openai-responses.ts'
 
 import type { LLMProvider, Message, ProviderStreamChunk, ProviderTool } from '../types.ts'
+import type { ResponsesReasoningEffort } from './openai-responses.ts'
 
 export function supportsReasoningEffort(model?: string, baseURL?: string): boolean {
     let name = (model || '').toLowerCase().trim()
@@ -80,15 +86,86 @@ export function supportsStreamOptions(baseURL?: string): boolean {
     return true
 }
 
-export function resolveOpenAIModel(model?: string): string {
-    let name = model || 'gpt-4o'
-    if (name.startsWith('openai/')) {
-        name = name.slice('openai/'.length)
+/** the model of a request that names none */
+export const OPENAI_FALLBACK_MODEL = 'gpt-4o'
+
+/** openai's own api: no base url, or a base url on api.openai.com (its regional hosts too) */
+export function isOpenAIApi(baseURL?: string): boolean {
+    if (!baseURL) return true
+    try {
+        const host = new URL(baseURL).hostname
+        return host === 'api.openai.com' || host.endsWith('.api.openai.com')
+    } catch {
+        // Intentionally swallowed: a base url that does not parse is not openai's api
+        return false
     }
-    if (name.startsWith('gpt-5') || name.includes('gpt-5')) {
-        return 'gpt-4o'
+}
+
+/** models of openai's api that the Responses API does not serve: they stay on Chat Completions */
+export function isChatCompletionsOnlyModel(model?: string): boolean {
+    const name = (model || '').toLowerCase()
+    return (
+        name.includes('-audio-preview') ||
+        name.includes('-search-preview') ||
+        name.includes('-search-api') ||
+        name.startsWith('gpt-audio')
+    )
+}
+
+/** the model id for the Responses API: the picked id as it is, without the `openai/` prefix */
+export function resolveOpenAIResponsesModel(model?: string): string {
+    const name = (model || 'gpt-4o').trim()
+    return name.startsWith('openai/') ? name.slice('openai/'.length) : name
+}
+
+/**
+ * The reasoning effort of the level the user picked: fast and low are low, medium is medium,
+ * the levels above are high (the efforts every reasoning model takes). Off and auto send none.
+ */
+export function openAIReasoningEffort(
+    thinkingLevel?: string
+): 'low' | 'medium' | 'high' | undefined {
+    if (!thinkingLevel || thinkingLevel === 'off') return undefined
+    if (thinkingLevel === 'fast' || thinkingLevel === 'minimal' || thinkingLevel === 'low') {
+        return 'low'
     }
-    return name
+    if (thinkingLevel === 'medium') return 'medium'
+    if (
+        thinkingLevel === 'deep' ||
+        thinkingLevel === 'high' ||
+        thinkingLevel === 'xhigh' ||
+        thinkingLevel === 'max'
+    ) {
+        return 'high'
+    }
+    return undefined
+}
+
+/**
+ * The reasoning effort a request carries.
+ *
+ * When the caller knows the model's levels (`modelOptions.reasoningLevels`, from the
+ * provider's own model list), the picked level goes out as it is: xhigh stays xhigh and max
+ * stays max. A level the model does not have becomes the nearest one it has, and a model
+ * with no levels gets no effort.
+ *
+ * With no stated levels the name rules decide (supportsModelThinking, supportsReasoningEffort)
+ * and the effort is one of low, medium and high, the three every reasoning model takes.
+ */
+export function requestReasoningEffort(data: {
+    thinkingLevel?: string
+    reasoningLevels?: unknown
+    model?: string
+    baseURL?: string
+}): string | undefined {
+    const { thinkingLevel, reasoningLevels, model, baseURL } = data
+    if (!thinkingLevel || thinkingLevel === 'off') return undefined
+    if (Array.isArray(reasoningLevels)) {
+        const level = normalizeReasoningLevel(thinkingLevel === 'minimal' ? 'low' : thinkingLevel)
+        return fitReasoningLevel(reasoningLevelsFor({ levels: reasoningLevels }), level)
+    }
+    if (!supportsModelThinking(model) || !supportsReasoningEffort(model, baseURL)) return undefined
+    return openAIReasoningEffort(thinkingLevel)
 }
 
 function normalizeErrorResponse(text: string): string {
@@ -155,7 +232,22 @@ export function openaiProvider(
             maxRetries: 0,
         })
 
-    return createProvider(
+    // the sdk reads OPENAI_BASE_URL when no base url is given: the client knows where it sends
+    const clientBaseURL = (client as { baseURL?: unknown }).baseURL
+    const official = isOpenAIApi(
+        baseURL || (typeof clientBaseURL === 'string' ? clientBaseURL : undefined)
+    )
+    const responsesState = createOpenAIResponsesState()
+
+    // the web search tool runs on openai's own api with a real key. another endpoint, or
+    // the placeholder key of a session that has no key yet, gets no `webSearch`
+    const clientKey = (client as { apiKey?: unknown }).apiKey
+    const key = typeof clientKey === 'string' ? clientKey : apiKey
+    const searchesTheWeb = official && Boolean(key) && key !== 'dummy-key'
+    // tokens of web searches since the last answer (see createSearchUsageLedger)
+    const searchUsage = createSearchUsageLedger()
+
+    const provider = createProvider(
         {
             id: 'openai',
             name: 'OpenAI',
@@ -169,10 +261,49 @@ export function openaiProvider(
             modelOptions?: Record<string, any>,
             signal?: AbortSignal
         ): AsyncGenerator<ProviderStreamChunk, void, unknown> {
-            const resolvedModel = resolveOpenAIModel(modelOptions?.model)
-            const isReasoning = supportsModelThinking(resolvedModel)
             const effectiveSystemPrompt =
                 systemPrompt || (messages[0]?.role === 'system' ? messages[0].content : undefined)
+
+            // openai's own api: the Responses API, which carries the reasoning of a
+            // reasoning model from one tool call to the next. every other endpoint that
+            // speaks the openai format stays on Chat Completions
+            const responsesModel = resolveOpenAIResponsesModel(modelOptions?.model)
+            // a model whose list names only the responses path (copilot) goes there too
+            const listedOnResponses = modelOptions?.endpoint === 'responses'
+            if ((official || listedOnResponses) && !isChatCompletionsOnlyModel(responsesModel)) {
+                const answer = streamOpenAIResponses({
+                    client,
+                    state: responsesState,
+                    model: official ? responsesModel : modelOptions?.model || responsesModel,
+                    messages,
+                    tools,
+                    systemPrompt: effectiveSystemPrompt,
+                    reasoningEffort: requestReasoningEffort({
+                        thinkingLevel: modelOptions?.thinkingLevel,
+                        reasoningLevels: modelOptions?.reasoningLevels,
+                        model: responsesModel,
+                        baseURL,
+                    }) as ResponsesReasoningEffort | undefined,
+                    modelOptions,
+                    signal,
+                })
+                for await (const chunk of answer) {
+                    if (chunk.type === 'usage') {
+                        // first, so the answer's own chunk stays the last one: it is the context size
+                        const searched = searchUsage.take()
+                        if (searched) yield { type: 'usage', ...searched }
+                    }
+                    yield chunk
+                }
+                return
+            }
+
+            // the picked id goes out as it is: the provider's answer says if it can run it
+            const resolvedModel: string = modelOptions?.model || OPENAI_FALLBACK_MODEL
+            const statedLevels = modelOptions?.reasoningLevels
+            const isReasoning = Array.isArray(statedLevels)
+                ? statedLevels.length > 0
+                : supportsModelThinking(resolvedModel)
 
             const oaiMessages = normalizeForOpenAI(messages, {
                 model: resolvedModel,
@@ -195,33 +326,12 @@ export function openaiProvider(
                       }))
                     : undefined
 
-            const thinkingLevel = modelOptions?.thinkingLevel
-            // the reasoning level the user picked: fast and low are low, medium is medium,
-            // the levels above are high (openai has no extra high or max)
-            let reasoningEffort: 'low' | 'medium' | 'high' | undefined
-            if (thinkingLevel && thinkingLevel !== 'off') {
-                if (
-                    thinkingLevel === 'fast' ||
-                    thinkingLevel === 'minimal' ||
-                    thinkingLevel === 'low'
-                ) {
-                    reasoningEffort = 'low'
-                } else if (thinkingLevel === 'medium') {
-                    reasoningEffort = 'medium'
-                } else if (
-                    thinkingLevel === 'deep' ||
-                    thinkingLevel === 'high' ||
-                    thinkingLevel === 'xhigh' ||
-                    thinkingLevel === 'max'
-                ) {
-                    reasoningEffort = 'high'
-                }
-            }
-
-            const shouldSendReasoningEffort =
-                reasoningEffort &&
-                supportsModelThinking(resolvedModel) &&
-                supportsReasoningEffort(modelOptions?.model, baseURL)
+            const reasoningEffort = requestReasoningEffort({
+                thinkingLevel: modelOptions?.thinkingLevel,
+                reasoningLevels: statedLevels,
+                model: resolvedModel,
+                baseURL,
+            })
 
             const createParams: any = {
                 model: resolvedModel,
@@ -236,7 +346,7 @@ export function openaiProvider(
             if (supportsStreamOptions(baseURL)) {
                 createParams.stream_options = { include_usage: true }
             }
-            if (shouldSendReasoningEffort) {
+            if (reasoningEffort) {
                 createParams.reasoning_effort = reasoningEffort
             }
             // provider specific body fields, e.g. watsonx `project_id`
@@ -340,14 +450,31 @@ export function openaiProvider(
             }
         }
     )
+
+    if (searchesTheWeb) {
+        provider.webSearch = async (query, options) => {
+            const found = await openaiWebSearch({
+                client,
+                query,
+                model: resolveOpenAIResponsesModel(options?.model),
+                signal: options?.signal,
+                onUsage: (usage) => searchUsage.add(usage),
+            })
+            return { text: found.text, sources: found.sources }
+        }
+    }
+    return provider
 }
 
 export class OpenAIProvider implements LLMProvider {
     public id = 'openai'
     private provider: LLMProvider
+    /** only set on openai's own api with a real key (see openaiProvider) */
+    declare webSearch?: LLMProvider['webSearch']
 
     constructor(baseURL?: string, apiKey?: string, defaultHeaders?: Record<string, string>) {
         this.provider = openaiProvider(baseURL, apiKey, defaultHeaders)
+        if (this.provider.webSearch) this.webSearch = this.provider.webSearch
     }
 
     stream(

@@ -7,6 +7,12 @@ import type { ChildProcess } from 'node:child_process'
 /** why a task was stopped before it exited on its own */
 export type TaskKillReason = 'user' | 'agent' | 'timeout' | 'abort' | 'exit'
 
+/**
+ * how a shell command became a background task: the agent asked for it (run_in_background),
+ * its wait ran out, it printed a server-ready line, or the user moved it (Ctrl+B)
+ */
+export type TaskBackgroundReason = 'request' | 'wait' | 'server' | 'user'
+
 export interface BackgroundTask {
     id: string
     command: string
@@ -30,6 +36,9 @@ export interface BackgroundTask {
     turns?: number
     /** false for subagents the parent agent is waiting on (no completion notice needed) */
     background: boolean
+    /** who ran the command: the agent (a tool call) or the user (a `!` command). Unset: the agent */
+    startedBy?: 'agent' | 'user'
+    backgroundedBy?: TaskBackgroundReason
     killReason?: TaskKillReason
     createdAt: Date
     completedAt?: Date
@@ -58,7 +67,11 @@ export class TaskManager extends EventEmitter {
     private nextId = 1
     private foreground = new Set<() => void>()
 
-    addTask(command: string, childProcess: ChildProcess): BackgroundTask {
+    addTask(
+        command: string,
+        childProcess: ChildProcess,
+        options: { startedBy?: 'agent' | 'user'; backgroundedBy?: TaskBackgroundReason } = {}
+    ): BackgroundTask {
         const task: BackgroundTask = {
             id: `task-${this.nextId++}`,
             command,
@@ -71,6 +84,8 @@ export class TaskManager extends EventEmitter {
             childProcess,
             type: 'process',
             background: true,
+            startedBy: options.startedBy,
+            backgroundedBy: options.backgroundedBy,
             createdAt: new Date(),
         }
         this.tasks.push(task)

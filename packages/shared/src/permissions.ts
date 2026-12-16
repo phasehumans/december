@@ -94,7 +94,15 @@ export function extractTargetPaths(toolCall: any): string[] {
     if (!toolCall) return paths
 
     const input = toolCall.input || {}
-    const candidateKeys = ['TargetFile', 'AbsolutePath', 'filePath', 'path', 'dirPath', 'file']
+    const candidateKeys = [
+        'TargetFile',
+        'AbsolutePath',
+        'filePath',
+        'file_path',
+        'path',
+        'dirPath',
+        'file',
+    ]
     for (const key of candidateKeys) {
         if (typeof input[key] === 'string' && input[key].trim()) {
             paths.push(input[key].trim())

@@ -171,13 +171,17 @@ const live = async (props: Partial<React.ComponentProps<typeof DesktopWorkspace>
     return view
 }
 
-/** DL-A: one state card over the screen: its title, its words, its drawing and its buttons */
+/**
+ * one state over the screen: a card (it waits for a click) or a pill (it passes). Its title,
+ * its words and its buttons. C1-A, C2-A: no drawing; a pill has the spinner
+ */
 const card = (testId: string) => {
     const element = screen.getByTestId(testId)
     return {
         title: element.querySelector('h2')?.textContent ?? '',
         text: element.textContent ?? '',
-        art: element.getAttribute('data-art'),
+        hasDrawing: element.querySelector('svg') !== null,
+        hasSpinner: element.querySelector('.animate-spin') !== null,
         isPassing: element.getAttribute('data-passing') === 'true',
         button: (name: string) => within(element).getByRole('button', { name }),
         hasButton: (name: string) => within(element).queryByRole('button', { name }) !== null,
@@ -306,9 +310,11 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         expect(latest().url).toBe('ws://localhost:4000/api/v1/session/s1/screen/ws?ticket=t1')
         expect(latest().password).toBe('pw')
         expect(latest().viewOnly).toBe(true)
-        // DL-A: the Connecting card, over the grey wallpaper (no picture yet); its doodle moves
+        // C2-A: the Connecting pill, over the grey wallpaper (no picture yet): the spinner
+        // and one word, no drawing
         await waitFor(() => expect(card('computer-connecting').title).toBe('Connecting'))
-        expect(card('computer-connecting').art).toBe('computerConnecting')
+        expect(card('computer-connecting').hasDrawing).toBe(false)
+        expect(card('computer-connecting').hasSpinner).toBe(true)
         expect(card('computer-connecting').isPassing).toBe(true)
         expect(backdropTone()).toBe('grey')
         expect(lineWords()).toBe('Connecting')
@@ -377,7 +383,10 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         act(() => latest().close(4401))
         await waitFor(() => expect(card('computer-lost').title).toBe('Connection lost'))
         expect(card('computer-lost').text).toContain('Tried for 2 min.')
-        expect(card('computer-lost').art).toBe('computerLost')
+        // C1-A: a state that waits for a click is a card with no drawing and no spinner
+        expect(card('computer-lost').hasDrawing).toBe(false)
+        expect(card('computer-lost').hasSpinner).toBe(false)
+        expect(card('computer-lost').isPassing).toBe(false)
         expect(backdropTone()).toBe('dim')
         expect(lineWords()).toBe('Not connected')
         expect(screen.getByTestId('computer-not-live')).toBeDefined()
@@ -413,7 +422,8 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         act(() => latest().close(4002))
         // IM2-B: it was live before: Reconnecting
         await waitFor(() => expect(card('computer-connecting').title).toBe('Reconnecting'))
-        expect(card('computer-connecting').art).toBe('computerReconnecting')
+        expect(card('computer-connecting').hasDrawing).toBe(false)
+        expect(card('computer-connecting').hasSpinner).toBe(true)
         // no new ticket at once: the worker checks the screen first
         await wait(60)
         expect(FakeRfb.all.length).toBe(1)
@@ -567,7 +577,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         await wait(30)
         expect(start.mock.calls.length).toBe(0)
         expect(card('computer-off').hasButton('Start')).toBe(true)
-        expect(card('computer-off').art).toBe('computerStopped')
+        expect(card('computer-off').hasDrawing).toBe(false)
         expect(screen.queryByText('Connection lost')).toBeNull()
         // DL-A: the card sits on the screen's own box; neither Live nor Not live is said
         expect(screen.getByTestId('computer-screen').getAttribute('data-view')).toBe('off')
@@ -668,7 +678,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         act(() => emit({ type: 'ScreenStatus', status: 'sleeping', stepId: 'sleep-1' }))
         expect(card('desktop-sleeping').title).toBe('Asleep')
         expect(card('desktop-sleeping').text).toContain('No step for 10 min')
-        expect(card('desktop-sleeping').art).toBe('computerAsleep')
+        expect(card('desktop-sleeping').hasDrawing).toBe(false)
         expect(card('desktop-sleeping').isPassing).toBe(false)
         expect(lineWords()).toBe('Asleep')
         expect(latest().disconnected).toBe(true)
@@ -1822,7 +1832,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         // CS5-B: Paused, what stays, and one button
         expect(card('desktop-paused').title).toBe('Paused')
         expect(card('desktop-paused').text).toContain('Files and logins are kept.')
-        expect(card('desktop-paused').art).toBe('paused')
+        expect(card('desktop-paused').hasDrawing).toBe(false)
         expect(card('desktop-paused').hasButton('Resume')).toBe(true)
         expect(lineWords()).toBe('Paused')
         expect(screen.queryByText('The computer is paused')).toBeNull()
@@ -1831,6 +1841,8 @@ describe('Computer tab round 2: size, bar, steps', () => {
         await waitFor(() => expect(resume).toHaveBeenCalledTimes(1))
         expect(card('computer-waking').title).toBe('Waking the computer')
         expect(card('computer-waking').isPassing).toBe(true)
+        expect(card('computer-waking').hasSpinner).toBe(true)
+        expect(card('computer-waking').hasDrawing).toBe(false)
         expect(lineWords()).toBe('Waking the computer')
         fireEvent.click(card('computer-waking').button('Cancel'))
         await waitFor(() => expect(pause.mock.calls[0]).toEqual(['s1']))
@@ -1852,7 +1864,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
             )
         )
         expect(card('computer-refused').hasButton('Add credits')).toBe(true)
-        expect(card('computer-refused').art).toBe('payments')
+        expect(card('computer-refused').hasDrawing).toBe(false)
         expect(lineWords()).toBe('No credits left')
         await wait(30)
         expect(resume).toHaveBeenCalledTimes(1)
@@ -1869,7 +1881,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
             ).toBe('/sessions')
         )
         expect(resume).toHaveBeenCalledTimes(2)
-        expect(card('computer-refused').art).toBe('sandbox')
+        expect(card('computer-refused').hasDrawing).toBe(false)
         expect(lineWords()).toBe('Not started')
 
         // any other refusal keeps the server's words, with Try again
@@ -1892,7 +1904,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         spies.push(start)
         render(<DesktopWorkspace sessionId="s1" machineStatus="none" />)
         await waitFor(() => expect(card('computer-none').title).toBe('No computer yet'))
-        expect(card('computer-none').art).toBe('browser')
+        expect(card('computer-none').hasDrawing).toBe(false)
         // no picture of a computer that never was: the December wallpaper, dim
         expect(screen.getByTestId('computer-wallpaper').getAttribute('data-tone')).toBe('dim')
         expect(lineWords()).toBe('No computer yet')
@@ -1919,7 +1931,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="none" />)
         await waitFor(() => expect(card('computer-ended').title).toBe('Computer stopped'))
         expect(card('computer-ended').text).toContain('The session ended.')
-        expect(card('computer-ended').art).toBe('computerStopped')
+        expect(card('computer-ended').hasDrawing).toBe(false)
         expect(lineWords()).toBe('Computer stopped')
         expect(screen.queryByText('Session ended · computer stopped')).toBeNull()
         fireEvent.click(card('computer-ended').button('Start computer'))

@@ -62,8 +62,14 @@ describe('Hands opId Journal & Detach Integration', () => {
         )
         expect(startRes.status).toBe('started')
 
-        // Worker tracks opId
-        await adapter.bash.exec('echo mock', undefined, { opId })
+        // Worker tracks opId. The sandbox is a stand-in here: with no sandbox at all the
+        // command throws "the sandbox is not connected" (K4), it does not report success
+        const spy = spyOn(runtime, 'executeCommand').mockImplementation(async () => 0)
+        try {
+            await adapter.bash.exec('echo mock', undefined, { opId })
+        } finally {
+            spy.mockRestore()
+        }
 
         // Simulate SIGTERM / worker deploy drain
         const detached = await adapter.detachAll()

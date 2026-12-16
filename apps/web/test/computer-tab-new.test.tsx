@@ -716,9 +716,11 @@ describe('RN3 + CS1-B: the quiet time', () => {
         render(tab())
         await waitFor(() => expect(card('computer-connecting').title).toBe('Connecting'))
         expect(performance.now() - openedAt).toBeGreaterThanOrEqual(55)
-        expect(screen.getByTestId('computer-connecting').getAttribute('data-art')).toBe(
-            'computerConnecting'
-        )
+        // C2-A: a passing state is a pill with the spinner, and no drawing
+        const pill = screen.getByTestId('computer-connecting')
+        expect(pill.getAttribute('data-passing')).toBe('true')
+        expect(pill.querySelector('.animate-spin')).not.toBeNull()
+        expect(pill.querySelector('svg')).toBeNull()
         expect(lineWords()).toBe('Connecting')
     })
 
@@ -728,9 +730,8 @@ describe('RN3 + CS1-B: the quiet time', () => {
         act(() => latest().close(1006))
         await waitFor(() => expect(hasCard('computer-connecting')).toBe(true))
         expect(lineWords()).toBe('Reconnecting')
-        expect(screen.getByTestId('computer-connecting').getAttribute('data-art')).toBe(
-            'computerReconnecting'
-        )
+        expect(screen.getByTestId('computer-connecting').getAttribute('data-passing')).toBe('true')
+        expect(screen.getByTestId('computer-connecting').querySelector('svg')).toBeNull()
         expect(backdropTone()).toBe('grey')
         expect(screen.getByTestId('computer-not-live').textContent).toBe('Not live')
     })
@@ -1306,7 +1307,9 @@ describe('the state cards', () => {
         await waitFor(() => expect(hasCard('desktop-paused')).toBe(true))
         const frame = screen.getByTestId('computer-screen')
         expect(frame.contains(screen.getByTestId('desktop-paused'))).toBe(true)
-        expect(frame.querySelectorAll('[role="status"][data-art]').length).toBe(1)
+        expect(frame.querySelectorAll('[role="status"].computer-card-in').length).toBe(1)
+        // D1: no drawing in the Computer tab
+        expect(frame.querySelector('svg[data-art]')).toBeNull()
     })
 })
 

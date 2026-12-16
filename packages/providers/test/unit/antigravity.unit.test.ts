@@ -3,25 +3,64 @@ import { describe, expect, it } from 'bun:test'
 import {
     antigravityProvider,
     AntigravityProvider,
-    resolveAntigravityModel,
+    ANTIGRAVITY_FALLBACK_MODEL,
     ANTIGRAVITY_DEFAULT_ENDPOINT,
 } from '../../src/providers/antigravity'
 
 import type { Message, ProviderTool } from '../../src/types'
 
 describe('Antigravity Provider Adapter (Unit)', () => {
-    it('resolves model aliases and strips antigravity/ and google/ prefixes correctly', () => {
-        expect(resolveAntigravityModel('gemini-3.7-flash')).toBe('gemini-3.7-flash-tiered')
-        expect(resolveAntigravityModel('antigravity/gemini-3.7-flash')).toBe(
-            'gemini-3.7-flash-tiered'
-        )
-        expect(resolveAntigravityModel('google/gemini-3.7-flash')).toBe('gemini-3.7-flash-tiered')
-        expect(resolveAntigravityModel('antigravity/gemini-3.6-flash')).toBe(
-            'gemini-3.6-flash-high'
-        )
-        expect(resolveAntigravityModel('gemini-3.1-pro')).toBe('gemini-pro-agent')
-        expect(resolveAntigravityModel('antigravity/gemini-3.1-pro')).toBe('gemini-pro-agent')
-        expect(resolveAntigravityModel()).toBe('gemini-3.8-flash-tiered')
+    /** the model id of the request a mock fetch receives */
+    const requestModelFor = async (modelOptions?: Record<string, any>) => {
+        let body: any = null
+        const mockFetch: typeof fetch = async (_url, options) => {
+            body = JSON.parse(String(options?.body || '{}'))
+            return new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(
+                            new TextEncoder().encode(
+                                'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}\n\n'
+                            )
+                        )
+                        controller.close()
+                    },
+                }),
+                { status: 200 }
+            )
+        }
+        const provider = antigravityProvider('ya29.test-token', {
+            fetchFn: mockFetch,
+            projectId: 'test-project',
+        })
+        for await (const _chunk of provider.stream(
+            [{ role: 'user', content: 'hi' }],
+            undefined,
+            undefined,
+            modelOptions
+        )) {
+            // drain
+        }
+        return body?.model
+    }
+
+    it('sends the picked model id as it is', async () => {
+        for (const id of [
+            'gemini-3.8-flash-tiered',
+            'gemini-3.7-flash',
+            'gemini-3.6-flash-high',
+            'gemini-3.1-pro',
+            'gemini-pro-agent',
+            'claude-sonnet-5-5',
+        ]) {
+            expect(await requestModelFor({ model: id })).toBe(id)
+        }
+    })
+
+    it('uses the fallback model only when no model is given', async () => {
+        expect(ANTIGRAVITY_FALLBACK_MODEL).toBe('gemini-3.8-flash-tiered')
+        expect(await requestModelFor()).toBe(ANTIGRAVITY_FALLBACK_MODEL)
+        expect(await requestModelFor({})).toBe(ANTIGRAVITY_FALLBACK_MODEL)
     })
 
     it('instantiates AntigravityProvider class wrapper correctly', () => {
@@ -79,7 +118,7 @@ describe('Antigravity Provider Adapter (Unit)', () => {
         ]
 
         const stream = provider.stream(messages, tools, 'You are an AI assistant', {
-            model: 'antigravity/gemini-3.7-flash',
+            model: 'gemini-3.7-flash',
             temperature: 0.3,
         })
 
@@ -99,7 +138,7 @@ describe('Antigravity Provider Adapter (Unit)', () => {
 
         const requestBody = JSON.parse(capturedOptions.body)
         expect(requestBody.project).toBe('test-antigravity-project')
-        expect(requestBody.model).toBe('gemini-3.7-flash-tiered')
+        expect(requestBody.model).toBe('gemini-3.7-flash')
         expect(requestBody.request.systemInstruction).toEqual({
             parts: [{ text: 'You are an AI assistant' }],
         })

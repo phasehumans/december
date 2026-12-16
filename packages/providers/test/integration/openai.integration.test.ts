@@ -47,6 +47,9 @@ mock.module('openai', () => {
     }
 })
 
+// an endpoint in the openai format that is not openai's own: it stays on Chat Completions
+const CHAT_BASE_URL = 'https://llm.example.test/v1'
+
 describe('OpenAI Provider (Integration)', () => {
     const origEnv = process.env.OPENAI_API_KEY
 
@@ -82,7 +85,7 @@ describe('OpenAI Provider (Integration)', () => {
     })
 
     test('should stream text, tools, and usage chunks correctly', async () => {
-        const provider = openaiProvider(undefined, 'test-key')
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key')
         const gen = provider.stream([{ role: 'user', content: 'Say hello' }])
 
         const chunks: any[] = []
@@ -103,7 +106,7 @@ describe('OpenAI Provider (Integration)', () => {
     })
 
     test('should correctly transform messages and tools to OpenAI format', async () => {
-        const provider = openaiProvider(undefined, 'test-key')
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key')
         const gen = provider.stream(
             [
                 { role: 'user', content: 'hello' },

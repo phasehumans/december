@@ -1,3 +1,5 @@
+import type { ModelRecord } from '@december/shared/model-record'
+
 import { apiRequest } from '@/shared/api/client'
 
 export type ByokProvider = {
@@ -12,10 +14,16 @@ export type ByokCredential = {
     provider: string
     keyHint: string
     models: string[]
+    /** the models as records, in menu order: name, release day, tools, reasoning levels */
+    modelRecords?: ModelRecord[]
     defaultModel: string
     verifiedAt: string
     lastUsedAt: string | null
 }
+
+/** the models of a saved key as records. An older server sends the ids only */
+export const credentialRecords = (credential: ByokCredential): ModelRecord[] =>
+    credential.modelRecords ?? credential.models.map((id) => ({ label: id, value: id }))
 
 export type ByokList = {
     providers: ByokProvider[]

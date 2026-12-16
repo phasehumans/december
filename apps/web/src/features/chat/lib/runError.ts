@@ -180,13 +180,18 @@ export const describeRunError = (error: string, facts: RunErrorFacts = {}): RunE
                 actions: ['retry'],
                 raw,
             }
-        case 'MODEL_UNAVAILABLE':
+        case 'MODEL_UNAVAILABLE': {
+            // the first line says why (off for the plan, no tools, retired, not found): the
+            // agent wrote it with describeFailure. What the provider said stays under Details
+            const [first, ...rest] = raw.split('\n')
+            const said = rest.join('\n').trim()
             return {
-                title: 'This model is not available',
+                title: first?.trim().replace(/\.$/, '') || 'This model is not available',
                 detail: 'Pick another model in the box and send again.',
                 actions: [],
-                raw,
+                ...(said ? { raw: said } : {}),
             }
+        }
         case 'ENDPOINT_NOT_FOUND':
             return {
                 title: `${name ?? 'The provider'} could not be reached`,

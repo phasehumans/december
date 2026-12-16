@@ -2,7 +2,6 @@ import { PROVIDER_KEY_URLS, PROVIDER_MENU_ITEMS } from '@december/tui'
 import { describe, expect, test } from 'bun:test'
 
 import { formatProviderName } from '../../src/config'
-import { parseError } from '../../src/utils/error-parser'
 import {
     getDefaultModelForProvider,
     getProviderModels,
@@ -69,18 +68,6 @@ describe('Extended BYOK CLI Integration (Unit)', () => {
             expect(url).toBeDefined()
             expect(url.startsWith('http://') || url.startsWith('https://')).toBe(true)
         }
-    })
-
-    test('parses credit & balance errors with actionable hints for serverless platforms', () => {
-        const deepinfraErr = parseError(
-            new Error('402 Payment Required: deepinfra.com account out of credits')
-        )
-        expect(deepinfraErr.hint).toContain('https://deepinfra.com/dash/billing')
-
-        const novitaErr = parseError(
-            new Error('402 Payment Required: novita.ai insufficient_balance')
-        )
-        expect(novitaErr.hint).toContain('https://novita.ai/settings/billing')
     })
 
     test('verifies existing provider fixes (SiliconFlow, DashScope, ZAI, MiniMax, Kimi)', () => {

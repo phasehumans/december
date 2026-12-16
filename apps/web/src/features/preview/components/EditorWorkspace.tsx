@@ -17,7 +17,7 @@ import { ProblemsPanel } from './editor/ProblemsPanel'
 import { QuickOpen, type QuickOpenRow } from './editor/QuickOpen'
 import { StatusBar } from './editor/StatusBar'
 import { TabViewSwitch } from './editor/TabViewSwitch'
-import { WorkspaceEmptyState } from './WorkspaceEmptyState'
+import { WorkspaceCoverState, WorkspaceEmptyState } from './WorkspaceEmptyState'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
 import type { MenuRowSpec } from '@/features/sessions/components/SessionMenu'
@@ -1555,13 +1555,14 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             />
         ) : null
 
-    // P1-A, P2-A, P3-A: the paused drawing with Resume, then the starting drawing
+    // P1-A, P2-A, P3-A: the paused cover with Resume, then the starting cover. The files are
+    // still there, so a cover has no drawing (review W1-A, W2-A)
     const cover = isCovered && (
         <div data-testid="editor-cover" className="absolute inset-0 z-50 flex">
             {machineStatus === 'starting' ? (
-                <WorkspaceEmptyState art="starting" title="Starting the computer…" />
+                <WorkspaceCoverState title="Starting the computer…" isBusy />
             ) : (
-                <WorkspaceEmptyState art="editorPaused" title="The computer is paused">
+                <WorkspaceCoverState title="The computer is paused">
                     {onResume && (
                         <button
                             type="button"
@@ -1575,7 +1576,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                             {isResuming ? 'Resuming…' : 'Resume'}
                         </button>
                     )}
-                </WorkspaceEmptyState>
+                </WorkspaceCoverState>
             )}
         </div>
     )

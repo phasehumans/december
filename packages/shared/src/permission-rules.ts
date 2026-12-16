@@ -11,7 +11,16 @@
 /** shell tools. A bare allow rule for these would approve every command, so it is ignored. */
 export const SHELL_TOOL_NAMES = new Set(['bash', 'run_command'])
 
-const FILE_TARGET_KEYS = ['TargetFile', 'path', 'filePath', 'AbsolutePath'] as const
+// every name the file tools accept for the path (read, edit and write take the old
+// names and the names other agents use): a rule must match whichever one the model sent
+const FILE_TARGET_KEYS = [
+    'TargetFile',
+    'path',
+    'filePath',
+    'file_path',
+    'AbsolutePath',
+    'file',
+] as const
 
 const parseInput = (input: unknown): Record<string, any> => {
     if (input && typeof input === 'object') return input as Record<string, any>

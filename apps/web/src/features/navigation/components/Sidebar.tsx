@@ -393,6 +393,7 @@ const Sidebar: React.FC<
                 onClose={() => setIsSearchOpen(false)}
                 onNewThread={isAuthenticated ? onNewThread : onOpenAuth}
                 onOpenSession={(sessionId) => onOpenProject?.(sessionId)}
+                onHome={onHomeClick}
                 onToggleSidebar={isCollapsed ? onExpand : onCollapse}
                 isAuthenticated={isAuthenticated}
                 isSidebarCollapsed={isCollapsed}

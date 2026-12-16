@@ -6,6 +6,12 @@
 /** opens the search modal (the /resume command) */
 export const OPEN_SEARCH_EVENT = 'december:open-search'
 
+/** opens the inbox beside the sidebar (the search modal) */
+export const OPEN_INBOX_EVENT = 'december:open-inbox'
+
+/** opens the keyboard shortcuts list, the same as Ctrl / (the search modal) */
+export const OPEN_SHORTCUTS_EVENT = 'december:open-shortcuts'
+
 /** starts a new session, the same as "New" in the sidebar (the /new command) */
 export const NEW_SESSION_REQUEST_EVENT = 'december:request-new-session'
 

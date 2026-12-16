@@ -48,18 +48,27 @@ describe('apps/docs astro configuration', () => {
         expect(rawConfig.redirects['/blogs']).toBeUndefined()
     })
 
-    it('configures npm package redirect for /install', async () => {
-        const npmUrl = 'https://www.npmjs.com/package/@trydecember/cli'
-        expect(rawConfig.redirects['/install']).toBe(npmUrl)
-        expect(rawConfig.redirects['/install.sh']).toBeUndefined()
-        expect(rawConfig.redirects['/install.ps1']).toBeUndefined()
+    it('serves the installer scripts and sends /install to install.sh', async () => {
+        expect(rawConfig.redirects['/install']).toEqual({ status: 302, destination: '/install.sh' })
 
-        const redirectsPath = new URL('../public/_redirects', import.meta.url).pathname
-        const redirectsContent = await Bun.file(redirectsPath).text()
-        expect(redirectsContent).toContain(
-            '/install             https://www.npmjs.com/package/@trydecember/cli'
-        )
-        expect(redirectsContent).not.toContain('/install.sh')
-        expect(redirectsContent).not.toContain('/install.ps1')
+        const publicFile = (name: string) =>
+            Bun.file(new URL(`../public/${name}`, import.meta.url).pathname).text()
+
+        expect(await publicFile('_redirects')).toContain('/install             /install.sh')
+        const headers = await publicFile('_headers')
+        expect(headers).toContain('/install.sh\n  Content-Type: text/plain; charset=utf-8')
+        expect(headers).toContain('/install.ps1\n  Content-Type: text/plain; charset=utf-8')
+
+        // Both scripts stop on a wrong checksum, and use npm only as the safety net.
+        const sh = await publicFile('install.sh')
+        expect(sh).toContain('Checksum does not match')
+        expect(sh).toContain('npm_fallback')
+        expect(sh.trimEnd().endsWith('main "$@"')).toBe(true)
+
+        const ps1 = await publicFile('install.ps1')
+        expect(ps1).toContain('Checksum does not match')
+        expect(ps1).toContain('Install-WithNpm')
+        // Windows PowerShell 5.1 reads a file with no BOM as ANSI, so keep it ASCII.
+        expect(/^\p{ASCII}*$/u.test(ps1)).toBe(true)
     })
 })

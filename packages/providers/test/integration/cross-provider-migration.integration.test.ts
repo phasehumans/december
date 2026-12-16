@@ -6,6 +6,10 @@ import { openaiProvider } from '../../src/providers/openai'
 
 import type { Message } from '../../src/types'
 
+// an endpoint in the openai format that is not openai's own (Chat Completions). the Responses
+// API path of openai's own endpoint has its migration tests in openai-responses.unit.test.ts
+const CHAT_BASE_URL = 'https://llm.example.test/v1'
+
 describe('Cross-Provider Context Migration (Integration)', () => {
     // Multi-turn conversation starting with thinking and multiple tool calls
     const conversationHistory: Message[] = [
@@ -72,7 +76,7 @@ describe('Cross-Provider Context Migration (Integration)', () => {
             },
         }
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
         const chunks: any[] = []
 
         const stream = provider.stream(conversationHistory, undefined, undefined, {
@@ -177,7 +181,7 @@ describe('Cross-Provider Context Migration (Integration)', () => {
             { role: 'user', content: 'explain this codebase to me' },
         ]
 
-        const provider = openaiProvider(undefined, 'test-key', undefined, mockClient)
+        const provider = openaiProvider(CHAT_BASE_URL, 'test-key', undefined, mockClient)
         const chunks: any[] = []
 
         const stream = provider.stream(geminiHistory, undefined, undefined, {

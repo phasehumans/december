@@ -31,7 +31,7 @@ export const SETTING_DESCRIPTIONS: Record<string, string> = {
     tool_permission: 'Proceed runs tools at once, ask prompts first. Secret files always prompt.',
     pathguard: 'Blocks system and credential paths, and asks before touching secret files.',
     non_workspace: 'Lets file tools work outside this folder. Shell commands are not limited.',
-    thinking_level: 'Fast or deep reasoning.',
+    thinking_level: 'How much the model reasons. The levels are those of the model.',
     steering_mode: 'Messages sent mid-turn are added all at once or one per step.',
     browser_visible: 'Show the browser window or run it hidden.',
     notify: 'Ring the bell or send a desktop notification when December needs you.',
@@ -50,6 +50,8 @@ export function formatSettingValue(item: Pick<SettingItem, 'id' | 'value'>): str
         if (value === 'on') return 'shown'
         if (value === 'off') return 'hidden'
     }
+    // the stored level is `xhigh`: on screen it reads as in the reasoning menu
+    if (item.id === 'thinking_level' && value === 'xhigh') return 'extra high'
     return value.replace(/-/g, ' ')
 }
 

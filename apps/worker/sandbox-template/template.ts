@@ -57,8 +57,20 @@ const DESKTOP_PACKAGES = [
 /** F4: editors for the user's shells; nano is the default (EDITOR, VISUAL) */
 const TERMINAL_PACKAGES = ['nano', 'vim-tiny']
 
-/** AP4: 2FA codes for a repo's test login: oathtool --totp -b "$TEST_LOGIN_TOTP" */
-const TOOL_PACKAGES = ['oathtool']
+/**
+ * AP4: 2FA codes for a repo's test login: oathtool --totp -b "$TEST_LOGIN_TOTP".
+ * P4: ripgrep (rg) is the search command the agent is told to use, and jq reads JSON.
+ */
+export const TOOL_PACKAGES = ['oathtool', 'ripgrep', 'jq']
+
+/**
+ * P4: the package managers a repository may need next to npm. They are not apt packages:
+ * npm installs both for every user (its global bin folder is on PATH for root and `user`).
+ */
+export const NPM_TOOLS = ['bun@1', 'pnpm@10']
+
+/** a tool that did not install fails the build of the template, not a run weeks later */
+export const TOOL_CHECK_COMMAND = 'rg --version && jq --version && bun --version && pnpm --version'
 
 /** F5: the default ls colours with folders anyone can write to (ow, tw) in plain bold blue */
 const DIRCOLORS_COMMAND = [
@@ -112,6 +124,8 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
             'apt-get update',
             `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${DESKTOP_PACKAGES.join(' ')} ${TERMINAL_PACKAGES.join(' ')} ${TOOL_PACKAGES.join(' ')}`,
             'rm -rf /var/lib/apt/lists/*',
+            `npm install -g ${NPM_TOOLS.join(' ')}`,
+            TOOL_CHECK_COMMAND,
             // Geist, the font of the windows (WL-A), and Geist Mono for the terminal
             `cd /tmp && npm pack geist@${GEIST_VERSION} >/dev/null && tar xzf geist-${GEIST_VERSION}.tgz`,
             'mkdir -p /usr/share/fonts/truetype/geist',

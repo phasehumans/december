@@ -8,6 +8,8 @@ import {
 
 import { createProvider } from '../models.ts'
 import { normalizeForAnthropic } from '../normalizer/index.ts'
+import { anthropicWebSearch } from '../web-search/anthropic.ts'
+import { createSearchUsageLedger } from '../web-search/usage.ts'
 
 import type { LLMProvider, Message, ProviderStreamChunk, ProviderTool } from '../types.ts'
 
@@ -203,7 +205,17 @@ export function anthropicProvider(
         THINKING_BINDING_BETA
     )
 
-    return createProvider(
+    // the server search tool runs on anthropic's own api with an api key. a compatible
+    // api, a gateway (ANTHROPIC_BASE_URL too) or a sign-in token gets no `webSearch`,
+    // and so does a client whose endpoint or key cannot be read
+    const endpoint =
+        typeof (client as any).baseURL === 'string' ? (client as any).baseURL : resolvedBaseURL
+    const hasApiKey = Boolean((client as any).apiKey) && !(client as any).authToken
+    const searchesTheWeb = !isOAuth && hasApiKey && Boolean(endpoint) && isAnthropicApi(endpoint)
+    // tokens of web searches since the last answer (see createSearchUsageLedger)
+    const searchUsage = createSearchUsageLedger()
+
+    const provider = createProvider(
         {
             id: 'anthropic',
             name: 'Anthropic',
@@ -401,6 +413,9 @@ export function anthropicProvider(
             }
 
             if (promptTokens > 0 || completionTokens > 0) {
+                // first, so the answer's own chunk stays the last one: it is the context size
+                const searched = searchUsage.take()
+                if (searched) yield { type: 'usage', ...searched, promptTokensExcludeCache: true }
                 yield {
                     type: 'usage',
                     promptTokens,
@@ -421,6 +436,20 @@ export function anthropicProvider(
             }
         }
     )
+
+    if (searchesTheWeb) {
+        provider.webSearch = async (query, options) => {
+            const found = await anthropicWebSearch({
+                client,
+                query,
+                model: options?.model ? resolveAnthropicModel(options.model) : undefined,
+                signal: options?.signal,
+                onUsage: (usage) => searchUsage.add(usage),
+            })
+            return { text: found.text, sources: found.sources }
+        }
+    }
+    return provider
 }
 
 /** builds the content blocks of an answer from its stream events */
@@ -459,6 +488,8 @@ function trackAnswerBlock(data: {
 export class AnthropicProvider implements LLMProvider {
     public id = 'anthropic'
     private provider: LLMProvider
+    /** only set when the endpoint runs the server search tool (see anthropicProvider) */
+    declare webSearch?: LLMProvider['webSearch']
 
     constructor(arg1?: string, arg2?: string, defaultHeaders?: Record<string, string>) {
         let baseURL: string | undefined
@@ -472,6 +503,7 @@ export class AnthropicProvider implements LLMProvider {
             apiKey = arg1
         }
         this.provider = anthropicProvider(baseURL, apiKey, defaultHeaders)
+        if (this.provider.webSearch) this.webSearch = this.provider.webSearch
     }
 
     stream(

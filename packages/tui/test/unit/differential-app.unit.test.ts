@@ -1068,10 +1068,12 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         // 2. Open interactive effort menu: /effort
         app.executeCommand('effort')
         expect(app.state.activeOverlay).toBe('effort')
-        // Pre-selected index should match current 'deep' (index 1)
-        expect(app.state.effortSelectedIndex).toBe(1)
+        // Pre-selected index should match current 'deep' (index 2: Fast, Medium, Deep)
+        expect(app.state.effortSelectedIndex).toBe(2)
 
-        // Up arrow navigates to Fast (index 0)
+        // Up arrow navigates to Medium (index 1), then to Fast (index 0)
+        app.handleKey('\x1b[A')
+        expect(app.state.effortSelectedIndex).toBe(1)
         app.handleKey('\x1b[A')
         expect(app.state.effortSelectedIndex).toBe(0)
 
@@ -1095,14 +1097,14 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         await new Promise((r) => setTimeout(r, 0))
         expect(app.state.toast?.message).toContain('runs in standard mode')
 
-        // 5. Switching model to controllable reasoning model auto-initializes reasoning to fast if unset/off
+        // 5. Switching model to controllable reasoning model sets reasoning to medium if unset/off (M1)
         app.state.thinkingLevel = 'off'
         app.state.activeOverlay = 'model'
         app.state.models = [{ label: 'Claude 3.7 Sonnet', value: 'anthropic/claude-3-7-sonnet' }]
         app.state.modelSelectedIndex = 0
         app.handleKey('\r')
         expect(app.state.activeModel).toBe('anthropic/claude-3-7-sonnet')
-        expect(app.state.thinkingLevel).toBe('fast')
+        expect(app.state.thinkingLevel).toBe('medium')
 
         app.stop()
     })
@@ -4317,6 +4319,207 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         )
 
         app.stop()
+    })
+
+    // T2: a background task that ends starts a turn when the agent is idle
+    describe('a turn that a finished background task starts', () => {
+        const NOTE =
+            '<task-notification>\nBackground shell task-1 (bun test) exited with code 0 after 40s.\n</task-notification>'
+
+        const makeApp = (extra: Record<string, unknown> = {}) => {
+            const taskTurns: string[] = []
+            const submitted: string[] = []
+            const app = new DifferentialApp({
+                terminal,
+                width: 100,
+                height: 24,
+                onSubmit: (prompt: string) => {
+                    submitted.push(prompt)
+                },
+                onTaskTurn: (input: string) => {
+                    taskTurns.push(input)
+                },
+                ...extra,
+            })
+            app.start()
+            return { app, taskTurns, submitted }
+        }
+
+        it('starts with the notice as its first line and no user bubble', () => {
+            const { app, taskTurns, submitted } = makeApp()
+            app.state.messages.push({ role: 'user', content: 'run the tests' })
+            app.state.messages.push({ role: 'assistant', content: 'Started them.' })
+            app.appendTaskNotice('Task task-1 finished: bun test · exit 0', 'success')
+
+            expect(app.canStartTaskTurn()).toBe(true)
+            expect(app.startTaskTurn(NOTE)).toBe(true)
+
+            // the same path as a prompt, but through its own callback: no prompt was typed
+            expect(taskTurns).toEqual([NOTE])
+            expect(submitted).toEqual([])
+            expect(app.state.messages.filter((m) => m.role === 'user')).toHaveLength(1)
+            expect(app.state.messages.some((m) => (m.content || '').includes('<task-'))).toBe(false)
+            const last = app.state.messages[app.state.messages.length - 1]
+            expect(last?.role).toBe('task_notice')
+            expect(last?.startsTurn).toBe(true)
+            app.stop()
+        })
+
+        it('opens the turn at the first of several notices', () => {
+            const { app } = makeApp()
+            app.state.messages.push({ role: 'user', content: 'go' })
+            app.appendTaskNotice('Task task-1 finished: bun test · exit 0', 'success')
+            app.appendTaskNotice('Task task-2 failed: bun run lint · exit 1 · /tasks', 'error')
+
+            expect(app.startTaskTurn(NOTE)).toBe(true)
+            const notices = app.state.messages.filter((m) => m.role === 'task_notice')
+            expect(notices.map((m) => Boolean(m.startsTurn))).toEqual([true, false])
+            app.stop()
+        })
+
+        it('adds a first line when the notices are not the last messages', () => {
+            const { app } = makeApp()
+            app.appendTaskNotice('Task task-1 finished: bun test · exit 0', 'success')
+            app.state.messages.push({ role: 'error', content: 'something else' })
+
+            expect(app.startTaskTurn(NOTE)).toBe(true)
+            const last = app.state.messages[app.state.messages.length - 1]
+            expect(last).toMatchObject({ role: 'task_notice', startsTurn: true })
+            app.stop()
+        })
+
+        it('does not start while a turn runs', () => {
+            const { app, taskTurns } = makeApp()
+            app.state.isStreaming = true
+            expect(app.canStartTaskTurn()).toBe(false)
+            expect(app.startTaskTurn(NOTE)).toBe(false)
+            expect(taskTurns).toEqual([])
+            app.stop()
+        })
+
+        it('does not start while a permission prompt, a question, a plan review or a menu is open', () => {
+            const { app, taskTurns } = makeApp()
+            for (const overlay of [
+                'tool_permission',
+                'ask_question',
+                'plan_approve',
+                'model',
+                'tasks',
+                'session',
+            ] as const) {
+                app.state.activeOverlay = overlay
+                expect(app.canStartTaskTurn()).toBe(false)
+                expect(app.startTaskTurn(NOTE)).toBe(false)
+            }
+            app.state.activeOverlay = 'none'
+
+            app.state.pendingQuestions = [{ question: 'Which one?', options: ['a', 'b'] }] as any
+            expect(app.canStartTaskTurn()).toBe(false)
+            app.state.pendingQuestions = null
+
+            app.state.pendingPlan = { summary: 'plan', resolve: () => {} } as any
+            expect(app.canStartTaskTurn()).toBe(false)
+            app.state.pendingPlan = null
+
+            expect(taskTurns).toEqual([])
+            // everything closed: the queued note starts its turn
+            expect(app.startTaskTurn(NOTE)).toBe(true)
+            expect(taskTurns).toEqual([NOTE])
+            app.stop()
+        })
+
+        it('does not start while the user writes a prompt or has one queued', () => {
+            const { app } = makeApp()
+            app.state.input = 'also fix the'
+            expect(app.canStartTaskTurn()).toBe(false)
+            app.state.input = ''
+            expect(app.canStartTaskTurn()).toBe(true)
+
+            app.state.promptQueue.push('next thing')
+            expect(app.canStartTaskTurn()).toBe(false)
+            app.stop()
+        })
+
+        it('does not start in the moment between a prompt and its turn', async () => {
+            let finish: () => void = () => {}
+            const { app } = makeApp({
+                // the handler of the cli awaits before it marks the turn as running
+                onSubmit: () =>
+                    new Promise<void>((resolve) => {
+                        finish = resolve
+                    }),
+            })
+            app.state.input = 'hello'
+            app.submitPrompt()
+            expect(app.state.isStreaming).toBe(false)
+            expect(app.canStartTaskTurn()).toBe(false)
+            expect(app.startTaskTurn(NOTE)).toBe(false)
+
+            finish()
+            await new Promise((r) => setTimeout(r, 0))
+            expect(app.canStartTaskTurn()).toBe(true)
+            app.stop()
+        })
+
+        it('does not start with no handler, no input, or when signed out', () => {
+            const bare = new DifferentialApp({ terminal, width: 80, height: 24 })
+            bare.start()
+            expect(bare.canStartTaskTurn()).toBe(false)
+            expect(bare.startTaskTurn(NOTE)).toBe(false)
+            bare.stop()
+
+            const { app, taskTurns } = makeApp()
+            expect(app.startTaskTurn('   ')).toBe(false)
+            app.state.isAuthenticated = false
+            expect(app.startTaskTurn(NOTE)).toBe(false)
+            expect(taskTurns).toEqual([])
+            app.stop()
+        })
+
+        it('counts only its own steps in the end-of-turn line', () => {
+            const { app } = makeApp()
+            // the turn of the user changed a file
+            app.state.messages.push({ role: 'user', content: 'edit it' })
+            app.state.isStreaming = true
+            app.startSpinner()
+            app.appendToolCall({
+                id: 'e1',
+                name: 'edit_file',
+                input: { path: 'src/a.ts', targetContent: 'a', replacementContent: 'b\nc' },
+            })
+            app.updateToolResult('e1', {
+                output: 'Successfully edited file: src/a.ts',
+                isError: false,
+            })
+            app.finishStream()
+            expect(app.state.messages.filter((m) => m.role === 'turn_summary')).toHaveLength(1)
+
+            // the task turn only answers: it changed no file, so it gets no line of its own
+            app.appendTaskNotice('Task task-1 finished: bun test · exit 0', 'success')
+            expect(app.startTaskTurn(NOTE)).toBe(true)
+            app.state.isStreaming = true
+            app.startSpinner()
+            app.appendStreamDelta('The tests pass.')
+            app.finishStream()
+
+            expect(app.state.messages.filter((m) => m.role === 'turn_summary')).toHaveLength(1)
+            const last = app.state.messages[app.state.messages.length - 1]
+            expect(last?.role).toBe('assistant')
+            app.stop()
+        })
+
+        it('shows the notices a ! command held back when the command ends', () => {
+            const { app } = makeApp()
+            // a `!` command runs: the cli marks it as streaming and ends it without finishStream()
+            app.state.isStreaming = true
+            app.appendTaskNotice('Task task-1 finished: bun test · exit 0', 'success')
+            expect(app.state.messages.some((m) => m.role === 'task_notice')).toBe(false)
+
+            app.state.isStreaming = false
+            app.drainPromptQueue()
+            expect(app.state.messages.some((m) => m.role === 'task_notice')).toBe(true)
+            app.stop()
+        })
     })
 
     it('applies streamed text to the message immediately without pacing', () => {

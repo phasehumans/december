@@ -60,13 +60,16 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toContain('npm install -g @trydecember/cli')
         })
 
-        it('renders npm install command without bash, powershell, or dropdown switches', () => {
+        it('shows the curl command first and offers PowerShell and npm in the picker', () => {
             const html = getLandingHtml()
 
-            expect(html).toContain('npm install -g @trydecember/cli')
-            expect(html).not.toContain('data-pm="bash"')
-            expect(html).not.toContain('data-pm="powershell"')
-            expect(html).not.toContain('id="pm-dropdown-toggle"')
+            expect(html).toContain(
+                'data-install-cmd="curl -fsSL https://trydecember.com/install.sh | bash"'
+            )
+            expect(html).toContain('data-install-option="powershell"')
+            expect(html).toContain('data-cmd="irm https://trydecember.com/install.ps1 | iex"')
+            expect(html).toContain('data-install-option="npm"')
+            expect(html).toContain('data-cmd="npm install -g @trydecember/cli"')
         })
 
         it('includes instant authenticated redirect check for logged-in sessions', () => {
@@ -339,7 +342,7 @@ describe('apps/docs page content & layout tests', () => {
         it('renders the adoption numbers: all downloads, the last 30 days, and the releases', () => {
             const html = getLandingHtml()
             const start = html.indexOf('>npm registry<')
-            const cardHtml = html.slice(start, html.indexOf('MIT license', start))
+            const cardHtml = html.slice(start, html.indexOf('>Community<', start))
             const stats = [
                 ...cardHtml.matchAll(
                     /font-pixel[^>]*>\s*([^<]+?)\s*<\/div>\s*<p[^>]*>([\s\S]*?)<\/p>/g

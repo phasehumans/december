@@ -5,37 +5,62 @@ import os from 'node:os'
 import path from 'node:path'
 
 import {
+    buildModelRecords,
+    catalogModelRecords,
     classifyModelsFailure,
+    confirmModelWithTool,
     extractProviderMessage,
-    formatModelLabel,
+    type KeyToolCheckFailure,
     DEFAULT_CONTEXT_WINDOW,
+    isCreditsProvider,
+    LEARNED_STATE_TTL_MS,
+    MODEL_DETAILS_CHECK_MS,
+    fetchModelDetails,
+    takeModelDetails,
     loadLearnedContextWindows,
     onContextWindowLearned,
     resolveContextWindow,
-    getModelDetails,
     MODEL_CATALOG,
+    modelDetailsDate,
     parseModelsResponse,
-    pickPreferredModel,
+    pickPreferredRecord,
     resolveModelsRequest,
 } from '@december/providers'
+import {
+    DEFAULT_WALLET_MODEL,
+    failureModelState,
+    findModelRecord,
+    isModelFailure,
+    isPickableModel,
+    resolveWalletModel,
+} from '@december/shared'
 
+import { getDecemberServerUrl } from './december-credits'
 import { fetchOllamaTags } from './ollama'
 
-import type { ModelOption, ModelsFailureReason } from '@december/providers'
+import type { LearnedModelState, ModelOption, ModelsFailureReason } from '@december/providers'
+import type { FailureSource, ModelState } from '@december/shared'
 
-export const LIVE_MODEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+/** a list read less than this ago is used as it is; an older one is read again */
+export const MODEL_LIST_FRESH_MS = 60 * 60 * 1000 // 1 hour
+/** a list is kept this long, for a run with no network */
+export const LIVE_MODEL_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 const MODELS_TIMEOUT_MS = 8000
 
 export interface LiveModelCacheEntry {
     timestamp: number
+    /** the provider's list as records, in the order of the list */
     models: ModelOption[]
-    /** ids that were not in the provider's previous list (shown with a `new` tag) */
-    newIds?: string[]
+    /** what the provider answered when a model of this account ran (see LearnedModelState) */
+    learned?: Record<string, LearnedModelState>
+    /** older caches: ids that failed. Read as models the provider cannot run */
     unavailable?: string[]
 }
 
 const liveModelCache = new Map<string, LiveModelCacheEntry>()
 let diskCacheLoaded = false
+/** goes up with every change to the cache, so built lists are made again (see providerRecords) */
+let cacheVersion = 0
 
 function getModelsCacheFile(): string {
     if (process.env.DECEMBER_CONFIG_DIR) {
@@ -109,6 +134,7 @@ export function initDiskCacheSync(): void {
                     now - v.timestamp < LIVE_MODEL_CACHE_TTL_MS
                 ) {
                     liveModelCache.set(k, v)
+                    cacheVersion++
                 }
             }
             if (droppedRawKeys) {
@@ -140,7 +166,46 @@ export async function saveDiskCache(): Promise<void> {
     }
 }
 
+/**
+ * The daily model details (names, release days, tools, reasoning levels). The copy saved on
+ * disk is taken at once. When the last check is older than 6 hours the file is read again
+ * in the background, so the start of the terminal never waits for the network.
+ */
+export function loadDailyModelDetails(fetchFn: typeof fetch = fetch): Promise<void> {
+    const file = path.join(path.dirname(getModelsCacheFile()), 'model-details.json')
+    let checkedAt = 0
+    try {
+        if (existsSync(file)) {
+            const saved = JSON.parse(readFileSync(file, 'utf-8')) as {
+                checkedAt?: number
+                details?: unknown
+            }
+            checkedAt = typeof saved.checkedAt === 'number' ? saved.checkedAt : 0
+            if (takeModelDetails(saved.details) === 'used') cacheVersion++
+        }
+    } catch {
+        // Intentionally swallowed: a damaged copy is read again from the network
+    }
+    if (Date.now() - checkedAt < MODEL_DETAILS_CHECK_MS) return Promise.resolve()
+    return fetchModelDetails({ fetchFn }).then(async ({ result, file: details }) => {
+        if (result === 'off' || result === 'not_reachable') return
+        if (result === 'used') cacheVersion++
+        try {
+            await fs.mkdir(path.dirname(file), { recursive: true })
+            // a refused file is not saved: only the time of the check is
+            const keep = result === 'used' || result === 'not_newer' ? details : undefined
+            await fs.writeFile(
+                file,
+                JSON.stringify({ checkedAt: Date.now(), ...(keep ? { details: keep } : {}) })
+            )
+        } catch {
+            // Intentionally swallowed: the details still hold for this run
+        }
+    })
+}
+
 export function clearProviderModelsCache(provider?: string): void {
+    cacheVersion++
     if (provider) {
         const prefix = `${provider.toLowerCase().trim()}:`
         for (const key of liveModelCache.keys()) {
@@ -163,69 +228,88 @@ export function clearProviderModelsCache(provider?: string): void {
     }
 }
 
-export function markModelUnavailable(provider: string, model: string): void {
+/** December credits have two names (december, december_proxy) and one cache */
+const cacheProvider = (provider: string): string => {
     const normalized = (provider || '').toLowerCase().trim()
-    const lowerModel = (model || '').toLowerCase().trim()
-    if (!lowerModel) return
-
-    initDiskCacheSync()
-
-    let modified = false
-    for (const [key, entry] of liveModelCache.entries()) {
-        if (key.startsWith(`${normalized}:`)) {
-            const beforeLen = entry.models.length
-            entry.models = entry.models.filter((m) => m.value.toLowerCase().trim() !== lowerModel)
-            entry.unavailable = entry.unavailable || []
-            if (!entry.unavailable.includes(lowerModel)) {
-                entry.unavailable.push(lowerModel)
-                modified = true
-            }
-            if (entry.models.length !== beforeLen) {
-                modified = true
-            }
-        }
-    }
-
-    if (!modified) {
-        const cacheKey = `${normalized}:default:default`
-        const curated = getCuratedProviderModels(normalized).filter(
-            (m) => m.value.toLowerCase().trim() !== lowerModel
-        )
-        liveModelCache.set(cacheKey, {
-            timestamp: Date.now(),
-            models: curated,
-            unavailable: [lowerModel],
-        })
-    }
-
-    saveDiskCache().catch(() => {
-        // Intentionally swallowed: ignore cache write errors
-    })
+    return isCreditsProvider(normalized) ? 'december' : normalized
 }
 
-export const getCuratedProviderModels = (provider: string): { label: string; value: string }[] => {
-    const normalized = (provider || '').toLowerCase().trim()
-    const canonical = MODEL_CATALOG.aliases[normalized] || normalized
+/** `<provider>:default:default` holds what was learned about a provider's models, not a list */
+const learnedKey = (provider: string): string => `${cacheProvider(provider)}:default:default`
 
-    const entry = MODEL_CATALOG.providers[canonical]
-    if (entry && Array.isArray(entry.models) && entry.models.length > 0) {
-        return entry.models.map((m) => ({ label: m.label, value: m.id }))
+/** what the provider answered for the models of this account, by lowercase id */
+function learnedStates(provider: string): Record<string, LearnedModelState> {
+    initDiskCacheSync()
+    const now = Date.now()
+    const out: Record<string, LearnedModelState> = {}
+    const entry = liveModelCache.get(learnedKey(provider))
+    for (const id of entry?.unavailable || []) {
+        out[id.toLowerCase()] = { state: 'unavailable', at: entry?.timestamp || now }
     }
-    return [{ label: 'Default', value: 'default' }]
+    for (const [id, learned] of Object.entries(entry?.learned || {})) {
+        if (now - learned.at < LEARNED_STATE_TTL_MS) out[id.toLowerCase()] = learned
+    }
+    return out
 }
 
 /**
- * The newest fresh live list for a provider. The newest one belongs to the credential that was
- * checked or refreshed last, which is the active one; an older list from another key or base url
- * must not decide which models are valid.
+ * Keeps what a provider answered when a model ran: off for this plan, retired, no tools, or
+ * not available. The model stays in the menu, in grey at the bottom, with the reason. It is
+ * forgotten after 7 days, or when the list is read again with `r` in /model.
+ */
+export function learnModelState(
+    provider: string,
+    model: string,
+    learned: { state: ModelState; note?: string }
+): void {
+    const normalized = (provider || '').toLowerCase().trim()
+    const id = (model || '').toLowerCase().trim()
+    if (!normalized || !id) return
+    initDiskCacheSync()
+    const key = learnedKey(normalized)
+    const entry = liveModelCache.get(key) || { timestamp: Date.now(), models: [] }
+    entry.timestamp = Date.now()
+    entry.learned = {
+        ...entry.learned,
+        [id]: { state: learned.state, note: learned.note, at: Date.now() },
+    }
+    liveModelCache.set(key, entry)
+    cacheVersion++
+    saveDiskCache().catch(() => {
+        // Intentionally swallowed: the state still holds for this run
+    })
+}
+
+/** the provider answered that it cannot run this model (see learnModelState) */
+export function markModelUnavailable(provider: string, model: string): void {
+    learnModelState(provider, model, { state: 'unavailable' })
+}
+
+/** forgets what was learned about a provider's models: its list was read again on request */
+function forgetLearnedStates(provider: string): void {
+    if (liveModelCache.delete(learnedKey(provider))) cacheVersion++
+}
+
+/** the models December ships for a provider: the list for a run with no network */
+export const getCuratedProviderModels = (provider: string): ModelOption[] => {
+    const normalized = (provider || '').toLowerCase().trim()
+    const records = catalogModelRecords(normalized)
+    return records.length > 0 ? records : [{ label: 'Default', value: 'default' }]
+}
+
+/**
+ * The newest list for a provider that is not too old to use. The newest one belongs to the
+ * credential that was checked or refreshed last, which is the active one; an older list from
+ * another key or base url must not decide which models are valid.
  */
 function newestLiveEntry(provider: string): LiveModelCacheEntry | undefined {
     initDiskCacheSync()
     const now = Date.now()
+    const prefix = `${cacheProvider(provider)}:`
     let newest: LiveModelCacheEntry | undefined
     for (const [key, entry] of liveModelCache.entries()) {
-        if (!key.startsWith(`${provider}:`)) continue
-        // `<provider>:default:default` holds the curated list minus failed models, not a live list
+        if (!key.startsWith(prefix)) continue
+        // `<provider>:default:default` holds what was learned, not a list
         if (key.split(':')[1] === 'default') continue
         if (now - entry.timestamp >= LIVE_MODEL_CACHE_TTL_MS) continue
         if (!newest || entry.timestamp > newest.timestamp) newest = entry
@@ -233,44 +317,78 @@ function newestLiveEntry(provider: string): LiveModelCacheEntry | undefined {
     return newest
 }
 
-const withoutUnavailable = (entry: LiveModelCacheEntry, models: ModelOption[]): ModelOption[] => {
-    const unavail = new Set((entry.unavailable || []).map((m) => m.toLowerCase()))
-    return models.filter((m) => !unavail.has(m.value.toLowerCase()))
-}
+const builtRecords = new Map<string, { key: string; records: ModelOption[] }>()
 
 /**
- * Adds models.dev details to a list: a proper name where the label was generated from the id,
- * tool support, deprecation, and the `new` tag for ids that appeared since the last refresh.
+ * The model records of a provider, in menu order: the provider's own list when December has
+ * read one, else the list December ships. Each record is filled with the model details and
+ * with what the provider answered for this account. Built once for each change of the cache.
  */
-function withDetails(
-    provider: string,
-    models: ModelOption[],
-    newIds: string[] = []
-): ModelOption[] {
-    const fresh = new Set(newIds.map((id) => id.toLowerCase()))
-    return models.map((m) => {
-        const details = getModelDetails(provider, m.value)
-        const generated = m.label === m.value || m.label === formatModelLabel(m.value)
-        const out: ModelOption = { ...m }
-        if (details?.name && generated) out.label = details.name
-        if (details?.tools !== undefined) out.tools = details.tools
-        if (details?.deprecated) out.deprecated = true
-        if (fresh.has(m.value.toLowerCase())) out.isNew = true
-        return out
-    })
+function providerRecords(provider: string, source: 'any' | 'live' = 'any'): ModelOption[] {
+    const live = newestLiveEntry(provider)
+    if (!live && source === 'live') return []
+    const day = Math.floor(Date.now() / (24 * 60 * 60 * 1000))
+    const key = `${cacheVersion}|${live?.timestamp ?? 'catalog'}|${modelDetailsDate()}|${day}`
+    const memoKey = `${provider}|${source}`
+    const hit = builtRecords.get(memoKey)
+    if (hit && hit.key === key) return hit.records
+    const learned = learnedStates(provider)
+    // credits: December's own list, in its own order (the default model first)
+    const records = isCreditsProvider(provider)
+        ? live
+            ? live.models
+            : catalogModelRecords(provider)
+        : live
+          ? buildModelRecords(provider, live.models, { learned })
+          : catalogModelRecords(provider, { learned })
+    builtRecords.set(memoKey, { key, records })
+    return records
 }
 
-export const getProviderModels = (provider: string) => {
+export const getProviderModels = (provider: string): ModelOption[] => {
     const normalized = (provider || '').toLowerCase().trim()
-    const live = newestLiveEntry(normalized)
-    if (live) return withDetails(normalized, withoutUnavailable(live, live.models), live.newIds)
-    const curated = getCuratedProviderModels(normalized)
-    for (const [key, entry] of liveModelCache.entries()) {
-        if (key.startsWith(`${normalized}:`) && entry.unavailable && entry.unavailable.length > 0) {
-            return withDetails(normalized, withoutUnavailable(entry, curated))
-        }
+    const records = providerRecords(normalized)
+    return records.length > 0 ? records : [{ label: 'Default', value: 'default' }]
+}
+
+/** the record of a model of a provider, also by an older id of the same model */
+export const getModelRecord = (provider: string, model?: string | null): ModelOption | undefined =>
+    findModelRecord(providerRecords((provider || '').toLowerCase().trim()), model)
+
+/**
+ * What the agent needs to know about a model to call it: the id, the reasoning levels the
+ * provider lists for it, and the api path when it is not chat completions. The levels and
+ * the path are left out when nothing states them, and the model clients then use their rules.
+ */
+export const modelOptionsFor = (
+    provider: string,
+    model: string,
+    /** what pays for the call, and whether the user set the base URL */
+    call: { source?: FailureSource; customBaseUrl?: boolean } = {}
+): {
+    model: string
+    reasoningLevels?: string[]
+    endpoint?: string
+    modelFacts: {
+        name?: string
+        listed: boolean
+        source?: FailureSource
+        customBaseUrl?: boolean
     }
-    return withDetails(normalized, curated)
+} => {
+    const record = getModelRecord(provider, model)
+    const live = getLiveProviderModels(provider)
+    return {
+        model: record?.value || model,
+        reasoningLevels: record?.levels,
+        endpoint: record?.endpoint,
+        // what the agent needs to say the right thing when the provider refuses the call
+        modelFacts: {
+            name: record?.label,
+            listed: Boolean(findModelRecord(live, model)),
+            ...call,
+        },
+    }
 }
 
 export type LiveModelsFailureReason = ModelsFailureReason | 'no_key'
@@ -286,33 +404,6 @@ const keyFingerprint = (apiKey: string): string =>
 const liveCacheKey = (provider: string, apiKey: string, baseUrl?: string): string =>
     `${provider}:${keyFingerprint(apiKey)}:${baseUrl || 'default'}`
 
-/**
- * D1: the provider decides which models appear, the catalog decides their order and labels.
- * Catalog models come first in catalog order, then the rest in the provider's order.
- */
-export function orderByCatalog(provider: string, live: ModelOption[]): ModelOption[] {
-    const normalized = (provider || '').toLowerCase().trim()
-    const canonical = MODEL_CATALOG.aliases[normalized] || normalized
-    const catalogModels = MODEL_CATALOG.providers[canonical]?.models || []
-    const liveById = new Map(live.map((m) => [m.value.toLowerCase(), m]))
-    const seen = new Set<string>()
-    const ordered: ModelOption[] = []
-    for (const cm of catalogModels) {
-        const hit = liveById.get(cm.id.toLowerCase())
-        if (hit && !seen.has(hit.value)) {
-            seen.add(hit.value)
-            ordered.push({ ...hit, label: cm.label || hit.label })
-        }
-    }
-    for (const m of live) {
-        if (!seen.has(m.value)) {
-            seen.add(m.value)
-            ordered.push(m)
-        }
-    }
-    return ordered
-}
-
 async function readModelsResponse(
     res: Response
 ): Promise<{ ok: true; json: any } | { ok: false; status: number; body: string }> {
@@ -321,6 +412,56 @@ async function readModelsResponse(
     }
     const body = await res.text().catch(() => '')
     return { ok: false, status: res.status, body }
+}
+
+/**
+ * December credits: the server says which models credits run, so a new one shows without a
+ * new release. With no network, or an older server, the list December ships is used.
+ */
+async function fetchCreditModels(
+    token: string | undefined,
+    fetchFn: typeof fetch,
+    options: { force?: boolean }
+): Promise<LiveModelsResult> {
+    const shipped = (): LiveModelsResult => ({
+        ok: true,
+        models: catalogModelRecords('december'),
+        verified: true,
+    })
+    if (!token) return shipped()
+    const cacheKey = liveCacheKey('december', token)
+    const cached = liveModelCache.get(cacheKey)
+    if (!options.force && cached && Date.now() - cached.timestamp < MODEL_LIST_FRESH_MS) {
+        return { ok: true, models: providerRecords('december'), verified: true }
+    }
+    try {
+        const res = await fetchFn(`${getDecemberServerUrl()}/api/v1/cli/models`, {
+            method: 'GET',
+            headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(MODELS_TIMEOUT_MS),
+        })
+        if (!res.ok) return shipped()
+        const body = (await res.json()) as { data?: { models?: unknown } }
+        const listed = Array.isArray(body?.data?.models) ? body.data.models : []
+        const models = listed.filter(
+            (m): m is ModelOption =>
+                Boolean(m) &&
+                typeof (m as ModelOption).value === 'string' &&
+                typeof (m as ModelOption).label === 'string' &&
+                // credits run Claude models only: nothing else is taken from the answer
+                resolveWalletModel((m as ModelOption).value) === (m as ModelOption).value
+        )
+        if (models.length === 0) return shipped()
+        liveModelCache.set(cacheKey, { timestamp: Date.now(), models })
+        cacheVersion++
+        saveDiskCache().catch(() => {
+            // Intentionally swallowed: cache write failure only costs a refetch
+        })
+        return { ok: true, models: providerRecords('december'), verified: true }
+    } catch {
+        // Intentionally swallowed: no network, the list December ships is used
+        return shipped()
+    }
 }
 
 /**
@@ -338,8 +479,8 @@ export async function fetchLiveProviderModels(
 ): Promise<LiveModelsResult> {
     const normalized = (provider || '').toLowerCase().trim()
 
-    if (normalized === 'december' || normalized === 'december_proxy') {
-        return { ok: true, models: getCuratedProviderModels(normalized), verified: true }
+    if (isCreditsProvider(normalized)) {
+        return fetchCreditModels(apiKey, fetchFn, options)
     }
 
     const effectiveKey = apiKey || (normalized === 'ollama' ? 'ollama' : '')
@@ -350,8 +491,14 @@ export async function fetchLiveProviderModels(
     const cacheKey = liveCacheKey(normalized, effectiveKey, baseUrl)
     const request = resolveModelsRequest(normalized, effectiveKey, baseUrl)
     const cached = liveModelCache.get(cacheKey)
-    if (!options.force && cached && Date.now() - cached.timestamp < LIVE_MODEL_CACHE_TTL_MS) {
-        return { ok: true, models: cached.models, verified: request?.verifiesKey ?? true }
+    if (!options.force && cached && Date.now() - cached.timestamp < MODEL_LIST_FRESH_MS) {
+        return {
+            ok: true,
+            models: buildModelRecords(normalized, cached.models, {
+                learned: learnedStates(normalized),
+            }),
+            verified: request?.verifiesKey ?? true,
+        }
     }
 
     if (!request) {
@@ -404,34 +551,34 @@ export async function fetchLiveProviderModels(
             return { ok: false, reason: 'no_endpoint', status: res.status }
         }
 
-        let enrichedLive = live
+        let listed = live
         if (normalized === 'ollama') {
             const tags = await fetchOllamaTags(baseUrl, fetchFn).catch(() => undefined)
             if (tags?.reachable && tags.models.length > 0) {
                 const ctxMap = new Map<string, number | undefined>(
                     tags.models.map((m) => [m.value, m.contextWindow])
                 )
-                enrichedLive = live.map((m) => {
+                listed = live.map((m) => {
                     const ctx = ctxMap.get(m.value)
                     return ctx
                         ? { ...m, label: m.value, contextWindow: ctx }
                         : { ...m, label: m.value }
                 })
             } else {
-                enrichedLive = live.map((m) => ({ ...m, label: m.value }))
+                listed = live.map((m) => ({ ...m, label: m.value }))
             }
         }
 
-        const models = orderByCatalog(normalized, enrichedLive)
-        // new = not in the previous list; the very first list marks nothing as new
-        const previous = newestLiveEntry(normalized)
-        const before = new Set((previous?.models || []).map((m) => m.value.toLowerCase()))
-        const newIds = previous
-            ? models.filter((m) => !before.has(m.value.toLowerCase())).map((m) => m.value)
-            : []
-        liveModelCache.set(cacheKey, { timestamp: Date.now(), models, newIds })
+        // a list read on request is the newest word of the provider: what an earlier run
+        // learned about its models is forgotten
+        if (options.force) forgetLearnedStates(normalized)
+        liveModelCache.set(cacheKey, { timestamp: Date.now(), models: listed })
+        cacheVersion++
         saveDiskCache().catch(() => {
             // Intentionally swallowed: cache write failure only costs a refetch
+        })
+        const models = buildModelRecords(normalized, listed, {
+            learned: learnedStates(normalized),
         })
         return { ok: true, models, verified: request.verifiesKey && keyChecked }
     } catch (err: any) {
@@ -465,23 +612,76 @@ export async function checkProviderKey(
     const keep = liveCacheKey(normalized, apiKey, baseUrl)
     // a fresh check: never answer from a cached list
     liveModelCache.delete(keep)
+    cacheVersion++
 
     const result = await fetchLiveProviderModels(normalized, apiKey, baseUrl, fetchFn)
     if (result.ok === false && result.reason === 'bad_key') {
         return { status: 'rejected', message: result.message, httpStatus: result.status }
     }
 
-    // the key will be saved: drop lists read with any older key for this provider
+    // the key will be saved: drop lists read with any older key for this provider, and what
+    // was learned with them
     for (const key of [...liveModelCache.keys()]) {
         if (key.startsWith(`${normalized}:`) && key !== keep) liveModelCache.delete(key)
     }
+    cacheVersion++
     saveDiskCache().catch(() => {
         // Intentionally swallowed: cache write failure only costs a refetch
     })
 
     if (result.ok === true) {
-        if (result.verified) return { status: 'valid', models: result.models }
-        return { status: 'unverified', reason: 'not_verifiable', models: result.models }
+        const models = providerRecords(normalized, 'live')
+        const listed = models.length > 0 ? models : result.models
+        // K3: when running against a real network (not unit-test mock fetchFn), confirm the
+        // default model answers a 1-token request with a tool
+        if (fetchFn === fetch && listed.length > 0) {
+            const { instantiateProvider } = await import('./provider-factory')
+            const client = instantiateProvider(normalized, apiKey, {
+                authMethod: 'byok',
+                baseURL: baseUrl,
+            })
+            const tried: string[] = []
+            let candidate = pickPreferredRecord(normalized, listed, tried)?.value
+            for (let attempt = 0; attempt < 3 && candidate; attempt++) {
+                const toolCheck = await confirmModelWithTool({
+                    client,
+                    provider: normalized,
+                    model: candidate,
+                })
+                if (toolCheck.ok) {
+                    const updated = providerRecords(normalized, 'live')
+                    return { status: 'valid', models: updated.length > 0 ? updated : listed }
+                }
+                const toolFailure = toolCheck as KeyToolCheckFailure
+                if (!isModelFailure(toolFailure.kind)) {
+                    if (toolFailure.reason === 'bad_key') {
+                        return { status: 'rejected', message: toolFailure.message }
+                    }
+                    if (toolFailure.reason === 'forbidden' || toolFailure.reason === 'no_credits') {
+                        return { status: 'forbidden', message: toolFailure.message }
+                    }
+                    return {
+                        status: 'unverified',
+                        reason: 'network',
+                        message: toolFailure.message,
+                        models: listed,
+                    }
+                }
+                const learnedState = failureModelState(toolFailure.kind)
+                if (learnedState) {
+                    learnModelState(normalized, candidate, {
+                        state: learnedState,
+                        note: toolFailure.message,
+                    })
+                }
+                tried.push(candidate)
+                candidate = pickPreferredRecord(normalized, listed, tried)?.value
+            }
+            const after = providerRecords(normalized, 'live')
+            return { status: 'valid', models: after.length > 0 ? after : listed }
+        }
+        if (result.verified) return { status: 'valid', models: listed }
+        return { status: 'unverified', reason: 'not_verifiable', models: listed }
     }
     if (result.reason === 'forbidden') {
         return { status: 'forbidden', message: result.message, httpStatus: result.status }
@@ -498,19 +698,28 @@ export function cacheLiveProviderModels(
 ): void {
     const normalized = (provider || '').toLowerCase().trim()
     const key = liveCacheKey(normalized, apiKey || 'ollama', baseUrl)
-    liveModelCache.set(key, { timestamp: Date.now(), models, newIds: [] })
+    liveModelCache.set(key, { timestamp: Date.now(), models })
+    cacheVersion++
     saveDiskCache().catch(() => {
         // Intentionally swallowed: cache write failure only costs a refetch
     })
 }
 
-/** the cached live list for a provider, or undefined when december has not read one yet */
+/** the list December read from the provider, or undefined when it has not read one yet */
 export const getLiveProviderModels = (provider: string): ModelOption[] | undefined => {
-    const live = newestLiveEntry((provider || '').toLowerCase().trim())
-    return live ? withoutUnavailable(live, live.models) : undefined
+    const normalized = (provider || '').toLowerCase().trim()
+    return newestLiveEntry(normalized) ? providerRecords(normalized, 'live') : undefined
 }
 
-export const getModelLabel = (value: string) => {
+/**
+ * The name of a model id. With a provider, the name on that provider's own row wins (a
+ * December credits model reads "Opus 5.5"); else the first provider that lists the id.
+ */
+export const getModelLabel = (value: string, provider?: string) => {
+    if (provider) {
+        const own = getModelRecord(provider, value)
+        if (own) return own.label
+    }
     const allProviders = [
         'anthropic',
         'google',
@@ -558,7 +767,7 @@ export const getModelLabel = (value: string) => {
         'wafer.ai',
         'watsonx',
         'amazon-q',
-        'december_proxy',
+        'december',
     ]
     for (const p of allProviders) {
         const models = getProviderModels(p)
@@ -571,17 +780,21 @@ export const getModelLabel = (value: string) => {
 export const isValidModelForProvider = (provider: string, model?: string): boolean => {
     if (!model) return false
     const normalized = (provider || '').toLowerCase().trim()
-    if (normalized === 'december' || normalized === 'december_proxy') {
-        return model.toLowerCase() === 'december-auto'
+    if (isCreditsProvider(normalized)) {
+        // a credits model, or another Claude model with a price. `auto` is not a model to pick
+        const id = model.toLowerCase().trim()
+        if (!id || id === 'auto' || id === 'december-auto') return false
+        return resolveWalletModel(model) !== null
     }
 
     const canonical = MODEL_CATALOG.aliases[normalized] || normalized
 
-    // once the provider has told us its models, that list is the only truth
+    // once the provider has told us its models, that list is the only truth. A model the
+    // list marks as off for the plan, retired or without tools is not one to start on
     const live = getLiveProviderModels(normalized)
     if (live && live.length > 0) {
-        const wanted = model.toLowerCase().trim()
-        return live.some((m) => m.value.toLowerCase() === wanted)
+        const record = findModelRecord(live, model)
+        return Boolean(record && isPickableModel(record))
     }
 
     if (normalized === 'openrouter' && (model.includes('/') || model.includes(':'))) return true
@@ -686,42 +899,27 @@ export const isValidModelForProvider = (provider: string, model?: string): boole
     const canonicalModels = getProviderModels(canonical)
     if (canonicalModels.some((m) => m.value.toLowerCase() === lower)) return true
 
-    // Check cached live models for dynamic additions within 24h TTL
-    const now = Date.now()
-    for (const [key, entry] of liveModelCache.entries()) {
-        if (key.startsWith(`${normalized}:`) && now - entry.timestamp < LIVE_MODEL_CACHE_TTL_MS) {
-            if (entry.models.some((m) => m.value.toLowerCase() === lower)) return true
-        }
-    }
-
     return false
 }
 
 /**
- * D5: the first catalog-preferred model (default first, then catalog order) that the provider
- * offers; else the first model the provider offers. Never one of `exclude` (the model that failed).
+ * D5: the model a key or plan starts on. The default December ships for the provider when
+ * the provider offers it, then the other shipped models in their order, then the newest
+ * model that can call tools. Never a model in grey, and never one of `exclude` (the model
+ * that failed).
  */
 export const pickModelForProvider = (
     provider: string,
     exclude: string[] = []
 ): string | undefined => {
     const normalized = (provider || '').toLowerCase().trim()
-    if (normalized === 'december' || normalized === 'december_proxy') {
-        return exclude.some((m) => m.toLowerCase() === 'december-auto')
-            ? undefined
-            : 'december-auto'
-    }
-    const available = getProviderModels(normalized)
-        .map((m) => m.value)
-        .filter((id) => id !== 'default')
-    return pickPreferredModel(normalized, available, exclude)
+    return pickPreferredRecord(normalized, providerRecords(normalized), exclude)?.value
 }
 
 /** the hint under a model-not-available error */
-export const modelFallbackHint = (fallback?: string): string =>
-    fallback
-        ? `Press [Enter] to switch to '${fallback}' & retry · [m] /model · [Esc] dismiss`
-        : 'Pick an available model with `/model` or change provider with `/switch`.'
+/** the key line under a failed model: keys only, the sentence comes from describeFailure */
+export const modelFallbackHint = (fallback?: string): string | undefined =>
+    fallback ? `[Enter] switch to ${fallback} and retry · [m] /model · [Esc] dismiss` : undefined
 
 export const getDefaultModelForProvider = (provider: string): string => {
     const normalized = (provider || '').toLowerCase().trim()
@@ -733,8 +931,13 @@ export const getDefaultModelForProvider = (provider: string): string => {
 
 export const ensureValidModelForProvider = (provider: string, model?: string): string => {
     const normalizedProvider = (provider || '').toLowerCase().trim()
-    if (normalizedProvider === 'december' || normalizedProvider === 'december_proxy') {
-        return 'december-auto'
+    if (isCreditsProvider(normalizedProvider)) {
+        // a saved `december-auto` (the old single credits model) runs the default model
+        const listed = getModelRecord(normalizedProvider, model)
+        if (listed && isPickableModel(listed)) return listed.value
+        return isValidModelForProvider(normalizedProvider, model)
+            ? resolveWalletModel(model) || DEFAULT_WALLET_MODEL
+            : pickModelForProvider(normalizedProvider) || DEFAULT_WALLET_MODEL
     }
     if (
         (normalizedProvider === 'thinkingmachines' ||
@@ -747,7 +950,8 @@ export const ensureValidModelForProvider = (provider: string, model?: string): s
         if (lowerModel === 'inkling:peft:262144') return 'thinkingmachines/Inkling:peft:262144'
     }
     if (model && isValidModelForProvider(provider, model)) {
-        return model
+        // an older id of the same model reads as the id the provider lists today
+        return getModelRecord(normalizedProvider, model)?.value || model
     }
     return getDefaultModelForProvider(provider)
 }
@@ -764,7 +968,7 @@ export const getModelContextWindow = (model: string, provider?: string): number 
     if (wanted && provider) {
         // the active provider's own list (another provider may serve the same id differently)
         const entry = newestLiveEntry(provider.toLowerCase().trim())
-        live = entry?.models.find((m) => m.value.toLowerCase() === wanted)?.contextWindow
+        live = findModelRecord(entry?.models, wanted)?.contextWindow
     }
     return resolveContextWindow({ model, provider, live }) ?? DEFAULT_CONTEXT_WINDOW
 }

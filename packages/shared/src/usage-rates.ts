@@ -644,6 +644,9 @@ export function startOfNextUtcMonth(date: Date = new Date()): Date {
 }
 
 export const PROVIDER_BILLING_LINKS: Record<string, string> = {
+    deepinfra: 'https://deepinfra.com/dash/billing',
+    novita: 'https://novita.ai/settings/billing',
+    'novita-ai': 'https://novita.ai/settings/billing',
     december: 'https://app.trydecember.com/settings/billing',
     december_proxy: 'https://app.trydecember.com/settings/billing',
     google: 'https://aistudio.google.com/app/usage',
@@ -771,213 +774,6 @@ export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
     baseten: 'Baseten',
 }
 
-export function formatInsufficientCreditsNotice(
-    provider?: string,
-    model?: string,
-    rawErrorMsg?: string
-): string {
-    const rawLower = (rawErrorMsg || '').toLowerCase()
-    let normalized = (provider || '').toLowerCase().trim()
-
-    // Infer provider from model name if provider is generic (e.g. 'openai') or empty
-    if (!normalized || normalized === 'openai') {
-        const modelLower = (model || '').toLowerCase()
-        if (
-            modelLower.includes('trinity') ||
-            modelLower.includes('inkling') ||
-            modelLower.includes('arcee')
-        ) {
-            normalized = 'arcee'
-        } else if (modelLower.includes('muse')) {
-            normalized = 'meta'
-        } else if (modelLower.includes('minimax')) {
-            normalized = 'minimax'
-        } else if (
-            modelLower.includes('fugu') ||
-            modelLower.includes('namazu') ||
-            modelLower.includes('sakana')
-        ) {
-            normalized = 'sakana'
-        } else if (modelLower.includes('deepseek')) {
-            normalized = 'deepseek'
-        } else if (modelLower.includes('kimi') || modelLower.includes('moonshot')) {
-            normalized = 'moonshot'
-        } else if (
-            modelLower.includes('mistral') ||
-            modelLower.includes('codestral') ||
-            modelLower.includes('magistral') ||
-            modelLower.includes('ministral') ||
-            modelLower.includes('devstral')
-        ) {
-            normalized = 'mistral'
-        } else if (modelLower.includes('grok')) {
-            normalized = 'xai'
-        } else if (modelLower.includes('glm') || modelLower.includes('zhipu')) {
-            normalized = 'zai'
-        } else if (modelLower.includes('mimo') || modelLower.includes('xiaomi')) {
-            normalized = 'xiaomi'
-        } else if (modelLower.includes('abliterated')) {
-            normalized = 'abliteration'
-        } else if (modelLower.includes('agnes')) {
-            normalized = 'agnes'
-        } else if (modelLower.includes('aiand')) {
-            normalized = 'aiand'
-        } else if (modelLower.includes('aki')) {
-            normalized = 'aki'
-        } else if (modelLower.includes('ambient')) {
-            normalized = 'ambient'
-        } else if (modelLower.includes('auriko')) {
-            normalized = 'auriko'
-        } else if (modelLower.includes('baseten')) {
-            normalized = 'baseten'
-        }
-    }
-
-    // Explicit December Wallet check or default december provider
-    const isDecember =
-        normalized === 'december' ||
-        normalized === 'december_proxy' ||
-        rawLower.includes('december wallet') ||
-        rawLower.includes('trydecember.com')
-
-    if (isDecember || (!normalized && !model)) {
-        return 'Insufficient credits in December Wallet. Please add credits at https://app.trydecember.com/settings/billing or configure Bring Your Own Key (BYOK) via `/login` to continue using December.'
-    }
-
-    if (normalized === 'arcee' || normalized === 'arceeai' || normalized === 'arcee-ai') {
-        return 'Insufficient credits in your Arcee AI account. Please add credits or top up your balance at https://platform.arcee.ai/api/api-keys'
-    }
-
-    if (normalized === 'meta' || normalized === 'metaai' || normalized === 'meta-ai') {
-        return 'Insufficient credits in your Meta account. Please add credits or top up your balance at https://dev.meta.ai/'
-    }
-
-    if (normalized === 'minimax' || normalized === 'minimaxai' || normalized === 'minimax-ai') {
-        return 'Insufficient credits in your MiniMax account. Please add credits or top up your balance at https://platform.minimax.io/console/access'
-    }
-
-    if (normalized === 'xiaomi' || normalized === 'mimo') {
-        return 'Insufficient credits in your Xiaomi account. Please add credits or check your account at https://platform.xiaomimimo.com/console/api-keys'
-    }
-
-    if (
-        normalized === 'abliteration' ||
-        normalized === 'abliteration-ai' ||
-        normalized === 'abliterationai'
-    ) {
-        return 'Insufficient credits in your Abliteration AI account. Please add credits or check your account at https://abliteration.ai/console'
-    }
-
-    if (normalized === 'agnes' || normalized === 'agnes-ai' || normalized === 'agnesai') {
-        return 'Insufficient credits in your Agnes AI account. Please add credits or check your account at https://platform.agnes-ai.com/settings/apiKeys'
-    }
-
-    if (normalized === 'aiand') {
-        return 'Insufficient credits in your AI& account. Please add credits or check your account at https://console.aiand.com/api-keys'
-    }
-
-    if (normalized === 'aki' || normalized === 'aki-io' || normalized === 'akiio') {
-        return 'Insufficient credits in your AKI.IO account. Please add credits or check your account at https://aki.io/admin/user-dashboard'
-    }
-
-    if (normalized === 'ambient') {
-        return 'Insufficient credits in your Ambient account. Please add credits or check your account at https://app.ambient.xyz/keys'
-    }
-
-    if (normalized === 'auriko') {
-        return 'Insufficient credits in your Auriko account. Please add credits or check your account at https://www.auriko.ai/dashboard'
-    }
-
-    if (normalized === 'baseten') {
-        return 'Insufficient credits in your Baseten account. Please add credits or check your account at https://app.baseten.co/settings/api_keys'
-    }
-
-    const displayName = PROVIDER_DISPLAY_NAMES[normalized] || normalized.toUpperCase()
-    const billingLink = PROVIDER_BILLING_LINKS[normalized]
-
-    if (billingLink) {
-        return `Insufficient credits in your ${displayName} account. Please add credits or top up your balance at ${billingLink}`
-    }
-
-    return `Insufficient credits in your ${displayName} account. Please add credits or check your account billing status with your provider.`
-}
-
-export function formatRateLimitNotice(
-    provider?: string,
-    model?: string,
-    rawError?: string
-): string {
-    const rawLower = (rawError || '').toLowerCase()
-    let normalized = (provider || '').toLowerCase().trim()
-
-    if (!normalized && model) {
-        const modelLower = model.toLowerCase()
-        if (modelLower.startsWith('agnes') || modelLower.includes('/agnes')) normalized = 'agnes'
-        else if (modelLower.startsWith('claude') || modelLower.includes('/claude'))
-            normalized = 'anthropic'
-        else if (
-            modelLower.startsWith('gpt') ||
-            modelLower.startsWith('o1') ||
-            modelLower.startsWith('o3')
-        )
-            normalized = 'openai'
-        else if (modelLower.startsWith('gemini') || modelLower.includes('/gemini'))
-            normalized = 'gemini'
-        else if (modelLower.startsWith('deepseek') || modelLower.includes('/deepseek'))
-            normalized = 'deepseek'
-        else if (modelLower.startsWith('groq') || modelLower.includes('/groq')) normalized = 'groq'
-        else if (
-            modelLower.startsWith('mistral') ||
-            modelLower.includes('/mistral') ||
-            modelLower.startsWith('codestral')
-        )
-            normalized = 'mistral'
-        else if (modelLower.startsWith('qwen') || modelLower.includes('/qwen'))
-            normalized = 'dashscope'
-        else if (modelLower.startsWith('sarvam') || modelLower.includes('/sarvam'))
-            normalized = 'sarvam'
-        else if (modelLower.startsWith('minimax') || modelLower.includes('/minimax'))
-            normalized = 'minimax'
-    }
-
-    if (!normalized && rawLower) {
-        if (
-            rawLower.includes('agnes') ||
-            rawLower.includes('agnes-ai') ||
-            rawLower.includes('apihub.agnes-ai.com')
-        )
-            normalized = 'agnes'
-        else if (rawLower.includes('anthropic') || rawLower.includes('claude'))
-            normalized = 'anthropic'
-        else if (rawLower.includes('openai') || rawLower.includes('api.openai.com'))
-            normalized = 'openai'
-        else if (rawLower.includes('deepseek') || rawLower.includes('api.deepseek.com'))
-            normalized = 'deepseek'
-        else if (rawLower.includes('groq') || rawLower.includes('console.groq.com'))
-            normalized = 'groq'
-        else if (rawLower.includes('openrouter') || rawLower.includes('openrouter.ai'))
-            normalized = 'openrouter'
-        else if (
-            rawLower.includes('generativelanguage.googleapis.com') ||
-            rawLower.includes('ai.google.dev')
-        )
-            normalized = 'gemini'
-    }
-
-    if (normalized === 'agnes' || normalized === 'agnes-ai' || normalized === 'agnesai') {
-        return 'Rate limit or quota exhausted from Agnes AI. Please check your account limits at https://platform.agnes-ai.com/settings/apiKeys or switch models using /model.'
-    }
-
-    const displayName = PROVIDER_DISPLAY_NAMES[normalized]
-    const billingLink = PROVIDER_BILLING_LINKS[normalized]
-
-    if (displayName && billingLink) {
-        return `Rate limit or quota exhausted from ${displayName}. Please check your account limits at ${billingLink} or switch models using /model.`
-    }
-
-    return 'Rate limit or quota exhausted from LLM provider. Please upgrade your API key tier with your provider (OpenAI, Anthropic, Gemini) or switch to December Cloud Subscription at https://app.trydecember.com/settings/billing'
-}
-
 export function getCleanProviderDisplayName(providerId?: string, model?: string): string {
     const id = (providerId || '').toLowerCase().trim()
     if (!id || id === 'mock' || id.startsWith('mock')) {
@@ -1029,6 +825,8 @@ export function getCleanProviderDisplayName(providerId?: string, model?: string)
         ambient: 'Ambient',
         auriko: 'Auriko',
         baseten: 'Baseten',
+        december: 'December',
+        december_proxy: 'December',
     }
 
     if (cleanMap[id]) return cleanMap[id]

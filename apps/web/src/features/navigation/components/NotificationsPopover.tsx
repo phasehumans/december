@@ -23,8 +23,10 @@ import {
 import { ListArt } from '@/features/sessions/components/ListParts'
 import {
     MenuRow,
+    SESSION_MENU_WIDTH,
     menuIconClass,
     sessionMenuPanelClass,
+    useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
@@ -146,9 +148,26 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
     const inbox = useInbox(isOpen, filter)
     const { notifications, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = inbox
 
-    const [isMenuOpen, setIsMenuOpen] = useState(false)
+    // the ⋯ menu opens like the Recent ⋯ menu: its left edge at the ⋯, so it comes out of the
+    // inbox over the page. it sits in the body, so the inbox does not hold it inside
+    const [menuPlace, setMenuPlace] = useState<{ top: number; left: number } | null>(null)
+    const isMenuOpen = menuPlace !== null
+    const closeMenu = React.useCallback(() => setMenuPlace(null), [])
     const menuRef = useRef<HTMLDivElement | null>(null)
     const menuTriggerRef = useRef<HTMLButtonElement | null>(null)
+    useMenuKeys(isMenuOpen, menuRef, menuTriggerRef, closeMenu)
+
+    const toggleMenu = (button: HTMLButtonElement) => {
+        if (isMenuOpen) {
+            closeMenu()
+            return
+        }
+        const rect = cssRect(button)
+        setMenuPlace({
+            top: rect.bottom + 6,
+            left: Math.max(10, Math.min(rect.left, viewportSize().width - SESSION_MENU_WIDTH - 10)),
+        })
+    }
 
     React.useLayoutEffect(() => {
         if (!isOpen || !anchorRef.current || typeof window === 'undefined') {
@@ -185,7 +204,7 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
     useEffect(() => {
         if (!isOpen) {
             setSelectedNotification(null)
-            setIsMenuOpen(false)
+            setMenuPlace(null)
         }
     }, [isOpen])
 
@@ -200,7 +219,7 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
                 menuTriggerRef.current &&
                 !menuTriggerRef.current.contains(target)
             ) {
-                setIsMenuOpen(false)
+                setMenuPlace(null)
             }
         }
 
@@ -219,6 +238,7 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
             const target = event.target as Node | null
             if (
                 (target && popoverRef.current?.contains(target)) ||
+                (target && menuRef.current?.contains(target)) ||
                 (target && anchorRef.current?.contains(target))
             ) {
                 return
@@ -380,53 +400,57 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
                         aria-expanded={isMenuOpen}
                         onClick={(e) => {
                             e.stopPropagation()
-                            setIsMenuOpen(!isMenuOpen)
+                            toggleMenu(e.currentTarget)
                         }}
                         className={cn('relative group/tip', iconButtonClass)}
                     >
                         <MoreHorizontal className="w-3.5 h-3.5" />
                         {!isMenuOpen && <Tip label="More options" />}
                     </button>
-                    {isMenuOpen && (
-                        <div
-                            ref={menuRef}
-                            role="menu"
-                            className={cn(sessionMenuPanelClass, 'absolute right-0 top-7')}
-                        >
-                            {[
-                                {
-                                    id: 'read-all',
-                                    label: 'Mark all read',
-                                    icon: <CheckCheck className={menuIconClass} />,
-                                    onClick: () => {
-                                        inbox.markAllAsRead.mutate()
-                                        setIsMenuOpen(false)
+                    {menuPlace &&
+                        createPortal(
+                            <div
+                                ref={menuRef}
+                                role="menu"
+                                aria-label="Inbox options"
+                                className={cn('fixed', sessionMenuPanelClass)}
+                                style={menuPlace}
+                            >
+                                {[
+                                    {
+                                        id: 'read-all',
+                                        label: 'Mark all read',
+                                        icon: <CheckCheck className={menuIconClass} />,
+                                        onClick: () => {
+                                            inbox.markAllAsRead.mutate()
+                                            closeMenu()
+                                        },
                                     },
-                                },
-                                {
-                                    id: 'clear-read',
-                                    label: 'Delete all read',
-                                    icon: <Trash2 className={menuIconClass} />,
-                                    onClick: () => {
-                                        inbox.clearRead.mutate()
-                                        setIsMenuOpen(false)
+                                    {
+                                        id: 'clear-read',
+                                        label: 'Delete all read',
+                                        icon: <Trash2 className={menuIconClass} />,
+                                        onClick: () => {
+                                            inbox.clearRead.mutate()
+                                            closeMenu()
+                                        },
                                     },
-                                },
-                                {
-                                    id: 'settings',
-                                    label: 'Settings',
-                                    icon: <Settings className={menuIconClass} />,
-                                    onClick: () => {
-                                        setIsMenuOpen(false)
-                                        onSettings?.()
-                                        onClose()
+                                    {
+                                        id: 'settings',
+                                        label: 'Settings',
+                                        icon: <Settings className={menuIconClass} />,
+                                        onClick: () => {
+                                            closeMenu()
+                                            onSettings?.()
+                                            onClose()
+                                        },
                                     },
-                                },
-                            ].map((row) => (
-                                <MenuRow key={row.id} row={row} />
-                            ))}
-                        </div>
-                    )}
+                                ].map((row) => (
+                                    <MenuRow key={row.id} row={row} />
+                                ))}
+                            </div>,
+                            document.body
+                        )}
                 </div>
             </div>
 

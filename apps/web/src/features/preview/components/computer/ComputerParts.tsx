@@ -11,8 +11,8 @@ import {
     type ComputerPointer,
     type ScreenStartStep,
 } from '@/features/preview/lib/computerScreen'
-import { ListArt, type ListArtKind } from '@/features/sessions/components/ListParts'
 import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
+import { Spinner } from '@/shared/components/ui/Spinner'
 import { cn } from '@/shared/lib/utils'
 
 /** the wallpaper PNG's own size */
@@ -159,9 +159,9 @@ export const computerWallpaperErrorClass = 'text-[12px] text-[#DC2626]'
 export const computerCardButtonClass =
     'mt-2 rounded-[8px] border border-[#EDEDED] bg-[#EDEDED] px-3 py-1 text-[12px] font-medium text-[#141414] hover:bg-white transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#87B2F4] disabled:opacity-60 disabled:cursor-default'
 
-/** a small second action in a state card (Try now, Cancel) */
-export const computerCardLinkClass =
-    'mt-1.5 text-[12.5px] text-[#87B2F4] hover:underline cursor-pointer outline-none focus-visible:underline disabled:opacity-60 disabled:cursor-default'
+/** the small action inside a state pill (Try now, Cancel) */
+export const computerPillLinkClass =
+    'shrink-0 text-[12.5px] text-[#87B2F4] hover:underline cursor-pointer outline-none focus-visible:underline disabled:opacity-60 disabled:cursor-default'
 
 /**
  * what is behind a state card: the screen's last picture, or the December wallpaper when
@@ -192,52 +192,68 @@ export const ComputerBackdrop: React.FC<{
     </div>
 )
 
-/** DS-B: the drawing of a state card is 84 px wide; 56 px on a phone */
-const CARD_ART_PX = 84
-const CARD_ART_PHONE_PX = 56
-
 /**
- * DL-A: one card for every state of the Computer, in the middle of the screen's box, on its
- * grey last picture: a hand-drawn doodle (the workspace's own drawings), a title, one grey
- * line, and a button only when there is something to click. The doodles of passing states
- * move a little (DM-B)
+ * A state of the Computer that waits for a click (paused, lost, asleep, stopped, refused):
+ * one card in the middle of the screen's box, on its dim last picture. A title, one grey
+ * line, and the button. No drawing (review C1-A)
  */
 export const ComputerStateCard: React.FC<{
-    art: ListArtKind
     title: string
     sub?: string
     error?: string | null
-    /** a passing state: its doodle moves, in place of a spinner */
-    isPassing?: boolean
     isPhone?: boolean
     testId?: string
     children?: React.ReactNode
-}> = ({ art, title, sub, error, isPassing = false, isPhone = false, testId, children }) => {
-    const artPx = isPhone ? CARD_ART_PHONE_PX : CARD_ART_PX
-    return (
-        <div className="absolute inset-0 z-[12] flex items-center justify-center p-3 font-sans select-none">
-            <div
-                data-testid={testId}
-                data-art={art}
-                data-passing={isPassing || undefined}
-                role="status"
-                className="computer-card-in flex max-w-full flex-col items-center rounded-xl border border-[#2A2928] bg-[#191919] px-6 pb-4 pt-3.5 text-center shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
-                style={{ minWidth: isPhone ? 150 : 190 }}
-            >
-                <div
-                    className="mb-2 text-[#8A8987]"
-                    style={{ width: artPx, height: Math.round((artPx * 112) / 128) }}
-                >
-                    <ListArt kind={art} widthPx={artPx} strokePx={2.2} animated={isPassing} />
-                </div>
-                <h2 className="text-[14.5px] font-medium text-[#D6D5C9]">{title}</h2>
-                {sub && !isPhone && <p className="mt-0.5 text-[12.5px] text-[#8E8D8C]">{sub}</p>}
-                {error && <p className="mt-1 max-w-[260px] text-[12px] text-[#F87171]">{error}</p>}
-                {children}
-            </div>
+}> = ({ title, sub, error, isPhone = false, testId, children }) => (
+    <div className="absolute inset-0 z-[12] flex items-center justify-center p-3 font-sans select-none">
+        <div
+            data-testid={testId}
+            role="status"
+            className="computer-card-in flex max-w-full flex-col items-center rounded-xl border border-[#2A2928] bg-[#191919] px-6 pb-4 pt-[15px] text-center shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
+            style={{ minWidth: isPhone ? 150 : 190 }}
+        >
+            <h2 className="text-[14.5px] font-medium text-[#D6D5C9]">{title}</h2>
+            {sub && !isPhone && <p className="mt-0.5 text-[12.5px] text-[#8E8D8C]">{sub}</p>}
+            {error && <p className="mt-1 max-w-[260px] text-[12px] text-[#F87171]">{error}</p>}
+            {children}
         </div>
-    )
-}
+    </div>
+)
+
+/**
+ * A state of the Computer that passes without a click (connecting, reconnecting, waking,
+ * starting): one small pill in the middle of the screen's box, on its grey last picture.
+ * The app's spinner, one word, and a small action behind a thin line (Try now, Cancel).
+ * No drawing (review C2-A). An error gets its own line under the pill
+ */
+export const ComputerStatePill: React.FC<{
+    title: string
+    error?: string | null
+    testId?: string
+    children?: React.ReactNode
+}> = ({ title, error, testId, children }) => (
+    <div className="absolute inset-0 z-[12] flex flex-col items-center justify-center gap-2 p-3 font-sans select-none">
+        <div
+            data-testid={testId}
+            data-passing="true"
+            role="status"
+            className="computer-card-in flex max-w-full items-center gap-[9px] rounded-full border border-[#2A2928] bg-[#191919] py-[7px] pl-[11px] pr-[15px] shadow-[0_8px_22px_rgba(0,0,0,0.45)]"
+        >
+            <Spinner className="text-[#B9B8B6]" />
+            <h2 className="min-w-0 truncate text-[13px] font-medium text-[#D6D5C9]">{title}</h2>
+            {children && (
+                <span className="ml-0.5 flex shrink-0 items-center border-l border-[#333] pl-[11px]">
+                    {children}
+                </span>
+            )}
+        </div>
+        {error && (
+            <p className="max-w-[260px] rounded-lg border border-[#2A2928] bg-[#191919] px-2.5 py-1 text-center text-[12px] text-[#F87171]">
+                {error}
+            </p>
+        )}
+    </div>
+)
 
 /**
  * RC2-A: the agent's pointer, drawn over the stream at its last mouse place, with a ring on

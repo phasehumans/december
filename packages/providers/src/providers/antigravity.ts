@@ -12,28 +12,8 @@ export const ANTIGRAVITY_DEFAULT_ENDPOINT =
     process.env.CLOUD_CODE_URL ||
     'https://daily-cloudcode-pa.googleapis.com'
 
-export function resolveAntigravityModel(model?: string): string {
-    let name = model || 'gemini-3.8-flash'
-    if (name.startsWith('antigravity/')) {
-        name = name.slice('antigravity/'.length)
-    }
-    if (name.startsWith('google/')) {
-        name = name.slice('google/'.length)
-    }
-    const modelMapping: Record<string, string> = {
-        'gemini-3.8-flash': 'gemini-3.8-flash-tiered',
-        'gemini-3.7-flash': 'gemini-3.7-flash-tiered',
-        'gemini-3.6-flash': 'gemini-3.6-flash-high',
-        'gemini-3.5-flash': 'gemini-3-flash-agent',
-        'gemini-3.5-flash-lite': 'gemini-3.1-flash-lite',
-        'gemini-3.1-pro': 'gemini-pro-agent',
-        'gemini-3.1-pro-preview': 'gemini-pro-agent',
-        'gemini-3-pro': 'gemini-pro-agent',
-        'gemini-pro': 'gemini-pro-agent',
-        'gemini-flash': 'gemini-3.8-flash-tiered',
-    }
-    return modelMapping[name] || name
-}
+/** the model of a request that names none: the id the plan's own list uses */
+export const ANTIGRAVITY_FALLBACK_MODEL = 'gemini-3.8-flash-tiered'
 
 export interface AntigravityProviderOptions {
     endpoint?: string
@@ -72,7 +52,8 @@ export function antigravityProvider(
         ): AsyncGenerator<ProviderStreamChunk, void, unknown> {
             const resolvedSystemPrompt =
                 systemPrompt || (messages[0]?.role === 'system' ? messages[0].content : undefined)
-            const resolvedModel = resolveAntigravityModel(modelOptions?.model)
+            // the picked id goes out as it is: the plan's own list holds the ids it answers to
+            const resolvedModel: string = modelOptions?.model || ANTIGRAVITY_FALLBACK_MODEL
 
             const antigravityMessages = normalizeForGemini(messages, {
                 model: resolvedModel,
@@ -99,6 +80,8 @@ export function antigravityProvider(
             } else if (
                 thinkingLevel === 'deep' ||
                 thinkingLevel === 'high' ||
+                thinkingLevel === 'xhigh' ||
+                thinkingLevel === 'max' ||
                 thinkingLevel === 'medium'
             ) {
                 thinkingConfig = { thinkingBudget: 8192, includeThoughts: true }
@@ -127,7 +110,7 @@ export function antigravityProvider(
 
             const requestBody: Record<string, any> = {
                 project: options?.projectId || 'aicode-consumers',
-                model: resolveAntigravityModel(modelOptions?.model),
+                model: resolvedModel,
                 request: innerRequest,
             }
 

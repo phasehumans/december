@@ -25,7 +25,7 @@ const SUMMARY =
     'December is a coding agent. It reads your code, writes changes, and runs commands such as your tests. You can use it in your terminal with the CLI, or in December Cloud, where your project runs in a sandbox with a live preview.'
 
 const KEY_FACTS = [
-    'Install the CLI with `npm install -g @trydecember/cli` (Node.js 18 or later). Then run `december` in your project folder.',
+    'Install the CLI with `curl -fsSL https://trydecember.com/install.sh | bash` (macOS, Linux, WSL), `irm https://trydecember.com/install.ps1 | iex` (Windows PowerShell), or `npm install -g @trydecember/cli` (Node.js 18 or later). Then run `december` in your project folder.',
     'Run one prompt without the interactive session: `december --print "fix the failing tests"`.',
     'Connect a model with `/login`. You can link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, Gemini or Amazon Q Developer), sign in with December and use December credits, or use your own API keys.',
     'Your own keys work with many providers, for example Anthropic, OpenAI, Google Gemini, DeepSeek, Groq, Mistral and OpenRouter. Runs on your own keys use no December credits.',

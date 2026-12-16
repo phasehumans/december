@@ -1,0 +1,84 @@
+name: Daily Model Details
+
+on:
+    schedule:
+        # run daily at 03:15 utc
+        - cron: '15 3 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+jobs:
+    publish-models-data:
+        name: Build and Publish Daily Model Details
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+
+            - name: Read previous model-metadata.json from models-data branch
+              id: prev
+              run: |
+                  if git fetch --depth=1 origin models-data 2>/dev/null; then
+                      git show FETCH_HEAD:model-metadata.json > "$RUNNER_TEMP/prev-model-metadata.json" 2>/dev/null || true
+                  fi
+                  if [ -s "$RUNNER_TEMP/prev-model-metadata.json" ]; then
+                      echo "exists=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "exists=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Build daily model-metadata.json
+              run: bun scripts/sync-model-metadata.ts --out "$RUNNER_TEMP/model-metadata.json"
+
+            - name: Validate model-metadata.json
+              run: |
+                  if [ "${{ steps.prev.outputs.exists }}" = "true" ]; then
+                      bun scripts/sync-model-metadata.ts --check "$RUNNER_TEMP/model-metadata.json" --prev "$RUNNER_TEMP/prev-model-metadata.json"
+                  else
+                      bun scripts/sync-model-metadata.ts --check "$RUNNER_TEMP/model-metadata.json"
+                  fi
+
+            - name: Check if provider entries changed
+              id: diff
+              run: |
+                  if [ "${{ steps.prev.outputs.exists }}" != "true" ]; then
+                      echo "changed=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  bun -e '
+                    const prev = await Bun.file(`${process.env.RUNNER_TEMP}/prev-model-metadata.json`).json();
+                    const next = await Bun.file(`${process.env.RUNNER_TEMP}/model-metadata.json`).json();
+                    const changed = JSON.stringify(prev.providers) !== JSON.stringify(next.providers);
+                    const prevOut = await Bun.file(process.env.GITHUB_OUTPUT).text();
+                    await Bun.write(process.env.GITHUB_OUTPUT, `${prevOut}changed=${changed}\n`);
+                  '
+
+            - name: Publish to models-data branch
+              if: steps.diff.outputs.changed == 'true'
+              run: |
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  mkdir -p "$RUNNER_TEMP/models-data-repo"
+                  if [ "${{ steps.prev.outputs.exists }}" = "true" ]; then
+                      git worktree add "$RUNNER_TEMP/models-data-repo" FETCH_HEAD
+                      cd "$RUNNER_TEMP/models-data-repo"
+                      git checkout -B models-data
+                  else
+                      cd "$RUNNER_TEMP/models-data-repo"
+                      git init -b models-data
+                      git config user.name "github-actions[bot]"
+                      git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                      git remote add origin "$(git -C "$GITHUB_WORKSPACE" remote get-url origin)"
+                  fi
+                  cp "$RUNNER_TEMP/model-metadata.json" model-metadata.json
+                  git add model-metadata.json
+                  git commit -m "chore(models): update daily model metadata"
+                  git push origin models-data

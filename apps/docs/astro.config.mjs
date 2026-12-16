@@ -64,7 +64,7 @@ export default defineConfig({
         port: 2000,
     },
     redirects: {
-        '/install': 'https://www.npmjs.com/package/@trydecember/cli',
+        '/install': { status: 302, destination: '/install.sh' },
         '/pricing': 'https://app.trydecember.com/settings/billing',
         '/settings/billing': 'https://app.trydecember.com/settings/billing',
         '/settings/usage': 'https://app.trydecember.com/settings/usage',

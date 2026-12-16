@@ -15,7 +15,6 @@ import {
     type SessionTitleSource,
 } from './session-title'
 import { createAgentTracer } from './telemetry/tracer.factory'
-import { evaporateStaleToolOutputs } from './utils/evaporation'
 
 import type { SessionRepository } from './harness/session-repository'
 import type { PlatformAdapter } from './platform-adapter'
@@ -88,6 +87,49 @@ export function sanitizeSessionId(rawName: string): string {
     return cleaned || `session-${Date.now()}`
 }
 
+/** the result of a tool call that never ran (the run was stopped first) */
+export const TOOL_NOT_RUN_TEXT =
+    'This tool call did not run: the run was stopped before it started.'
+
+/**
+ * Gives a result to each tool call that has none. A session that was stopped in the middle
+ * of a step (before this was fixed in the loop) holds such calls, and a provider refuses a
+ * request with a tool call that has no result. The same history gives the same output, so
+ * the provider's prompt cache still matches.
+ */
+export function withMissingToolResults(messages: Message[]): Message[] {
+    const answered = new Set<string>()
+    let hasCalls = false
+    for (const message of messages) {
+        if (message.role === 'tool' && message.toolCallId) answered.add(message.toolCallId)
+        if (message.role === 'assistant' && message.toolCalls?.length) hasCalls = true
+    }
+    if (!hasCalls) return messages
+
+    const out: Message[] = []
+    for (let i = 0; i < messages.length; i++) {
+        const message = messages[i]!
+        out.push(message)
+        if (message.role !== 'assistant' || !message.toolCalls?.length) continue
+        const missing = message.toolCalls.filter((call) => !answered.has(call.id))
+        if (missing.length === 0) continue
+        // after the results this message does have, which follow it directly
+        while (i + 1 < messages.length && messages[i + 1]!.role === 'tool') {
+            out.push(messages[++i]!)
+        }
+        for (const call of missing) {
+            out.push({
+                role: 'tool',
+                content: TOOL_NOT_RUN_TEXT,
+                toolCallId: call.id,
+                toolName: call.name,
+                isError: true,
+            })
+        }
+    }
+    return out
+}
+
 export class Agent {
     public conversation: ConversationManager
     public tools: Map<string, Tool> = new Map()
@@ -131,7 +173,9 @@ export class Agent {
         this.operations = config.operations
         this.env = new Map<string, string>()
         this.modelOptions = config.modelOptions
-        this.thinkingLevel = config.thinkingLevel || 'fast'
+        // no level set stays unset: the loop then uses the default of the model (medium
+        // where the model has levels). A fixed 'fast' here made every such session run low
+        this.thinkingLevel = config.thinkingLevel
         this.convertToLlm = config.convertToLlm || this.defaultConvertToLlm
         this.steeringQueue = new PendingMessageQueue(config.steeringMode || 'all')
         this.followUpQueue = new PendingMessageQueue(config.followUpMode || 'all')
@@ -184,17 +228,17 @@ export class Agent {
     }
 
     private defaultConvertToLlm(messages: AgentMessage[]): Message[] {
+        // The model gets every tool result as it was saved. Nothing is rewritten here: a
+        // result that changed between two requests would break the provider's prompt cache
+        // and make the model read the same file again. Each tool sets the size of its
+        // result once, when it runs; old results are cleared only when the context is
+        // nearly full (pruneToolResults) and summed up after that (compaction).
         const filtered = messages.filter((m) => !m.isUI)
-        const evaporated = evaporateStaleToolOutputs(filtered, {
-            preserveRecentTurns: 3,
-            preserveRecentSteps: 2,
-            maxOutputSize: 6 * 1024,
-        })
 
         // Merge adjacent user messages to preserve alternating dialogue format and prevent provider errors
         const merged: Message[] = []
-        for (let i = 0; i < evaporated.length; i++) {
-            const msg = evaporated[i]!
+        for (let i = 0; i < filtered.length; i++) {
+            const msg = filtered[i]!
             let role = msg.role
             const content = msg.content
 
@@ -216,7 +260,7 @@ export class Agent {
                 merged.push({ ...msg, role, content })
             }
         }
-        return merged
+        return withMissingToolResults(merged)
     }
 
     public steer(message: AgentMessage) {
@@ -343,6 +387,18 @@ export class Agent {
             const loaded = await this.sessionRepository.loadContext(this.sessionId)
             if (loaded.length > 0) {
                 this.messages = loaded
+                // The saved system message is the prompt of the day the session started.
+                // Today's prompt takes its place: the date, the rules and the environment
+                // block change, and a first message that differs from the current prompt
+                // went to the model a second time, as a message of the user.
+                const first = loaded[0]
+                if (
+                    this.systemPrompt &&
+                    first?.role === 'system' &&
+                    !first.content.includes('[COMPACTED HISTORY SUMMARY]')
+                ) {
+                    first.content = this.systemPrompt
+                }
             }
         }
         await this.loadSessionTitle()

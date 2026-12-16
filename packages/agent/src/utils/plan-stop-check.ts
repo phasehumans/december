@@ -44,7 +44,7 @@ export const lastPlanItems = (messages: AgentMessage[]): PlanItem[] => {
             const result = messages.find(
                 (other) => other.role === 'tool' && other.toolCallId === call.id
             )
-            if (!result || isFailedResult(result.content)) continue
+            if (!result || result.isError || isFailedResult(result.content)) continue
             const items = readPlanItems(call.input)
             if (items) return items
         }

@@ -26,6 +26,13 @@ December is a better coding agent. It reads your code, writes changes, and runs 
 1. Install the CLI:
 
 ```bash
+# macOS, Linux, WSL
+curl -fsSL https://trydecember.com/install.sh | bash
+
+# Windows (PowerShell)
+irm https://trydecember.com/install.ps1 | iex
+
+# npm (Node.js 18 or later)
 npm install -g @trydecember/cli
 ```
 

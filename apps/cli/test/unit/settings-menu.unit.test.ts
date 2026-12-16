@@ -34,7 +34,7 @@ describe('buildSettingsFromConfig', () => {
         expect(valueOf(rows, 'tool_permission')).toBe('always-proceed')
         expect(valueOf(rows, 'pathguard')).toBe('on')
         expect(valueOf(rows, 'non_workspace')).toBe('off')
-        expect(valueOf(rows, 'thinking_level')).toBe('fast')
+        expect(valueOf(rows, 'thinking_level')).toBe('medium')
         expect(valueOf(rows, 'steering_mode')).toBe('all')
     })
 

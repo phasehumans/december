@@ -85,17 +85,32 @@ export function decomposeSystemPrompt(
         }
     }
 
-    // 3. Extract dynamic environment: Current date: ...
+    // 3. Extract dynamic environment: the part at the end that changes with the machine,
+    // the folder and the day. It starts at the <environment> block (or at <cwd> in a
+    // prompt from before that block) and runs to the end
     let dynamicEnv = ''
-    const envRegex = /\n\nCurrent date:[\s\S]*$/i
-    const envMatch = trimmedPrompt.match(envRegex)
-    if (envMatch) {
-        dynamicEnv = envMatch[0].trim()
+    const environmentStart = Math.max(
+        trimmedPrompt.lastIndexOf('\n<environment>\n'),
+        trimmedPrompt.startsWith('<environment>\n') ? 0 : -1
+    )
+    const cwdStart = Math.max(
+        trimmedPrompt.lastIndexOf('\n<cwd>\n'),
+        trimmedPrompt.startsWith('<cwd>\n') ? 0 : -1
+    )
+    const dynamicStart = environmentStart !== -1 ? environmentStart : cwdStart
+    if (dynamicStart !== -1) {
+        dynamicEnv = trimmedPrompt.slice(dynamicStart).trim()
     } else {
-        const startEnvRegex = /^Current date:[\s\S]*$/i
-        const startEnvMatch = trimmedPrompt.match(startEnvRegex)
-        if (startEnvMatch) {
-            dynamicEnv = startEnvMatch[0].trim()
+        const envRegex = /\n\nCurrent date:[\s\S]*$/i
+        const envMatch = trimmedPrompt.match(envRegex)
+        if (envMatch) {
+            dynamicEnv = envMatch[0].trim()
+        } else {
+            const startEnvRegex = /^Current date:[\s\S]*$/i
+            const startEnvMatch = trimmedPrompt.match(startEnvRegex)
+            if (startEnvMatch) {
+                dynamicEnv = startEnvMatch[0].trim()
+            }
         }
     }
 
@@ -115,7 +130,7 @@ export function decomposeSystemPrompt(
         'Current date:',
     ]
 
-    let earliestCutIndex = -1
+    let earliestCutIndex = dynamicStart
     for (const marker of cutMarkers) {
         const idx = basePrompt.indexOf(marker)
         if (idx !== -1) {

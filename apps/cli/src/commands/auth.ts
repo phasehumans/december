@@ -5,6 +5,7 @@ import {
     resolveSwitchTarget,
     applyProviderSwitch,
     formatProviderName,
+    getCreditsModel,
 } from '../config'
 
 export async function handleLogoutCommand(options?: { provider?: string }): Promise<void> {
@@ -387,7 +388,7 @@ export async function handleLoginCommand(options?: {
         const configToSave = await loadConfig()
         configToSave.decemberToken = token
         configToSave.authPriority = 'december'
-        configToSave.activeModel = 'december-auto'
+        configToSave.activeModel = getCreditsModel(configToSave)
         await saveConfig(configToSave)
         console.log('\x1b[32mSuccessfully logged in via December session token!\x1b[0m\n')
         return
@@ -513,7 +514,7 @@ export async function handleLoginCommand(options?: {
         configToSave.decemberToken = token
         if (email) configToSave.email = email
         configToSave.authPriority = 'december'
-        configToSave.activeModel = 'december-auto'
+        configToSave.activeModel = getCreditsModel(configToSave)
         await saveConfig(configToSave)
         console.log('\x1b[32mSuccessfully logged in via device code!\x1b[0m\n')
     } catch (err) {

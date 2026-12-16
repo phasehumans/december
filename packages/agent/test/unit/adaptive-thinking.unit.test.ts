@@ -67,6 +67,36 @@ describe('Adaptive Thinking Level Classifier (Unit)', () => {
         )
     })
 
+    it('M1: with no level set, a model with levels runs at medium, not at the lowest', () => {
+        const messages: AgentMessage[] = [{ role: 'user', content: 'fix the failing test' }]
+        for (const model of [
+            'claude-opus-5-5',
+            'claude-sonnet-5-5',
+            'gpt-5.5',
+            'gpt-5.2-codex',
+            'gemini-2.5-pro',
+        ]) {
+            expect(getAdaptiveThinkingLevel(messages, undefined, model)).toBe('medium')
+            // "auto" is no level either
+            expect(getAdaptiveThinkingLevel(messages, 'auto', model)).toBe('medium')
+        }
+        // a model with no levels gets no reasoning setting
+        expect(getAdaptiveThinkingLevel(messages, undefined, 'gpt-4o')).toBe('low')
+        expect(getAdaptiveThinkingLevel(messages, undefined, undefined)).toBe('low')
+    })
+
+    it('M1: the level the user picked wins over the default of the model', () => {
+        const messages: AgentMessage[] = [{ role: 'user', content: 'fix the failing test' }]
+        expect(getAdaptiveThinkingLevel(messages, 'fast', 'claude-opus-5-5')).toBe('low')
+        expect(getAdaptiveThinkingLevel(messages, 'deep', 'claude-opus-5-5')).toBe('high')
+        expect(getAdaptiveThinkingLevel(messages, 'off', 'claude-opus-5-5')).toBe('off')
+        expect(getAdaptiveThinkingLevel(messages, 'max', 'claude-opus-5-5')).toBe('max')
+        // a slash command still needs no reasoning
+        expect(
+            getAdaptiveThinkingLevel([{ role: 'user', content: '/help' }], undefined, 'gpt-5.5')
+        ).toBe('off')
+    })
+
     it('identifies simple conversational greetings for dynamic tool masking', () => {
         const greetings = [
             'hi',

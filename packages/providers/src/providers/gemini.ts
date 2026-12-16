@@ -3,6 +3,8 @@ import { v4 as uuidv4 } from 'uuid'
 
 import { createProvider, supportsModelThinking } from '../models.ts'
 import { normalizeForGemini } from '../normalizer/index.ts'
+import { geminiWebSearch } from '../web-search/gemini.ts'
+import { createSearchUsageLedger } from '../web-search/usage.ts'
 
 import type { LLMProvider, Message, ProviderStreamChunk, ProviderTool } from '../types.ts'
 
@@ -62,6 +64,22 @@ export function resolveGeminiModel(model?: string): string {
     return familyNames[name] || name
 }
 
+/** true when the client talks to Google's own Gemini API (not Vertex, not another base url) */
+export function isGeminiApi(client: unknown): boolean {
+    const raw = client as { vertexai?: unknown; apiClient?: { getBaseUrl?: () => unknown } }
+    if (!raw || raw.vertexai !== false) return false
+    try {
+        const baseUrl = raw.apiClient?.getBaseUrl?.()
+        return (
+            typeof baseUrl === 'string' &&
+            new URL(baseUrl).hostname === 'generativelanguage.googleapis.com'
+        )
+    } catch {
+        // Intentionally swallowed: a base url that cannot be read is not Google's api
+        return false
+    }
+}
+
 export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLMProvider {
     const client =
         customClient ||
@@ -69,7 +87,13 @@ export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLM
             apiKey: apiKey || process.env.GEMINI_API_KEY || 'dummy-key',
         })
 
-    return createProvider(
+    // the Google Search tool runs on Google's own Gemini API with a real key. Vertex, a
+    // base url from the environment or a client with no known key gets no `webSearch`
+    const searchesTheWeb = Boolean(apiKey || process.env.GEMINI_API_KEY) && isGeminiApi(client)
+    // tokens of web searches since the last answer (see createSearchUsageLedger)
+    const searchUsage = createSearchUsageLedger()
+
+    const provider = createProvider(
         {
             id: 'gemini',
             name: 'Gemini',
@@ -257,6 +281,9 @@ export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLM
             }
 
             if (totalPromptTokens > 0 || totalCompletionTokens > 0) {
+                // first, so the answer's own chunk stays the last one: it is the context size
+                const searched = searchUsage.take()
+                if (searched) yield { type: 'usage', ...searched }
                 yield {
                     type: 'usage',
                     promptTokens: totalPromptTokens,
@@ -266,14 +293,31 @@ export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLM
             }
         }
     )
+
+    if (searchesTheWeb) {
+        provider.webSearch = async (query, options) => {
+            const found = await geminiWebSearch({
+                client,
+                query,
+                model: options?.model ? resolveGeminiModel(options.model) : undefined,
+                signal: options?.signal,
+                onUsage: (usage) => searchUsage.add(usage),
+            })
+            return { text: found.text, sources: found.sources }
+        }
+    }
+    return provider
 }
 
 export class GeminiProvider implements LLMProvider {
     public id = 'gemini'
     private provider: LLMProvider
+    /** only set when the endpoint runs the Google Search tool (see geminiProvider) */
+    declare webSearch?: LLMProvider['webSearch']
 
     constructor(apiKey?: string) {
         this.provider = geminiProvider(apiKey)
+        if (this.provider.webSearch) this.webSearch = this.provider.webSearch
     }
 
     stream(

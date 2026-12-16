@@ -35,6 +35,11 @@ export interface MessageItem {
     isStreaming?: boolean
     /** colour of the status dot for `task_notice` messages */
     tone?: 'success' | 'error' | 'muted'
+    /**
+     * a `task_notice` that opens a turn: a background task ended while the agent was idle,
+     * and its note started the turn (no prompt of the user did)
+     */
+    startsTurn?: boolean
     usage?: {
         promptTokens?: number
         completionTokens?: number

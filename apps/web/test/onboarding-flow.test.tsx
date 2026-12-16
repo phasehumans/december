@@ -147,7 +147,7 @@ describe('OnboardingPage', () => {
 
         expect(getByText('Where do you want to start?')).not.toBeNull()
         expect(getByText('December CLI')).not.toBeNull()
-        expect(getByText('npm install -g @trydecember/cli')).not.toBeNull()
+        expect(getByText('curl -fsSL https://trydecember.com/install.sh | bash')).not.toBeNull()
         expect(getByText('Continue with web')).not.toBeNull()
         expect(queryByText('Continue with GitLab')).toBeNull()
     })

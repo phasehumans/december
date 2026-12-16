@@ -3,6 +3,10 @@
  * not from loose text matching (issue #619). Each kind gets its own message in the agent.
  */
 
+import { isRetryableFailure } from '@december/shared'
+
+import type { FailureKind, FailureRecord, FailureSource } from '@december/shared'
+
 export type ProviderErrorKind =
     | 'bad_key'
     | 'forbidden'
@@ -67,7 +71,7 @@ const NO_CREDIT_CODES = new Set([
 
 /** some providers answer an empty balance with 429 (moonshot, sakana) */
 const NO_CREDIT_TEXT =
-    /insufficient (balance|credits?|funds|quota)|credit balance|balance is exhausted|suspended due to insufficient|out of credits|add credits|top up/i
+    /insufficient (account )?(balance|credits?|funds|quota)|not enough (balance|credits?)|positive balance|credit balance|balance is exhausted|suspended due to insufficient|out of credits|add credits|top up|no resource package/i
 const RATE_CODES = new Set(['rate_limit_exceeded', 'rate_limit_error', 'resource_exhausted'])
 const OVERLOAD_CODES = new Set(['overloaded_error', 'unavailable', 'service_unavailable'])
 
@@ -102,6 +106,25 @@ function firstString(...values: unknown[]): string | undefined {
     return undefined
 }
 
+/**
+ * OpenRouter answers "Provider returned error" and puts the real reason in the details:
+ * `metadata.raw` (the upstream provider's body) and `metadata.provider_name`.
+ */
+function upstreamMessage(inner: any): string | undefined {
+    const raw = inner?.metadata?.raw
+    if (!raw) return undefined
+    const parsed = typeof raw === 'string' ? parseJson(raw) : raw
+    const text = firstString(
+        parsed?.error?.message,
+        parsed?.message,
+        typeof parsed?.error === 'string' ? parsed.error : undefined,
+        typeof raw === 'string' ? raw : undefined
+    )
+    if (!text) return undefined
+    const from = firstString(inner?.metadata?.provider_name)
+    return from ? `${from}: ${text}` : text
+}
+
 function firstNumber(...values: unknown[]): number | undefined {
     for (const v of values) {
         const n = typeof v === 'string' && /^\d{3}$/.test(v) ? Number(v) : v
@@ -130,8 +153,17 @@ export function readProviderError(error: any): { status?: number; code?: string;
     const body = e.error ?? e.response?.data ?? parseJson(e.message) ?? parseJson(e.cause?.message)
     const inner = body?.error ?? body
     const message =
-        firstString(inner?.message, body?.message, e.message, inner?.detail) || String(e)
-    const leading = typeof e.message === 'string' ? e.message.match(/^(\d{3})\b/) : null
+        firstString(
+            upstreamMessage(inner),
+            inner?.message,
+            body?.message,
+            e.message,
+            inner?.detail
+        ) || String(e)
+    const leading =
+        typeof e.message === 'string'
+            ? e.message.match(/^(\d{3})\b/) || e.message.match(/\berror \((\d{3})\)/i)
+            : null
 
     const status = firstNumber(
         e.status,
@@ -175,10 +207,69 @@ function isModelBadRequest(message: string, model?: string): boolean {
     )
 }
 
+const FAILURE_TO_PROVIDER_ERROR: Record<FailureKind, ProviderErrorKind> = {
+    off_plan: 'model_unavailable',
+    no_tools: 'model_unavailable',
+    retired: 'model_unavailable',
+    model_not_found: 'model_unavailable',
+    not_chat: 'model_unavailable',
+    no_balance: 'no_credits',
+    wrong_address: 'endpoint_not_found',
+    bad_key: 'bad_key',
+    forbidden: 'forbidden',
+    rate_limit: 'rate_limit',
+    busy: 'overloaded',
+    timeout: 'timeout',
+    too_long: 'bad_request',
+    bad_request: 'bad_request',
+    network: 'unknown',
+    unknown: 'unknown',
+}
+
 export function classifyProviderError(error: any, model?: string): ProviderErrorInfo {
+    const failure = readFailure(error, { provider: 'unknown', model, customBaseUrl: true })
+    return {
+        kind: FAILURE_TO_PROVIDER_ERROR[failure.kind],
+        ...(failure.status !== undefined ? { status: failure.status } : {}),
+        ...(failure.code ? { code: failure.code } : {}),
+        message: failure.said,
+    }
+}
+
+/** what the caller knows about the call that failed */
+export interface FailureContext {
+    /** the provider's id, as the run used it */
+    provider: string
+    providerName?: string
+    model?: string
+    modelName?: string
+    source?: FailureSource
+    /** the user set the base URL: a 404 that names no model is then a wrong address */
+    customBaseUrl?: boolean
+    /** the model is in the list the provider gave for this key or plan */
+    listed?: boolean
+    fallback?: { model: string; name: string }
+}
+
+const NO_TOOLS_TEXT =
+    /tool (use|calling|calls?|choice)\W{0,3}\s*(is|are)? ?not supported|does(n't| not) support (tools?|tool use|tool calling|function calling)|tools? (is|are) not supported|no endpoints found that support tool use|function calling is not (supported|enabled)/i
+const RETIRED_TEXT =
+    /no longer (available|supported|served)|has been (retired|deprecated|decommissioned|removed)|\b(is|was) (retired|deprecated|decommissioned)\b|end[- ]of[- ]life/i
+const NOT_CHAT_TEXT =
+    /not a chat model|not supported in the v1\/chat\/completions|only supported in (the )?v1\/responses|is not supported for this request|does not support chat|use the (responses|completions) (api|endpoint)/i
+const NOT_FOR_ACCOUNT_TEXT =
+    /not found for account|not enabled for (your|this) (account|organization)/i
+const TOO_LONG_TEXT =
+    /prompt is too long|context (length|window)|maximum context|too many tokens|input is too long/i
+const NETWORK_TEXT =
+    /^connection error\.?$|fetch failed|econnrefused|econnreset|enotfound|socket hang up|network error/i
+
+/** the kind of a failure, from the status, the provider's code and its own sentence */
+function failureKind(error: any, context: FailureContext): FailureKind {
     const { status, code, message } = readProviderError(error)
     const e = unwrap(error)
-    const info = (kind: ProviderErrorKind): ProviderErrorInfo => ({ kind, status, code, message })
+    const model = context.model
+    const isPlan = context.source === 'plan'
 
     if (
         e?.name === 'TimeoutError' ||
@@ -187,47 +278,97 @@ export function classifyProviderError(error: any, model?: string): ProviderError
         status === 408 ||
         status === 504
     ) {
-        return info('timeout')
+        return 'timeout'
     }
 
-    if (code && MODEL_CODES.has(code)) return info('model_unavailable')
-    if (code && NO_CREDIT_CODES.has(code)) return info('no_credits')
-    if ((status === 429 || status === 402 || status === 403) && NO_CREDIT_TEXT.test(message)) {
-        return info('no_credits')
+    // the model itself, most exact reason first
+    if (NO_TOOLS_TEXT.test(message)) return 'no_tools'
+    if ((status === 400 || status === 404 || status === 410) && RETIRED_TEXT.test(message)) {
+        return 'retired'
     }
-    if (code && BAD_KEY_CODES.has(code)) return info('bad_key')
-    if (NO_CHANNEL.test(message)) return info('model_unavailable')
+    if (NOT_CHAT_TEXT.test(message)) return 'not_chat'
+
+    // nothing left to pay with: before the model codes, as some providers say it with 403 or 429
+    if (code && NO_CREDIT_CODES.has(code)) return 'no_balance'
+    if (
+        (status === 429 || status === 402 || status === 403 || status === 400) &&
+        NO_CREDIT_TEXT.test(message)
+    ) {
+        return 'no_balance'
+    }
+    if (status === 402) return 'no_balance'
+
+    // a plan that lists the model and still refuses it (copilot), an account without it (nvidia)
+    if (code === 'model_not_supported' && isPlan) return 'off_plan'
+    if (NOT_FOR_ACCOUNT_TEXT.test(message)) return 'off_plan'
+
+    if (code && MODEL_CODES.has(code)) return 'model_not_found'
+    if (code && BAD_KEY_CODES.has(code)) return 'bad_key'
+    if (NO_CHANNEL.test(message)) return 'model_not_found'
 
     switch (status) {
         case 401:
-            return info('bad_key')
-        case 402:
-            return info('no_credits')
+            return 'bad_key'
         case 403:
-            return info(code === 'api_key_invalid' ? 'bad_key' : 'forbidden')
+            return code === 'api_key_invalid' ? 'bad_key' : 'forbidden'
         case 404:
-            // anthropic: not_found_error "model: x"; google: NOT_FOUND "models/x is not found";
-            // openai: model_not_found. A 404 that does not name a model is a wrong base url.
-            return info(mentionsModel(message, model) ? 'model_unavailable' : 'endpoint_not_found')
+            if (mentionsModel(message, model)) return 'model_not_found'
+            // a 404 that names no model: a wrong address when the user set the address, a
+            // model the plan or account does not have when the provider listed it
+            if (context.customBaseUrl) return 'wrong_address'
+            return context.listed || isPlan ? 'off_plan' : 'model_not_found'
         case 429:
-            return info('rate_limit')
+            return 'rate_limit'
         case 500:
         case 502:
         case 503:
         case 529:
-            return info('overloaded')
+            return 'busy'
         case 400:
+        case 413:
         case 422:
-            if (code === 'api_key_invalid' || /api key not valid/i.test(message)) {
-                return info('bad_key')
-            }
-            return info(isModelBadRequest(message, model) ? 'model_unavailable' : 'bad_request')
+            if (code === 'api_key_invalid' || /api key not valid/i.test(message)) return 'bad_key'
+            if (TOO_LONG_TEXT.test(message)) return 'too_long'
+            return isModelBadRequest(message, model) ? 'model_not_found' : 'bad_request'
         default:
             break
     }
 
-    if (code && FORBIDDEN_CODES.has(code)) return info('forbidden')
-    if (code && RATE_CODES.has(code)) return info('rate_limit')
-    if (code && OVERLOAD_CODES.has(code)) return info('overloaded')
-    return info('unknown')
+    if (code && FORBIDDEN_CODES.has(code)) return 'forbidden'
+    if (code && RATE_CODES.has(code)) return 'rate_limit'
+    if (code && OVERLOAD_CODES.has(code)) return 'busy'
+
+    // errors raised in the middle of a stream carry no status: the few plain words we trust
+    const lower = message.toLowerCase()
+    if (TOO_LONG_TEXT.test(message)) return 'too_long'
+    if (lower.includes('insufficient credits') || /\b402\b/.test(lower)) return 'no_balance'
+    if (/\b429\b|rate limit|quota/.test(lower)) return 'rate_limit'
+    if (lower.includes('session expired')) return 'bad_key'
+    if (lower.includes('timed out') || lower.includes('etimedout')) return 'timeout'
+    if (NETWORK_TEXT.test(message.trim()) || e?.cause?.code === 'ECONNREFUSED') return 'network'
+    return 'unknown'
+}
+
+/**
+ * Reads a failed model call into a failure record: the kind, and what the provider said in
+ * its own words. describeFailure (in @december/shared) writes the text for the user.
+ */
+export function readFailure(error: unknown, context: FailureContext): FailureRecord {
+    const { status, code, message } = readProviderError(error)
+    const kind = failureKind(error, context)
+    return {
+        kind,
+        provider: context.provider,
+        providerName: context.providerName || context.provider,
+        ...(context.model ? { model: context.model } : {}),
+        ...(context.modelName ? { modelName: context.modelName } : {}),
+        ...(status !== undefined ? { status } : {}),
+        ...(code ? { code } : {}),
+        said: message,
+        retryable: isRetryableFailure(kind),
+        ...(context.source ? { source: context.source } : {}),
+        ...(context.fallback && (kind === 'retired' || kind === 'model_not_found')
+            ? { fallback: context.fallback }
+            : {}),
+    }
 }

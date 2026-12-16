@@ -1,0 +1,250 @@
+[
+    {
+        "provider": "arcee",
+        "source": "key",
+        "model": "moonshotai/kimi-k3",
+        "status": 402,
+        "code": "billing.insufficient_credits",
+        "message": "Insufficient credits. Required: 0.005155, available: 0.000000."
+    },
+    {
+        "provider": "cohere",
+        "source": "key",
+        "model": "command-r-08-2024",
+        "status": null,
+        "code": null,
+        "message": "Request was aborted."
+    },
+    {
+        "provider": "cohere",
+        "source": "key",
+        "model": "command-a-vision-07-2025",
+        "status": 400,
+        "code": "bad request",
+        "message": "invalid request: tool use is not supported by the provided model: command-a-vision-07-2025"
+    },
+    {
+        "provider": "deepinfra",
+        "source": "key",
+        "model": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+        "status": 402,
+        "code": "invalid_request_error",
+        "message": "You need positive balance to do inference. Please add balance manually or setup top-up"
+    },
+    {
+        "provider": "deepinfra",
+        "source": "key",
+        "model": "openai/gpt-oss-20b",
+        "status": 404,
+        "code": "model_not_found",
+        "message": "The model `gpt-oss-20b` does not exist"
+    },
+    {
+        "provider": "deepseek",
+        "source": "key",
+        "model": "deepseek-flash",
+        "status": 402,
+        "code": "insufficient_balance_error",
+        "message": "Insufficient Balance (request_id: 00000000)"
+    },
+    {
+        "provider": "google",
+        "source": "key",
+        "model": "gemini-3.8-flash",
+        "status": 503,
+        "code": "service unavailable",
+        "message": "{ \"error\": { \"code\": 503, \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\", \"status\": \"UNAVAILABLE\" } }"
+    },
+    {
+        "provider": "google",
+        "source": "key",
+        "model": "gemini-3.6-flash",
+        "status": null,
+        "code": null,
+        "message": "The operation was aborted."
+    },
+    {
+        "provider": "groq",
+        "source": "key",
+        "model": "openai/gpt-oss-120b",
+        "status": 404,
+        "code": "model_not_found",
+        "message": "The model `gpt-oss-120b` does not exist or you do not have access to it. Please pass the full model_id including any prefixes."
+    },
+    {
+        "provider": "groq",
+        "source": "key",
+        "model": "allam-2-7b",
+        "status": 400,
+        "code": "invalid_request_error",
+        "message": "`tool calling` is not supported with this model"
+    },
+    {
+        "provider": "minimax",
+        "source": "key",
+        "model": "MiniMax-M3",
+        "status": 402,
+        "code": "insufficient_balance_error",
+        "message": "insufficient balance (1008)"
+    },
+    {
+        "provider": "minimax",
+        "source": "key",
+        "model": "MiniMax-M2.7",
+        "status": null,
+        "code": null,
+        "message": "Connection error."
+    },
+    {
+        "provider": "minimax",
+        "source": "key",
+        "model": "MiniMax-M2.7",
+        "status": 404,
+        "code": "not_found_error",
+        "message": "The model \"MiniMax-M2.7\" is no longer available. (2069)"
+    },
+    {
+        "provider": "moonshot",
+        "source": "key",
+        "model": "kimi-k3",
+        "status": 429,
+        "code": "exceeded_current_quota_error",
+        "message": "Your account org-0000 <ak-0000> is suspended due to insufficient balance, please recharge your account or check your plan and billing details"
+    },
+    {
+        "provider": "novita-ai",
+        "source": "key",
+        "model": "deepseek/deepseek-v4.1-flash",
+        "status": 403,
+        "code": "api_error",
+        "message": "not enough balance"
+    },
+    {
+        "provider": "nvidia",
+        "source": "key",
+        "model": "nvidia/nemotron-3-ultra-550b-a55b",
+        "status": 503,
+        "code": "api_error",
+        "message": "no JetStream ack within 5000 ms"
+    },
+    {
+        "provider": "nvidia",
+        "source": "key",
+        "model": "google/gemma-3-12b-it",
+        "status": 404,
+        "code": "api_error",
+        "message": "Function '00000000-0000-0000-0000-000000000000': Not found for account 'acct-0000'"
+    },
+    {
+        "provider": "nvidia",
+        "source": "key",
+        "model": "perplexity-ai/pplx-decider-v1.3",
+        "status": 404,
+        "code": null,
+        "message": "404 404 page not found"
+    },
+    {
+        "provider": "openrouter",
+        "source": "key",
+        "model": "google/gemma-4-26b-a4b-it:free",
+        "status": 429,
+        "code": null,
+        "message": "Provider returned error"
+    },
+    {
+        "provider": "openrouter",
+        "source": "key",
+        "model": "anthropic/claude-opus-5",
+        "status": 402,
+        "code": null,
+        "message": "OpenRouter credits exhausted or insufficient. Please add credits at https://openrouter.ai/settings/credits: 402 This request's maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size."
+    },
+    {
+        "provider": "openrouter",
+        "source": "key",
+        "model": "google/gemini-3.8-flash",
+        "status": 502,
+        "code": null,
+        "message": "Provider returned error"
+    },
+    {
+        "provider": "sakana",
+        "source": "key",
+        "model": "fugu",
+        "status": 429,
+        "code": "usage_limit_reached",
+        "message": "Prepaid credit balance is exhausted. Add credits at https://console.sakana.ai/billing?tab=payAsYouGo"
+    },
+    {
+        "provider": "stepfun",
+        "source": "key",
+        "model": "step-3.7-flash",
+        "status": 402,
+        "code": "quota_exceeded",
+        "message": "You exceeded your current quota, please check your plan and billing details"
+    },
+    {
+        "provider": "upstage",
+        "source": "key",
+        "model": "solar-pro4",
+        "status": 403,
+        "code": "api_key_is_not_allowed",
+        "message": "API key suspended due to insufficient credit. Register your payment method at https://console.upstage.ai/billing to continue."
+    },
+    {
+        "provider": "wafer.ai",
+        "source": "key",
+        "model": "GLM-5.2",
+        "status": 402,
+        "code": "insufficient_credits",
+        "message": "Account credit balance is exhausted."
+    },
+    {
+        "provider": "xiaomi",
+        "source": "key",
+        "model": "mimo-v2.6-flash",
+        "status": 402,
+        "code": "402",
+        "message": "Insufficient account balance"
+    },
+    {
+        "provider": "zai",
+        "source": "key",
+        "model": "glm-5.3-flash",
+        "status": 429,
+        "code": "1113",
+        "message": "Insufficient balance or no resource package. Please recharge."
+    },
+    {
+        "provider": "copilot",
+        "source": "plan",
+        "model": "claude-haiku-4.5",
+        "status": 400,
+        "code": "model_not_supported",
+        "message": "The requested model is not supported."
+    },
+    {
+        "provider": "copilot",
+        "source": "plan",
+        "model": "gpt-6-luna-decisions",
+        "status": 400,
+        "code": "model_not_supported",
+        "message": "Model is not supported for this request."
+    },
+    {
+        "provider": "gemini",
+        "source": "plan",
+        "model": "claude-opus-5-5-disabled",
+        "status": null,
+        "code": null,
+        "message": "Antigravity API error (404): Requested entity was not found."
+    },
+    {
+        "provider": "gemini",
+        "source": "plan",
+        "model": "gemini-nano-banana-3",
+        "status": null,
+        "code": null,
+        "message": "Antigravity API error (503): No capacity available for model gemini-nano-banana-3 on the server"
+    }
+]

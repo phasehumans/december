@@ -559,7 +559,7 @@ const resolveOwnKeyModel = async (data: ResolveOwnKeyModel): Promise<OwnKeyModel
 
 /**
  * The model of one message on the user's own key. A message that names no model runs on
- * the model saved for the session (when the key still serves it), so the saved model is not
+ * the model saved for the session (when its key is still saved), so the saved model is not
  * replaced by the key's default. Only a session with no saved model takes the key's default.
  */
 const resolveOwnKeyTurnModel = async (data: ResolveOwnKeyTurnModel): Promise<OwnKeyModel> => {
@@ -576,7 +576,7 @@ const resolveOwnKeyTurnModel = async (data: ResolveOwnKeyTurnModel): Promise<Own
                 .then(
                     () => true,
                     (error: unknown) => {
-                        // the key is gone or no longer serves the model: the key's default
+                        // the key is gone: the default of the key the request names
                         if (error instanceof AppError) return false
                         throw error
                     }

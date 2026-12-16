@@ -1,3 +1,4 @@
+import { watchModelDetails } from '@december/providers'
 import { Worker, Queue } from 'bullmq'
 import Redis from 'ioredis'
 
@@ -17,6 +18,10 @@ fetchLiveModelRates().catch((err) => {
         err?.message || err
     )
 })
+
+// the daily model details (names, release days, tools, reasoning levels): read now and
+// every 6 hours, so the model menu knows a model that came out today
+if (process.env.NODE_ENV !== 'test') watchModelDetails()
 
 const redisConnection = new Redis(env.REDIS_URL || 'redis://localhost:6379', {
     maxRetriesPerRequest: null,

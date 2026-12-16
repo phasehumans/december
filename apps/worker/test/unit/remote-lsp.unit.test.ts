@@ -1,4 +1,4 @@
-import { CodeIntelligenceTool } from '@december/tools'
+import { CodeIntelligenceTool, WriteTool } from '@december/tools'
 import { describe, expect, it, mock } from 'bun:test'
 
 import { RemotePlatformAdapter } from '../../src/remote-operations'
@@ -86,30 +86,32 @@ export const defaultTimeout = 5000
         expect(cls?.kind).toBe('class')
     })
 
-    it('should parse tsc compiler diagnostics into structured DiagnosticItem format', async () => {
-        const adapter = new RemotePlatformAdapter('mock-vm-lsp-4')
+    it('K2: has no type check of the whole project behind edit and write', async () => {
+        const adapter = new RemotePlatformAdapter('mock-vm-lsp-4') as any
 
-        adapter.fs.exists = mock(async () => true)
+        // the edit tools and code_intelligence look for these two: without them no
+        // `npx tsc --noEmit` runs after an edit
+        expect(adapter.diagnostics).toBeUndefined()
+        expect(adapter.lsp.getDiagnostics).toBeUndefined()
+    })
+
+    it('K2: the write tool saves a file with no tsc run', async () => {
+        const adapter = new RemotePlatformAdapter('mock-vm-lsp-4b')
+        const commands: string[] = []
+        adapter.fs.exists = mock(async () => false)
+        adapter.fs.writeFile = mock(async () => {})
         adapter.bash.exec = mock(async (cmd: string) => {
-            if (cmd.includes('tsc')) {
-                return {
-                    exitCode: 1,
-                    output: '/workspace/src/server.ts(42,10): error TS2304: Cannot find name "missingVar".\n',
-                }
-            }
+            commands.push(cmd)
             return { exitCode: 0, output: '' }
         }) as any
 
-        const diags = await adapter.diagnostics.getDiagnostics('src/server.ts')
-        expect(Array.isArray(diags)).toBe(true)
-        const items = diags as any[]
-        expect(items.length).toBe(1)
-        expect(items[0].filePath).toBe('src/server.ts')
-        expect(items[0].line).toBe(42)
-        expect(items[0].column).toBe(10)
-        expect(items[0].severity).toBe('error')
-        expect(items[0].source).toBe('TS2304')
-        expect(items[0].message).toContain('Cannot find name "missingVar"')
+        const result = await WriteTool.execute(
+            { path: 'src/new.ts', content: 'export const one: number = "1"\n' },
+            { operations: adapter } as any
+        )
+        expect(typeof result === 'string' ? result : (result as any).text).not.toContain('Error')
+        expect(adapter.fs.writeFile).toHaveBeenCalledTimes(1)
+        expect(commands.filter((cmd) => cmd.includes('tsc'))).toEqual([])
     })
 
     it('should execute CodeIntelligenceTool without runtime exceptions against RemotePlatformAdapter', async () => {
@@ -142,6 +144,12 @@ export const defaultTimeout = 5000
             { action: 'diagnostics', path: 'src/keys.ts' },
             context
         )
-        expect(diagRes).toContain('No diagnostic errors found')
+        // K2: said plainly, with no tsc run in the sandbox
+        expect(diagRes).toContain('Diagnostics operations are not supported')
+        expect(
+            (adapter.bash.exec as any).mock.calls.filter((call: any[]) =>
+                String(call[0]).includes('tsc')
+            )
+        ).toEqual([])
     })
 })

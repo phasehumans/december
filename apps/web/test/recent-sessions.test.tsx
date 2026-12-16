@@ -124,7 +124,7 @@ describe('sidebar Recent list', () => {
         expect(screen.queryByText('All sessions')).toBeNull()
     })
 
-    test('⋯ menu sorts, filters and groups, stays open after a pick and remembers the view', async () => {
+    test('⋯ menu sorts and filters, stays open after a pick and remembers the view', async () => {
         const getSessions = spyOn(sessionAPI, 'getSessions').mockImplementation(
             async (filters?: any) => ({
                 sessions: (filters?.vmStatus === 'running' ? [] : SESSIONS) as any,
@@ -135,13 +135,7 @@ describe('sidebar Recent list', () => {
 
         fireEvent.click(screen.getByLabelText('More options'))
         const menu = screen.getByRole('menu', { name: 'Sort and filter' })
-        for (const label of [
-            'Last updated',
-            'Newest',
-            'Running',
-            'Pull request',
-            'Group by repository',
-        ]) {
+        for (const label of ['Last updated', 'Newest', 'Running', 'Pull request']) {
             expect(menu.textContent).toContain(label)
         }
         for (const label of [
@@ -152,6 +146,7 @@ describe('sidebar Recent list', () => {
             'Web',
             'Archived',
             'View all sessions',
+            'Group by repository',
         ]) {
             expect(menu.textContent).not.toContain(label)
         }
@@ -166,7 +161,6 @@ describe('sidebar Recent list', () => {
             running: true,
             hasPr: false,
             needsAnswer: false,
-            group: false,
         })
         expect(getSessions.mock.calls.some((c: any[]) => c[0]?.vmStatus === 'running')).toBe(true)
 
@@ -217,24 +211,6 @@ describe('sidebar Recent list', () => {
             sortBy: 'createdAt',
         })
         expect(screen.getByText('· Running', { exact: false })).toBeTruthy()
-    })
-
-    test('Group by repository puts rows under repository names', async () => {
-        spyOn(sessionAPI, 'getSessions').mockImplementation(async (filters?: any) => ({
-            sessions: listFor(filters) as any,
-        }))
-        renderRecent()
-        await screen.findByText('Running one')
-        expect(screen.queryByText('docs')).toBeNull()
-
-        fireEvent.click(screen.getByLabelText('More options'))
-        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Group by repository' }))
-
-        const list = screen.getByText('Running one').closest('.overflow-y-auto') as HTMLElement
-        // december first (its first session is newest), sessions with no repository last
-        expect(list.textContent).toMatch(
-            /december.*Running one.*Open one.*docs.*Starting one.*No repository.*Merged one/
-        )
     })
 
     test('Stop running sessions asks for a second click, then stops each one', async () => {

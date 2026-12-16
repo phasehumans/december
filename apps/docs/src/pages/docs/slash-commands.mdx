@@ -42,9 +42,10 @@ Opens the December documentation at `trydecember.com/docs` in your browser.
 
 ### `/effort`
 
-Sets how much the model reasons before it answers. There are two levels:
+Sets how much the model reasons before it answers. There are three levels:
 
-- `fast`: Less reasoning, faster answers, and lower token cost. This is the default.
+- `fast`: Less reasoning, faster answers, and lower token cost.
+- `medium`: The model reasons before it acts. This is the default.
 - `deep`: More reasoning for hard design and debugging work.
 
 Type `/effort` to open the menu, or type `/effort deep` to set the level directly. If a model does not support reasoning control, it runs in standard mode.

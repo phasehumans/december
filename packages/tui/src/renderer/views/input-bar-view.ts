@@ -14,7 +14,8 @@ export interface InputBarViewProps {
     isStreaming?: boolean
     activeModel?: string
     modelLabel?: string
-    isDeepEffort?: boolean
+    /** the reasoning level the model runs at, shown after its name: "Opus 5.5 · Medium" */
+    effortLabel?: string
     isAuthenticated?: boolean
     authMethod?: string
     contextTokens?: number
@@ -360,9 +361,12 @@ export const InputBarView = {
             } else {
                 modelText = props.modelLabel || props.activeModel || 'Gemini 3.7 Flash'
             }
-            // Effort suffix: only shown for Deep. Kept visible on narrow
-            // terminals by shortening the model name first.
-            const effortText = props.isAuthenticated !== false && props.isDeepEffort ? ' deep' : ''
+            // The level after the model, for a model that has levels. Kept visible on
+            // narrow terminals by shortening the model name first.
+            const effortText =
+                props.isAuthenticated !== false && props.effortLabel
+                    ? ` · ${props.effortLabel}`
+                    : ''
             const rightReserve = props.contextTokens !== undefined ? 24 : 2
             const maxModelWidth = Math.max(
                 8,
@@ -382,7 +386,7 @@ export const InputBarView = {
                 drawText(buffer, effortText, {
                     x: leftX,
                     y: statusY,
-                    style: { fg: THEME.colors.brand },
+                    style: { fg: THEME.colors.muted },
                 })
                 leftX += effortText.length
             }

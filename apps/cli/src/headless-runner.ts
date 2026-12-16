@@ -43,6 +43,11 @@ export interface HeadlessTaskOptions {
     readOnly?: boolean
     /** the agent loop to drive; tests pass a stub here instead of mocking the module */
     runLoop?: typeof runAgentLoop
+    /**
+     * how long the run waits at its end for a background task the model waits on.
+     * Default HEADLESS_TASK_WAIT_MS; 0 turns the wait off.
+     */
+    backgroundWaitMs?: number
 }
 
 export interface HeadlessTaskResult {
@@ -178,6 +183,7 @@ export async function runHeadlessTask(
                     'find_files',
                     'grep_search',
                     'web_search',
+                    'web_fetch',
                     'browser',
                     'ask_question',
                 ].includes(toolCall.name)
@@ -310,14 +316,20 @@ export async function runHeadlessTask(
         let totalPromptTokens = 0
         let totalCompletionTokens = 0
 
-        // tell the agent when a background task finishes during this run
-        const [{ taskManager }, { attachTaskNotifications }] = await Promise.all([
-            import('./task-manager'),
-            import('./task-notifications'),
-        ])
-        detachTaskNotifications = attachTaskNotifications(taskManager, {
-            steer: (text) => agent.steer({ role: 'user', content: text }),
+        // tell the agent when a background task finishes during this run. The process ends
+        // with the turn and stops every task then, so the turn does not end while a task the
+        // model waits on still runs: a background subagent, or a command whose wait ran out
+        // (not a server the model started with run_in_background). The wait has a bound
+        const [{ taskManager }, { createTaskNotifier, hookTaskNotifier, HEADLESS_TASK_WAIT_MS }] =
+            await Promise.all([import('./task-manager'), import('./task-notifications')])
+        const notifier = createTaskNotifier(taskManager, {})
+        const unhookTaskNotifier = hookTaskNotifier(agent, notifier, {
+            waitForTasksMs: options.backgroundWaitMs ?? HEADLESS_TASK_WAIT_MS,
         })
+        detachTaskNotifications = () => {
+            unhookTaskNotifier()
+            notifier.detach()
+        }
 
         const stream = (options.runLoop ?? runAgentLoop)(
             agent,

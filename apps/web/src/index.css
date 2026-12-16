@@ -441,34 +441,7 @@ body,
     }
 }
 
-/* the Computer tab (review round 3). DM-B: the drawings of its passing states move a little */
-@keyframes listArtPulse {
-    0%,
-    60%,
-    100% {
-        opacity: 0.25;
-    }
-    30% {
-        opacity: 1;
-    }
-}
-
-@keyframes listArtFloat {
-    0%,
-    100% {
-        opacity: 0.3;
-    }
-    50% {
-        opacity: 1;
-    }
-}
-
-@keyframes listArtSpin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-
+/* the Computer tab (review round 3) */
 /* AN2-B: a card over the screen fades in and grows from 97% */
 @keyframes computerCardIn {
     0% {
@@ -510,24 +483,6 @@ body,
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .list-art-moves .list-art-pulse {
-        animation: listArtPulse 1.2s ease-in-out infinite;
-    }
-
-    .list-art-moves .list-art-float {
-        animation: listArtFloat 2.4s ease-in-out infinite;
-    }
-
-    .list-art-moves .list-art-spin {
-        transform-box: fill-box;
-        transform-origin: center;
-        animation: listArtSpin 2.6s linear infinite;
-    }
-
-    .list-art-moves[data-art='starting'] .list-art-dash {
-        animation: listArtPulse 1.8s ease-in-out infinite;
-    }
-
     .computer-breathe {
         animation: computerBreathe 2.4s ease-in-out infinite;
     }

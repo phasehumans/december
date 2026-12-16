@@ -4,33 +4,39 @@ import { Type, Static } from '@sinclair/typebox'
 import { withFileMutationQueue } from './file-mutation-queue'
 
 const writeSchema = Type.Object({
-    filePath: Type.Optional(
-        Type.String({ description: 'The relative or absolute path to the file.' })
-    ),
-    path: Type.Optional(Type.String({ description: 'Alias for filePath.' })),
-    content: Type.String({ description: 'The complete file contents to write.' }),
+    path: Type.String({
+        description: 'Path of the file, absolute or relative to the working directory.',
+    }),
+    content: Type.String({ description: 'The complete contents of the file.' }),
 })
 
-export type WriteFileInput = Static<typeof writeSchema>
+export type WriteFileInput = Static<typeof writeSchema> & {
+    /** old name, still accepted */
+    filePath?: string
+}
 
-export const writeToolSystemPromptContribution = {
-    name: 'write_file',
-    snippet: 'Creates brand new files with full initial contents',
-    guidelines: [
-        'Use write_file EXCLUSIVELY for creating brand new files',
-        'NEVER use write_file to overwrite or rewrite existing files. Always use edit_file for existing files to prevent token truncation and preserve untouched regions.',
-    ],
-} as const
+/** the old name of the path, and the name other agents use, still work */
+export function normalizeWriteArguments(args: any): any {
+    if (!args || typeof args !== 'object') return args
+    if (args.path) return args
+    const path = args.filePath ?? args.file_path ?? args.file
+    return typeof path === 'string' ? { ...args, path } : args
+}
 
 export const WriteFileTool: Tool<WriteFileInput> = {
     name: 'write_file',
     description:
-        'Creates a new file or completely overwrites an existing file with the provided content. Note: For modifying existing files, always use edit_file instead to prevent token limit truncation and preserve untouched lines.',
+        'Create a file, or replace the whole contents of a file. Parent folders are made as needed. Use it for a new file, or to rewrite a small file in full. To change part of a file that exists, use edit_file: it keeps the lines you do not touch.',
     inputSchema: writeSchema,
-    execute: async ({ filePath, path, content }, context: ToolExecuteContext) => {
-        const targetPath = filePath || path || ''
+    prepareArguments: normalizeWriteArguments,
+    execute: async (rawInput, context: ToolExecuteContext) => {
+        const { path, content } = normalizeWriteArguments(rawInput) as WriteFileInput
+        const targetPath = path || ''
         if (!targetPath) {
-            return 'Error: Path to file is required.'
+            return 'Error: The "path" argument is required.'
+        }
+        if (typeof content !== 'string') {
+            return 'Error: The "content" argument is required.'
         }
         return withFileMutationQueue(targetPath, async () => {
             try {

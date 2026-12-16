@@ -95,6 +95,38 @@ Available skills:
             expect(result.dynamicEnv).toBe(env)
         })
 
+        test('counts the <environment> block, <cwd> and the date as the dynamic part', () => {
+            const base =
+                'You are December, a coding agent.\n<how_to_work>\n- Read first.\n</how_to_work>'
+            const rules =
+                '<project_context>\nRules:\n\n<project_instructions path="AGENTS.md">\nUse bun.\n</project_instructions>\n\n</project_context>'
+            const dynamic =
+                '<environment>\nWorking directory: /repo\nPlatform: linux 6.8\nGit status at the start of the session (it does not update):\n M a.ts\nTop of the file tree (2 levels):\nsrc/\n  a.ts\n</environment>\n<cwd>\n/repo\n</cwd>\nCurrent date: 2026-12-16'
+            const prompt = `${base}\n\n${rules}\n\n${dynamic}`
+
+            const result = decomposeSystemPrompt(prompt)
+            expect(result.basePrompt).toBe(base)
+            expect(result.rules).toHaveLength(1)
+            expect(result.rules[0]!.content).toBe('Use bun.')
+            expect(result.dynamicEnv).toBe(dynamic)
+            expect(result.dynamicEnvTokens).toBe(estimateTextTokens(dynamic))
+            // the file tree is not counted as a part of the fixed prompt
+            expect(result.basePrompt).not.toContain('Top of the file tree')
+
+            // with no project rules the fixed prompt still ends before the environment block
+            const bare = decomposeSystemPrompt(`${base}\n\n${dynamic}`)
+            expect(bare.basePrompt).toBe(base)
+            expect(bare.dynamicEnv).toBe(dynamic)
+        })
+
+        test('a prompt from before the environment block starts its dynamic part at <cwd>', () => {
+            const prompt =
+                'You are an assistant.\n\n<cwd>\n/workspace\n</cwd>\nCurrent date: 2026-12-01'
+            const result = decomposeSystemPrompt(prompt)
+            expect(result.basePrompt).toBe('You are an assistant.')
+            expect(result.dynamicEnv).toBe('<cwd>\n/workspace\n</cwd>\nCurrent date: 2026-12-01')
+        })
+
         test('handles simple system prompt with no skills or rules', () => {
             const prompt = 'You are a helpful assistant.'
             const result = decomposeSystemPrompt(prompt)

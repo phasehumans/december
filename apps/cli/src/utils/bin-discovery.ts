@@ -87,7 +87,8 @@ export function inferManagerFromPath(filePath: string, realPath: string): Binary
         normalized.includes('/.december/bin/december') ||
         normalized.includes('/.december/bin') ||
         normalized.includes('/.local/bin/december') ||
-        normalized.includes('/.local/bin/')
+        normalized.includes('/.local/bin/') ||
+        normalized.includes('/programs/december/december.exe')
     ) {
         return 'curl'
     }

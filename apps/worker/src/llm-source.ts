@@ -4,6 +4,7 @@ import {
     BYOK_PROVIDERS,
     ByokError,
     createByokProvider,
+    getModelDetails,
 } from '@december/providers'
 import {
     DEFAULT_REASONING_LEVEL,
@@ -186,6 +187,10 @@ export interface RunModelConfig {
     model: string
     /** the reasoning level the user picked (low to max). a run started without one has none */
     effort?: SessionEffort
+    /** the provider of the run, to read the reasoning levels its model details state */
+    provider?: string
+    /** what pays for the run: an error then says the right next step */
+    source?: BillingSource
 }
 
 /**
@@ -196,10 +201,23 @@ export interface RunModelConfig {
  * with no level (the github app) runs at medium.
  */
 export const runModelConfig = (data: RunModelConfig) => {
-    const { model, effort } = data
+    const { model, effort, provider, source } = data
     const thinkingLevel = effort ?? DEFAULT_REASONING_LEVEL
+    // the levels the model details state for the model: the agent loop then sends the
+    // picked level as it is (or the nearest one the model has), as the terminal does
+    const reasoningLevels = provider ? getModelDetails(provider, model)?.levels : undefined
     return {
-        modelOptions: { model, thinkingLevel },
+        modelOptions: {
+            model,
+            thinkingLevel,
+            ...(reasoningLevels ? { reasoningLevels } : {}),
+            // what the agent loop needs to write the text of a failed model call
+            modelFacts: {
+                surface: 'web',
+                ...(provider ? { name: getModelDetails(provider, model)?.name } : {}),
+                ...(source ? { source: source === 'OWN_KEY' ? 'key' : 'credits' } : {}),
+            },
+        },
         thinkingLevel,
     }
 }

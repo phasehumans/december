@@ -262,8 +262,8 @@ export class ConversationManager {
         const limit = resolveContextLimit(maxTokens, modelOptions)
 
         // Tier 1: Zero-LLM Tool Result Pruning, only once the context is getting full.
-        // Below that, old tool output is already shortened in the prompt (evaporation), and
-        // clearing it from history would change the cached prompt prefix for nothing.
+        // Below that the model keeps every tool result as it was: clearing one would change
+        // the cached prompt prefix and make the model read the same file again.
         const pruneResult =
             options?.force || tokensBefore >= limit * PRUNE_THRESHOLD_RATIO
                 ? pruneToolResults(this._messages)

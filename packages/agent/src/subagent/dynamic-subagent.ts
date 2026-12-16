@@ -27,6 +27,7 @@ const READ_ONLY_TOOLS = new Set([
     'code_intelligence',
     'search_tools',
     'web_search',
+    'web_fetch',
     'browser',
     'diff_preview',
 ])
@@ -44,6 +45,42 @@ const TEST_TOOLS = new Set([
 ])
 
 const SUBAGENT_RECURSIVE_TOOLS = new Set(['invoke_subagent', 'spawn_subagent', 'run_skill'])
+
+/**
+ * The system prompt of a subagent: the main agent's whole prompt (its rules, the project's
+ * AGENTS.md, the environment), then a block that says what is different for a subagent.
+ * The task itself is the first message, not part of the prompt. A subagent used to get ten
+ * fixed lines and none of the project's rules, so its work ignored them.
+ */
+export function buildSubagentSystemPrompt(data: {
+    parentSystemPrompt?: string
+    role: string
+    depth: number
+    maxDepth: number
+    workspaceDir?: string
+    worktreeBranch?: string
+}): string {
+    const { parentSystemPrompt, role, depth, maxDepth, workspaceDir, worktreeBranch } = data
+    const lines = [
+        '<subagent>',
+        `You are a subagent of December with the role "${role}" (delegation depth ${depth} of ${maxDepth}). The main agent gave you one task: it is the first message. The user does not read your messages. Your final message goes back to the main agent as the result of the task.`,
+        '- Do that task and nothing else. Use the tools you have: when a rule above names a tool you do not have, that rule does not apply to you.',
+        '- Do not ask the user questions. Decide, and name the decision in your report.',
+        '- End with a report for the main agent: what you found or changed (file paths and line numbers), what you ran to check it and the result, and what is still open. Facts only. This report takes the place of the final message described above.',
+        depth < maxDepth
+            ? '- You may hand a self-contained part to a child subagent with invoke_subagent when it needs a context of its own.'
+            : '- You are at the deepest delegation level: do the work yourself, do not start subagents.',
+    ]
+    if (workspaceDir) {
+        lines.push(
+            `- Your working directory is ${workspaceDir}${worktreeBranch ? `, a separate git worktree on branch ${worktreeBranch}` : ''}. It takes the place of the working directory named above.`
+        )
+    }
+    lines.push('</subagent>')
+    const block = lines.join('\n')
+    const base = parentSystemPrompt?.trim()
+    return base ? `${base}\n\n${block}` : block
+}
 
 export function resolveScopedTools(
     allTools: Tool[],
@@ -227,27 +264,14 @@ export async function executeDynamicSubagent(
         ? { ...(parentAgent.modelOptions || {}), model }
         : parentAgent.modelOptions
 
-    const childSystemPrompt = [
-        `You are an autonomous, specialized subagent executing the role: '${role}'.`,
-        `Delegation depth: ${childDepth} of ${maxDepth}.`,
-        `Your primary objective is to execute the designated task with precision and rigor.`,
-        '',
-        '### Assigned Task',
-        task,
-        '',
-        '### Operational Protocol',
-        '1. Inspect, analyze, and verify all required operations empirically using your available tools.',
-        '2. Keep your conversation focused strictly on the mission without extraneous conversational pleasantries.',
-        '3. Conclude your final turn with a comprehensive, structured rollup summary of your findings, actions taken, and results.',
-        childDepth < maxDepth
-            ? '4. If a subtask requires deep exploratory isolation, you may delegate to a child subagent using invoke_subagent.'
-            : '4. You are at maximum delegation depth. Execute all tasks directly with your available tools without spawning further subagents.',
-        effectiveWorkspaceDir
-            ? `5. Working directory: ${effectiveWorkspaceDir}${worktreeInfo ? ` (isolated git worktree branch: ${worktreeInfo.branchName})` : ''}`
-            : '',
-    ]
-        .filter(Boolean)
-        .join('\n')
+    const childSystemPrompt = buildSubagentSystemPrompt({
+        parentSystemPrompt: parentAgent.systemPrompt,
+        role,
+        depth: childDepth,
+        maxDepth,
+        workspaceDir: effectiveWorkspaceDir,
+        worktreeBranch: worktreeInfo?.branchName,
+    })
 
     const childAgent = new Agent({
         sessionId: subagentId,
