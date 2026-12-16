@@ -9,11 +9,7 @@
 December является более совершенным агентом для программирования. Он читает ваш код, вносит изменения и выполняет команды в терминале или в облаке на [trydecember.com](https://trydecember.com).
 
 <p align="center">
-  <img src="https://trydecember.com/illustrations/web.png?v=2" alt="December Cloud running in a web browser" width="100%"/>
-</p>
-
-<p align="center">
-  <img src="https://trydecember.com/illustrations/terminal.png?v=2" alt="December running in a terminal" width="100%"/>
+  <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
 - Любая модель. Подключите подписку, за которую вы уже платите (Claude, ChatGPT, GitHub Copilot или Gemini), войдите в аккаунт December или используйте свои API-ключи от более чем 40 провайдеров.
@@ -25,16 +21,23 @@ December является более совершенным агентом дл�
 
 1. Установите CLI:
 
-```bash
-# macOS, Linux, WSL
-curl -fsSL https://trydecember.com/install.sh | bash
+    macOS, Linux, WSL:
 
-# Windows (PowerShell)
-irm https://trydecember.com/install.ps1 | iex
+    ```bash
+    curl -fsSL https://trydecember.com/install.sh | bash
+    ```
 
-# npm (Node.js 18 or later)
-npm install -g @trydecember/cli
-```
+    Windows:
+
+    ```powershell
+    irm https://trydecember.com/install.ps1 | iex
+    ```
+
+    npm:
+
+    ```bash
+    npm install -g @trydecember/cli
+    ```
 
 2. Перейдите в каталог вашего проекта и запустите `december`.
 

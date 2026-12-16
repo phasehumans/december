@@ -63,16 +63,11 @@ describe('Computer tab (CV-B, CP1-CP6, round 2 states)', () => {
         expect(screen.queryByTestId('desktop-address-bar')).toBeNull()
     })
 
-    it('AS1-B: a starting computer shows the wallpaper start screen with its named steps', () => {
+    it('AS1-B: a starting computer shows the start screen with the rising sea', () => {
         render(<DesktopWorkspace machineStatus="starting" />)
         const starting = screen.getByTestId('desktop-starting')
         expect(within(starting).getByText('Starting the computer')).toBeDefined()
-        expect(within(starting).getByTestId('computer-wallpaper')).toBeDefined()
-        expect(
-            within(starting)
-                .getAllByTestId('computer-start-dot')
-                .map((dot) => dot.textContent)
-        ).toEqual(['Screen', 'Desktop', 'Ready'])
+        expect(within(starting).getByTestId('computer-sea')).toBeDefined()
         // BAR1: said once, by the screen
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
         // this tab did not start it: nothing to cancel

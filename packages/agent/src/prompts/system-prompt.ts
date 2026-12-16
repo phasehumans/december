@@ -69,6 +69,7 @@ export const CLOUD_RUN_RULES = `<cloud_run>
 You run alone in a cloud sandbox that holds the user's repository. Nobody watches while you work.
 - Work until the task is done. Do not stop to report progress. Use ask_question only when you are blocked.
 - If the project's dependencies are not installed, install them before you run its checks.
+- Create all projects and project files inside /workspace (not /home/user or /tmp). When scaffolding a new project with a generator that refuses an existing .git folder, scaffold into a temp directory and move its files into /workspace without keeping any nested .git directory.
 - December commits and pushes your work to the session branch when the run ends: do not commit or push it yourself. All files in the working tree go into that commit, so remove logs, build output and temp files that do not belong in the change.
 </cloud_run>`
 

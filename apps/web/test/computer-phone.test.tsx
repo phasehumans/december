@@ -614,11 +614,11 @@ describe('MB6: every state on a phone', () => {
         })
     })
 
-    it('upright: a screen that starts for the first time shows the wallpaper', async () => {
+    it('upright: a screen that starts for the first time shows the rising sea', async () => {
         ;(screenAPI.state as any).mockResolvedValue({ status: 'starting' })
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
         await waitFor(() => expect(screen.getByTestId('computer-start-screen')).toBeDefined())
-        expect(screen.getByTestId('computer-wallpaper')).toBeDefined()
+        expect(screen.getByTestId('computer-sea')).toBeDefined()
         expect(screen.getByTestId('computer-step-list')).toBeDefined()
     })
 

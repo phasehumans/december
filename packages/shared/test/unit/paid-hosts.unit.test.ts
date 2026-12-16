@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { isPaidHost } from '../../../../test/no-paid-calls'
+import { isPaidHost } from '../no-paid-calls'
 
 describe('isPaidHost', () => {
     it('matches the paid hosts and their subdomains', () => {

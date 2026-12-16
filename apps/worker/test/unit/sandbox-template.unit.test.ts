@@ -52,3 +52,39 @@ describe('P4: the tools of the sandbox image', () => {
         }
     })
 })
+
+describe('the start folder of the sandbox image', () => {
+    it('makes /workspace as root and gives it to user', async () => {
+        const steps = await templateSteps()
+        const step = steps.find(
+            (item) => item.type === 'RUN' && /\/workspace\b/.test(item.args[0]!)
+        )
+        expect(step).toBeDefined()
+        const [command, user] = step!.args
+        expect(user).toBe('root')
+        const made = command!.search(/mkdir -p [^&]*\/workspace\b/)
+        const given = command!.search(/chown -R user:user [^&]*\/workspace\b/)
+        expect(made).toBeGreaterThanOrEqual(0)
+        expect(given).toBeGreaterThan(made)
+    })
+
+    it('starts every command in /workspace, set after the folder is there', async () => {
+        const steps = await templateSteps()
+        const made = steps.findIndex(
+            (item) => item.type === 'RUN' && /\/workspace\b/.test(item.args[0]!)
+        )
+        const folders = steps.flatMap((item, at) =>
+            item.type === 'WORKDIR' ? [{ at, folder: item.args[0] }] : []
+        )
+        const last = folders[folders.length - 1]
+        expect(last?.folder).toBe('/workspace')
+        expect(last!.at).toBeGreaterThan(made)
+    })
+
+    it('puts nothing in /workspace: the repository is cloned into it, which needs it empty', async () => {
+        const steps = await templateSteps()
+        for (const step of steps.filter((item) => item.type === 'COPY')) {
+            expect(step.args[1]?.startsWith('/workspace')).toBe(false)
+        }
+    })
+})

@@ -9,11 +9,7 @@
 December हा एक अधिक चांगला कोडिंग एजंट आहे. तो तुमचा कोड वाचतो, बदल लिहितो आणि कमांड चालवतो. तुम्ही तो टर्मिनलमध्ये किंवा क्लाउडमध्ये [trydecember.com](https://trydecember.com) वर वापरू शकता.
 
 <p align="center">
-  <img src="https://trydecember.com/illustrations/web.png?v=2" alt="December Cloud running in a web browser" width="100%"/>
-</p>
-
-<p align="center">
-  <img src="https://trydecember.com/illustrations/terminal.png?v=2" alt="December running in a terminal" width="100%"/>
+  <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
 - कोणतेही मॉडेल वापरा. तुम्ही आधीच पैसे भरत असलेला प्लॅन (Claude, ChatGPT, GitHub Copilot किंवा Gemini) जोडा, December मध्ये साइन इन करा किंवा 40 पेक्षा जास्त प्रोव्हायडर्सच्या तुमच्या स्वतःच्या API की वापरा.
@@ -25,16 +21,23 @@ December हा एक अधिक चांगला कोडिंग एज
 
 1. CLI इन्स्टॉल करा:
 
-```bash
-# macOS, Linux, WSL
-curl -fsSL https://trydecember.com/install.sh | bash
+    macOS, Linux, WSL:
 
-# Windows (PowerShell)
-irm https://trydecember.com/install.ps1 | iex
+    ```bash
+    curl -fsSL https://trydecember.com/install.sh | bash
+    ```
 
-# npm (Node.js 18 or later)
-npm install -g @trydecember/cli
-```
+    Windows:
+
+    ```powershell
+    irm https://trydecember.com/install.ps1 | iex
+    ```
+
+    npm:
+
+    ```bash
+    npm install -g @trydecember/cli
+    ```
 
 2. तुमच्या प्रोजेक्ट डिरेक्टरीमध्ये जा आणि `december` चालवा.
 

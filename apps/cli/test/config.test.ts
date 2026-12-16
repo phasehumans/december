@@ -183,7 +183,7 @@ describe('config', () => {
             expect(providerConfig).toEqual({
                 provider: 'december_proxy',
                 apiKey: 'dec-token',
-                model: 'december-auto',
+                model: 'claude-opus-5-5',
                 authMethod: 'december',
             })
         })
@@ -271,7 +271,7 @@ describe('config', () => {
             expect(providerConfig).toEqual({
                 provider: 'december_proxy',
                 apiKey: 'dec-token',
-                model: 'december-auto',
+                model: 'claude-opus-5-5',
                 authMethod: 'december',
             })
         })

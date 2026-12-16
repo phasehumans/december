@@ -105,7 +105,7 @@ export const writeSandboxFile = async (options: SandboxFileWriteOptions): Promis
     }
 
     const sandbox = await Sandbox.connect(sandboxId, { apiKey })
-    await sandbox.files.write(path, content)
+    await sandbox.files.write(path, content, { user: 'user' })
 }
 
 export interface SandboxBytesWriteOptions {
@@ -157,7 +157,7 @@ export const writeSandboxBytes = async (options: SandboxBytesWriteOptions): Prom
         content.byteOffset,
         content.byteOffset + content.byteLength
     ) as ArrayBuffer
-    await sandbox.files.write(path, bytes)
+    await sandbox.files.write(path, bytes, { user: 'user' })
 }
 
 /**
@@ -179,5 +179,5 @@ export const streamSandboxFile = async (
     }
 
     const sandbox = await Sandbox.connect(sandboxId, { apiKey })
-    return sandbox.files.read(path, { format: 'stream' })
+    return sandbox.files.read(path, { format: 'stream', user: 'user' })
 }

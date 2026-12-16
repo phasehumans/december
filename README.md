@@ -9,11 +9,7 @@
 December is a better coding agent. It reads your code, writes changes, and runs commands in your terminal or in the cloud at [trydecember.com](https://trydecember.com).
 
 <p align="center">
-  <img src="https://trydecember.com/illustrations/web.png?v=2" alt="December Cloud running in a web browser" width="100%"/>
-</p>
-
-<p align="center">
-  <img src="https://trydecember.com/illustrations/terminal.png?v=2" alt="December running in a terminal" width="100%"/>
+  <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
 - Use any model. Link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, or Gemini), sign in with December, or use your own API keys from 40+ providers.
@@ -25,16 +21,23 @@ December is a better coding agent. It reads your code, writes changes, and runs 
 
 1. Install the CLI:
 
-```bash
-# macOS, Linux, WSL
-curl -fsSL https://trydecember.com/install.sh | bash
+    macOS, Linux, WSL:
 
-# Windows (PowerShell)
-irm https://trydecember.com/install.ps1 | iex
+    ```bash
+    curl -fsSL https://trydecember.com/install.sh | bash
+    ```
 
-# npm (Node.js 18 or later)
-npm install -g @trydecember/cli
-```
+    Windows:
+
+    ```powershell
+    irm https://trydecember.com/install.ps1 | iex
+    ```
+
+    npm:
+
+    ```bash
+    npm install -g @trydecember/cli
+    ```
 
 2. Navigate to your project directory and run `december`.
 

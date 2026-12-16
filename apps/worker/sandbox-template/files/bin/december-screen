@@ -11,7 +11,6 @@
 #                                               any W 1024..1600, H 640..1200 (multiples of 8);
 #                                               prints DECEMBER_SCREEN_SIZE:<W>x<H>
 #   december-screen size                        prints the size now and who set it
-#   december-screen wallpaper <night|day|horse|snow>
 #
 # VNC: TigerVNC's Xvnc is the X server and the VNC server in one (127.0.0.1:5900, shared,
 # view only, password from /home/user/.december/vnc.pass, written by the worker). websockify
@@ -38,7 +37,6 @@ WS_PORT=6080
 SIZE_FILE=$RUN_DIR/size
 WIDTH=1024
 HEIGHT=768
-WALLPAPERS="night day horse snow"
 STEPS="screen desktop ready"
 
 alive() {
@@ -414,19 +412,6 @@ size() {
     echo "DECEMBER_SCREEN_SIZE:$want"
 }
 
-wallpaper() {
-    local want=${1:-} name
-    for name in $WALLPAPERS; do
-        if [ "$name" = "$want" ]; then
-            mkdir -p "$HOME/.config/december"
-            printf '{"wallpaper": "%s"}\n' "$want" >"$HOME/.config/december/desktop.json"
-            return 0
-        fi
-    done
-    echo "usage: december-screen wallpaper <${WALLPAPERS// /|}>" >&2
-    exit 2
-}
-
 case "${1:-}" in
     start)
         shift
@@ -447,11 +432,8 @@ case "${1:-}" in
         shift
         size "$@"
         ;;
-    wallpaper)
-        wallpaper "${2:-}"
-        ;;
     *)
-        echo "usage: december-screen start [--tz <zone>] | stop | status | size [<W>x<H> [--source tab|user]] | wallpaper <name>" >&2
+        echo "usage: december-screen start [--tz <zone>] | stop | status | size [<W>x<H> [--source tab|user]]" >&2
         exit 2
         ;;
 esac

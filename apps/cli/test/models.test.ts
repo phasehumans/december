@@ -125,7 +125,8 @@ describe('models utils', () => {
             expect(isValidModelForProvider('anthropic', 'claude-sonnet-5')).toBe(true)
             expect(isValidModelForProvider('anthropic', 'gpt-4o')).toBe(false)
             expect(isValidModelForProvider('openai', 'gpt-4o')).toBe(true)
-            expect(isValidModelForProvider('december_proxy', 'december-auto')).toBe(true)
+            expect(isValidModelForProvider('december_proxy', 'december-auto')).toBe(false)
+            expect(isValidModelForProvider('december_proxy', 'claude-opus-5-5')).toBe(true)
             expect(isValidModelForProvider('december_proxy', 'gemini-3.7-flash')).toBe(false)
             expect(
                 isValidModelForProvider('openrouter', 'meta-llama/llama-3.3-70b-instruct:free')
@@ -138,7 +139,7 @@ describe('models utils', () => {
         it('returns first available model for provider', () => {
             expect(getDefaultModelForProvider('anthropic')).toBe('claude-opus-5')
             expect(getDefaultModelForProvider('openai')).toBe('gpt-5.6-sol')
-            expect(getDefaultModelForProvider('december_proxy')).toBe('december-auto')
+            expect(getDefaultModelForProvider('december_proxy')).toBe('claude-opus-5-5')
             expect(getDefaultModelForProvider('copilot')).toBe('gpt-4o')
         })
     })
@@ -151,7 +152,10 @@ describe('models utils', () => {
             expect(ensureValidModelForProvider('openai', 'gpt-4o')).toBe('gpt-4o')
             expect(ensureValidModelForProvider('copilot', 'gpt-4o')).toBe('gpt-4o')
             expect(ensureValidModelForProvider('december_proxy', 'december-auto')).toBe(
-                'december-auto'
+                'claude-opus-5-5'
+            )
+            expect(ensureValidModelForProvider('december_proxy', 'claude-sonnet-5-5')).toBe(
+                'claude-sonnet-5-5'
             )
         })
 
@@ -178,7 +182,7 @@ describe('models utils', () => {
             expect(getModelLabel('claude-opus-5')).toBe('Claude Opus 5')
             expect(getModelLabel('gpt-5.6-sol')).toBe('GPT-5.6 Sol')
             expect(getModelLabel('o4-mini')).toBe('o4 Mini')
-            expect(getModelLabel('december-auto')).toBe('Humans R1')
+            expect(getModelLabel('claude-opus-5-5', 'december')).toBe('Opus 5.5')
         })
 
         it('returns the value itself if model is not found', () => {
@@ -218,7 +222,7 @@ describe('models utils', () => {
             expect(result).toEqual({ ok: false, reason: 'no_key' })
         })
 
-        it('D1: lists only the models the provider returned, in catalog order', async () => {
+        it('D1: lists only the models the provider returned', async () => {
             clearProviderModelsCache()
             const mockFetch = async () =>
                 json({
@@ -237,17 +241,12 @@ describe('models utils', () => {
             )
             expect(result.ok).toBe(true)
             const values = result.ok === true ? result.models.map((m) => m.value) : []
-            // catalog models first, in catalog order, then the rest
             const returned = [
                 'deepseek-custom-fine-tuned-v1',
                 'deepseek-v4-flash',
                 'deepseek-v4-pro',
             ]
-            const catalogOrder = getCuratedProviderModels('deepseek')
-                .map((m) => m.value)
-                .filter((id) => returned.includes(id))
-            expect(values.slice(0, catalogOrder.length)).toEqual(catalogOrder)
-            expect(values).toContain('deepseek-custom-fine-tuned-v1')
+            expect(new Set(values)).toEqual(new Set(returned))
             // a catalog model the provider did not return is gone from /model
             const notReturned = getCuratedProviderModels('deepseek').find(
                 (m) => !values.includes(m.value)
@@ -317,8 +316,8 @@ describe('models utils', () => {
             )
         })
 
-        it('LIVE_MODEL_CACHE_TTL_MS is configured to 24 hours', () => {
-            expect(LIVE_MODEL_CACHE_TTL_MS).toBe(24 * 60 * 60 * 1000)
+        it('LIVE_MODEL_CACHE_TTL_MS is configured to 7 days', () => {
+            expect(LIVE_MODEL_CACHE_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000)
         })
 
         it('caches fetched models for 24 hours and avoids re-fetching within TTL', async () => {
@@ -516,7 +515,7 @@ describe('models utils', () => {
             expect(capturedHeaders['anthropic-beta']).toBeUndefined()
         })
 
-        it('markModelUnavailable removes unavailable model from provider list and future queries', () => {
+        it('markModelUnavailable keeps the row in grey at the bottom and marks it invalid', () => {
             clearProviderModelsCache()
             const initialModels = getProviderModels('openai')
             const targetModel = initialModels[0]?.value
@@ -524,7 +523,9 @@ describe('models utils', () => {
 
             markModelUnavailable('openai', targetModel!)
             const updatedModels = getProviderModels('openai')
-            expect(updatedModels.some((m) => m.value === targetModel)).toBe(false)
+            const marked = updatedModels.find((m) => m.value === targetModel)
+            expect(marked?.state).toBe('unavailable')
+            expect(isValidModelForProvider('openai', targetModel!)).toBe(false)
         })
     })
 
@@ -668,21 +669,26 @@ describe('models utils', () => {
             expect(getProviderModels('groq')[0].label).toBe('Groq Llama Name')
         })
 
-        it('tags models that appeared since the previous refresh, never on the first list', async () => {
+        it('marks models released within the last 30 days as new', async () => {
             clearProviderModelsCache()
-            await fetchLiveProviderModels('groq', 'k', undefined, list([{ id: 'model-a' }]))
-            expect(getProviderModels('groq').some((m) => m.isNew)).toBe(false)
-
+            const recentDate = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000)
+                .toISOString()
+                .slice(0, 10)
+            const oldDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
+                .toISOString()
+                .slice(0, 10)
             await fetchLiveProviderModels(
                 'groq',
                 'k',
                 undefined,
-                list([{ id: 'model-a' }, { id: 'model-b' }]),
-                { force: true }
+                list([
+                    { id: 'model-old', created: oldDate },
+                    { id: 'model-recent', created: recentDate },
+                ])
             )
             const models = getProviderModels('groq')
-            expect(models.find((m) => m.value === 'model-b')?.isNew).toBe(true)
-            expect(models.find((m) => m.value === 'model-a')?.isNew).toBeUndefined()
+            expect(models.find((m) => m.value === 'model-recent')?.isNew).toBe(true)
+            expect(models.find((m) => m.value === 'model-old')?.isNew).toBeUndefined()
         })
 
         it('force reads the provider even when the cached list is fresh', async () => {

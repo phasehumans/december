@@ -14,6 +14,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import os from 'node:os'
 import path from 'node:path'
 
+import { buildModelsDevSources } from '@december/shared'
 import { $ } from 'bun'
 
 export const OUTPUT_FILE = path.resolve(
@@ -30,56 +31,7 @@ const REMOTE_MAX_BYTES = 1024 * 1024
  * december provider id -> models.dev provider folders, first match wins.
  * the folders follow the endpoint december calls (china vs international, coding plans).
  */
-export const PROVIDER_SOURCES: Record<string, string[]> = {
-    abacus: ['abacus'],
-    ai21: ['ai21'],
-    anthropic: ['anthropic'],
-    antigravity: ['cloudcode', 'google'],
-    arcee: ['arcee'],
-    cerebras: ['cerebras'],
-    codex: ['openai-codex', 'openai'],
-    cohere: ['cohere'],
-    copilot: ['github-copilot'],
-    dashscope: ['alibaba-cn', 'alibaba'],
-    deepinfra: ['deepinfra'],
-    deepseek: ['deepseek'],
-    fireworks: ['fireworks-ai'],
-    google: ['google'],
-    groq: ['groq'],
-    huggingface: ['huggingface'],
-    inception: ['inception'],
-    kimi: ['kimi-code-plan-cn'],
-    'kimi-code-plan-cn': ['kimi-code-plan-cn'],
-    'kimi-code-plan-global': ['kimi-code-plan-global'],
-    meta: ['meta'],
-    minimax: ['minimax'],
-    mistral: ['mistral'],
-    moonshot: ['moonshotai'],
-    morph: ['morph'],
-    nebius: ['nebius'],
-    'novita-ai': ['novita-ai'],
-    nvidia: ['nvidia'],
-    openai: ['openai'],
-    openrouter: ['openrouter'],
-    perplexity: ['perplexity'],
-    'perplexity-agent': ['perplexity-agent'],
-    sakana: ['sakana'],
-    sambanova: ['sambanova'],
-    sarvam: ['sarvam'],
-    siliconflow: ['siliconflow-cn'],
-    'siliconflow-intl': ['siliconflow'],
-    stepfun: ['stepfun'],
-    'tencent-tokenhub': ['tencent-tokenhub'],
-    thinkingmachines: ['thinkingmachines'],
-    together: ['togetherai'],
-    upstage: ['upstage'],
-    volcengine: ['volcengine'],
-    'wafer.ai': ['wafer.ai'],
-    watsonx: ['watsonx'],
-    xai: ['xai'],
-    xiaomi: ['xiaomi'],
-    zai: ['zai-coding-plan', 'zai'],
-}
+export const PROVIDER_SOURCES: Record<string, string[]> = buildModelsDevSources()
 
 /** flag bits in each entry */
 export const FLAG = { toolsYes: 1, toolsNo: 2, reasoning: 4, deprecated: 8, imageIn: 16 } as const

@@ -1,4 +1,10 @@
-import { BYOK_PROVIDERS, ByokError, normalizeByokKey } from '@december/providers'
+import {
+    BYOK_PROVIDERS,
+    ByokError,
+    encodeCustomCredential,
+    normalizeByokKey,
+} from '@december/providers'
+import { checkMcpUrl } from '@december/shared'
 import { decryptText, encryptText } from '@december/shared/crypto'
 
 import { env } from '../../env'
@@ -97,14 +103,34 @@ const listCredentials = async (data: ListCredentials) => {
 }
 
 const saveCredential = async (data: SaveCredential) => {
-    const { userId, provider, apiKey } = data
+    const { userId, provider, apiKey, baseUrl, protocol } = data
+
+    if (provider !== 'vertex' && /\s/.test(apiKey.trim())) {
+        throw new AppError('api key has characters that are not allowed', 400)
+    }
+
+    let rawCredential = apiKey
+    if (provider === 'custom') {
+        if (!baseUrl) {
+            throw new AppError('enter a base url for a custom provider', 400)
+        }
+        const checked = checkMcpUrl(baseUrl)
+        if (checked.ok === false) {
+            throw new AppError(`base url is not allowed: ${checked.reason}`, 400)
+        }
+        rawCredential = encodeCustomCredential({
+            apiKey: apiKey.trim(),
+            baseUrl: checked.url.href.replace(/\/+$/, ''),
+            protocol: protocol === 'anthropic' ? 'anthropic' : 'openai',
+        })
+    }
 
     let key: string
     try {
-        key = normalizeByokKey({ provider, apiKey })
+        key = normalizeByokKey({ provider, apiKey: rawCredential })
     } catch (error) {
         if (error instanceof ByokError)
-            throw new AppError(redactKey({ text: error.message, apiKey }), 400)
+            throw new AppError(redactKey({ text: error.message, apiKey: rawCredential }), 400)
         throw error
     }
 

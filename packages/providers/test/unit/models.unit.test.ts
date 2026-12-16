@@ -20,7 +20,7 @@ describe('Models Utility & Context Windows (Unit)', () => {
         expect(getModelContextWindow('gpt-4o')).toBe(128000)
         expect(getModelContextWindow('gpt-4o-mini')).toBe(128000)
         expect(getModelContextWindow('trinity-large-thinking')).toBe(262144)
-        expect(getModelContextWindow('thinkingmachines/inkling-small')).toBe(524288)
+        expect(getModelContextWindow('thinkingmachines/inkling-small')).toBe(1000000)
         expect(getModelContextWindow('zai-org/glm-5.2')).toBe(1049000)
         expect(getModelContextWindow('moonshotai/kimi-k3')).toBe(1048576)
         expect(getModelContextWindow('kimi-k3')).toBe(1048576)

@@ -412,16 +412,17 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
                 width: 70,
                 height: 7,
                 modelLabel: 'Claude 3.7 Sonnet',
-                currentLevel: 'deep',
+                currentLevel: 'high',
                 selectedIndex: 2,
+                levels: ['low', 'medium', 'high'],
             })
 
             expect(buffer.getLine(0)).toContain('Reasoning')
             expect(buffer.getLine(0)).toContain('Claude 3.7 Sonnet')
-            expect(buffer.getLine(2)).toContain('Fast')
+            expect(buffer.getLine(2)).toContain('Low')
             expect(buffer.getLine(3)).toContain('Medium')
             expect(buffer.getLine(4)).toContain('❭')
-            expect(buffer.getLine(4)).toContain('Deep')
+            expect(buffer.getLine(4)).toContain('High')
             expect(buffer.getLine(4)).toContain('current')
             expect(buffer.getLine(4)).not.toContain('(Current)')
             expect(buffer.getLine(6)).toContain('navigate')
@@ -429,12 +430,12 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
             expect(buffer.getLine(6)).toContain('esc close')
         })
 
-        it('computes correct fixed height', () => {
-            // three levels: Fast, Medium, Deep
-            expect(EffortMenuView.getHeight()).toBe(7)
-            // A model with no reasoning setting gets one line in place of two (M7.2)
-            expect(EffortMenuView.getHeight('none')).toBe(5)
-            expect(EffortMenuView.getHeight('fixed')).toBe(5)
+        it('computes correct height', () => {
+            expect(EffortMenuView.getHeight('controllable', 3)).toBe(7)
+            expect(EffortMenuView.getHeight('controllable', 5)).toBe(9)
+            // A model with no reasoning setting gets one line (M7.2)
+            expect(EffortMenuView.getHeight('none', 0)).toBe(5)
+            expect(EffortMenuView.getHeight('fixed', 0)).toBe(5)
         })
 
         it('renders message when model does not support reasoning', () => {
@@ -447,6 +448,7 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
                 modelLabel: 'GPT-4o',
                 currentLevel: 'auto',
                 selectedIndex: 0,
+                levels: [],
                 reasoningSupport: 'none',
             })
             expect(buffer.getLine(0)).toContain('Reasoning')
@@ -466,6 +468,7 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
                 modelLabel: 'DeepSeek R1',
                 currentLevel: 'auto',
                 selectedIndex: 0,
+                levels: [],
                 reasoningSupport: 'fixed',
             })
             expect(buffer.getLine(0)).toContain('Reasoning')

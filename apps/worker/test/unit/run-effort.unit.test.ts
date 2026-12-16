@@ -50,7 +50,11 @@ describe('the reasoning level of a session reaches the model', () => {
 
     it('names the model, and gives the level to the agent itself, not only to the model options', () => {
         expect(runModelConfig({ model: 'm-1', effort: 'max' })).toEqual({
-            modelOptions: { model: 'm-1', thinkingLevel: 'max' },
+            modelOptions: {
+                model: 'm-1',
+                thinkingLevel: 'max',
+                modelFacts: { surface: 'web' },
+            },
             thinkingLevel: 'max',
         })
     })

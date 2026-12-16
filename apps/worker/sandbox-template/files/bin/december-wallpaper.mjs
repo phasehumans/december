@@ -1,22 +1,23 @@
 #!/usr/bin/env node
 /**
- * The December wallpapers drawn for any screen size (SZ1-C): the dither of the Computer
- * review page (3 px Bayer dots, #87b2f4 with #0066f5 in the thick parts), without the
- * wordmark. Day and night are the calm sea (WP1-E): seven low rows of waves across the
- * whole width, from the middle of the screen down. Without the wordmark (the desktop draws it on top, from /usr/share/backgrounds/december/wordmark-*.png).
+ * The December wallpaper drawn for any screen size (SZ1-C): the dither of the Computer
+ * review page (3 px Bayer dots, #87b2f4 with #0066f5 in the thick parts). It is the calm sea
+ * (WP1-E): seven low rows of waves across the whole width, from the middle of the screen down.
+ * Without the wordmark (the desktop draws it on top, from
+ * /usr/share/backgrounds/december/wordmark-dark.png).
  *
- *   december-wallpaper.mjs <day|night|horse|snow> <width> <height> <out.png>
+ *   december-wallpaper.mjs <width> <height> <out.png>
  *
  * The desktop runs it when the screen takes a size it has no picture for. The template's
- * render-wallpapers.ts runs it too, so every size looks the same.
+ * render-wallpapers.ts runs it too, so every size looks the same. The Computer tab's start
+ * screen draws the same sea, moving (apps/web/src/features/preview/lib/computerSea.ts, with a
+ * test that compares the two): change both together.
  */
 import { renameSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 
 /** dot size in screen pixels */
 const DOT = 3
-
-const MODES = { day: 'daysea', night: 'nightsea', horse: 'horse', snow: 'snow' }
 
 /**
  * WP1-E, the calm sea: seven rows of waves, back to front. base: the crest's height (0 top,
@@ -35,29 +36,6 @@ const SEA_ROWS = Array.from({ length: 7 }, (_, k) => ({
     bottom: 0.05 + k * 0.03,
 }))
 
-const HORSE = [
-    '....................#+...........',
-    '....................##...........',
-    '...................###...........',
-    '.................=###............',
-    '................+####=....=##....',
-    '................++#.=#=.#######..',
-    '................++++###########..',
-    '...........======#++###########=.',
-    '...################+############.',
-    '...#####=#########++######...=##.',
-    '........#################=....##.',
-    '........#################........',
-    '........#################=.......',
-    '........#####=....==#######......',
-    '.......###.##...........##==.....',
-    '......##..=#=............##......',
-    '.....=#...##..............#=.....',
-    '.....#....##..............##.....',
-    '....#=.....#................#=...',
-    '....#......=#................#=..',
-    '............##...................',
-]
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((b) => (b + 0.5) / 16)
 
 const hex = (h) => [
@@ -66,8 +44,8 @@ const hex = (h) => [
     parseInt(h.slice(5, 7), 16),
 ]
 
-/** the dot grid (W x H dots, RGB) of one wallpaper: the review page's canvas code */
-export const drawDots = (mode, W, H) => {
+/** the dot grid (W x H dots, RGB) of the wallpaper: the review page's canvas code */
+export const drawDots = (W, H) => {
     let seed = 7
     const rnd = () => {
         seed = (seed * 16807) % 2147483647
@@ -100,69 +78,44 @@ export const drawDots = (mode, W, H) => {
         noise(x, y) * 0.6 + noise(x * 2.1, y * 2.1) * 0.3 + noise(x * 4.3, y * 4.3) * 0.1
 
     const out = new Uint8Array(W * H * 3)
-    const bg = hex(
-        mode.startsWith('day')
-            ? '#ffffff'
-            : mode === 'snow'
-              ? '#0b1222'
-              : mode === 'horse'
-                ? '#050506'
-                : '#090a0f'
-    )
+    const bg = hex('#ffffff')
     const tone = hex('#87b2f4')
     const acc = hex('#0066f5')
-    const snow = hex('#dbe5f5')
     // the crest of each sea row at each column: peaked crests that lean, wide troughs
-    const crests =
-        mode === 'daysea' || mode === 'nightsea'
-            ? SEA_ROWS.map((row, k) => {
-                  const line = new Float32Array(W)
-                  for (let x = 0; x < W; x++) {
-                      const nx = x / W
-                      const turn = 2 * Math.PI * (nx * row.waves + row.phase)
-                      const leaning = turn + row.lean * Math.sin(turn)
-                      const wave = Math.pow((Math.sin(leaning) + 1) / 2, row.peak) * 2 - 1
-                      const rough = (fbm(nx * 3.2 + k * 11, k * 5.3) - 0.5) * row.rough * 2
-                      line[x] = (row.base - row.amp * wave + rough) * H
-                  }
-                  return line
-              })
-            : null
+    const crests = SEA_ROWS.map((row, k) => {
+        const line = new Float32Array(W)
+        for (let x = 0; x < W; x++) {
+            const nx = x / W
+            const turn = 2 * Math.PI * (nx * row.waves + row.phase)
+            const leaning = turn + row.lean * Math.sin(turn)
+            const wave = Math.pow((Math.sin(leaning) + 1) / 2, row.peak) * 2 - 1
+            const rough = (fbm(nx * 3.2 + k * 11, k * 5.3) - 0.5) * row.rough * 2
+            line[x] = (row.base - row.amp * wave + rough) * H
+        }
+        return line
+    })
     for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
             let c = bg
             const t = BAYER[(y % 4) * 4 + (x % 4)]
             const nx = x / W
             const ny = y / H
-            if (crests) {
-                let k = -1
-                for (let i = SEA_ROWS.length - 1; i >= 0; i--) {
-                    if (y >= crests[i][x]) {
-                        k = i
-                        break
-                    }
+            let k = -1
+            for (let i = SEA_ROWS.length - 1; i >= 0; i--) {
+                if (y >= crests[i][x]) {
+                    k = i
+                    break
                 }
-                if (k >= 0) {
-                    // thick at the crest, thinner down to the next row, so each row stands out
-                    const row = SEA_ROWS[k]
-                    const next = k + 1 < SEA_ROWS.length ? crests[k + 1][x] : H * 1.12
-                    const depth = Math.min(1, (y - crests[k][x]) / Math.max(1, next - crests[k][x]))
-                    const grain = fbm(nx * 7 + k * 3, ny * 6) - 0.5
-                    let s = row.top + (row.bottom - row.top) * Math.pow(depth, 0.7) + grain * 0.1
-                    s = Math.max(0, Math.min(0.8, s))
-                    if (s > t) c = s > 0.5 && (x * 7 + y * 3) % 5 === 0 ? acc : tone
-                }
-            } else if (mode === 'snow') {
-                const h1 = 0.72 + Math.sin(nx * 6.0) * 0.05 + (fbm(nx * 3, 1) - 0.5) * 0.12
-                const h2 = 0.84 + Math.sin(nx * 4 + 1) * 0.04 + (fbm(nx * 5, 3) - 0.5) * 0.08
-                if (ny > h2) {
-                    if (0.55 + (ny - h2) * 1.2 > t) c = snow
-                } else if (ny > h1) {
-                    if (0.25 + (ny - h1) * 1.5 > t) c = tone
-                } else if (rnd() < 0.004) c = snow
-            } else if (mode === 'horse') {
-                const gy = Math.floor(H * 0.68)
-                if (y === gy && x % 3 === 0) c = [70, 70, 74]
+            }
+            if (k >= 0) {
+                // thick at the crest, thinner down to the next row, so each row stands out
+                const row = SEA_ROWS[k]
+                const next = k + 1 < SEA_ROWS.length ? crests[k + 1][x] : H * 1.12
+                const depth = Math.min(1, (y - crests[k][x]) / Math.max(1, next - crests[k][x]))
+                const grain = fbm(nx * 7 + k * 3, ny * 6) - 0.5
+                let s = row.top + (row.bottom - row.top) * Math.pow(depth, 0.7) + grain * 0.1
+                s = Math.max(0, Math.min(0.8, s))
+                if (s > t) c = s > 0.5 && (x * 7 + y * 3) % 5 === 0 ? acc : tone
             }
             const i = (y * W + x) * 3
             out[i] = c[0]
@@ -170,56 +123,14 @@ export const drawDots = (mode, W, H) => {
             out[i + 2] = c[2]
         }
     }
-    if (mode === 'horse') drawHorse(out, W, H)
     return out
 }
 
-/** the horse's round dots, with soft edges like the page's canvas arcs (4x4 samples) */
-const drawHorse = (out, W, H) => {
-    const rows = HORSE.length
-    const cols = HORSE[0].length
-    const sz = Math.max(2, Math.floor((H * 0.42) / rows))
-    const ox = Math.floor(W * 0.5 - (cols * sz) / 2)
-    const oy = Math.floor(H * 0.68) - rows * sz + sz * 3
-    const colours = { '#': hex('#e5e7eb'), '=': hex('#8b9099'), '+': hex('#4b5060') }
-    const r = sz * 0.42
-    for (let row = 0; row < rows; row++) {
-        for (let k = 0; k < cols; k++) {
-            const ch = HORSE[row][k]
-            if (ch === '.') continue
-            const fill = colours[ch]
-            const cx = ox + k * sz + sz / 2
-            const cy = oy + row * sz + sz / 2
-            for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
-                for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
-                    if (x < 0 || y < 0 || x >= W || y >= H) continue
-                    let hits = 0
-                    for (let sy = 0; sy < 4; sy++) {
-                        for (let sx = 0; sx < 4; sx++) {
-                            const dx = x + (sx + 0.5) / 4 - cx
-                            const dy = y + (sy + 0.5) / 4 - cy
-                            if (dx * dx + dy * dy <= r * r) hits++
-                        }
-                    }
-                    if (!hits) continue
-                    const a = hits / 16
-                    const i = (y * W + x) * 3
-                    for (let ch3 = 0; ch3 < 3; ch3++) {
-                        out[i + ch3] = Math.round(out[i + ch3] * (1 - a) + fill[ch3] * a)
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** the wallpaper at `width` x `height` screen pixels (RGB): each dot is DOT x DOT pixels */
-export const drawWallpaper = (name, width, height) => {
-    const mode = MODES[name]
-    if (!mode) throw new Error(`unknown wallpaper ${name}`)
+export const drawWallpaper = (width, height) => {
     const W = Math.ceil(width / DOT)
     const H = Math.ceil(height / DOT)
-    const dots = drawDots(mode, W, H)
+    const dots = drawDots(W, H)
     const pixels = new Uint8Array(width * height * 3)
     for (let y = 0; y < height; y++) {
         const dy = Math.floor(y / DOT)
@@ -283,17 +194,15 @@ export const encodePng = (pixels, width, height) => {
 }
 
 const main = () => {
-    const [name, w, h, out] = process.argv.slice(2)
+    const [w, h, out] = process.argv.slice(2)
     const width = Number(w)
     const height = Number(h)
     const sizeOk = (value) => Number.isInteger(value) && value >= 320 && value <= 4096
-    if (!MODES[name] || !sizeOk(width) || !sizeOk(height) || !out) {
-        console.error(
-            'usage: december-wallpaper.mjs <day|night|horse|snow> <width> <height> <out.png>'
-        )
+    if (!sizeOk(width) || !sizeOk(height) || !out) {
+        console.error('usage: december-wallpaper.mjs <width> <height> <out.png>')
         process.exit(2)
     }
-    const png = encodePng(drawWallpaper(name, width, height), width, height)
+    const png = encodePng(drawWallpaper(width, height), width, height)
     // written whole, then moved: the desktop never reads half a file
     const tmp = `${out}.${process.pid}.tmp`
     writeFileSync(tmp, png)

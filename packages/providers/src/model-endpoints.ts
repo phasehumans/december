@@ -1,9 +1,14 @@
-import { readModelDate, readReasoningLevels } from '@december/shared'
+import { PROVIDER_REGISTRY, readModelDate, readReasoningLevels } from '@december/shared'
 
 import { MODEL_CATALOG } from './models.ts'
+import { azureBaseURL, parseAzureCredential } from './providers/azure.ts'
+import { bedrockModelsURL, parseBedrockCredential } from './providers/bedrock.ts'
+import { cloudflareBaseURL, parseCloudflareCredential } from './providers/cloudflare.ts'
 import { COPILOT_CLIENT_HEADERS } from './providers/copilot.ts'
+import { parseCustomCredential } from './providers/custom.ts'
 import { DYNAMIC_ENDPOINTS } from './providers/dynamic-registry.ts'
 import { normalizeOllamaBaseUrl } from './providers/ollama.ts'
+import { getVertexAccessToken, parseVertexCredential, vertexModelsURL } from './providers/vertex.ts'
 import {
     IBM_IAM_TOKEN_URL,
     parseWatsonxCredential,
@@ -32,6 +37,8 @@ export type ModelsParser =
     | 'copilot'
     | 'openrouter'
     | 'watsonx'
+    | 'bedrock'
+    | 'cloudflare'
 
 export interface ModelsRequest {
     url: string
@@ -67,19 +74,12 @@ const bearerAuth = (key: string): Record<string, string> =>
 /** providers that have no model list endpoint, so the catalog stays the model list */
 const NO_MODELS_ENDPOINT = new Set(['amazon-q', 'amazonq', 'aws', 'codewhisperer'])
 
-/** model lists that answer any key (checked 2026-11-21); no free authenticated GET either */
-const LIST_IGNORES_KEY = new Set([
-    'abacus',
-    'ai21',
-    'inception',
-    'morph',
-    'nvidia',
-    'nim',
-    'sambanova',
-    'sarvam',
-    'sarvamai',
-    'sarvam-ai',
-])
+/** model lists that answer any key (no free authenticated GET) */
+const LIST_IGNORES_KEY = new Set(
+    PROVIDER_REGISTRY.flatMap((entry) =>
+        entry.listIgnoresKey ? [entry.id, ...(entry.aliases ?? [])] : []
+    )
+)
 
 const COPILOT_HEADERS = COPILOT_CLIENT_HEADERS
 
@@ -297,6 +297,125 @@ function buildModelsRequest(
         }
     }
 
+    if (normalized === 'bedrock' || normalized === 'amazon-bedrock') {
+        try {
+            const { apiKey: bedrockKey, region } = parseBedrockCredential(apiKey)
+            return {
+                url: bedrockModelsURL(region),
+                method: 'GET',
+                headers: { ...headers, ...bearerAuth(bedrockKey) },
+                parser: 'bedrock',
+            }
+        } catch {
+            // Intentionally swallowed: invalid region or key shape fails when validated
+            return null
+        }
+    }
+
+    if (normalized === 'azure') {
+        try {
+            const { resource, apiKey: azureKey } = parseAzureCredential(apiKey)
+            return {
+                url: `${azureBaseURL(resource)}/models`,
+                method: 'GET',
+                headers: { ...headers, 'api-key': azureKey },
+                parser: 'openai',
+            }
+        } catch {
+            // Intentionally swallowed: missing resource name
+            return null
+        }
+    }
+
+    if (
+        normalized === 'cloudflare' ||
+        normalized === 'cloudflare-workers-ai' ||
+        normalized === 'cloudflare-ai-gateway'
+    ) {
+        try {
+            const cred = parseCloudflareCredential(apiKey)
+            if (cred.gatewayId) {
+                return {
+                    url: `${cloudflareBaseURL(cred)}/models`,
+                    method: 'GET',
+                    headers: { ...headers, ...bearerAuth(cred.apiToken) },
+                    parser: 'openai',
+                }
+            }
+            return {
+                url: `https://api.cloudflare.com/client/v4/accounts/${cred.accountId}/ai/models/search?per_page=200`,
+                method: 'GET',
+                headers: { ...headers, ...bearerAuth(cred.apiToken) },
+                parser: 'cloudflare',
+            }
+        } catch {
+            // Intentionally swallowed: missing account id
+            return null
+        }
+    }
+
+    if (normalized === 'vertex' || normalized === 'google-vertex') {
+        try {
+            const cred = parseVertexCredential(apiKey)
+            return {
+                url: vertexModelsURL(cred.location),
+                method: 'GET',
+                headers,
+                parser: 'google',
+            }
+        } catch {
+            // Intentionally swallowed: invalid service account JSON
+            return null
+        }
+    }
+
+    if (normalized === 'minimax-coding-plan' || normalized === 'minimax-cn-coding-plan') {
+        const host =
+            normalized === 'minimax-cn-coding-plan'
+                ? 'https://api.minimax.cn/anthropic'
+                : 'https://api.minimax.io/anthropic'
+        return {
+            url: `${host}/v1/models`,
+            method: 'GET',
+            headers: {
+                ...headers,
+                'anthropic-version': '2023-06-01',
+                'x-api-key': apiKey,
+            },
+            parser: 'anthropic',
+        }
+    }
+
+    if (normalized === 'custom') {
+        try {
+            const cred = parseCustomCredential(apiKey)
+            const clean = stripSlash(cred.baseUrl)
+            if (cred.protocol === 'anthropic') {
+                const url = clean.endsWith('/v1') ? `${clean}/models` : `${clean}/v1/models`
+                return {
+                    url,
+                    method: 'GET',
+                    headers: {
+                        ...headers,
+                        'anthropic-version': '2023-06-01',
+                        'x-api-key': cred.apiKey,
+                    },
+                    parser: 'anthropic',
+                }
+            }
+            const url = /\/v\d+(\/|$)/.test(clean) ? `${clean}/models` : `${clean}/v1/models`
+            return {
+                url,
+                method: 'GET',
+                headers: { ...headers, ...bearerAuth(cred.apiKey) },
+                parser: 'openai',
+            }
+        } catch {
+            // Intentionally swallowed: invalid custom credential
+            return null
+        }
+    }
+
     const authHeaders = { ...headers, ...bearerAuth(apiKey) }
 
     if (normalized === 'openai') {
@@ -411,7 +530,7 @@ export function isChatModel(id: string, meta?: any): boolean {
         ) {
             return false
         }
-        const output = meta.output_modalities
+        const output = meta.output_modalities ?? meta.modalities?.output
         if (Array.isArray(output) && output.length > 0 && !output.includes('text')) return false
         // nvidia (`/v1/decisions`), inception (`decisions`): the paths the model answers on
         const paths = meta.supported_endpoints
@@ -444,6 +563,7 @@ export function readContextWindow(m: any): number | undefined {
         m.inputTokenLimit,
         m.top_provider?.context_length,
         m.metadata?.context_length,
+        m.limit?.context,
         m.model_limits?.max_sequence_length,
         m.limits?.max_context_window_tokens,
         m.capabilities?.limits?.max_context_window_tokens,
@@ -476,6 +596,7 @@ export function readModelTools(m: any): boolean | undefined {
     const flags = [
         m.supports_tools, // nvidia
         m.tools, // abacus
+        m.capabilities?.tools?.supported, // opencode
         m.capabilities?.supports?.tool_calls, // copilot
         m.capabilities?.function_calling, // mistral
         m.wafer?.capabilities?.tools, // wafer
@@ -688,8 +809,10 @@ function readWatsonxModels(json: any, now: number): ModelOption[] {
 
 function readGoogleModels(json: any, now: number): ModelOption[] {
     const items: ModelOption[] = []
-    for (const m of json?.models || []) {
-        const id = String(m?.name || '').replace(/^models\//, '')
+    for (const m of json?.models || json?.publisherModels || []) {
+        const id = String(m?.name || '')
+            .replace(/^publishers\/google\/models\//, '')
+            .replace(/^models\//, '')
         if (!id) continue
         const methods = m?.supportedGenerationMethods
         if (Array.isArray(methods) && !methods.includes('generateContent')) continue
@@ -697,6 +820,33 @@ function readGoogleModels(json: any, now: number): ModelOption[] {
         if (!isChatModel(id)) continue
         if (/image|banana|deep-research|embedding|aqa|tts|live|native-audio/.test(id)) continue
         items.push(toRecord(id, m.displayName || formatModelLabel(id), m, now))
+    }
+    return items
+}
+
+function readBedrockModels(json: any, now: number): ModelOption[] {
+    const items: ModelOption[] = []
+    for (const m of Array.isArray(json?.modelSummaries) ? json.modelSummaries : []) {
+        const id = m?.modelId
+        if (typeof id !== 'string' || !id) continue
+        const out = m.outputModalities
+        if (Array.isArray(out) && out.length > 0 && !out.includes('TEXT')) continue
+        if (m.modelLifecycle?.status === 'LEGACY') continue
+        if (!isChatModel(id, m)) continue
+        items.push(toRecord(id, m.modelName || formatModelLabel(id), m, now))
+    }
+    return items
+}
+
+function readCloudflareModels(json: any, now: number): ModelOption[] {
+    const items: ModelOption[] = []
+    for (const m of Array.isArray(json?.result) ? json.result : []) {
+        const id = m?.name || m?.id
+        if (typeof id !== 'string' || !id) continue
+        const task = String(m?.task?.name || '').toLowerCase()
+        if (task && !task.includes('text generation')) continue
+        if (!isChatModel(id, m)) continue
+        items.push(toRecord(id, formatModelLabel(id), m, now))
     }
     return items
 }
@@ -748,6 +898,8 @@ export function parseModelsResponse(
         return withoutListNoise(toOpenRouterModelItems(textOnly, now))
     }
     if (parser === 'watsonx') return readWatsonxModels(json, now)
+    if (parser === 'bedrock') return readBedrockModels(json, now)
+    if (parser === 'cloudflare') return readCloudflareModels(json, now)
     if (parser === 'antigravity') return readAntigravityModels(json, now)
     if (parser === 'copilot') return withoutListNoise(readCopilotModels(json, now))
     if (parser === 'google') return readGoogleModels(json, now)
@@ -819,6 +971,13 @@ export async function fetchProviderModelIds(
                     }
                 }
             }
+        }
+        if (
+            (provider === 'vertex' || provider === 'google-vertex') &&
+            !request.headers.Authorization
+        ) {
+            const token = await getVertexAccessToken(parseVertexCredential(apiKey), fetchFn)
+            request.headers = { ...request.headers, Authorization: `Bearer ${token}` }
         }
         const res = await fetchFn(request.url, {
             method: request.method,

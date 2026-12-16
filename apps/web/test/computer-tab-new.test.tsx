@@ -9,6 +9,7 @@ if (!globalThis.document) {
 // the wallpaper PNG is a plain link here, as it is in the built page (Bun's transpiler cache
 // reads a picture as code on the second run of a large test file)
 mock.module('../assets/computer-wallpaper.png', () => ({ default: '/computer-wallpaper.png' }))
+mock.module('../assets/computer-wordmark.png', () => ({ default: '/computer-wordmark.png' }))
 
 // the stage reports a size, so the screen is watched
 const STAGE = { width: 800, height: 600 }

@@ -14,6 +14,7 @@ import {
 } from './model-endpoints.ts'
 import { getModelDetails } from './model-metadata.ts'
 import { MODEL_CATALOG } from './models.ts'
+import { getVertexAccessToken, parseVertexCredential } from './providers/vertex.ts'
 
 import type { ModelOption, ModelsFailureReason } from './model-endpoints.ts'
 import type { ModelState } from '@december/shared'
@@ -172,6 +173,13 @@ export async function fetchProviderModelRecords(
                     }
                 }
             }
+        }
+        if (
+            (provider === 'vertex' || provider === 'google-vertex') &&
+            !request.headers.Authorization
+        ) {
+            const token = await getVertexAccessToken(parseVertexCredential(apiKey), fetchFn)
+            request.headers = { ...request.headers, Authorization: `Bearer ${token}` }
         }
         const res = await fetchFn(request.url, {
             method: request.method,

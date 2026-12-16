@@ -1056,44 +1056,45 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
             },
         })
         app.start()
+        app.state.activeModel = 'claude-3-7-sonnet'
 
-        // 1. Direct argument invocation: /effort deep
+        // 1. Direct argument invocation: /effort deep (maps to high)
         app.executeCommand('effort deep')
-        expect(app.state.thinkingLevel).toBe('deep')
-        expect(selectedLevel).toBe('deep')
+        expect(app.state.thinkingLevel).toBe('high')
+        expect(selectedLevel).toBe('high')
         expect(app.state.activeOverlay).toBe('none')
         await new Promise((r) => setTimeout(r, 0))
-        expect(app.state.toast?.message).toBe('Reasoning set to Deep.')
+        expect(app.state.toast?.message).toBe('Reasoning set to High.')
 
         // 2. Open interactive effort menu: /effort
         app.executeCommand('effort')
         expect(app.state.activeOverlay).toBe('effort')
-        // Pre-selected index should match current 'deep' (index 2: Fast, Medium, Deep)
+        // Pre-selected index should match current 'high' (index 2: Low, Medium, High)
         expect(app.state.effortSelectedIndex).toBe(2)
 
-        // Up arrow navigates to Medium (index 1), then to Fast (index 0)
+        // Up arrow navigates to Medium (index 1), then to Low (index 0)
         app.handleKey('\x1b[A')
         expect(app.state.effortSelectedIndex).toBe(1)
         app.handleKey('\x1b[A')
         expect(app.state.effortSelectedIndex).toBe(0)
 
-        // Enter selects Fast, invokes callback, and closes overlay
+        // Enter selects Low, invokes callback, and closes overlay
         app.handleKey('\r')
         expect(app.state.activeOverlay).toBe('none')
-        expect(app.state.thinkingLevel).toBe('fast')
-        expect(selectedLevel).toBe('fast')
+        expect(app.state.thinkingLevel).toBe('low')
+        expect(selectedLevel).toBe('low')
         await new Promise((r) => setTimeout(r, 0))
-        expect(app.state.toast?.message).toBe('Reasoning set to Fast.')
+        expect(app.state.toast?.message).toBe('Reasoning set to Low.')
 
-        // 3. /reasoning alias with argument (backward compatible 'low' normalizes to 'fast')
+        // 3. /reasoning alias with argument
         app.executeCommand('reasoning low')
-        expect(app.state.thinkingLevel).toBe('fast')
-        expect(selectedLevel).toBe('fast')
+        expect(app.state.thinkingLevel).toBe('low')
+        expect(selectedLevel).toBe('low')
 
         // 4. Non-reasoning model handling (including provider-prefixed names)
         app.state.activeModel = 'openai/gpt-4o'
-        app.executeCommand('effort deep')
-        expect(app.state.thinkingLevel).toBe('deep')
+        app.executeCommand('effort high')
+        expect(app.state.thinkingLevel).toBe('high')
         await new Promise((r) => setTimeout(r, 0))
         expect(app.state.toast?.message).toContain('runs in standard mode')
 
@@ -1983,8 +1984,8 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
             height: 24,
             switchItems: [
                 {
-                    label: 'OpenAI',
-                    value: 'provider:openai',
+                    label: 'Groq',
+                    value: 'provider:groq',
                 },
             ],
             onDeleteProvider: (val) => {
@@ -1996,17 +1997,17 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         // Open BYOK menu
         app.state.activeOverlay = 'auth'
         app.state.authViewMode = 'byok_provider'
-        // Filter to openai
-        app.state.authProviderSearchQuery = 'openai'
+        // Filter to groq
+        app.state.authProviderSearchQuery = 'groq'
         app.state.authProviderSelectedIndex = 0
 
         // Press 'd' triggers deletion confirmation
         app.handleKey('d')
-        expect(app.state.authConfirmDeleteValue).toBe('provider:openai')
+        expect(app.state.authConfirmDeleteValue).toBe('provider:groq')
 
         // Press 'y' confirms deletion
         app.handleKey('y')
-        expect(deleted).toBe('provider:openai')
+        expect(deleted).toBe('provider:groq')
         expect(app.state.switchItems.length).toBe(0)
         expect(app.state.authConfirmDeleteValue).toBeNull()
 
@@ -2021,8 +2022,8 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
             height: 24,
             switchItems: [
                 {
-                    label: 'OpenAI',
-                    value: 'provider:openai',
+                    label: 'Groq',
+                    value: 'provider:groq',
                 },
             ],
             onSwitchSelect: (val) => {
@@ -2031,20 +2032,20 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         })
         app.start()
 
-        // Open BYOK menu, filter to openai
+        // Open BYOK menu, filter to groq
         app.state.activeOverlay = 'auth'
         app.state.authViewMode = 'byok_provider'
-        app.state.authProviderSearchQuery = 'openai'
+        app.state.authProviderSearchQuery = 'groq'
         app.state.authProviderSelectedIndex = 0
 
         // Press Enter on configured provider
         app.handleKey('\r')
         expect(app.state.authViewMode as string).toBe('confirm_replace_byok')
-        expect(app.state.authConfirmTarget?.value).toBe('openai')
+        expect(app.state.authConfirmTarget?.value).toBe('groq')
 
         // Press Enter (or n) uses existing key
         app.handleKey('\r')
-        expect(switched).toBe('provider:openai')
+        expect(switched).toBe('provider:groq')
         expect(app.state.activeOverlay as string).toBe('none')
 
         // Now test pressing 'y' enters new key
@@ -2169,7 +2170,7 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         app.stop()
     })
 
-    it('/model: asks before switching to a model that cannot use tools', () => {
+    it('/model: shows a toast and blocks selecting a grey model without tools', () => {
         const selected: string[] = []
         const app = new DifferentialApp({
             terminal,
@@ -2181,27 +2182,22 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         })
         app.start()
         app.state.models = [
-            { label: 'No Tools Model', value: 'no-tools', tools: false },
+            { label: 'No Tools Model', value: 'no-tools', tools: false, state: 'no_tools' },
             { label: 'Tool Model', value: 'with-tools', tools: true },
         ]
         app.state.activeOverlay = 'model'
         app.state.modelSelectedIndex = 0
 
         app.handleKey('\r')
-        expect(app.state.modelToolsConfirm?.value).toBe('no-tools')
         expect(selected).toEqual([])
-        app.handleKey('n')
-        expect(app.state.modelToolsConfirm).toBeNull()
-
-        app.handleKey('\r')
-        app.handleKey('y')
-        expect(selected).toEqual(['no-tools'])
+        expect(app.state.toast?.variant).toBe('error')
+        expect(app.state.toast?.message).toContain('no tools')
 
         // a model with tools switches straight away
         app.state.activeOverlay = 'model'
         app.state.modelSelectedIndex = 1
         app.handleKey('\r')
-        expect(selected).toEqual(['no-tools', 'with-tools'])
+        expect(selected).toEqual(['with-tools'])
         app.stop()
     })
 
@@ -3211,18 +3207,18 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
             terminal,
             width: 80,
             height: 24,
-            thinkingLevel: 'fast',
+            thinkingLevel: 'low',
             onEffortSelect: async () => {
                 throw new Error('read-only config')
             },
         })
         app.start()
 
-        app.executeCommand('effort deep')
+        app.executeCommand('effort high')
         await new Promise((r) => setTimeout(r, 0))
 
-        expect(app.state.thinkingLevel).toBe('fast')
-        expect(app.state.settings.find((s) => s.id === 'thinking_level')?.value).toBe('fast')
+        expect(app.state.thinkingLevel).toBe('low')
+        expect(app.state.settings.find((s) => s.id === 'thinking_level')?.value).toBe('low')
         expect(app.state.toast?.variant).toBe('error')
         expect(app.state.toast?.message).toBe('Could not save thinking level: read-only config')
 

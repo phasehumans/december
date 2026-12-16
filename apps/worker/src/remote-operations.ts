@@ -1,7 +1,10 @@
+import path from 'node:path'
+
 import { PlatformAdapter } from '@december/agent'
 import { PARKED_QUESTION_RESULT } from '@december/shared'
 
 import { artifactSharedEvent, saveScreenshotArtifact } from './artifacts'
+import { ATTACHMENTS_ROOT } from './attachments'
 import {
     BROWSER_DAEMON_PATH,
     BROWSER_DAEMON_SCRIPT,
@@ -14,6 +17,7 @@ import { connectedSandbox, executeCommand } from './runtime'
 import { SandboxNotConnectedError } from './sandbox-connection'
 import { maskSecretValues, secretEnvsOf } from './sandbox-secrets'
 import { anySignal, SandboxTasks } from './sandbox-tasks'
+import { WORKSPACE_ROOT } from './sandbox-workspace'
 import { readScreenNow } from './screen-sleep'
 import { shellQuote } from './shell-quote'
 
@@ -89,13 +93,33 @@ const fileErrorText = (error: unknown): string => {
     return message
 }
 
-const resolveWorkspacePath = (rawPath: string): string => {
+const SANDBOX_FILE_USER = 'user'
+
+/** a path as the agent writes it, always inside /workspace: `..` never leaves it */
+export const resolveWorkspacePath = (rawPath: string): string => {
     const trimmed = rawPath.trim()
-    if (!trimmed || trimmed === '.' || trimmed === './') return '/workspace'
-    if (trimmed.startsWith('/workspace')) return trimmed
-    const stripped = trimmed.replace(/^\/+/, '')
-    if (stripped.startsWith('workspace/')) return `/${stripped}`
-    return `/workspace/${stripped}`
+    if (!trimmed || trimmed === '.' || trimmed === './') return WORKSPACE_ROOT
+    let rel: string
+    if (trimmed === WORKSPACE_ROOT || trimmed.startsWith(`${WORKSPACE_ROOT}/`)) {
+        rel = trimmed.slice(WORKSPACE_ROOT.length)
+    } else {
+        const stripped = trimmed.replace(/^\/+/, '')
+        rel = stripped.startsWith('workspace/') ? stripped.slice('workspace'.length) : stripped
+    }
+    const normalized = path.posix.normalize(`/${rel}`).slice(1)
+    return normalized ? `${WORKSPACE_ROOT}/${normalized}` : WORKSPACE_ROOT
+}
+
+/** the same for a step that only reads: the files the user attached are outside /workspace */
+export const resolveReadablePath = (rawPath: string): string => {
+    const trimmed = rawPath.trim()
+    if (trimmed.startsWith('/')) {
+        const normalized = path.posix.normalize(trimmed)
+        if (normalized === ATTACHMENTS_ROOT || normalized.startsWith(`${ATTACHMENTS_ROOT}/`)) {
+            return normalized
+        }
+    }
+    return resolveWorkspacePath(rawPath)
 }
 
 export interface RemotePlatformAdapterOptions {
@@ -167,8 +191,8 @@ export class RemotePlatformAdapter implements PlatformAdapter {
      * "the sandbox is not connected" (K4): a file step never reports a made-up result.
      */
     private async sandboxFiles(): Promise<{
-        read: (path: string) => Promise<unknown>
-        write: (path: string, content: string) => Promise<unknown>
+        read: (path: string, opts?: { user?: string }) => Promise<unknown>
+        write: (path: string, content: string, opts?: { user?: string }) => Promise<unknown>
     }> {
         const sandbox = await connectedSandbox(this.vmId, this.options?.sessionId)
         const files = sandbox?.files
@@ -315,13 +339,13 @@ export class RemotePlatformAdapter implements PlatformAdapter {
 
     fs = {
         readFile: async (filepath: string) => {
-            const targetPath = resolveWorkspacePath(filepath)
+            const targetPath = resolveReadablePath(filepath)
             console.log(`[AGENT REMOTE TOOL] VM '${this.vmId}' reading file: ${targetPath}`)
             // K6: the files API of the sandbox, one call, no shell and no size limit of a
             // command line. A sandbox that is not connected throws its own error (K4)
             const files = await this.sandboxFiles()
             try {
-                const content = await files.read(targetPath)
+                const content = await files.read(targetPath, { user: SANDBOX_FILE_USER })
                 return typeof content === 'string' ? content : String(content ?? '')
             } catch (error) {
                 throw new Error(`Failed to read file ${targetPath}: ${fileErrorText(error)}`)
@@ -336,18 +360,18 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             // as the body of a request, so its size and its characters do not matter
             const files = await this.sandboxFiles()
             try {
-                await files.write(targetPath, content)
+                await files.write(targetPath, content, { user: SANDBOX_FILE_USER })
             } catch (error) {
                 throw new Error(`Failed to write file ${targetPath}: ${fileErrorText(error)}`)
             }
 
-            const relPath = targetPath.startsWith('/workspace/')
-                ? targetPath.replace('/workspace/', '')
-                : targetPath.replace(/^\//, '')
+            const relPath = targetPath.startsWith(`${WORKSPACE_ROOT}/`)
+                ? targetPath.slice(WORKSPACE_ROOT.length + 1)
+                : targetPath.replace(/^\/+/, '')
             this.modifiedFiles[relPath] = content
         },
         readdir: async (dirPath: string) => {
-            const targetPath = resolveWorkspacePath(dirPath)
+            const targetPath = resolveReadablePath(dirPath)
             const { exitCode, output } = await this.bash.exec(`ls -1p ${shellQuote(targetPath)}`)
             if (exitCode !== 0) throw new Error(`Failed to read dir ${targetPath}: ${output}`)
             return output
@@ -367,7 +391,7 @@ export class RemotePlatformAdapter implements PlatformAdapter {
             if (exitCode !== 0) throw new Error(`Failed to mkdir ${targetPath}: ${output}`)
         },
         exists: async (filepath: string) => {
-            const targetPath = resolveWorkspacePath(filepath)
+            const targetPath = resolveReadablePath(filepath)
             const { exitCode } = await this.bash.exec(`test -e ${shellQuote(targetPath)}`)
             return exitCode === 0
         },
@@ -375,14 +399,16 @@ export class RemotePlatformAdapter implements PlatformAdapter {
 
     search = {
         find: async (dirPath: string, query: string) => {
+            const targetDir = resolveReadablePath(dirPath)
             const { output } = await this.bash.exec(
-                `find ${shellQuote(dirPath)} -name ${shellQuote(query)}`
+                `find ${shellQuote(targetDir)} -name ${shellQuote(query)}`
             )
             return output
         },
         grep: async (dirPath: string, query: string) => {
+            const targetDir = resolveReadablePath(dirPath)
             const { output } = await this.bash.exec(
-                `grep -rnI ${shellQuote(query)} ${shellQuote(dirPath)}`
+                `grep -rnI ${shellQuote(query)} ${shellQuote(targetDir)}`
             )
             return output
         },

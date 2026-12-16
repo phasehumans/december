@@ -199,6 +199,7 @@ describe('Prompts & Model Specialization (Unit)', () => {
             expect(cloud).toContain(
                 'Work until the task is done. Do not stop to report progress. Use ask_question only when you are blocked.'
             )
+            expect(cloud).toContain('Create all projects and project files inside /workspace')
             expect(cloud.indexOf(CLOUD_RUN_RULES)).toBeGreaterThan(
                 cloud.indexOf('</messages_to_the_user>')
             )

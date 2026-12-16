@@ -10,11 +10,13 @@ describe('Ollama TUI views (Unit)', () => {
     it('places Ollama alphabetically in BYOK_PROVIDER_ITEMS with local metadata', () => {
         const nvidiaIdx = BYOK_PROVIDER_ITEMS.findIndex((p) => p.value === 'nvidia')
         const ollamaIdx = BYOK_PROVIDER_ITEMS.findIndex((p) => p.value === 'ollama')
+        const ollamaCloudIdx = BYOK_PROVIDER_ITEMS.findIndex((p) => p.value === 'ollama-cloud')
         const openaiIdx = BYOK_PROVIDER_ITEMS.findIndex((p) => p.value === 'openai')
 
         expect(nvidiaIdx).toBeGreaterThan(-1)
         expect(ollamaIdx).toBe(nvidiaIdx + 1)
-        expect(openaiIdx).toBe(ollamaIdx + 1)
+        expect(ollamaCloudIdx).toBe(ollamaIdx + 1)
+        expect(openaiIdx).toBe(ollamaCloudIdx + 1)
         expect(BYOK_PROVIDER_ITEMS[ollamaIdx]?.isLocal).toBe(true)
         expect(PROVIDER_NAMES.ollama).toBe('Ollama')
     })

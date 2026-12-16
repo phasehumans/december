@@ -150,8 +150,8 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
             'update-desktop-database /usr/share/applications || true',
             // the computer is called december (RC11-A): user@december in every shell
             "sed -i 's/\\\\u@\\\\h/\\\\u@december/g' /home/user/.bashrc /etc/bash.bashrc /root/.bashrc",
-            'mkdir -p /home/user/Desktop /home/user/Downloads /home/user/.december /home/user/.config',
-            'chown -R user:user /home/user/Desktop /home/user/Downloads /home/user/.december /home/user/.config',
+            'mkdir -p /workspace /home/user/Desktop /home/user/Downloads /home/user/.december /home/user/.config',
+            'chown -R user:user /workspace /home/user/Desktop /home/user/Downloads /home/user/.december /home/user/.config',
             'chmod 700 /home/user/.december',
             // F4 + F5: nano as the editor and the ls colours, in the Terminal tab (a login
             // shell reads /etc/profile.d) and in xfce4-terminal (bash reads /etc/bash.bashrc).
@@ -165,3 +165,4 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
         ],
         { user: 'root' }
     )
+    .setWorkdir('/workspace')

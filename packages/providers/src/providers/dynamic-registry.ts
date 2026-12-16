@@ -1,4 +1,10 @@
+import { PROVIDER_REGISTRY } from '@december/shared'
+
+import { azureProvider } from './azure.ts'
+import { bedrockProvider } from './bedrock.ts'
+import { cloudflareProvider } from './cloudflare.ts'
 import { OpenAIProvider, openaiProvider } from './openai.ts'
+import { vertexProvider } from './vertex.ts'
 import { watsonxProvider } from './watsonx.ts'
 
 import type { LLMProvider } from '../types.ts'
@@ -10,51 +16,28 @@ export interface DynamicEndpoint {
     defaultHeaders?: Record<string, string>
 }
 
+const REGISTRY_DYNAMIC_ENDPOINTS: Record<string, DynamicEndpoint> = {}
+for (const entry of PROVIDER_REGISTRY) {
+    if (
+        entry.baseURL &&
+        (entry.protocol === 'openai' ||
+            entry.protocol === 'anthropic' ||
+            entry.protocol === 'watsonx') &&
+        entry.id !== 'openai' &&
+        entry.id !== 'anthropic' &&
+        entry.id !== 'ollama'
+    ) {
+        REGISTRY_DYNAMIC_ENDPOINTS[entry.id] = {
+            id: entry.id,
+            baseURL: entry.baseURL,
+            ...(entry.envVar ? { envVar: entry.envVar } : {}),
+            ...(entry.defaultHeaders ? { defaultHeaders: entry.defaultHeaders } : {}),
+        }
+    }
+}
+
 export const DYNAMIC_ENDPOINTS: Record<string, DynamicEndpoint> = {
-    abacus: { id: 'abacus', baseURL: 'https://routellm.abacus.ai/v1', envVar: 'ABACUS_API_KEY' },
-    ai21: { id: 'ai21', baseURL: 'https://api.ai21.com/studio/v1', envVar: 'AI21_API_KEY' },
-    arcee: { id: 'arcee', baseURL: 'https://api.arcee.ai/api/v1', envVar: 'ARCEE_API_KEY' },
-    cerebras: { id: 'cerebras', baseURL: 'https://api.cerebras.ai/v1', envVar: 'CEREBRAS_API_KEY' },
-    // openai-compatible chat lives under /compatibility/v1; /v2/chat/completions answers 405 (#619)
-    cohere: {
-        id: 'cohere',
-        baseURL: 'https://api.cohere.com/compatibility/v1',
-        envVar: 'COHERE_API_KEY',
-    },
-    dashscope: {
-        id: 'dashscope',
-        baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-        envVar: 'DASHSCOPE_API_KEY',
-    },
-    deepinfra: {
-        id: 'deepinfra',
-        baseURL: 'https://api.deepinfra.com/v1/openai',
-        envVar: 'DEEPINFRA_API_KEY',
-    },
-    deepseek: { id: 'deepseek', baseURL: 'https://api.deepseek.com', envVar: 'DEEPSEEK_API_KEY' },
-    fireworks: {
-        id: 'fireworks',
-        baseURL: 'https://api.fireworks.ai/inference/v1',
-        envVar: 'FIREWORKS_API_KEY',
-    },
-    groq: { id: 'groq', baseURL: 'https://api.groq.com/openai/v1', envVar: 'GROQ_API_KEY' },
-    huggingface: {
-        id: 'huggingface',
-        baseURL: 'https://router.huggingface.co/v1',
-        envVar: 'HF_TOKEN',
-    },
-    hyperbolic: {
-        id: 'hyperbolic',
-        // api.hyperbolic.xyz was decommissioned (docs, checked 2026-11-21, #619)
-        baseURL: 'https://api.hyperbolic.ai/inference/v1',
-        envVar: 'HYPERBOLIC_API_KEY',
-    },
-    inception: {
-        id: 'inception',
-        baseURL: 'https://api.inceptionlabs.ai/v1/',
-        envVar: 'INCEPTION_API_KEY',
-    },
-    kimi: { id: 'kimi', baseURL: 'https://api.kimi.com/coding', envVar: 'KIMI_API_KEY' },
+    ...REGISTRY_DYNAMIC_ENDPOINTS,
     'kimi-code-plan-cn': {
         id: 'kimi-code-plan-cn',
         baseURL: 'https://api.kimi.com/coding/v1',
@@ -70,86 +53,21 @@ export const DYNAMIC_ENDPOINTS: Record<string, DynamicEndpoint> = {
         baseURL: 'https://api.kimi.ai/coding/v1',
         envVar: 'KIMI_API_KEY',
     },
-    meta: { id: 'meta', baseURL: 'https://api.meta.ai/v1', envVar: 'META_API_KEY' },
-    minimax: { id: 'minimax', baseURL: 'https://api.minimax.io/v1', envVar: 'MINIMAX_API_KEY' },
-    mistral: { id: 'mistral', baseURL: 'https://api.mistral.ai/v1', envVar: 'MISTRAL_API_KEY' },
-    moonshot: { id: 'moonshot', baseURL: 'https://api.moonshot.ai/v1', envVar: 'MOONSHOT_API_KEY' },
-    morph: { id: 'morph', baseURL: 'https://api.morphllm.com/v1', envVar: 'MORPH_API_KEY' },
-    nebius: {
-        id: 'nebius',
-        baseURL: 'https://api.tokenfactory.nebius.com/v1',
-        envVar: 'NEBIUS_API_KEY',
-    },
-    'novita-ai': {
-        id: 'novita-ai',
-        baseURL: 'https://api.novita.ai/openai',
-        envVar: 'NOVITA_API_KEY',
-    },
-    nvidia: {
-        id: 'nvidia',
-        baseURL: 'https://integrate.api.nvidia.com/v1',
-        envVar: 'NVIDIA_API_KEY',
-    },
-    perplexity: {
-        id: 'perplexity',
-        baseURL: 'https://api.perplexity.ai',
-        envVar: 'PERPLEXITY_API_KEY',
-    },
     'perplexity-agent': {
         id: 'perplexity-agent',
         baseURL: 'https://api.perplexity.ai/v1',
         envVar: 'PERPLEXITY_API_KEY',
     },
-    sakana: { id: 'sakana', baseURL: 'https://api.sakana.ai/v1', envVar: 'SAKANA_API_KEY' },
-    sambanova: {
-        id: 'sambanova',
-        baseURL: 'https://api.sambanova.ai/v1',
-        envVar: 'SAMBANOVA_API_KEY',
+    'alibaba-coding-plan-cn': {
+        id: 'alibaba-coding-plan-cn',
+        baseURL: 'https://coding.dashscope.aliyuncs.com/v1',
+        envVar: 'ALIBABA_CODING_PLAN_API_KEY',
     },
-    sarvam: { id: 'sarvam', baseURL: 'https://api.sarvam.ai/v1', envVar: 'SARVAM_API_KEY' },
-    siliconflow: {
-        id: 'siliconflow',
-        baseURL: 'https://api.siliconflow.cn/v1',
-        envVar: 'SILICONFLOW_API_KEY',
+    'minimax-cn-coding-plan': {
+        id: 'minimax-cn-coding-plan',
+        baseURL: 'https://api.minimax.cn/anthropic',
+        envVar: 'MINIMAX_API_KEY',
     },
-    stepfun: { id: 'stepfun', baseURL: 'https://api.stepfun.ai/v1', envVar: 'STEPFUN_API_KEY' },
-    'tencent-tokenhub': {
-        id: 'tencent-tokenhub',
-        // the host in tencent's docs; tokenhub.tencentmaas.com is the same service (#619)
-        baseURL: 'https://tokenhub.tencentcloudmaas.com/v1',
-        envVar: 'TENCENT_TOKENHUB_API_KEY',
-    },
-    thinkingmachines: {
-        id: 'thinkingmachines',
-        baseURL: 'https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api',
-        envVar: 'TINKER_API_KEY',
-    },
-    together: {
-        id: 'together',
-        baseURL: 'https://api.together.xyz/v1',
-        envVar: 'TOGETHER_API_KEY',
-    },
-    upstage: {
-        id: 'upstage',
-        // current docs use /v1; /v1/solar still answers (#619)
-        baseURL: 'https://api.upstage.ai/v1',
-        envVar: 'UPSTAGE_API_KEY',
-    },
-    volcengine: {
-        id: 'volcengine',
-        baseURL: 'https://ark.cn-beijing.volces.com/api/v3',
-        envVar: 'ARK_API_KEY',
-    },
-    'wafer.ai': { id: 'wafer.ai', baseURL: 'https://pass.wafer.ai/v1', envVar: 'WAFER_API_KEY' },
-    watsonx: {
-        id: 'watsonx',
-        // openai-compatible chat is under /ml/v1 and needs an IAM token, see watsonx.ts (#619)
-        baseURL: 'https://us-south.ml.cloud.ibm.com/ml/v1',
-        envVar: 'WATSONX_AI_APIKEY',
-    },
-    xai: { id: 'xai', baseURL: 'https://api.x.ai/v1', envVar: 'XAI_API_KEY' },
-    xiaomi: { id: 'xiaomi', baseURL: 'https://api.xiaomimimo.com/v1', envVar: 'XIAOMI_API_KEY' },
-    zai: { id: 'zai', baseURL: 'https://api.z.ai/api/coding/paas/v4', envVar: 'ZAI_API_KEY' },
     // Common aliases
     'moonshot-ai': { id: 'moonshot-ai', baseURL: 'https://api.moonshot.ai/v1' },
     'mistral-ai': { id: 'mistral-ai', baseURL: 'https://api.mistral.ai/v1' },
@@ -252,3 +170,33 @@ export const XAIProvider = createDynamicSubproviderClass('xai')
 export const XiaomiProvider = createDynamicSubproviderClass('xiaomi')
 export const ZAIProvider = createDynamicSubproviderClass('zai')
 export const ZhipuAIProvider = ZAIProvider
+export const AlibabaCodingPlanProvider = createDynamicSubproviderClass('alibaba-coding-plan')
+export const BasetenProvider = createDynamicSubproviderClass('baseten')
+export const LMStudioProvider = createDynamicSubproviderClass('lmstudio')
+export const OllamaCloudProvider = createDynamicSubproviderClass('ollama-cloud')
+export const OpenCodeProvider = createDynamicSubproviderClass('opencode')
+export const VercelProvider = createDynamicSubproviderClass('vercel')
+
+export const BedrockProvider = class {
+    constructor(apiKey?: string, region?: string) {
+        return bedrockProvider(apiKey, region) as any
+    }
+} as unknown as new (apiKey?: string, region?: string) => LLMProvider
+
+export const AzureProvider = class {
+    constructor(apiKey?: string) {
+        return azureProvider(apiKey) as any
+    }
+} as unknown as new (apiKey?: string) => LLMProvider
+
+export const CloudflareProvider = class {
+    constructor(apiKey?: string) {
+        return cloudflareProvider(apiKey) as any
+    }
+} as unknown as new (apiKey?: string) => LLMProvider
+
+export const VertexProvider = class {
+    constructor(apiKey?: string) {
+        return vertexProvider(apiKey) as any
+    }
+} as unknown as new (apiKey?: string) => LLMProvider

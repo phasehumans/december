@@ -47,6 +47,8 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
 
     const [selectedId, setSelectedId] = useState<string | null>(isOpen ? initialProvider : null)
     const [apiKey, setApiKey] = useState('')
+    const [baseUrl, setBaseUrl] = useState('')
+    const [protocol, setProtocol] = useState<'openai' | 'anthropic'>('openai')
     const [showKey, setShowKey] = useState(false)
     const [formError, setFormError] = useState<string | null>(null)
 
@@ -58,6 +60,8 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
         if (isOpen) {
             setSelectedId(initialProvider)
             setApiKey('')
+            setBaseUrl('')
+            setProtocol('openai')
             setShowKey(false)
             setFormError(null)
         }
@@ -68,10 +72,14 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
     const isSaved = (id: string) => credentials.some((c) => c.provider === id)
     // a provider id the list does not know starts at the provider list
     const selectedProvider = providers.find((p) => p.id === selectedId) ?? null
+    const isCustom = selectedProvider?.id === 'custom'
+    const isVertex = selectedProvider?.id === 'vertex'
 
     const pickProvider = (id: string | null) => {
         setSelectedId(id)
         setApiKey('')
+        setBaseUrl('')
+        setProtocol('openai')
         setShowKey(false)
         setFormError(null)
     }
@@ -81,13 +89,15 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
         // the modal is portaled, so stop the submit reaching a form behind it
         event.stopPropagation()
         const key = apiKey.trim()
+        const url = baseUrl.trim()
         // Enter while a save runs must not send the key twice
-        if (!selectedProvider || !key || saveKey.isPending) return
+        if (!selectedProvider || !key || (isCustom && !url) || saveKey.isPending) return
         setFormError(null)
         try {
             const { credential } = await saveKey.mutateAsync({
                 provider: selectedProvider.id,
                 apiKey: key,
+                ...(isCustom ? { baseUrl: url, protocol } : {}),
             })
             onSaved?.(credential)
             onClose()
@@ -158,46 +168,115 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
                 </div>
             ) : (
                 <form onSubmit={handleSave} className="flex flex-col gap-4">
+                    {isCustom && (
+                        <>
+                            <div className="flex flex-col gap-1.5">
+                                <label
+                                    htmlFor="byok-base-url-input"
+                                    className="text-[12px] text-[#8F8E8D]"
+                                >
+                                    Base URL
+                                </label>
+                                <input
+                                    id="byok-base-url-input"
+                                    aria-label="Base URL"
+                                    type="url"
+                                    autoFocus
+                                    autoComplete="off"
+                                    autoCapitalize="off"
+                                    spellCheck={false}
+                                    placeholder="https://api.example.com/v1"
+                                    value={baseUrl}
+                                    onChange={(e) => setBaseUrl(e.target.value)}
+                                    disabled={saveKey.isPending}
+                                    className={cn(inputClass, 'font-mono')}
+                                    required
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-[12px] text-[#8F8E8D]">API format</span>
+                                <div className="inline-flex rounded-lg border border-white/10 p-0.5 w-fit">
+                                    {(['openai', 'anthropic'] as const).map((fmt) => (
+                                        <button
+                                            key={fmt}
+                                            type="button"
+                                            onClick={() => setProtocol(fmt)}
+                                            disabled={saveKey.isPending}
+                                            className={cn(
+                                                'px-3 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer',
+                                                protocol === fmt
+                                                    ? 'bg-white/10 text-white'
+                                                    : 'text-[#8F8E8D] hover:text-white'
+                                            )}
+                                        >
+                                            {fmt === 'openai' ? 'OpenAI' : 'Anthropic'}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </>
+                    )}
                     <div className="flex flex-col gap-1.5">
-                        <div className="relative">
-                            <input
+                        {isVertex ? (
+                            <textarea
                                 id="byok-key-input"
                                 aria-label="API key"
-                                type={showKey ? 'text' : 'password'}
                                 autoFocus
                                 autoComplete="off"
                                 autoCapitalize="off"
                                 spellCheck={false}
                                 maxLength={4096}
-                                placeholder="Paste your key"
+                                rows={4}
+                                placeholder='{"type":"service_account","project_id":"..."}'
                                 value={apiKey}
                                 onChange={(e) => setApiKey(e.target.value)}
                                 disabled={saveKey.isPending}
-                                className={cn(inputClass, 'pr-10 font-mono')}
+                                className={cn(inputClass, 'font-mono text-[12px] resize-y')}
                                 required
                             />
-                            <button
-                                type="button"
-                                onClick={() => setShowKey(!showKey)}
-                                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7B7A79] hover:text-[#D6D5C9] cursor-pointer"
-                                aria-label={showKey ? 'Hide key' : 'Show key'}
+                        ) : (
+                            <div className="relative">
+                                <input
+                                    id="byok-key-input"
+                                    aria-label="API key"
+                                    type={showKey ? 'text' : 'password'}
+                                    autoFocus={!isCustom}
+                                    autoComplete="off"
+                                    autoCapitalize="off"
+                                    spellCheck={false}
+                                    maxLength={4096}
+                                    placeholder="Paste your key"
+                                    value={apiKey}
+                                    onChange={(e) => setApiKey(e.target.value)}
+                                    disabled={saveKey.isPending}
+                                    className={cn(inputClass, 'pr-10 font-mono')}
+                                    required
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowKey(!showKey)}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7B7A79] hover:text-[#D6D5C9] cursor-pointer"
+                                    aria-label={showKey ? 'Hide key' : 'Show key'}
+                                >
+                                    {showKey ? (
+                                        <EyeOff className="w-4 h-4" />
+                                    ) : (
+                                        <Eye className="w-4 h-4" />
+                                    )}
+                                </button>
+                            </div>
+                        )}
+                        {selectedProvider.keyUrl && (
+                            <a
+                                href={selectedProvider.keyUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[12px] text-[#87B2F4] hover:underline inline-flex items-center gap-1 w-fit"
                             >
-                                {showKey ? (
-                                    <EyeOff className="w-4 h-4" />
-                                ) : (
-                                    <Eye className="w-4 h-4" />
-                                )}
-                            </button>
-                        </div>
-                        <a
-                            href={selectedProvider.keyUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[12px] text-[#87B2F4] hover:underline inline-flex items-center gap-1 w-fit"
-                        >
-                            Get a {selectedProvider.name} key
-                            <ArrowUpRight className="w-3 h-3" />
-                        </a>
+                                Get a {selectedProvider.name} key
+                                <ArrowUpRight className="w-3 h-3" />
+                            </a>
+                        )}
                     </div>
 
                     <FormError>{formError}</FormError>
@@ -205,7 +284,7 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
                     <ModalActions
                         onCancel={onClose}
                         submitLabel={replacing ? 'Replace key' : 'Add key'}
-                        submitDisabled={!apiKey.trim()}
+                        submitDisabled={!apiKey.trim() || (isCustom && !baseUrl.trim())}
                         isPending={saveKey.isPending}
                         leading={
                             <button

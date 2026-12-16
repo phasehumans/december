@@ -10,8 +10,7 @@ export const providerParamSchema = z.object({
         .refine((value) => isByokProvider(value), { message: 'unsupported provider' }),
 })
 
-// an API key is printable ascii with no spaces. a newline or another control character would
-// end up in a request header, and some header errors repeat the header value (the key)
+// an API key is printable ascii with no spaces (vertex service account json allows whitespace).
 export const saveCredentialSchema = z
     .object({
         apiKey: z
@@ -19,7 +18,9 @@ export const saveCredentialSchema = z
             .trim()
             .min(1, 'api key is required')
             .max(MAX_KEY_LENGTH, 'api key is too long')
-            .regex(/^[\x21-\x7E]+$/, 'api key has characters that are not allowed'),
+            .regex(/^[\t\n\r\x20-\x7E]+$/, 'api key has characters that are not allowed'),
+        baseUrl: z.string().trim().max(2048).optional(),
+        protocol: z.enum(['openai', 'anthropic']).optional(),
     })
     .strict()
 

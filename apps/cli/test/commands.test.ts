@@ -216,6 +216,6 @@ describe('CLI Standalone Commands', () => {
         const config = await loadConfig()
         expect(config.decemberToken).toBe('dcb_session_test_token_123')
         expect(config.authPriority).toBe('december')
-        expect(config.activeModel).toBe('december-auto')
+        expect(config.activeModel).toBe('claude-opus-5-5')
     })
 })

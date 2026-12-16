@@ -41,11 +41,13 @@ describe('the saved thinking level', () => {
         expect(await loadWith('medium')).toBe('medium')
     })
 
-    it('reads the old and the long names as the levels of the menu', async () => {
-        expect(await loadWith('deep')).toBe('deep')
-        expect(await loadWith('high')).toBe('deep')
-        expect(await loadWith('fast')).toBe('fast')
-        expect(await loadWith('low')).toBe('fast')
+    it('reads the old and the long names onto the shared levels', async () => {
+        expect(await loadWith('deep')).toBe('high')
+        expect(await loadWith('high')).toBe('high')
+        expect(await loadWith('xhigh')).toBe('xhigh')
+        expect(await loadWith('max')).toBe('max')
+        expect(await loadWith('fast')).toBe('low')
+        expect(await loadWith('low')).toBe('low')
         expect(await loadWith('off')).toBe('off')
     })
 

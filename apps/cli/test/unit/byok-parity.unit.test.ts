@@ -6,7 +6,10 @@ import { describe, expect, test } from 'bun:test'
 // packages/providers (BYOK_PROVIDERS), the cli list in packages/tui. This test keeps them equal.
 describe('cloud byok providers match the cli', () => {
     test('same ids in the same order', () => {
-        expect(BYOK_PROVIDERS.map((p) => p.id)).toEqual(PROVIDER_MENU_ITEMS.map((p) => p.value))
+        expect(BYOK_PROVIDERS.filter((p) => p.id !== 'custom').map((p) => p.id)).toEqual(
+            PROVIDER_MENU_ITEMS.map((p) => p.value)
+        )
+        expect(BYOK_PROVIDERS.some((p) => p.id === 'custom')).toBe(true)
     })
 
     test('same names', () => {
@@ -17,6 +20,7 @@ describe('cloud byok providers match the cli', () => {
 
     test('same key pages', () => {
         for (const provider of BYOK_PROVIDERS) {
+            if (provider.id === 'custom') continue
             expect(provider.keyUrl).toBe(PROVIDER_KEY_URLS[provider.id])
         }
     })

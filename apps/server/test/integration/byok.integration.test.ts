@@ -111,12 +111,12 @@ describe('BYOK (own keys) API', () => {
     })
 
     describe('GET /byok', () => {
-        it('lists the 42 providers once each, and no saved keys for a new user', async () => {
+        it('lists the 53 providers once each, and no saved keys for a new user', async () => {
             const res = await api(user.token).list()
             expect(res.status).toBe(200)
             const ids = res.body.data.providers.map((p: { id: string }) => p.id)
-            expect(ids).toHaveLength(42)
-            expect(new Set(ids).size).toBe(42)
+            expect(ids).toHaveLength(53)
+            expect(new Set(ids).size).toBe(53)
             expect(res.body.data.credentials).toEqual([])
         })
 
@@ -142,7 +142,15 @@ describe('BYOK (own keys) API', () => {
                 defaultModel: GROQ_MODELS[0],
             })
             expect(Object.keys(res.body.data.credential).sort()).toEqual(
-                ['defaultModel', 'keyHint', 'lastUsedAt', 'models', 'provider', 'verifiedAt'].sort()
+                [
+                    'defaultModel',
+                    'keyHint',
+                    'lastUsedAt',
+                    'modelRecords',
+                    'models',
+                    'provider',
+                    'verifiedAt',
+                ].sort()
             )
             expect(JSON.stringify(res.body)).not.toContain(key)
 
@@ -243,6 +251,29 @@ describe('BYOK (own keys) API', () => {
             expect(await prisma.providerCredential.count({ where: { userId: user.userId } })).toBe(
                 0
             )
+        })
+
+        it('rejects unsafe base urls for custom provider and saves valid custom credentials', async () => {
+            for (const badUrl of [
+                'http://127.0.0.1:11434/v1',
+                'https://localhost:8080/v1',
+                'http://api.example.com/v1',
+            ]) {
+                const rejected = await api(user.token).save('custom', {
+                    apiKey: 'sk-custom-test-123456',
+                    baseUrl: badUrl,
+                })
+                expect(rejected.status).toBe(400)
+            }
+
+            const saved = await api(user.token).save('custom', {
+                apiKey: 'sk-custom-secret-9876',
+                baseUrl: 'https://llm.example.com/v1',
+                protocol: 'anthropic',
+            })
+            expect(saved.status).toBe(200)
+            expect(saved.body.data.credential.provider).toBe('custom')
+            expect(saved.body.data.credential.keyHint).toBe('9876')
         })
 
         it('refuses bad bodies and saves nothing', async () => {
@@ -503,6 +534,7 @@ describe('BYOK (own keys) API', () => {
                     })
                 ).status
             ).toBe(201)
+            // any model id passes through when a key is saved; the provider answers when unavailable
             expect(
                 (
                     await post({
@@ -512,7 +544,7 @@ describe('BYOK (own keys) API', () => {
                         model: 'gpt-5',
                     })
                 ).status
-            ).toBe(400)
+            ).toBe(201)
             expect(
                 (
                     await post({

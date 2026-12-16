@@ -202,6 +202,10 @@ describe('sandbox settings - unit', () => {
                         createdAt: new Date('2026-11-20T08:00:00Z'),
                         sandboxStartedAt: new Date('2026-11-25T09:00:00Z'),
                         sandboxStatus: 'RUNNING',
+                        vmStatus: 'IDLE',
+                        vmLastActivityAt: new Date('2026-11-25T11:00:00Z'),
+                        updatedAt: new Date('2026-11-25T11:00:00Z'),
+                        user: { idleStopMinutes: 30 },
                     },
                     {
                         id: 's2',
@@ -211,6 +215,10 @@ describe('sandbox settings - unit', () => {
                         createdAt: new Date('2026-11-25T10:00:00Z'),
                         sandboxStartedAt: null,
                         sandboxStatus: 'STARTING',
+                        vmStatus: 'IDLE',
+                        vmLastActivityAt: null,
+                        updatedAt: new Date('2026-11-25T10:00:00Z'),
+                        user: { idleStopMinutes: 30 },
                     },
                 ]
             }) as any
@@ -231,6 +239,9 @@ describe('sandbox settings - unit', () => {
                         startedAt: new Date('2026-11-25T09:00:00Z'),
                         costInCents: 42.5,
                         sandboxStatus: 'RUNNING',
+                        working: false,
+                        // 30 idle minutes after the last activity
+                        stopsAt: new Date('2026-11-25T11:30:00Z'),
                     },
                     {
                         sessionId: 's2',
@@ -240,6 +251,8 @@ describe('sandbox settings - unit', () => {
                         startedAt: new Date('2026-11-25T10:00:00Z'),
                         costInCents: 0,
                         sandboxStatus: 'STARTING',
+                        working: false,
+                        stopsAt: null,
                     },
                 ],
             })

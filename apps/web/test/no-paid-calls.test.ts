@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-// the preload in bunfig.toml (test/no-paid-calls.ts) must run for this package
+// the preload in bunfig.toml (packages/shared/test/no-paid-calls.ts) must run for this package
 const guard = (globalThis as { __paidCallGuard?: typeof fetch }).__paidCallGuard
 
 describe('tests never call a paid service', () => {

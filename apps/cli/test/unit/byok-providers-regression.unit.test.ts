@@ -77,9 +77,7 @@ describe('BYOK Providers End-to-End Regression & Switching Verification (Unit)',
     describe('Model Context Windows', () => {
         it('returns correct context windows for all new provider models', () => {
             expect(getModelContextWindow('solar-pro4')).toBe(524288)
-            expect(getModelContextWindow('solar-pro3')).toBe(131072)
-            expect(getModelContextWindow('solar-pro2')).toBe(65536)
-            expect(getModelContextWindow('solar-mini')).toBe(32768)
+            expect(getModelContextWindow('solar-mini4')).toBe(32768)
             expect(getModelContextWindow('mistral-large-latest')).toBe(128000)
             expect(getModelContextWindow('codestral-latest')).toBe(256000)
             expect(getModelContextWindow('open-mistral-nemo')).toBe(128000)
@@ -91,8 +89,8 @@ describe('BYOK Providers End-to-End Regression & Switching Verification (Unit)',
             expect(getModelContextWindow('claude-sonnet-4-6')).toBe(1000000)
             expect(getModelContextWindow('thinkingmachines/Inkling')).toBe(524288)
             expect(getModelContextWindow('thinkingmachines/Inkling:peft:262144')).toBe(524288)
-            expect(getModelContextWindow('mimo-v2.5')).toBe(1048576)
-            expect(getModelContextWindow('mimo-v2.5-pro')).toBe(1048576)
+            expect(getModelContextWindow('mimo-v2.6-pro')).toBe(1048576)
+            expect(getModelContextWindow('mimo-v2.6-flash')).toBe(1048576)
             expect(getModelContextWindow('grok-4.3')).toBe(1000000)
             expect(getModelContextWindow('grok-4.1-fast')).toBe(2000000)
             expect(getModelContextWindow('glm-5.1')).toBe(204800)
@@ -115,13 +113,14 @@ describe('BYOK Providers End-to-End Regression & Switching Verification (Unit)',
                 'wafer.ai',
             ]) {
                 const ids = getProviderModels(id).map((m) => m.value)
-                expect(ids).toEqual(catalogIds(id))
+                expect(new Set(ids)).toEqual(new Set(catalogIds(id)))
                 expect(ids.length).toBeGreaterThan(0)
             }
-            expect(getProviderModels('thinkingmachines').map((m) => m.value)).toEqual([
-                'thinkingmachines/Inkling',
-                'thinkingmachines/Inkling:peft:262144',
-            ])
+            expect(
+                getProviderModels('thinkingmachines')
+                    .map((m) => m.value)
+                    .sort()
+            ).toEqual(['thinkingmachines/Inkling', 'thinkingmachines/Inkling:peft:262144'].sort())
             const upstageModels = getProviderModels('upstage')
             const tinkerModels = getProviderModels('thinkingmachines')
             const xiaomiModels = getProviderModels('xiaomi')

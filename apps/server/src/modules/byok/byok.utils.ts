@@ -1,4 +1,9 @@
-import { BYOK_PROVIDERS, buildModelRecords, verifyByokKey } from '@december/providers'
+import {
+    BYOK_PROVIDERS,
+    buildModelRecords,
+    unwrapCredentialApiKey,
+    verifyByokKey,
+} from '@december/providers'
 
 import type { CredentialRow, CredentialSummary, CredentialView } from './byok.types'
 import type { ByokVerifyFailure } from '@december/providers'
@@ -55,10 +60,25 @@ export const toCredentialView = (row: CredentialRow): CredentialView => {
     }
 }
 
-// last 4 characters of the key part, and nothing for a short key. watsonx keys are
-// API_KEY:PROJECT_ID, so the project id is cut off first.
+// last 4 characters of the key part, and nothing for a short key. watsonx/azure/bedrock/cloudflare
+// pack extra parts around `:`, and custom wraps `{ apiKey, baseUrl, protocol }`.
 export const buildKeyHint = (provider: string, apiKey: string): string => {
-    const keyPart = provider === 'watsonx' ? apiKey.split(':')[0] || apiKey : apiKey
+    const raw = unwrapCredentialApiKey(apiKey)
+    if (provider === 'vertex') {
+        try {
+            const parsed = JSON.parse(raw)
+            const email = typeof parsed?.client_email === 'string' ? parsed.client_email : ''
+            return email ? email.slice(0, 12) : ''
+        } catch {
+            // Intentionally swallowed: non-JSON vertex key falls through
+        }
+    }
+    const keyPart =
+        provider === 'watsonx' || provider === 'bedrock'
+            ? raw.split(':')[0] || raw
+            : provider === 'azure' || provider === 'cloudflare'
+              ? raw.split(':').pop() || raw
+              : raw
     return keyPart.length >= MIN_KEY_LENGTH_FOR_HINT ? keyPart.slice(-4) : ''
 }
 
@@ -71,8 +91,9 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\
  */
 export const redactKey = (data: { text: string; apiKey: string }): string => {
     const { text, apiKey } = data
+    const unwrapped = unwrapCredentialApiKey(apiKey)
     const parts = new Set<string>()
-    for (const value of [apiKey, ...apiKey.split(':')]) {
+    for (const value of [apiKey, unwrapped, ...unwrapped.split(':')]) {
         if (value.length >= 6) {
             parts.add(value)
             parts.add(encodeURIComponent(value))

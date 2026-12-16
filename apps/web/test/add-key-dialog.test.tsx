@@ -246,3 +246,32 @@ describe('opened at a provider (K3-B)', () => {
         expect(again.value).toBe('')
     })
 })
+
+describe('custom provider fields (W12)', () => {
+    it('shows Base URL and API format fields for custom provider and sends them on save', async () => {
+        spies.push(
+            spyOn(byokAPI, 'list').mockImplementation(async () => ({
+                providers: [...PROVIDERS, { id: 'custom', name: 'Custom', keyUrl: '' }],
+                credentials: [...saved],
+            }))
+        )
+        const save = spyOn(byokAPI, 'save').mockImplementation(async (provider: string) => {
+            const credential = { ...GROQ, provider }
+            saved = [...saved.filter((c) => c.provider !== provider), credential]
+            return { credential }
+        })
+        spies.push(save)
+
+        renderApp(<div />)
+        act(() => useAddKeyDialog.getState().show({ provider: 'custom' }))
+        const urlInput = (await screen.findByLabelText('Base URL')) as HTMLInputElement
+        typeInto(urlInput, 'https://llm.example.com/v1')
+        fireEvent.click(screen.getByRole('button', { name: 'Anthropic' }))
+        await saveKey('sk-custom-secret-key')
+
+        expect(save).toHaveBeenCalledWith('custom', 'sk-custom-secret-key', {
+            baseUrl: 'https://llm.example.com/v1',
+            protocol: 'anthropic',
+        })
+    })
+})

@@ -9,11 +9,7 @@
 December는 더 나은 코딩 에이전트입니다. 코드를 읽고, 변경 사항을 작성하고, 명령을 실행합니다. 터미널에서도, 클라우드([trydecember.com](https://trydecember.com))에서도 사용할 수 있습니다.
 
 <p align="center">
-  <img src="https://trydecember.com/illustrations/web.png?v=2" alt="December Cloud running in a web browser" width="100%"/>
-</p>
-
-<p align="center">
-  <img src="https://trydecember.com/illustrations/terminal.png?v=2" alt="December running in a terminal" width="100%"/>
+  <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
 - 어떤 모델이든 사용할 수 있습니다. 이미 결제 중인 플랜(Claude, ChatGPT, GitHub Copilot, Gemini)을 연결하거나, December에 로그인하거나, 40개 이상 제공업체의 API 키를 사용하세요.
@@ -25,16 +21,23 @@ December는 더 나은 코딩 에이전트입니다. 코드를 읽고, 변경 �
 
 1. CLI를 설치합니다:
 
-```bash
-# macOS, Linux, WSL
-curl -fsSL https://trydecember.com/install.sh | bash
+    macOS, Linux, WSL:
 
-# Windows (PowerShell)
-irm https://trydecember.com/install.ps1 | iex
+    ```bash
+    curl -fsSL https://trydecember.com/install.sh | bash
+    ```
 
-# npm (Node.js 18 or later)
-npm install -g @trydecember/cli
-```
+    Windows:
+
+    ```powershell
+    irm https://trydecember.com/install.ps1 | iex
+    ```
+
+    npm:
+
+    ```bash
+    npm install -g @trydecember/cli
+    ```
 
 2. 프로젝트 디렉터리로 이동한 후 `december`를 실행합니다.
 

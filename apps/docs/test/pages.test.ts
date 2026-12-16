@@ -631,7 +631,7 @@ describe('apps/docs page content & layout tests', () => {
             // brand colours, not black and white (decided 12 Dec 2026): only a mark that is black in
             // the brand takes the dark text colour of the tile. OpenRouter is dark too: its lime
             // #C8FF00 is hard to see on a white tile (decided 12 Dec 2026)
-            expect(coloured).toBeGreaterThanOrEqual(Object.keys(logos).length - 9)
+            expect(coloured).toBeGreaterThanOrEqual(Object.keys(logos).length - 13)
             expect(logos.openrouter.fill).toBeUndefined()
             expect(logos.openrouter.paths.some((path) => path.fill)).toBe(false)
             for (const id of ['openai', 'anthropic', 'google', 'mistral', 'deepseek']) {

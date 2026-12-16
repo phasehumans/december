@@ -1937,8 +1937,14 @@
         "morph": {
             "id": "morph",
             "name": "Morph",
-            "defaultModel": "morph-v3-large",
+            "defaultModel": "morph-kimik31",
             "models": [
+                {
+                    "id": "morph-kimik31",
+                    "label": "Kimi K3.1 Pro",
+                    "contextWindow": 1048576,
+                    "thinking": true
+                },
                 {
                     "id": "morph-v3-large",
                     "label": "Morph V3 Large",

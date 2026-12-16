@@ -62,6 +62,7 @@ import { exitCodeOfCommandError, SandboxNotConnectedError } from './sandbox-conn
 import { ENVIRONMENT_PROBE_TIMEOUT_MS, probeSandboxEnvironment } from './sandbox-environment'
 import { E2B_SANDBOX_TIMEOUT_MS, reserveSandboxSlot, touchSandboxActivity } from './sandbox-limits'
 import { applySecretsToSandbox, secretEnvsOf, toSecretEnvs } from './sandbox-secrets'
+import { ensureNewWorkspace, ensureWorkspaceDir } from './sandbox-workspace'
 import {
     loadSavedConversation,
     prismaSavedConversationStore,
@@ -451,24 +452,19 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 envs: Object.keys(envsMap).length > 0 ? envsMap : undefined,
             })
 
-            // Ensure /workspace exists and has correct permissions in E2B microVM
-            try {
-                if (sandbox.commands && typeof sandbox.commands.run === 'function') {
-                    await sandbox.commands.run(
-                        'sudo mkdir -p /workspace && sudo chown -R user:user /workspace',
-                        { cwd: '/home/user' }
-                    )
+            // Ensure /workspace exists and is writable by `user` in E2B microVM
+            await ensureNewWorkspace(sandbox)
 
-                    // the secrets go into a file that the shell loads; no value is in a command
-                    if (Object.keys(envsMap).length > 0) {
-                        await applySecretsToSandbox({ sandbox, secrets, envs })
-                    }
+            // the secrets go into a file that the shell loads; no value is in a command
+            if (Object.keys(envsMap).length > 0) {
+                try {
+                    await applySecretsToSandbox({ sandbox, secrets, envs })
+                } catch (initErr) {
+                    console.warn(
+                        `[E2BSandboxService] Warning applying secrets for session ${sessionId}:`,
+                        initErr
+                    )
                 }
-            } catch (initErr) {
-                console.warn(
-                    `[E2BSandboxService] Warning initializing /workspace for session ${sessionId}:`,
-                    initErr
-                )
             }
 
             const sandboxId = sandbox.sandboxId
@@ -951,6 +947,12 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
             activeSandboxes.set(sandbox.sandboxId, sandbox)
             // E #2: a screen start that ran into the pause does not stop the next start
             await ScreenService.clearStartError({ sessionId })
+            await ensureWorkspaceDir(sandbox).catch((error: unknown) => {
+                console.warn(
+                    `[E2BSandboxService] Warning verifying /workspace on resume for ${sessionId}:`,
+                    error
+                )
+            })
             // the sandbox kept the secrets of the day it was made: write the ones of this run
             await applySecretsToSandbox({ sandbox, secrets })
             void TerminalBridgeService.onSandboxReady({ sessionId, sandbox })
@@ -1110,6 +1112,12 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
         remoteSandboxes.delete(sessionId)
         // E #2: a screen start that ran into the pause does not stop the start after the wake
         await ScreenService.clearStartError({ sessionId })
+        await ensureWorkspaceDir(sandbox).catch((error: unknown) => {
+            console.warn(
+                `[E2BSandboxService] Warning verifying /workspace on wake for ${sessionId}:`,
+                error
+            )
+        })
         await applySecretsToSandbox({ sandbox, secrets })
         await prisma.session
             .update({

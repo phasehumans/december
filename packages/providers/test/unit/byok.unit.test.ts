@@ -119,18 +119,40 @@ const expectNoEnvLeak = () => {
 }
 
 describe('byok provider list', () => {
+    const testKeyFor = (id: string) => {
+        if (id === 'watsonx') return WATSONX_KEY
+        if (id === 'azure') return 'my-resource:sk-user-test-key'
+        if (id === 'bedrock') return 'sk-user-test-key:us-east-1'
+        if (id === 'cloudflare') return 'acct123:sk-user-test-key'
+        if (id === 'vertex') {
+            return JSON.stringify({
+                client_email: 'bot@my-project-123.iam.gserviceaccount.com',
+                private_key: '-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n',
+                project_id: 'my-project-123',
+            })
+        }
+        if (id === 'custom') {
+            return JSON.stringify({
+                v: 1,
+                apiKey: USER_KEY,
+                baseUrl: 'https://api.example.com/v1',
+                protocol: 'openai',
+            })
+        }
+        return USER_KEY
+    }
+
     it('builds a client with the right id for every byok provider', () => {
         for (const p of BYOK_PROVIDERS) {
-            const key = p.id === 'watsonx' ? WATSONX_KEY : USER_KEY
-            const client = createByokProvider({ provider: p.id, apiKey: key })
+            const client = createByokProvider({ provider: p.id, apiKey: testKeyFor(p.id) })
             expect(client.id).toBe(p.id)
             expect(typeof client.stream).toBe('function')
         }
     })
 
-    it('has the 42 cli byok providers', () => {
-        expect(BYOK_PROVIDERS).toHaveLength(42)
-        expect(new Set(BYOK_PROVIDERS.map((p) => p.id)).size).toBe(42)
+    it('has all cloud byok providers without duplicates', () => {
+        expect(BYOK_PROVIDERS).toHaveLength(53)
+        expect(new Set(BYOK_PROVIDERS.map((p) => p.id)).size).toBe(53)
     })
 })
 

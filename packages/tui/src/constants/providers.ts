@@ -1,47 +1,16 @@
-export const PROVIDER_MENU_ITEMS = [
-    { label: 'Abacus', value: 'abacus' },
-    { label: 'AI21 Labs', value: 'ai21' },
-    { label: 'Anthropic', value: 'anthropic' },
-    { label: 'Arcee AI', value: 'arcee' },
-    { label: 'Cerebras', value: 'cerebras' },
-    { label: 'Cohere', value: 'cohere' },
-    { label: 'Deep Infra', value: 'deepinfra' },
-    { label: 'DeepSeek', value: 'deepseek' },
-    { label: 'Fireworks AI', value: 'fireworks' },
-    { label: 'Google AI Studio', value: 'google' },
-    { label: 'Groq', value: 'groq' },
-    { label: 'Hugging Face', value: 'huggingface' },
-    { label: 'Hyperbolic', value: 'hyperbolic' },
-    { label: 'Inception', value: 'inception' },
-    { label: 'Kimi', value: 'kimi' },
-    { label: 'Meta', value: 'meta' },
-    { label: 'MiniMax', value: 'minimax' },
-    { label: 'Mistral AI', value: 'mistral' },
-    { label: 'Moonshot AI', value: 'moonshot' },
-    { label: 'Morph', value: 'morph' },
-    { label: 'Nebius Token Factory', value: 'nebius' },
-    { label: 'NovitaAI', value: 'novita-ai' },
-    { label: 'NVIDIA NIM', value: 'nvidia' },
-    { label: 'OpenAI', value: 'openai' },
-    { label: 'OpenRouter', value: 'openrouter' },
-    { label: 'Perplexity AI', value: 'perplexity' },
-    { label: 'Qwen (DashScope)', value: 'dashscope' },
-    { label: 'Sakana AI', value: 'sakana' },
-    { label: 'SambaNova Cloud', value: 'sambanova' },
-    { label: 'Sarvam AI', value: 'sarvam' },
-    { label: 'SiliconFlow', value: 'siliconflow' },
-    { label: 'StepFun (Global)', value: 'stepfun' },
-    { label: 'Tencent TokenHub', value: 'tencent-tokenhub' },
-    { label: 'Thinking Machines (Tinker)', value: 'thinkingmachines' },
-    { label: 'Together AI', value: 'together' },
-    { label: 'Upstage Solar', value: 'upstage' },
-    { label: 'Volcengine Ark', value: 'volcengine' },
-    { label: 'Wafer', value: 'wafer.ai' },
-    { label: 'watsonx.ai', value: 'watsonx' },
-    { label: 'xAI', value: 'xai' },
-    { label: 'Xiaomi', value: 'xiaomi' },
-    { label: 'ZAI', value: 'zai' },
-]
+import {
+    CLOUD_BYOK_PROVIDERS,
+    LOCAL_PROVIDERS,
+    PROVIDER_REGISTRY,
+    SUBSCRIPTION_PROVIDERS,
+} from '@december/shared'
+
+export const PROVIDER_MENU_ITEMS = CLOUD_BYOK_PROVIDERS.filter(
+    (entry) => entry.showInLogoGrid !== false
+).map((entry) => ({
+    label: entry.name,
+    value: entry.id,
+}))
 
 export interface ProviderMenuItem {
     label: string
@@ -52,33 +21,22 @@ export interface ProviderMenuItem {
     status?: string
 }
 
-export const SUBSCRIPTION_PROVIDER_ITEMS: ProviderMenuItem[] = [
-    {
-        label: 'Amazon (Q Developer)',
-        value: 'amazon-q',
+export const SUBSCRIPTION_PROVIDER_ITEMS: ProviderMenuItem[] = SUBSCRIPTION_PROVIDERS.map(
+    (entry) => ({
+        label: entry.name,
+        value: entry.id,
         isSubscription: true,
         section: 'subscription',
-    },
-    { label: 'Anthropic (Claude)', value: 'claude', isSubscription: true, section: 'subscription' },
-    { label: 'GitHub (Copilot)', value: 'copilot', isSubscription: true, section: 'subscription' },
-    {
-        label: 'Google (Antigravity)',
-        value: 'gemini',
-        isSubscription: true,
-        section: 'subscription',
-    },
-    { label: 'OpenAI (ChatGPT)', value: 'codex', isSubscription: true, section: 'subscription' },
-]
+    })
+)
 
-export const LOCAL_PROVIDER_ITEMS: ProviderMenuItem[] = [
-    {
-        label: 'Ollama',
-        value: 'ollama',
-        isLocal: true,
-        status: 'local',
-        section: 'all',
-    },
-]
+export const LOCAL_PROVIDER_ITEMS: ProviderMenuItem[] = LOCAL_PROVIDERS.map((entry) => ({
+    label: entry.name,
+    value: entry.id,
+    isLocal: true,
+    status: 'local',
+    section: 'all',
+}))
 
 export const BYOK_PROVIDER_ITEMS: ProviderMenuItem[] = [
     ...PROVIDER_MENU_ITEMS.map((item) => ({
@@ -93,206 +51,50 @@ export const UNIFIED_PROVIDER_MENU_ITEMS: ProviderMenuItem[] = [
     ...BYOK_PROVIDER_ITEMS,
 ]
 
+const registryNames: Record<string, string> = {}
+const registryKeyUrls: Record<string, string> = {}
+const registryKeyNotes: Record<string, string> = {}
+
+for (const entry of PROVIDER_REGISTRY) {
+    registryNames[entry.id] = entry.name
+    if (entry.keyUrl) registryKeyUrls[entry.id] = entry.keyUrl
+    if (entry.keyHint) {
+        registryKeyNotes[entry.id] = entry.keyHint.startsWith('(')
+            ? ` ${entry.keyHint}`
+            : ` · ${entry.keyHint.charAt(0).toLowerCase()}${entry.keyHint.slice(1)}`
+    }
+    for (const alias of entry.aliases ?? []) {
+        if (!registryNames[alias]) registryNames[alias] = entry.name
+        if (entry.keyUrl && !registryKeyUrls[alias]) registryKeyUrls[alias] = entry.keyUrl
+    }
+}
+
 export const PROVIDER_NAMES: Record<string, string> = {
-    ...Object.fromEntries(PROVIDER_MENU_ITEMS.map((item) => [item.value, item.label])),
-    ollama: 'Ollama',
-    'amazon-q': 'Amazon (Q Developer)',
-    aws: 'Amazon (Q Developer)',
-    codewhisperer: 'Amazon (Q Developer)',
-    claude: 'Anthropic (Claude)',
+    ...registryNames,
     codex: 'OpenAI (Codex)',
-    copilot: 'GitHub (Copilot)',
     gemini: 'Google Gemini',
-    december: 'December Cloud',
     december_proxy: 'December Proxy',
-    deepgram: 'Deepgram',
     qwen: 'Qwen',
     'dashscope-cn': 'Qwen (DashScope China)',
     'dashscope-intl': 'Qwen (DashScope International)',
-    'meta-ai': 'Meta',
-    metaai: 'Meta',
-    'minimax-ai': 'MiniMax',
-    minimaxai: 'MiniMax',
-    'mistral-ai': 'Mistral AI',
-    mistralai: 'Mistral AI',
-    moonshoot: 'Moonshot AI',
-    'moonshot-ai': 'Moonshot AI',
-    moonshotai: 'Moonshot AI',
-    kimi: 'Kimi',
-    'sakana-ai': 'Sakana AI',
-    sakanaai: 'Sakana AI',
-    'sarvam-ai': 'Sarvam AI',
-    sarvamai: 'Sarvam AI',
-    siliconcloud: 'SiliconFlow (China)',
     'siliconflow-cn': 'SiliconFlow (China)',
-    solar: 'Upstage Solar',
-    upstageai: 'Upstage Solar',
-    'stepfun-ai': 'StepFun (Global)',
-    stepfunai: 'StepFun (Global)',
-    tinker: 'Thinking Machines (Tinker)',
-    inkling: 'Thinking Machines (Tinker)',
-    togetherai: 'Together AI',
-    mimo: 'Xiaomi (MiMo)',
-    xAI: 'xAI',
+    siliconcloud: 'SiliconFlow (China)',
+    zai: 'ZAI',
     zhipu: 'Zhipu AI (GLM)',
     zhipuai: 'Zhipu AI (GLM)',
+    mimo: 'Xiaomi (MiMo)',
+    xAI: 'xAI',
 }
-
-/**
- * The page where a user creates a key that works with the endpoint december calls for that
- * provider (same product, same region). Checked against provider docs on 2026-11-21 (issue #619).
- * Aliases point to the same page as their provider.
- */
-const KEY_PAGES = {
-    abacus: 'https://abacus.ai/app/route-llm-apis',
-    ai21: 'https://studio.ai21.com/v2',
-    anthropic: 'https://platform.claude.com/settings/keys',
-    arcee: 'https://platform.arcee.ai/api/api-keys',
-    cerebras: 'https://cloud.cerebras.ai',
-    cohere: 'https://dashboard.cohere.com/api-keys',
-    // dashscope.aliyuncs.com is the china (beijing) region; keys only work in their own region
-    dashscope: 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key',
-    dashscopeIntl: 'https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key',
-    deepgram: 'https://console.deepgram.com',
-    deepinfra: 'https://deepinfra.com/dash/keys',
-    deepseek: 'https://platform.deepseek.com/api_keys',
-    december: 'https://app.trydecember.com/login',
-    fireworks: 'https://app.fireworks.ai/settings/users/api-keys',
-    google: 'https://aistudio.google.com/api-keys',
-    groq: 'https://console.groq.com/keys',
-    huggingface: 'https://huggingface.co/settings/tokens',
-    hyperbolic: 'https://app.hyperbolic.ai/settings/api-keys',
-    inception: 'https://platform.inceptionlabs.ai/dashboard/api-keys',
-    // kimi code plan (api.kimi.com/coding), not the moonshot platform
-    kimi: 'https://www.kimi.com/code/console',
-    meta: 'https://dev.meta.ai/',
-    minimax: 'https://platform.minimax.io/user-center/basic-information/interface-key',
-    mistral: 'https://console.mistral.ai/api-keys',
-    moonshot: 'https://platform.kimi.ai/console/api-keys',
-    morph: 'https://morphllm.com/dashboard/api-keys',
-    nebius: 'https://tokenfactory.nebius.com/project/api-keys',
-    novita: 'https://novita.ai/settings/key-management',
-    nvidia: 'https://build.nvidia.com/settings/api-keys',
-    openai: 'https://platform.openai.com/api-keys',
-    openrouter: 'https://openrouter.ai/settings/keys',
-    perplexity: 'https://console.perplexity.ai/project/keys',
-    sakana: 'https://console.sakana.ai/api-keys',
-    sambanova: 'https://cloud.sambanova.ai/apis',
-    sarvam: 'https://indus.sarvam.ai/key-management',
-    // api.siliconflow.cn is the china site; the international site (.com) issues separate keys
-    siliconflow: 'https://cloud.siliconflow.cn/account/ak',
-    siliconflowIntl: 'https://cloud.siliconflow.com/account/ak',
-    stepfun: 'https://platform.stepfun.ai/interface-key',
-    tencentTokenhub: 'https://console.cloud.tencent.com/tokenhub/apikey',
-    thinkingmachines: 'https://tinker.thinkingmachines.ai/keys',
-    together: 'https://api.together.ai/settings/projects/~current/api-keys',
-    upstage: 'https://console.upstage.ai/api-keys',
-    volcengine: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
-    wafer: 'https://app.wafer.ai',
-    watsonx: 'https://cloud.ibm.com/iam/apikeys',
-    xai: 'https://console.x.ai/team/default/api-keys',
-    xiaomi: 'https://platform.xiaomimimo.com/#/console/api-keys',
-    // zhipu / zhipuai aliases call api.z.ai (international), so they use z.ai keys too
-    zai: 'https://z.ai/manage-apikey/apikey-list',
-} as const
 
 export const PROVIDER_KEY_URLS: Record<string, string> = {
-    abacus: KEY_PAGES.abacus,
-    ai21: KEY_PAGES.ai21,
-    alibaba: KEY_PAGES.dashscopeIntl,
-    anthropic: KEY_PAGES.anthropic,
-    arcee: KEY_PAGES.arcee,
-    'arcee-ai': KEY_PAGES.arcee,
-    arceeai: KEY_PAGES.arcee,
-    cerebras: KEY_PAGES.cerebras,
-    claude: KEY_PAGES.anthropic,
-    codex: KEY_PAGES.openai,
-    cohere: KEY_PAGES.cohere,
-    dashscope: KEY_PAGES.dashscope,
-    'dashscope-cn': KEY_PAGES.dashscope,
-    'dashscope-intl': KEY_PAGES.dashscopeIntl,
-    december: KEY_PAGES.december,
-    december_proxy: KEY_PAGES.december,
-    deepgram: KEY_PAGES.deepgram,
-    deepinfra: KEY_PAGES.deepinfra,
-    deepseek: KEY_PAGES.deepseek,
-    fireworks: KEY_PAGES.fireworks,
-    fireworksai: KEY_PAGES.fireworks,
-    gemini: KEY_PAGES.google,
-    google: KEY_PAGES.google,
-    groq: KEY_PAGES.groq,
-    huggingface: KEY_PAGES.huggingface,
-    hyperbolic: KEY_PAGES.hyperbolic,
-    inception: KEY_PAGES.inception,
-    inkling: KEY_PAGES.thinkingmachines,
-    kimi: KEY_PAGES.kimi,
-    'kimi-code': KEY_PAGES.kimi,
-    'kimi-code-plan': KEY_PAGES.kimi,
-    'kimi-code-plan-cn': KEY_PAGES.kimi,
-    'kimi-code-plan-global': KEY_PAGES.kimi,
-    meta: KEY_PAGES.meta,
-    'meta-ai': KEY_PAGES.meta,
-    metaai: KEY_PAGES.meta,
-    mimo: KEY_PAGES.xiaomi,
-    minimax: KEY_PAGES.minimax,
-    'minimax-ai': KEY_PAGES.minimax,
-    minimaxai: KEY_PAGES.minimax,
-    mistral: KEY_PAGES.mistral,
-    'mistral-ai': KEY_PAGES.mistral,
-    mistralai: KEY_PAGES.mistral,
-    moonshoot: KEY_PAGES.moonshot,
-    moonshot: KEY_PAGES.moonshot,
-    'moonshot-ai': KEY_PAGES.moonshot,
-    moonshotai: KEY_PAGES.moonshot,
-    morph: KEY_PAGES.morph,
-    nebius: KEY_PAGES.nebius,
-    nim: KEY_PAGES.nvidia,
-    'novita-ai': KEY_PAGES.novita,
-    nvidia: KEY_PAGES.nvidia,
-    openai: KEY_PAGES.openai,
-    openrouter: KEY_PAGES.openrouter,
-    perplexity: KEY_PAGES.perplexity,
-    'perplexity-agent': KEY_PAGES.perplexity,
-    qwen: KEY_PAGES.dashscope,
-    sakana: KEY_PAGES.sakana,
-    'sakana-ai': KEY_PAGES.sakana,
-    sakanaai: KEY_PAGES.sakana,
-    sambanova: KEY_PAGES.sambanova,
-    sarvam: KEY_PAGES.sarvam,
-    'sarvam-ai': KEY_PAGES.sarvam,
-    sarvamai: KEY_PAGES.sarvam,
-    siliconcloud: KEY_PAGES.siliconflow,
-    siliconflow: KEY_PAGES.siliconflow,
-    'siliconflow-cn': KEY_PAGES.siliconflow,
-    'siliconflow-intl': KEY_PAGES.siliconflowIntl,
-    solar: KEY_PAGES.upstage,
-    stepfun: KEY_PAGES.stepfun,
-    'stepfun-ai': KEY_PAGES.stepfun,
-    stepfunai: KEY_PAGES.stepfun,
-    'tencent-tokenhub': KEY_PAGES.tencentTokenhub,
-    thinkingmachines: KEY_PAGES.thinkingmachines,
-    tinker: KEY_PAGES.thinkingmachines,
-    together: KEY_PAGES.together,
-    togetherai: KEY_PAGES.together,
-    upstage: KEY_PAGES.upstage,
-    upstageai: KEY_PAGES.upstage,
-    volcengine: KEY_PAGES.volcengine,
-    'wafer.ai': KEY_PAGES.wafer,
-    watsonx: KEY_PAGES.watsonx,
-    xAI: KEY_PAGES.xai,
-    xai: KEY_PAGES.xai,
-    xiaomi: KEY_PAGES.xiaomi,
-    zai: KEY_PAGES.zai,
-    'zai-coding-plan': KEY_PAGES.zai,
-    zhipu: KEY_PAGES.zai,
-    zhipuai: KEY_PAGES.zai,
+    ...registryKeyUrls,
+    alibaba: 'https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key',
+    'dashscope-intl':
+        'https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key',
+    'siliconflow-intl': 'https://cloud.siliconflow.com/account/ak',
 }
 
-export const PROVIDER_KEY_NOTES: Record<string, string> = {
-    deepgram: ' ($200 free credit on signup)',
-    // watsonx needs a project id with the key, see parseWatsonxCredential (#619)
-    watsonx: ' · enter it as API_KEY:PROJECT_ID',
-}
+export const PROVIDER_KEY_NOTES: Record<string, string> = registryKeyNotes
 
 export function formatProviderName(provider?: string): string {
     if (!provider) return 'Provider'

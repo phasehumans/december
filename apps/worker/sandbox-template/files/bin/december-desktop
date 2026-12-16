@@ -3,7 +3,7 @@
 the dock.
 
 Started by `december-screen start` on DISPLAY :0. It replaces xfdesktop, whose right-click menu
-cannot be made short (RC4-A: Open Terminal here, Open Files here, New folder, Wallpaper, Screen
+cannot be made short (RC4-A: Open Terminal here, Open Files here, New folder, Screen
 size). Icons: every file in ~/Desktop (launchers, folders, files), then Trash. Double-click opens,
 right-click on an icon gives Open and Move to Trash.
 
@@ -12,11 +12,9 @@ apps, then any other app with an open window, then Trash, in the middle of the b
 mark under an icon shows an open app; the app in front has a blue mark. The thin bar at the top
 (Apps, CPU, memory, date and time) is xfce4-panel.
 """
-import json
 import os
 import subprocess
 import sys
-import time
 import warnings
 
 import gi
@@ -42,25 +40,17 @@ warnings.filterwarnings('ignore', category=DeprecationWarning)
 
 HOME = os.path.expanduser('~')
 DESKTOP_DIR = os.path.join(HOME, 'Desktop')
-CONFIG_PATH = os.path.join(HOME, '.config', 'december', 'desktop.json')
 TRASH_FILES = os.path.join(HOME, '.local', 'share', 'Trash', 'files')
 BACKGROUNDS = '/usr/share/backgrounds/december'
 # a wallpaper for a size with no picture in BACKGROUNDS is drawn by december-wallpaper.mjs
 # (SZ1-C: any screen size) and kept here; the wordmark goes on top of it
 WALLPAPER_CACHE = os.path.join(HOME, '.cache', 'december', 'wallpapers')
-WORDMARKS = {'day': 'wordmark-dark.png', 'night': 'wordmark-light.png', 'snow': 'wordmark-light.png'}
+# NM1: one wallpaper, the calm sea by day, at every hour
+WALLPAPER = 'day'
+WORDMARK = 'wordmark-dark.png'
 # the wordmark's top, as a part of the screen's height (as in the pictures in BACKGROUNDS):
-# in the clear sky above the calm sea (halfway between the middle and the top), in the
-# middle on snow
-WORDMARK_TOPS = {'day': 0.26, 'night': 0.26, 'snow': 0.44}
-# Right click > Wallpaper, WP-A first (RC11-A)
-WALLPAPERS = [('night', 'Night'), ('day', 'Day'), ('horse', 'Horse'), ('snow', 'Snow')]
-# RC2-B: with no wallpaper picked, the time of day where the user is (TZ, from
-# `december-screen start --tz`) when the desktop starts: night from 19:00 to 06:00, else day
-NIGHT_FROM_HOUR = 19
-NIGHT_UNTIL_HOUR = 6
-_HOUR = time.localtime().tm_hour
-DEFAULT_WALLPAPER = 'night' if _HOUR >= NIGHT_FROM_HOUR or _HOUR < NIGHT_UNTIL_HOUR else 'day'
+# in the clear sky above the sea, halfway between the middle and the top
+WORDMARK_TOP = 0.26
 SCREEN_SIZES = [('1024x768', '1024 x 768'), ('1280x800', '1280 x 800')]
 
 ICON_SIZE = 40
@@ -84,38 +74,16 @@ CSS = b"""
 /* the names stay readable on the dots of the waves: a thick edge in the wallpaper's own colour */
 .december-icon label { color: #090a0f; font-size: 9pt;
   text-shadow: 0 0 2px #ffffff, 0 0 2px #ffffff, 0 0 3px #ffffff, 0 0 4px #ffffff, 0 0 5px #ffffff; }
-.december-dark .december-icon label { color: #ffffff;
-  text-shadow: 0 0 2px #090a0f, 0 0 2px #090a0f, 0 0 3px #090a0f, 0 0 4px #090a0f, 0 0 5px #090a0f; }
 .december-dock { background-color: #f6f7f9; border: 1px solid #d0d3d9; border-radius: 14px; }
-.december-dock.december-dark { background-color: #1b1c21; border-color: #34363f; }
 .december-dock-row { padding: 5px 7px 3px 7px; }
 .december-dock button { background-image: none; background-color: transparent; border: none; box-shadow: none;
   border-radius: 10px; padding: 3px 4px 2px 4px; min-width: 0; min-height: 0; outline-width: 0; }
 .december-dock button:hover { background-color: rgba(9, 10, 15, 0.07); }
-.december-dock.december-dark button:hover { background-color: rgba(255, 255, 255, 0.1); }
 .december-dock-mark { min-width: 14px; min-height: 3px; border-radius: 2px; background-color: transparent; }
 .december-dock-mark.open { background-color: #9aa1ad; }
 .december-dock-mark.front { background-color: #0066f5; min-width: 20px; }
 .december-dock separator { background-color: #d0d3d9; min-width: 1px; margin: 6px 3px 8px 3px; }
-.december-dock.december-dark separator { background-color: #34363f; }
 """
-
-
-def read_config():
-    try:
-        with open(CONFIG_PATH) as handle:
-            data = json.load(handle)
-            return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def write_config(data):
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    tmp = CONFIG_PATH + '.tmp'
-    with open(tmp, 'w') as handle:
-        json.dump(data, handle)
-    os.replace(tmp, CONFIG_PATH)
 
 
 def spawn(args):
@@ -244,7 +212,7 @@ class Desktop(Gtk.Window):
         Gtk.IconTheme.get_default().connect('changed', lambda *_: self.queue_refresh())
         os.makedirs(DESKTOP_DIR, exist_ok=True)
         os.makedirs(TRASH_FILES, exist_ok=True)
-        for path, is_dir in ((DESKTOP_DIR, True), (TRASH_FILES, True), (CONFIG_PATH, False)):
+        for path, is_dir in ((DESKTOP_DIR, True), (TRASH_FILES, True)):
             gfile = Gio.File.new_for_path(path)
             monitor = (gfile.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
                        if is_dir else gfile.monitor_file(Gio.FileMonitorFlags.NONE, None))
@@ -266,30 +234,18 @@ class Desktop(Gtk.Window):
             return
         self.refresh_id = GLib.timeout_add(150, self.refresh)
 
-    def wallpaper_name(self):
-        name = read_config().get('wallpaper')
-        return name if name in dict(WALLPAPERS) else DEFAULT_WALLPAPER
-
     def load_wallpaper(self):
         screen = Gdk.Screen.get_default()
         width, height = screen.get_width(), screen.get_height()
-        name = self.wallpaper_name()
-        key = (name, width, height)
+        key = (width, height)
         if key == self.wallpaper_key:
             return
         self.wallpaper_key = key
-        self.wallpaper = self.exact_wallpaper(name, width, height)
+        self.wallpaper = self.exact_wallpaper(width, height)
         if self.wallpaper is None:
             # the nearest picture, scaled, until the one for this size is drawn
-            self.wallpaper = self.scaled_wallpaper(name, width, height)
-            self.draw_wallpaper(name, width, height)
-        context = self.get_style_context()
-        if name == 'day':
-            context.remove_class('december-dark')
-        else:
-            context.add_class('december-dark')
-        if self.dock is not None:
-            self.dock.set_dark(name != 'day')
+            self.wallpaper = self.scaled_wallpaper(width, height)
+            self.draw_wallpaper(width, height)
         self.layout.queue_draw()
 
     @staticmethod
@@ -300,41 +256,40 @@ class Desktop(Gtk.Window):
             return None
 
     # the picture made for this size: one in BACKGROUNDS, or one drawn before + the wordmark
-    def exact_wallpaper(self, name, width, height):
-        for file_name in (f'{name}.png', f'{name}-1280.png'):
+    def exact_wallpaper(self, width, height):
+        for file_name in (f'{WALLPAPER}.png', f'{WALLPAPER}-1280.png'):
             pixbuf = self.load_pixbuf(os.path.join(BACKGROUNDS, file_name))
             if pixbuf is not None and pixbuf.get_width() == width and pixbuf.get_height() == height:
                 return pixbuf
-        cached = os.path.join(WALLPAPER_CACHE, f'{name}-{width}x{height}.png')
+        cached = os.path.join(WALLPAPER_CACHE, f'{WALLPAPER}-{width}x{height}.png')
         pixbuf = self.load_pixbuf(cached) if os.path.exists(cached) else None
         if pixbuf is None or pixbuf.get_width() != width or pixbuf.get_height() != height:
             return None
-        mark = WORDMARKS.get(name)
-        wordmark = self.load_pixbuf(os.path.join(BACKGROUNDS, mark)) if mark else None
+        wordmark = self.load_pixbuf(os.path.join(BACKGROUNDS, WORDMARK))
         if wordmark is not None and wordmark.get_width() <= width:
             x = (width - wordmark.get_width()) // 2
-            y = min(height - wordmark.get_height(), round(height * WORDMARK_TOPS.get(name, 0.44)))
+            y = min(height - wordmark.get_height(), round(height * WORDMARK_TOP))
             wordmark.composite(pixbuf, x, y, wordmark.get_width(), wordmark.get_height(),
                                x, y, 1, 1, GdkPixbuf.InterpType.NEAREST, 255)
         return pixbuf
 
-    def scaled_wallpaper(self, name, width, height):
-        candidates = [f'{name}-1280.png', f'{name}.png'] if width >= 1280 else [f'{name}.png']
-        for file_name in candidates:
+    def scaled_wallpaper(self, width, height):
+        small, large = f'{WALLPAPER}.png', f'{WALLPAPER}-1280.png'
+        for file_name in (large, small) if width >= 1280 else (small,):
             pixbuf = self.load_pixbuf(os.path.join(BACKGROUNDS, file_name))
             if pixbuf is not None:
                 return pixbuf.scale_simple(width, height, GdkPixbuf.InterpType.NEAREST)
         return None
 
-    def draw_wallpaper(self, name, width, height):
-        key = (name, width, height)
+    def draw_wallpaper(self, width, height):
+        key = (width, height)
         if key in self.drawing:
             return
         os.makedirs(WALLPAPER_CACHE, exist_ok=True)
-        path = os.path.join(WALLPAPER_CACHE, f'{name}-{width}x{height}.png')
+        path = os.path.join(WALLPAPER_CACHE, f'{WALLPAPER}-{width}x{height}.png')
         try:
             process = Gio.Subprocess.new(
-                ['december-wallpaper.mjs', name, str(width), str(height), path],
+                ['december-wallpaper.mjs', str(width), str(height), path],
                 Gio.SubprocessFlags.STDOUT_SILENCE)
         except GLib.Error as error:
             print('december-desktop: could not draw the wallpaper', error, flush=True)
@@ -475,18 +430,6 @@ class Desktop(Gtk.Window):
         self.add_item(menu, 'New folder', self.new_folder)
         menu.append(Gtk.SeparatorMenuItem())
 
-        wallpapers = Gtk.Menu()
-        current = self.wallpaper_name()
-        for name, title in WALLPAPERS:
-            entry = Gtk.CheckMenuItem(label=title)
-            entry.set_draw_as_radio(True)
-            entry.set_active(name == current)
-            entry.connect('activate', lambda _w, n=name: self.set_wallpaper(n))
-            wallpapers.append(entry)
-        wallpaper_item = Gtk.MenuItem(label='Wallpaper')
-        wallpaper_item.set_submenu(wallpapers)
-        menu.append(wallpaper_item)
-
         sizes = Gtk.Menu()
         screen = Gdk.Screen.get_default()
         current_size = f'{screen.get_width()}x{screen.get_height()}'
@@ -509,12 +452,6 @@ class Desktop(Gtk.Window):
         entry = Gtk.MenuItem(label=title)
         entry.connect('activate', lambda *_: action())
         menu.append(entry)
-
-    def set_wallpaper(self, name):
-        data = read_config()
-        data['wallpaper'] = name
-        write_config(data)
-        self.queue_refresh()
 
     def new_folder(self):
         base = os.path.join(DESKTOP_DIR, 'New folder')
@@ -593,13 +530,6 @@ class Dock(Gtk.Window):
                 or not window.get_actions() & Wnck.WindowActions.MAXIMIZE):
             return
         window.maximize()
-
-    def set_dark(self, dark):
-        context = self.get_style_context()
-        if dark:
-            context.add_class('december-dark')
-        else:
-            context.remove_class('december-dark')
 
     def queue_rebuild(self):
         if self.rebuild_id:
@@ -775,7 +705,6 @@ def main():
     window.show_all()
     if Wnck is not None:
         dock = Dock()
-        dock.set_dark(window.wallpaper_name() != 'day')
         window.dock = dock
         dock.show_all()
     Gtk.main()

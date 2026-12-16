@@ -9,11 +9,7 @@
 December es un agente de programación mejor. Lee tu código, escribe cambios y ejecuta comandos en tu terminal o en la nube en [trydecember.com](https://trydecember.com).
 
 <p align="center">
-  <img src="https://trydecember.com/illustrations/web.png?v=2" alt="December Cloud running in a web browser" width="100%"/>
-</p>
-
-<p align="center">
-  <img src="https://trydecember.com/illustrations/terminal.png?v=2" alt="December running in a terminal" width="100%"/>
+  <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
 - Usa cualquier modelo. Vincula un plan que ya pagas (Claude, ChatGPT, GitHub Copilot o Gemini), inicia sesión con December o usa tus propias claves de API de más de 40 proveedores.
@@ -25,16 +21,23 @@ December es un agente de programación mejor. Lee tu código, escribe cambios y 
 
 1. Instala la CLI:
 
-```bash
-# macOS, Linux, WSL
-curl -fsSL https://trydecember.com/install.sh | bash
+    macOS, Linux, WSL:
 
-# Windows (PowerShell)
-irm https://trydecember.com/install.ps1 | iex
+    ```bash
+    curl -fsSL https://trydecember.com/install.sh | bash
+    ```
 
-# npm (Node.js 18 or later)
-npm install -g @trydecember/cli
-```
+    Windows:
+
+    ```powershell
+    irm https://trydecember.com/install.ps1 | iex
+    ```
+
+    npm:
+
+    ```bash
+    npm install -g @trydecember/cli
+    ```
 
 2. Ve al directorio de tu proyecto y ejecuta `december`.
 

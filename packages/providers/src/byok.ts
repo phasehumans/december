@@ -11,7 +11,7 @@
  * every one of those options set.
  */
 import Anthropic from '@anthropic-ai/sdk'
-import { isModelFailure } from '@december/shared'
+import { CLOUD_BYOK_PROVIDERS, isModelFailure } from '@december/shared'
 import { GoogleGenAI } from '@google/genai'
 import OpenAI from 'openai'
 
@@ -19,10 +19,16 @@ import { readFailure } from './errors.ts'
 import { fetchProviderModelIds, pickPreferredModel } from './model-endpoints.ts'
 import { buildModelRecords, pickPreferredRecord } from './model-records.ts'
 import { anthropicProvider } from './providers/anthropic.ts'
+import { azureProvider, parseAzureCredential } from './providers/azure.ts'
+import { bedrockProvider, parseBedrockCredential } from './providers/bedrock.ts'
+import { cloudflareProvider, parseCloudflareCredential } from './providers/cloudflare.ts'
+import { customProvider, parseCustomCredential } from './providers/custom.ts'
 import { getDynamicEndpoint } from './providers/dynamic-registry.ts'
 import { geminiProvider } from './providers/gemini.ts'
+import { createGuardedProviderFetch } from './providers/guarded-fetch.ts'
 import { openaiProvider, providerFetch } from './providers/openai.ts'
 import { openrouterProvider } from './providers/openrouter.ts'
+import { parseVertexCredential, vertexProvider } from './providers/vertex.ts'
 import { watsonxProvider } from './providers/watsonx.ts'
 
 import type { LLMProvider, ProviderTool } from './types.ts'
@@ -35,110 +41,12 @@ export interface ByokProviderInfo {
     keyHint?: string
 }
 
-// Same ids, names and key pages as PROVIDER_MENU_ITEMS and PROVIDER_KEY_URLS in
-// packages/tui/src/constants/providers.ts. apps/cli/test/unit/byok-parity.unit.test.ts
-// fails when the two lists drift apart.
-export const BYOK_PROVIDERS: readonly ByokProviderInfo[] = [
-    { id: 'abacus', name: 'Abacus', keyUrl: 'https://abacus.ai/app/route-llm-apis' },
-    { id: 'ai21', name: 'AI21 Labs', keyUrl: 'https://studio.ai21.com/v2' },
-    { id: 'anthropic', name: 'Anthropic', keyUrl: 'https://platform.claude.com/settings/keys' },
-    { id: 'arcee', name: 'Arcee AI', keyUrl: 'https://platform.arcee.ai/api/api-keys' },
-    { id: 'cerebras', name: 'Cerebras', keyUrl: 'https://cloud.cerebras.ai' },
-    { id: 'cohere', name: 'Cohere', keyUrl: 'https://dashboard.cohere.com/api-keys' },
-    { id: 'deepinfra', name: 'Deep Infra', keyUrl: 'https://deepinfra.com/dash/keys' },
-    { id: 'deepseek', name: 'DeepSeek', keyUrl: 'https://platform.deepseek.com/api_keys' },
-    {
-        id: 'fireworks',
-        name: 'Fireworks AI',
-        keyUrl: 'https://app.fireworks.ai/settings/users/api-keys',
-    },
-    { id: 'google', name: 'Google AI Studio', keyUrl: 'https://aistudio.google.com/api-keys' },
-    { id: 'groq', name: 'Groq', keyUrl: 'https://console.groq.com/keys' },
-    { id: 'huggingface', name: 'Hugging Face', keyUrl: 'https://huggingface.co/settings/tokens' },
-    {
-        id: 'hyperbolic',
-        name: 'Hyperbolic',
-        keyUrl: 'https://app.hyperbolic.ai/settings/api-keys',
-    },
-    {
-        id: 'inception',
-        name: 'Inception',
-        keyUrl: 'https://platform.inceptionlabs.ai/dashboard/api-keys',
-    },
-    { id: 'kimi', name: 'Kimi', keyUrl: 'https://www.kimi.com/code/console' },
-    { id: 'meta', name: 'Meta', keyUrl: 'https://dev.meta.ai/' },
-    {
-        id: 'minimax',
-        name: 'MiniMax',
-        keyUrl: 'https://platform.minimax.io/user-center/basic-information/interface-key',
-    },
-    { id: 'mistral', name: 'Mistral AI', keyUrl: 'https://console.mistral.ai/api-keys' },
-    { id: 'moonshot', name: 'Moonshot AI', keyUrl: 'https://platform.kimi.ai/console/api-keys' },
-    { id: 'morph', name: 'Morph', keyUrl: 'https://morphllm.com/dashboard/api-keys' },
-    {
-        id: 'nebius',
-        name: 'Nebius Token Factory',
-        keyUrl: 'https://tokenfactory.nebius.com/project/api-keys',
-    },
-    { id: 'novita-ai', name: 'NovitaAI', keyUrl: 'https://novita.ai/settings/key-management' },
-    { id: 'nvidia', name: 'NVIDIA NIM', keyUrl: 'https://build.nvidia.com/settings/api-keys' },
-    { id: 'openai', name: 'OpenAI', keyUrl: 'https://platform.openai.com/api-keys' },
-    { id: 'openrouter', name: 'OpenRouter', keyUrl: 'https://openrouter.ai/settings/keys' },
-    {
-        id: 'perplexity',
-        name: 'Perplexity AI',
-        keyUrl: 'https://console.perplexity.ai/project/keys',
-    },
-    {
-        id: 'dashscope',
-        name: 'Qwen (DashScope)',
-        keyUrl: 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key',
-    },
-    { id: 'sakana', name: 'Sakana AI', keyUrl: 'https://console.sakana.ai/api-keys' },
-    { id: 'sambanova', name: 'SambaNova Cloud', keyUrl: 'https://cloud.sambanova.ai/apis' },
-    { id: 'sarvam', name: 'Sarvam AI', keyUrl: 'https://indus.sarvam.ai/key-management' },
-    { id: 'siliconflow', name: 'SiliconFlow', keyUrl: 'https://cloud.siliconflow.cn/account/ak' },
-    {
-        id: 'stepfun',
-        name: 'StepFun (Global)',
-        keyUrl: 'https://platform.stepfun.ai/interface-key',
-    },
-    {
-        id: 'tencent-tokenhub',
-        name: 'Tencent TokenHub',
-        keyUrl: 'https://console.cloud.tencent.com/tokenhub/apikey',
-    },
-    {
-        id: 'thinkingmachines',
-        name: 'Thinking Machines (Tinker)',
-        keyUrl: 'https://tinker.thinkingmachines.ai/keys',
-    },
-    {
-        id: 'together',
-        name: 'Together AI',
-        keyUrl: 'https://api.together.ai/settings/projects/~current/api-keys',
-    },
-    { id: 'upstage', name: 'Upstage Solar', keyUrl: 'https://console.upstage.ai/api-keys' },
-    {
-        id: 'volcengine',
-        name: 'Volcengine Ark',
-        keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
-    },
-    { id: 'wafer.ai', name: 'Wafer', keyUrl: 'https://app.wafer.ai' },
-    {
-        id: 'watsonx',
-        name: 'watsonx.ai',
-        keyUrl: 'https://cloud.ibm.com/iam/apikeys',
-        keyHint: 'Enter it as API_KEY:PROJECT_ID',
-    },
-    { id: 'xai', name: 'xAI', keyUrl: 'https://console.x.ai/team/default/api-keys' },
-    {
-        id: 'xiaomi',
-        name: 'Xiaomi',
-        keyUrl: 'https://platform.xiaomimimo.com/#/console/api-keys',
-    },
-    { id: 'zai', name: 'ZAI', keyUrl: 'https://z.ai/manage-apikey/apikey-list' },
-]
+export const BYOK_PROVIDERS: readonly ByokProviderInfo[] = CLOUD_BYOK_PROVIDERS.map((entry) => ({
+    id: entry.id,
+    name: entry.name,
+    keyUrl: entry.keyUrl,
+    ...(entry.keyHint ? { keyHint: entry.keyHint } : {}),
+}))
 
 const BYOK_PROVIDER_IDS = new Set(BYOK_PROVIDERS.map((p) => p.id))
 
@@ -164,6 +72,7 @@ const WATSONX_KEY = /^[^:\s]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 const TINKER_ANTHROPIC_URL =
     'https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api'
 const KIMI_ANTHROPIC_URL = 'https://api.kimi.com/coding'
+const MINIMAX_CODING_ANTHROPIC_URL = 'https://api.minimax.io/anthropic'
 
 const OPENAI_URL = 'https://api.openai.com/v1'
 const ANTHROPIC_URL = 'https://api.anthropic.com'
@@ -232,6 +141,48 @@ export const normalizeByokKey = (data: { provider: string; apiKey: string }): st
     if (provider === 'watsonx' && !WATSONX_KEY.test(key)) {
         throw new ByokError('missing_project_id', 'Enter the key as API_KEY:PROJECT_ID')
     }
+    if (provider === 'bedrock') {
+        try {
+            const parsed = parseBedrockCredential(key)
+            if (!parsed.apiKey) throw new Error('Enter a Bedrock API key')
+        } catch (err: any) {
+            throw new ByokError('missing_key', err?.message || 'Invalid Bedrock credential')
+        }
+    }
+    if (provider === 'azure') {
+        try {
+            parseAzureCredential(key)
+        } catch (err: any) {
+            throw new ByokError('missing_key', err?.message || 'Enter RESOURCE_NAME:API_KEY')
+        }
+    }
+    if (provider === 'cloudflare') {
+        try {
+            parseCloudflareCredential(key)
+        } catch (err: any) {
+            throw new ByokError(
+                'missing_key',
+                err?.message || 'Enter ACCOUNT_ID:API_TOKEN or ACCOUNT_ID:GATEWAY_ID:API_TOKEN'
+            )
+        }
+    }
+    if (provider === 'vertex') {
+        try {
+            parseVertexCredential(key)
+        } catch (err: any) {
+            throw new ByokError(
+                'missing_key',
+                err?.message || 'Invalid Vertex Service Account JSON'
+            )
+        }
+    }
+    if (provider === 'custom') {
+        try {
+            parseCustomCredential(key)
+        } catch (err: any) {
+            throw new ByokError('missing_key', err?.message || 'Invalid custom provider settings')
+        }
+    }
     return key
 }
 
@@ -260,6 +211,21 @@ export const createByokProvider = (data: { provider: string; apiKey: string }): 
             )
         case 'kimi':
             return withId(anthropicCompatible({ baseURL: KIMI_ANTHROPIC_URL, key }), 'kimi')
+        case 'minimax-coding-plan':
+            return withId(
+                anthropicCompatible({ baseURL: MINIMAX_CODING_ANTHROPIC_URL, key }),
+                'minimax-coding-plan'
+            )
+        case 'bedrock':
+            return bedrockProvider(key)
+        case 'azure':
+            return azureProvider(key)
+        case 'cloudflare':
+            return cloudflareProvider(key)
+        case 'vertex':
+            return vertexProvider(key)
+        case 'custom':
+            return customProvider(key)
         case 'thinkingmachines':
             return withId(
                 anthropicCompatible({
@@ -352,8 +318,9 @@ export const verifyByokKey = async (data: {
     apiKey: string
     fetchFn?: typeof fetch
 }): Promise<ByokVerifyResult> => {
-    const { provider, fetchFn = fetch } = data
+    const { provider } = data
     const apiKey = normalizeByokKey(data)
+    const fetchFn = data.fetchFn ?? (provider === 'custom' ? createGuardedProviderFetch() : fetch)
 
     const listed = await fetchProviderModelIds(provider, apiKey, undefined, fetchFn)
     if (listed.ok === false) {

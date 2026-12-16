@@ -1,3 +1,4 @@
+import { PROVIDER_REGISTRY } from './provider-registry'
 import { DEFAULT_WALLET_MODEL } from './reasoning'
 
 export interface ModelRate {
@@ -643,7 +644,23 @@ export function startOfNextUtcMonth(date: Date = new Date()): Date {
     return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1))
 }
 
+const REGISTRY_BILLING_LINKS: Record<string, string> = {}
+const REGISTRY_DISPLAY_NAMES: Record<string, string> = {}
+for (const entry of PROVIDER_REGISTRY) {
+    if (entry.billingUrl) {
+        REGISTRY_BILLING_LINKS[entry.id] = entry.billingUrl
+        for (const alias of entry.aliases ?? []) {
+            REGISTRY_BILLING_LINKS[alias.toLowerCase()] = entry.billingUrl
+        }
+    }
+    REGISTRY_DISPLAY_NAMES[entry.id] = entry.name
+    for (const alias of entry.aliases ?? []) {
+        REGISTRY_DISPLAY_NAMES[alias.toLowerCase()] = entry.name
+    }
+}
+
 export const PROVIDER_BILLING_LINKS: Record<string, string> = {
+    ...REGISTRY_BILLING_LINKS,
     deepinfra: 'https://deepinfra.com/dash/billing',
     novita: 'https://novita.ai/settings/billing',
     'novita-ai': 'https://novita.ai/settings/billing',
@@ -711,6 +728,7 @@ export const PROVIDER_BILLING_LINKS: Record<string, string> = {
 }
 
 export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+    ...REGISTRY_DISPLAY_NAMES,
     december: 'December Wallet',
     december_proxy: 'December Wallet',
     google: 'Google AI Studio',

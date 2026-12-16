@@ -63,7 +63,7 @@ describe('Google OAuth Verification, Privacy & Terms', () => {
         expect(content).toContain('team@trydecember.com')
 
         // No model training on private user data
-        expect(content).toContain('We Do Not Train On Your Code')
+        expect(content).toContain('We do not train on your code')
         expect(content).toContain(
             'We do not use your source code, prompts, git repositories, or Google account information to train'
         )
@@ -78,7 +78,7 @@ describe('Google OAuth Verification, Privacy & Terms', () => {
         expect(content).toContain('https://trydecember.com')
 
         // Ownership clause
-        expect(content).toContain('Your Code Belongs to You')
+        expect(content).toContain('Your code belongs to you')
         expect(content).toContain('You own 100% of your source code')
 
         // Support contact email

@@ -10,6 +10,11 @@ import {
     watsonxProvider,
     ollamaProvider,
     decemberCreditsProvider,
+    bedrockProvider,
+    azureProvider,
+    cloudflareProvider,
+    vertexProvider,
+    customProvider,
 } from '@december/providers'
 
 import { resolveSubscriptionToken } from '../auth/subscriptions/subscription-manager'
@@ -162,6 +167,31 @@ export function instantiateProvider(
             return openrouterProvider(apiKey)
         case 'kimi':
             return withProviderId(anthropicProvider('https://api.kimi.com/coding', apiKey), 'kimi')
+        case 'minimax-coding-plan':
+        case 'minimax-cn-coding-plan':
+            return withProviderId(
+                anthropicProvider(
+                    normalized === 'minimax-cn-coding-plan'
+                        ? 'https://api.minimax.cn/anthropic'
+                        : 'https://api.minimax.io/anthropic',
+                    apiKey
+                ),
+                'minimax-coding-plan'
+            )
+        case 'bedrock':
+        case 'amazon-bedrock':
+            return bedrockProvider(apiKey)
+        case 'azure':
+            return azureProvider(apiKey)
+        case 'cloudflare':
+        case 'cloudflare-workers-ai':
+        case 'cloudflare-ai-gateway':
+            return cloudflareProvider(apiKey)
+        case 'vertex':
+        case 'google-vertex':
+            return vertexProvider(apiKey)
+        case 'custom':
+            return customProvider(apiKey, { guarded: false })
         case 'thinkingmachines':
         case 'tinker':
         case 'inkling':

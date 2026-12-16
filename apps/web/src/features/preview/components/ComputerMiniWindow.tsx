@@ -1,6 +1,7 @@
 import { Maximize2, Minimize2, Minus, ArrowUpRightFromSquare } from 'lucide-react'
 import React from 'react'
 
+import { ComputerStartScreen, useFirstStart } from './computer/ComputerStartScreen'
 import {
     ComputerScreenSlot,
     WithComputerStream,
@@ -227,12 +228,20 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
 
     // the session's one stream (RN2-B), read only here: the stream takes mouse and keys only
     // from the Computer tab. A folded window shows no stream
-    const { computer, host } = useComputerStream()
+    const { screen, computer, host } = useComputerStream()
     useComputerViewer('mini', !isFolded)
     const isStreaming = computer.connection === 'connected'
     const state = useMiniState()
     const picture = useMiniPicture(sessionId, lastStep)
     const words = lastStep?.label || 'Computer'
+    // WH1-B: a first start (no picture yet) shows the rising sea, with no words
+    const firstStart = useFirstStart({
+        isStarting: !picture && screen.status === 'starting',
+        isConnecting: !picture && screen.status === 'live' && !isStreaming,
+        isConnected: isStreaming,
+    })
+    const isStarting = !picture && screen.status === 'starting'
+    const isSea = isStarting || firstStart.isConnecting || firstStart.isLeaving
 
     const width = isBig ? BIG_WIDTH : SMALL_WIDTH
     const screenHeight = Math.round((width * 3) / 4)
@@ -388,7 +397,18 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
             />
             {/* MW6-B + C3-A: not live: one word in a small dark pill over the grey picture, so
                 it reads over a bright page too. No drawing */}
-            {state.word && (
+            {isSea && (
+                <ComputerStartScreen
+                    step={isStarting ? screen.step : 'ready'}
+                    size={{ width, height: screenHeight }}
+                    screenSize={computer.screenSize}
+                    isLeaving={firstStart.isLeaving}
+                    onLeft={firstStart.end}
+                    hasWords={false}
+                    testId="computer-mini-start"
+                />
+            )}
+            {state.word && !isSea && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                     <span
                         data-testid="computer-mini-state"
@@ -403,11 +423,13 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                 </div>
             )}
             {/* MW3-B: the step words on the picture */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-4 text-[11px] text-[#EDEDEF]">
-                {!state.word && <ComputerLiveDot />}
-                <span className="min-w-0 truncate">{words}</span>
-            </div>
-            <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+            {!isSea && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-4 text-[11px] text-[#EDEDEF]">
+                    {!state.word && <ComputerLiveDot />}
+                    <span className="min-w-0 truncate">{words}</span>
+                </div>
+            )}
+            <div className="absolute right-1.5 top-1.5 z-[13] flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                 <MiniButton
                     label={isBig ? 'Smaller' : 'Bigger'}
                     testId="computer-mini-size"

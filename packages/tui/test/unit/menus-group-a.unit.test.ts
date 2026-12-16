@@ -8,7 +8,7 @@ import {
     DEFAULT_REASONING_OPTION,
     EffortMenuView,
     normalizeReasoningLevel,
-    REASONING_OPTIONS,
+    reasoningOptions,
 } from '../../src/renderer/views/effort-menu-view'
 import {
     FileAutocompleteMenuView,
@@ -292,23 +292,22 @@ describe('menus group A', () => {
             expect(buffer.getLine(9)).toContain('r refresh')
         })
 
-        it('asks inline before switching to a model that cannot use tools', () => {
+        it('shows models without tool support as grey rows with "no tools"', () => {
             const buffer = new ScreenBuffer(80, 12)
             ModelSelectMenuView.render(buffer, {
                 x: 0,
                 y: 0,
                 width: 80,
                 height: 10,
-                models: [{ label: 'Tiny', value: 'tiny', tools: false }],
+                models: [{ label: 'Tiny', value: 'tiny', tools: false, state: 'no_tools' }],
                 providerName: 'Groq',
                 selectedIndex: 0,
                 windowStart: 0,
                 searchQuery: '',
                 isSearching: false,
-                confirmNoTools: 'tiny',
             })
-            expect(buffer.getLine(3)).toContain("Tiny [Can't use tools · switch anyway? (y/n)]")
-            expect(buffer.getLine(9)).toContain('y switch')
+            expect(buffer.getLine(3)).toContain('Tiny')
+            expect(buffer.getLine(3)).toContain('no tools')
         })
 
         it('shows the empty state instead of a fixed list of old models', () => {
@@ -357,25 +356,25 @@ describe('menus group A', () => {
     })
 
     describe('M7 reasoning', () => {
-        it('draws short descriptions and "current" at the end of the row within 80 columns', () => {
-            const buffer = new ScreenBuffer(80, 7)
+        it('draws the model levels (name only) and "current" on the active row', () => {
+            const buffer = new ScreenBuffer(80, 9)
             EffortMenuView.render(buffer, {
                 x: 0,
                 y: 0,
                 width: 80,
                 modelLabel: 'Opus 5.5',
-                currentLevel: 'fast',
+                currentLevel: 'low',
                 selectedIndex: 0,
+                levels: ['low', 'medium', 'high', 'xhigh', 'max'],
                 reasoningSupport: 'controllable',
             })
             expect(buffer.getLine(0)).toContain('Reasoning  Opus 5.5')
-            expect(buffer.getLine(2)).toContain('❭ Fast      Quick answers, lowest cost  current')
-            expect(buffer.getLine(3)).toContain('Medium    The default: reasons before it acts')
-            expect(buffer.getLine(4)).toContain(
-                'Deep      More reasoning for hard bugs and design work'
-            )
+            expect(buffer.getLine(2)).toContain('❭ Low  current')
+            expect(buffer.getLine(3)).toContain('Medium')
+            expect(buffer.getLine(4)).toContain('High')
+            expect(buffer.getLine(5)).toContain('Extra high')
+            expect(buffer.getLine(6)).toContain('Max')
             expect(buffer.getLine(3)).not.toContain('current')
-            expect(buffer.getLine(4)).not.toContain('current')
             expect(noBoldExcept(buffer, [0])).toBe(true)
         })
 
@@ -388,6 +387,7 @@ describe('menus group A', () => {
                 modelLabel: 'Opus 5.5',
                 currentLevel: normalizeReasoningLevel(undefined),
                 selectedIndex: 1,
+                levels: ['low', 'medium', 'high'],
                 reasoningSupport: 'controllable',
             })
             expect(buffer.getLine(3)).toContain('❭ Medium')
@@ -395,22 +395,22 @@ describe('menus group A', () => {
             expect(buffer.getLine(2)).not.toContain('current')
         })
 
-        it('reads a saved level as one of the three rows of the menu', () => {
+        it('reads saved levels and legacy speeds onto the shared scale', () => {
             expect(normalizeReasoningLevel(undefined)).toBe('medium')
             expect(normalizeReasoningLevel('')).toBe('medium')
             expect(normalizeReasoningLevel('auto')).toBe('medium')
             expect(normalizeReasoningLevel('medium')).toBe('medium')
-            expect(normalizeReasoningLevel('fast')).toBe('fast')
-            expect(normalizeReasoningLevel('low')).toBe('fast')
-            expect(normalizeReasoningLevel('deep')).toBe('deep')
-            expect(normalizeReasoningLevel('high')).toBe('deep')
-            expect(normalizeReasoningLevel('xhigh')).toBe('deep')
-            expect(normalizeReasoningLevel('MAX')).toBe('deep')
-            expect(REASONING_OPTIONS.map((option) => option.value)).toEqual([
-                'fast',
-                'medium',
-                'deep',
-            ])
+            expect(normalizeReasoningLevel('fast')).toBe('low')
+            expect(normalizeReasoningLevel('low')).toBe('low')
+            expect(normalizeReasoningLevel('deep')).toBe('high')
+            expect(normalizeReasoningLevel('high')).toBe('high')
+            expect(normalizeReasoningLevel('xhigh')).toBe('xhigh')
+            expect(normalizeReasoningLevel('MAX')).toBe('max')
+            expect(
+                reasoningOptions(['low', 'medium', 'high', 'xhigh', 'max']).map(
+                    (option) => option.value
+                )
+            ).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
             expect(DEFAULT_REASONING_OPTION).toBe('medium')
         })
 
@@ -422,6 +422,7 @@ describe('menus group A', () => {
                 width: 80,
                 modelLabel: 'Opus 4.1',
                 selectedIndex: 0,
+                levels: [],
                 reasoningSupport: 'fixed',
             })
             const line = findText(

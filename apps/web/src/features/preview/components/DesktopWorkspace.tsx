@@ -7,7 +7,6 @@ import {
     ComputerNote,
     ComputerPointerMark,
     ComputerPresencePill,
-    ComputerStartScreen,
     ComputerStateCard,
     ComputerStatePill,
     ComputerStepPictures,
@@ -29,6 +28,7 @@ import {
     ComputerStepsPanel,
     ComputerTurnButton,
 } from './computer/ComputerPhone'
+import { ComputerStartScreen, useFirstStart } from './computer/ComputerStartScreen'
 import {
     ComputerScreenSlot,
     WithComputerStream,
@@ -522,6 +522,16 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
 
     const isStream = view === 'live' || view === 'lost'
     const isConnected = view === 'live' && computer.connection === 'connected'
+    // HO-B: a first start (no picture yet) keeps its start screen until the stream draws
+    const firstStart = useFirstStart({
+        isStarting:
+            !lastPicture &&
+            (view === 'machine-starting' ||
+                view === 'screen-starting' ||
+                (view === 'off' && computer.isStartPending)),
+        isConnecting: !lastPicture && view === 'live' && !isConnected,
+        isConnected,
+    })
     const canAct = isConnected && !isPhoneLayout
     // MB3-C: the turned view is of a stream, on a phone held upright
     useEffect(() => {
@@ -1096,7 +1106,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     )
 
     // every state is one card or one pill on the grey last picture. DW-A: a computer with no
-    // picture yet starts on the December wallpaper with its named steps instead
+    // picture yet starts on the rising sea of its wallpaper instead
     let look: StateLook | null = null
     let startScreen: React.ReactNode = null
     const startingLook = (title: string, testId: string): StateLook | null => {
@@ -1110,7 +1120,36 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     }
     switch (view) {
         case 'live': {
-            if (isConnected) break
+            if (isConnected) {
+                if (firstStart.isLeaving) {
+                    startScreen = (
+                        <ComputerStartScreen
+                            step="ready"
+                            size={box}
+                            screenSize={computer.screenSize}
+                            isLeaving
+                            onLeft={firstStart.end}
+                        />
+                    )
+                }
+                break
+            }
+            if (firstStart.isConnecting) {
+                startScreen = (
+                    <ComputerStartScreen step="ready" size={box} screenSize={computer.screenSize}>
+                        {canTryNow && (
+                            <button
+                                type="button"
+                                onClick={computer.tryNow}
+                                className={computerWallpaperButtonClass}
+                            >
+                                Try now
+                            </button>
+                        )}
+                    </ComputerStartScreen>
+                )
+                break
+            }
             const title = computer.hasConnected ? 'Reconnecting' : 'Connecting'
             look = {
                 // the first 1.5 s: the last picture as it was, no card
@@ -1172,7 +1211,12 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 look.card.actions = cancelLink
             } else {
                 startScreen = (
-                    <ComputerStartScreen step={null} size={box} testId="desktop-starting">
+                    <ComputerStartScreen
+                        step={null}
+                        size={box}
+                        screenSize={computer.screenSize}
+                        testId="desktop-starting"
+                    >
                         {machine.phase !== 'idle' && (
                             <button
                                 type="button"
@@ -1298,7 +1342,14 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 computer.hasConnected ? 'Restarting the screen' : 'Starting the screen',
                 'computer-start-screen'
             )
-            if (!look) startScreen = <ComputerStartScreen step={screen.step} size={box} />
+            if (!look)
+                startScreen = (
+                    <ComputerStartScreen
+                        step={screen.step}
+                        size={box}
+                        screenSize={computer.screenSize}
+                    />
+                )
             break
         case 'ended':
             // G6: the session's computer stopped
@@ -1329,7 +1380,14 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             }
             if (computer.isStartPending && !hasStartFailure) {
                 look = startingLook('Starting the screen', 'computer-start-screen')
-                if (!look) startScreen = <ComputerStartScreen step={null} size={box} />
+                if (!look)
+                    startScreen = (
+                        <ComputerStartScreen
+                            step={null}
+                            size={box}
+                            screenSize={computer.screenSize}
+                        />
+                    )
                 break
             }
             const failure = screen.startError

@@ -28,6 +28,7 @@ import {
 } from '@december/providers'
 import {
     DEFAULT_WALLET_MODEL,
+    PROVIDER_REGISTRY,
     failureModelState,
     findModelRecord,
     isModelFailure,
@@ -720,55 +721,7 @@ export const getModelLabel = (value: string, provider?: string) => {
         const own = getModelRecord(provider, value)
         if (own) return own.label
     }
-    const allProviders = [
-        'anthropic',
-        'google',
-        'openai',
-        'openrouter',
-        'deepseek',
-        'groq',
-        'huggingface',
-        'kimi',
-        'moonshot',
-        'mistral',
-        'xai',
-        'xiaomi',
-        'zai',
-        'nvidia',
-        'sambanova',
-        'cerebras',
-        'siliconflow',
-        'together',
-        'hyperbolic',
-        'fireworks',
-        'perplexity',
-        'cohere',
-        'copilot',
-        'claude',
-        'codex',
-        'minimax',
-        'dashscope',
-        'arcee',
-        'meta',
-        'sakana',
-        'sarvam',
-        'stepfun',
-        'upstage',
-        'thinkingmachines',
-        'abacus',
-        'ai21',
-        'deepinfra',
-        'inception',
-        'morph',
-        'nebius',
-        'novita-ai',
-        'tencent-tokenhub',
-        'volcengine',
-        'wafer.ai',
-        'watsonx',
-        'amazon-q',
-        'december',
-    ]
+    const allProviders = PROVIDER_REGISTRY.map((p) => p.id)
     for (const p of allProviders) {
         const models = getProviderModels(p)
         const found = models.find((m) => m.value === value)
@@ -796,6 +749,8 @@ export const isValidModelForProvider = (provider: string, model?: string): boole
         const record = findModelRecord(live, model)
         return Boolean(record && isPickableModel(record))
     }
+    const known = getModelRecord(normalized, model)
+    if (known && !isPickableModel(known)) return false
 
     if (normalized === 'openrouter' && (model.includes('/') || model.includes(':'))) return true
     if (
@@ -926,7 +881,13 @@ export const getDefaultModelForProvider = (provider: string): string => {
     if (normalized === 'ollama') {
         return getLiveProviderModels('ollama')?.[0]?.value || 'qwen3:8b'
     }
-    return pickModelForProvider(provider) || 'gemini-3.8-flash'
+    const canonical = MODEL_CATALOG.aliases[normalized] || normalized
+    return (
+        pickModelForProvider(provider) ||
+        MODEL_CATALOG.providers[canonical]?.defaultModel ||
+        getCuratedProviderModels(normalized)[0]?.value ||
+        'gemini-3.8-flash'
+    )
 }
 
 export const ensureValidModelForProvider = (provider: string, model?: string): string => {

@@ -10,6 +10,7 @@ if (!globalThis.document) {
 // parses the PNG that the Computer imports as code ("Unexpected ..."): the picture is a plain
 // link here, as it is in the built page
 mock.module('../assets/computer-wallpaper.png', () => ({ default: '/computer-wallpaper.png' }))
+mock.module('../assets/computer-wordmark.png', () => ({ default: '/computer-wordmark.png' }))
 
 // the stage reports a size, so the screen is watched
 const STAGE = { width: 800, height: 600 }
@@ -295,33 +296,39 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
 
         // the first run starts it from the worker: the December wallpaper with its steps
         act(() => emit({ type: 'ScreenStatus', status: 'starting', step: 'screen' }))
-        expect(screen.getByTestId('computer-start-screen')).toBeDefined()
-        expect(screen.getByTestId('computer-wallpaper')).toBeDefined()
+        // AN-C + WD-B: the sea of the wallpaper, with one line of words
+        const startWords = () =>
+            within(screen.getByTestId('computer-start-screen')).getByRole('status').textContent
+        expect(screen.getByTestId('computer-sea')).toBeDefined()
+        expect(startWords()).toBe('Opening the desktop')
         expect(screen.queryByText('december')).toBeNull()
 
         act(() => emit({ type: 'ScreenStatus', status: 'starting', step: 'desktop' }))
-        // CS2-B: the three real steps by name
-        const dots = screen.getAllByTestId('computer-start-dot')
-        expect(dots.map((dot) => dot.textContent)).toEqual(['✓ Screen', '✓ Desktop', 'Ready'])
-        expect(dots.map((dot) => dot.getAttribute('data-done'))).toEqual(['true', 'true', 'false'])
+        expect(startWords()).toBe('Opening the desktop')
 
         act(() => emit({ type: 'ScreenStatus', status: 'live', step: 'ready' }))
         await waitFor(() => expect(FakeRfb.all.length).toBe(1))
         expect(latest().url).toBe('ws://localhost:4000/api/v1/session/s1/screen/ws?ticket=t1')
         expect(latest().password).toBe('pw')
         expect(latest().viewOnly).toBe(true)
-        // C2-A: the Connecting pill, over the grey wallpaper (no picture yet): the spinner
-        // and one word, no drawing
-        await waitFor(() => expect(card('computer-connecting').title).toBe('Connecting'))
-        expect(card('computer-connecting').hasDrawing).toBe(false)
-        expect(card('computer-connecting').hasSpinner).toBe(true)
-        expect(card('computer-connecting').isPassing).toBe(true)
-        expect(backdropTone()).toBe('grey')
-        expect(lineWords()).toBe('Connecting')
+        // HO-B: the same start screen stays while the stream connects: no pill, no cut
+        expect(startWords()).toBe('Connecting')
+        await wait(1600)
+        expect(startWords()).toBe('Connecting')
+        expect(screen.queryByTestId('computer-connecting')).toBeNull()
         expect(screen.getByTestId('computer-not-live').textContent).toBe('Not live')
         act(() => latest().fire('connect'))
         expect(screen.queryByTestId('computer-connecting')).toBeNull()
         expect(screen.getByTestId('computer-live').textContent).toBe('Live')
+        // then it settles, fades out and goes
+        expect(screen.getByTestId('computer-start-screen').getAttribute('data-leaving')).toBe(
+            'true'
+        )
+        // a boolean: a failed try must not print the whole page, which blocks the fade's timer
+        await waitFor(
+            () => expect(screen.queryByTestId('computer-start-screen') === null).toBe(true),
+            { timeout: 2000 }
+        )
         // BAR1: no status words and no address in the bar
         expect(screen.queryByText('Agent is using the computer')).toBeNull()
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
@@ -1910,14 +1917,9 @@ describe('Computer tab round 2: size, bar, steps', () => {
         expect(lineWords()).toBe('No computer yet')
         fireEvent.click(card('computer-none').button('Start computer'))
         await waitFor(() => expect(start.mock.calls[0]).toEqual(['s1']))
-        // DW-A: no picture yet, so the wallpaper start screen with its three named steps
+        // DW-A: no picture yet, so the start screen with the rising sea
         const starting = screen.getByTestId('desktop-starting')
         expect(within(starting).getByText('Starting the computer')).toBeDefined()
-        expect(
-            within(starting)
-                .getAllByTestId('computer-start-dot')
-                .map((dot) => dot.textContent)
-        ).toEqual(['Screen', 'Desktop', 'Ready'])
         expect(within(starting).getByRole('button', { name: 'Cancel' })).toBeDefined()
     })
 
