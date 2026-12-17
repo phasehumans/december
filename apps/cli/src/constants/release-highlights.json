@@ -1,9 +1,9 @@
 {
-    "version": "0.4.24",
-    "title": "What's New in v0.4.24",
+    "version": "0.4.25",
+    "title": "What's New in v0.4.25",
     "bullets": [
-        "Navbar docs and github as text, total downloads in heading, all providers link and list",
-        "Worded error cards, smoother worked and thought folds, chat spacing and motion"
+        "Computer is for the agent, runs work until done, test login, new desktop live",
+        "Agent quality pass, search modal actions, cli installers, model data sync"
     ],
     "url": "https://trydecember.com/docs/changelog"
 }

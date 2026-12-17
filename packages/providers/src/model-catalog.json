@@ -891,11 +891,6 @@
                     "contextWindow": 1000000
                 },
                 {
-                    "id": "mistralai/mistral-large-4-1t-a52b",
-                    "label": "Mistral Large 4 1T A52b",
-                    "contextWindow": 262144
-                },
-                {
                     "id": "moonshotai/kimi-k3.1-pro",
                     "label": "Kimi K3.1 Pro",
                     "contextWindow": 1048576
@@ -941,6 +936,11 @@
                 {
                     "id": "thinkingmachines/inkling-2-small",
                     "label": "Inkling 2 Small"
+                },
+                {
+                    "id": "qwen/qwen4-35b-a3b",
+                    "label": "Qwen4 35b A3b",
+                    "contextWindow": 1048576
                 }
             ]
         },
@@ -1872,11 +1872,6 @@
                     "id": "mercury-3",
                     "label": "Mercury 3",
                     "contextWindow": 1000000
-                },
-                {
-                    "id": "mercury-decide",
-                    "label": "Mercury Decide",
-                    "contextWindow": 65536
                 }
             ]
         },
@@ -2194,49 +2189,52 @@
                 {
                     "id": "GLM-5.3",
                     "label": "GLM 5.3",
-                    "contextWindow": 1000000
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "Kimi-K3",
                     "label": "Kimi K3",
-                    "contextWindow": 262144
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "GLM-5.3-Flash",
                     "label": "GLM 5.3 Flash",
-                    "contextWindow": 1000000
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "Kimi-K3.1-Pro",
                     "label": "Kimi K3.1 Pro",
-                    "contextWindow": 1000000
+                    "contextWindow": 770000
                 },
                 {
                     "id": "DeepSeek-V4-Pro",
                     "label": "DeepSeek V4 Pro",
-                    "contextWindow": 1000000
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "Kimi-K3.1-Pro-US",
                     "label": "Kimi K3.1 Pro US",
-                    "contextWindow": 1000000
+                    "contextWindow": 770000
                 },
                 {
                     "id": "DeepSeek-V4-Flash-0731-Fast",
                     "label": "DeepSeek V4 Flash 0731 Fast",
-                    "contextWindow": 1000000
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "DeepSeek-V4.1-Flash",
-                    "label": "DeepSeek V4.1 Flash"
+                    "label": "DeepSeek V4.1 Flash",
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "Qwen3.8-27B",
-                    "label": "Qwen3.8 27B"
+                    "label": "Qwen3.8 27B",
+                    "contextWindow": 262144
                 },
                 {
                     "id": "Ergo",
-                    "label": "Ergo"
+                    "label": "Ergo",
+                    "contextWindow": 1048576
                 }
             ]
         },

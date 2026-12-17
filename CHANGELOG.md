@@ -1,3 +1,22 @@
+## [0.4.25] - 2026-12-17
+
+### Features
+
+- _(computer)_ Computer is for the agent, runs work until done, test login, new desktop live
+- Agent quality pass, search modal actions, cli installers, model data sync
+- Computer start screen, /workspace start folder, more own-key providers, one readme picture
+- New email design, readme and seo pass, cli installer fixes, slash commands cleanup
+- Chat and workspace polish, computer on ubuntu 24.04, screen takes the tab size
+
+### Testing
+
+- _(providers)_ Drop the context window check for a model the sync removed
+
+### Miscellaneous Tasks
+
+- _(sandbox)_ Track the sandbox desktop scripts
+- _(sandbox)_ Mark the sandbox desktop scripts as executable
+
 ## [0.4.24] - 2026-12-14
 
 ### Features
@@ -10,6 +29,10 @@
 - _(editor)_ Real ide features and a look that matches the workspace tabs
 - _(computer)_ Fix connection lost, one computer tab, start/pause, saved logins and recordings
 - _(workspace)_ Computer tab rebuild, new computer desktop, repo git flow and ui fixes
+
+### Miscellaneous Tasks
+
+- _(release)_ V0.4.24
 
 ## [0.4.23] - 2026-12-12
 

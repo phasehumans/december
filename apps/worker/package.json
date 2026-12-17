@@ -1,6 +1,6 @@
 {
     "name": "@december/worker",
-    "version": "0.4.24",
+    "version": "0.4.25",
     "private": true,
     "scripts": {
         "dev": "bun --watch src/index.ts",
