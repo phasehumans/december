@@ -72,7 +72,8 @@ jobs:
                   actual="$("$HOME/.december/bin/december" --version)"
                   echo "installed: $actual, expected: $expected"
                   test "$actual" = "$expected"
-                  cat "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile" 2>/dev/null | grep -q '.december/bin'
+                  # cat fails on the files that are not there, and pipefail would fail the step for it
+                  { cat "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile" 2>/dev/null || true; } | grep -q '.december/bin'
 
                   # A changed download must be refused.
                   for f in served/latest/download/*.tar.gz; do echo tampered >> "$f"; done
