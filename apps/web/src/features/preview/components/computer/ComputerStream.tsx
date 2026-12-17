@@ -76,7 +76,10 @@ export const ComputerStreamProvider: React.FC<{
     const host = React.useMemo(() => {
         if (typeof document === 'undefined') return null
         const element = document.createElement('div')
-        element.className = 'absolute inset-0'
+        // watch only: noVNC hides the pointer over its canvas (an inline `cursor: none`), so the
+        // canvas takes the cursor of the view around it: the arrow in the tab, the hand in the
+        // mini window
+        element.className = 'absolute inset-0 [&_canvas]:[cursor:inherit]!'
         element.setAttribute('data-testid', 'computer-vnc-host')
         element.setAttribute('data-session', sessionId)
         return element

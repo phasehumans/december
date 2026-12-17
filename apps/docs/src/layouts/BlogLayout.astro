@@ -20,12 +20,28 @@ const title = frontmatter?.title || Astro.props.title || 'Blog Post';
 const description = frontmatter?.description || Astro.props.description;
 const currentSlug = frontmatter?.currentSlug ?? Astro.props.currentSlug ?? '';
 const publishedAt = frontmatter?.publishDate ? parsePublishDate(frontmatter.publishDate) : null;
+const publishedOn = publishedAt !== null ? new Date(publishedAt).toISOString().slice(0, 10) : undefined;
+const pageUrl = `https://trydecember.com/blog/${currentSlug}/`;
+const author = { '@id': 'https://trydecember.com/me/#person' };
+const articleJsonLd = {
+  '@type': 'BlogPosting',
+  '@id': `${pageUrl}#article`,
+  headline: title,
+  description,
+  ...(publishedOn && { datePublished: publishedOn }),
+  author,
+  publisher: author,
+  mainEntityOfPage: pageUrl,
+  image: 'https://trydecember.com/og.png',
+};
 ---
 
 <BaseLayout
   title={`${title.toLowerCase()} | chetan sonawane`}
   description={description}
-  canonicalUrl={`https://trydecember.com/blog/${currentSlug}/`}
+  canonicalUrl={pageUrl}
+  publishedOn={publishedOn}
+  structuredData={[articleJsonLd]}
   activePath="/blog"
   hideHeader={true}
   hideFooter={true}
@@ -51,7 +67,7 @@ const publishedAt = frontmatter?.publishDate ? parsePublishDate(frontmatter.publ
       </h1>
       {publishedAt !== null && (
         <time
-          datetime={new Date(publishedAt).toISOString().slice(0, 10)}
+          datetime={publishedOn}
           class="mt-1 font-mono text-[11px] sm:text-xs text-[#64748b]"
         >{formatShortDate(publishedAt)}</time>
       )}

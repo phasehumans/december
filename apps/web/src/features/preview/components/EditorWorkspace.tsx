@@ -9,6 +9,7 @@ import { EditorBar, EditorLoading } from './editor/EditorBar'
 import { EditorSidebar } from './editor/EditorSidebar'
 import { EditorTabs } from './editor/EditorTabs'
 import { Explorer } from './editor/Explorer'
+import { FilesToggle } from './editor/FilesToggle'
 import { FindWidget } from './editor/FindWidget'
 import { ImageView } from './editor/ImageView'
 import { MarkdownPreview } from './editor/MarkdownPreview'
@@ -296,8 +297,8 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
      */
     const isCovered = machineStatus === 'paused' || machineStatus === 'starting'
     const isDirty = activePath ? dirtyPaths.has(activePath) : false
-    // the desktop sidebar always shows; a phone has its Files list (I9)
-    const sidebarShown = isPhone ? phoneFilesShown : true
+    // desktop reads the list with its sidebar hidden too (the status bar shows its branch)
+    const needsFileList = !isPhone || phoneFilesShown
 
     const modeOf = React.useCallback(
         (path: string | null): TabMode =>
@@ -337,11 +338,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     const listQuery = useQuery({
         queryKey: ['session-files', sessionId],
         queryFn: () => sessionFilesAPI.listSessionFiles(sessionId as string),
-        enabled: Boolean(
-            sessionId &&
-            isReady &&
-            (sidebarShown || isQuickOpen || (!isPhone && !autoOpenDoneRef.current))
-        ),
+        enabled: Boolean(sessionId && isReady && (needsFileList || isQuickOpen)),
         staleTime: 30_000,
         refetchOnWindowFocus: false,
     })
@@ -1036,7 +1033,21 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         setIsQuickOpen(true)
     }, [])
 
-    /** the phone's Files button */
+    /** the desktop sidebar's icon */
+    const setSidebarCollapsed = React.useCallback(
+        (collapsed: boolean) => {
+            // a New file ask that is done must not start again when the list comes back
+            if (collapsed) setCreateRequest(null)
+            setLayout((prev) => {
+                const next = { ...prev, collapsed }
+                writeExplorerLayout(sessionId, next)
+                return next
+            })
+        },
+        [sessionId]
+    )
+
+    /** the phone's file list icon */
     const togglePhoneFiles = React.useCallback(() => {
         setPhoneFilesShown((shown) => {
             writePhoneFilesShown(sessionId, !shown)
@@ -1169,9 +1180,11 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     void runCheck()
                 },
                 newFile: () => {
+                    setSidebarCollapsed(false)
                     setCreateRequest({ id: Date.now(), isFolder: false })
                 },
                 newFolder: () => {
+                    setSidebarCollapsed(false)
                     setCreateRequest({ id: Date.now(), isFolder: true })
                 },
                 save: () => void save(),
@@ -1201,6 +1214,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             save,
             toggleAutoSave,
             setMode,
+            setSidebarCollapsed,
         ]
     )
     // the rows of the ⌘P box, by its mode
@@ -1555,14 +1569,14 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             />
         ) : null
 
-    // P1-A, P2-A, P3-A: the paused cover with Resume, then the starting cover. The files are
-    // still there, so a cover has no drawing (review W1-A, W2-A)
+    // P1-A, P2-A, P3-A: the paused cover with Resume, then the starting cover. Only
+    // the paused one has a drawing
     const cover = isCovered && (
         <div data-testid="editor-cover" className="absolute inset-0 z-50 flex">
             {machineStatus === 'starting' ? (
                 <WorkspaceCoverState title="Starting the computer…" isBusy />
             ) : (
-                <WorkspaceCoverState title="The computer is paused">
+                <WorkspaceCoverState art="paused" title="The computer is paused">
                     {onResume && (
                         <button
                             type="button"
@@ -1590,7 +1604,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 {phoneFilesShown && (
                     <aside
                         aria-label="Files"
-                        className="w-[200px] shrink-0 border-r border-[#242323] overflow-y-auto overflow-x-hidden py-2 px-1.5 [scrollbar-width:thin] [scrollbar-color:#333_transparent]"
+                        className="w-[160px] shrink-0 border-r border-[#242323] overflow-y-auto overflow-x-hidden py-2 px-1.5 chat-scrollbar"
                     >
                         <Explorer {...explorerProps} variant="phone" />
                     </aside>
@@ -1647,15 +1661,18 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             data-testid="editor-workspace"
             className="flex-1 min-h-0 flex bg-[var(--ws-bg,#191919)] relative"
         >
-            <EditorSidebar
-                width={layout.width}
-                onWidthChange={(width, done) => {
-                    const next = { ...layout, width }
-                    setLayout(next)
-                    if (done) writeExplorerLayout(sessionId, next)
-                }}
-                explorer={explorerProps}
-            />
+            {!layout.collapsed && (
+                <EditorSidebar
+                    width={layout.width}
+                    onWidthChange={(width, done) => {
+                        const next = { ...layout, width }
+                        setLayout(next)
+                        if (done) writeExplorerLayout(sessionId, next)
+                    }}
+                    onHide={() => setSidebarCollapsed(true)}
+                    explorer={explorerProps}
+                />
+            )}
 
             <div ref={mainRef} className="flex-1 min-w-0 flex flex-col relative">
                 <EditorTabs
@@ -1668,6 +1685,14 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     onCloseOthers={closeOthers}
                     onCopyPath={copyPath}
                     editorRows={editorRows}
+                    startActions={
+                        layout.collapsed && (
+                            <FilesToggle
+                                shown={false}
+                                onToggle={() => setSidebarCollapsed(false)}
+                            />
+                        )
+                    }
                     endActions={viewSwitch}
                 />
                 {bars}

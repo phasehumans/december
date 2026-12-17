@@ -1,7 +1,7 @@
 {
     "name": "@trydecember/cli",
     "version": "0.4.24",
-    "description": "a better coding agent.",
+    "description": "A better coding agent for your terminal and the cloud.",
     "homepage": "https://trydecember.com",
     "repository": {
         "type": "git",
@@ -54,9 +54,6 @@
         "fast-glob": "3.3.3",
         "vitest": "^3.0.7",
         "zustand": "5.0.14"
-    },
-    "peerDependencies": {
-        "typescript": "^5"
     },
     "dependencies": {}
 }

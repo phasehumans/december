@@ -268,7 +268,7 @@ const PullRequestSummary: React.FC<{
     return (
         <div
             data-testid="pull-request-view"
-            className="flex-1 flex flex-col bg-[var(--ws-bg,#191919)] text-[#EDEDEF] overflow-y-auto font-sans w-full h-full px-4 py-4"
+            className="flex-1 flex flex-col bg-[var(--ws-bg,#191919)] text-[#EDEDEF] overflow-y-auto chat-scrollbar font-sans w-full h-full px-4 py-4"
         >
             <div className="max-w-2xl w-full flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">

@@ -171,6 +171,7 @@ describe('Terminal tab', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Shell 1' }))
         expect(screen.queryByText('Paused')).toBeNull()
         expect(screen.getByText('The computer is paused')).toBeDefined()
+        expect(document.querySelector('svg[data-art="paused"]')).not.toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
         expect(onResume).toHaveBeenCalledTimes(1)
     })

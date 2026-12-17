@@ -171,7 +171,10 @@ const approveCreditRequest = async (data: ReviewCreditRequest) => {
     await emailService.sendMessageEmail({
         to: result.user.email,
         subject: 'your free december credits are ready',
-        body: `hi ${personalize('{name}', result.user.name)},\n\nwe added ${amount} in free credits to your december wallet. start a task here: ${appUrl()}\n\nwe would love your feedback when you have tried it: just reply to this email.`,
+        heading: 'Your free credits are ready',
+        body: `Hi ${personalize('{name}', result.user.name)},\n\nWe added ${amount} in free credits to your December wallet.`,
+        button: { label: 'Start a task', url: appUrl() },
+        note: 'We would love your feedback when you have tried it: just reply to this email.',
     })
     // the user gets the mail; the admins get an inbox item, never a mail
     await tellAdmins({
@@ -441,7 +444,10 @@ const adjustCredits = async (data: AdjustCredits) => {
         await emailService.sendMessageEmail({
             to: user.email,
             subject: `you got ${amount} in december credits`,
-            body: `hi ${personalize('{name}', user.name)},\n\nwe added ${amount} to your december wallet. start a task here: ${appUrl()}\n\nreply to this email if you have any questions.`,
+            heading: `You got ${amount} in credits`,
+            body: `Hi ${personalize('{name}', user.name)},\n\nWe added ${amount} to your December wallet.`,
+            button: { label: 'Start a task', url: appUrl() },
+            note: 'Reply to this email if you have any questions.',
         })
     }
 

@@ -118,7 +118,8 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
             it('contains complete Open Graph and Twitter Card tags', () => {
                 const html = getHtml()
 
-                expect(html).toContain('<meta property="og:type" content="website">')
+                const type = page.startsWith('blog/') ? 'article' : 'website'
+                expect(html).toContain(`<meta property="og:type" content="${type}">`)
                 expect(html).toContain('<meta property="og:url"')
                 expect(html).toContain('<meta property="og:title"')
                 expect(html).toContain('<meta property="og:description"')
@@ -165,6 +166,42 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
             })
         })
     }
+
+    it('keeps the text under the search result short', () => {
+        const html = readFileSync(join(distDir, 'index.html'), 'utf-8')
+        const description = html.match(/<meta name="description" content="([^"]+)"/)![1]
+        expect(description.length).toBeLessThanOrEqual(155)
+    })
+
+    it('marks every blog post as an article with an author and a date', () => {
+        for (const page of blogPages) {
+            const html = readFileSync(join(distDir, page), 'utf-8')
+            const json = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)![1]
+            const post = JSON.parse(json)['@graph'].find(
+                (node: Record<string, unknown>) => node['@type'] === 'BlogPosting'
+            )
+            expect(post.datePublished).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+            expect(post.author['@id']).toBe('https://trydecember.com/me/#person')
+        }
+    })
+
+    it('serves every docs page as plain Markdown, and all of them in llms-full.txt', () => {
+        const full = readFileSync(join(distDir, 'llms-full.txt'), 'utf-8')
+        const index = readFileSync(join(distDir, 'llms.txt'), 'utf-8')
+        const sources = readdirSync(join(__dirname, '../src/pages/docs')).filter((name) =>
+            name.endsWith('.mdx')
+        )
+        for (const name of sources) {
+            const file = name.replace(/\.mdx$/, '.md')
+            const markdown = readFileSync(join(distDir, 'docs', file), 'utf-8')
+            expect(markdown).toMatch(/^# .+\n\n> .+\n/)
+            // no JSX is left outside the code blocks and the inline code
+            const text = markdown.replace(/^ *```[\s\S]*?^ *```/gm, '').replace(/`[^`\n]*`/g, '')
+            expect(text, file).not.toMatch(/<\/?[a-z]+[ >]|^import |\{[a-zA-Z]/m)
+            expect(full).toContain(markdown.split('\n')[0])
+            expect(index).toContain(`https://trydecember.com/docs/${file}`)
+        }
+    })
 
     // every page names /og.png as its share image (the Open Graph test above)
     it('serves the share image as a 1200 x 630 PNG', () => {

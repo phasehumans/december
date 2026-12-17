@@ -2,8 +2,14 @@
 /illustrations/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
-# Cache self-hosted fonts for 1 year (rename the file to change it)
+# Cache self-hosted fonts for 1 year (rename the file to change it).
+# Mail apps load them from another origin, so any origin may read them.
 /fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+  Access-Control-Allow-Origin: *
+
+# Pictures in our emails (rename the file to change it: sent emails keep the old address)
+/email/*
   Cache-Control: public, max-age=31536000, immutable
 
 # Cache compiled Astro assets for 1 year immutable

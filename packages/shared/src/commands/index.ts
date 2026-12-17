@@ -26,11 +26,6 @@ export const COMMAND_LIST = [
         args: '<question>',
     },
     {
-        name: 'changelog',
-        description: 'Open the changelog in your browser',
-        shortDescription: 'Changelog',
-    },
-    {
         name: 'check',
         description: 'Check keys, settings, MCP servers, skills',
         shortDescription: 'Check your setup',
@@ -80,7 +75,6 @@ export const COMMAND_LIST = [
     {
         name: 'exit',
         description: 'Exit December',
-        shortDescription: 'Leave session',
     },
     {
         name: 'feedback',
@@ -105,12 +99,10 @@ export const COMMAND_LIST = [
     {
         name: 'hooks',
         description: 'View active hooks from hooks.json',
-        shortDescription: 'Hooks',
     },
     {
         name: 'keybindings',
         description: 'Open your keyboard shortcuts file',
-        shortDescription: 'Shortcuts',
     },
     {
         name: 'learn',
@@ -120,7 +112,6 @@ export const COMMAND_LIST = [
     {
         name: 'login',
         description: 'Set up API keys or connect December Cloud',
-        shortDescription: 'API keys',
     },
     {
         name: 'model',
@@ -211,7 +202,6 @@ export const COMMAND_LIST = [
     {
         name: 'update',
         description: 'Update to the latest version',
-        shortDescription: 'Reload the app',
     },
     {
         name: 'usage',
@@ -222,6 +212,7 @@ export const COMMAND_LIST = [
         name: 'voice',
         description: 'Dictate a prompt with your microphone',
         shortDescription: 'Speak a prompt',
+        webOnly: true,
     },
 ] as const satisfies readonly CommandInfo[]
 

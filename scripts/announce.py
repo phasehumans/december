@@ -115,16 +115,21 @@ def parse_users_file(file_path):
 
 
 def add_unsubscribe(body, html, unsubscribe_url):
-    """the turn-off link at the end of the text and the html"""
+    """the turn-off link at the end of the text, and in the html where {unsubscribe} is"""
     if not unsubscribe_url:
-        return body, html
+        return body, html.replace("{unsubscribe}", "") if html else html
     body = f"{body}\n\nstop these emails: {unsubscribe_url}"
     if html:
-        footer = (
-            '<p style="margin: 24px 0 0; font-size: 12px; color: #8a8987;">'
-            f'<a href="{unsubscribe_url.replace("&", "&amp;")}" style="color: #8a8987;">stop these emails</a></p>'
+        link = (
+            '<p class="text-muted" style="margin: 0; font-size: 13px; line-height: 20px; color: #64748b;">'
+            "You get this because product emails are on. "
+            f'<a class="text-primary" href="{unsubscribe_url.replace("&", "&amp;")}" '
+            'style="color: #090a0f; text-decoration: none;">Turn them off</a></p>'
         )
-        html = html.replace("</body>", f"{footer}</body>") if "</body>" in html else html + footer
+        if "{unsubscribe}" in html:
+            html = html.replace("{unsubscribe}", link)
+        else:
+            html = html.replace("</body>", f"{link}</body>") if "</body>" in html else html + link
     return body, html
 
 
@@ -210,7 +215,7 @@ def main():
 
         body = body_template.replace("{name}", name)
         html = (
-            html_raw.replace("{name}", name).replace("{subject}", subject_template)
+            html_raw.replace("{name}", name if name == "there" else name.title()).replace("{subject}", subject_template)
             if html_raw
             else None
         )

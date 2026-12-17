@@ -160,9 +160,9 @@ export const screenshotFileName = (at: Date): string => {
 export const restartNotice = (target: RestartTarget): { text: string; content: string } =>
     target === 'chromium'
         ? {
-              text: 'You restarted Chromium',
+              text: 'You restarted Chrome',
               content:
-                  'The user restarted Chromium on the computer. Its open pages were closed: take a screenshot before acting on the screen.',
+                  'The user restarted Chrome on the computer. Its open pages were closed: take a screenshot before acting on the screen.',
           }
         : {
               text: 'You restarted the screen',

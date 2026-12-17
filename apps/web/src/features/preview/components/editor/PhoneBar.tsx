@@ -1,12 +1,12 @@
 import React from 'react'
 
-import { cn } from '@/shared/lib/utils'
+import { FilesToggle } from './FilesToggle'
 
 export const barButtonClass =
     'shrink-0 px-2 py-0.5 rounded-md text-[12px] font-medium text-[#D6D5D4] hover:text-white hover:bg-white/[0.06] transition-colors outline-none cursor-pointer'
 
 /**
- * the phone's bar over its one file (I9, as before the tabs): Files, the path (a tap opens
+ * the phone's bar over its one file (I9, as before the tabs): the file list icon, the path (a tap opens
  * Go to file), the unsaved dot and read only. No key labels (K1-A); a paused computer covers
  * the whole tab (P1-A)
  */
@@ -34,20 +34,8 @@ export const PhoneBar: React.FC<{
     const folder = activePath && slash >= 0 ? activePath.slice(0, slash + 1) : ''
     const name = activePath ? activePath.slice(slash + 1) : ''
     return (
-        <div className="h-9 shrink-0 flex items-center gap-2.5 pl-2 pr-2.5 border-b border-[#242323]">
-            <button
-                type="button"
-                aria-pressed={filesShown}
-                onClick={onToggleFiles}
-                className={cn(
-                    'shrink-0 px-2 py-0.5 rounded-md text-[12px] font-medium transition-colors outline-none cursor-pointer',
-                    filesShown
-                        ? 'bg-[#262626] text-white'
-                        : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
-                )}
-            >
-                Files
-            </button>
+        <div className="h-9 shrink-0 flex items-center gap-1.5 pl-1 pr-2.5 border-b border-[#242323]">
+            <FilesToggle isPhone shown={filesShown} onToggle={onToggleFiles} />
             <button
                 type="button"
                 onClick={onQuickOpen}

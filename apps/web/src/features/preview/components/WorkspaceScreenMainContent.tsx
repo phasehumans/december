@@ -69,6 +69,10 @@ interface WorkspaceScreenMainContentProps {
     isChatCollapsed?: boolean
 }
 
+// the tab each session was on. closing the panel unmounts it, so the tab is kept here and
+// the panel opens on it again
+const lastTabs = new Map<string, WorkspaceTabId>()
+
 export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProps> = ({
     headerActions,
     onBack,
@@ -88,7 +92,13 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     onSendToChat,
     isChatCollapsed = false,
 }) => {
-    const [activeTab, setActiveTab] = React.useState<WorkspaceTabId>('changes')
+    const sessionId = projectId || previewSession?.previewId || undefined
+    const [activeTab, setActiveTab] = React.useState<WorkspaceTabId>(
+        () => (sessionId && lastTabs.get(sessionId)) || 'changes'
+    )
+    React.useEffect(() => {
+        if (sessionId) lastTabs.set(sessionId, activeTab)
+    }, [sessionId, activeTab])
     const initialMountRef = React.useRef(true)
     const prevFilePathRef = React.useRef<string | null>(activeGeneratedFilePath || null)
     const pullRequest = useAppStore((state) => state.pullRequest)
@@ -109,7 +119,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         setArtifactRequest((prev) => (prev?.id === id ? null : prev))
     }, [])
     // the phone tabs read the same list (WorkspaceScreen passes the session id)
-    const sessionId = projectId || previewSession?.previewId || undefined
     const artifactCount = useArtifactsCount(sessionId)
     const workspaceCounts = useWorkspaceCounts()
     const tabCounts = React.useMemo(

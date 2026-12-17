@@ -11,7 +11,7 @@ export const isComputerTool = (name?: string): boolean =>
     SCREEN_TOOLS.has((name || '').toLowerCase())
 
 const APP_NAMES: Record<string, string> = {
-    chromium: 'Chromium',
+    chromium: 'Chrome',
     files: 'Files',
     terminal: 'Terminal',
     'text-editor': 'Text editor',

@@ -21,6 +21,7 @@ const { WorkspaceScreenMainContent } =
     await import('../src/features/preview/components/WorkspaceScreenMainContent')
 const { WorkspaceHeaderViewTabs } =
     await import('../src/features/preview/components/WorkspaceHeaderViewTabs')
+const { miniSize } = await import('../src/features/preview/components/ComputerMiniWindow')
 const { ComputerStepsRow } = await import('../src/features/chat/components/ComputerStepRows')
 const { buildTurnItems, layoutFinishedTurn } = await import('../src/features/chat/lib/turnItems')
 const { computerStepWords, isComputerTool } = await import('../src/features/chat/lib/computerSteps')
@@ -442,19 +443,33 @@ describe('the small window on other tabs (DT3-A)', () => {
         expect(screen.queryByTestId('computer-mini-pill')).toBeNull()
     })
 
-    test('MW2-B: Bigger makes it 420 wide and the size is kept', () => {
+    test('opens at its one size in the shape of the screen, with no size button', () => {
         renderWorkspace()
         emitAgentEvent(computerStep('mini-step-5'))
-        const mini = screen.getByTestId('computer-mini-window')
-        expect(mini.style.width).toBe('240px')
-        fireEvent.click(screen.getByRole('button', { name: 'Bigger' }))
-        expect(screen.getByTestId('computer-mini-window').style.width).toBe('420px')
-        expect(screen.getByTestId('computer-mini-window').style.height).toBe('315px')
-        expect(window.sessionStorage.getItem('december:computer-mini-big')).toBe('1')
-        // a click on a button is not a click on the window
-        expect(tabNamed('Changes').getAttribute('aria-selected')).toBe('true')
-        fireEvent.click(screen.getByRole('button', { name: 'Smaller' }))
-        expect(screen.getByTestId('computer-mini-window').style.width).toBe('240px')
+        const mini = () => screen.getByTestId('computer-mini-window')
+        // the template's 4:3 screen
+        expect(mini().style.width).toBe('420px')
+        expect(mini().style.height).toBe('316px')
+        expect(screen.queryByRole('button', { name: 'Bigger' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Smaller' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Pop out' })).toBeDefined()
+        // the screen takes another shape: the window follows it
+        act(() => updateComputerScreen(SESSION, { size: { width: 1280, height: 720 } }))
+        expect(mini().style.width).toBe('420px')
+        expect(mini().style.height).toBe('237px')
+    })
+
+    test('its size is always 420 wide in the shape of the screen, less only with no room', () => {
+        const wide = { width: 1280, height: 720 }
+        const tall = { width: 1024, height: 1200 }
+        expect(miniSize(wide, { width: 1000, height: 800 })).toEqual({ width: 420, height: 237 })
+        expect(miniSize(tall, { width: 1000, height: 800 })).toEqual({ width: 420, height: 492 })
+        // a narrow workspace does not make it smaller
+        expect(miniSize(wide, { width: 500, height: 800 }).width).toBe(420)
+        // only one it does not fit in, so it is never cut off
+        expect(miniSize(wide, { width: 400, height: 800 }).width).toBe(376)
+        // a low workspace keeps it under the tab bar
+        expect(miniSize(tall, { width: 1000, height: 300 }).height).toBeLessThanOrEqual(248)
     })
 
     test('MW4-B: Terminal starts at the top, Editor left of the minimap', () => {
@@ -501,6 +516,8 @@ describe('the small window on other tabs (DT3-A)', () => {
         )
         spies.push(rect)
         renderWorkspace()
+        // the panel opens on the tab the session was on in the test before
+        fireEvent.click(tabNamed('Changes'))
         emitAgentEvent(computerStep('mini-step-4'))
         const mini = screen.getByTestId('computer-mini-window')
         fireEvent.pointerDown(mini, { button: 0, clientX: 500, clientY: 500 })

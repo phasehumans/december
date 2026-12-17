@@ -741,7 +741,7 @@ describe('folders (FL3)', () => {
         expect(row('src/parts').getAttribute('aria-expanded')).toBe('true')
     })
 
-    test('the Explorer header is only the Files heading: no buttons, no Search', async () => {
+    test('the Explorer header is the Files heading and its hide icon: no other buttons, no Search', async () => {
         renderEditor()
         await waitFor(() => expect(row('src')).toBeTruthy())
         const sidebar = screen.getByTestId('editor-sidebar')
@@ -941,6 +941,10 @@ describe('phone (PH1)', () => {
             expect(isWrapped()).toBe(true)
             expect(view.dom.querySelector('[data-testid="editor-ruler"]')).toBeNull()
             expect(view.dom.querySelector('.cm-foldGutter')).toBeNull()
+            fireEvent.click(screen.getByRole('button', { name: 'Show files' }))
+            await waitFor(() => expect(tree()).toBeTruthy())
+            fireEvent.click(screen.getByRole('button', { name: 'Hide files' }))
+            expect(screen.queryByRole('tree', { name: 'Files' })).toBeNull()
             rerenderWith({ request: { path: 'README.md', id: 2 } })
             await openedText(/# Title/)
             fireEvent.click(screen.getByRole('button', { name: 'Preview' }))

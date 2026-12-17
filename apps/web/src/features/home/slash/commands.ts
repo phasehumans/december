@@ -32,8 +32,6 @@ export interface SlashCommand {
     kind: SlashCommandKind
     /** path or link for navigate and external commands */
     to?: string
-    /** the tab the help panel opens on */
-    helpTab?: 'commands' | 'shortcuts'
 }
 
 /**
@@ -49,7 +47,8 @@ const SESSION = ['session'] as const
 const FEEDBACK_URL = 'https://github.com/phasehumans/december/issues/new/choose'
 
 // names and descriptions come from the shared list in packages/shared/src/commands, which
-// the cli uses too. the order is by group: run, session, customize, help.
+// the cli uses too. the order is by group: run, session, customize, help. a cli command that
+// does nothing of its own on the web (/exit, /login, /update, /keybindings) is not listed.
 const SLASH_COMMAND_SPECS: readonly SlashCommandSpec[] = [
     // run
     {
@@ -80,7 +79,6 @@ const SLASH_COMMAND_SPECS: readonly SlashCommandSpec[] = [
     { name: 'rewind', scopes: SESSION, kind: 'action' },
     { name: 'fork', scopes: SESSION, kind: 'action' },
     { name: 'usage', scopes: BOTH, kind: 'action' },
-    { name: 'exit', scopes: SESSION, kind: 'action' },
 
     // customize
     {
@@ -116,41 +114,21 @@ const SLASH_COMMAND_SPECS: readonly SlashCommandSpec[] = [
         kind: 'navigate',
         to: '/settings',
     },
-    {
-        name: 'login',
-        scopes: BOTH,
-        kind: 'navigate',
-        to: '/settings/models',
-    },
-    {
-        name: 'keybindings',
-        scopes: BOTH,
-        kind: 'help',
-        helpTab: 'shortcuts',
-    },
 
     // help
     {
         name: 'help',
         scopes: BOTH,
         kind: 'help',
-        helpTab: 'commands',
     },
     { name: 'check', scopes: BOTH, kind: 'check' },
     { name: 'docs', scopes: BOTH, kind: 'external', to: '/docs' },
-    {
-        name: 'changelog',
-        scopes: BOTH,
-        kind: 'external',
-        to: '/docs/changelog',
-    },
     {
         name: 'feedback',
         scopes: BOTH,
         kind: 'external',
         to: FEEDBACK_URL,
     },
-    { name: 'update', scopes: BOTH, kind: 'action' },
 ]
 
 export const SLASH_COMMANDS: readonly SlashCommand[] = SLASH_COMMAND_SPECS.map((spec) => ({

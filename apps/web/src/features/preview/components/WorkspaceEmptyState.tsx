@@ -33,14 +33,15 @@ export const WorkspaceEmptyState: React.FC<{
 /**
  * A cover over a tab that has content while the computer starts or is paused (review W1-A,
  * W2-A): one title and an optional button. isBusy: the state ends by itself, so the app's
- * spinner stands before the title. No drawing: the tab is not empty
+ * spinner stands before the title, with no drawing. A paused computer gives its drawing (art)
  */
 export const WorkspaceCoverState: React.FC<{
     title: string
+    art?: ListArtKind
     isBusy?: boolean
     children?: React.ReactNode
     className?: string
-}> = ({ title, isBusy = false, children, className }) => (
+}> = ({ title, art, isBusy = false, children, className }) => (
     <div
         data-testid="workspace-cover-state"
         role="status"
@@ -49,6 +50,11 @@ export const WorkspaceCoverState: React.FC<{
             className
         )}
     >
+        {art && (
+            <div className="mb-4 h-[105px] w-[120px] max-w-full text-[#8A8987]">
+                <ListArt kind={art} widthPx={120} strokePx={2.2} />
+            </div>
+        )}
         <div className="flex items-center gap-[9px]">
             {isBusy && <Spinner className="text-[#B9B8B6]" />}
             <h2 className="text-[15px] font-medium text-[#D6D5C9]">{title}</h2>

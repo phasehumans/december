@@ -2,13 +2,16 @@ import { parsePullRequestUrl, buildReviewPrompt } from '@december/shared/review'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { SLASH_COMMANDS } from './commands'
 import {
     buildSlashItems,
+    findPickOption,
     listSlashCommands,
     parseArgCommand,
     parseOpenCommand,
     parseRenameCommand,
     parseSlashToken,
+    parseTypedCommand,
     replaceSlashToken,
     type SlashItem,
     type SlashSkill,
@@ -63,6 +66,11 @@ export interface SlashSubmitResult {
     clear: boolean
     /** send this prompt instead, as a normal prompt (/review on Home) */
     submit?: { prompt: string; options: Partial<PromptInputSubmitOptions> }
+    /**
+     * send the text after the command the usual way, with the files, repos and chips of the
+     * box: "/plan <goal>" plans it first, "/<skill> <text>" adds the skill
+     */
+    rewrite?: { prompt: string; planFirst?: boolean; skill?: string }
 }
 
 // commands that take text after the name, sent with Enter
@@ -187,6 +195,8 @@ export const useSlashMenu = ({
     // the answer of a command that asked the server (/context, /rewind, /btw ...)
     const [result, setResult] = useState<SlashSubMenu | null>(null)
     const noteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    // an answer that comes after the menu was closed does not open it again
+    const resultIdRef = useRef(0)
 
     const token = useMemo(() => parseSlashToken(input.slice(0, cursor)), [input, cursor])
     const hasToken = token !== null
@@ -398,10 +408,15 @@ export const useSlashMenu = ({
         setSubKind(null)
         setSelectedIndex(0)
         setResult({ title, options: [], loading: true, emptyLabel: 'Loading…' })
+        resultIdRef.current += 1
+        const resultId = resultIdRef.current
         load()
-            .then((loaded) => setResult({ title, ...loaded }))
+            .then((loaded) => {
+                if (resultIdRef.current === resultId) setResult({ title, ...loaded })
+            })
             .catch((error: unknown) => {
                 console.error(`/${title.toLowerCase()} failed:`, error)
+                if (resultIdRef.current !== resultId) return
                 setResult({
                     title,
                     options: [],
@@ -605,8 +620,8 @@ export const useSlashMenu = ({
     const runAction = (name: string) => {
         if (name === 'resume') {
             window.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT))
-        } else if (name === 'new' || name === 'exit') {
-            // both leave the session for Home
+        } else if (name === 'new') {
+            // leaves the session for Home
             window.dispatchEvent(new CustomEvent(NEW_SESSION_REQUEST_EVENT))
         } else if (name === 'diff') {
             requestWorkspaceTab('changes')
@@ -614,9 +629,6 @@ export const useSlashMenu = ({
             void copyLastAnswer()
         } else if (name === 'voice') {
             window.dispatchEvent(new CustomEvent(TOGGLE_VOICE_EVENT))
-        } else if (name === 'update') {
-            // the web is always the newest version after a reload
-            window.location.reload()
         } else if (name === 'usage' && scope !== 'session') {
             onNavigate?.('/settings/usage')
         }
@@ -630,6 +642,14 @@ export const useSlashMenu = ({
         else if (name === 'clear') void runClear(sessionId)
         else if (name === 'fork') void runFork(sessionId)
         else if (name === 'rewind') showRewind(sessionId)
+    }
+
+    /** the choices of a command. /skills and /check build theirs when the list opens */
+    const choicesOf = (kind: SubKind): SlashPickOption[] => {
+        if (kind === 'model') return modelOptions
+        if (kind === 'effort') return effortOptions
+        if (kind === 'switch') return sourceOptions
+        return []
     }
 
     const openSub = (kind: SubKind, options: SlashPickOption[]) => {
@@ -649,34 +669,34 @@ export const useSlashMenu = ({
         if (command.kind === 'switch') return openSub('switch', sourceOptions)
         if (command.kind === 'skills') return openSub('skills', [])
         if (command.kind === 'check') return openSub('check', [])
-        if (command.kind === 'plan') {
-            takeToken()
-            setConfigValue('planFirst', true)
-            return
-        }
-        if (command.kind === 'help') {
-            takeToken()
-            setHelpTab(command.helpTab ?? 'commands')
-            return
-        }
-        if (command.kind === 'navigate' && command.to) {
-            const rest = takeToken()
-            if (scope === 'home') saveHomeDraft(rest)
-            onNavigate?.(command.to)
-            return
-        }
-        if (command.kind === 'external' && command.to) {
-            takeToken()
-            const url = command.to.startsWith('http') ? command.to : `${getWebUrl()}${command.to}`
-            window.open(url, '_blank', 'noopener,noreferrer')
-            return
-        }
         if (TYPED_COMMANDS.has(command.name)) {
             // the text after the command is typed and sent with Enter
             takeToken(`/${command.name} `)
             return
         }
-        takeToken()
+        runNow(command, takeToken())
+    }
+
+    /** runs a command that needs no choice and no text. rest is what stays in the box */
+    const runNow = (command: SlashCommand, rest: string) => {
+        if (command.kind === 'plan') {
+            setConfigValue('planFirst', true)
+            return
+        }
+        if (command.kind === 'help') {
+            setHelpTab('commands')
+            return
+        }
+        if (command.kind === 'navigate' && command.to) {
+            if (scope === 'home') saveHomeDraft(rest)
+            onNavigate?.(command.to)
+            return
+        }
+        if (command.kind === 'external' && command.to) {
+            const url = command.to.startsWith('http') ? command.to : `${getWebUrl()}${command.to}`
+            window.open(url, '_blank', 'noopener,noreferrer')
+            return
+        }
         runAction(command.name)
     }
 
@@ -704,12 +724,14 @@ export const useSlashMenu = ({
     }
 
     const back = () => {
+        resultIdRef.current += 1
         setResult(null)
         setSubKind(null)
         setSelectedIndex(0)
     }
 
     const dismiss = useCallback(() => {
+        resultIdRef.current += 1
         setResult(null)
         setDismissedInput(input)
     }, [input])
@@ -759,15 +781,7 @@ export const useSlashMenu = ({
         ) {
             keepIndexRef.current = query !== name
             typeWord(`/${name}`)
-            const options =
-                kind === 'model'
-                    ? modelOptions
-                    : kind === 'effort'
-                      ? effortOptions
-                      : kind === 'switch'
-                        ? sourceOptions
-                        : []
-            openSub(kind, options)
+            openSub(kind, choicesOf(kind))
             return
         }
         if (TYPED_COMMANDS.has(name)) {
@@ -812,11 +826,63 @@ export const useSlashMenu = ({
     }
 
     /**
-     * a command typed in full and sent with Enter (/rename, /open, /compact, /btw,
-     * /codesearch, /permissions, /review). returns null when the text is a normal
-     * prompt; /learn is one: the agent saves the lesson in a turn.
+     * a command typed in full and sent (Enter after a space, or the send button). returns
+     * null when the text is a normal prompt; /learn is one: the agent saves the lesson in
+     * a turn.
      */
     const trySubmitCommand = (text: string): SlashSubmitResult | null => {
+        const typed = parseTypedCommand(text)
+        if (!typed) return null
+        // /exit is the name the cli uses for leaving the session
+        const name = typed.name === 'exit' ? 'new' : typed.name
+        const { arg } = typed
+        const command = SLASH_COMMANDS.find((item) => item.name === name)
+
+        if (!command) {
+            const skill = skills.find((item) => item.name.toLowerCase() === name)
+            if (!skill) return null
+            if (arg) return { clear: false, rewrite: { prompt: arg, skill: skill.name } }
+            addSkillChip(skill.name)
+            return { clear: true }
+        }
+
+        const { kind } = command
+        const hasChoices = kind === 'model' || kind === 'effort' || kind === 'switch'
+        // text after a command that takes none is a normal prompt
+        if (arg && !command.args && !hasChoices) return null
+        if (!command.scopes.includes(scope)) {
+            flash(
+                scope === 'home'
+                    ? `Open a session to use /${typed.name}.`
+                    : `/${typed.name} works on Home only.`
+            )
+            return { clear: false }
+        }
+        if (kind === 'plan' && arg) {
+            return { clear: false, rewrite: { prompt: arg, planFirst: true } }
+        }
+        if (hasChoices || kind === 'skills' || kind === 'check') {
+            const choice = arg ? findPickOption(choicesOf(kind), arg) : undefined
+            if (choice?.pick) {
+                choice.pick()
+                return { clear: true }
+            }
+            // no choice with that name: the list opens
+            keepIndexRef.current = query !== name
+            setDismissedInput(null)
+            setInput(`/${name}`, name.length + 1)
+            openSub(kind, choicesOf(kind))
+            return { clear: false }
+        }
+        if (!TYPED_COMMANDS.has(name)) {
+            if (name === 'voice' && !hasSpeechRecognition()) {
+                flash('This browser has no speech input.')
+                return { clear: false }
+            }
+            runNow(command, '')
+            return { clear: true }
+        }
+
         const review = parseArgCommand(text, 'review')
         if (review) {
             const parsed = parsePullRequestUrl(review.arg)
@@ -838,7 +904,6 @@ export const useSlashMenu = ({
             }
         }
 
-        if (scope !== 'session') return null
         const sessionId = activeSessionId()
 
         const open = parseOpenCommand(text)

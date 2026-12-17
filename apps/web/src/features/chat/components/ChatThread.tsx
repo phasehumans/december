@@ -157,8 +157,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         setFarFromBottom(false)
     }
 
-    const handleSubmit = (options?: PromptInputSubmitOptions) => {
-        const nextPrompt = editPrompt.trim()
+    const handleSubmit = (options?: PromptInputSubmitOptions, text = editPrompt) => {
+        const nextPrompt = text.trim()
 
         if (!nextPrompt) {
             return
@@ -191,7 +191,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     }, [])
 
     const rows = React.useMemo(() => groupChatRows(messages), [messages])
-    // notice rows ("You restarted Chromium") as they happen
+    // notice rows ("You restarted Chrome") as they happen
     useChatNotices(projectId)
 
     // the turn December works on now: the last one, when the run streams in this tab or the

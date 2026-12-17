@@ -25,7 +25,7 @@ const SESSION = 'sess-notices'
 const savedNotice = (id: string, text: string, kind = 'screen_restart'): BackendMessage => ({
     id,
     role: 'SYSTEM',
-    content: 'The user restarted Chromium.',
+    content: 'The user restarted Chrome.',
     blocks: [{ type: 'notice', kind, text }],
     status: 'done',
     sequence: 5,
@@ -79,7 +79,7 @@ describe('notice rows in the chat', () => {
     })
 
     test('ChatNotice events: this session only, with a saved message', () => {
-        const message = savedNotice('n2', 'You restarted Chromium')
+        const message = savedNotice('n2', 'You restarted Chrome')
         expect(
             chatNoticeOfEvent(SESSION, { type: 'ChatNotice', sessionId: SESSION, message })
         ).toEqual(message)
@@ -105,7 +105,7 @@ describe('notice rows in the chat', () => {
         expect(appendChatNotice(SESSION, next)).toBe(true)
         expect(appendChatNotice(SESSION, next)).toBe(false)
         expect(useAppStore.getState().messages.map((m) => m.id)).toEqual(['n3', 'n4'])
-        expect(appendChatNotice('other', savedNotice('n5', 'You restarted Chromium'))).toBe(false)
+        expect(appendChatNotice('other', savedNotice('n5', 'You restarted Chrome'))).toBe(false)
     })
 
     test('the chat draws saved and live notices as quiet lines, each once', () => {
@@ -151,7 +151,7 @@ describe('notice rows in the chat', () => {
         const event = {
             type: 'ChatNotice',
             sessionId: SESSION,
-            message: savedNotice('n7', 'You restarted Chromium'),
+            message: savedNotice('n7', 'You restarted Chrome'),
         }
         const socket = getSharedSocket()
         act(() => {
@@ -163,7 +163,7 @@ describe('notice rows in the chat', () => {
         })
         expect(screen.getAllByTestId('chat-notice').map((row) => row.textContent)).toEqual([
             'You put notes.pdf on the Desktop',
-            'You restarted Chromium',
+            'You restarted Chrome',
         ])
     })
 })

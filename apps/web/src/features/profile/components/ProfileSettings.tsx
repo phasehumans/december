@@ -1,16 +1,16 @@
 import { useMutation } from '@tanstack/react-query'
 import {
-    ChevronLeft,
-    UserCircle,
-    CreditCard,
     ArrowUpRight,
-    KeyRound,
-    FileText,
     BarChart3,
+    ChevronLeft,
+    CreditCard,
+    FileText,
+    KeyRound,
+    LayoutDashboard,
     Lock,
     MessageSquare,
-    LayoutDashboard,
-    Box,
+    Monitor,
+    UserCircle,
     Users,
 } from 'lucide-react'
 import React from 'react'
@@ -102,7 +102,7 @@ const NAV_ITEMS: SettingsNavItem[] = [
         label: 'Computer',
         to: `/settings/${getSlugForProfileTab('Sandbox')}`,
         tabs: ['Sandbox'],
-        icon: <Box className={navIconClass} strokeWidth={1.5} />,
+        icon: <Monitor className={navIconClass} strokeWidth={1.5} />,
     },
     {
         label: 'Secrets',

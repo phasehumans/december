@@ -30,6 +30,8 @@ export interface ComputerMenuRow {
     disabled?: boolean
     /** the first click shows these words and keeps the menu open; the second one runs it */
     confirmLabel?: string
+    /** an icon button that is on (Select area): a second click turns it off */
+    pressed?: boolean
 }
 
 const formatSize = (bytes: number) => {
@@ -75,7 +77,10 @@ const DownloadsList: React.FC<{
         return <div className="px-2.5 py-1.5 text-[12.5px] text-[#8E8D8C]">No downloads</div>
     }
     return (
-        <div data-testid="computer-downloads" className="max-h-[240px] overflow-y-auto">
+        <div
+            data-testid="computer-downloads"
+            className="max-h-[240px] overflow-y-auto chat-scrollbar"
+        >
             {state.files.map((file) => (
                 <div
                     key={file.name}
@@ -112,11 +117,13 @@ export const ComputerQuickButton: React.FC<{ row: ComputerMenuRow }> = ({ row })
             <button
                 type="button"
                 aria-label={row.label}
+                aria-pressed={row.pressed}
                 data-testid={`computer-quick-${row.id}`}
                 onClick={row.onClick}
                 className={cn(
                     iconButtonClass,
-                    'w-6 h-6 text-[#8E8D8C] hover:text-white outline-none focus-visible:bg-white/[0.06]'
+                    'w-6 h-6 text-[#8E8D8C] hover:text-white outline-none focus-visible:bg-white/[0.06]',
+                    row.pressed && 'bg-[#262626] text-white'
                 )}
             >
                 <Icon className="h-3.5 w-3.5" />
@@ -246,7 +253,7 @@ export const ComputerMenu: React.FC<{
                     role="menu"
                     className={cn(
                         placement === 'up'
-                            ? 'absolute right-0 bottom-8 max-h-[calc(min(100dvh,100dvw)_-_64px)] overflow-y-auto'
+                            ? 'absolute right-0 bottom-8 max-h-[calc(min(100dvh,100dvw)_-_64px)] overflow-y-auto chat-scrollbar'
                             : 'absolute right-0 top-8',
                         sessionMenuPanelClass,
                         'z-50 w-[260px]'

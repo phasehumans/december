@@ -31,6 +31,8 @@ export const EditorTabs: React.FC<{
     onCopyPath: (path: string) => void
     /** the open file's rows of the ⋯ menu: Format document, Word wrap, Auto save */
     editorRows?: MenuRowSpec[]
+    /** before the first tab: the icon that shows the hidden file list */
+    startActions?: React.ReactNode
     /** buttons at the strip's end: Preview (FL2), Text / Picture (FL1) */
     endActions?: React.ReactNode
 }> = ({
@@ -43,6 +45,7 @@ export const EditorTabs: React.FC<{
     onCloseOthers,
     onCopyPath,
     editorRows = [],
+    startActions,
     endActions,
 }) => {
     const hostRef = React.useRef<HTMLDivElement | null>(null)
@@ -128,6 +131,7 @@ export const EditorTabs: React.FC<{
 
     return (
         <div ref={hostRef} className="relative h-9 shrink-0 flex items-center pl-2">
+            {startActions && <div className="shrink-0 flex items-center pr-1">{startActions}</div>}
             <div
                 ref={stripRef}
                 role="tablist"

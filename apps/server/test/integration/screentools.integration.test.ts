@@ -221,7 +221,7 @@ describe('screen tools routes', () => {
     })
 
     describe('POST /session/:id/screen/restart', () => {
-        it('restarts Chromium without a live screen and adds the chat row', async () => {
+        it('restarts Chrome without a live screen and adds the chat row', async () => {
             const session = await runningSession('chromium')
             answer = () => 'DECEMBER_RESTART:ok\n'
 
@@ -236,11 +236,11 @@ describe('screen tools routes', () => {
 
             const rows = await notices(session.id)
             expect(rows).toHaveLength(1)
-            expect(rows[0]!.content).toMatch(/restarted Chromium/)
+            expect(rows[0]!.content).toMatch(/restarted Chrome/)
             expect(rows[0]!.blocks).toEqual([
-                { type: 'notice', kind: 'screen_restart', text: 'You restarted Chromium' },
+                { type: 'notice', kind: 'screen_restart', text: 'You restarted Chrome' },
             ])
-            expect(res.body.data.notice.blocks[0].text).toBe('You restarted Chromium')
+            expect(res.body.data.notice.blocks[0].text).toBe('You restarted Chrome')
             expect(sessionEvents(session.id)).toContainEqual(
                 expect.objectContaining({ type: 'ChatNotice' })
             )

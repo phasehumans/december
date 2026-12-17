@@ -229,6 +229,16 @@ export const XtermView: React.FC<XtermViewProps> = ({
             setPicked(lastUpRef.current)
         })
 
+        // index.css keeps the scrollbar in sight while there is something to scroll, like the
+        // other tabs (xterm fades it out)
+        const markScrolls = () =>
+            host.toggleAttribute('data-scrolls', xterm.buffer.active.baseY > 0)
+        // xterm.dispose() ends these listeners
+        xterm.onScroll(markScrolls)
+        xterm.onWriteParsed(markScrolls)
+        xterm.onResize(markScrolls)
+        xterm.buffer.onBufferChange(markScrolls)
+
         const cleanup = handlersRef.current.onReady(xterm)
         fit()
 
@@ -314,7 +324,8 @@ export const XtermView: React.FC<XtermViewProps> = ({
                 ref={hostRef}
                 // xterm maps the mouse with its own cell sizes, which a zoomed page throws
                 // off: the host is drawn at zoom 1 on wide screens too
-                className="absolute inset-0 px-[calc(14px*var(--zoom,1))] py-[calc(8px*var(--zoom,1))] overflow-hidden [zoom:calc(1/var(--zoom))]"
+                // no padding on the right: xterm keeps 14px there for its scrollbar, at the edge
+                className="absolute inset-0 pl-[calc(14px*var(--zoom,1))] py-[calc(8px*var(--zoom,1))] overflow-hidden [zoom:calc(1/var(--zoom))]"
             />
 
             {isSearchOpen && (

@@ -86,7 +86,7 @@ const phoneFilesKey = (sessionId: string) => `december:editor-files:${sessionId}
 
 export const EXPLORER_MIN_WIDTH = 140
 export const EXPLORER_MAX_WIDTH = 360
-export const EXPLORER_DEFAULT_WIDTH = 200
+export const EXPLORER_DEFAULT_WIDTH = 160
 
 export const clampExplorerWidth = (width: number) =>
     Math.round(Math.min(Math.max(width, EXPLORER_MIN_WIDTH), EXPLORER_MAX_WIDTH))
@@ -130,14 +130,15 @@ export const writeStoredTabs = (sessionId: string | undefined, value: StoredEdit
     }
 }
 
-/** the desktop sidebar always shows: only its width is kept */
+/** the desktop sidebar: its width, and whether its icon hid it */
 export interface ExplorerLayout {
     width: number
+    collapsed: boolean
 }
 
-/** the width of a session's sidebar; an old stored "shown" is not read */
+/** a session's sidebar; the "shown" an older version stored is not read */
 export const readExplorerLayout = (sessionId?: string): ExplorerLayout => {
-    const fallback = { width: EXPLORER_DEFAULT_WIDTH }
+    const fallback = { width: EXPLORER_DEFAULT_WIDTH, collapsed: false }
     if (!sessionId) return fallback
     try {
         const raw = window.localStorage.getItem(layoutKey(sessionId))
@@ -148,6 +149,7 @@ export const readExplorerLayout = (sessionId?: string): ExplorerLayout => {
                 typeof parsed.width === 'number'
                     ? clampExplorerWidth(parsed.width)
                     : EXPLORER_DEFAULT_WIDTH,
+            collapsed: parsed.collapsed === true,
         }
     } catch (error) {
         console.warn('[Editor] could not read the Explorer setting', error)
@@ -158,7 +160,7 @@ export const readExplorerLayout = (sessionId?: string): ExplorerLayout => {
 export const writeExplorerLayout = (sessionId: string | undefined, value: ExplorerLayout) => {
     if (!sessionId) return
     try {
-        window.localStorage.setItem(layoutKey(sessionId), JSON.stringify({ width: value.width }))
+        window.localStorage.setItem(layoutKey(sessionId), JSON.stringify(value))
     } catch (error) {
         console.warn('[Editor] could not save the Explorer setting', error)
     }

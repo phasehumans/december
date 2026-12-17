@@ -103,6 +103,22 @@ jobs:
                   & ./apps/docs/public/install.ps1
                   if (-not (Test-Path (Join-Path $env:DECEMBER_INSTALL_DIR 'december.exe'))) { exit 1 }
 
+                  # The default Windows policy (Restricted) blocks .ps1 files, and the real
+                  # command is "irm | iex". Check the binary and the npm safety net.
+                  $env:PSExecutionPolicyPreference = ''
+                  $env:DECEMBER_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'december-bin-restricted'
+                  $oneLiner = "[IO.File]::ReadAllText('$PWD\apps\docs\public\install.ps1') | iex"
+                  powershell -NoProfile -ExecutionPolicy Restricted -Command $oneLiner
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  if (-not (Test-Path (Join-Path $env:DECEMBER_INSTALL_DIR 'december.exe'))) { exit 1 }
+                  $env:DECEMBER_DOWNLOAD_BASE = 'http://127.0.0.1:8791/missing'
+                  $env:npm_config_prefix = Join-Path $env:RUNNER_TEMP 'npm-prefix'
+                  powershell -NoProfile -ExecutionPolicy Restricted -Command $oneLiner
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  & (Join-Path $env:npm_config_prefix 'december.cmd') --version
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  $env:DECEMBER_DOWNLOAD_BASE = 'http://127.0.0.1:8791'
+
                   # A changed download must be refused.
                   Add-Content -Path served/latest/download/december-x86_64-pc-windows-msvc.zip -Value 'tampered'
                   $env:DECEMBER_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'december-bin-tampered'

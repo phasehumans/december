@@ -1,342 +1,309 @@
 <!doctype html>
 <html lang="en">
     <head>
-        <meta charset="utf-8" />
+        <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="color-scheme" content="light dark" />
+        <meta name="supported-color-schemes" content="light dark" />
         <title>{subject}</title>
+        <style>
+            @font-face {
+                font-family: 'Geist';
+                src: url('https://trydecember.com/fonts/Geist-latin.woff2') format('woff2');
+                font-weight: 100 900;
+            }
+            @font-face {
+                font-family: 'Geist Mono';
+                src: url('https://trydecember.com/fonts/GeistMono-latin.woff2') format('woff2');
+                font-weight: 100 900;
+            }
+            @font-face {
+                font-family: 'Geist Pixel Square';
+                src: url('https://trydecember.com/fonts/GeistPixel-Square.woff2') format('woff2');
+            }
+        </style>
+        <style>
+            :root {
+                color-scheme: light dark;
+                supported-color-schemes: light dark;
+            }
+            body {
+                margin: 0;
+                padding: 0;
+                width: 100% !important;
+                -webkit-text-size-adjust: 100%;
+                -ms-text-size-adjust: 100%;
+            }
+            @media (max-width: 480px) {
+                .clouds {
+                    padding: 36px 14px !important;
+                }
+                .card {
+                    padding: 24px 20px !important;
+                }
+            }
+            @media (prefers-color-scheme: dark) {
+                .page,
+                .card {
+                    background-color: #141414 !important;
+                }
+                .cell {
+                    border-color: #3d3d3d !important;
+                }
+                .box,
+                .footer {
+                    border-color: #2a2a2a !important;
+                }
+                .text-primary,
+                .cell {
+                    color: #fafafa !important;
+                }
+                .text-secondary {
+                    color: #a6a6a6 !important;
+                }
+                .text-muted {
+                    color: #929292 !important;
+                }
+                .btn {
+                    background-color: #fafafa !important;
+                }
+                .btn-text {
+                    color: #090a0f !important;
+                }
+            }
+        </style>
     </head>
     <body
+        class="page"
         style="
             margin: 0;
             padding: 0;
             background-color: #ffffff;
-            font-family:
-                -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-            -webkit-font-smoothing: antialiased;
             color: #090a0f;
+            font-family:
+                Geist,
+                -apple-system,
+                BlinkMacSystemFont,
+                'Segoe UI',
+                Roboto,
+                Helvetica,
+                Arial,
+                sans-serif;
+            -webkit-font-smoothing: antialiased;
         "
     >
+        <!-- Hidden Preheader -->
+        <div
+            style="
+                display: none;
+                font-size: 1px;
+                color: #ffffff;
+                line-height: 1px;
+                max-height: 0px;
+                max-width: 0px;
+                opacity: 0;
+                overflow: hidden;
+            "
+        >
+            A computer for the agent, an editor and pull request review. &#847; &zwnj; &nbsp;
+            &#8199; &shy; &#847; &zwnj; &nbsp; &#8199; &shy; &#847; &zwnj; &nbsp; &#8199; &shy;
+            &#847; &zwnj; &nbsp; &#8199; &shy;
+        </div>
+
         <table
+            class="page"
             role="presentation"
             width="100%"
-            border="0"
             cellspacing="0"
             cellpadding="0"
-            style="background-color: #ffffff; padding: 28px 16px"
+            border="0"
+            bgcolor="#ffffff"
+            style="background-color: #ffffff"
         >
             <tr>
-                <td align="center">
-                    <!-- Main Container -->
+                <!-- The clouds are a see-through picture, so they work on a light and a dark background -->
+                <td
+                    class="clouds"
+                    align="center"
+                    background="https://trydecember.com/email/clouds.png"
+                    style="
+                        padding: 56px 24px;
+                        background-image: url('https://trydecember.com/email/clouds.png');
+                        background-position: top center;
+                        background-repeat: repeat;
+                        background-size: 1200px 1200px;
+                    "
+                >
                     <table
                         role="presentation"
                         width="100%"
-                        border="0"
                         cellspacing="0"
                         cellpadding="0"
-                        style="max-width: 560px; text-align: left"
+                        border="0"
+                        style="max-width: 500px; margin: 0 auto; text-align: left"
                     >
-                        <!-- Brand Header -->
-                        <tr>
-                            <td style="padding: 0 0 28px 0">
-                                <span
-                                    style="
-                                        font-family:
-                                            ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
-                                        font-size: 13px;
-                                        font-weight: 500;
-                                        color: #090a0f;
-                                    "
-                                    >December</span
-                                >
-                                <span
-                                    style="
-                                        font-family:
-                                            ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
-                                        font-size: 13px;
-                                        color: #64748b;
-                                        margin-left: 6px;
-                                    "
-                                    >v0.4.6</span
-                                >
-                            </td>
-                        </tr>
-
-                        <!-- Headline -->
-                        <tr>
-                            <td>
-                                <h1
-                                    style="
-                                        font-family:
-                                            -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-                                            sans-serif;
-                                        font-size: 22px;
-                                        font-weight: 600;
-                                        color: #090a0f;
-                                        line-height: 1.25;
-                                        margin: 0 0 16px 0;
-                                        letter-spacing: -0.025em;
-                                    "
-                                >
-                                    New updates and improvements.
-                                </h1>
-
-                                <p
-                                    style="
-                                        font-size: 15px;
-                                        line-height: 1.6;
-                                        color: #334155;
-                                        margin: 0 0 14px 0;
-                                    "
-                                >
-                                    Hey {name},
-                                </p>
-
-                                <p
-                                    style="
-                                        font-size: 15px;
-                                        line-height: 1.6;
-                                        color: #334155;
-                                        margin: 0 0 24px 0;
-                                    "
-                                >
-                                    We just shipped a new update to
-                                    <a
-                                        href="https://trydecember.com"
-                                        style="
-                                            color: #2563eb;
-                                            text-decoration: none;
-                                            font-weight: 500;
-                                        "
-                                        >December</a
-                                    >. Here is what is new:
-                                </p>
-
-                                <!-- Points with minimal, simple wording -->
-                                <div style="margin-bottom: 20px">
-                                    <div
-                                        style="
-                                            font-size: 15px;
-                                            font-weight: 600;
-                                            color: #090a0f;
-                                            margin-bottom: 4px;
-                                        "
-                                    >
-                                        <span
-                                            style="
-                                                font-family:
-                                                    ui-monospace, SFMono-Regular, Menlo, monospace;
-                                                font-size: 12px;
-                                                color: #87b2f4;
-                                                margin-right: 6px;
-                                            "
-                                            >01 /</span
-                                        >Faster terminal execution &amp; diff reliability
-                                    </div>
-                                    <p
-                                        style="
-                                            font-size: 14px;
-                                            line-height: 1.6;
-                                            color: #52525b;
-                                            margin: 0;
-                                        "
-                                    >
-                                        Sub-second terminal command execution, cleaner diff
-                                        generation, and lower latency streaming.
-                                    </p>
-                                </div>
-
-                                <div style="margin-bottom: 20px">
-                                    <div
-                                        style="
-                                            font-size: 15px;
-                                            font-weight: 600;
-                                            color: #090a0f;
-                                            margin-bottom: 4px;
-                                        "
-                                    >
-                                        <span
-                                            style="
-                                                font-family:
-                                                    ui-monospace, SFMono-Regular, Menlo, monospace;
-                                                font-size: 12px;
-                                                color: #87b2f4;
-                                                margin-right: 6px;
-                                            "
-                                            >02 /</span
-                                        >Subagent orchestration &amp; context compaction
-                                    </div>
-                                    <p
-                                        style="
-                                            font-size: 14px;
-                                            line-height: 1.6;
-                                            color: #52525b;
-                                            margin: 0;
-                                        "
-                                    >
-                                        Automated background task delegation, smart context
-                                        compaction, and seamless multi-turn loops.
-                                    </p>
-                                </div>
-
-                                <div style="margin-bottom: 26px">
-                                    <div
-                                        style="
-                                            font-size: 15px;
-                                            font-weight: 600;
-                                            color: #090a0f;
-                                            margin-bottom: 4px;
-                                        "
-                                    >
-                                        <span
-                                            style="
-                                                font-family:
-                                                    ui-monospace, SFMono-Regular, Menlo, monospace;
-                                                font-size: 12px;
-                                                color: #87b2f4;
-                                                margin-right: 6px;
-                                            "
-                                            >03 /</span
-                                        >Model router &amp; BYOK expansion
-                                    </div>
-                                    <p
-                                        style="
-                                            font-size: 14px;
-                                            line-height: 1.6;
-                                            color: #52525b;
-                                            margin: 0;
-                                        "
-                                    >
-                                        Support for more frontier providers and local models with
-                                        zero configuration required.
-                                    </p>
-                                </div>
-
-                                <!-- Install command -->
-                                <div style="margin: 24px 0 24px 0">
-                                    <div
-                                        style="
-                                            font-family:
-                                                ui-monospace, SFMono-Regular, Menlo, Monaco,
-                                                Consolas, monospace;
-                                            font-size: 10px;
-                                            font-weight: 600;
-                                            color: #64748b;
-                                            text-transform: uppercase;
-                                            letter-spacing: 0.08em;
-                                            margin-bottom: 6px;
-                                        "
-                                    >
-                                        Update or install
-                                    </div>
-                                    <table
-                                        role="presentation"
-                                        width="100%"
-                                        border="0"
-                                        cellspacing="0"
-                                        cellpadding="0"
-                                        style="border: 1px solid #e2e8f0; background: #f8fafc"
-                                    >
-                                        <tr>
-                                            <td
-                                                style="
-                                                    padding: 10px 14px;
-                                                    font-family:
-                                                        ui-monospace, SFMono-Regular, Menlo, Monaco,
-                                                        Consolas, monospace;
-                                                    font-size: 12px;
-                                                    color: #0f172a;
-                                                "
-                                            >
-                                                <span
-                                                    style="
-                                                        color: #87b2f4;
-                                                        font-weight: bold;
-                                                        margin-right: 8px;
-                                                    "
-                                                    >$</span
-                                                >npm install -g @trydecember/cli@latest
-                                            </td>
-                                        </tr>
-                                    </table>
-                                </div>
-
-                                <!-- Closing -->
-                                <p
-                                    style="
-                                        font-size: 14px;
-                                        line-height: 1.6;
-                                        color: #334155;
-                                        margin: 0 0 16px 0;
-                                    "
-                                >
-                                    Try it out on your project and let us know what you think. Just
-                                    reply directly to this email!
-                                </p>
-
-                                <p
-                                    style="
-                                        font-size: 14px;
-                                        line-height: 1.6;
-                                        color: #334155;
-                                        margin: 0 0 4px 0;
-                                    "
-                                >
-                                    Thanks,
-                                </p>
-                                <p
-                                    style="
-                                        font-size: 14px;
-                                        line-height: 1.6;
-                                        color: #090a0f;
-                                        font-weight: 600;
-                                        margin: 0;
-                                    "
-                                >
-                                    Chetan
-                                </p>
-                            </td>
-                        </tr>
-
-                        <!-- Clean Footer -->
                         <tr>
                             <td
-                                style="
-                                    padding: 28px 0 0 0;
-                                    font-size: 12px;
-                                    color: #94a3b8;
-                                    font-family:
-                                        -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-                                        sans-serif;
-                                "
+                                class="card"
+                                bgcolor="#ffffff"
+                                style="padding: 28px 32px; background-color: #ffffff"
                             >
-                                <div style="margin-bottom: 8px">
-                                    <a
-                                        href="https://github.com/phasehumans/december"
-                                        style="
-                                            color: #64748b;
-                                            text-decoration: underline;
-                                            margin-right: 12px;
-                                        "
-                                        >GitHub</a
-                                    >
-                                    <a
-                                        href="https://trydecember.com"
-                                        style="
-                                            color: #64748b;
-                                            text-decoration: underline;
-                                            margin-right: 12px;
-                                        "
-                                        >Website</a
-                                    >
-                                    <a
-                                        href="https://trydecember.com/docs"
-                                        style="color: #64748b; text-decoration: underline"
-                                        >Docs</a
-                                    >
+                                <h1
+                                    class="text-primary"
+                                    style="
+                                        margin: 0 0 12px 0;
+                                        font-family:
+                                            'Geist Pixel Square',
+                                            Geist,
+                                            -apple-system,
+                                            BlinkMacSystemFont,
+                                            'Segoe UI',
+                                            Roboto,
+                                            Helvetica,
+                                            Arial,
+                                            sans-serif;
+                                        font-size: 26px;
+                                        line-height: 32px;
+                                        font-weight: 400;
+                                        color: #090a0f;
+                                    "
+                                >
+                                    New in December
+                                </h1>
+                                <p
+                                    class="text-secondary"
+                                    style="
+                                        margin: 0 0 16px 0;
+                                        font-size: 15px;
+                                        line-height: 24px;
+                                        color: #52525b;
+                                    "
+                                >
+                                    Hi {name}, here is what we shipped.
+                                </p>
+                                <p
+                                    class="text-secondary"
+                                    style="
+                                        margin: 0 0 16px 0;
+                                        font-size: 14px;
+                                        line-height: 22px;
+                                        color: #52525b;
+                                    "
+                                >
+                                    <strong
+                                        class="text-primary"
+                                        style="font-size: 15px; font-weight: 600; color: #090a0f"
+                                        >Computer tab</strong
+                                    ><br />A new desktop for the agent, with saved logins and
+                                    recordings.
+                                </p>
+                                <p
+                                    class="text-secondary"
+                                    style="
+                                        margin: 0 0 16px 0;
+                                        font-size: 14px;
+                                        line-height: 22px;
+                                        color: #52525b;
+                                    "
+                                >
+                                    <strong
+                                        class="text-primary"
+                                        style="font-size: 15px; font-weight: 600; color: #090a0f"
+                                        >Editor tab</strong
+                                    ><br />Explorer, tabs and search. Save your edits to the
+                                    sandbox.
+                                </p>
+                                <p
+                                    class="text-secondary"
+                                    style="
+                                        margin: 0 0 16px 0;
+                                        font-size: 14px;
+                                        line-height: 22px;
+                                        color: #52525b;
+                                    "
+                                >
+                                    <strong
+                                        class="text-primary"
+                                        style="font-size: 15px; font-weight: 600; color: #090a0f"
+                                        >Pull request review</strong
+                                    ><br />Review a pull request inside the session.
+                                </p>
+                                <div
+                                    class="box text-primary"
+                                    style="
+                                        margin: 4px 0 20px 0;
+                                        padding: 13px 14px;
+                                        border: 1px solid #e2e8f0;
+                                        font-family:
+                                            'Geist Mono', Menlo, Consolas, 'Courier New', monospace;
+                                        font-size: 13px;
+                                        line-height: 20px;
+                                        color: #090a0f;
+                                        word-break: break-word;
+                                    "
+                                >
+                                    $ npm install -g @trydecember/cli@latest
                                 </div>
-                                <div style="line-height: 1.5">
-                                    You received this email because you signed up on
-                                    trydecember.com.
+                                <table
+                                    role="presentation"
+                                    cellspacing="0"
+                                    cellpadding="0"
+                                    border="0"
+                                    style="margin: 6px 0 22px 0"
+                                >
+                                    <tr>
+                                        <td
+                                            class="btn"
+                                            bgcolor="#090a0f"
+                                            style="background-color: #090a0f"
+                                        >
+                                            <a
+                                                class="btn-text"
+                                                href="https://app.trydecember.com"
+                                                target="_blank"
+                                                style="
+                                                    display: inline-block;
+                                                    padding: 10px 18px;
+                                                    font-size: 14px;
+                                                    line-height: 20px;
+                                                    font-weight: 500;
+                                                    color: #ffffff;
+                                                    text-decoration: none;
+                                                "
+                                                >Open December</a
+                                            >
+                                        </td>
+                                    </tr>
+                                </table>
+                                <!-- turn-off link: announce.py puts it here -->
+                                {unsubscribe}
+                                <div
+                                    class="footer"
+                                    style="
+                                        margin-top: 24px;
+                                        padding-top: 16px;
+                                        border-top: 1px solid #e2e8f0;
+                                    "
+                                >
+                                    <p
+                                        class="text-muted"
+                                        style="
+                                            margin: 0;
+                                            font-family:
+                                                'Geist Mono', Menlo, Consolas, 'Courier New',
+                                                monospace;
+                                            font-size: 13px;
+                                            line-height: 20px;
+                                            color: #64748b;
+                                        "
+                                    >
+                                        <a
+                                            class="text-muted"
+                                            href="mailto:team@trydecember.com"
+                                            style="color: #64748b; text-decoration: none"
+                                            >team@trydecember.com</a
+                                        >
+                                    </p>
                                 </div>
                             </td>
                         </tr>

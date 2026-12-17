@@ -2,6 +2,7 @@ import { describe, it, expect } from 'bun:test'
 
 import { renderBaseEmail } from '../../src/modules/auth/templates/base.template'
 import { renderOtpEmail } from '../../src/modules/auth/templates/otp.template'
+import { renderMessageEmail } from '../../src/modules/email/message.template'
 
 describe('Auth Email Templates - Unit Tests', () => {
     describe('renderBaseEmail', () => {
@@ -32,7 +33,8 @@ describe('Auth Email Templates - Unit Tests', () => {
 
             expect(subject).toBe('Your December verification code: 849201')
             expect(html).toContain('Verify your email')
-            expect(html).toContain('849201')
+            expect(html.replace(/<[^>]+>/g, '').split('expires in')[0]).toContain('849201')
+            expect(html.match(/class="cell"/g)).toHaveLength(6)
             expect(html).toContain('10 minutes')
 
             expect(text).toContain('Verify your email')
@@ -52,10 +54,34 @@ describe('Auth Email Templates - Unit Tests', () => {
 
             expect(subject).toBe('Your December password reset code: 102938')
             expect(html).toContain('Reset your password')
-            expect(html).toContain('102938')
+            expect(html.replace(/<[^>]+>/g, '').split('expires in')[0]).toContain('102938')
+            expect(html.match(/class="cell"/g)).toHaveLength(6)
             expect(html).not.toContain('Verify your email')
             expect(text).toContain('Your reset code: 102938')
             expect(text).toContain('Your password stays the same')
         })
+    })
+})
+
+describe('renderMessageEmail', () => {
+    it('renders the heading, button and note, and escapes user text', () => {
+        const { html, text } = renderMessageEmail({
+            subject: 'Invite',
+            heading: 'Join <b>Acme</b>',
+            body: 'Hi Alex,\n\nWe added $5.00.',
+            button: { label: 'Join the team', url: 'https://example.com/invite/abc?a=1&b=2' },
+            note: 'The link works for 7 days.',
+            supportEmail: 'support@example.com',
+        })
+
+        expect(html).toContain('Join &lt;b&gt;Acme&lt;/b&gt;')
+        expect(html).not.toContain('<b>Acme</b>')
+        expect(html).toContain('href="https://example.com/invite/abc?a=1&amp;b=2"')
+        expect(html).toContain('The link works for 7 days.')
+        // the inbox preview skips the greeting
+        expect(html.split('Hidden Preheader')[1]?.slice(0, 400)).toContain('We added $5.00.')
+        expect(text).toBe(
+            'Hi Alex,\n\nWe added $5.00.\n\nJoin the team: https://example.com/invite/abc?a=1&b=2\n\nThe link works for 7 days.'
+        )
     })
 })

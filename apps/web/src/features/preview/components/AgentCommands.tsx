@@ -159,7 +159,7 @@ export const AgentCommands: React.FC<{ commands: AgentCommand[] }> = ({ commands
             ref={scrollRef}
             onScroll={onScroll}
             data-testid="agent-commands"
-            className="flex-1 min-h-0 overflow-y-auto px-3.5 pt-2 pb-3 font-mono text-[12px] leading-[1.55] select-text"
+            className="flex-1 min-h-0 overflow-y-auto chat-scrollbar px-3.5 pt-2 pb-3 font-mono text-[12px] leading-[1.55] select-text"
         >
             {commands.map((item) => (
                 <CommandRun key={item.key} item={item} isOld={item.messageId !== lastRun} />

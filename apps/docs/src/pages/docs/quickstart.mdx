@@ -27,6 +27,8 @@ If you have Node.js 18 or later, you can use npm:
 npm install -g @trydecember/cli
 ```
 
+If PowerShell shows `running scripts is disabled on this system`, run `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` one time. Then try again. The `irm` command above does not need this step.
+
 2. Go to your project folder and start December:
 
 ```bash

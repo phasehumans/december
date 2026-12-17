@@ -497,7 +497,7 @@ const PhoneModelsList: React.FC<
     const { isOnKey } = useModelSource(props)
     const openGroup =
         groups.length === 1 ? groups[0] : groups.find((group) => group.provider === provider)
-    const rows = 'flex flex-col pb-1 [&_button]:py-2.5 [&_button]:text-[14px]'
+    const rows = 'flex flex-col pb-1 [&_button]:py-[7.5px] [&_button]:text-[14px]'
 
     if (!isOnKey) {
         return (

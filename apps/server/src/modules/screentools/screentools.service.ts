@@ -106,7 +106,7 @@ const saveRestartNotice = async (data: RestartScreenPart) => {
 }
 
 /**
- * ⋯ > Restart Chromium and Restart screen (DT11-A). Chromium: the kept browser and its
+ * ⋯ > Restart Chrome and Restart screen (DT11-A). Chromium: the kept browser and its
  * daemon stop; on a live screen it opens again, else the agent's next browser step starts
  * it. Screen: `december-screen stop` and `start` with the same password, so open tabs
  * connect again. Each adds a chat row (the agent reads it in its history).
@@ -121,10 +121,10 @@ const restart = async (data: RestartScreenPart): Promise<RestartResult> => {
             sessionId,
             command: RESTART_CHROMIUM_SCRIPT,
             timeoutMs: SHORT_TIMEOUT_MS,
-            failure: 'Could not restart Chromium',
+            failure: 'Could not restart Chrome',
         })
         if (parseRestartOutput(output) !== 'ok') {
-            throw new AppError('Could not restart Chromium. Try again.', 502)
+            throw new AppError('Could not restart Chrome. Try again.', 502)
         }
     } else {
         await restartScreen({ userId, sessionId })

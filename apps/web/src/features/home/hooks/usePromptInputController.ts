@@ -858,7 +858,7 @@ export const usePromptInputController = ({
 
             // a command typed in full (/rename new title) runs here and is not sent
             const command = slash.trySubmitCommand(input || '')
-            if (command) {
+            if (command && !command.rewrite) {
                 if (command.clear) {
                     if (!isControlled) setInternalInput('')
                     onChange?.('')
@@ -874,11 +874,15 @@ export const usePromptInputController = ({
                 return
             }
 
-            if ((!input?.trim() && selectedRepos.length === 0) || isLoading) return
+            // "/plan <goal>" and "/<skill> <text>" send the text after the command
+            const rewrite = command?.rewrite
+            const text = rewrite?.prompt ?? (input || '')
+
+            if ((!text.trim() && selectedRepos.length === 0) || isLoading) return
             // a send that still stores its files is not sent twice
             if (isUploadingRef.current) return
 
-            let finalPrompt = input || ''
+            let finalPrompt = text
             let repoUrl: string | undefined
             let branch: string | undefined
             let issueNumber: number | undefined
@@ -893,20 +897,23 @@ export const usePromptInputController = ({
                     .join('\n')
                 finalPrompt = finalPrompt.trim() ? `${repoUrls}\n\n${finalPrompt}` : repoUrls
             } else {
-                const urlMatch = input.match(/https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)/i)
+                const urlMatch = text.match(/https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)/i)
                 if (urlMatch) {
                     repoUrl = urlMatch[0]
                 }
             }
 
             // only clear forms (S6): @branch:x and the issue whose chip shows
-            const typedBranch = parsePromptRefs(input || '').branch
+            const typedBranch = parsePromptRefs(text).branch
             if (typedBranch) branch = typedBranch
             if (issueChip) issueNumber = issueChip.number
 
             const config = usePromptConfig.getState()
             const configValues = config.values
-            const skills = slash.pickedSkills
+            const skills =
+                rewrite?.skill && !slash.pickedSkills.includes(rewrite.skill)
+                    ? [...slash.pickedSkills, rewrite.skill]
+                    : slash.pickedSkills
             const isNewSession = mode !== 'chat'
             // a new session starts with the + menu switches. an open session sends its own
             // with each message, once they are loaded, so a change holds from this message
@@ -927,7 +934,7 @@ export const usePromptInputController = ({
                   : {}
             // a mention whose text was deleted from the box is not sent
             const sessionMentions = mentionedSessions
-                .filter((item) => (input || '').includes(`@session:${item.label}`))
+                .filter((item) => text.includes(`@session:${item.label}`))
                 .map((item) => item.id)
             const submitOptions: PromptInputSubmitOptions = {
                 repoUrl,
@@ -936,7 +943,7 @@ export const usePromptInputController = ({
                 ...ownKeyModel,
                 billingSource: selectedSource,
                 runConfig: {
-                    planFirst: configValues.planFirst,
+                    planFirst: rewrite?.planFirst || configValues.planFirst,
                     // how much the model reasons
                     effort: selectedLevel,
                     ...(skills.length > 0 ? { skills } : {}),

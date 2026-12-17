@@ -458,12 +458,6 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         })
         app.start()
 
-        // /changelog
-        app.executeCommand('changelog')
-        expect(submittedPrompt).toBeNull()
-        expect(app.state.toast?.message).toBe('Opened changelog in browser.')
-        expect(app.state.toast?.variant).toBe('success')
-
         // /docs
         app.executeCommand('docs')
         expect(submittedPrompt).toBeNull()

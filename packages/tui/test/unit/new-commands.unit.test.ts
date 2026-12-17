@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream'
 
 import { beforeEach, describe, expect, it } from 'bun:test'
 
+import { COMMANDS } from '../../src/commands/commands'
 import { DifferentialApp } from '../../src/renderer/app'
 import { TerminalController } from '../../src/renderer/terminal'
 
@@ -36,6 +37,46 @@ describe('new slash commands', () => {
     function type(app: DifferentialApp, text: string) {
         for (const ch of text) app.handleKey(ch)
     }
+
+    describe('every listed command', () => {
+        // these open a browser or an editor, so the test does not run them
+        const opensAnotherApp = ['docs', 'feedback', 'keybindings']
+
+        for (const { name } of COMMANDS.filter((c) => !opensAnotherApp.includes(c.name))) {
+            it(`/${name} has a handler`, () => {
+                const { app } = makeApp({ onExit: () => {} })
+                const toasts: string[] = []
+                app.showToast = (message: string) => {
+                    toasts.push(message)
+                }
+                app.executeCommand(name)
+                expect(toasts.filter((t) => t.startsWith('Unknown command'))).toEqual([])
+            })
+        }
+
+        it('/clear, /new and /fork wait for the running turn', () => {
+            for (const name of ['clear', 'new', 'fork']) {
+                const called: string[] = []
+                const { app } = makeApp({
+                    onClearContext: () => called.push('clear'),
+                    onNewContext: () => called.push('new'),
+                    onForkContext: () => called.push('fork'),
+                })
+                app.state.messages.push({ role: 'user', content: 'hi' })
+                app.state.isStreaming = true
+                app.executeCommand(name)
+                expect(called).toEqual([])
+                expect(app.state.messages).toHaveLength(1)
+            }
+        })
+
+        it('a skill whose name starts with docs runs, not /docs', () => {
+            const { app, submitted } = makeApp()
+            ;(app as any).getEnabledSkills = () => [{ name: 'docs-writer' }]
+            app.executeCommand('docs-writer the readme')
+            expect(submitted[0]).toContain("Execute skill 'docs-writer'")
+        })
+    })
 
     describe('plan mode', () => {
         it('shift+tab toggles plan mode and plain prompts are sent as /plan', () => {

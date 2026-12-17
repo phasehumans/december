@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Chromium
+Name=Chrome
 Exec=december-open chromium %u
 Icon=december-chromium
 Terminal=false

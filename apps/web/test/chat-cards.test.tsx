@@ -449,7 +449,7 @@ describe('"You used the computer" is left out (CU-A, CU2-A)', () => {
             notice('n1', 'You used the computer · 4 min', 'screen_control')
         )
         const kept = mapBackendMessageToUIMessage(
-            notice('n2', 'You restarted Chromium', 'screen_restart')
+            notice('n2', 'You restarted Chrome', 'screen_restart')
         )
         expect(isHiddenNotice(hidden)).toBe(true)
         expect(noticeTextOf(hidden)).toBeNull()
@@ -489,7 +489,7 @@ describe('"You used the computer" is left out (CU-A, CU2-A)', () => {
                     notice('n5', 'You used the computer · 4 min', 'screen_control')
                 ),
                 mapBackendMessageToUIMessage(
-                    notice('n6', 'You restarted Chromium', 'screen_restart')
+                    notice('n6', 'You restarted Chrome', 'screen_restart')
                 ),
             ],
         })
@@ -500,7 +500,7 @@ describe('"You used the computer" is left out (CU-A, CU2-A)', () => {
             </Wrapper>
         )
         expect(screen.getAllByTestId('chat-notice').map((row) => row.textContent)).toEqual([
-            'You restarted Chromium',
+            'You restarted Chrome',
         ])
         expect(screen.queryByText(/You used the computer/)).toBeNull()
     })

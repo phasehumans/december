@@ -54,14 +54,20 @@ export function usePreviewValue<T>(key: string, initial: T): [T, (value: T) => v
  */
 export const SettingsSection: React.FC<{
     title?: string
+    count?: number
     description?: React.ReactNode
     action?: React.ReactNode
     bare?: boolean
     children: React.ReactNode
-}> = ({ title, description, action, bare, children }) => (
+}> = ({ title, count, description, action, bare, children }) => (
     <div className="flex flex-col">
         {title && (
-            <SettingsSectionHeading title={title} description={description} action={action} />
+            <SettingsSectionHeading
+                title={title}
+                count={count}
+                description={description}
+                action={action}
+            />
         )}
         <div className={bare ? 'flex flex-col gap-3' : sectionBoxClass}>{children}</div>
     </div>
@@ -340,9 +346,8 @@ export const SettingsEmptyArt: React.FC<{
     art: ListArtKind
     title: string
     page?: boolean
-    small?: boolean
     children?: React.ReactNode
-}> = ({ art, title, page, small, children }) =>
+}> = ({ art, title, page, children }) =>
     page ? (
         <div data-list-empty>
             <ListEmptyState art={art} title={title}>
@@ -356,18 +361,10 @@ export const SettingsEmptyArt: React.FC<{
     ) : (
         <div
             data-list-empty
-            className={cn(
-                'flex flex-col items-center justify-center gap-3 text-center px-6',
-                small ? 'py-6' : 'py-8'
-            )}
+            className="flex flex-col items-center justify-center gap-3 text-center px-6 py-8"
         >
-            <div
-                className={cn(
-                    'text-[#8A8987]',
-                    small ? 'h-[70px] w-[80px]' : 'h-[105px] w-[120px]'
-                )}
-            >
-                <ListArt kind={art} strokePx={small ? 2 : 2.2} widthPx={small ? 80 : 120} />
+            <div className="h-[105px] w-[120px] text-[#8A8987]">
+                <ListArt kind={art} strokePx={2.2} widthPx={120} />
             </div>
             <h3 className="text-[14px] font-medium text-[#D6D5C9]">{title}</h3>
             {children && (

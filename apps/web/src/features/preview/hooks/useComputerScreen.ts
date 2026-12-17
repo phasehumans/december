@@ -507,6 +507,8 @@ export const useComputerScreen = ({
                     credentials: { password: ticket.password },
                     shared: true,
                 })
+                // noVNC's own box scrolls the picture at 100%
+                container.firstElementChild?.classList.add('chat-scrollbar')
                 rfb.scaleViewport = scaleRef.current === 'fit'
                 rfb.resizeSession = false
                 // TK1-B: watch only. No key, pointer or clipboard goes to the computer

@@ -208,7 +208,7 @@ const tabClass = (active: boolean) =>
     )
 
 /**
- * /help and /keybindings: the commands this box can run, and the keyboard shortcuts.
+ * /help: the commands this box can run, and the keyboard shortcuts.
  * Phones have no keyboard shortcuts, so a phone shows the commands only, in a sheet (P3)
  */
 export const SlashHelpPanel: React.FC<{ menu: SlashMenuState }> = ({ menu }) => {

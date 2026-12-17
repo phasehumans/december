@@ -77,8 +77,9 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         value,
         onChange,
         // the options carry the speed, plan first and the picked skills to the socket
-        onSubmit: (_prompt, options) => {
-            if (value.trim()) onSubmit(options)
+        // the prompt is the text of the box, without a leading "/plan" or "/<skill>"
+        onSubmit: (prompt, options) => {
+            if (value.trim()) onSubmit(options, prompt)
         },
         isAuthenticated,
         onOpenAuth,

@@ -1537,7 +1537,7 @@ describe('MN2-B: the ⋯ menu', () => {
         expect(menuRows()).toContain('Restart')
         // TK1-B: nothing for a user at the keys
         expect(menuRows()).not.toContain('Screen size')
-        for (const name of ['Fit', '100%', 'Restart Chromium', 'Restart screen']) {
+        for (const name of ['Fit', '100%', 'Restart Chrome', 'Restart screen']) {
             expect(menuRows()).not.toContain(name)
         }
         expect(menuRows().length).toBeLessThanOrEqual(10)
@@ -1553,11 +1553,11 @@ describe('MN2-B: the ⋯ menu', () => {
         ).toBe('true')
     })
 
-    it('"Restart" opens "Restart Chromium" and "Restart screen"', async () => {
+    it('"Restart" opens "Restart Chrome" and "Restart screen"', async () => {
         await live()
         openMenu()
         fireEvent.click(menuRow('Restart'))
-        expect(menuRows()).toEqual(['Restart', 'Restart Chromium', 'Restart screen'])
+        expect(menuRows()).toEqual(['Restart', 'Restart Chrome', 'Restart screen'])
     })
 
     it('the name of a level is the way back to the main list', async () => {
@@ -1594,11 +1594,11 @@ describe('MN2-B: the ⋯ menu', () => {
         ).toBe('true')
     })
 
-    it('"Restart Chromium" calls the restart of chromium', async () => {
+    it('"Restart Chrome" calls the restart of chromium', async () => {
         await live()
         openMenu()
         fireEvent.click(menuRow('Restart'))
-        fireEvent.click(menuRow('Restart Chromium'))
+        fireEvent.click(menuRow('Restart Chrome'))
         await waitFor(() => expect(api.restart.mock.calls[0]).toEqual(['s1', 'chromium']))
         expect(screen.queryByRole('menu')).toBeNull()
         expect(lib.getComputerScreen('s1').status).toBe('live')

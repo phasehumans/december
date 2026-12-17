@@ -228,7 +228,7 @@ export const SheetRow: React.FC<SheetRowProps> = ({
         type="button"
         onClick={onClick}
         className={cn(
-            'w-full flex items-center gap-2.5 h-10 px-2.5 rounded-[10px] text-left text-[14px] font-medium transition-colors outline-none cursor-pointer',
+            'w-full flex items-center gap-2.5 h-9 px-2.5 rounded-[10px] text-left text-[14px] font-medium transition-colors outline-none cursor-pointer',
             active ? 'bg-[#262626]' : 'active:bg-[#242424]',
             danger || confirm ? 'text-[#E57373]' : 'text-[#D6D5D4]',
             confirm && 'bg-[#E57373]/[0.08]'

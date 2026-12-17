@@ -1,18 +1,18 @@
-subject: december update: new features and improvements
+subject: december update: computer, editor and pull requests
 
-hey {name},
+hi {name},
 
-we just shipped a new update to december (https://trydecember.com).
-
-here is what's new:
-- faster terminal execution and better diff reliability
-- improved subagent orchestration and context management
-- new provider integrations and bug fixes
+here is what we shipped:
+- computer tab: a new desktop for the agent, with saved logins and recordings
+- editor tab: explorer, tabs and search. save your edits to the sandbox
+- pull request review: review a pull request inside the session
 
 to update to the latest version:
 $ npm install -g @trydecember/cli@latest
 
-try it out on your project and let us know what you think. you can reply directly to this email with any feedback or bugs you run into.
+open december: https://app.trydecember.com
+
+reply to this email with any feedback or bugs.
 
 thanks,
 chetan

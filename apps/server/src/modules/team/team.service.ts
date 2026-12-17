@@ -150,11 +150,10 @@ const createInvite = async (data: CreateInvite) => {
     const queued = await emailService.sendMessageEmail({
         to: address,
         subject: `${inviterName} invited you to a team on December`,
-        body: [
-            `${inviterName} (${inviter.email}) invited you to the team ${oneLine(team.name)} on December as ${roleLabel(role)}.`,
-            `Join the team: ${inviteUrl}`,
-            `The link works for 7 days. Sign in with ${address} to join.`,
-        ].join('\n\n'),
+        heading: `Join ${oneLine(team.name)} on December`,
+        body: `${inviterName} (${inviter.email}) invited you to the team ${oneLine(team.name)} as ${roleLabel(role)}.`,
+        button: { label: 'Join the team', url: inviteUrl },
+        note: `The link works for 7 days. Sign in with ${address} to join.`,
     })
     // the token is only in the mail, so an invite with no mail is of no use to anyone
     if (!queued) {

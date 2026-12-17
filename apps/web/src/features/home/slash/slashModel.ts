@@ -140,3 +140,23 @@ export const parseRenameCommand = (text: string): { title: string } | null => {
     if (!match) return null
     return { title: (match[1] || '').trim() }
 }
+
+/** "/name text" typed in full, for any name; arg is the text after it */
+export const parseTypedCommand = (text: string): { name: string; arg: string } | null => {
+    const match = /^\s*\/([a-z0-9-]+)(?:\s+([\s\S]*))?$/i.exec(text)
+    if (!match) return null
+    return { name: match[1].toLowerCase(), arg: (match[2] || '').trim() }
+}
+
+/** the choice a typed word means ("/effort high"): the same label first, then part of one */
+export const findPickOption = <T extends { label: string }>(
+    options: T[],
+    word: string
+): T | undefined => {
+    const wanted = word.trim().toLowerCase()
+    if (!wanted) return undefined
+    return (
+        options.find((option) => option.label.toLowerCase() === wanted) ??
+        options.find((option) => option.label.toLowerCase().includes(wanted))
+    )
+}

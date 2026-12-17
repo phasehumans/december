@@ -94,10 +94,19 @@ main() {
         arch="$(uname -m)"
         case "$os" in
             Linux)
-                if (ldd --version 2>&1 || true) | grep -qi musl || ls /lib/ld-musl-* >/dev/null 2>&1; then
-                    echo "none:musl"
-                    return
-                fi
+                # A glibc system can also have the musl package, so ask ldd first.
+                local libc
+                libc="$(ldd --version 2>&1 || true)"
+                case "$libc" in
+                    *musl*) echo "none:musl"; return ;;
+                    *GLIBC* | *glibc* | *"GNU libc"* | *"Free Software Foundation"*) ;;
+                    *)
+                        if ls /lib/ld-musl-* >/dev/null 2>&1; then
+                            echo "none:musl"
+                            return
+                        fi
+                        ;;
+                esac
                 case "$arch" in
                     x86_64 | amd64) echo "x86_64-unknown-linux-gnu" ;;
                     aarch64 | arm64) echo "aarch64-unknown-linux-gnu" ;;

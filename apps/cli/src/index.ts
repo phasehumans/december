@@ -92,17 +92,6 @@ async function main() {
         purgeProjectEnvApiKeys(parsedArgs.cwd)
     }
 
-    // Ingest non-TTY piped standard input into prompt if present
-    const pipedStdin = await readPipedStdin()
-    if (pipedStdin) {
-        const formattedStdin = `<piped_stdin>\n${pipedStdin}\n</piped_stdin>`
-        if (parsedArgs.prompt) {
-            parsedArgs.prompt = `${parsedArgs.prompt}\n\n${formattedStdin}`
-        } else {
-            parsedArgs.prompt = formattedStdin
-        }
-    }
-
     // Fast-path 3: Standalone subcommands (lazy loaded)
     if (parsedArgs.command === 'auth') {
         const action = parsedArgs.positionals[1] || 'status'
@@ -245,6 +234,19 @@ async function main() {
         const { printSkillCommandMoved } = await import('./commands')
         printSkillCommandMoved()
         process.exit(process.exitCode || 0)
+    }
+
+    // Ingest non-TTY piped standard input into prompt if present. This waits for the end of
+    // the input, so it must come after the subcommands: `december update` in a script or CI
+    // job can have an open pipe as its input that never ends.
+    const pipedStdin = await readPipedStdin()
+    if (pipedStdin) {
+        const formattedStdin = `<piped_stdin>\n${pipedStdin}\n</piped_stdin>`
+        if (parsedArgs.prompt) {
+            parsedArgs.prompt = `${parsedArgs.prompt}\n\n${formattedStdin}`
+        } else {
+            parsedArgs.prompt = formattedStdin
+        }
     }
 
     const isAskMode = parsedArgs.command === 'ask'

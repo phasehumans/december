@@ -1,6 +1,8 @@
 // Builds llms.txt (https://llmstxt.org/) from the docs and blog sources at build time.
-// Every fact in KEY_FACTS must also be on a docs page: update both together.
+// Every fact in KEY_FACTS must also be on a docs page or on the landing page: update both together.
 import { loadBlogPosts } from './blog-posts'
+import { byokProviders } from './byok-providers'
+import { docMarkdown } from './docs-markdown'
 import { docCategories } from './docs-nav'
 
 const SITE = 'https://trydecember.com'
@@ -28,7 +30,9 @@ const KEY_FACTS = [
     'Install the CLI with `curl -fsSL https://trydecember.com/install.sh | bash` (macOS, Linux, WSL), `irm https://trydecember.com/install.ps1 | iex` (Windows PowerShell), or `npm install -g @trydecember/cli` (Node.js 18 or later). Then run `december` in your project folder.',
     'Run one prompt without the interactive session: `december --print "fix the failing tests"`.',
     'Connect a model with `/login`. You can link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, Gemini or Amazon Q Developer), sign in with December and use December credits, or use your own API keys.',
-    'Your own keys work with many providers, for example Anthropic, OpenAI, Google Gemini, DeepSeek, Groq, Mistral and OpenRouter. Runs on your own keys use no December credits.',
+    `Your own keys work with ${byokProviders.length} providers, for example Anthropic, OpenAI, Google Gemini, DeepSeek, Groq, Mistral and OpenRouter. Runs on your own keys use no December credits.`,
+    'Price: the CLI is free. With your own API keys, you pay only your model provider, with no markup. December Cloud is optional: it uses December credits or your own API keys, and there is no subscription.',
+    'Claude Code and Codex are built around the models of one company. December works with any model, and it runs in your terminal and in cloud sandboxes with live previews.',
     'December Cloud is at https://app.trydecember.com. Each session runs in a cloud Linux sandbox. Connect a GitHub repository, or describe the app you want to build.',
     'In a project folder, December saves your files at each turn. Run `/rewind` to undo a change.',
     'December reads the project rules in `AGENTS.md` in every session. Skills, hooks, plugins and MCP servers add more workflows and tools.',
@@ -54,10 +58,21 @@ function loadDocs(): Map<string, LinkedPage> {
             slug,
             title: mod.frontmatter.title,
             description: mod.frontmatter.description ?? '',
-            url: slug === 'index' ? `${SITE}/docs/` : `${SITE}/docs/${slug}/`,
+            url: `${SITE}/docs/${slug}.md`,
         })
     }
     return bySlug
+}
+
+/** The text of every docs page in one file, in sidebar order. The intro page goes first. */
+export function buildLlmsFullTxt(): string {
+    const inSidebar = docCategories.flatMap((category) => category.items.map((item) => item.slug))
+    const slugs = new Set(['index', ...inSidebar, ...loadDocs().keys()])
+    const pages = [...slugs].map((slug) => {
+        const url = slug === 'index' ? `${SITE}/docs/` : `${SITE}/docs/${slug}/`
+        return docMarkdown(slug).replace('\n', `\n\nPage: ${url}\n`)
+    })
+    return [`# December docs\n\n> ${SUMMARY}\n`, ...pages].join('\n---\n\n')
 }
 
 /** One section for each sidebar category, in sidebar order. The intro page goes first. */
@@ -91,6 +106,7 @@ export async function buildLlmsTxt(): Promise<string> {
         ...docSections(),
         '## Optional',
         '',
+        `- [All docs in one file](${SITE}/llms-full.txt): The full text of every docs page.`,
         `- [Changelog](${SITE}/docs/changelog/): What changed in each release.`,
         `- [Source code](https://github.com/phasehumans/december): The December repository on GitHub.`,
         `- [Report a bug](https://github.com/phasehumans/december/issues): Open an issue, or email team@trydecember.com.`,

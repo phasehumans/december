@@ -24,7 +24,7 @@ export const getShortcuts = (sendKey: SendKey): [string, string][] => [
     ['Keyboard shortcuts', 'Ctrl /'],
 ]
 
-/** the shortcut list, used by /keybindings, by Settings, Preferences (N12-A) and by Ctrl / */
+/** the shortcut list, used by /help, by Settings, Preferences (N12-A) and by Ctrl / */
 export const ShortcutRows: React.FC = () => {
     const sendKey = usePreferences((s) => s.sendKey)
     return (

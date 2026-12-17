@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, Minus, ArrowUpRightFromSquare } from 'lucide-react'
+import { Minus, ArrowUpRightFromSquare } from 'lucide-react'
 import React from 'react'
 
 import { ComputerStartScreen, useFirstStart } from './computer/ComputerStartScreen'
@@ -24,15 +24,15 @@ import { cn } from '@/shared/lib/utils'
 /**
  * DT3-A: while the agent uses the screen and another workspace tab shows, a small live picture
  * of the screen sits over the tab. Read only: a click goes to Computer, a drag moves it.
- * MW3-B: the picture only, the step words on it, and on hover Bigger / Pop out / Fold.
- * MW2-B: two sizes. MW4-B: each tab has its own start place and keeps its own drag.
+ * MW3-B: the picture only, the step words on it, and on hover Pop out / Fold.
+ * One size, in the shape of the computer screen (no empty sides). MW4-B: each tab has its own start place and keeps its own drag.
  * MW5-B: Fold makes it a small pill; a click on the pill opens it again. MW6-B: while the
  * stream is not live the picture goes grey with a small doodle and one word.
  * Desktop only. RN2-B: it shows the session's one stream, the same one as the Computer tab.
  */
 
-const SMALL_WIDTH = 240
-const BIG_WIDTH = 420
+const WIDTH = 420
+const BORDER = 1
 const MARGIN = 12
 // the workspace tab bar (h-8) and a gap: the window never goes over the tabs
 const TOP_MIN = 32 + 8
@@ -42,7 +42,6 @@ const EDITOR_RIGHT = 84
 const DRAG_START_PX = 4
 
 const placeKey = (tab: string) => `december:computer-mini-place:${tab}`
-const BIG_KEY = 'december:computer-mini-big'
 const foldedKey = (sessionId: string) => `december:computer-mini-folded:${sessionId}`
 
 /** right, and either top or bottom: where the window hangs from in the pane */
@@ -114,6 +113,26 @@ const clampPlace = (
             MARGIN,
             Math.min(place.bottom ?? MARGIN, pane.height - size.height - TOP_MIN)
         ),
+    }
+}
+
+/**
+ * The window's size: the picture inside the border has the exact shape of the computer screen,
+ * so it has no empty sides. Always WIDTH wide, smaller only when the pane has no room for it.
+ * `pane` is null until it is measured
+ */
+export const miniSize = (
+    screenSize: { width: number; height: number },
+    pane: { width: number; height: number } | null
+): { width: number; height: number } => {
+    const shape = screenSize.width / screenSize.height
+    const maxWidth = pane ? Math.min(WIDTH, Math.max(1, pane.width - 2 * MARGIN)) : WIDTH
+    const maxHeight = pane ? Math.max(1, pane.height - TOP_MIN - MARGIN) : Infinity
+    const border = 2 * BORDER
+    const inner = Math.max(1, Math.min(maxWidth - border, (maxHeight - border) * shape))
+    return {
+        width: Math.round(inner) + border,
+        height: Math.round(inner / shape) + border,
     }
 }
 
@@ -209,7 +228,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
     const setBox = React.useCallback((element: HTMLElement | null) => {
         boxRef.current = element
     }, [])
-    const [isBig, setIsBig] = React.useState(() => readStorage(BIG_KEY) === '1')
+    const [pane, setPane] = React.useState<{ width: number; height: number } | null>(null)
     const [isFolded, setIsFolded] = React.useState(() => readStorage(foldedKey(sessionId)) === '1')
     React.useEffect(() => {
         setIsFolded(readStorage(foldedKey(sessionId)) === '1')
@@ -243,8 +262,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
     const isStarting = !picture && screen.status === 'starting'
     const isSea = isStarting || firstStart.isConnecting || firstStart.isLeaving
 
-    const width = isBig ? BIG_WIDTH : SMALL_WIDTH
-    const screenHeight = Math.round((width * 3) / 4)
+    const { width, height } = miniSize(computer.screenSize, pane)
 
     const paneSize = () => {
         const pane = boxRef.current?.parentElement
@@ -253,7 +271,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
         return { width: rect.width, height: rect.height }
     }
     const boxSize = () => {
-        if (!boxRef.current) return { width, height: screenHeight }
+        if (!boxRef.current) return { width, height }
         const rect = cssRect(boxRef.current)
         return { width: rect.width, height: rect.height }
     }
@@ -297,14 +315,20 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
         onOpen()
     }
 
-    // a smaller pane (the chat grew) or a bigger window keeps it inside the pane
-    React.useEffect(() => {
+    // the pane's size sets the window's size, and a smaller pane (the chat grew) or a new screen
+    // shape keeps it inside the pane. A layout effect: the first paint has the right size
+    React.useLayoutEffect(() => {
         const box = boxRef.current
         const pane = box?.parentElement
         if (!box || !pane || typeof ResizeObserver === 'undefined') return
         const fit = () => {
             const paneRect = cssRect(pane)
             if (paneRect.width <= 0 || paneRect.height <= 0) return
+            setPane((current) =>
+                current?.width === paneRect.width && current.height === paneRect.height
+                    ? current
+                    : { width: paneRect.width, height: paneRect.height }
+            )
             const rect = cssRect(box)
             setPlace((current) => {
                 const next = clampPlace(current, paneRect, rect)
@@ -316,7 +340,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
         observer.observe(pane)
         observer.observe(box)
         return () => observer.disconnect()
-    }, [isBig, isFolded, tab])
+    }, [isFolded, tab])
 
     const fold = (next: boolean) => {
         writeStorage(foldedKey(sessionId), next ? '1' : null)
@@ -374,7 +398,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                 }
             }}
             className="group absolute z-[30] overflow-hidden rounded-[8px] border border-[#333] bg-black shadow-[0_10px_26px_rgba(0,0,0,0.65)] cursor-pointer select-none touch-none outline-none focus-visible:border-[#555] font-sans"
-            style={{ width, height: screenHeight, ...placeStyle(place) }}
+            style={{ width, height, ...placeStyle(place) }}
         >
             {picture && (
                 <img
@@ -383,7 +407,8 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                     data-testid="computer-mini-picture"
                     draggable={false}
                     className={cn(
-                        'absolute inset-0 h-full w-full object-contain',
+                        // an old picture of another shape fills the box too
+                        'absolute inset-0 h-full w-full object-cover object-top',
                         isStreaming && 'invisible',
                         state.word && 'grayscale brightness-[0.55]'
                     )}
@@ -400,7 +425,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
             {isSea && (
                 <ComputerStartScreen
                     step={isStarting ? screen.step : 'ready'}
-                    size={{ width, height: screenHeight }}
+                    size={{ width, height }}
                     screenSize={computer.screenSize}
                     isLeaving={firstStart.isLeaving}
                     onLeft={firstStart.end}
@@ -430,20 +455,6 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                 </div>
             )}
             <div className="absolute right-1.5 top-1.5 z-[13] flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                <MiniButton
-                    label={isBig ? 'Smaller' : 'Bigger'}
-                    testId="computer-mini-size"
-                    onClick={() => {
-                        writeStorage(BIG_KEY, isBig ? null : '1')
-                        setIsBig(!isBig)
-                    }}
-                >
-                    {isBig ? (
-                        <Minimize2 className="h-3 w-3" strokeWidth={2.25} />
-                    ) : (
-                        <Maximize2 className="h-3 w-3" strokeWidth={2.25} />
-                    )}
-                </MiniButton>
                 <MiniButton
                     label="Pop out"
                     testId="computer-mini-popout"

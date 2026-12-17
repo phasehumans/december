@@ -603,7 +603,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
     return (
         <div ref={hostRef} className="relative flex-1 min-h-0 flex flex-col">
             <div className="h-9 shrink-0 flex items-center gap-0 pl-2 pr-1.5">{heading}</div>
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 [scrollbar-width:thin] [scrollbar-color:#333_transparent]">
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 chat-scrollbar">
                 {body}
             </div>
             {menu && (

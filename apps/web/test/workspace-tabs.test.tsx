@@ -186,7 +186,7 @@ describe('Changes tab', () => {
     })
 })
 
-const renderMainContent = () =>
+const renderMainContent = (projectId?: string) =>
     render(
         <QueryClientProvider client={new QueryClient()}>
             <WorkspaceScreenMainContent
@@ -195,6 +195,7 @@ const renderMainContent = () =>
                 iframeRef={React.createRef<HTMLIFrameElement>()}
                 onIframeMessage={() => {}}
                 showStructureOnly={false}
+                projectId={projectId}
             />
         </QueryClientProvider>
     )
@@ -253,6 +254,20 @@ describe('desktop workspace tabs', () => {
             'Terminal',
             'PR',
         ])
+    })
+
+    test('a closed panel opens again on the tab it was on, for that session only', () => {
+        const first = renderMainContent('session-tab-a')
+        fireEvent.click(tabNamed('Artifacts'))
+        expect(activeTabLabel()).toBe('Artifacts')
+        first.unmount()
+
+        const again = renderMainContent('session-tab-a')
+        expect(activeTabLabel()).toBe('Artifacts')
+        again.unmount()
+
+        renderMainContent('session-tab-b')
+        expect(activeTabLabel()).toBe('Changes')
     })
 
     test('P1-B: the workspace is a rounded panel with a gap on the left only when the chat is closed', () => {

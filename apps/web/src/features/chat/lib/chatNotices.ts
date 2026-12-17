@@ -6,7 +6,7 @@ import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
 
 /**
  * The chat's notice rows: SYSTEM messages the server saves with one `notice` block ("You
- * restarted Chromium"). They come with the saved list, and live as the agent event
+ * restarted Chrome"). They come with the saved list, and live as the agent event
  * `{ type: 'ChatNotice', sessionId, message }`. "You used the computer · 4 min" rows of
  * before TK1-B (no take over now) stay left out (CU-A).
  */

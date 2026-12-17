@@ -94,8 +94,8 @@ describe('opening on the computer (ONE1-B, DV1-B)', () => {
 })
 
 describe('Test the app (DV1-B)', () => {
-    test('the prompt asks for Chromium on the desktop and a recording', () => {
-        expect(prompts.TEST_APP_PROMPT).toContain('Chromium on the desktop')
+    test('the prompt asks for Chrome on the desktop and a recording', () => {
+        expect(prompts.TEST_APP_PROMPT).toContain('Chrome on the desktop')
         expect(prompts.TEST_APP_PROMPT).toContain('recording')
     })
 

@@ -62,8 +62,6 @@ packages/database/src/generated/
 .env
 .env.*
 .env*.local
-!.env*.example
-!*.env.example
 
 # SSH & SSL Keys / Certificates
 *.pem

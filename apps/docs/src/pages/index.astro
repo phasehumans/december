@@ -13,6 +13,7 @@ import HowItWorksSection from '../components/HowItWorksSection.astro';
 import ProviderLogos from '../components/ProviderLogos.astro';
 import ProviderMarquee from '../components/ProviderMarquee.astro';
 import ShippedSection from '../components/ShippedSection.astro';
+import { SITE_DESCRIPTION } from '../lib/site';
 import { releaseCount } from '../lib/changelog';
 import { formatCount, npmStats, roundDownForText } from '../lib/npm-stats';
 import { landingFaq, faqParagraphHtml, landingFaqJsonLd } from '../lib/landing-faq';
@@ -86,7 +87,7 @@ const pricingPlans = [
 
 <BaseLayout
   title="December | A Better Coding Agent"
-  description="December is an open-source coding agent. It reads your code, writes changes, and runs your tests, in your terminal or in December Cloud. Use a plan you already pay for, December credits, or your own API keys."
+  description={SITE_DESCRIPTION}
   canonicalUrl="https://trydecember.com/"
   structuredData={[landingFaqJsonLd]}
   showFooterRider
@@ -702,6 +703,8 @@ const pricingPlans = [
 </BaseLayout>
 
 <script>
+  import { shownInstallCommand } from '../lib/install-commands';
+
   // Page Client Scripts
   function initPageScripts() {
     // 1b. Hero video facade: swap thumbnail for the YouTube player on click
@@ -767,10 +770,8 @@ const pricingPlans = [
 
     const triggerInstallCliCopy = async () => {
       try {
-        // Same command as the hero bar shows (curl, PowerShell on Windows, or the user's pick).
-        const cmd =
-          document.querySelector<HTMLElement>('[data-install-cmd]')?.dataset.installCmd ||
-          'curl -fsSL https://trydecember.com/install.sh | bash';
+        // Same command as the hero bar shows (npm on phones; else curl, PowerShell on Windows, or the user's pick).
+        const cmd = shownInstallCommand(document.querySelector<HTMLElement>('[data-install-cmd]'));
         await navigator.clipboard.writeText(cmd);
 
         if (bottomInstallCliIcon) {

@@ -35,7 +35,7 @@ const SAVE_TIMEOUT_MS = 90_000
 const SHORT_TIMEOUT_MS = 20_000
 
 export const NO_PROFILE_MESSAGE =
-    'There is no browser to save yet. Open Chromium on the computer and sign in first.'
+    'There is no browser to save yet. Open Chrome on the computer and sign in first.'
 const SAVE_FAILED_MESSAGE = 'Could not save the logins. Try again.'
 
 /** the user's session with its repository key (404 for a session of someone else) */

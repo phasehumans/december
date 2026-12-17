@@ -16,7 +16,7 @@ export type MessageBlock =
     | { type: 'interrupt' }
     /** ST1-B: the run used all its steps before the task was done; the chat offers Continue */
     | { type: 'step_limit'; limit?: number }
-    /** a SYSTEM row of the session: "You put notes.pdf on the Desktop", "You restarted Chromium" */
+    /** a SYSTEM row of the session: "You put notes.pdf on the Desktop", "You restarted Chrome" */
     | { type: 'notice'; kind: string; text: string; path?: string; minutes?: number }
     | {
           type: 'command'
@@ -96,8 +96,11 @@ export interface ChatMessageProps {
 export interface ChatPromptInputProps {
     value: string
     onChange: (value: string) => void
-    /** the options are what the box shows: speed, plan first and the picked skills */
-    onSubmit: (options?: PromptInputSubmitOptions) => void
+    /**
+     * the options are what the box shows: speed, plan first and the picked skills. the text
+     * is the prompt to send: "/plan <goal>" sends only the goal
+     */
+    onSubmit: (options?: PromptInputSubmitOptions, text?: string) => void
     isApplyingEdit: boolean
     isAuthenticated?: boolean
     onOpenAuth?: () => void

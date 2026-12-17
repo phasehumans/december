@@ -115,7 +115,7 @@ const envSchema = z
         // comma-separated; only these verified accounts can use the admin panel (#624)
         ADMIN_EMAILS: emptyAsUndefined,
         // the web path of the admin panel. only admins are told it (profile.adminPath)
-        // empty means not set, so the ADMIN_PATH= line of .env.example parses
+        // empty means not set, so a blank ADMIN_PATH= line parses
         ADMIN_PATH: z.preprocess(
             (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
             z

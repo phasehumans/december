@@ -606,7 +606,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                             ) : undefined
                         }
                     >
-                        <div className="flex flex-col pb-1 [&>*]:py-2.5 [&>*]:text-[14px]">
+                        <div className="flex flex-col pb-1 [&>*]:py-[7.5px] [&>*]:text-[14px]">
                             {sheetItem
                                 ? sheetItem.side
                                 : plusItems.map((item) => (
@@ -653,7 +653,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                         {configLevel === 'models' ? (
                             modelsLevel.content
                         ) : (
-                            <div className="flex flex-col pb-1 [&>*]:py-2.5 [&>*]:text-[14px]">
+                            <div className="flex flex-col pb-1 [&>*]:py-[7.5px] [&>*]:text-[14px]">
                                 <SourceConfigRow {...modelProps} onOpenAuth={onOpenAuth} />
                                 <ModelConfigRow
                                     {...modelProps}

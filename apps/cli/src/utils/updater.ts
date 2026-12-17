@@ -23,6 +23,8 @@ import { clearVersionCheckCache, fetchLatestFromNpm } from './version-check'
 
 const PACKAGE_NAME = '@trydecember/cli'
 const INSTALL_TIMEOUT_MS = 180_000
+// The standalone binary is about 40 MB, so a slow connection needs more time.
+const BINARY_INSTALL_TIMEOUT_MS = 900_000
 
 /**
  * December ships in two forms. The npm package @trydecember/cli runs on Node and
@@ -74,6 +76,8 @@ export interface UpdateResult {
     isPermissionError?: boolean
     sudoCmd?: string
     permissionHint?: string
+    /** The package manager refuses versions that are newer than its minimum release age */
+    releaseAgeHint?: string
     error?: string
     output?: string
 }
@@ -324,6 +328,16 @@ const isToolMissingError = (errMsg: string, tool: string): boolean => {
     )
 }
 
+/**
+ * npm (min-release-age), pnpm (minimumReleaseAge) and bun (minimumReleaseAge) can
+ * refuse a version until it is some days old. pnpm can do this by default.
+ *   npm:  No matching version found for <pkg> with a date before <date>
+ *   pnpm: ERR_PNPM_NO_MATURE_MATCHING_VERSION
+ *   bun:  (blocked by minimum-release-age: <n> seconds)
+ */
+const isReleaseAgeError = (errMsg: string): boolean =>
+    /with a date before|NO_MATURE_MATCHING_VERSION|minimum-?release-?age/i.test(errMsg)
+
 const isUnderHome = (p: string, homeDir: string): boolean => {
     const rel = path.relative(homeDir, p)
     return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel)
@@ -529,14 +543,16 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
     const { error, stdout, stderr } = await runCommand(
         execFn,
         command,
-        INSTALL_TIMEOUT_MS,
+        method === 'curl' ? BINARY_INSTALL_TIMEOUT_MS : INSTALL_TIMEOUT_MS,
         method === 'curl' ? installerEnv(targetVersion, install.binaryPath) : undefined
     )
 
     if (error) {
-        // The installer prints its reason on stdout and stderr; npm uses stderr.
+        // The installer and pnpm print their reason on stdout; npm and bun use stderr.
         const errMessage = (
-            (method === 'curl' ? [stdout, stderr].join('\n').trim() : stderr) ||
+            (method === 'curl' || method === 'pnpm'
+                ? [stdout, stderr].join('\n').trim()
+                : stderr) ||
             error.message ||
             'Unknown update failure'
         ).trim()
@@ -546,6 +562,13 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
             const msg = `${tool} was not found on your PATH.`
             options?.onError?.(msg, manualCmd)
             return { ...base, success: false, toolMissing: true, verified: false, error: msg }
+        }
+
+        if (method !== 'curl' && isReleaseAgeError(errMessage)) {
+            const msg = `${tool} did not install v${targetVersion}: it is newer than the minimum release age in your ${tool} settings.`
+            const releaseAgeHint = `Your current version still works. Wait until v${targetVersion} is old enough, or exclude ${PACKAGE_NAME} from this ${tool} setting, then run december update again.`
+            options?.onError?.(msg, manualCmd)
+            return { ...base, success: false, verified: false, releaseAgeHint, error: msg }
         }
 
         const isPerm = isPermissionDeniedError(errMessage)

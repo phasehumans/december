@@ -194,19 +194,23 @@ describe('editor helpers', () => {
 })
 
 describe('Explorer', () => {
-    test('always shows on desktop: no hide button, ⌘B does nothing, an old hidden setting is not read', async () => {
+    test('the sidebar icon hides and shows the files, and the choice is kept; an old hidden setting is not read', async () => {
         window.localStorage.setItem(
             'december:editor-explorer:session-1',
             JSON.stringify({ shown: false, width: 300 })
         )
         renderEditor()
         await waitFor(() => expect(row('src')).toBeTruthy())
-        expect(screen.queryByRole('button', { name: 'Hide the Explorer' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Show the Explorer' })).toBeNull()
         // the kept width still holds
         expect(screen.getByTestId('editor-sidebar').style.width).toBe('300px')
-        fireEvent.keyDown(window, { key: 'b', metaKey: true })
-        expect(screen.getByTestId('editor-sidebar')).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', { name: 'Hide files' }))
+        expect(screen.queryByTestId('editor-sidebar')).toBeNull()
+        cleanup()
+        renderEditor()
+        expect(screen.queryByTestId('editor-sidebar')).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Show files' }))
+        expect(screen.getByTestId('editor-sidebar').style.width).toBe('300px')
+        expect(screen.queryByRole('button', { name: 'Show files' })).toBeNull()
     })
 
     test('folders open, arrow keys move and Enter opens a file', async () => {
@@ -487,6 +491,7 @@ describe('Explorer menu', () => {
         rerenderWith({ machineStatus: 'paused', onResume: () => (resumed += 1) })
         const cover = screen.getByTestId('editor-cover')
         expect(within(cover).getByText('The computer is paused')).toBeTruthy()
+        expect(cover.querySelector('svg[data-art="paused"]')).not.toBeNull()
         fireEvent.click(within(cover).getByRole('button', { name: 'Resume' }))
         expect(resumed).toBe(1)
         expect(tree().className).toContain('opacity-60')

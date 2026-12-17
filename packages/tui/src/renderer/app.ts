@@ -4,7 +4,6 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import {
-    CHANGELOG_URL,
     PROVIDER_BILLING_LINKS,
     SkillDiscoveryEngine,
     findModelRecord,
@@ -4576,6 +4575,10 @@ export class DifferentialApp {
         }
 
         if (cmd === 'clear') {
+            if (this.state.isStreaming) {
+                this.showToast('Wait for the current turn to finish, then run /clear.', 'info')
+                return
+            }
             this.state.messages = []
             this.state.contextTokens = 0
             if (this.onClearContextCallback) {
@@ -4590,6 +4593,10 @@ export class DifferentialApp {
         }
 
         if (cmd === 'new') {
+            if (this.state.isStreaming) {
+                this.showToast('Wait for the current turn to finish, then run /new.', 'info')
+                return
+            }
             this.state.messages = []
             this.state.contextTokens = 0
             if (this.onNewContextCallback) {
@@ -4613,6 +4620,10 @@ export class DifferentialApp {
         }
 
         if (cmd === 'fork') {
+            if (this.state.isStreaming) {
+                this.showToast('Wait for the current turn to finish, then run /fork.', 'info')
+                return
+            }
             const forkTarget = args ? args.trim() : undefined
             if (this.onForkContextCallback) {
                 const res = this.onForkContextCallback(forkTarget)
@@ -4692,13 +4703,7 @@ export class DifferentialApp {
             return
         }
 
-        if (cmd === 'changelog') {
-            openBrowserUrl(CHANGELOG_URL)
-            this.showToast('Opened changelog in browser.', 'success')
-            return
-        }
-
-        if (cmd === 'docs' || cmd.startsWith('docs')) {
+        if (cmd === 'docs') {
             const url = 'https://trydecember.com/docs'
             openBrowserUrl(url)
             this.showToast('Opened documentation in browser.', 'success')

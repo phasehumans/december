@@ -505,7 +505,7 @@ export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
     return (
         <div
             data-testid="artifacts-list"
-            className="flex flex-1 min-h-0 flex-col overflow-y-auto bg-[var(--ws-bg,#191919)] px-2 py-2"
+            className="flex flex-1 min-h-0 flex-col overflow-y-auto chat-scrollbar bg-[var(--ws-bg,#191919)] px-2 py-2"
         >
             {plan && <PlanBlock plan={plan} isWorking={isWorking} />}
             {/* NS1-A: the same text as the Plan heading; NS3-B: shown with no plan too */}

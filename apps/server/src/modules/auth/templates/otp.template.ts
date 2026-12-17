@@ -1,6 +1,12 @@
 import { env } from '../../../env'
 
-import { renderBaseEmail } from './base.template'
+import {
+    emailCode,
+    emailHeading,
+    emailNote,
+    emailParagraph,
+    renderBaseEmail,
+} from './base.template'
 
 // 'signup' is a new user verifying their email, 'password_reset' is a user who forgot their password.
 export type OtpType = 'signup' | 'password_reset'
@@ -53,43 +59,12 @@ export const renderOtpEmail = ({
     const description = copy.description
     const securityNotice = copy.notice
 
-    const htmlContent = `
-      <!-- Heading -->
-      <tr>
-        <td style='padding-bottom: 16px; text-align: center;'>
-          <h1 class='text-primary' style='margin: 0; font-size: 20px; font-weight: 600; line-height: 28px; color: #1c1917; letter-spacing: -0.3px;'>
-            ${heading}
-          </h1>
-        </td>
-      </tr>
-      <!-- Body Text -->
-      <tr>
-        <td style='padding-bottom: 24px; text-align: center;'>
-          <p class='text-secondary' style='margin: 0; font-size: 14px; line-height: 22px; color: #57534e;'>
-            ${description}
-          </p>
-        </td>
-      </tr>
-      <!-- OTP Box -->
-      <tr>
-        <td align='center' style='padding-bottom: 24px;'>
-          <div class='otp-box' style='display: inline-block; padding: 14px 28px; background-color: #f5f5f4; border: 1px solid #e7e5e4; border-radius: 10px; color: #1c1917; font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: 8px; font-family: Menlo, Monaco, Consolas, "Courier New", monospace; text-align: center;'>
-            ${otp}
-          </div>
-        </td>
-      </tr>
-      <!-- Expiry & Fallback -->
-      <tr>
-        <td style='padding-bottom: 36px; text-align: center;'>
-          <p class='text-secondary' style='margin: 0; font-size: 13px; line-height: 20px; color: #57534e;'>
-            This code expires in <strong class='text-primary' style='color: #1c1917; font-weight: 600;'>${validFor}</strong>.
-          </p>
-          <p class='text-muted' style='margin: 0; font-size: 12px; line-height: 18px; color: #a8a29e;'>
-            ${securityNotice}
-          </p>
-        </td>
-      </tr>
-    `
+    const htmlContent = [
+        emailHeading(heading),
+        emailParagraph(description),
+        emailCode(otp),
+        emailNote(`This code expires in ${validFor}. ${securityNotice}`),
+    ].join('\n')
 
     const html = renderBaseEmail({
         previewText,
@@ -110,7 +85,7 @@ ${securityNotice}
 
 ---
 December: ${webUrl}
-Questions? Reach out to ${supportEmail}`
+${supportEmail}`
 
     return {
         subject,

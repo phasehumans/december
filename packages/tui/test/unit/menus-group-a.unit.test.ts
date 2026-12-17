@@ -87,10 +87,10 @@ describe('menus group A', () => {
             expect(desc.x).toBe(btw.x + 22)
             expect(buffer.get(desc.x, desc.y)?.fg).toBe(THEME.colors.text)
 
-            const changelog = findText(buffer, '/changelog')!
-            expect(buffer.get(changelog.x, changelog.y)?.fg).toBe(THEME.colors.text)
-            const changelogDesc = findText(buffer, 'Open the changelog in your browser')!
-            expect(buffer.get(changelogDesc.x, changelogDesc.y)?.fg).toBe(THEME.colors.muted)
+            const check = findText(buffer, '/check')!
+            expect(buffer.get(check.x, check.y)?.fg).toBe(THEME.colors.text)
+            const checkDesc = findText(buffer, 'Check keys, settings, MCP servers, skills')!
+            expect(buffer.get(checkDesc.x, checkDesc.y)?.fg).toBe(THEME.colors.muted)
 
             const more = findText(buffer, 'more')!
             expect(buffer.get(more.x, more.y)?.fg).toBe(THEME.colors.dim)

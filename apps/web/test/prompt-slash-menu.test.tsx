@@ -8,7 +8,7 @@ if (!globalThis.document) {
 }
 
 // load react-dom and the app only after the dom exists, or react skips its input events
-const { render, screen, fireEvent, cleanup, within, waitFor } =
+const { act, render, screen, fireEvent, cleanup, within, waitFor } =
     await import('@testing-library/react')
 const { MemoryRouter, useLocation } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
@@ -147,10 +147,10 @@ const SessionSender: React.FC<{ sessionId: string }> = ({ sessionId }) => {
             value={value}
             onChange={setValue}
             isAuthenticated
-            onSubmit={(options?: any) => {
+            onSubmit={(options?: any, text = value) => {
                 void generationAPI.applyProjectEdit({
                     sessionId,
-                    prompt: value,
+                    prompt: text,
                     model: options?.model,
                     provider: options?.provider,
                     billingSource: options?.billingSource,
@@ -407,17 +407,14 @@ describe('slash menu on Home', () => {
         expect(screen.getByTestId('location').textContent).toBe('/settings/connections/mcps')
     })
 
-    test('/help and /keybindings open the help panel on their tab', () => {
+    test('/help opens the help panel', () => {
         wrap(<HomeBox />)
-        type('/keyb')
+        type('/help')
         press('Enter')
-        expect(screen.getByRole('tab', { name: 'Shortcuts' }).getAttribute('aria-selected')).toBe(
-            'true'
-        )
-        expect(screen.getByText('Ctrl K')).not.toBeNull()
-
-        fireEvent.click(screen.getByRole('tab', { name: 'Commands' }))
         expect(screen.getByText('Check your setup')).not.toBeNull()
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Shortcuts' }))
+        expect(screen.getByText('Ctrl K')).not.toBeNull()
     })
 
     test('/check shows the one answer from the server', async () => {
@@ -840,6 +837,37 @@ describe('slash menu with saved skills', () => {
         expect(usePromptConfig.getState().values.planFirst).toBe(false)
     })
 
+    test('/<skill> <text> sends the text with the skill', () => {
+        const onSubmit = mock((_prompt: string, _options?: any) => {})
+        wrap(<HomeBox onSubmit={onSubmit} />)
+        type('/write-tests for the cart')
+        press('Enter')
+        const [prompt, options] = onSubmit.mock.calls[0]!
+        expect(prompt).toBe('for the cart')
+        expect(options.runConfig.skills).toEqual(['write-tests'])
+    })
+
+    test('/effort high sets the level, and an unknown level opens the list', () => {
+        wrap(<HomeBox />)
+        type('/effort high')
+        press('Enter')
+        expect(useModelSelection.getState().level).toBe('high')
+        expect(box().value).toBe('')
+
+        type('/effort turbo')
+        press('Enter')
+        expect(list().getByText('Medium')).not.toBeNull()
+    })
+
+    test('a session command on Home is not sent as a prompt', () => {
+        const onSubmit = mock(() => {})
+        wrap(<HomeBox onSubmit={onSubmit} />)
+        type('/clear ')
+        press('Enter')
+        expect(screen.getByText('Open a session to use /clear.')).not.toBeNull()
+        expect(onSubmit).not.toHaveBeenCalled()
+    })
+
     test('a slash in the middle of a sentence lists only skills', () => {
         wrap(<HomeBox />)
         type('fix the login bug and /wri')
@@ -855,7 +883,62 @@ describe('slash menu in a session', () => {
         expect(list().getByText('/rename')).not.toBeNull()
         expect(list().getByText('/diff')).not.toBeNull()
         expect(list().getByText('/tasks')).not.toBeNull()
-        expect(list().getByText('/exit')).not.toBeNull()
+        expect(list().queryByText('/exit')).toBeNull()
+    })
+
+    test('/plan <goal> sends only the goal, planned first, and the next message is normal', async () => {
+        const sent = capturePrompts()
+        wrap(<SessionSender sessionId="session-1" />)
+        type('/plan add a cart')
+        press('Enter')
+        await waitFor(() => expect(sent).toHaveLength(1))
+        expect(sent[0].prompt).toBe('add a cart')
+        expect(sent[0].planFirst).toBe(true)
+
+        type('now the tests')
+        press('Enter')
+        await waitFor(() => expect(sent).toHaveLength(2))
+        expect(sent[1].planFirst).toBe(false)
+    })
+
+    test('a command with a space after it runs and is not sent as a prompt', async () => {
+        useAppStore.setState({ activeProjectId: 'session-1' })
+        const clear = spyOn(sessionAPI, 'clearSession').mockResolvedValue({} as never)
+        const onSubmit = mock(() => {})
+        wrap(<SessionBox onSubmit={onSubmit} />)
+        type('/clear ')
+        press('Enter')
+        await waitFor(() => expect(clear).toHaveBeenCalledWith('session-1'))
+        expect(box().value).toBe('')
+        expect(onSubmit).not.toHaveBeenCalled()
+        useAppStore.setState({ activeProjectId: null })
+    })
+
+    test('/review in a session says where it works and sends nothing', () => {
+        const onSubmit = mock(() => {})
+        wrap(<SessionBox onSubmit={onSubmit} />)
+        type('/review https://github.com/acme/shop/pull/42')
+        press('Enter')
+        expect(screen.getByText('/review works on Home only.')).not.toBeNull()
+        expect(onSubmit).not.toHaveBeenCalled()
+    })
+
+    test('an answer that comes after Esc does not open the menu again', async () => {
+        useAppStore.setState({ activeProjectId: 'session-1' })
+        let answer: (value: { answer: string }) => void = () => {}
+        spyOn(sessionAPI, 'askSideQuestion').mockReturnValue(
+            new Promise((resolve) => {
+                answer = resolve
+            })
+        )
+        wrap(<SessionBox />)
+        type('/btw why?')
+        press('Enter')
+        expect(screen.getByRole('listbox')).not.toBeNull()
+        press('Escape')
+        await act(async () => answer({ answer: 'Because.' }))
+        expect(screen.queryByText('Because.')).toBeNull()
+        useAppStore.setState({ activeProjectId: null })
     })
 
     test('/rename with a title renames the session and is not sent as a prompt', async () => {

@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test'
 
 import {
     buildSlashItems,
+    findPickOption,
     parseRenameCommand,
     parseSlashToken,
+    parseTypedCommand,
     replaceSlashToken,
     type SlashSkill,
 } from './slashModel'
@@ -54,7 +56,7 @@ describe('buildSlashItems', () => {
         expect(home.slice(0, 4)).toEqual(['plan', 'effort', 'model', 'switch'])
         expect(home.indexOf('resume')).toBeLessThan(home.indexOf('mcp'))
         expect(home.indexOf('settings')).toBeLessThan(home.indexOf('help'))
-        expect(home.slice(-1)).toEqual(['update'])
+        expect(home.slice(-1)).toEqual(['feedback'])
     })
 
     test('Home has /plan, /effort and /skills, and no session commands', () => {
@@ -69,8 +71,15 @@ describe('buildSlashItems', () => {
 
     test('a session adds the session commands', () => {
         expect(names(build({ scope: 'session' }))).toEqual(
-            expect.arrayContaining(['new', 'rename', 'copy', 'diff', 'tasks', 'exit'])
+            expect.arrayContaining(['new', 'rename', 'copy', 'diff', 'tasks', 'clear'])
         )
+    })
+
+    test('commands that only repeat another one are not listed', () => {
+        const all = [...names(build()), ...names(build({ scope: 'session' }))]
+        for (const name of ['exit', 'login', 'update', 'keybindings', 'changelog']) {
+            expect(all).not.toContain(name)
+        }
     })
 
     test('the skills follow the commands, plugin skills last', () => {
@@ -132,5 +141,29 @@ describe('parseRenameCommand', () => {
     test('a normal prompt is not a rename', () => {
         expect(parseRenameCommand('please /rename this')).toBeNull()
         expect(parseRenameCommand('/renamed')).toBeNull()
+    })
+})
+
+describe('parseTypedCommand', () => {
+    test('reads the name and the text after it', () => {
+        expect(parseTypedCommand('/Plan add a cart\nand tests')).toEqual({
+            name: 'plan',
+            arg: 'add a cart\nand tests',
+        })
+        expect(parseTypedCommand('/clear ')).toEqual({ name: 'clear', arg: '' })
+    })
+
+    test('a path or a slash later in the text is not a command', () => {
+        expect(parseTypedCommand('/usr/bin is missing')).toBeNull()
+        expect(parseTypedCommand('run /clear')).toBeNull()
+    })
+})
+
+describe('findPickOption', () => {
+    const levels = [{ label: 'Extra high' }, { label: 'High' }]
+    test('the same label wins over part of a label', () => {
+        expect(findPickOption(levels, 'high')).toBe(levels[1])
+        expect(findPickOption(levels, 'extra')).toBe(levels[0])
+        expect(findPickOption(levels, 'low')).toBeUndefined()
     })
 })

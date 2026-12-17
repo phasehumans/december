@@ -1,6 +1,7 @@
 import React from 'react'
 
 import { Explorer, type ExplorerProps } from './Explorer'
+import { FilesToggle } from './FilesToggle'
 
 import { clampExplorerWidth, EXPLORER_DEFAULT_WIDTH } from '@/features/preview/lib/editorTabs'
 import { toCssPx } from '@/shared/lib/pageZoom'
@@ -8,14 +9,15 @@ import { cn } from '@/shared/lib/utils'
 
 /**
  * The left side of the Editor (I1): the Explorer under a plain "Files" heading (the Search
- * view was removed, 2026-12-14). Its right edge drags to set the width (140-360 px).
+ * view was removed, 2026-12-14), with the icon that hides it. Its right edge drags to set the width (140-360 px).
  */
 export const EditorSidebar: React.FC<{
     width: number
     /** while dragging; `done` once the drag ends, so the width is kept */
     onWidthChange: (width: number, done: boolean) => void
+    onHide: () => void
     explorer: Omit<ExplorerProps, 'variant' | 'heading'>
-}> = ({ width, onWidthChange, explorer }) => {
+}> = ({ width, onWidthChange, onHide, explorer }) => {
     const [isDragging, setIsDragging] = React.useState(false)
 
     const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -50,9 +52,12 @@ export const EditorSidebar: React.FC<{
                 {...explorer}
                 variant="desktop"
                 heading={
-                    <span className="px-1 text-[12px] font-medium text-[#8E8D8C] select-none">
-                        Files
-                    </span>
+                    <>
+                        <span className="flex-1 min-w-0 px-1 text-[12px] font-medium text-[#8E8D8C] select-none">
+                            Files
+                        </span>
+                        <FilesToggle shown onToggle={onHide} />
+                    </>
                 }
             />
             <div

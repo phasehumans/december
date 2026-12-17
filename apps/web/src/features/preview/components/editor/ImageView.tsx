@@ -58,7 +58,7 @@ export const ImageView: React.FC<{ sessionId?: string; path: string; enabled: bo
     return (
         <div
             data-testid="editor-image"
-            className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 p-6 overflow-auto"
+            className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 p-6 overflow-auto chat-scrollbar"
         >
             <div style={CHECKER_STYLE} className="max-w-full max-h-[calc(100%-32px)] flex">
                 <img

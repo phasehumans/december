@@ -377,7 +377,10 @@ export const ComputerNote: React.FC<{ text: string }> = ({ text }) => (
     </div>
 )
 
-/** RC12-A: drag a box on the screen; Add to chat sends the picture of it */
+/**
+ * RC12-A: drag a box on the screen; Add to chat sends the picture of it. Until there is a box,
+ * a bar at the top says what to do and has Cancel (phones have no Esc)
+ */
 export const SelectAreaLayer: React.FC<{
     onDone: (drag: { x1: number; y1: number; x2: number; y2: number }) => void
     onCancel: () => void
@@ -417,11 +420,13 @@ export const SelectAreaLayer: React.FC<{
           }
         : null
 
+    const hasBox = Boolean(box && box.width > 4 && box.height > 4)
+
     return (
         <div
             ref={layerRef}
             data-testid="computer-select-area"
-            className="absolute inset-0 z-20 cursor-crosshair bg-black/20"
+            className="absolute inset-0 z-20 cursor-crosshair touch-none bg-black/20"
             onPointerDown={(event) => {
                 if ((event.target as HTMLElement).closest('button')) return
                 const at = pointAt(event)
@@ -435,14 +440,31 @@ export const SelectAreaLayer: React.FC<{
                 setDrag((prev) => (prev ? { ...prev, x2: at.x, y2: at.y } : prev))
             }}
             onPointerUp={() => setIsDragging(false)}
+            onPointerCancel={() => setIsDragging(false)}
         >
+            {!isDragging && !hasBox && (
+                // a drag can start on the words; only Cancel takes the click
+                <div
+                    data-testid="select-area-bar"
+                    className="pointer-events-none absolute left-1/2 top-2.5 flex -translate-x-1/2 items-center gap-2 rounded-[7px] bg-[#262626] py-1 pl-2.5 pr-1 text-[12px] whitespace-nowrap text-[#D6D5D4] select-none"
+                >
+                    Drag to select an area
+                    <button
+                        type="button"
+                        onClick={onCancel}
+                        className="pointer-events-auto rounded-[5px] px-2 py-0.5 font-medium text-white hover:bg-white/[0.08] outline-none focus-visible:bg-white/[0.08] cursor-pointer"
+                    >
+                        Cancel
+                    </button>
+                </div>
+            )}
             {box && (
                 <div
                     className="absolute border-2 border-[#87B2F4] bg-[#87B2F4]/10"
                     style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
                 />
             )}
-            {box && !isDragging && box.width > 4 && box.height > 4 && (
+            {box && !isDragging && hasBox && (
                 <div
                     className="absolute flex gap-1.5"
                     style={{ left: box.left, top: box.top + box.height + 6 }}

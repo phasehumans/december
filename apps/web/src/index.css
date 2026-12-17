@@ -208,6 +208,40 @@
 .chat-scrollbar::-webkit-scrollbar-corner {
     background: transparent !important;
 }
+/* Firefox has no ::-webkit-scrollbar. Not for Chrome: these would turn the rules above off */
+@supports not selector(::-webkit-scrollbar) {
+    .chat-scrollbar {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+    }
+}
+
+/* the Terminal draws its own scrollbar: the same 2px thumb, with xterm's wider grab area */
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+    background: transparent !important;
+}
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 2px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.2);
+}
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover::after,
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active::after {
+    background: rgba(255, 255, 255, 0.4);
+}
+[data-scrolls] .xterm .xterm-scrollable-element > .scrollbar.vertical {
+    /* xterm's .invisible class is Tailwind's too */
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    /* above the text, as xterm's own .visible */
+    z-index: 11;
+}
 .dot-pattern {
     background-image: radial-gradient(#454545 1.5px, transparent 1.5px);
     background-size: 24px 24px;

@@ -212,6 +212,7 @@ export type ListArtKind =
     | 'terminal'
     | 'artifacts'
     | 'editor'
+    | 'paused'
     | 'commands'
 
 const circlePath = (cx: number, cy: number, r: number) =>
@@ -335,15 +336,14 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
             'M53.3 58.5L112.2 24.5L116.2 31.5L109.3 35.5L113.8 43.3L106.9 47.3L102.4 39.5L95.4 43.5L98.4 48.7L93.2 51.7L90.2 46.5L57.3 65.5',
         ],
     },
-    // settings, no computer runs now (review S3-B): a monitor that is off
+    // settings, no computer runs now (computer settings review D1-D): a laptop asleep, with
+    // a moon on its screen
     sandbox: {
         lines: [
-            roundRectPath(16, 12, 96, 66, 9),
-            'M56 78l-3 16',
-            'M72 78l3 16',
-            'M40 96h48',
-            'M64 32v13',
-            'M54.5 37.5a13.5 13.5 0 1 0 19 0',
+            'M30 22h68a7 7 0 0 1 7 7v45H23V29a7 7 0 0 1 7-7Z',
+            'M23 74L10 90a3 3 0 0 0 3 5H115a3 3 0 0 0 3-5L105 74',
+            'M52 88h24',
+            'M70 35a13 13 0 1 0 9 21a15 15 0 0 1-9-21Z',
         ],
     },
     // settings, no payments yet (review S4-B): a receipt with a label and an amount on each
@@ -415,6 +415,19 @@ const LIST_ART: Record<ListArtKind, ListArtShapes> = {
         lines: [roundRectPath(10, 18, 108, 76, 10), 'M10 36h108', 'M24 52h40', 'M34 64h52'],
         dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
         dashed: ['M34 78h34'],
+    },
+    // Editor and Terminal of a paused computer: the code window asleep, with the moon of the
+    // laptop in Computer settings
+    paused: {
+        lines: [
+            roundRectPath(10, 18, 108, 76, 10),
+            'M10 36h108',
+            'M24 52h26',
+            'M32 64h30',
+            'M32 76h20',
+            'M94 51a13 13 0 1 0 9 21a15 15 0 0 1-9-21Z',
+        ],
+        dots: [circlePath(22, 27, 2.4), circlePath(32, 27, 2.4), circlePath(42, 27, 2.4)],
     },
     // the agent ran no commands yet (D6): a terminal window with its lines not written
     commands: {

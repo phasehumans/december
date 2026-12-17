@@ -438,13 +438,13 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                 )}
                 {view.kind !== 'agent' && shown === 'starting' && (
                     <div className="absolute inset-0 flex">
-                        {/* a cover over the shell has no drawing (review W1-A, W2-A) */}
+                        {/* it ends by itself: a spinner, no drawing (review W2-A) */}
                         <WorkspaceCoverState title="Starting the computer…" isBusy />
                     </div>
                 )}
                 {view.kind !== 'agent' && shown === 'paused' && (
                     <div className="absolute inset-0 flex">
-                        <WorkspaceCoverState title="The computer is paused">
+                        <WorkspaceCoverState art="paused" title="The computer is paused">
                             {onResume && (
                                 <button
                                     type="button"

@@ -4,8 +4,7 @@ import { writeToClipboard } from '../utils/clipboard'
 
 import type { Command } from './types'
 
-// most commands are forwarded to the differential screen (voice goes to the input bar),
-// so their handler does nothing here
+// most commands are forwarded to the differential screen, so their handler does nothing here
 const forwarded = () => {
     // forwarded to differential screen
 }
@@ -69,7 +68,7 @@ const ACTIONS: Partial<Record<CommandName, NonNullable<Command['action']>>> = {
 }
 
 // names, descriptions and argument hints come from the shared list in @december/shared/commands
-// a web-only command (/review) is left out
+// the web-only commands (/review, /voice) are left out
 export const COMMANDS: Command[] = COMMAND_LIST.filter(
     (info) => !('webOnly' in info && info.webOnly)
 ).map((info) => {

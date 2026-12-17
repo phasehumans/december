@@ -20,7 +20,7 @@ const SEND_KEY_OPTIONS: { value: SendKey; label: string }[] = [
 /**
  * Preferences, a section of the Account page (N10-B): how the app behaves for this person.
  * Each change is saved in this browser and on the account (#636), so every device gets it.
- * The shortcut list is the one that /keybindings opens (N12-A).
+ * The shortcut list is the one that Ctrl / opens (N12-A).
  */
 export const AccountPreferencesSection: React.FC = () => {
     const sendKey = usePreferences((s) => s.sendKey)

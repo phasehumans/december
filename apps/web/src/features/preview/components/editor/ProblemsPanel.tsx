@@ -184,7 +184,7 @@ export const ProblemsPanel: React.FC<{
                     <X className="w-3.5 h-3.5" />
                 </button>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-1 [scrollbar-width:thin] [scrollbar-color:#333_transparent]">
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-1 chat-scrollbar">
                 {body}
             </div>
         </section>

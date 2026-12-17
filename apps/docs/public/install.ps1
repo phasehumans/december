@@ -12,7 +12,10 @@
 #   DECEMBER_DOWNLOAD_BASE    other download location (default: GitHub Releases)
 #   DECEMBER_NONINTERACTIVE   set to 1 to exit with code 1 on failure (for scripts and CI)
 #
-# This file must run on Windows PowerShell 5.1 and must stay ASCII only.
+# This file must run on Windows PowerShell 5.1 and must stay ASCII only. It must also
+# run with the default "Restricted" execution policy, which blocks every .ps1 file:
+# call npm.cmd (not npm, which finds npm.ps1) and do not use script modules
+# (Expand-Archive, Get-FileHash).
 
 function Install-December {
     $ErrorActionPreference = "Stop"
@@ -57,11 +60,18 @@ function Install-December {
         if ($ok) { throw "december-install-done" } else { throw "december-install-failed" }
     }
 
+    # Runs a program and returns its output. With "Stop", Windows PowerShell turns
+    # each stderr line of a redirected program into an error, also for a warning.
+    function Get-ProgramOutput($exe, [string[]]$exeArgs) {
+        $ErrorActionPreference = "Continue"
+        & $exe @exeArgs 2>$null
+    }
+
     function Test-NodeUsable {
         if (-not (Get-Command node -ErrorAction SilentlyContinue)) { return $false }
-        if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { return $false }
+        if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { return $false }
         try {
-            $major = [int](& node -p "process.versions.node.split('.')[0]" 2>$null)
+            $major = [int](Get-ProgramOutput "node" @("-p", "process.versions.node.split('.')[0]"))
             return $major -ge $MinNodeMajor
         } catch {
             return $false
@@ -74,13 +84,21 @@ function Install-December {
         if (Test-NodeUsable) {
             Log-Tree "Node.js $(& node -v) found: installing the npm package instead..."
             Log-Space
-            & npm install -g $NpmSpec
+            & npm.cmd install -g $NpmSpec
             if ($LASTEXITCODE -eq 0) {
                 Log-Space
                 Log-Step "december installed with npm"
                 Log-Space
                 Log-Tree "To get started:"
-                Log-Cmd "december"
+                # npm also writes december.ps1, and PowerShell prefers it over december.cmd.
+                if ("$(Get-ExecutionPolicy)" -in @("Restricted", "AllSigned")) {
+                    Log-Cmd "december.cmd"
+                    Log-Space
+                    Log-Tree "PowerShell blocks scripts on this machine. To use the short name, run this once:"
+                    Log-Cmd "Set-ExecutionPolicy RemoteSigned -Scope CurrentUser"
+                } else {
+                    Log-Cmd "december"
+                }
                 Stop-Install $true
             }
             Log-Space
@@ -90,7 +108,7 @@ function Install-December {
         Log-Space
         Log-Error "December has no binary for this machine, and Node.js $MinNodeMajor or later was not found."
         Log-Tree "Install Node.js $MinNodeMajor or later, then run:"
-        Log-Cmd "npm install -g $NpmSpec"
+        Log-Cmd "npm.cmd install -g $NpmSpec"
         Stop-Install $false
     }
 
@@ -163,7 +181,14 @@ function Install-December {
                 break
             }
         }
-        $Actual = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLower()
+        $Sha = [Security.Cryptography.SHA256]::Create()
+        $Stream = [IO.File]::OpenRead($ZipPath)
+        try {
+            $Actual = [BitConverter]::ToString($Sha.ComputeHash($Stream)).Replace("-", "").ToLower()
+        } finally {
+            $Stream.Dispose()
+            $Sha.Dispose()
+        }
         if (-not $Expected -or $Expected -ne $Actual) {
             Log-Space
             Log-Error "Checksum does not match for $Archive. Nothing was installed."
@@ -173,8 +198,10 @@ function Install-December {
         }
         Log-Tree "checksum verified"
 
-        Expand-Archive -Path $ZipPath -DestinationPath $TempDir -Force
-        $NewExe = Join-Path $TempDir "december.exe"
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $UnpackDir = Join-Path $TempDir "unpacked"
+        [IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $UnpackDir)
+        $NewExe = Join-Path $UnpackDir "december.exe"
         if (-not (Test-Path $NewExe)) {
             Log-Space
             Log-Error "The archive does not contain december.exe. Nothing was installed."
@@ -184,7 +211,7 @@ function Install-December {
         # Start the new binary once before it replaces the installed one.
         $InstalledVersion = ""
         try {
-            $out = & $NewExe --version 2>$null
+            $out = Get-ProgramOutput $NewExe @("--version")
             if ($LASTEXITCODE -eq 0 -and $out) { $InstalledVersion = ("$out" -split "\r?\n")[0].Trim().TrimStart("v") }
         } catch {
             $InstalledVersion = ""
@@ -216,15 +243,27 @@ function Install-December {
 
         $NeedsNewTerminal = $false
         if ($env:DECEMBER_NO_MODIFY_PATH -ne "1") {
-            $UserPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-            $entries = @()
-            if ($UserPath) { $entries = $UserPath -split ";" | Where-Object { $_ } }
-            $present = $entries | Where-Object { $_.TrimEnd("\") -ieq $InstallDir.TrimEnd("\") }
-            if (-not $present) {
-                $NewUserPath = (@($entries) + $InstallDir) -join ";"
-                [Environment]::SetEnvironmentVariable("PATH", $NewUserPath, "User")
-                Log-Tree "added $InstallDir to your user PATH"
-                $NeedsNewTerminal = $true
+            # Read the PATH without expanding it: entries such as %USERPROFILE%\bin must
+            # stay as they are when the value is written back.
+            $EnvKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+            try {
+                $UserPath = "$($EnvKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames))"
+                $entries = @($UserPath -split ";" | Where-Object { $_ })
+                $present = $entries | Where-Object {
+                    [Environment]::ExpandEnvironmentVariables($_).TrimEnd("\") -ieq $InstallDir.TrimEnd("\")
+                }
+                if (-not $present) {
+                    $NewUserPath = ($entries + $InstallDir) -join ";"
+                    $EnvKey.SetValue("Path", $NewUserPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                    # A registry write tells nobody. Setting and removing a user variable
+                    # makes Windows announce the change, so new terminals get the PATH.
+                    [Environment]::SetEnvironmentVariable("DECEMBER_PATH_REFRESH", "1", "User")
+                    [Environment]::SetEnvironmentVariable("DECEMBER_PATH_REFRESH", $null, "User")
+                    Log-Tree "added $InstallDir to your user PATH"
+                    $NeedsNewTerminal = $true
+                }
+            } finally {
+                $EnvKey.Dispose()
             }
             if (-not (($env:PATH -split ";") | Where-Object { $_.TrimEnd("\") -ieq $InstallDir.TrimEnd("\") })) {
                 $env:PATH = "$env:PATH;$InstallDir"

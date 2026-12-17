@@ -17,3 +17,12 @@ export const INSTALL_COMMANDS = [
         cmd: 'npm install -g @trydecember/cli',
     },
 ] as const
+
+/** Phones (below the sm breakpoint) always show and copy the npm command. */
+export const PHONE_INSTALL_COMMAND = INSTALL_COMMANDS[2].cmd
+
+/** Browser only: the command that the install bar shows now. */
+export const shownInstallCommand = (bar: HTMLElement | null): string => {
+    if (!window.matchMedia('(min-width: 640px)').matches) return PHONE_INSTALL_COMMAND
+    return bar?.dataset.installCmd || INSTALL_COMMANDS[0].cmd
+}

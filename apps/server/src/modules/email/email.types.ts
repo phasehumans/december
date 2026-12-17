@@ -20,6 +20,10 @@ export type SendMessageEmailParams = {
     subject: string
     // plain text, rendered into the december email layout
     body: string
+    heading?: string
+    button?: { label: string; url: string }
+    // a small grey line under the button
+    note?: string
     footerLinks?: Array<{ label: string; url: string }>
 }
 

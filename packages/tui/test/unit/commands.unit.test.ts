@@ -133,14 +133,15 @@ describe('/ask command', () => {
     })
 })
 
-describe('/changelog and /docs commands', () => {
-    test('should define /changelog command forwarded to chat screen', () => {
-        const changelogCmd = COMMANDS.find((c) => c.name === 'changelog')
-        expect(changelogCmd).toBeDefined()
-        expect(changelogCmd?.value).toBe('/changelog')
-        expect(changelogCmd?.description).toContain('Open the changelog in your browser')
+describe('removed commands', () => {
+    test('/changelog is gone, and /voice is for the web only', () => {
+        const names = COMMANDS.map((c) => c.name)
+        expect(names).not.toContain('changelog')
+        expect(names).not.toContain('voice')
     })
+})
 
+describe('/docs and the other forwarded commands', () => {
     test('should define /docs command forwarded to chat screen', () => {
         const docsCmd = COMMANDS.find((c) => c.name === 'docs')
         expect(docsCmd).toBeDefined()

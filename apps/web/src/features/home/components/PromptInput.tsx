@@ -515,13 +515,13 @@ export const PromptInput: React.FC<
                     </div>
                 )}
 
-                {attachmentNote && (
-                    // a refused file: one grey line, as the session box shows a note
+                {(attachmentNote || slash.note) && (
+                    // a refused file or the result of a command: one grey line, as the session box shows a note
                     <div
                         role="status"
                         className="px-5 pb-1.5 text-[12.5px] text-[#8F8E8D] animate-popover-in"
                     >
-                        {attachmentNote}
+                        {attachmentNote || slash.note}
                     </div>
                 )}
 

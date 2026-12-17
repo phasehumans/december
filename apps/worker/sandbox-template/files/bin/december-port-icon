@@ -57,7 +57,7 @@ case "$action" in
 Type=Application
 Version=1.0
 Name=$name :$port
-Comment=http://localhost:$port in Chromium
+Comment=http://localhost:$port in Chrome
 Exec=december-open chromium http://localhost:$port
 Icon=december-app
 Terminal=false

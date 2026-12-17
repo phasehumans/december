@@ -145,6 +145,12 @@ export async function handleUpdateCommand(options?: {
         }
         reporter.space()
         reporter.step('update failed')
+    } else if (result.releaseAgeHint) {
+        reporter.error(result.error || 'the new version is too recent for your settings')
+        reporter.space()
+        reporter.tree(result.releaseAgeHint)
+        reporter.space()
+        reporter.step('update failed')
     } else {
         reporter.error(`update failed via ${result.method}: ${result.error || 'unknown error'}`)
         reporter.space()
@@ -249,6 +255,18 @@ export function formatUpdateNotice(result: import('../utils/updater').UpdateResu
                 hint:
                     result.permissionHint ||
                     `Run this in your terminal: \`${result.sudoCmd || result.manualCmd}\``,
+            },
+        }
+    }
+
+    if (result.releaseAgeHint) {
+        return {
+            toast: `v${result.targetVersion} is too new for your ${result.method} settings.`,
+            variant: 'error',
+            message: {
+                role: 'error',
+                content: result.error || 'The new version is too recent for your settings.',
+                hint: result.releaseAgeHint,
             },
         }
     }

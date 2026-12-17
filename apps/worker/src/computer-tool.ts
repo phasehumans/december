@@ -71,7 +71,7 @@ const SETTLE_MS = 400
 const OPEN_APP_SETTLE_MS = 1500
 
 export const COMPUTER_APPS = {
-    chromium: 'Chromium',
+    chromium: 'Chrome',
     files: 'Files',
     terminal: 'Terminal',
     'text-editor': 'Text Editor',
@@ -907,7 +907,7 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
             'Use the screen of the sandbox (a Linux desktop) with the mouse and the keyboard. ' +
             'Every action but wait returns a new screenshot; x and y are pixels of that screenshot (1024x768 unless a result gives another size). ' +
             'Use browser_action for web pages first; use computer for what it cannot do: file pickers, native dialogs, canvas apps, desktop apps. ' +
-            'open_app starts chromium, files, terminal, text-editor, image-viewer or pdf-viewer, with a url or path in target.',
+            'open_app starts chromium (shown as Chrome), files, terminal, text-editor, image-viewer or pdf-viewer, with a url or path in target.',
         inputSchema: COMPUTER_SCHEMA,
         executionMode: 'sequential',
         execute: async (input, context): Promise<string | ToolOutput> => {

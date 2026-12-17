@@ -2,7 +2,8 @@
 // Install command bar with copy button, on the landing page hero.
 // The page starts with the curl command. On Windows the script below changes it to
 // the PowerShell command. The small arrow opens a list to pick another command.
-import { INSTALL_COMMANDS } from '../lib/install-commands';
+// Phones (below sm) always show the npm command, with no list.
+import { INSTALL_COMMANDS, PHONE_INSTALL_COMMAND } from '../lib/install-commands';
 
 interface Props {
   class?: string;
@@ -23,7 +24,8 @@ const cmd = INSTALL_COMMANDS[0].cmd;
       title="Click to copy command"
     >
       <span class="text-[#090a0f] select-none font-semibold shrink-0">$</span>
-      <span data-install-text class="font-normal text-[#0f172a] truncate">{cmd}</span>
+      <span data-install-phone-text class="sm:hidden font-normal text-[#0f172a] truncate">{PHONE_INSTALL_COMMAND}</span>
+      <span data-install-text class="hidden sm:block font-normal text-[#0f172a] truncate">{cmd}</span>
     </button>
 
     <div class="flex items-center gap-1 ml-2 shrink-0">
@@ -42,7 +44,7 @@ const cmd = INSTALL_COMMANDS[0].cmd;
       <button
         type="button"
         data-install-toggle
-        class="w-7 h-7 flex items-center justify-center text-[#64748b] hover:text-[#090a0f] hover:bg-[#f8fafc] transition-colors cursor-pointer focus:outline-none rounded-[2px]"
+        class="w-7 h-7 hidden sm:flex items-center justify-center text-[#64748b] hover:text-[#090a0f] hover:bg-[#f8fafc] transition-colors cursor-pointer focus:outline-none rounded-[2px]"
         title="Other install commands"
         aria-label="Other install commands"
         aria-haspopup="menu"
@@ -58,7 +60,7 @@ const cmd = INSTALL_COMMANDS[0].cmd;
     data-install-menu
     role="menu"
     hidden
-    class="absolute right-0 top-full z-30 mt-1 min-w-[170px] border border-[#e2e8f0] bg-white py-1 shadow-sm"
+    class="max-sm:hidden absolute right-0 top-full z-30 mt-1 min-w-[170px] border border-[#e2e8f0] bg-white py-1 shadow-sm"
   >
     {
       INSTALL_COMMANDS.map((option) => (
@@ -78,6 +80,8 @@ const cmd = INSTALL_COMMANDS[0].cmd;
 </div>
 
 <script>
+  import { shownInstallCommand } from '../lib/install-commands';
+
   const COPY_ICON =
     '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>';
   const CHECK_ICON = '<polyline points="20 6 9 17 4 12"></polyline>';
@@ -133,7 +137,7 @@ const cmd = INSTALL_COMMANDS[0].cmd;
 
       const copy = async () => {
         try {
-          await navigator.clipboard.writeText(bar.dataset.installCmd ?? '');
+          await navigator.clipboard.writeText(shownInstallCommand(bar));
           if (icon) {
             icon.innerHTML = CHECK_ICON;
             setTimeout(() => {

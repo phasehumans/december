@@ -10,6 +10,7 @@ if (!globalThis.document) {
 const { render, screen, cleanup, fireEvent, waitFor, within, act } =
     await import('@testing-library/react')
 
+const { MemoryRouter } = await import('react-router-dom')
 const { setConnectionsDemo } = await import('../src/features/connections/lib/connectionsDemo')
 const { sandboxAPI } = await import('../src/features/profile/api/sandbox')
 const { profileAPI } = await import('../src/features/profile/api/profile')
@@ -30,7 +31,7 @@ const wrap = (ui: React.ReactNode) =>
         <QueryClientProvider
             client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
         >
-            {ui}
+            <MemoryRouter>{ui}</MemoryRouter>
         </QueryClientProvider>
     )
 
@@ -207,12 +208,12 @@ describe('sandbox settings page (#637)', () => {
             ).toEqual(['add-csv-export', 'acme/api', 'Starting', '$0.03', 'Stop'])
 
             // the header band: columns on desktop, two labels on phones
-            const columns = screen.getByText('Stops').parentElement as HTMLElement
+            const columns = screen.getByText('Status').parentElement as HTMLElement
             expect(columns.className.split(/\s+/)).toContain('hidden')
             expect(Array.from(columns.children).map((cell) => cell.textContent)).toEqual([
                 'Session',
                 'Repository',
-                'Stops',
+                'Status',
                 'Cost',
                 '',
             ])
@@ -220,7 +221,7 @@ describe('sandbox settings page (#637)', () => {
             expect(labels.className.split(/\s+/)).toContain('lg:hidden')
             expect(Array.from(labels.children).map((cell) => cell.textContent)).toEqual([
                 'Session / Repository',
-                'Stops / Cost',
+                'Cost / Status',
             ])
         })
 
@@ -265,7 +266,7 @@ describe('sandbox settings page (#637)', () => {
             expect(within(row).getAllByText('2 h 5 min')).toHaveLength(2)
             expect(within(row).getAllByText('$12.34')).toHaveLength(2)
             expect(stopButtons('Untitled session')).toHaveLength(2)
-            expect(screen.getByText('1 running')).toBeDefined()
+            expect(screen.getByTestId('section-count').textContent).toBe('1')
         })
 
         test('shows one grey line when nothing runs, and no count', async () => {
@@ -274,10 +275,10 @@ describe('sandbox settings page (#637)', () => {
 
             const empty = await screen.findByRole('heading', { name: 'No computer runs now' })
             expect(empty.parentElement!.querySelector('svg')).not.toBeNull()
-            expect(screen.queryByText(/running$/)).toBeNull()
+            expect(screen.queryByTestId('section-count')).toBeNull()
             expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull()
             // no header band over an empty list
-            expect(screen.queryByText('Stops')).toBeNull()
+            expect(screen.queryByText('Status')).toBeNull()
             expect(screen.queryByText('Session / Repository')).toBeNull()
         })
 
@@ -357,7 +358,7 @@ describe('sandbox settings page (#637)', () => {
             await waitFor(() => expect(stops).toEqual(['session-1']))
             await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
             expect(countOf('add-csv-export')).toBe(2)
-            expect(screen.getByText('1 running')).toBeDefined()
+            expect(screen.getByTestId('section-count').textContent).toBe('1')
         })
 
         test('a read before the worker paused the sandbox does not bring the row back', async () => {
@@ -375,7 +376,7 @@ describe('sandbox settings page (#637)', () => {
                 expect(within(runRow('session-2')).getAllByText('$0.04')).toHaveLength(2)
             )
             expect(countOf('fix-login-redirect')).toBe(0)
-            expect(screen.getByText('1 running')).toBeDefined()
+            expect(screen.getByTestId('section-count').textContent).toBe('1')
         })
 
         test('a sandbox that still runs long after the stop shows again', async () => {
@@ -408,7 +409,7 @@ describe('sandbox settings page (#637)', () => {
             await waitFor(() => expect(sandboxAPI.getRunning).toHaveBeenCalledTimes(2))
 
             expect(countOf('fix-login-redirect')).toBe(0)
-            expect(screen.getByText('1 running')).toBeDefined()
+            expect(screen.getByTestId('section-count').textContent).toBe('1')
         })
 
         test('a sandbox that still starts stays in the list after Stop', async () => {
@@ -555,12 +556,12 @@ describe('sandbox settings page (#637)', () => {
 
             await waitFor(() => expect(countOf('fix-login-redirect')).toBe(0))
             expect(screen.queryByRole('alert')).toBeNull()
-            expect(screen.getByText('1 running')).toBeDefined()
+            expect(screen.getByTestId('section-count').textContent).toBe('1')
         })
     })
 
     describe('stops and stop all (AD3, AD4)', () => {
-        test('the Stops cell says Working, or the minutes left before the idle stop', async () => {
+        test('the Status cell says Working, or the minutes left before the idle stop', async () => {
             running = [
                 { ...sampleRunning()[0]!, working: true, stopsAt: null },
                 {
@@ -574,7 +575,7 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
             await screen.findAllByText('waiting-run')
             expect(within(runRow('session-1')).getAllByText('Working')).toHaveLength(2)
-            expect(within(runRow('session-3')).getAllByText('In 6 min')).toHaveLength(2)
+            expect(within(runRow('session-3')).getAllByText('Stops in 6 min')).toHaveLength(2)
         })
 
         test('Stop all asks first, then stops every sandbox with one request', async () => {
@@ -595,11 +596,22 @@ describe('sandbox settings page (#637)', () => {
             )
         })
 
+        test('two sandboxes show the count and Stop all, and each title opens its session', async () => {
+            wrap(<ProfileSandboxSettings />)
+            await screen.findByRole('button', { name: 'Stop all' })
+            expect(screen.getByTestId('section-count').textContent).toBe('2')
+            const links = within(runRow('session-1')).getAllByRole('link')
+            expect(links.map((link) => link.getAttribute('href'))).toEqual([
+                '/sessions/session-1',
+                '/sessions/session-1',
+            ])
+        })
+
         test('one sandbox shows the count, not Stop all', async () => {
             running = [sampleRunning()[0]!]
             wrap(<ProfileSandboxSettings />)
             await screen.findAllByText('fix-login-redirect')
-            expect(screen.getByText('1 running')).toBeDefined()
+            expect(screen.getByTestId('section-count').textContent).toBe('1')
             expect(screen.queryByRole('button', { name: 'Stop all' })).toBeNull()
         })
     })
@@ -723,11 +735,11 @@ describe('sandbox settings page (#637)', () => {
     })
 
     describe('section order', () => {
-        test('Limits comes before Running now', async () => {
+        test('Stop and archive comes before Running now', async () => {
             wrap(<ProfileSandboxSettings />)
             await screen.findAllByText('fix-login-redirect')
             const headings = screen.getAllByRole('heading').map((h) => h.textContent)
-            const limits = headings.indexOf('Limits')
+            const limits = headings.indexOf('Stop and archive')
             const runningNow = headings.indexOf('Running now')
             expect(limits).toBeGreaterThanOrEqual(0)
             expect(runningNow).toBeGreaterThan(limits)
@@ -841,12 +853,12 @@ describe('formatStopTime', () => {
     test('starting, working, then the minutes left', () => {
         expect(formatStopTime({ ...base, sandboxStatus: 'STARTING' }, now)).toBe('Starting')
         expect(formatStopTime({ ...base, working: true, stopsAt: null }, now)).toBe('Working')
-        expect(formatStopTime({ ...base, stopsAt: inMinutes(0.5) }, now)).toBe('In 1 min')
-        expect(formatStopTime({ ...base, stopsAt: inMinutes(75) }, now)).toBe('In 1 h 15 min')
+        expect(formatStopTime({ ...base, stopsAt: inMinutes(0.5) }, now)).toBe('Stops in 1 min')
+        expect(formatStopTime({ ...base, stopsAt: inMinutes(75) }, now)).toBe('Stops in 1 h 15 min')
     })
 
     test('a time that is up reads Soon, and an old server gets the run time', () => {
-        expect(formatStopTime({ ...base, stopsAt: inMinutes(-2) }, now)).toBe('Soon')
+        expect(formatStopTime({ ...base, stopsAt: inMinutes(-2) }, now)).toBe('Stops soon')
         expect(formatStopTime(base, now)).toBe('10 min')
     })
 })

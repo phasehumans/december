@@ -459,7 +459,7 @@ const InboxMenu: React.FC<{
                                 setIsOpen(false)
                                 run()
                             }}
-                            className="flex items-center gap-2.5 px-2.5 py-2.5 rounded-md text-left text-[13.5px] text-[#EDEDEF] active:bg-[#2A2A2A] outline-none cursor-pointer"
+                            className="flex items-center gap-2.5 px-2.5 py-[7px] rounded-md text-left text-[13.5px] text-[#EDEDEF] active:bg-[#2A2A2A] outline-none cursor-pointer"
                         >
                             <ItemIcon className="w-4 h-4 text-[#8E8D8C]" />
                             {label}

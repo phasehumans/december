@@ -72,6 +72,12 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toContain('data-cmd="npm install -g @trydecember/cli"')
         })
 
+        it('always shows the npm command on phones', () => {
+            expect(getLandingHtml()).toMatch(
+                /<span data-install-phone-text class="sm:hidden[^"]*">npm install -g @trydecember\/cli<\/span>/
+            )
+        })
+
         it('includes instant authenticated redirect check for logged-in sessions', () => {
             const html = getLandingHtml()
 

@@ -90,7 +90,10 @@ export const QuickOpen: React.FC<{
                     }}
                     className="w-full bg-transparent px-3 py-2 text-[13px] text-[#EDEDEF] placeholder-[#6B6A69] outline-none border-b border-[#2E2D2C] mb-1"
                 />
-                <div ref={listRef} className="max-h-[300px] overflow-y-auto flex flex-col">
+                <div
+                    ref={listRef}
+                    className="max-h-[300px] overflow-y-auto chat-scrollbar flex flex-col"
+                >
                     {rows.length === 0 ? (
                         <div className="px-3 py-2 text-[12.5px] text-[#8F8E8D]">{emptyText}</div>
                     ) : (

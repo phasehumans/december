@@ -68,6 +68,11 @@ describe('apps/docs astro configuration', () => {
         const ps1 = await publicFile('install.ps1')
         expect(ps1).toContain('Checksum does not match')
         expect(ps1).toContain('Install-WithNpm')
+        // The default Windows policy blocks npm.ps1 and script modules.
+        const code = ps1.replace(/^\s*#.*$/gm, '')
+        expect(code).toContain('& npm.cmd install')
+        expect(code).not.toContain('& npm install')
+        expect(code).not.toMatch(/Expand-Archive|Get-FileHash/)
         // Windows PowerShell 5.1 reads a file with no BOM as ANSI, so keep it ASCII.
         expect(/^\p{ASCII}*$/u.test(ps1)).toBe(true)
     })

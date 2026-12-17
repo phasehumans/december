@@ -37,7 +37,7 @@ export const isHiddenNotice = (message: Message): boolean =>
     )
 
 /**
- * the words of a notice row: "You put notes.pdf on the Desktop", "You restarted Chromium".
+ * the words of a notice row: "You put notes.pdf on the Desktop", "You restarted Chrome".
  * Null for any other message, for a SYSTEM message without a notice block, and for a
  * hidden notice
  */

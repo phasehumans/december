@@ -784,6 +784,28 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         }
     })
 
+    it('Select area: the bar has Cancel before a drag, and the button turns it off', async () => {
+        await live()
+        const button = screen.getByRole('button', { name: 'Select area' })
+        fireEvent.click(button)
+        expect(button.getAttribute('aria-pressed')).toBe('true')
+        const bar = screen.getByTestId('select-area-bar')
+        expect(bar.textContent).toContain('Drag to select an area')
+        fireEvent.click(within(bar).getByRole('button', { name: 'Cancel' }))
+        expect(screen.queryByTestId('computer-select-area')).toBeNull()
+        expect(button.getAttribute('aria-pressed')).toBe('false')
+
+        fireEvent.click(button)
+        const layer = screen.getByTestId('computer-select-area')
+        fireEvent.pointerDown(layer, { clientX: 80, clientY: 60, pointerId: 1 })
+        expect(screen.queryByTestId('select-area-bar')).toBeNull()
+        // a click with no drag keeps it on, with the bar back
+        fireEvent.pointerUp(layer, { clientX: 80, clientY: 60, pointerId: 1 })
+        expect(screen.getByTestId('select-area-bar')).toBeTruthy()
+        fireEvent.click(button)
+        expect(screen.queryByTestId('computer-select-area')).toBeNull()
+    })
+
     it('DT5-A: the step strip shows the picture of each step', async () => {
         ;(workspaceAPI.getBrowserSteps as any).mockResolvedValue([
             {
@@ -1553,7 +1575,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         expect(screen.getByRole('button', { name: 'Select area' })).toBeTruthy()
         expect(screen.getByRole('button', { name: 'Save screenshot to artifacts' })).toBeTruthy()
         // the rows of the two levels are not in the main list
-        for (const name of ['Fit', '100%', 'Restart Chromium', 'Restart screen']) {
+        for (const name of ['Fit', '100%', 'Restart Chrome', 'Restart screen']) {
             expect(menuRows()).not.toContain(name)
         }
 
@@ -1576,8 +1598,8 @@ describe('Computer tab round 2: size, bar, steps', () => {
         expect(menuRows()).toContain('Full screen')
 
         fireEvent.click(screen.getByRole('menuitem', { name: 'Restart' }))
-        expect(menuRows()).toEqual(['Restart', 'Restart Chromium', 'Restart screen'])
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Restart Chromium' }))
+        expect(menuRows()).toEqual(['Restart', 'Restart Chrome', 'Restart screen'])
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Restart Chrome' }))
         await waitFor(() => expect(restart.mock.calls[0]).toEqual(['s1', 'chromium']))
 
         openMenu()

@@ -111,6 +111,6 @@ export const buildUnsubscribeUrl = (userId: string): string => {
 
 /** Put the user's first name into an email body ({name}). */
 export const personalize = (body: string, name: string | null | undefined): string => {
-    const firstName = (name ?? '').trim().split(/\s+/)[0]?.toLowerCase() || 'there'
+    const firstName = (name ?? '').trim().split(/\s+/)[0] || 'there'
     return body.replace(/\{name\}/g, firstName)
 }

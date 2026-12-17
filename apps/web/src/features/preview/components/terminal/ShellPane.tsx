@@ -46,7 +46,7 @@ const KeyRow: React.FC<{
 }> = ({ isCtrlOn, onKey, onCtrl }) => (
     <div
         data-testid="terminal-key-row"
-        className="shrink-0 flex items-center gap-1 px-2 py-1.5 border-t border-[#232323] bg-[var(--ws-bg,#191919)] overflow-x-auto font-sans"
+        className="shrink-0 flex items-center gap-1 px-2 py-1.5 border-t border-[#232323] bg-[var(--ws-bg,#191919)] overflow-x-auto no-scrollbar font-sans"
     >
         {PHONE_KEYS.map((key) => {
             const isCtrl = key.id === 'ctrl'

@@ -272,7 +272,7 @@ describe('Editor tab', () => {
             await openedText(/const a = 1/)
             // no tabs, the Files button of before
             expect(screen.queryByRole('tablist', { name: 'Open files' })).toBeNull()
-            expect(screen.getByRole('button', { name: 'Files' })).toBeTruthy()
+            expect(screen.getByRole('button', { name: 'Show files' })).toBeTruthy()
             act(() => {
                 editorView().dispatch({ changes: { from: 0, insert: 'x' } })
             })

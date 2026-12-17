@@ -875,9 +875,10 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             quickRows.push({
                 id: 'select',
                 label: 'Select area',
+                pressed: isSelecting,
                 onClick: () => {
                     closeStrip()
-                    setIsSelecting(true)
+                    setIsSelecting(!isSelecting)
                 },
             })
         }
@@ -981,11 +982,11 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                     children: [
                         {
                             id: 'restart-chromium',
-                            label: 'Restart Chromium',
+                            label: 'Restart Chrome',
                             onClick: () =>
                                 void runAction(
                                     () => screenAPI.restart(sid, 'chromium'),
-                                    'Could not restart Chromium'
+                                    'Could not restart Chrome'
                                 ),
                         },
                         {
@@ -1725,7 +1726,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                     ref={setStage}
                     data-testid="computer-stage"
                     className={cn(
-                        'absolute inset-0 bg-[var(--ws-bg,#191919)] flex overflow-auto',
+                        'absolute inset-0 bg-[var(--ws-bg,#191919)] flex overflow-auto chat-scrollbar',
                         isPhoneFullScreen && 'bg-black'
                     )}
                 >
@@ -1809,7 +1810,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                         </button>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto px-3 py-2 font-mono text-[11.5px] leading-[1.6] select-text">
+                    <div className="flex-1 overflow-y-auto chat-scrollbar px-3 py-2 font-mono text-[11.5px] leading-[1.6] select-text">
                         {(diagnosticsTab === 'console' ? consoleErrors : networkErrors).map(
                             (line, i) => (
                                 <div key={i} className={cn('break-all', 'text-[#F87171]')}>

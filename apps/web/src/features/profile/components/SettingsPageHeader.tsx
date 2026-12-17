@@ -26,16 +26,30 @@ export const SettingsPageHeader: React.FC<{
 
 /**
  * The heading of one section inside a settings page: smaller than the page heading, with
- * one grey line under it and an optional action on the right.
+ * one grey line under it and an optional action on the right. `count` is the number of rows,
+ * in grey beside the title.
  */
 export const SettingsSectionHeading: React.FC<{
     title: string
+    count?: number
     description?: React.ReactNode
     action?: React.ReactNode
-}> = ({ title, description, action }) => (
+}> = ({ title, count, description, action }) => (
     <div className="flex items-end justify-between gap-3 mb-2.5">
         <div className="flex flex-col gap-0.5 min-w-0">
-            <h2 className={sectionTitleClass}>{title}</h2>
+            {count === undefined ? (
+                <h2 className={sectionTitleClass}>{title}</h2>
+            ) : (
+                <div className="flex items-baseline gap-2">
+                    <h2 className={sectionTitleClass}>{title}</h2>
+                    <span
+                        className="text-[13px] tabular-nums text-[#7B7A79]"
+                        data-testid="section-count"
+                    >
+                        {count}
+                    </span>
+                </div>
+            )}
             {description && <p className={sectionDescriptionClass}>{description}</p>}
         </div>
         {action}

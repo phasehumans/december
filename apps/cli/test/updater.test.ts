@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
+import pkg from '../package.json' with { type: 'json' }
 import {
     derivePrefixFromPackageRoot,
     detectInstall,
@@ -498,6 +499,43 @@ describe('performCliUpdate', () => {
         })
         expect(result.sudoCmd).toBeUndefined()
         expect(result.permissionHint).toContain('do not use sudo')
+    })
+
+    test.each([
+        [
+            'npm',
+            'npm install',
+            'stderr',
+            'npm error notarget No matching version found for @trydecember/cli@0.4.19 with a date before 12/10/2026, 1:32:43 PM.',
+        ],
+        ['pnpm', 'pnpm add', 'stdout', 'Error: ERR_PNPM_NO_MATURE_MATCHING_VERSION'],
+        [
+            'bun',
+            'bun add',
+            'stderr',
+            'error: No version matching "0.4.19" found for specifier "@trydecember/cli" (blocked by minimum-release-age: 864000 seconds)',
+        ],
+    ])('explains a minimum release age block from %s', async (method, cmd, stream, output) => {
+        const { fn } = makeExec({ [cmd]: { error: new Error('exit 1'), [stream]: output } })
+        const result = await performCliUpdate({
+            configInstallMethod: method,
+            argv1: NO_SCRIPT,
+            currentVersion: '0.4.18',
+            fetchLatestFn: async () => '0.4.19',
+            execFn: fn,
+        })
+        expect(result.success).toBe(false)
+        expect(result.error).toContain('minimum release age')
+        expect(result.releaseAgeHint).toContain('0.4.19')
+    })
+
+    test('the npm package has no install scripts and pulls in no other packages', () => {
+        for (const script of ['preinstall', 'install', 'postinstall', 'prepare']) {
+            expect(Object.keys(pkg.scripts)).not.toContain(script)
+        }
+        expect(Object.keys(pkg.dependencies ?? {})).toEqual([])
+        expect(pkg).not.toHaveProperty('peerDependencies')
+        expect(pkg).not.toHaveProperty('optionalDependencies')
     })
 
     test('reports a missing package manager clearly', async () => {

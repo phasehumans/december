@@ -25,10 +25,13 @@ const sendOtpEmail = async (data: SendOtpEmailParams) => {
 }
 
 const sendMessageEmail = async (data: SendMessageEmailParams) => {
-    const { to, subject, body, footerLinks } = data
+    const { to, subject, heading, body, button, note, footerLinks } = data
     const rendered = renderMessageEmail({
         subject,
+        heading,
         body,
+        button,
+        note,
         footerLinks,
         supportEmail: env.SENDER_EMAIL || 'team@trydecember.com',
     })

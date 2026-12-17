@@ -35,18 +35,6 @@ export const useWorkspaceScreenController = ({
     const hasSwitchedToCodeForBuildRef = React.useRef(false)
 
     React.useEffect(() => {
-        const checkMobile = () => {
-            if (window.innerWidth < 768) {
-                setIsChatSidebarCollapsed(true)
-            }
-        }
-
-        checkMobile()
-        window.addEventListener('resize', checkMobile)
-        return () => window.removeEventListener('resize', checkMobile)
-    }, [])
-
-    React.useEffect(() => {
         if (!isGenerating) {
             setIsApplyingEdit(false)
             return

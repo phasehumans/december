@@ -61,9 +61,6 @@
         "vitest": "^3.0.7",
         "zustand": "5.0.14",
       },
-      "peerDependencies": {
-        "typescript": "^5",
-      },
     },
     "apps/docs": {
       "name": "@december/docs",

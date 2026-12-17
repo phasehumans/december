@@ -111,7 +111,7 @@ describe('browser profile (keep logins)', () => {
         const res = await call('post', owner.token, running)
         expect(res.status).toBe(409)
         expect(res.body.message).toBe(
-            'There is no browser to save yet. Open Chromium on the computer and sign in first.'
+            'There is no browser to save yet. Open Chrome on the computer and sign in first.'
         )
     })
 

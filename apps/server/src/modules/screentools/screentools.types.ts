@@ -28,7 +28,7 @@ export type RestartResult = {
     ok: true
     /** Restart screen: the screen is live again when the answer comes (Q2) */
     status?: 'live'
-    /** the chat row "You restarted Chromium", or null when it could not be saved */
+    /** the chat row "You restarted Chrome", or null when it could not be saved */
     notice: unknown
 }
 

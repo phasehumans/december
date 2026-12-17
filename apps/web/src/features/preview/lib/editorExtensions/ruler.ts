@@ -78,8 +78,8 @@ const goToLine = (view: EditorView, line: number) => {
 }
 
 /**
- * CA7-B: a 10px ruler at the right edge of the code in place of the scrollbar: a faint
- * thumb for the part in sight, 3px marks for changes, find hits, problems and December's
+ * CA7-B: a 10px ruler at the right edge of the code in place of the scrollbar: a 2px thumb
+ * (the look of .chat-scrollbar) for the part in sight, 3px marks for changes, find hits, problems and December's
  * flashed lines. A click on a mark goes to its line; a click or drag elsewhere scrolls.
  */
 export const rulerExtension = (): Extension => [
@@ -204,17 +204,17 @@ export const rulerExtension = (): Extension => [
             right: '0',
             bottom: '0',
             width: `${RULER_WIDTH}px`,
-            borderLeft: '1px solid #1F1F1F',
             cursor: 'default',
             zIndex: '3',
         },
         '.cm-ruler-thumb': {
             position: 'absolute',
-            left: '0',
             right: '0',
-            background: '#ffffff0d',
+            width: '2px',
+            borderRadius: '9999px',
+            background: 'rgba(255, 255, 255, 0.2)',
         },
-        '.cm-ruler:hover .cm-ruler-thumb': { background: '#ffffff17' },
+        '.cm-ruler:hover .cm-ruler-thumb': { background: 'rgba(255, 255, 255, 0.4)' },
         '.cm-ruler-marks': { position: 'absolute', inset: '0 0 3px 0' },
         '.cm-ruler-mark': {
             position: 'absolute',

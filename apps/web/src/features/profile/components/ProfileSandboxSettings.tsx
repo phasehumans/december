@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
+import { Link } from 'react-router-dom'
 
 import {
     PAGE_SUBTITLES,
@@ -33,6 +34,7 @@ import {
     type RunningSandbox,
     type SandboxSettings,
 } from '@/features/profile/api/sandbox'
+import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
@@ -71,7 +73,7 @@ export const formatRunTime = (startedAt: string, now: number): string => {
 
 /**
  * When the sandbox stops: "Working" while the agent works (the idle time does not run),
- * "In 6 min" when it waits, "Soon" when the time is up and the sweep has not run yet.
+ * "Stops in 6 min" when it waits, "Stops soon" when the time is up and the sweep has not run yet.
  * A server that sends no stop time gets the run time.
  */
 export const formatStopTime = (sandbox: RunningSandbox, now: number): string => {
@@ -79,13 +81,13 @@ export const formatStopTime = (sandbox: RunningSandbox, now: number): string => 
     if (sandbox.working) return 'Working'
     if (!sandbox.stopsAt) return formatRunTime(sandbox.startedAt, now)
     const minutes = Math.ceil((new Date(sandbox.stopsAt).getTime() - now) / 60000)
-    if (minutes <= 0) return 'Soon'
-    if (minutes < 60) return `In ${minutes} min`
-    return `In ${Math.floor(minutes / 60)} h ${minutes % 60} min`
+    if (minutes <= 0) return 'Stops soon'
+    if (minutes < 60) return `Stops in ${minutes} min`
+    return `Stops in ${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
 /** the desktop columns of Running now, on the grid of the Usage table */
-const RUNNING_GRID = 'grid grid-cols-[minmax(0,1fr)_150px_100px_70px_60px] items-center gap-x-3'
+const RUNNING_GRID = 'grid grid-cols-[minmax(0,1fr)_150px_130px_60px_60px] items-center gap-x-3'
 
 /** what this page knows about the stop of one row */
 type StopState = { pending?: boolean; stoppedAt?: number; error?: string }
@@ -266,7 +268,7 @@ export const ProfileSandboxSettings: React.FC = () => {
             )
         }
         if (running.length === 0) {
-            return <SettingsEmptyArt art="sandbox" title="No computer runs now" small />
+            return <SettingsEmptyArt art="sandbox" title="No computer runs now" />
         }
         return (
             <>
@@ -274,12 +276,12 @@ export const ProfileSandboxSettings: React.FC = () => {
                 <div className={listHeaderClass}>
                     <div className="flex lg:hidden items-center justify-between">
                         <span>Session / Repository</span>
-                        <span>Stops / Cost</span>
+                        <span>Cost / Status</span>
                     </div>
                     <div className={`hidden lg:grid ${RUNNING_GRID}`}>
                         <div>Session</div>
                         <div>Repository</div>
-                        <div>Stops</div>
+                        <div>Status</div>
                         <div className="text-right">Cost</div>
                         <div />
                     </div>
@@ -293,6 +295,14 @@ export const ProfileSandboxSettings: React.FC = () => {
                             <span className="tabular-nums font-medium text-[#D6D5C9]">
                                 ${(sandbox.costInCents / 100).toFixed(2)}
                             </span>
+                        )
+                        const titleLink = (
+                            <Link
+                                to={sessionPath(sandbox.sessionId)}
+                                className={`${listRowTitleClass} self-start max-w-full hover:text-white hover:underline`}
+                            >
+                                {title}
+                            </Link>
                         )
                         const stopButton = (
                             <button
@@ -316,7 +326,7 @@ export const ProfileSandboxSettings: React.FC = () => {
                                 <div className="lg:hidden flex items-center gap-3 px-3.5 py-3 text-[13px]">
                                     <div className="flex flex-col gap-1.5 min-w-0 flex-1">
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className={listRowTitleClass}>{title}</span>
+                                            {titleLink}
                                             <span className="shrink-0">{cost}</span>
                                         </div>
                                         {error || (
@@ -336,7 +346,7 @@ export const ProfileSandboxSettings: React.FC = () => {
                                     className={`hidden lg:grid ${RUNNING_GRID} px-4 py-3 text-[13px]`}
                                 >
                                     <div className="flex flex-col min-w-0">
-                                        <span className={listRowTitleClass}>{title}</span>
+                                        {titleLink}
                                         {error}
                                     </div>
                                     <div className="text-[#7B7A79] truncate">
@@ -407,7 +417,7 @@ export const ProfileSandboxSettings: React.FC = () => {
     return (
         <SettingsPage title="Computer" subtitle={PAGE_SUBTITLES.sandbox}>
             <SettingsSection
-                title="Limits"
+                title="Stop and archive"
                 description="When a computer stops, and when old sessions are archived."
                 bare
             >
@@ -416,9 +426,10 @@ export const ProfileSandboxSettings: React.FC = () => {
 
             <SettingsSection
                 title="Running now"
+                count={running.length > 0 ? running.length : undefined}
                 description="Computers that use credits right now."
                 action={
-                    running.length > 1 ? (
+                    running.length > 1 && (
                         <button
                             type="button"
                             onClick={() => setConfirmStopAll(true)}
@@ -427,17 +438,18 @@ export const ProfileSandboxSettings: React.FC = () => {
                         >
                             {stopAll.isPending ? 'Stopping' : 'Stop all'}
                         </button>
-                    ) : (
-                        running.length > 0 && (
-                            <span className="text-[13px] text-[#7B7A79] shrink-0">
-                                {running.length} running
-                            </span>
-                        )
                     )
                 }
                 bare
             >
-                <div className={listBoxClass}>{renderRunning()}</div>
+                {/* the loading box waits 200ms, so a fast empty list does not flash it */}
+                <div
+                    className={`${listBoxClass} ${
+                        runningQuery.isPending || skeletonPreview ? 'animate-skeleton-in' : ''
+                    }`}
+                >
+                    {renderRunning()}
+                </div>
                 {(stopAll.isError || (stopAll.data?.failed ?? 0) > 0) && (
                     <span role="alert" className={`${listRowNoteClass} text-[#F87171]`}>
                         {stopAll.isError

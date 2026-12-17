@@ -130,7 +130,7 @@ const centerClass =
 const ImageView: React.FC<{ artifact: SessionArtifactView; blob: Blob }> = ({ artifact, blob }) => {
     const url = useArtifactPictureUrl(artifact, blob)
     return (
-        <div className="flex flex-1 min-h-0 items-center justify-center overflow-auto p-4">
+        <div className="flex flex-1 min-h-0 items-center justify-center overflow-auto chat-scrollbar p-4">
             {url && (
                 <img
                     data-testid="artifact-image"
@@ -208,7 +208,7 @@ const TextView: React.FC<{ artifact: SessionArtifactView; text: string }> = ({
 
     if (viewer === 'markdown') {
         return (
-            <div className="flex-1 min-h-0 overflow-auto">
+            <div className="flex-1 min-h-0 overflow-auto chat-scrollbar">
                 <LongTextNote show={isLong} />
                 <div className="mx-auto max-w-[720px] px-6 py-5">
                     <ReplyMarkdown content={shown} />
@@ -221,7 +221,7 @@ const TextView: React.FC<{ artifact: SessionArtifactView; text: string }> = ({
         const rows = parseCsv(shown)
         const [head, ...body] = rows
         return (
-            <div className="flex-1 min-h-0 overflow-auto">
+            <div className="flex-1 min-h-0 overflow-auto chat-scrollbar">
                 {rows.length >= CSV_MAX_ROWS && (
                     <div className="px-4 pt-3 font-sans text-[12px] text-[#8E8D8C]">
                         The first {CSV_MAX_ROWS} rows
@@ -265,7 +265,7 @@ const TextView: React.FC<{ artifact: SessionArtifactView; text: string }> = ({
     }
 
     return (
-        <div className="flex-1 min-h-0 overflow-auto">
+        <div className="flex-1 min-h-0 overflow-auto chat-scrollbar">
             <LongTextNote show={isLong} />
             <pre
                 data-testid="artifact-text"
