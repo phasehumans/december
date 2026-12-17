@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 
+import { CREW_ROLES } from '../office/crewArt'
+
 import {
+    CREW,
     GOALS,
     INTRO_STEPS,
     LAST_STEP,
+    ROLE_OF,
     WORK_BOXES,
     WORK_VERBS,
     clampStep,
@@ -40,6 +44,10 @@ describe('super crew intro', () => {
         for (const box of WORK_BOXES) {
             for (const step of box.steps) expect(WORK_VERBS[step.kind]).toBeDefined()
         }
+    })
+
+    it('puts every crew member in the crew row once', () => {
+        expect(CREW.map((person) => ROLE_OF[person.name])).toEqual(CREW_ROLES)
     })
 
     it('formats the header clock as m:ss', () => {

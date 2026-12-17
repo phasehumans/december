@@ -1,5 +1,10 @@
 import React from 'react'
 
+import { cn } from '@/shared/lib/utils'
+
+/** the desktop pictures' size at full width: the office at two screen pixels a pixel */
+export const DESKTOP_STAGE = { width: 720, height: 380 }
+
 /**
  * a picture laid out at a fixed size, scaled down to fit its frame and centred, so its windows keep
  * their places at every width (the phone pictures have their own, narrower layouts)
@@ -41,17 +46,17 @@ export const Stage: React.FC<{ width: number; height: number; children: React.Re
 }
 
 /** a window inside a picture: the same box as December's popovers */
-export const PictureWindow: React.FC<{
-    className?: string
-    style?: React.CSSProperties
-    children: React.ReactNode
-}> = ({ className, style, children }) => (
+export const PictureWindow: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
+    className,
+    ...rest
+}) => (
     <div
-        className={`absolute overflow-hidden rounded-[10px] border border-[#2A2A2A] bg-[#171717] shadow-[0_12px_32px_rgba(0,0,0,0.45)] ${className ?? ''}`}
-        style={style}
-    >
-        {children}
-    </div>
+        className={cn(
+            'absolute overflow-hidden rounded-[10px] border border-[#2A2A2A] bg-[#171717] shadow-[0_12px_32px_rgba(0,0,0,0.45)]',
+            className
+        )}
+        {...rest}
+    />
 )
 
 export const WindowHeader: React.FC<{ children: React.ReactNode }> = ({ children }) => (

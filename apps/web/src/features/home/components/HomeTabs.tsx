@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { Check } from 'lucide-react'
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -21,8 +20,7 @@ import {
     useSessions,
 } from '@/features/sessions/hooks/useSessions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
-import { OfficeCanvas } from '@/features/supercrew/components/OfficeCanvas'
-import { useSuperCrewWaitlist } from '@/features/supercrew/hooks/useSuperCrewWaitlist'
+import { CrewBench } from '@/features/supercrew/components/intro/CrewTable'
 import { SUPER_CREW_LINE } from '@/features/supercrew/lib/copy'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
@@ -151,7 +149,6 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
     const navigate = useNavigate()
     const isAuthenticated = useAppStore((state) => state.isAuthenticated)
     const [tab, setTab] = React.useState<HomeTab>(readSavedTab)
-    const { state: waitlist, isLoading: isWaitlistLoading, join } = useSuperCrewWaitlist(true)
     const isPhone = useIsPhone()
 
     const selectTab = (next: HomeTab) => {
@@ -375,26 +372,24 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                 )}
 
                 {tab === 'super-crew' && (
-                    // the horizontal strip: office on the left, name, one line and the button.
-                    // phones: no office, a smaller card with the button beside the name.
-                    <div className="mt-0.5 flex items-stretch overflow-hidden rounded-2xl border border-[#2A2928] bg-[#1E1E1E]">
-                        {!isPhone && (
-                            <OfficeCanvas
-                                compact
-                                className="m-1.5 w-[166px] min-h-[92px] shrink-0 overflow-hidden rounded-[10px] border border-[#2A2928] bg-[#121212]"
-                            />
+                    // the horizontal strip: name and one line, and the crew at their table on the
+                    // right (phones: under the text). the whole card opens Super Crew
+                    <div
+                        className={cn(
+                            'relative mt-0.5 flex overflow-hidden rounded-2xl border border-[#2A2928] bg-[#1E1E1E] transition-colors hover:bg-[#212121]',
+                            isPhone ? 'flex-col' : 'items-stretch'
                         )}
+                    >
                         <div
                             className={cn(
                                 'min-w-0 flex-1',
                                 isPhone
-                                    ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5'
-                                    : 'flex flex-col items-start gap-[7px] py-2.5 pl-1 pr-3'
+                                    ? 'flex flex-col gap-1 px-3 py-2.5'
+                                    : 'flex min-h-[92px] flex-col justify-center gap-1 px-3.5 py-3'
                             )}
                         >
                             <div className="flex items-center gap-[7px] min-w-0">
-                                {/* E3-A: the name opens the Super Crew page (phones: the sheet,
-                                    R1-A); Notify me still joins */}
+                                {/* E3-A: the page (phones: the sheet, R1-A). after: it covers the card */}
                                 <button
                                     type="button"
                                     onClick={() =>
@@ -402,62 +397,24 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                             ? useAppStore.getState().openMobileSheet('supercrew')
                                             : navigate('/super-crew')
                                     }
-                                    className="flex items-center gap-[7px] min-w-0 rounded-[6px] text-[#EDEDED] hover:text-white cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4]"
+                                    className="flex items-center gap-[7px] min-w-0 rounded-[6px] text-[#EDEDED] cursor-pointer outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-[#87b2f4]"
                                 >
-                                    <Icons.CrewDots className="w-3.5 h-3.5 text-[#D6D5D4] shrink-0" />
-                                    <span className="text-[12.5px] font-medium truncate hover:underline underline-offset-2 decoration-[#5E5D5C]">
+                                    <span className="text-[12.5px] font-medium truncate">
                                         Super Crew
                                     </span>
                                 </button>
                                 <SoonTag />
                             </div>
-                            <p
-                                className={cn(
-                                    'text-[12px] leading-[1.45] text-[#8F8E8D]',
-                                    isPhone && 'col-span-2 row-start-2'
-                                )}
-                            >
+                            <p className="text-[12px] leading-[1.45] text-[#8F8E8D]">
                                 {SUPER_CREW_LINE}
                             </p>
-                            {isWaitlistLoading ? (
-                                // holds the button's place, so a user on the list never sees "Notify me"
-                                <div
-                                    className={cn(
-                                        'h-[28px]',
-                                        isPhone ? 'col-start-2 row-start-1 w-[84px]' : 'mt-auto'
-                                    )}
-                                    aria-hidden="true"
-                                />
-                            ) : waitlist?.joined ? (
-                                <div
-                                    className={cn(
-                                        'flex h-[28px] items-center gap-1.5 rounded-[8px] bg-[#252525] px-3 text-[12.5px] font-medium text-[#D6D5D4] select-none whitespace-nowrap',
-                                        // phones: own line under the subheading, not beside the name
-                                        isPhone
-                                            ? 'col-span-2 row-start-3 mt-1 justify-self-start'
-                                            : 'mt-auto'
-                                    )}
-                                >
-                                    <Check
-                                        className="w-3.5 h-3.5 text-[#87B2F4]"
-                                        strokeWidth={2.5}
-                                    />
-                                    You&apos;re on the list
-                                </div>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={() => join.mutate(undefined)}
-                                    disabled={join.isPending}
-                                    className={cn(
-                                        'h-[28px] px-3 rounded-[8px] bg-[#E8E8E8] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none disabled:opacity-70 disabled:cursor-default whitespace-nowrap',
-                                        isPhone ? 'col-start-2 row-start-1' : 'mt-auto'
-                                    )}
-                                >
-                                    Notify me
-                                </button>
-                            )}
                         </div>
+                        <CrewBench
+                            small={isPhone}
+                            className={
+                                isPhone ? 'mx-3 mt-1' : 'mr-3.5 w-[356px] max-w-[58%] self-end'
+                            }
+                        />
                     </div>
                 )}
             </div>

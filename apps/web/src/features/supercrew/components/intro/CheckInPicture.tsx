@@ -1,14 +1,14 @@
 import React from 'react'
 
-import { INBOX_ROWS, ROLE_OF, SAMPLE_PR } from '../../lib/intro'
+import { INBOX_ROWS, SAMPLE_PR } from '../../lib/intro'
 
-import { CrewSprite } from './CrewSprite'
-import { PictureWindow, Stage, WindowHeader } from './Stage'
+import { CrewTable } from './CrewTable'
+import { DESKTOP_STAGE, Stage, WindowHeader } from './Stage'
 
 import { cn } from '@/shared/lib/utils'
 
-// V3-B: the crew's pull request on GitHub (dark theme colours), with December's inbox in front.
-// phones: the pull request as wide as the screen and the inbox under it, so nothing is covered.
+// V3-B + C1: the reviewer behind the crew's pull request on GitHub (dark theme colours), and the
+// planner behind December's inbox. side by side on desktop, one under the other on phones.
 const prIcon =
     'M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z'
 const checkIcon =
@@ -23,15 +23,15 @@ const GhCheck = () => (
 const branch = 'rounded-[5px] bg-[#388bfd26] px-[5px] font-mono text-[10.5px] text-[#4493f8]'
 
 export const CheckInPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => (
-    <Stage width={isPhone ? 370 : 600} height={isPhone ? 410 : 300}>
-        <div
-            className="absolute overflow-hidden rounded-[10px] border border-[#3d444d] bg-[#0d1117] text-[12px] leading-[1.5] text-[#f0f6fc] shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+    <Stage {...(isPhone ? { width: 370, height: 512 } : DESKTOP_STAGE)}>
+        <CrewTable
+            roles={['review']}
+            align={isPhone ? 'left' : 'center'}
+            className="border-[#3d444d] bg-[#0d1117] text-[12px] leading-[1.5] text-[#f0f6fc]"
             style={{
-                top: isPhone ? 0 : 16,
-                left: isPhone ? 10 : 16,
-                width: isPhone ? 350 : 380,
-                // phones: the card ends under its button, desktop keeps the inbox's overlap room
-                height: isPhone ? 214 : 262,
+                ...(isPhone
+                    ? { left: 12, width: 346, top: 70 }
+                    : { left: 16, width: 372, top: 96 }),
                 fontFamily:
                     "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
             }}
@@ -46,13 +46,18 @@ export const CheckInPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => (
                 <span className="font-semibold">{SAMPLE_PR.title}</span>
                 <span className="text-[#9198a1]">#{SAMPLE_PR.number}</span>
             </div>
-            <div className="px-3 py-2 text-[#9198a1]">
-                <span className="font-semibold text-[#f0f6fc]">trydecember</span> bot wants to merge
-                3 commits
-                <br />
-                into <span className={branch}>main</span> from{' '}
+            <div className="whitespace-nowrap border-b border-[#3d444db3] px-3 py-2 text-[#9198a1]">
+                3 commits into <span className={branch}>main</span> from{' '}
                 <span className={branch}>{SAMPLE_PR.branch}</span>
             </div>
+            {!isPhone && (
+                <div className="border-b border-[#3d444db3] font-mono text-[11px] leading-[22px]">
+                    <div className="bg-[#f8514926] px-3 text-[#ffa198]">- await upload(file)</div>
+                    <div className="bg-[#2ea04326] px-3 text-[#7ee787]">
+                        {'+ await retry(() => upload(file), { times: 3 })'}
+                    </div>
+                </div>
+            )}
             <div className="flex items-center gap-2 border-b border-[#3d444db3] px-3 py-2">
                 <GhCheck />
                 <span>
@@ -69,10 +74,14 @@ export const CheckInPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => (
             <div className="mx-3 my-2.5 flex h-7 items-center justify-center rounded-[6px] bg-[#238636] text-[12px] font-semibold text-white">
                 Merge pull request
             </div>
-        </div>
+        </CrewTable>
 
-        <PictureWindow
-            style={isPhone ? { left: 10, right: 10, top: 226 } : { left: 300, top: 96, width: 284 }}
+        <CrewTable
+            roles={['plan']}
+            align={isPhone ? 'right' : 'center'}
+            style={
+                isPhone ? { left: 12, width: 346, top: 342 } : { left: 404, width: 300, top: 96 }
+            }
         >
             <WindowHeader>Inbox</WindowHeader>
             <div className="flex flex-col gap-1.5 p-2">
@@ -85,7 +94,6 @@ export const CheckInPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => (
                         )}
                         style={{ animationDelay: `${200 + i * 280}ms` }}
                     >
-                        <CrewSprite role={ROLE_OF[row.name]} className="mt-0.5 h-5 w-[18px]" />
                         <div className="min-w-0 text-[12.5px] leading-[1.45]">
                             <span className="font-medium text-[#D6D5D4]">{row.name}</span>{' '}
                             <span className="text-[#7B7A79]">· {row.kind}</span>
@@ -97,6 +105,6 @@ export const CheckInPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => (
                     </div>
                 ))}
             </div>
-        </PictureWindow>
+        </CrewTable>
     </Stage>
 )

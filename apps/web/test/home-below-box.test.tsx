@@ -403,20 +403,20 @@ describe('tabs under the Home prompt box', () => {
         ])
     })
 
-    test('Super Crew shows the card line and Notify me, or that you are on the list', () => {
+    test('Super Crew shows the card line, with no waitlist button', () => {
         renderHome()
         fireEvent.click(screen.getByRole('tab', { name: /Super Crew/ }))
-        expect(
-            screen.getByText("Your own team of agents, working while you're away.")
-        ).not.toBeNull()
-        expect(screen.getByText('Notify me')).not.toBeNull()
+        const line = "Your own team of agents, working while you're away."
+        expect(screen.getByText(line)).not.toBeNull()
+        expect(screen.getByRole('button', { name: 'Super Crew' })).not.toBeNull()
+        expect(screen.queryByText('Notify me')).toBeNull()
         expect(screen.queryByText('View all')).toBeNull()
         cleanup()
 
         // the tab is remembered, so the next visit opens on Super Crew
         renderHome({ joined: true })
-        expect(screen.getByText("You're on the list")).not.toBeNull()
-        expect(screen.queryByText('Notify me')).toBeNull()
+        expect(screen.getByText(line)).not.toBeNull()
+        expect(screen.queryByText("You're on the list")).toBeNull()
     })
 
     test('a new account sees one line', async () => {

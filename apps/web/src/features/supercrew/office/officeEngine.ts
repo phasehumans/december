@@ -1,56 +1,25 @@
-// pixel office drawn for the super crew card. the world is 162 x 90 pixels and the
-// canvas is scaled up with image-rendering: pixelated. the room is pulled into dark
-// greys (mapEnv), people, screens and lights keep their own colors.
+// the Super Crew office: rooms around the crew's desks, seen from above at an angle, in evening light.
+// places are in a world of 360 x 190, in steps of a half: the picture is 720 x 380 fine pixels, the
+// same size of pixel as the faces. furniture goes through the evening tone; people, screens and lamps
+// keep their own colours. what does not move is drawn once and kept, so a frame is cheap.
+// drawOffice paints one frame; OfficeCanvas is the camera.
 
-export const OFFICE_W = 162
-export const OFFICE_H = 90
+import { HANDS, drawBody, drawBubble, drawDog, type CrewRole, type Dir, type Icon } from './crewArt'
 
-export type Role = 'plan' | 'backend' | 'frontend' | 'review' | 'ops' | 'dog'
+export const OFFICE_W = 360
+export const OFFICE_H = 190
+/** fine pixels for one step of the world */
+export const OFFICE_FINE = 2
+/** the middle of the desks: what small and tall frames look at */
+export const DESKS_X = 183
 
+export type LabelRole = CrewRole | 'dog' | 'you'
+
+/** where a name tag goes: the middle of the person, just above the head */
 export interface OfficeLabel {
-    role: Role
+    role: LabelRole
     x: number
     y: number
-    below: boolean
-}
-
-type Dir = 'up' | 'down' | 'left' | 'right'
-type Mode = 'stand' | 'seatDown' | 'seatUp'
-type Paint = (x: number, y: number, w: number, h: number, c: string) => void
-type Emit = (fn: () => void) => void
-
-interface Person {
-    skin: string
-    skinSh: string
-    hair: string
-    style: 'short' | 'long' | 'bun' | 'curly' | 'cap'
-    shirt: string
-    shirt2: string
-    pants: string
-    acc?: 'clipboard' | 'headphones' | 'glasses'
-    cap?: string
-    cap2?: string
-}
-
-interface Waypoint {
-    x: number
-    y: number
-    wait?: number
-    dir?: Dir
-    emote?: Icon
-    seat?: boolean
-    sleep?: boolean
-}
-
-interface MoverState {
-    x: number
-    y: number
-    dir: Dir
-    walking: boolean
-    k: number
-    emote?: Icon
-    seat?: boolean
-    sleep?: boolean
 }
 
 interface Bubble {
@@ -59,989 +28,1065 @@ interface Bubble {
     icon: Icon
 }
 
-type Icon = 'check' | 'bug' | 'coffee' | 'heart' | 'note' | 'bang' | 'zz' | 'bulb' | 'ticket'
+interface DeskOptions {
+    /** a second screen next to the laptop */
+    mon?: boolean
+    mug?: string
+    icon?: Icon | null
+}
 
-export const ROLE_NAME: Record<Role, string> = {
+type Paint = (x: number, y: number, w: number, h: number, c: string) => void
+
+interface Brush {
+    /** the colour as it is */
+    raw: Paint
+    /** the colour in evening light */
+    r: Paint
+    /** a solid thing: dark edge with cut corners, light on the top and left, shade on the right and below */
+    box: (
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        c: string,
+        o?: { top?: number; side?: number }
+    ) => void
+    /** a soft shadow on the floor */
+    soft: (x: number, y: number, w: number, h?: number) => void
+    /** cx, cy: the middle. own: the colour as it is, without evening light */
+    disc: (cx: number, cy: number, rx: number, ry: number, c: string, own?: boolean) => void
+}
+
+export const LABEL_TEXT: Record<LabelRole, string> = {
     plan: 'planner',
     backend: 'backend',
     frontend: 'frontend',
     review: 'reviewer',
+    test: 'tester',
     ops: 'ops',
+    security: 'security',
     dog: 'biscuit',
+    you: 'your desk',
 }
 
-const C = {
-    wallFace: '#d3c6b1',
-    wallCap: '#4a3f36',
-    trim: '#9a8a74',
-    wood: '#b98c60',
-    woodLn: '#a87d53',
-    woodSeam: '#97704a',
-    tile: '#e4dfd5',
-    tile2: '#d3cdc1',
-    deskTop: '#ece7dd',
-    deskLine: '#d2cbbd',
-    deskFace: '#a99f8f',
-    deskLeg: '#6e665a',
-    monFrame: '#2b2e36',
-    monBack: '#3c404a',
-    scr: '#0d1117',
-    chair: '#3a4560',
-    chairHi: '#4f5c7d',
-    pot: '#c46f4a',
-    pot2: '#a35a3a',
-    leaf: '#4c9a5b',
-    leaf2: '#3a7d47',
-    leaf3: '#6cbf78',
-    shoe: '#2a2320',
-    eye: '#231a16',
-    shadow: 'rgba(0,0,0,0.22)',
-}
+const SHADE = 'rgba(8,4,16,.26)'
+/** one fine pixel */
+const H = 0.5
 
-const CREW: Record<Exclude<Role, 'dog'>, Person> = {
-    plan: {
-        skin: '#f1c7a0',
-        skinSh: '#d9a67c',
-        hair: '#5a3a22',
-        style: 'bun',
-        shirt: '#e8b05c',
-        shirt2: '#c48f3f',
-        pants: '#3b4256',
-        acc: 'clipboard',
-    },
-    backend: {
-        skin: '#8d5a3b',
-        skinSh: '#74462c',
-        hair: '#1b1512',
-        style: 'short',
-        shirt: '#3f9c6e',
-        shirt2: '#2f7a55',
-        pants: '#2b2f3a',
-        acc: 'headphones',
-    },
-    frontend: {
-        skin: '#f3d2b5',
-        skinSh: '#dcb08e',
-        hair: '#c4683a',
-        style: 'long',
-        shirt: '#4f7fd1',
-        shirt2: '#3d66ad',
-        pants: '#2e3445',
-    },
-    review: {
-        skin: '#c99673',
-        skinSh: '#ad7b59',
-        hair: '#2a1d14',
-        style: 'curly',
-        shirt: '#8b6cc7',
-        shirt2: '#6f53a5',
-        pants: '#33304a',
-        acc: 'glasses',
-    },
-    ops: {
-        skin: '#e0b48f',
-        skinSh: '#c4946e',
-        hair: '#6b5a4a',
-        style: 'cap',
-        cap: '#c75a5a',
-        cap2: '#a34646',
-        shirt: '#5a5f6c',
-        shirt2: '#464a55',
-        pants: '#2b3040',
-    },
-}
+// the december logo, from the app's own icon (Icons.DecemberLogo)
+const LOGO_LINES: [number, number, number, number][] = [
+    [12, 12, 12, 5.3],
+    [12, 7.5, 13.9, 6.4],
+    [12, 7.5, 10.1, 6.4],
+    [12, 12, 17.8, 8.65],
+    [15.9, 9.75, 17.8, 10.85],
+    [15.9, 9.75, 15.9, 7.55],
+    [12, 12, 17.8, 15.35],
+    [15.9, 14.25, 15.9, 16.45],
+    [15.9, 14.25, 17.8, 13.15],
+    [12, 12, 12, 18.7],
+    [12, 16.5, 10.1, 17.6],
+    [12, 16.5, 13.9, 17.6],
+    [12, 12, 6.2, 15.35],
+    [8.1, 14.25, 6.2, 13.15],
+    [8.1, 14.25, 8.1, 16.45],
+    [12, 12, 6.2, 8.65],
+    [8.1, 9.75, 8.1, 7.55],
+    [8.1, 9.75, 6.2, 10.85],
+]
 
-const ICONS: Record<Icon, { c: string; p: string[] }> = {
-    check: { c: '#2f9e5f', p: ['.....', '....X', '...X.', 'X.X..', '.X...'] },
-    bug: { c: '#d9534f', p: ['X...X', '.XXX.', 'XXXXX', '.XXX.', 'X...X'] },
-    coffee: { c: '#8a5a35', p: ['.X.X.', '.....', 'XXXX.', 'XXX.X', 'XXXX.'] },
-    heart: { c: '#e0607e', p: ['.X.X.', 'XXXXX', 'XXXXX', '.XXX.', '..X..'] },
-    note: { c: '#3d66ad', p: ['..XXX', '..X.X', '..X.X', 'XXX..', 'XX...'] },
-    bang: { c: '#d9932f', p: ['..X..', '..X..', '..X..', '.....', '..X..'] },
-    zz: { c: '#5b7fc4', p: ['XXXX.', '..X..', '.X...', 'XXXX.', '.....'] },
-    bulb: { c: '#e0b23a', p: ['.XXX.', 'XXXXX', 'XXXXX', '.XXX.', '.X.X.'] },
-    ticket: { c: '#d9932f', p: ['XXXXX', 'X...X', 'X.X.X', 'X...X', 'XXXXX'] },
-}
+const channels = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
 
-const SCHEDULE: Partial<Record<Role, [number, [number, number, Icon][]]>> = {
-    backend: [
-        10,
-        [
-            [2, 1.6, 'bug'],
-            [6.5, 1.6, 'check'],
-        ],
-    ],
-    frontend: [
-        12,
-        [
-            [4, 1.6, 'note'],
-            [9, 1.4, 'heart'],
-        ],
-    ],
-    review: [
-        11,
-        [
-            [1, 1.6, 'check'],
-            [6, 1.4, 'bang'],
-        ],
-    ],
-    ops: [9, [[3, 1.4, 'coffee']]],
-}
+const toneCache = new Map<string, string>()
 
-// colors that stay as they are in the dark palette (lights, screens, the december sign)
-const KEEP = new Set([
-    '#87b2f4',
-    '#4ade80',
-    '#f0b85c',
-    '#1f2a20',
-    '#e58fa3',
-    '#0b0f1a',
-    '#0e1424',
-    '#ffe2a8',
-    '#e57373',
-])
-
-const hash = (n: number) => {
-    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
-    return x - Math.floor(x)
-}
-
-const hslHex = (h: number, s: number, l: number) => {
-    const f = (n: number) => {
-        const k = (n + h * 12) % 12
-        const a = s * Math.min(l, 1 - l)
-        const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))
-        return Math.round(c * 255)
-            .toString(16)
-            .padStart(2, '0')
-    }
-    return '#' + f(0) + f(8) + f(4)
-}
-
-const envCache = new Map<string, string>()
-
-// dark office palette: keep a hint of the hue, compress lightness into december greys
-export const mapEnv = (c: string) => {
-    if (c[0] !== '#' || KEEP.has(c)) return c
-    const hit = envCache.get(c)
+/** evening light: darker and a little warmer. colours with alpha stay as they are */
+function evening(c: string): string {
+    if (c[0] !== '#') return c
+    const hit = toneCache.get(c)
     if (hit) return hit
-    const n = parseInt(c.slice(1), 16)
-    const r = ((n >> 16) & 255) / 255
-    const g = ((n >> 8) & 255) / 255
-    const b = (n & 255) / 255
-    const mx = Math.max(r, g, b)
-    const mn = Math.min(r, g, b)
-    const l = (mx + mn) / 2
-    let h = 0
-    let s = 0
-    if (mx !== mn) {
-        const d = mx - mn
-        s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn)
-        if (mx === r) h = (g - b) / d + (g < b ? 6 : 0)
-        else if (mx === g) h = (b - r) / d + 2
-        else h = (r - g) / d + 4
-        h /= 6
-    }
-    const out = hslHex(h, s * 0.3, 0.06 + l * 0.24)
-    envCache.set(c, out)
+    const [r, g, b] = channels(c)
+    const out = `rgb(${Math.round(r * 0.6 + 6)},${Math.round(g * 0.54 + 7)},${Math.round(b * 0.49 + 14)})`
+    toneCache.set(c, out)
     return out
 }
 
-function mover(points: Waypoint[], speed: number) {
-    type Seg =
-        | { kind: 'wait'; p: Waypoint; t0: number; d: number }
-        | { kind: 'move'; a: Waypoint; b: Waypoint; t0: number; d: number }
-    const segs: Seg[] = []
-    let total = 0
-    points.forEach((a, i) => {
-        const b = points[(i + 1) % points.length]
-        if (a.wait) {
-            segs.push({ kind: 'wait', p: a, t0: total, d: a.wait })
-            total += a.wait
+const mix = (c: string, to: string, k: number) => {
+    const end = channels(to)
+    return `#${channels(c)
+        .map((v, i) =>
+            Math.round(v + (end[i] - v) * k)
+                .toString(16)
+                .padStart(2, '0')
+        )
+        .join('')}`
+}
+const lt = (c: string, k = 0.28) => mix(c, '#fff2d8', k)
+const dk = (c: string, k = 0.28) => mix(c, '#1a1030', k)
+
+/** always the same number from 0 to 1 for the same n, so the wood and the city never change */
+const noise = (n: number) => {
+    const x = Math.sin(n * 127.1 + 11.7) * 43758.5453
+    return x - Math.floor(x)
+}
+
+/** fill paints in fine pixels */
+function brush(fill: Paint): Brush {
+    const raw: Paint = (x, y, w, h, c) =>
+        fill(
+            Math.round(x * OFFICE_FINE),
+            Math.round(y * OFFICE_FINE),
+            Math.max(1, Math.round(w * OFFICE_FINE)),
+            Math.max(1, Math.round(h * OFFICE_FINE)),
+            c
+        )
+    const r: Paint = (x, y, w, h, c) => raw(x, y, w, h, evening(c))
+    // a solid thing: dark edge with cut corners, light on the top and left, shade on the right and below
+    const box: Brush['box'] = (x, y, w, h, c, o = {}) => {
+        const e = dk(c, 0.62),
+            side = o.side ?? 0
+        r(x + H, y, w - 1, h, e)
+        r(x, y + H, w, h - 1, e)
+        r(x + H, y + H, w - 1, h - 1, c)
+        r(x + H, y + H, w - 1, o.top ?? H, lt(c))
+        r(x + H, y + H, H, h - 1, lt(c, 0.14))
+        r(x + w - 1 - side, y + 1, H + side, h - 1.5, dk(c, 0.2))
+        r(x + H, y + h - 1, w - 1, H, dk(c, 0.3))
+    }
+    const soft: Brush['soft'] = (x, y, w, h = 2.5) => {
+        raw(x + 1, y, w - 2, h, SHADE)
+        raw(x, y + H, w, h - 1, SHADE)
+    }
+
+    const disc: Brush['disc'] = (cx, cy, rx, ry, c, own = false) => {
+        for (let y = -ry; y < ry; y += H) {
+            const w = Math.round(Math.sqrt(Math.max(0, 1 - ((y + 0.25) / ry) ** 2)) * rx * 2) / 2
+            ;(own ? raw : r)(cx - w, cy + y, w * 2, H, c)
         }
-        const len = Math.hypot(b.x - a.x, b.y - a.y)
-        if (len > 0) {
-            const d = len / speed
-            segs.push({ kind: 'move', a, b, t0: total, d })
-            total += d
+    }
+    return { raw, r, box, soft, disc }
+}
+
+interface Piece {
+    picture: HTMLCanvasElement
+    x: number
+    y: number
+}
+const pieces = new Map<string, Piece>()
+
+/** draws something once on its own canvas, only as big as it is, and keeps it under its key */
+function makePiece(key: string, draw: (p: Brush) => void): Piece {
+    const hit = pieces.get(key)
+    if (hit) return hit
+    const fills: Parameters<Paint>[] = []
+    draw(brush((...fill) => fills.push(fill)))
+    let [left, top, right, bottom] = [Infinity, Infinity, 0, 0]
+    for (const [x, y, w, h] of fills) {
+        left = Math.min(left, x)
+        top = Math.min(top, y)
+        right = Math.max(right, x + w)
+        bottom = Math.max(bottom, y + h)
+    }
+    const picture = document.createElement('canvas')
+    picture.width = right - left
+    picture.height = bottom - top
+    const g = picture.getContext('2d')
+    if (g)
+        for (const [x, y, w, h, c] of fills) {
+            g.fillStyle = c
+            g.fillRect(x - left, y - top, w, h)
         }
+    const made = { picture, x: left, y: top }
+    pieces.set(key, made)
+    return made
+}
+
+interface Stop {
+    x: number
+    y: number
+    wait?: number
+    dir?: Dir
+    icon?: Icon
+}
+
+/** walks a loop of stops at `speed` pixels a second, waiting where a stop says so */
+function walk(stops: Stop[], speed: number) {
+    const legs = stops.flatMap((from, i) => {
+        const to = stops[(i + 1) % stops.length]
+        const move = { from, to, seconds: Math.hypot(to.x - from.x, to.y - from.y) / speed }
+        return from.wait ? [{ from, to: from, seconds: from.wait }, move] : [move]
     })
-    return (sec: number): MoverState => {
-        const tt = sec % total
-        for (const s of segs) {
-            if (tt >= s.t0 + s.d) continue
-            const k = (tt - s.t0) / s.d
-            if (s.kind === 'wait') {
-                return {
-                    x: s.p.x,
-                    y: s.p.y,
-                    dir: s.p.dir ?? 'down',
-                    walking: false,
-                    k,
-                    emote: s.p.emote,
-                    seat: s.p.seat,
-                    sleep: s.p.sleep,
-                }
+    const total = legs.reduce((sum, leg) => sum + leg.seconds, 0)
+    return (seconds: number) => {
+        let left = seconds % total
+        for (const { from, to, seconds: length } of legs) {
+            if (left >= length) {
+                left -= length
+                continue
             }
-            const dx = s.b.x - s.a.x
-            const dy = s.b.y - s.a.y
-            let dir: Dir
+            const k = left / length
+            if (from === to) {
+                const icon = k > 0.12 && k < 0.85 ? (from.icon ?? null) : null
+                return { x: from.x, y: from.y, dir: from.dir ?? 'down', walking: false, icon }
+            }
+            const dx = to.x - from.x
+            const dy = to.y - from.y
+            let dir: Dir = dy > 0 ? 'down' : 'up'
             if (Math.abs(dx) > Math.abs(dy)) dir = dx > 0 ? 'right' : 'left'
-            else dir = dy > 0 ? 'down' : 'up'
-            return {
-                x: Math.round(s.a.x + dx * k),
-                y: Math.round(s.a.y + dy * k),
-                dir,
-                walking: true,
-                k,
-            }
+            return { x: from.x + dx * k, y: from.y + dy * k, dir, walking: true, icon: null }
         }
-        return { x: points[0].x, y: points[0].y, dir: 'down', walking: false, k: 0 }
+        return { x: stops[0].x, y: stops[0].y, dir: 'down' as Dir, walking: false, icon: null }
     }
 }
 
-const PLAN = mover(
+// from the meeting table, through the lounge, to the reviewer's desk and back
+const planner = walk(
     [
-        { x: 16, y: 24, dir: 'up', wait: 2.8, emote: 'bulb' },
-        { x: 16, y: 52 },
-        { x: 45, y: 56, dir: 'up', wait: 1.8, emote: 'ticket' },
-        { x: 67, y: 56, dir: 'up', wait: 1.8, emote: 'ticket' },
-        { x: 94, y: 56 },
-        { x: 94, y: 30, dir: 'left', wait: 1.8, emote: 'ticket' },
-        { x: 94, y: 56 },
-        { x: 30, y: 54 },
-        { x: 16, y: 40 },
+        { x: 70, y: 60, wait: 5, dir: 'down', icon: 'idea' },
+        { x: 76, y: 60 },
+        { x: 76, y: 120 },
+        { x: 106, y: 124 },
+        { x: 110, y: 140, wait: 2.6, dir: 'right', icon: 'check' },
+        { x: 106, y: 124 },
+        { x: 76, y: 120 },
+        { x: 76, y: 60 },
     ],
-    24
+    22
 )
 
-const OPS = mover(
-    [
-        { x: 48, y: 30, dir: 'down', wait: 6, seat: true },
-        { x: 38, y: 30 },
-        { x: 38, y: 58 },
-        { x: 100, y: 58 },
-        { x: 100, y: 25 },
-        { x: 136, y: 25, dir: 'up', wait: 2.6, emote: 'check' },
-        { x: 100, y: 25 },
-        { x: 100, y: 63 },
-        { x: 120, y: 63, dir: 'up', wait: 2.6, emote: 'coffee' },
-        { x: 100, y: 63 },
-        { x: 100, y: 58 },
-        { x: 38, y: 58 },
-        { x: 38, y: 30 },
-    ],
-    20
-)
+/** floors, walls, windows and rugs: everything that nobody walks behind */
+function rooms(p: Brush) {
+    const { r, raw, box, disc } = p
 
-const DOG = mover(
-    [
-        { x: 13, y: 81, wait: 6, sleep: true, emote: 'zz' },
-        { x: 30, y: 64 },
-        { x: 42, y: 62, dir: 'right', wait: 2.6, emote: 'heart' },
-        { x: 100, y: 64 },
-        { x: 104, y: 84 },
-        { x: 132, y: 87, dir: 'right', wait: 3 },
-        { x: 104, y: 88 },
-        { x: 40, y: 88 },
-    ],
-    15
-)
-
-const seatedEmote = (role: Role, sec: number): Icon | null => {
-    const s = SCHEDULE[role]
-    if (!s) return null
-    const m = sec % s[0]
-    for (const [start, dur, icon] of s[1]) if (m >= start && m < start + dur) return icon
-    return null
-}
-
-// x = left column of the 6-wide head, y = feet row
-function person(
-    r: Paint,
-    x: number,
-    y: number,
-    p: Person,
-    dir: Dir,
-    step: number,
-    t: number,
-    mode: Mode,
-    seed: number
-) {
-    const blink = (t / 1000 + seed) % 3.4 < 0.13
-    const side = dir === 'left' || dir === 'right'
-    const R: Paint = (dx, dy, w, h, c) =>
-        r(side && dir === 'left' ? x + (6 - dx - w) : x + dx, y + dy, w, h, c)
-    const standing = mode === 'stand'
-    const h = p.hair
-    if (standing) r(x - 1, y, 8, 1, C.shadow)
-    if (standing && !side) {
-        const lA = step === 1 ? 1 : 0
-        const lB = step === 3 ? 1 : 0
-        R(1, -2, 2, 2 - lA, p.pants)
-        R(1, -1 - lA, 2, 1, C.shoe)
-        R(3, -2, 2, 2 - lB, p.pants)
-        R(3, -1 - lB, 2, 1, C.shoe)
-    } else if (standing) {
-        let a = 0
-        if (step === 1) a = -1
-        else if (step === 3) a = 1
-        R(2 - a, -2, 2, 2, p.pants)
-        R(2 - a, -1, 2, 1, C.shoe)
-        R(2 + a, -2, 2, 2, p.pants)
-        R(2 + a, -1, 2, 1, C.shoe)
-    }
-    if (!side) {
-        R(0, -6, 6, 4, p.shirt)
-        R(0, -3, 6, 1, p.shirt2)
-        if (standing) {
-            R(-1, -6, 1, 3, p.shirt2)
-            R(-1, -3 + (step === 1 ? -1 : 0), 1, 1, p.skin)
-            R(6, -6, 1, 3, p.shirt2)
-            R(6, -3 + (step === 3 ? -1 : 0), 1, 1, p.skin)
-            if (p.acc === 'clipboard' && dir === 'down') {
-                R(5, -5, 3, 4, '#a87b53')
-                R(6, -4, 1, 2, '#f3f0e6')
+    // wood: boards of three tones, with grain
+    for (let j = 0, y = 38; y < 190; y += 6, j++) {
+        let x = -((j * 17) % 40)
+        for (let i = 0; x < 360; i++) {
+            const w = 34 + Math.round(noise(j * 9 + i) * 14),
+                q = noise(j * 31 + i * 7),
+                c = q < 0.33 ? '#c39465' : q < 0.7 ? '#cb9e6e' : '#bd8d5f'
+            r(x, y, w, 6, c)
+            r(x, y, w, H, lt(c, 0.22))
+            r(x, y + 5.5, w, H, '#96683f')
+            r(x + w - H, y, H, 6, '#96683f')
+            for (let k = 0; k < 3; k++) {
+                const a = x + 3 + noise(j + i * 5 + k) * (w - 14)
+                r(a, y + 1.5 + k * 1.5, 4 + noise(i + k * 3) * 8, H, dk(c, 0.12))
             }
-        } else if (mode === 'seatUp') {
-            const bob = Math.floor((t + seed * 1000) / 140) % 2
-            R(-1, -6 + bob, 1, 2, p.shirt2)
-            R(6, -6 + (1 - bob), 1, 2, p.shirt2)
-        } else {
-            R(-1, -6, 1, 2, p.shirt2)
-            R(6, -6, 1, 2, p.shirt2)
-        }
-    } else {
-        R(1, -6, 4, 4, p.shirt)
-        R(1, -3, 4, 1, p.shirt2)
-        let sw = 0
-        if (step === 1) sw = 1
-        else if (step === 3) sw = -1
-        R(2 + sw, -6, 2, 3, p.shirt2)
-        R(2 + sw, -3, 1, 1, p.skin)
-        if (p.acc === 'clipboard') {
-            R(4, -5, 2, 3, '#a87b53')
-            R(4, -5, 2, 1, '#f3f0e6')
+            if (q > 0.86) {
+                r(x + w / 2, y + 2, 2, 1.5, dk(c, 0.22))
+                r(x + w / 2 + H, y + 2.5, 1, H, dk(c, 0.4))
+            }
+            r(x + 1.5, y + 1.5, H, H, '#8a5e38')
+            r(x + w - 2.5, y + 1.5, H, H, '#8a5e38')
+            x += w
         }
     }
-    R(0, -12, 6, 6, p.skin)
-    if (dir === 'down') {
-        if (p.style === 'curly') {
-            R(-1, -13, 8, 3, h)
-            R(-1, -10, 1, 2, h)
-            R(6, -10, 1, 2, h)
-            R(1, -13, 1, 1, '#4a3526')
-            R(4, -12, 1, 1, '#4a3526')
-        } else if (p.style === 'cap') {
-            R(0, -12, 6, 2, p.cap ?? h)
-            R(-1, -10, 8, 1, p.cap2 ?? h)
-            R(0, -9, 1, 1, h)
-            R(5, -9, 1, 1, h)
-        } else {
-            R(0, -12, 6, 2, h)
-            R(0, -10, 1, 1, h)
-            R(5, -10, 1, 1, h)
-            if (p.style === 'long') {
-                R(0, -10, 1, 6, h)
-                R(5, -10, 1, 6, h)
-                R(-1, -9, 1, 4, h)
-                R(6, -9, 1, 4, h)
+    const carpet = (x: number, y: number, w: number, h: number, c: string) => {
+        r(x, y, w, h, c)
+        for (let j = 0; j < h; j += 1)
+            for (let i = 0; i < w; i += 2)
+                if (noise(i * 3 + j * 57 + x) < 0.32)
+                    r(
+                        x + i + (j % 2),
+                        y + j,
+                        H,
+                        H,
+                        noise(i + j * 13) < 0.5 ? lt(c, 0.13) : dk(c, 0.12)
+                    )
+        for (let j = 4; j < h - 3; j += 8)
+            for (let i = 4 + (j % 16 > 7 ? 4 : 0); i < w - 3; i += 8) {
+                r(x + i, y + j - H, H, 1.5, lt(c, 0.2))
+                r(x + i - H, y + j, 1.5, H, lt(c, 0.2))
             }
-            if (p.style === 'bun') {
-                R(2, -14, 2, 2, h)
-                R(1, -13, 4, 1, h)
+    }
+    carpet(0, 38, 98, 58, '#6f86a8')
+    for (let j = 0; j < 60; j += 10)
+        for (let i = 0; i < 96; i += 10) {
+            const c = ((i + j) / 10) % 2 ? '#cbcfcd' : '#e2e3df',
+                w = Math.min(10, 96 - i)
+            r(264 + i, 38 + j, w, 10, c)
+            r(264 + i, 38 + j, w, H, lt(c, 0.5))
+            r(264 + i, 38 + j, H, 10, lt(c, 0.35))
+            r(264 + i, 38 + j + 9.5, w, H, '#a9aeae')
+            r(264 + i + w - H, 38 + j, H, 10, '#b3b8b8')
+            if (noise(i * 7 + j) < 0.35) {
+                r(264 + i + 3, 41 + j, 2.5, H, dk(c, 0.08))
+                r(264 + i + 5, 41.5 + j, 1.5, H, dk(c, 0.08))
             }
         }
-        if (p.acc === 'glasses') {
-            R(0, -9, 6, 1, '#2a2a2a')
-            R(1, -9, 1, 1, '#bcd4f0')
-            R(4, -9, 1, 1, '#bcd4f0')
-        } else {
-            const eye = blink ? p.skinSh : C.eye
-            R(1, -9, 1, 1, eye)
-            R(4, -9, 1, 1, eye)
-        }
-        R(2, -7, 2, 1, p.skinSh)
-        if (p.acc === 'headphones') {
-            R(0, -13, 6, 1, '#22252c')
-            R(-1, -12, 1, 2, '#22252c')
-            R(6, -12, 1, 2, '#22252c')
-            R(-1, -10, 1, 3, '#e57373')
-            R(6, -10, 1, 3, '#e57373')
-        }
-    } else if (dir === 'up') {
-        if (p.style === 'curly') R(-1, -13, 8, 7, h)
-        else if (p.style === 'cap') {
-            R(0, -12, 6, 6, h)
-            R(0, -12, 6, 3, p.cap ?? h)
-            R(2, -10, 2, 1, p.cap2 ?? h)
-        } else {
-            R(0, -12, 6, 6, h)
-            if (p.style === 'bun') {
-                R(2, -14, 2, 2, h)
-                R(1, -13, 4, 1, h)
-            }
-        }
-        if (p.acc === 'headphones') {
-            R(0, -13, 6, 1, '#22252c')
-            R(-1, -11, 1, 3, '#e57373')
-            R(6, -11, 1, 3, '#e57373')
-        }
-        if (p.style === 'long') R(0, -6, 6, 2, h)
-    } else {
-        if (p.style === 'curly') {
-            R(-1, -13, 7, 3, h)
-            R(-1, -10, 3, 3, h)
-        } else if (p.style === 'cap') {
-            R(0, -12, 6, 2, p.cap ?? h)
-            R(4, -10, 3, 1, p.cap2 ?? h)
-            R(0, -10, 2, 2, h)
-        } else {
-            R(0, -12, 6, 2, h)
-            R(0, -10, 2, 3, h)
-            if (p.style === 'long') R(0, -10, 2, 6, h)
-            if (p.style === 'bun') R(-1, -13, 2, 2, h)
-        }
-        if (p.acc === 'glasses') {
-            R(3, -9, 3, 1, '#2a2a2a')
-            R(4, -9, 1, 1, '#bcd4f0')
-        } else if (!blink) R(4, -9, 1, 1, C.eye)
-        R(4, -7, 1, 1, p.skinSh)
-        if (p.acc === 'headphones') {
-            R(0, -13, 6, 1, '#22252c')
-            R(1, -10, 2, 3, '#e57373')
-        }
+    carpet(264, 112, 96, 78, '#59607a')
+    carpet(116, 52, 134, 92, '#7d8aa3')
+    {
+        const q = 1.5
+        r(116 + q, 52 + q, 134 - q * 2, H, '#b4bfd3')
+        r(116 + q, 144 - q - H, 134 - q * 2, H, '#b4bfd3')
+        r(116 + q, 52 + q, H, 92 - q * 2, '#b4bfd3')
+        r(250 - q - H, 52 + q, H, 92 - q * 2, '#b4bfd3')
     }
-}
-
-function dog(
-    r: Paint,
-    x: number,
-    y: number,
-    dir: Dir,
-    walking: boolean,
-    sleep: boolean,
-    t: number
-) {
-    const body = '#b07a45'
-    const dark = '#7a4f2a'
-    const flip = dir === 'left'
-    const R: Paint = (dx, dy, w, h, c) => r(flip ? x + (10 - dx - w) : x + dx, y + dy, w, h, c)
-    r(x, y, 10, 1, C.shadow)
-    if (sleep) {
-        R(1, -3, 7, 3, body)
-        R(6, -4, 3, 3, body)
-        R(6, -5, 1, 1, dark)
-        R(1, -1, 7, 1, dark)
-        R(0, -2, 2, 1, body)
-        R(8, -3, 1, 1, '#2a1f18')
-        return
+    r(116, 144, 134, H, '#4f5a70')
+    // back wall, with panels below
+    r(0, 0, 360, 38, '#e6d9c7')
+    for (let i = 0; i < 360; i += 6) r(i, 3.5, H, 23, '#dfd0bc')
+    r(0, 0, 360, 3, '#5a4b45')
+    r(0, 2.5, 360, H, '#80706a')
+    r(0, 3, 360, H, '#b7a591')
+    r(0, 26.5, 360, 11, '#d5c5b0')
+    r(0, 26.5, 360, H, '#f6ecdc')
+    r(0, 27, 360, H, '#b39f89')
+    for (let i = 2; i < 360; i += 14) {
+        r(i, 29, 11, 5, '#c8b69f')
+        r(i, 29, 11, H, '#ab9781')
+        r(i, 29, H, 5, '#ab9781')
+        r(i + H, 33.5, 10.5, H, '#ecdfcc')
     }
-    const f = walking ? Math.floor(t / 110) % 2 : 0
-    R(1, -5, 6, 3, body)
-    R(2, -3, 4, 1, dark)
-    R(6, -7, 3, 3, body)
-    R(6, -8, 1, 2, dark)
-    R(9, -6, 1, 1, '#2a1f18')
-    R(8, -7, 1, 1, '#2a1f18')
-    R(6, -5, 1, 2, '#c75a5a')
-    ;(f ? [2, 4, 6] : [1, 3, 5, 7]).forEach((dx) => R(dx, -2, 1, 2, dark))
-    R(0, -6 + (Math.floor(t / 150) % 2), 1, 2, body)
-}
-
-// dark speech bubble to match the card
-function bubble(r: Paint, x: number, y: number, icon: Icon) {
-    const ic = ICONS[icon]
-    const edge = '#3a3a3a'
-    const fill = '#1e1e1e'
-    r(x + 1, y, 9, 1, edge)
-    r(x, y + 1, 11, 8, edge)
-    r(x + 1, y + 9, 9, 1, edge)
-    r(x + 3, y + 10, 3, 1, edge)
-    r(x + 3, y + 11, 2, 1, edge)
-    r(x + 2, y + 1, 7, 1, fill)
-    r(x + 1, y + 2, 9, 6, fill)
-    r(x + 2, y + 8, 7, 1, fill)
-    r(x + 4, y + 9, 1, 1, fill)
-    ic.p.forEach((row, ry) =>
-        [...row].forEach((ch, rx) => {
-            if (ch === 'X') r(x + 3 + rx, y + 2 + ry, 1, 1, ic.c)
-        })
-    )
-}
-
-function screenContent(r: Paint, role: Role, sx: number, sy: number, t: number) {
-    if (role === 'backend') {
-        const off = Math.floor(t / 380)
-        for (let i = 0; i < 3; i++)
-            r(sx, sy + i * 2, 2 + Math.floor(hash(i + off) * 6), 1, i === 2 ? '#86efac' : '#3fbf6f')
-        return
-    }
-    if (role === 'frontend') {
-        r(sx, sy, 8, 1, '#4f7fd1')
-        const n = Math.floor(t / 520) % 5
-        const blocks: [number, number, number, number, string][] = [
-            [0, 2, 3, 2, '#f0b85c'],
-            [4, 2, 4, 1, '#d6d5d4'],
-            [4, 3, 4, 1, '#87b2f4'],
-            [0, 4, 6, 1, '#6b7280'],
-        ]
-        blocks.slice(0, n).forEach((b) => r(sx + b[0], sy + b[1], b[2], b[3], b[4]))
-        return
-    }
-    const off = Math.floor(t / 900)
-    for (let i = 0; i < 3; i++)
-        r(
-            sx,
-            sy + i * 2,
-            3 + Math.floor(hash(i + 7 + off) * 5),
-            1,
-            hash(i + off * 3) > 0.5 ? '#e57373' : '#4ade80'
+    r(0, 35, 360, 2.5, '#bda993')
+    r(0, 35, 360, H, '#e4d6c2')
+    r(0, 37.5, 360, H, '#6d5c4f')
+    raw(0, 38, 360, 1, 'rgba(8,4,16,.3)')
+    raw(0, 39, 360, 1.5, 'rgba(8,4,16,.14)')
+    // windows: night sky, two rows of houses, the moon
+    for (const x of [110, 163, 216]) {
+        const y = 8,
+            w = 38,
+            h = 20
+        raw(x, y, w, h, '#17224a')
+        ;['#1b2856', '#212f63', '#2b3a72', '#3a457f', '#4d4f8a'].forEach((c, i) =>
+            raw(x, y + i * 3 + 2, w, 3.5, c)
         )
-}
-
-// ---------- room props ----------
-
-function floorWood(r: Paint, x: number, y: number, w: number, h: number) {
-    r(x, y, w, h, C.wood)
-    for (let yy = y + 3; yy < y + h; yy += 4) r(x, yy, w, 1, C.woodLn)
-    for (let k = 0; k * 4 < h; k++)
-        for (let xx = x + (k % 2) * 8; xx < x + w; xx += 16) r(xx, y + k * 4, 1, 3, C.woodSeam)
-}
-
-function floorTile(r: Paint, x: number, y: number, w: number, h: number) {
-    r(x, y, w, h, C.tile)
-    for (let yy = y; yy < y + h; yy += 4)
-        for (let xx = x; xx < x + w; xx += 4)
-            if (((xx - x) / 4 + (yy - y) / 4) % 2 === 0) r(xx, yy, 4, 4, C.tile2)
-}
-
-function rug(r: Paint, x: number, y: number, w: number, h: number) {
-    r(x, y, w, h, '#e0cfa2')
-    r(x + 1, y + 1, w - 2, h - 2, '#a2493f')
-    r(x + 3, y + 3, w - 6, h - 6, '#b85a4c')
-    for (let k = 0; y + 5 + k * 5 < y + h - 4; k++) r(x + 4, y + 5 + k * 5, w - 8, 1, '#c97a5c')
-}
-
-function windowPane(r: Paint, x: number, w: number, t: number) {
-    r(x, 3, w, 7, C.trim)
-    r(x + 1, 4, w - 2, 5, '#a6d6f2')
-    r(x + 1, 4, w - 2, 2, '#c8e7f8')
-    const cx = x + 1 + Math.floor((t / 260 + x * 3) % (w + 8)) - 6
-    for (const [dx, dy, ww] of [
-        [1, 5, 4],
-        [0, 6, 6],
-    ]) {
-        const a = Math.max(x + 1, cx + dx)
-        const b = Math.min(x + w - 1, cx + dx + ww)
-        if (b > a) r(a, dy, b - a, 1, '#ffffff')
-    }
-    r(x + Math.floor(w / 2), 4, 1, 5, C.trim)
-}
-
-function lightPatch(ctx: CanvasRenderingContext2D, x: number, w: number) {
-    ctx.fillStyle = 'rgba(255,242,208,0.14)'
-    ctx.beginPath()
-    ctx.moveTo(x, 13)
-    ctx.lineTo(x + w, 13)
-    ctx.lineTo(x + w + 9, 32)
-    ctx.lineTo(x + 9, 32)
-    ctx.closePath()
-    ctx.fill()
-}
-
-function whiteboard(r: Paint, x: number, w: number, t: number) {
-    r(x, 3, w, 8, '#6e665a')
-    r(x + 1, 4, w - 2, 6, '#f6f6f2')
-    r(x + 2, 10, w - 4, 1, '#9a9284')
-    const cols = ['#f2cf5b', '#f29bb2', '#9cc2f7', '#8fdcae']
-    const n = 3 + (Math.floor(t / 1100) % 6)
-    for (let i = 0; i < n; i++) r(x + 2 + (i % 6) * 4, 5 + Math.floor(i / 6) * 3, 3, 2, cols[i % 4])
-    r(x + w - 6, 8, 3, 1, '#3d66ad')
-}
-
-function sign(r: Paint, emit: Emit, x: number) {
-    r(x, 3, 9, 8, '#1f2230')
-    emit(() => {
-        const c = '#87b2f4'
-        for (let i = 0; i < 7; i++) {
-            r(x + 1 + i, 7, 1, 1, c)
-            r(x + 4, 4 + i, 1, 1, c)
+        for (let i = 0; i < 13; i++)
+            raw(
+                x + 1 + noise(i + x) * 36,
+                y + 1 + noise(i * 5 + x) * 7,
+                H,
+                H,
+                i % 3 ? '#8fa0d8' : '#f3ecd2'
+            )
+        if (x === 216) {
+            disc(x + 30, y + 5, 3, 3, '#f3ecd2', true)
+            disc(x + 31.2, y + 4.4, 2.2, 2.2, '#212f63', true)
         }
-        for (const [a, b] of [
-            [1, 1],
-            [2, 2],
-            [4, 4],
-            [5, 5],
-            [5, 1],
-            [4, 2],
-            [2, 4],
-            [1, 5],
-        ])
-            r(x + 1 + a, 4 + b, 1, 1, c)
-    })
+        for (let i = 0, b = 0; b < w; i++) {
+            const bw = 3 + noise(i + x) * 4,
+                bh = 6 + noise(i * 3 + x) * 6
+            raw(x + b, y + h - bh, Math.min(bw, w - b), bh, '#2b2f60')
+            b += bw
+        }
+        for (let i = 0, b = 0; b < w; i++) {
+            const bw = Math.min(w - b, 5 + Math.round(noise(i * 7 + x) * 3)),
+                bh = 3.5 + Math.round(noise(i * 11 + x) * 6)
+            raw(x + b, y + h - bh, bw, bh, '#10152f')
+            raw(x + b, y + h - bh, bw, H, '#2a3160')
+            for (let a = 1; a < bw - 1; a += 1.5)
+                for (let q = 1; q < bh - 1; q += 1.5)
+                    if (noise(a * 5 + q * 17 + i + x) < 0.4)
+                        raw(
+                            x + b + a,
+                            y + h - bh + q,
+                            H + 0.2,
+                            H + 0.2,
+                            noise(a + q) < 0.7 ? '#f7cf7a' : '#ffe9b8'
+                        )
+            b += bw
+        }
+        for (let q = 0; q < 7; q++) raw(x + 4 + q, y + 15 - q * 2, H, 2, 'rgba(200,215,255,.10)')
+        r(x - 2, y - 2, w + 4, 2, '#f7f1e6')
+        r(x - 2, y - 2, 2, h + 4, '#f7f1e6')
+        r(x + w, y - 2, 2, h + 4, '#e2d7c6')
+        r(x - 2, y - 2, w + 4, H, '#fffaf0')
+        r(x - H, y - H, w + 1, H, '#94836f')
+        r(x - H, y - H, H, h + 1, '#94836f')
+        r(x + w / 2 - 0.75, y, 1.5, h, '#f4ece0')
+        r(x + w / 2 + 0.5, y, H, h, '#a99883')
+        r(x, y + 9, w, 1, '#f4ece0')
+        r(x, y + 10, w, H, '#a99883')
+        r(x - 3, y + h, w + 6, 2, '#fbf5ea')
+        r(x - 3, y + h + 1.5, w + 6, H, '#b5a38d')
+        raw(x - 2, y + h + 2, w + 4, 1, 'rgba(8,4,16,.2)')
+    }
+    // picture over the kitchen: hills at dusk
+    box(273, 9, 13, 16, '#4a3f4c')
+    r(274.5, 10.5, 10, 13, '#8ecae6')
+    r(274.5, 10.5, 10, 4, '#f3b98a')
+    r(274.5, 13.5, 10, 2, '#f4d35e')
+    disc(281, 15.5, 1.8, 1.8, '#fff0c9')
+    r(274.5, 17, 10, 6.5, '#5f9c79')
+    r(276, 16, 3, 1, '#5f9c79')
+    r(274.5, 19.5, 10, 4, '#3f7a5c')
+    r(279, 18.5, 4, 1, '#3f7a5c')
+    // lounge rug, with a weave and fringe
+    {
+        const x = 8,
+            y = 128,
+            w = 78,
+            h = 54,
+            c = '#b4645a',
+            c2 = '#e6cfa8'
+        for (let i = 1; i < h - 1; i += 1.5) {
+            r(x - 1.5, y + i, 1.5, H, c2)
+            r(x + w, y + i, 1.5, H, c2)
+        }
+        r(x, y, w, h, '#7c3d40')
+        r(x + 1, y + 1, w - 2, h - 2, c)
+        for (let j = 2; j < h - 2; j += 1.5) r(x + 1, y + j, w - 2, H, '#ad5c54')
+        for (const [a, q] of [
+            [3, c2],
+            [4, '#8c4348'],
+            [9, c2],
+        ] as [number, string][]) {
+            r(x + a, y + a, w - a * 2, H, q)
+            r(x + a, y + h - a - H, w - a * 2, H, q)
+            r(x + a, y + a, H, h - a * 2, q)
+            r(x + w - a - H, y + a, H, h - a * 2, q)
+        }
+        for (let i = 8; i < w - 7; i += 5)
+            for (const b of [6.25, h - 7]) {
+                r(x + i, y + b - H, H * 2, 2, '#e9ae4f')
+                r(x + i - H, y + b, 2, 1, '#e9ae4f')
+            }
+    }
+    // december rug
+    {
+        const x = 146,
+            y = 146,
+            w = 76,
+            h = 38
+        for (let i = 1; i < h - 1; i += 1.5) {
+            r(x - 1.5, y + i, 1.5, H, '#9fb0dc')
+            r(x + w, y + i, 1.5, H, '#9fb0dc')
+        }
+        r(x, y, w, h, '#222d50')
+        r(x + 1, y + 1, w - 2, h - 2, '#3f5288')
+        r(x + 3, y + 3, w - 6, h - 6, '#32437a')
+        for (let j = 3.5; j < h - 3; j += 1.5) r(x + 3, y + j, w - 6, H, '#2f3f72')
+        for (const a of [2, 4.5]) {
+            r(x + a, y + a, w - a * 2, H, '#8ea4e0')
+            r(x + a, y + h - a - H, w - a * 2, H, '#8ea4e0')
+            r(x + a, y + a, H, h - a * 2, '#8ea4e0')
+            r(x + w - a - H, y + a, H, h - a * 2, '#8ea4e0')
+        }
+        for (const a of [12, w - 12]) {
+            const b = h / 2
+            for (let q = -2; q <= 2; q += H)
+                r(x + a - (2 - Math.abs(q)), y + b + q, (2 - Math.abs(q)) * 2 + H, H, '#5f78c0')
+        }
+        for (const [c, o] of [
+            ['#1e2950', 1],
+            ['#e6eeff', 0],
+        ] as [string, number][])
+            for (const [a, b, e, f] of LOGO_LINES) {
+                const n = Math.ceil(Math.hypot(e - a, f - b) * 8)
+                for (let i = 0; i <= n; i++)
+                    r(
+                        x + w / 2 + (a + ((e - a) * i) / n - 12) * 2.15 - H + o / 2,
+                        y + h / 2 + (b + ((f - b) * i) / n - 12) * 2.15 - H + o / 2,
+                        1,
+                        1,
+                        c
+                    )
+            }
+    }
 }
 
-function clock(r: Paint, x: number, t: number) {
-    r(x, 4, 5, 5, '#3a3d46')
-    r(x + 1, 5, 3, 3, '#f6f6f2')
-    r(x + 2, 5, 1, 2, '#222222')
-    r(Math.floor(t / 2000) % 2 ? x + 3 : x + 1, 6, 1, 1, '#d9534f')
-}
-
-function shelf(r: Paint, x: number, y: number, w: number, h: number) {
-    r(x, y, w, h, '#7a5636')
-    r(x + 1, y + 1, w - 2, h - 2, '#4f3622')
-    const books = ['#c75a5a', '#4f7fd1', '#e8b05c', '#3f9c6e', '#8b6cc7', '#e0cfa2']
-    for (let s = 0; s < Math.floor((h - 2) / 5); s++) {
-        const sy = y + 1 + s * 5
-        r(x + 1, sy + 4, w - 2, 1, '#7a5636')
-        let bx = x + 1
-        let k = 0
-        while (bx < x + w - 2) {
-            const bw = 1 + Math.floor(hash(s * 13 + k) * 2)
-            const bh = 3 + Math.floor(hash(s * 7 + k + 3) * 2)
-            if (hash(k + s * 5) > 0.15) r(bx, sy + 4 - bh, bw, bh, books[(k + s) % books.length])
-            bx += bw
-            k++
+/** one leaf, from its stem at x, y to its tip */
+function leaf({ r }: Brush, x: number, y: number, dx: number, dy: number, c: string, wide: number) {
+    const n = Math.max(Math.abs(dx), Math.abs(dy)) * 2
+    for (let i = 0; i <= n; i++) {
+        const k = i / n,
+            w = Math.max(H, Math.sin(Math.PI * (k * 0.85 + 0.12)) * wide),
+            bx = x + dx * k,
+            by = y + dy * (1 - (1 - k) * (1 - k) * 0.4 - 0.6 * (1 - k))
+        r(bx - w / 2, by, w, 1, c)
+        if (w > 1.5) {
+            r(bx - w / 2, by, H, H, lt(c, 0.3))
+            r(bx, by, H, H, dk(c, 0.25))
         }
     }
-    r(x, y + h, w, 2, '#5f4329')
-}
-
-function rack(r: Paint, emit: Emit, x: number, y: number, w: number, h: number, t: number) {
-    r(x, y, w, h, '#262a33')
-    r(x, y, w, 1, '#3d424e')
-    r(x, y + h, w, 1, 'rgba(0,0,0,0.25)')
-    for (let k = 0; k < Math.floor((h - 2) / 3); k++) {
-        r(x + 1, y + 2 + k * 3, w - 2, 2, '#30353f')
-        emit(() => {
-            const on = (Math.floor(t / 170) + k * 3 + x) % 7
-            r(x + 2, y + 2 + k * 3, 1, 1, on === 0 ? '#f0b85c' : '#4ade80')
-            r(x + 4, y + 2 + k * 3, 1, 1, on % 3 ? '#4ade80' : '#1f2a20')
-        })
-    }
-}
-
-function plant(r: Paint, x: number, y: number, big: boolean) {
-    r(x, y, 7, 1, C.shadow)
-    r(x + 1, y - 4, 5, 4, C.pot)
-    r(x + 1, y - 4, 5, 1, C.pot2)
-    if (big) {
-        r(x, y - 11, 7, 7, C.leaf2)
-        r(x + 1, y - 14, 5, 4, C.leaf)
-        r(x - 1, y - 9, 2, 3, C.leaf)
-        r(x + 6, y - 10, 2, 3, C.leaf)
-        r(x + 2, y - 13, 2, 1, C.leaf3)
-        r(x + 4, y - 8, 1, 1, C.leaf3)
-        r(x + 1, y - 7, 1, 1, C.leaf3)
-        return
-    }
-    r(x + 1, y - 8, 5, 4, C.leaf2)
-    r(x + 2, y - 9, 3, 2, C.leaf)
-    r(x + 3, y - 8, 1, 1, C.leaf3)
-}
-
-function couch(r: Paint, x: number, y: number, w: number) {
-    const c = '#3f7f8a'
-    const c2 = '#2f6570'
-    r(x - 1, y + 1, w + 2, 7, c2)
-    r(x, y, w, 3, c2)
-    r(x, y + 3, w, 4, c)
-    for (let k = 1; k < 3; k++) r(x + Math.floor((w * k) / 3), y + 3, 1, 4, c2)
-    r(x - 1, y + 8, w + 2, 1, C.shadow)
-    r(x + 2, y + 1, 3, 1, 'rgba(255,255,255,0.18)')
-}
-
-function beanbag(r: Paint, x: number, y: number) {
-    const c = '#e8b05c'
-    r(x + 1, y, 5, 1, c)
-    r(x, y + 1, 7, 4, c)
-    r(x + 1, y + 5, 5, 1, c)
-    r(x + 2, y + 1, 2, 1, 'rgba(255,255,255,0.3)')
-    r(x, y + 6, 7, 1, C.shadow)
-}
-
-function coffeeTable(r: Paint, x: number, y: number, w: number, h: number) {
-    r(x, y, w, h, '#8a6a4a')
-    r(x, y + h, w, 1, '#5f4329')
-    r(x + 2, y + 1, 2, 2, '#f6f6f2')
-    r(x + 5, y + 1, 3, 2, '#c75a5a')
-}
-
-function floorLamp(r: Paint, emit: Emit, x: number, y: number) {
-    r(x + 1, y, 3, 1, '#3a3d46')
-    r(x + 2, y - 12, 1, 12, '#3a3d46')
-    r(x, y - 15, 5, 3, '#eadcb2')
-    emit(() => r(x + 1, y - 12, 3, 1, '#ffe2a8'))
-}
-
-function arcade(r: Paint, emit: Emit, x: number, y: number, t: number) {
-    r(x, y, 8, 16, '#2b2140')
-    r(x, y + 2, 1, 12, '#e58fa3')
-    r(x + 7, y + 2, 1, 12, '#e58fa3')
-    emit(() => {
-        r(x + 1, y + 1, 6, 2, '#f0b85c')
-        r(x + 1, y + 3, 6, 5, '#0b0f1a')
-        r(x + 1 + (Math.floor(t / 150) % 6), y + 6, 1, 1, '#4ade80')
-        r(x + 2 + (Math.floor(t / 230) % 5), y + 4, 1, 1, '#e58fa3')
-    })
-    r(x, y + 8, 8, 2, '#3b2d5a')
-    r(x + 2, y + 8, 1, 1, '#e57373')
-    r(x + 5, y + 8, 1, 1, '#87b2f4')
-    r(x, y + 16, 8, 1, C.shadow)
-}
-
-function pingPong(r: Paint, x: number, y: number, w: number, h: number) {
-    const line = '#eef2ee'
-    r(x + 2, y + h, 1, 2, '#2b2e36')
-    r(x + w - 3, y + h, 1, 2, '#2b2e36')
-    r(x, y + h + 2, w, 1, C.shadow)
-    r(x, y, w, h, '#2f7d5b')
-    r(x, y, w, 1, line)
-    r(x, y + h - 1, w, 1, line)
-    r(x, y, 1, h, line)
-    r(x + w - 1, y, 1, h, line)
-    r(x, y + Math.floor(h / 2), w, 1, 'rgba(255,255,255,0.45)')
-    r(x, y + h, w, 1, '#235e45')
-    r(x + Math.floor(w / 2), y - 1, 1, h + 1, '#f6f6f2')
-    r(x + 4, y + 3, 2, 2, '#c75a5a')
-    r(x + w - 7, y + h - 5, 2, 2, '#222222')
-    r(x + 10, y + 4, 1, 1, '#f6a03a')
-}
-
-function counter(r: Paint, x: number, y: number, w: number) {
-    r(x, y, w, 4, '#ece7dd')
-    r(x, y + 4, w, 1, '#d2cbbd')
-    r(x, y + 5, w, 5, '#8a6a4a')
-    for (let k = 0; k < w; k += 6) {
-        r(x + k, y + 5, 1, 5, '#6f5238')
-        r(x + k + 3, y + 6, 1, 1, '#d6d5d4')
-    }
-    r(x, y + 10, w, 1, C.shadow)
-}
-
-function coffeeMachine(r: Paint, emit: Emit, x: number, y: number, t: number, active: boolean) {
-    r(x, y, 6, 7, '#2b2e36')
-    r(x + 1, y + 1, 4, 2, '#3d414b')
-    emit(() => r(x + 4, y + 1, 1, 1, active ? '#4ade80' : '#e57373'))
-    r(x + 2, y + 4, 2, 1, '#111111')
-    r(x + 2, y + 5, 2, 2, '#f6f6f2')
-    if (active)
-        r(
-            x + 2 + (Math.floor(t / 200) % 2),
-            y - 2 - (Math.floor(t / 150) % 2),
-            1,
-            1,
-            'rgba(255,255,255,0.75)'
-        )
-}
-
-function sink(r: Paint, x: number, y: number) {
-    r(x, y + 1, 6, 2, '#aeb6bf')
-    r(x + 1, y + 1, 4, 1, '#8f99a3')
-    r(x + 2, y - 1, 1, 2, '#8a939c')
-}
-
-function fridge(r: Paint, x: number, y: number, w: number, h: number) {
-    const split = Math.floor(h * 0.38)
-    r(x, y, w, h, '#dfe3e8')
-    r(x, y, w, 1, '#f4f6f8')
-    r(x, y + split, w, 1, '#b8bec6')
-    r(x + w - 2, y + 2, 1, 3, '#8a939c')
-    r(x + w - 2, y + split + 2, 1, 4, '#8a939c')
-    r(x + 1, y + 3, 1, 1, '#e58fa3')
-    r(x + 2, y + 5, 1, 1, '#87b2f4')
-    r(x + 1, y + split + 3, 2, 2, '#f2cf5b')
-    r(x, y + h, w, 1, C.shadow)
-}
-
-function roundTable(r: Paint, cx: number, cy: number) {
-    r(cx - 10, cy, 3, 3, '#c46f4a')
-    r(cx + 7, cy, 3, 3, '#c46f4a')
-    r(cx - 4, cy - 3, 8, 1, '#ece7dd')
-    r(cx - 5, cy - 2, 10, 4, '#ece7dd')
-    r(cx - 4, cy + 2, 8, 1, '#d2cbbd')
-    r(cx, cy + 3, 1, 2, '#6e665a')
-    r(cx - 2, cy - 1, 2, 2, '#c75a5a')
-    r(cx + 1, cy - 2, 2, 2, C.leaf)
-    r(cx - 4, cy + 5, 9, 1, C.shadow)
-}
-
-function waterCooler(r: Paint, x: number, y: number) {
-    r(x, y + 5, 5, 7, '#d6d9de')
-    r(x, y + 5, 5, 1, '#eef0f3')
-    r(x + 1, y, 3, 5, '#7fb6e8')
-    r(x + 1, y, 3, 1, '#a9d0f2')
-    r(x + 1, y + 7, 1, 1, '#3a6fd8')
-    r(x + 3, y + 7, 1, 1, '#e57373')
-    r(x, y + 12, 5, 1, C.shadow)
-}
-
-// desk pod: row 1 sits behind the desk (faces visible), row 2 in front (screens visible)
-function deskPod(
-    r: Paint,
-    rc: Paint,
-    emit: Emit,
-    t: number,
-    sec: number,
-    opsSeated: boolean,
-    labels: OfficeLabel[],
-    bubbles: Bubble[]
-) {
-    const px = 44
-    const py = 26
-    const w = 44
-    const row1: { role: Exclude<Role, 'dog'>; x: number; here: boolean }[] = [
-        { role: 'ops', x: 48, here: opsSeated },
-        { role: 'review', x: 70, here: true },
-    ]
-    const row2: { role: Exclude<Role, 'dog'>; x: number }[] = [
-        { role: 'backend', x: 48 },
-        { role: 'frontend', x: 70 },
-    ]
-    for (const s of row1) {
-        r(s.x - 1, py - 6, 8, 6, C.chair)
-        r(s.x - 1, py - 6, 8, 1, C.chairHi)
-        if (!s.here) continue
-        person(rc, s.x, py + 4, CREW[s.role], 'down', 0, t, 'seatDown', s.x / 10)
-        labels.push({ role: s.role, x: s.x + 3, y: py - 9, below: false })
-        const em = seatedEmote(s.role, sec)
-        if (em) bubbles.push({ x: s.x - 2, y: py - 22, icon: em })
-    }
-    r(px, py, w, 10, C.deskTop)
-    r(px, py + 5, w, 1, C.deskLine)
-    r(px, py + 10, w, 2, C.deskFace)
-    r(px + 1, py + 12, 1, 2, C.deskLeg)
-    r(px + w - 2, py + 12, 1, 2, C.deskLeg)
-    r(px, py + 14, w, 1, C.shadow)
-    r(px + w - 5, py + 1, 3, 3, C.leaf)
-    r(px + w - 4, py + 3, 2, 2, C.pot)
-    r(px + 2, py + 6, 3, 2, '#f6f6f2')
-    for (const s of row1) {
-        if (s.here) {
-            const bob = Math.floor((t + s.x * 37) / 140) % 2
-            rc(s.x + 1, py + bob, 1, 1, CREW[s.role].skin)
-            rc(s.x + 4, py + 1 - bob, 1, 1, CREW[s.role].skin)
-        } else {
-            r(s.x + 1, py + 1, 3, 2, '#f6f6f2')
-        }
-        r(s.x + 7, py - 3, 6, 4, C.monBack)
-        r(s.x + 7, py - 3, 6, 1, '#4f5460')
-        r(s.x + 9, py + 1, 2, 1, C.monFrame)
-    }
-    row2.forEach((s, i) => {
-        const sx = s.x - 2
-        r(sx, py + 1, 10, 7, C.monFrame)
-        r(sx + 4, py + 8, 2, 1, C.monFrame)
-        emit(() => {
-            rc(sx + 1, py + 2, 8, 5, C.scr)
-            screenContent(rc, s.role, sx + 1, py + 2, t + s.x * 50)
-        })
-        person(rc, s.x, py + 20, CREW[s.role], 'up', 0, t, 'seatUp', s.x / 9)
-        r(s.x - 1, py + 16, 8, 4, C.chair)
-        r(s.x - 1, py + 16, 8, 1, C.chairHi)
-        r(s.x + 2, py + 20, 2, 1, '#222222')
-        labels.push({ role: s.role, x: s.x + 3 + (i === 0 ? -4 : 4), y: py + 21, below: true })
-        const em = seatedEmote(s.role, sec)
-        if (em) bubbles.push({ x: s.x - 2, y: py - 6, icon: em })
-    })
-}
-
-function walker(
-    r: Paint,
-    t: number,
-    s: MoverState,
-    role: Exclude<Role, 'dog'>,
-    labels: OfficeLabel[],
-    bubbles: Bubble[]
-) {
-    const step = s.walking ? Math.floor(t / 120) % 4 : 0
-    person(r, s.x, s.y, CREW[role], s.dir, step, t, 'stand', role.length)
-    labels.push({ role, x: s.x + 3, y: s.y - 13, below: false })
-    if (s.emote && s.k > 0.12 && s.k < 0.92)
-        bubbles.push({ x: s.x - 2, y: s.y - 26, icon: s.emote })
 }
 
 /** draws one frame of the office at time t (ms) and returns where the name tags go */
-export function drawOffice(ctx: CanvasRenderingContext2D, t: number): OfficeLabel[] {
-    const raw: Paint = (x, y, w, h, c) => {
-        ctx.fillStyle = c
-        ctx.fillRect(Math.round(x), Math.round(y), w, h)
-    }
-    const r: Paint = (x, y, w, h, c) => raw(x, y, w, h, mapEnv(c))
-    const emit: Emit = (fn) => fn()
-    const sec = t / 1000
+export function drawOffice(g: CanvasRenderingContext2D, t: number): OfficeLabel[] {
+    const now = brush((x, y, w, h, c) => {
+        g.fillStyle = c
+        g.fillRect(x, y, w, h)
+    })
     const labels: OfficeLabel[] = []
     const bubbles: Bubble[] = []
+    const glows: { x: number; y: number; radius: number; color: string; alpha: number }[] = []
+    // things that stand on the floor, drawn from the back of the room to the front
+    const standing: { y: number; draw: () => void }[] = []
+    const at = (y: number, draw: () => void) => standing.push({ y, draw })
+    const piece = (key: string, draw: (p: Brush) => void) => {
+        const { picture, x, y } = makePiece(key, draw)
+        g.drawImage(picture, x, y)
+    }
+    const fixed = (y: number, key: string, draw: (p: Brush) => void) =>
+        at(y, () => piece(key, draw))
+    const glow = (x: number, y: number, radius: number, color: string, alpha: number) =>
+        glows.push({ x, y, radius, color, alpha })
+    const emote = (offset: number, first: Icon, second: Icon | null): Icon | null => {
+        const s = (t / 1000 + offset) % 11
+        if (s < 1.8) return first
+        return s > 5.5 && s < 7 ? second : null
+    }
+    const person = (role: CrewRole, x: number, y: number, dir: Dir, step: number) =>
+        drawBody(
+            g,
+            role,
+            { dir, step, blink: (t / 1000 + role.length * 0.7) % 3.6 < 0.12 },
+            Math.round((x - 10) * OFFICE_FINE),
+            Math.round((y - 27) * OFFICE_FINE)
+        )
 
-    floorWood(r, 0, 13, OFFICE_W, 77)
-    floorTile(r, 112, 40, 50, 50)
-    rug(r, 4, 58, 37, 30)
-    r(0, 0, OFFICE_W, 2, C.wallCap)
-    r(0, 2, OFFICE_W, 10, C.wallFace)
-    r(0, 11, OFFICE_W, 1, C.trim)
-    r(0, 12, OFFICE_W, 1, 'rgba(0,0,0,0.16)')
-    whiteboard(r, 5, 28, t)
-    windowPane(r, 40, 21, t)
-    windowPane(r, 64, 21, t)
-    sign(r, emit, 89)
-    clock(r, 121, t)
-    lightPatch(ctx, 40, 21)
-    lightPatch(ctx, 64, 21)
-    shelf(r, 102, 3, 16, 17)
-    rack(r, emit, 128, 3, 12, 18, t)
-    rack(r, emit, 142, 3, 12, 18, t)
-    plant(r, 35, 22, true)
-    plant(r, 155, 31, true)
-    arcade(r, emit, 1, 38, t)
-    couch(r, 8, 58, 24)
-    floorLamp(r, emit, 34, 66)
-    coffeeTable(r, 14, 70, 12, 4)
-    r(9, 78, 12, 6, '#7a4f8a')
-    r(10, 79, 10, 4, '#a07ab0')
-    beanbag(r, 30, 76)
-    pingPong(r, 54, 66, 38, 12)
-    waterCooler(r, 104, 40)
-    counter(r, 114, 44, 34)
-    const ops = OPS(sec)
-    coffeeMachine(r, emit, 120, 37, t, !ops.walking && ops.emote === 'coffee')
-    sink(r, 132, 42)
-    fridge(r, 150, 30, 10, 22)
-    roundTable(r, 132, 74)
-    r(138, 87, 4, 2, '#c75a5a')
-    r(139, 87, 2, 1, '#a87b53')
+    // ---- furniture
+    const wallEnd = (x: number, y: number, h: number) =>
+        piece(`wall-end ${x} ${y}`, ({ r, raw }) => {
+            r(x, y, 5, h, '#5a4b45')
+            r(x, y, H, h, '#8a7970')
+            r(x + 1, y, H, h, '#695952')
+            r(x + 4.5, y, H, h, '#3c302e')
+            r(x, y + h, 5, 9, '#d8cab7')
+            r(x, y + h, 5, H, '#f3e8d7')
+            r(x, y + h, H, 9, '#efe3d1')
+            r(x + 4.5, y + h, H, 9, '#b09d88')
+            r(x, y + h + 6.5, 5, 2, '#b9a58f')
+            r(x, y + h + 8.5, 5, H, '#5f4f45')
+            raw(x - H, y + h + 9, 6, 1.5, SHADE)
+        })
+    const wallRun = (x: number, y: number, w: number) =>
+        fixed(y + 12, `wall ${x} ${y}`, ({ r, raw }) => {
+            r(x, y, w, 4, '#5a4b45')
+            r(x, y, w, H, '#8a7970')
+            r(x, y + 3.5, w, H, '#3c302e')
+            r(x, y + 4, w, 9, '#dccfbc')
+            r(x, y + 4, w, H, '#f6ecdc')
+            for (let i = 2; i < w - 6; i += 10) {
+                r(x + i, y + 5.5, 7.5, 4, '#cfbfa9')
+                r(x + i, y + 5.5, 7.5, H, '#b3a08a')
+            }
+            r(x, y + 10.5, w, 2, '#b9a58f')
+            r(x, y + 10.5, w, H, '#e2d4c0')
+            r(x, y + 12.5, w, H, '#5f4f45')
+            raw(x, y + 13, w, 2, SHADE)
+        })
+    const laptop = ({ r, raw, box }: Brush, cx: number, y: number) => {
+        box(cx - 7, y + 1.5, 14, 7.5, '#b3bbc9')
+        r(cx - 6, y + 7.5, 12, H, '#8c95a6')
+        r(cx - 8, y + 9, 16, 1, '#8e97a8')
+        r(cx - 8, y + 9.5, 16, H, '#59616f')
+        raw(cx - 1, y + 4, 2, 2, '#dbe8ff')
+        raw(cx - H, y + 3.5, 1, 3, '#dbe8ff')
+    }
+    // the hands of the person who types, just above the laptop's edge
+    const typing = (role: CrewRole, cx: number, y: number) => {
+        const up = (Math.floor(t / 150) + role.length * 3) % 2,
+            [light, dark] = HANDS[role]
+        for (const [dx, lift] of [
+            [-5, 1 - up],
+            [2.5, up],
+        ]) {
+            now.raw(cx + dx, y + 1 - lift * H, 3, H + lift * H, dark)
+            now.raw(cx + dx, y - lift * H, 3, 1, light)
+        }
+    }
+    const mug = ({ r, box }: Brush, x: number, y: number, c: string) => {
+        box(x, y, 4.5, 4.5, c)
+        r(x + 1, y + H, 2.5, 1, '#4a2d1c')
+        r(x + 4.5, y + 1.5, 1, H, c)
+        r(x + 5, y + 1.5, H, 2, c)
+        r(x + 4.5, y + 3, 1, H, c)
+    }
+    const steam = (x: number, y: number) => {
+        if (Math.floor(t / 420 + x) % 3)
+            now.raw(x + 1.5 + (Math.floor(t / 420) % 2) * H, y - 1.5, H, 1, 'rgba(255,255,255,.35)')
+    }
+    const paper = ({ r }: Brush, x: number, y: number) => {
+        r(x, y, 7, 5, '#c9bda9')
+        r(x, y, 6.5, 4.5, '#fbf8f0')
+        for (const d of [1, 2, 3]) r(x + 1, y + d, d === 3 ? 2.5 : 4.5, H, '#98a3b5')
+    }
+    const desk = (role: CrewRole | null, x: number, y: number, o: DeskOptions = {}) => {
+        const w = 46,
+            cx = x + 23 - (o.mon ? 5 : 0)
 
-    const opsSeated = !!ops.seat
-    deskPod(r, raw, emit, t, sec, opsSeated, labels, bubbles)
-
-    const plan = PLAN(sec)
-    const pup = DOG(sec)
-    const actors: { y: number; draw: () => void }[] = [
-        { y: plan.y, draw: () => walker(raw, t, plan, 'plan', labels, bubbles) },
-        {
-            y: pup.y,
-            draw: () => {
-                dog(
-                    raw,
-                    pup.x,
-                    pup.y,
-                    pup.dir === 'left' ? 'left' : 'right',
-                    pup.walking,
-                    !!pup.sleep,
-                    t
+        at(y + 16, () => {
+            piece(`desk chair ${x} ${y}`, ({ r, box }) => {
+                box(cx - 9, y - 10, 18, 14, '#4b5676', { top: 1 })
+                r(cx - 6, y - 7.5, 12, H, '#39425c')
+            })
+            if (role) person(role, cx, y + 7, 'down', 0)
+            piece(`desk ${x} ${y}`, (p) => {
+                const { r, box, soft } = p
+                soft(x + 1, y + 16.5, w - 2, 3.5)
+                box(x + 1, y + 11.5, 3.5, 7, '#8d6b4b')
+                box(x + w - 4.5, y + 11.5, 3.5, 7, '#8d6b4b')
+                r(x + 4.5, y + 12, w - 9, 4, '#7f6142')
+                r(x + 4.5, y + 15.5, w - 9, H, '#5b4330')
+                r(x + 8, y + 12.5, 11, 2.5, '#94724f')
+                r(x + w - 19, y + 12.5, 11, 2.5, '#94724f')
+                for (const a of [13, w - 14]) r(x + a, y + 13.5, 1.5, H, '#e2c48f')
+                r(x + H, y - H, w - 1, H, '#6b4f37')
+                r(x - H, y, w + 1, 9, '#eadbc4')
+                r(x - H, y, w + 1, H, '#fff6e6')
+                for (const [a, b, c] of [
+                    [4, 2, 9],
+                    [18, 5.5, 14],
+                    [30, 2.5, 11],
+                    [8, 7, 7],
+                ])
+                    r(x + a, y + b, c, H, '#dccab0')
+                r(x - H, y + 8.5, w + 1, H, '#c6b093')
+                r(x - H, y + 9, w + 1, 2.5, '#b08a63')
+                r(x - H, y + 9, w + 1, H, '#c9a37a')
+                r(x - H, y + 11.5, w + 1, H, '#5f4632')
+                r(x - 1, y + H, H, 11, '#6b4f37')
+                r(x + w + H, y + H, H, 11, '#6b4f37')
+                laptop(p, cx, y)
+                if (o.mon) {
+                    r(cx + 12, y + 4, 9, 1.5, '#262b38')
+                    r(cx + 15, y + 1.5, 3, 3, '#2c3240')
+                    box(cx + 9, y - 9, 15, 11, '#424a5b')
+                    r(cx + 10.5, y - 7.5, 12, 7.5, '#343b4a')
+                    for (const d of [-6.5, -5, -3.5]) r(cx + 14, y + d, 5, H, '#272d39')
+                }
+                mug(p, x + 3, y + 2.5, o.mug || '#d05c58')
+                if (!o.mon) {
+                    paper(p, x + w - 10, y + 2)
+                    r(x + w - 13, y + 3, H, 3.5, '#e9ae4f')
+                    r(x + w - 13, y + 6.5, H, H, '#34303c')
+                } else r(x + w - 7, y + 6.5, 5, 1, '#f4d35e')
+            })
+            if (role) {
+                typing(role, cx, y)
+                steam(x + 3, y + 2.5)
+            }
+        })
+        if (role) {
+            glow(cx, y - 3, 19, '#a9c9ff', 0.12)
+            labels.push({ role, x: cx, y: y - 20 })
+            if (o.icon) bubbles.push({ x: cx, y: y - 34, icon: o.icon })
+        }
+    }
+    const plant = (x: number, y: number) =>
+        fixed(y, `plant ${x} ${y}`, (p) => {
+            const { r, box, soft } = p
+            soft(x - 1, y - H, 14)
+            box(x + 1.5, y - 8.5, 9, 8.5, '#c8704c', { side: 1 })
+            box(x + H, y - 10, 11, 2.5, '#dd8660')
+            r(x + 2, y - 8, 8, H, '#8c432c')
+            for (const [a, b, c, w] of [
+                [-5, -12, '#2f7043', 4],
+                [5.5, -11, '#2f7043', 4],
+                [-3, -16, '#3d8a51', 4.5],
+                [4, -15, '#3d8a51', 4.5],
+                [-6, -7, '#4b9a5d', 3.5],
+                [6.5, -6.5, '#3d8a51', 3.5],
+                [0, -17, '#58a868', 4.5],
+                [-2, -9, '#6cb87b', 3.5],
+                [2.5, -8, '#58a868', 3.5],
+            ] as [number, number, string, number][])
+                leaf(p, x + 6, y - 9.5, a, b, c, w)
+        })
+    const shelf = (x: number, y: number, w: number) =>
+        fixed(y, `shelf ${x} ${y}`, (p) => {
+            const { r, box, soft, disc } = p
+            const C = ['#d05c58', '#5688df', '#e9ae4f', '#43a877', '#f1ebdf', '#9474d4', '#e08a4f']
+            soft(x - 1, y - H, w + 2)
+            box(x, y - 28, w, 28, '#94704e', { top: 1 })
+            for (let q = 0; q < 2; q++) {
+                const a = y - 26 + q * 12.5
+                r(x + 2, a, w - 4, 11, '#4a3426')
+                r(x + 2, a, w - 4, 1, '#33221a')
+                r(x + 1.5, a + 11, w - 3, H, '#c79a6b')
+                for (let i = 0, l = x + 3; l < x + w - 5; i++) {
+                    const v = (i * 5 + q * 3) % 11,
+                        tk = v % 3 ? 2 : 3
+                    if (v < 9) {
+                        const h = 7 + (v % 3),
+                            c = C[(i + q * 4) % 7]
+                        r(l, a + 11 - h, tk, h, c)
+                        r(l, a + 11 - h, H, h, lt(c, 0.35))
+                        r(l + tk - H, a + 11 - h, H, h, dk(c, 0.35))
+                        r(l + H, a + 12.5 - h, tk - 1, H, lt(c, 0.6))
+                        if (tk > 2) r(l + H, a + 9, tk - 1, H, lt(c, 0.6))
+                    } else if (v === 10) {
+                        r(l + H, a + 7, 1.5, 4, '#e9ae4f')
+                        r(l + H, a + 7, 1.5, H, '#ffe0a0')
+                    }
+                    l += tk
+                }
+            }
+            box(x + 4, y - 32.5, 6, 4.5, '#c8704c')
+            for (const [a, b] of [
+                [-3, -4],
+                [3, -4],
+                [0, -6],
+                [-1.5, -5],
+                [2, -5.5],
+            ])
+                leaf(p, x + 7, y - 32.5, a, b, a % 2 ? '#58a868' : '#3d8a51', 2.5)
+            disc(x + w - 8.5, y - 31.5, 3.2, 3.2, '#2f5ba8')
+            disc(x + w - 8.7, y - 31.8, 2.8, 2.8, '#5688df')
+            r(x + w - 10.5, y - 33, 2, 1.5, '#58a868')
+            r(x + w - 8.5, y - 31, 1.5, 1.5, '#58a868')
+            r(x + w - 9, y - 28.5, 1, H, '#c9a24b')
+            r(x + w - 11, y - 28, 5, H, '#c9a24b')
+        })
+    const meet = (x: number, y: number, w: number, h: number) =>
+        fixed(y + h, `meet ${x} ${y}`, (p) => {
+            const { r, box, soft } = p
+            soft(x + 1, y + h + 6, w - 2, 3)
+            for (const a of [3, w - 6]) box(x + a, y + h + 2, 3, 6, '#6b452b')
+            r(x + H, y - H, w - 1, H, '#59371f')
+            r(x - H, y, w + 1, h, '#b07a4e')
+            r(x - H, y, w + 1, H, '#d9a674')
+            for (const [a, b, c] of [
+                [6, 2, 18],
+                [26, 4, 16],
+                [10, 9, 12],
+                [30, 12, 15],
+                [5, 14.5, 14],
+            ])
+                r(x + a, y + b, c, H, '#9d6a42')
+            r(x - H, y + h, w + 1, 3.5, '#80562f')
+            r(x - H, y + h, w + 1, H, '#c08a5a')
+            r(x - H, y + h + 3.5, w + 1, H, '#472c18')
+            r(x - 1, y, H, h + 3, '#59371f')
+            r(x + w + H, y, H, h + 3, '#59371f')
+            paper(p, x + w - 14, y + 4)
+            paper(p, x + 21, y + 10)
+            mug(p, x + 23, y + 2.5, '#43a877')
+        })
+    const chair = (x: number, y: number, up = false) =>
+        fixed(y, `chair ${x} ${y}`, ({ r, box, soft }) => {
+            soft(x - H, y - H, 12)
+            r(x + 5, y - 4, 1.5, 3, '#2a2f3f')
+            r(x + 2, y - 1.5, 7.5, 1, '#2a2f3f')
+            for (const a of [1.5, 9]) r(x + a, y - H, 1, 1, '#15181f')
+            if (up) box(x, y - 12, 11.5, 9.5, '#4b5676', { top: 1 })
+            else {
+                box(x + H, y - 7, 10.5, 4, '#5f6b8c')
+                box(x, y - 15, 11.5, 9, '#4b5676', { top: 1 })
+                r(x + 2, y - 12, 7, H, '#39425c')
+            }
+        })
+    const rack = (x: number, y: number) => {
+        at(y, () => {
+            piece(`rack ${x} ${y}`, ({ r, box, soft }) => {
+                soft(x - 1, y - H, 18)
+                box(x - H, y - 35, 17, 35, '#4b5365', { top: 1 })
+                r(x + 1, y - 32.5, 14, 31, '#1c202b')
+                for (let k = 0; k < 7; k++) {
+                    const b = y - 32 + k * 4.3
+                    r(x + 1.5, b, 13, 3.5, '#3e4658')
+                    r(x + 1.5, b, 13, H, '#59637a')
+                    r(x + 1.5, b + 3, 13, H, '#2a3040')
+                    for (let i = 0; i < 4; i++) r(x + 6 + i, b + 1, H, 1.5, '#262b38')
+                }
+            })
+            for (let k = 0; k < 7; k++) {
+                const b = y - 32 + k * 4.3,
+                    q = (Math.floor(t / 260) + k * 3 + x) % 7
+                now.raw(x + 2.5, b + 1.25, 1, 1, q === 0 ? '#f0b85c' : '#4ade80')
+                now.raw(x + 4, b + 1.25, 1, 1, q % 3 ? '#4ade80' : '#1d4a30')
+                now.raw(x + 10.5, b + 1, 3, H, (q + k) % 2 ? '#9cc2ff' : '#34507c')
+                now.raw(x + 10.5, b + 2, 2, H, (q + k) % 3 ? '#87b2f4' : '#34507c')
+            }
+        })
+        glow(x + 8, y - 16, 18, '#4ade80', 0.1)
+    }
+    const sofa = (x: number, y: number, w: number, c: string) =>
+        fixed(y, `sofa ${x} ${y}`, ({ r, box, soft }) => {
+            soft(x - 1, y - H, w + 2, 3)
+            for (const a of [3, w - 5]) r(x + a, y - 1, 2, 1.5, '#3a2a22')
+            box(x + 1, y - 18, w - 2, 12, c, { top: 1 })
+            r(x + w / 2 - H, y - 16.5, H, 7, dk(c, 0.3))
+            for (const a of [13, w - 13]) r(x + a, y - 13.5, 1, 1, dk(c, 0.35))
+            box(x + 4, y - 10, w / 2 - 4, 6, lt(c, 0.16), { top: 1 })
+            box(x + w / 2, y - 10, w / 2 - 4, 6, lt(c, 0.16), { top: 1 })
+            box(x + 3.5, y - 4.5, w - 7, 3.5, dk(c, 0.18))
+            box(x - H, y - 13, 5.5, 12, c, { top: 1.5 })
+            box(x + w - 5, y - 13, 5.5, 12, c, { top: 1.5 })
+            box(x + 6.5, y - 15, 8, 7.5, '#e9ae4f')
+            r(x + 8.5, y - 12.5, 4, H, '#c98a35')
+            r(x + 8.5, y - 11, 4, H, '#c98a35')
+            box(x + w - 14, y - 14.5, 7, 7, '#f1ebdf')
+        })
+    const low = (x: number, y: number, w: number) =>
+        fixed(y, `low ${x} ${y}`, (p) => {
+            const { r, box, soft } = p
+            soft(x - H, y - H, w + 1)
+            for (const a of [1, w - 3]) r(x + a, y - 3, 2, 3, '#59371f')
+            r(x - H, y - 10, w + 1, 6.5, '#b07a4e')
+            r(x - H, y - 10, w + 1, H, '#d9a674')
+            r(x + 3, y - 5, 12, H, '#9d6a42')
+            r(x - H, y - 3.5, w + 1, 1.5, '#80562f')
+            r(x - H, y - 2, w + 1, H, '#472c18')
+            r(x + 3, y - 8.5, 6, 3.5, '#f7f3ea')
+            r(x + 6, y - 8.5, H, 3.5, '#b8ae9c')
+            r(x + 4, y - 7.5, 1.5, H, '#98a3b5')
+            r(x + 7, y - 7.5, 1.5, H, '#98a3b5')
+            mug(p, x + w - 8, y - 9, '#5688df')
+        })
+    const lamp = (x: number, y: number) => {
+        fixed(y, `lamp ${x} ${y}`, ({ r, raw, soft }) => {
+            soft(x - H, y - H, 9)
+            r(x + H, y - 1.5, 7, 1.5, '#3c3844')
+            r(x + H, y - 1.5, 7, H, '#6b6578')
+            r(x + 3.5, y - 25, 1, 24, '#4a4554')
+            r(x + 3.5, y - 25, H, 24, '#7a7488')
+            for (let i = 0; i < 8; i += H) {
+                const w = 6 + i * 0.6
+                raw(
+                    x + 4 - w / 2,
+                    y - 32 + i,
+                    w,
+                    H,
+                    i < 1 ? '#fff6dc' : i > 7 ? '#e8b665' : '#ffe2a6'
                 )
-                labels.push({ role: 'dog', x: pup.x + 5, y: pup.y - 8, below: false })
-                if (pup.emote && pup.k > 0.1 && pup.k < 0.95)
-                    bubbles.push({ x: pup.x, y: pup.y - 20, icon: pup.emote })
-            },
-        },
-    ]
-    if (!opsSeated)
-        actors.push({ y: ops.y, draw: () => walker(raw, t, ops, 'ops', labels, bubbles) })
-    actors.sort((a, b) => a.y - b.y).forEach((a) => a.draw())
-    plant(r, 154, 90, true)
+                raw(x + 4 - w / 2, y - 32 + i, H, H, '#e8b665')
+                raw(x + 4 + w / 2 - 1, y - 32 + i, 1, H, '#f0c67c')
+            }
+        })
+        glow(x + 4, y - 24, 42, '#ffbf66', 0.3)
+    }
+    const counter = (x: number, y: number, w: number) =>
+        at(y, () => {
+            piece(`counter ${x} ${y}`, ({ r, raw, box, soft, disc }) => {
+                soft(x - H, y - H, w + 1)
+                r(x, y - 12, w, 12, '#3f5960')
+                for (let k = 0; k < w - 4; k += 14) {
+                    box(x + k + H, y - 11, 13, 9, '#6f929a')
+                    r(x + k + 2, y - 9, 10, H, '#5f7f86')
+                    r(x + k + 5, y - 8, 4, H, '#eef3f3')
+                    r(x + k + 2, y - 3.5, 10, H, '#587880')
+                }
+                r(x, y - 1.5, w, 1.5, '#2e444a')
+                r(x - H, y - 18.5, w + 1, 6, '#f4eee2')
+                r(x - H, y - 18.5, w + 1, H, '#fffaf0')
+                for (const [a, b] of [
+                    [17, -16],
+                    [30, -14.5],
+                    [38, -17],
+                ])
+                    r(x + a, y + b, 3, H, '#dcd1bf')
+                r(x - H, y - 13, w + 1, 1, '#c9bba5')
+                r(x - H, y - 12, w + 1, H, '#2e444a')
+                box(x + 3, y - 30, 13, 15, '#3a3644', { top: 1 })
+                r(x + 4.5, y - 28, 10, 3, '#1f1c26')
+                raw(x + 12.5, y - 27, 1, 1, '#4ade80')
+                raw(x + 10.5, y - 27, 1, 1, '#f0b85c')
+                raw(x + 5.5, y - 27, 3, H, '#87b2f4')
+                r(x + 5.5, y - 23.5, 8, 6.5, '#17151c')
+                r(x + 8.5, y - 24, 2, 1.5, '#8e97a8')
+                box(x + 7.5, y - 20.5, 4, 3.5, '#f7f3ea')
+                r(x + 5, y - 16.5, 9, H, '#8e97a8')
+                box(x + 19, y - 17.5, 12, 4, '#8e9ca2')
+                r(x + 20, y - 16.5, 10, 2, '#5f6c72')
+                r(x + 24.5, y - 22, 1, 5, '#d3dbdf')
+                r(x + 24.5, y - 22, 3, H * 2, '#d3dbdf')
+                r(x + 27, y - 21.5, H, 1.5, '#d3dbdf')
+                box(x + 33, y - 18, 6.5, 4, '#c98a4b')
+                disc(x + 34.6, y - 18.5, 1.6, 1.6, '#d05c58')
+                disc(x + 37.4, y - 18.5, 1.6, 1.6, '#e9ae4f')
+                disc(x + 36, y - 19.5, 1.5, 1.5, '#7cb45a')
+            })
+            if (Math.floor(t / 300) % 3)
+                for (const d of [0, 1.5])
+                    now.raw(
+                        x + 8.5 + d + (Math.floor(t / 300) % 2) * H,
+                        y - 23,
+                        H,
+                        1.5,
+                        'rgba(255,255,255,.5)'
+                    )
+        })
+    const fridge = (x: number, y: number) =>
+        fixed(y, `fridge ${x} ${y}`, (p) => {
+            const { r, box, soft } = p
+            soft(x - H, y - H, 17)
+            box(x - H, y - 35, 17, 35, '#e6ebef', { side: 1.5 })
+            r(x, y - 22.5, 16, 1, '#a3adb7')
+            r(x, y - 21.5, 16, H, '#fff')
+            r(x + 2, y - 30, 1, 6, '#8793a0')
+            r(x + 2, y - 30, H, 6, '#f7fafc')
+            r(x + 2, y - 19, 1, 8, '#8793a0')
+            r(x + 2, y - 19, H, 8, '#f7fafc')
+            r(x + 6.5, y - 31, 4, 4, '#f4d35e')
+            r(x + 7, y - 30, 3, H, '#b99a2e')
+            r(x + 7, y - 29, 2, H, '#b99a2e')
+            r(x + 11, y - 28.5, 2.5, 2.5, '#f29bb2')
+            r(x + 6, y - 18, 6.5, 7, '#fbf8f0')
+            r(x + 6.5, y - 17.5, 5.5, 4, '#8ecae6')
+            r(x + 6.5, y - 15, 5.5, 1.5, '#58a868')
+            r(x + 8.5, y - 18.5, 1, 1, '#d05c58')
+        })
+    const round = (x: number, y: number) => {
+        at(y, () => {
+            piece(`table ${x} ${y}`, (p) => {
+                const { r, raw, disc } = p
+                raw(x - 12, y - 1, 24, 3, SHADE)
+                r(x - 2, y - 8, 4, 7, '#7f6142')
+                r(x - 2, y - 8, 1, 7, '#a98560')
+                r(x - 5, y - 1.5, 10, 1.5, '#6b4f37')
+                disc(x, y - 10.5, 12, 5, '#6b4f37')
+                disc(x, y - 11, 11.7, 4.7, '#b08a63')
+                disc(x, y - 12, 12, 4.8, '#6b4f37')
+                disc(x, y - 12, 11.5, 4.4, '#eadbc4')
+                r(x - 7, y - 15.5, 14, H, '#fff6e6')
+                r(x - 6, y - 10, 12, H, '#dccab0')
+                disc(x + 3.5, y - 12, 3, 1.6, '#c9c6d4')
+                disc(x + 3.5, y - 12.2, 2.4, 1.2, '#fbf8f0')
+                r(x + 2.5, y - 13, 2, 1, '#c98a4b')
+                mug(p, x - 6, y - 15, '#d05c58')
+            })
+            steam(x - 6, y - 15)
+        })
+        for (const side of [-1, 1])
+            fixed(y - 3, `table chair ${x} ${side}`, ({ r, box }) => {
+                const a = x + side * 16 - 4
+                for (const d of [1, 6]) r(a + d, y - 4, 1, 4.5, '#59371f')
+                box(a, y - 14, 8.5, 10.5, '#e08a4f', { top: 1 })
+                r(a + 2, y - 11, 4.5, H, '#b56a37')
+                r(a + 2, y - 9, 4.5, H, '#b56a37')
+            })
+    }
+    const cooler = (x: number, y: number) =>
+        at(y, () => {
+            piece(`cooler ${x} ${y}`, ({ r, box, soft }) => {
+                soft(x - H, y - H, 10)
+                box(x, y - 15.5, 9, 15.5, '#eef1f3', { side: 1 })
+                r(x + 1.5, y - 12, 5.5, 4, '#b9c2ca')
+                r(x + 2.5, y - 11.5, 1, 1.5, '#5688df')
+                r(x + 5, y - 11.5, 1, 1.5, '#d05c58')
+                box(x + 1, y - 26, 7, 10.5, '#7fbdea')
+                r(x + 2, y - 24.5, 1, 7, '#d9effc')
+                r(x + 2, y - 20, 5, H, '#5c9fd2')
+            })
+            now.r(x + 4.5, y - 17.5 - (Math.floor(t / 500) % 6), 1, 1, '#d9effc')
+        })
+    const printer = (x: number, y: number) =>
+        fixed(y, `printer ${x} ${y}`, (p) => {
+            const { r, raw, box, soft } = p
+            soft(x - H, y - H, 18)
+            box(x - H, y - 10.5, 18, 10.5, '#94704e')
+            r(x + 8, y - 9, H, 8, '#59371f')
+            for (const a of [6.5, 9]) r(x + a, y - 6, 1, H, '#e2c48f')
+            box(x + H, y - 20, 16, 10.5, '#e3e7eb', { top: 1 })
+            r(x + 2.5, y - 15, 12, 2, '#343b4a')
+            r(x + 4, y - 14, 9, 4.5, '#fbf8f0')
+            for (const d of [-13, -12, -11]) r(x + 5, y + d, d === -11 ? 4 : 7, H, '#98a3b5')
+            raw(x + 13, y - 17.5, 1, 1, '#4ade80')
+            r(x + 3, y - 17.5, 5, H, '#aab4bd')
+        })
+    const bed = (x: number, y: number) =>
+        fixed(y - 3, `bed ${x} ${y}`, (p) => {
+            const { r, box, soft } = p
+            soft(x - H, y - 1, 27)
+            box(x - H, y - 10, 27, 10, '#7a6bb0', { top: 1 })
+            r(x + 3, y - 7.5, 20, 5.5, '#4f4480')
+            r(x + 3.5, y - 7, 19, 5, '#cfc6ee')
+            r(x + 3.5, y - 7, 19, H, '#a99cd8')
+        })
 
-    bubbles.forEach((b) => bubble(raw, b.x, b.y, b.icon))
+    // ---- the rooms
+    piece('rooms', rooms)
+    piece('clock', ({ r, disc }) => {
+        const x = 291.5,
+            y = 10.5
+        disc(x + 5, y + 5, 5.2, 5.2, '#3c3743')
+        disc(x + 5, y + 5, 4.4, 4.4, '#fbf8f0')
+        for (const [a, b] of [
+            [5, 1.2],
+            [5, 8.3],
+            [1.2, 5],
+            [8.3, 5],
+        ])
+            r(x + a - 0.25, y + b - 0.25, H, H, '#8e97a8')
+    })
+    now.r(296.25, 13, H, 2.5, '#2b2730')
+    now.r(296.25, 15.25, Math.floor(t / 3000) % 2 ? 2.5 : 2, H, '#2b2730')
+    now.r(296, 15, 1, 1, '#d05c58')
+    shelf(12, 50, 46)
+    meet(18, 66, 50, 17)
+    chair(24, 64)
+    chair(44, 64)
+    at(70, () => person('test', 30, 73, 'down', 0))
+    at(84, () => {
+        piece('meeting laptop', (p) => laptop(p, 30, 67))
+        typing('test', 30, 67)
+    })
+    glow(30, 63, 19, '#a9c9ff', 0.12)
+    labels.push({ role: 'test', x: 30, y: 46 })
+    const testIcon = emote(6, 'bug', 'check')
+    if (testIcon) bubbles.push({ x: 30, y: 32, icon: testIcon })
+    chair(34, 97, true)
+    plant(84, 62)
+    wallRun(0, 97, 66)
+    wallRun(86, 97, 12)
+    wallEnd(96, 0, 48)
+    wallEnd(96, 97, 18)
+    wallEnd(96, 160, 30)
+    wallRun(264, 97, 16)
+    wallRun(300, 97, 60)
+    wallEnd(262, 0, 48)
+    wallEnd(262, 97, 20)
+    wallEnd(262, 160, 30)
+    desk('backend', 124, 70, { icon: emote(0, 'bug', 'check'), mug: '#43a877' })
+    desk('frontend', 196, 70, { mon: true, icon: emote(4, 'heart', 'idea') })
+    desk('review', 124, 120, { mon: true, icon: emote(8, 'check', null), mug: '#9474d4' })
+    desk(null, 196, 120, { mug: '#5688df' })
+    labels.push({ role: 'you', x: 219, y: 116 })
+    plant(104, 188)
+    plant(250, 188)
+    counter(270, 64, 42)
+    fridge(316, 64)
+    cooler(342, 62)
+    round(306, 94)
+    for (const x of [288, 306, 324, 342]) rack(x, 142)
+    printer(340, 186)
+    desk('security', 294, 162, { mug: '#e9ae4f', icon: emote(10, 'lock', 'check') })
+    const stand = (
+        role: CrewRole,
+        x: number,
+        y: number,
+        dir: Dir,
+        walking: boolean,
+        icon: Icon | null
+    ) => {
+        at(y, () => {
+            now.disc(x, y + H, 7, 1.75, SHADE, true)
+            person(role, x, y, dir, walking ? Math.floor(t / 130) % 4 : 0)
+        })
+        labels.push({ role, x, y: y - 28 })
+        if (icon) bubbles.push({ x, y: y - 41, icon })
+    }
+    stand('ops', 283, 162, 'right', false, emote(2, 'check', 'cup'))
+    sofa(18, 146, 54, '#5aa0a4')
+    low(60, 172, 22)
+    lamp(1, 146)
+    bed(20, 180)
+    at(178, () => drawDog(g, Math.floor(t / 900) % 2, 40, 328))
+    labels.push({ role: 'dog', x: 33, y: 167 })
+    if ((t / 1000) % 8 < 4) bubbles.push({ x: 39, y: 154, icon: 'zz' })
+    const spot = planner(t / 1000)
+    stand('plan', spot.x, spot.y, spot.dir, spot.walking, spot.icon)
+
+    standing.sort((a, b) => a.y - b.y).forEach((item) => item.draw())
+
+    g.globalCompositeOperation = 'screen'
+    for (const glowing of glows) {
+        const x = glowing.x * OFFICE_FINE,
+            y = glowing.y * OFFICE_FINE,
+            radius = glowing.radius * OFFICE_FINE
+        const rgb = channels(glowing.color).join()
+        const light = g.createRadialGradient(x, y, 0, x, y, radius)
+        light.addColorStop(0, `rgba(${rgb},${glowing.alpha})`)
+        light.addColorStop(1, `rgba(${rgb},0)`)
+        g.fillStyle = light
+        g.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+    }
+    g.globalCompositeOperation = 'source-over'
+    for (const { x, y, icon } of bubbles)
+        drawBubble(g, icon, Math.round((x - 7) * OFFICE_FINE), Math.round((y - 12.5) * OFFICE_FINE))
     return labels
 }

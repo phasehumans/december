@@ -1,7 +1,7 @@
 /** the card opens this long after Home loads (W2-A), as the Super Crew card did */
 export const ANNOUNCEMENT_DELAY_MS = 3000
 
-/** the picture is drawn at 340 x 186; upload it at twice that */
+/** the picture is drawn at 306 x 167; upload it at about twice that */
 export const ANNOUNCEMENT_PICTURE_SIZE = { width: 680, height: 372 }
 
 interface OpenInput {

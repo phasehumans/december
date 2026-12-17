@@ -3,13 +3,14 @@ import React from 'react'
 
 import { GOALS, ROLE_OF } from '../../lib/intro'
 
-import { CrewSprite } from './CrewSprite'
-import { PictureWindow, Stage, WindowHeader } from './Stage'
+import { CrewTable } from './CrewTable'
+import { DESKTOP_STAGE, PictureWindow, Stage, WindowHeader } from './Stage'
 
 import { cn } from '@/shared/lib/utils'
 
-// V2-B: the goals on the left, and who works on the picked one on the right. picking a goal swaps
-// only the panel's rows (G3). phones: the goals on top and the panel under them, both as wide as
+// V2-B: the goals on the left, and who works on the picked one on the right, at
+// one table. picking a goal swaps
+// only the table's people and rows (G3). phones: the goals on top and the panel under them, both as wide as
 // the screen, so the panel keeps each member's part.
 export const GoalPicture: React.FC<{
     isPhone: boolean
@@ -19,13 +20,13 @@ export const GoalPicture: React.FC<{
     const goal = GOALS[goalIndex] ?? GOALS[0]
     return (
         // phones: tall enough for the biggest crew (4 rows), so a pick never rescales the picture
-        <Stage width={isPhone ? 370 : 600} height={isPhone ? 420 : 300}>
-            <div
+        <Stage {...(isPhone ? { width: 370, height: 510 } : DESKTOP_STAGE)}>
+            <PictureWindow
                 role="radiogroup"
                 aria-label="Goals"
                 className={cn(
-                    'absolute flex flex-col gap-0.5',
-                    isPhone ? 'inset-x-[10px] top-0' : 'left-4 top-11 w-[300px]'
+                    'flex flex-col gap-0.5 p-1.5',
+                    isPhone ? 'inset-x-[10px] top-0' : 'left-5 top-[62px] w-[316px]'
                 )}
             >
                 {GOALS.map((g, i) => {
@@ -38,8 +39,8 @@ export const GoalPicture: React.FC<{
                             aria-checked={on}
                             onClick={() => onPick(i)}
                             className={cn(
-                                'flex items-center gap-2.5 rounded-[8px] px-3 text-left text-[13px] transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4]',
-                                isPhone ? 'h-11 text-[14px]' : 'h-9',
+                                'flex items-center gap-2.5 rounded-[8px] px-3.5 text-left text-[14px] transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4]',
+                                isPhone ? 'h-[42px]' : 'h-11',
                                 on
                                     ? 'bg-[#252525] text-[#EDEDED]'
                                     : 'text-[#B5B4B3] hover:bg-[#1F1F1F]'
@@ -56,26 +57,34 @@ export const GoalPicture: React.FC<{
                         </button>
                     )
                 })}
-            </div>
-            <PictureWindow
-                className={isPhone ? 'inset-x-[10px] top-[244px]' : 'left-[330px] top-11 w-[254px]'}
+            </PictureWindow>
+            <CrewTable
+                key={goal.id}
+                roles={goal.crew.map(([name]) => ROLE_OF[name])}
+                style={
+                    isPhone
+                        ? { left: 12, width: 346, top: 302 }
+                        : { left: 352, width: 348, top: 98 }
+                }
             >
                 <WindowHeader>Who works on it</WindowHeader>
-                {/* keyed by goal, so the rows come in again for each pick */}
-                <div key={goal.id} className="flex flex-col px-3 pb-2 pt-1">
+                {/* the table is keyed by goal, so its people and rows come in again for each pick */}
+                <div className="flex flex-col px-3 py-1">
                     {goal.crew.map(([name, part], i) => (
                         <div
                             key={name}
-                            className="flex min-w-0 items-center gap-2 whitespace-nowrap py-1.5 text-[12.5px] text-[#D6D5D4] animate-chat-rise motion-reduce:animate-none"
+                            className={cn(
+                                'flex min-w-0 items-center whitespace-nowrap text-[13px] text-[#D6D5D4] animate-chat-rise motion-reduce:animate-none',
+                                isPhone ? 'h-[33px]' : 'h-[38px]'
+                            )}
                             style={{ animationDelay: `${i * 70}ms` }}
                         >
-                            <CrewSprite role={ROLE_OF[name]} className="h-5 w-[18px]" />
-                            {name}
-                            <span className="truncate text-[12px] text-[#7B7A79]">{part}</span>
+                            <span className="w-[84px] shrink-0">{name}</span>
+                            <span className="truncate text-[#8E8D8C]">{part}</span>
                         </div>
                     ))}
                 </div>
-            </PictureWindow>
+            </CrewTable>
         </Stage>
     )
 }

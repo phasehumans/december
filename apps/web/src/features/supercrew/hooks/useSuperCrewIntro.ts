@@ -12,6 +12,8 @@ import {
 
 import { useSuperCrewWaitlist } from './useSuperCrewWaitlist'
 
+import type { CrewRole } from '../office/crewArt'
+
 // the steps of the Super Crew intro: meet, goal, work, check in, then the join card. the desktop
 // page and the phone sheet run the same steps. on the first visit the intro plays from the start;
 // after that it opens on the join card, with Replay intro (P1-B). enabled is false while the sheet
@@ -26,12 +28,15 @@ export const useSuperCrewIntro = (enabled: boolean) => {
     const [playedIntro, setPlayedIntro] = React.useState(false)
     const [goalIndex, setGoalIndex] = React.useState(0)
     const [goalChosen, setGoalChosen] = React.useState(false)
+    // the person picked in the crew row: the office goes to them
+    const [follow, setFollow] = React.useState<CrewRole | null>(null)
 
     React.useEffect(() => {
         if (enabled) return
         setStep(null)
         setGoalIndex(0)
         setGoalChosen(false)
+        setFollow(null)
     }, [enabled])
 
     React.useEffect(() => {
@@ -61,6 +66,7 @@ export const useSuperCrewIntro = (enabled: boolean) => {
             if (INTRO_STEPS[current] === 'goal' && target > current) setGoalChosen(true)
             // going back into the intro from the last card gives that card Back again
             if (target < LAST_STEP) setPlayedIntro(true)
+            setFollow(null)
             setStep(clampStep(target))
         },
         [current]
@@ -69,9 +75,14 @@ export const useSuperCrewIntro = (enabled: boolean) => {
     const back = React.useCallback(() => goTo(current - 1), [goTo, current])
     const replay = React.useCallback(() => {
         setPlayedIntro(true)
+        setFollow(null)
         setStep(0)
     }, [])
     const joinNow = () => join.mutate(goalToSend(goalChosen, goalIndex))
+    const toggleFollow = React.useCallback(
+        (role: CrewRole) => setFollow((now) => (now === role ? null : role)),
+        []
+    )
     const pickGoal = (index: number) => {
         setGoalIndex(index)
         setGoalChosen(true)
@@ -85,6 +96,8 @@ export const useSuperCrewIntro = (enabled: boolean) => {
         onLast,
         playedIntro,
         goalIndex,
+        follow,
+        toggleFollow,
         text: onLast && joined ? JOINED_TEXT : STEP_TEXT[name],
         /** one screen back is open: not on the first screen, and not once joined */
         canBack: current > 0 && playedIntro && !(onLast && joined),

@@ -6,15 +6,16 @@ import {
     WORK_HOLD_MS,
     WORK_VERBS,
     formatClock,
+    type WorkBox,
     type WorkStep,
 } from '../../lib/intro'
 
-import { CrewSprite } from './CrewSprite'
-import { PictureWindow, Stage, WindowHeader } from './Stage'
+import { CrewTable } from './CrewTable'
+import { DESKTOP_STAGE, Stage, WindowHeader } from './Stage'
 
 import { cn } from '@/shared/lib/utils'
 
-// K1-K6: three crew members working at once, each box played like a live session. a step runs with
+// K1-K6: the crew working at once, each behind their own table (W1). each box is played like a live session. a step runs with
 // a blue dot and the chat's live shimmer, then turns grey and past tense; edits count up; output
 // drops in under its command; the header clock ticks until the box is done. after a pause the rows
 // fade and the scene starts again. reduced motion shows the finished boxes and nothing moves.
@@ -29,8 +30,7 @@ interface BoxState {
     done: boolean
 }
 
-const finishedBox = (index: number): BoxState => {
-    const box = WORK_BOXES[index]
+const finishedBox = (box: WorkBox): BoxState => {
     const rows: Row[] = []
     box.steps.forEach((step, i) => {
         rows.push({ id: i * 2, kind: 'step', step, live: false })
@@ -46,8 +46,8 @@ const prefersReducedMotion = () =>
 
 const useWorkScene = (reduced: boolean) => {
     const [boxes, setBoxes] = React.useState<BoxState[]>(() =>
-        WORK_BOXES.map((box, i) =>
-            reduced ? finishedBox(i) : { rows: [], seconds: box.startSeconds, done: false }
+        WORK_BOXES.map((box) =>
+            reduced ? finishedBox(box) : { rows: [], seconds: box.startSeconds, done: false }
         )
     )
     const [fading, setFading] = React.useState(false)
@@ -163,7 +163,7 @@ const StepLine: React.FC<{ step: WorkStep; live: boolean; reduced: boolean }> = 
     reduced,
 }) => {
     const [liveVerb, doneVerb] = WORK_VERBS[step.kind]
-    const isResult = step.kind === 'pr' || step.kind === 'push' || step.kind === 'note'
+    const isResult = step.kind === 'pr' || step.kind === 'push'
     const target = step.mono ? (
         <code className="font-mono text-[11px] text-[#A1A09F]">{step.target}</code>
     ) : (
@@ -253,52 +253,77 @@ const BoxRows: React.FC<{ rows: Row[]; fading: boolean; reduced: boolean; height
     )
 }
 
-// desktop: three equal boxes in a row. phones: the three boxes one under the other, as wide as the
-// screen, each with a shorter body, so the text keeps its size
-const PHONE_WIDTH = 370
-const PHONE_BOX_BODY = 104
-const PHONE_BOX_GAP = 10
-const PHONE_BOX_HEIGHT = 32 + PHONE_BOX_BODY + 2
+const Clock: React.FC<{ state: BoxState }> = ({ state }) =>
+    state.done ? (
+        <>Done</>
+    ) : (
+        <>
+            <span className="h-[5px] w-[5px] rounded-full bg-[#87B2F4] animate-pulse motion-reduce:animate-none" />
+            {formatClock(state.seconds)}
+        </>
+    )
+
+// desktop: three tables in a row (Q4-b). phones: one under the other, with the name beside the face so
+// the box keeps its height for the rows
+const BOX_WIDTH = 222
+const BOX_STEP = 234
+const PHONE_STEP = 164
+const PHONE_BODY = 84
 
 export const WorkPicture: React.FC<{ isPhone: boolean }> = ({ isPhone }) => {
     const [reduced] = React.useState(prefersReducedMotion)
     const { boxes, fading } = useWorkScene(reduced)
+    const clock = 'flex items-center gap-[5px] font-normal tabular-nums text-[#8E8D8C]'
+
+    if (isPhone) {
+        return (
+            <Stage width={370} height={WORK_BOXES.length * PHONE_STEP}>
+                {WORK_BOXES.map((box, i) => (
+                    <React.Fragment key={box.name}>
+                        <div
+                            className="absolute left-5 flex items-center gap-2 text-[13px] font-medium text-[#EDEDED]"
+                            style={{ top: i * PHONE_STEP + 34 }}
+                        >
+                            {box.name}
+                            <span className={clock}>
+                                <Clock state={boxes[i]} />
+                            </span>
+                        </div>
+                        <CrewTable
+                            roles={[ROLE_OF[box.name]]}
+                            align="right"
+                            style={{ left: 12, width: 346, top: i * PHONE_STEP + 70 }}
+                        >
+                            <BoxRows
+                                rows={boxes[i].rows}
+                                fading={fading}
+                                reduced={reduced}
+                                height={PHONE_BODY}
+                            />
+                        </CrewTable>
+                    </React.Fragment>
+                ))}
+            </Stage>
+        )
+    }
 
     return (
-        <Stage
-            width={isPhone ? PHONE_WIDTH : 600}
-            height={isPhone ? WORK_BOXES.length * (PHONE_BOX_HEIGHT + PHONE_BOX_GAP) : 300}
-        >
-            {WORK_BOXES.map((box, i) => {
-                const state = boxes[i]
-                const place = isPhone
-                    ? { left: 10, right: 10, top: i * (PHONE_BOX_HEIGHT + PHONE_BOX_GAP) }
-                    : { left: 14 + i * 194, top: 42, width: 184 }
-                return (
-                    <PictureWindow key={box.name} style={place}>
-                        <WindowHeader>
-                            <CrewSprite role={ROLE_OF[box.name]} className="h-5 w-[18px]" />
-                            {box.name}
-                            <span className="ml-auto flex items-center gap-[5px] text-[11.5px] font-normal tabular-nums text-[#5E5D5C]">
-                                {state.done ? (
-                                    'Done'
-                                ) : (
-                                    <>
-                                        <span className="h-[5px] w-[5px] rounded-full bg-[#87B2F4] animate-pulse motion-reduce:animate-none" />
-                                        {formatClock(state.seconds)}
-                                    </>
-                                )}
-                            </span>
-                        </WindowHeader>
-                        <BoxRows
-                            rows={state.rows}
-                            fading={fading}
-                            reduced={reduced}
-                            height={isPhone ? PHONE_BOX_BODY : 186}
-                        />
-                    </PictureWindow>
-                )
-            })}
+        <Stage {...DESKTOP_STAGE}>
+            {WORK_BOXES.map((box, i) => (
+                <CrewTable
+                    key={box.name}
+                    roles={[ROLE_OF[box.name]]}
+                    style={{ left: 15 + i * BOX_STEP, width: BOX_WIDTH, top: 104 }}
+                >
+                    <WindowHeader>
+                        {box.name}
+                        <span className={cn(clock, 'ml-auto text-[11.5px]')}>
+                            <Clock state={boxes[i]} />
+                        </span>
+                    </WindowHeader>
+                    <BoxRows rows={boxes[i].rows} fading={fading} reduced={reduced} height={196} />
+                </CrewTable>
+            ))}
         </Stage>
     )
 }

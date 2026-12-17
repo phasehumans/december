@@ -112,6 +112,7 @@ export const SuperCrewCard: React.FC = () => {
                 className="fixed z-[160] inset-x-0 bottom-0 rounded-t-2xl md:inset-x-auto md:bottom-4 md:right-4 md:w-[286px] md:rounded-2xl bg-[#1E1E1E] border border-[#2A2928] shadow-lg shadow-black/40 overflow-hidden flex flex-col font-sans animate-sheet-in md:animate-popover-in"
             >
                 <OfficeCanvas
+                    scale={1.5}
                     className="w-full aspect-[9/5] md:aspect-auto md:h-[158px]"
                     style={{ WebkitMaskImage: FADE_MASK, maskImage: FADE_MASK }}
                 />
