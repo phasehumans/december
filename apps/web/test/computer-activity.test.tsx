@@ -22,13 +22,18 @@ const { WorkspaceScreenMainContent } =
 const { WorkspaceHeaderViewTabs } =
     await import('../src/features/preview/components/WorkspaceHeaderViewTabs')
 const { miniSize } = await import('../src/features/preview/components/ComputerMiniWindow')
-const { ComputerStepsRow } = await import('../src/features/chat/components/ComputerStepRows')
+const { ComputerStepsRow, filmMask } =
+    await import('../src/features/chat/components/ComputerStepRows')
 const { buildTurnItems, layoutFinishedTurn } = await import('../src/features/chat/lib/turnItems')
 const { computerStepWords, isComputerTool } = await import('../src/features/chat/lib/computerSteps')
 const { useAgentOnScreen } = await import('../src/features/preview/hooks/useComputerActivity')
 const activityLib = await import('../src/features/preview/lib/computerActivity')
-const { resetComputerScreens, takeComputerStepRequest, updateComputerScreen } =
-    await import('../src/features/preview/lib/computerScreen')
+const {
+    resetComputerScreens,
+    takeComputerStepRequest,
+    takeComputerStepRequestWithMarks,
+    updateComputerScreen,
+} = await import('../src/features/preview/lib/computerScreen')
 const { clearWorkspaceTabRequest, peekWorkspaceTabRequest } =
     await import('../src/features/preview/lib/workspaceTabRequest')
 
@@ -289,7 +294,24 @@ describe('the chat row of computer steps (DT2-B)', () => {
         })
     })
 
-    test('"Used the computer · N steps" opens the Computer tab; the chevron shows the steps', () => {
+    test("UC1-D: the words open the Computer tab on the row's first step; the arrow shows the pictures", async () => {
+        // happy-dom never says a tile came into view: this one says so at once
+        const realObserver = globalThis.IntersectionObserver
+        globalThis.IntersectionObserver = class {
+            constructor(
+                private readonly onSeen: (entries: { isIntersecting: boolean }[]) => void
+            ) {}
+            observe() {
+                this.onSeen([{ isIntersecting: true }])
+            }
+            disconnect() {}
+            unobserve() {}
+        } as unknown as typeof IntersectionObserver
+        spies.push({ mockRestore: () => (globalThis.IntersectionObserver = realObserver) })
+        applyActivityEvent(SESSION, computerStep('row-step-1', { toolCallId: 'c1' }))
+        applyActivityEvent(SESSION, computerStep('row-step-2', { toolCallId: 'c2' }))
+        // a step of another row is not marked
+        applyActivityEvent(SESSION, computerStep('row-step-9', { toolCallId: 'c9' }))
         render(
             <ComputerStepsRow
                 blocks={[
@@ -306,11 +328,178 @@ describe('the chat row of computer steps (DT2-B)', () => {
         // closed after the turn
         expect(screen.queryAllByTestId('computer-step-row')).toHaveLength(0)
 
+        expect(screen.queryByTestId('computer-step-film')).toBeNull()
+
+        // UC1-B: the first step of the row, with the row's steps marked
         fireEvent.click(screen.getByTestId('computer-steps-open'))
         expect(peekWorkspaceTabRequest()).toBe('desktop')
+        expect(takeComputerStepRequestWithMarks(SESSION)).toEqual({
+            stepId: 'row-step-1',
+            marked: ['row-step-1', 'row-step-2'],
+        })
+        // the words do not open the row in the chat
+        expect(screen.queryByTestId('computer-step-film')).toBeNull()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Show steps' }))
-        expect(screen.getAllByTestId('computer-step-row')).toHaveLength(2)
+        // UC1-C: the arrow opens the steps as a row of small pictures, numbered
+        const arrow = screen.getByRole('button', { name: 'Show steps' })
+        expect(arrow.getAttribute('aria-expanded')).toBe('false')
+        fireEvent.click(arrow)
+        expect(screen.getByRole('button', { name: 'Hide steps' })).not.toBeNull()
+        const film = screen.getByTestId('computer-step-film')
+        const tiles = screen.getAllByTestId('computer-step-row')
+        expect(tiles).toHaveLength(2)
+        expect(tiles.every((tile) => film.contains(tile))).toBe(true)
+        expect(tiles.map((tile) => tile.textContent)).toEqual(['1 Opened x/a', '2 Clicked at 1, 2'])
+        // UC3-A: 112 px wide; UC2-B: no scroll bar
+        expect(tiles[0]!.style.width).toBe('112px')
+        expect(film.className).toContain('no-scrollbar')
+        await waitFor(() =>
+            expect(tiles.map((tile) => tile.querySelector('img')?.getAttribute('src'))).toEqual([
+                'data:image/jpeg;base64,row-step-1',
+                'data:image/jpeg;base64,row-step-2',
+            ])
+        )
+
+        // a picture opens its own step, with the same marks
+        fireEvent.click(tiles[1]!)
+        expect(takeComputerStepRequestWithMarks(SESSION)).toEqual({
+            stepId: 'row-step-2',
+            marked: ['row-step-1', 'row-step-2'],
+        })
+    })
+
+    test('the words of a row whose steps the page does not know read the saved list first', async () => {
+        spies.push(
+            spyOn(workspaceAPI, 'getBrowserSteps').mockResolvedValue([
+                {
+                    id: 'saved-step-1',
+                    action: 'navigate',
+                    label: 'Opened /a',
+                    url: 'http://x/a',
+                    title: '',
+                    at: Date.now(),
+                    toolCallId: 'c1',
+                    hasPicture: true,
+                },
+            ])
+        )
+        render(
+            <ComputerStepsRow
+                blocks={[cmd('c1', 'browser_action', { action: 'navigate', url: 'http://x/a' })]}
+                active={false}
+                sessionId={SESSION}
+            />
+        )
+        fireEvent.click(screen.getByTestId('computer-steps-open'))
+        expect(peekWorkspaceTabRequest()).toBe('desktop')
+        await waitFor(() =>
+            expect(takeComputerStepRequestWithMarks(SESSION)).toEqual({
+                stepId: 'saved-step-1',
+                marked: ['saved-step-1'],
+            })
+        )
+    })
+
+    test('UC2-B: the fade of the film: the right edge while there is more, the left once moved', () => {
+        expect(filmMask({ left: false, right: false })).toBeUndefined()
+        expect(filmMask({ left: false, right: true })).toBe(
+            'linear-gradient(to right, #000 0, #000 84%, transparent 100%)'
+        )
+        expect(filmMask({ left: true, right: false })).toBe(
+            'linear-gradient(to right, transparent 0, #000 28px, #000 100%)'
+        )
+        expect(filmMask({ left: true, right: true })).toBe(
+            'linear-gradient(to right, transparent 0, #000 28px, #000 84%, transparent 100%)'
+        )
+    })
+
+    test('UC2-B: the wheel, a drag and the arrow keys move the film; a drag opens no step', () => {
+        const blocks = Array.from({ length: 12 }, (_, i) =>
+            cmd(`f${i}`, 'computer', { action: 'left_click', x: i, y: i })
+        )
+        render(<ComputerStepsRow blocks={blocks} active sessionId={SESSION} />)
+        const film = screen.getByTestId('computer-step-film')
+        // happy-dom has no layout: give the film a width and 12 tiles of content
+        Object.defineProperty(film, 'clientWidth', { value: 400, configurable: true })
+        Object.defineProperty(film, 'scrollWidth', { value: 1440, configurable: true })
+
+        // a plain wheel turn moves it sideways and keeps the chat still
+        const down = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })
+        act(() => {
+            film.dispatchEvent(down)
+        })
+        expect(film.scrollLeft).toBe(100)
+        expect(down.defaultPrevented).toBe(true)
+        // a wheel that counts in lines moves by lines
+        act(() => {
+            film.dispatchEvent(
+                new WheelEvent('wheel', {
+                    deltaY: 1,
+                    deltaMode: 1,
+                    bubbles: true,
+                    cancelable: true,
+                })
+            )
+        })
+        expect(film.scrollLeft).toBe(140)
+        // a sideways wheel and a pinch are the browser's own
+        const sideways = new WheelEvent('wheel', {
+            deltaX: 50,
+            deltaY: 10,
+            bubbles: true,
+            cancelable: true,
+        })
+        const pinch = new WheelEvent('wheel', { deltaY: 50, bubbles: true, cancelable: true })
+        // happy-dom's wheel event does not take ctrlKey from its options
+        Object.defineProperty(pinch, 'ctrlKey', { value: true })
+        act(() => {
+            film.dispatchEvent(sideways)
+            film.dispatchEvent(pinch)
+        })
+        expect(sideways.defaultPrevented).toBe(false)
+        expect(pinch.defaultPrevented).toBe(false)
+        expect(film.scrollLeft).toBe(140)
+
+        // at its end the film lets the chat scroll
+        film.scrollLeft = 1040
+        const atEnd = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })
+        act(() => {
+            film.dispatchEvent(atEnd)
+        })
+        expect(atEnd.defaultPrevented).toBe(false)
+        film.scrollLeft = 0
+        const atStart = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })
+        act(() => {
+            film.dispatchEvent(atStart)
+        })
+        expect(atStart.defaultPrevented).toBe(false)
+
+        // the arrow keys move it by one picture
+        fireEvent.keyDown(film, { key: 'ArrowRight' })
+        expect(film.scrollLeft).toBe(120)
+        fireEvent.keyDown(film, { key: 'ArrowLeft' })
+        expect(film.scrollLeft).toBe(0)
+
+        // a drag with the mouse moves it, and the click that ends the drag opens nothing
+        const tile = screen.getAllByTestId('computer-step-row')[3]!
+        fireEvent.pointerDown(tile, { pointerType: 'mouse', button: 0, clientX: 300 })
+        fireEvent.pointerMove(tile, { pointerType: 'mouse', clientX: 298 })
+        expect(film.scrollLeft).toBe(0)
+        fireEvent.pointerMove(tile, { pointerType: 'mouse', clientX: 180 })
+        expect(film.scrollLeft).toBe(120)
+        fireEvent.pointerUp(tile, { pointerType: 'mouse', clientX: 180 })
+        fireEvent.click(tile)
+        expect(peekWorkspaceTabRequest()).toBeNull()
+        // the next plain click opens the step's tab
+        fireEvent.pointerDown(tile, { pointerType: 'mouse', button: 0, clientX: 180 })
+        fireEvent.pointerUp(tile, { pointerType: 'mouse', clientX: 180 })
+        fireEvent.click(tile)
+        expect(peekWorkspaceTabRequest()).toBe('desktop')
+        // a finger does not drag the film by hand: the browser scrolls it
+        clearWorkspaceTabRequest()
+        fireEvent.pointerDown(tile, { pointerType: 'touch', button: 0, clientX: 300 })
+        fireEvent.pointerMove(tile, { pointerType: 'touch', clientX: 100 })
+        expect(film.scrollLeft).toBe(120)
     })
 
     test('a live turn says "Using the computer" and shows its steps', () => {

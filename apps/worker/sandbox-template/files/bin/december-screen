@@ -8,7 +8,7 @@
 #                                               run; a dead task bar, desktop or window
 #                                               manager is started again in place)
 #   december-screen size <W>x<H> [--source tab|user]
-#                                               any W 1024..1600, H 640..1200 (multiples of 8);
+#                                               any W 800..1600, H 500..1200 (multiples of 8);
 #                                               prints DECEMBER_SCREEN_SIZE:<W>x<H>
 #   december-screen size                        prints the size now and who set it
 #
@@ -137,11 +137,12 @@ write_tokens() {
     (umask 077 && printf '%s: 127.0.0.1:%s\n' "$token" "$VNC_PORT" >"$WS_TOKENS.tmp" && mv -f "$WS_TOKENS.tmp" "$WS_TOKENS")
 }
 
-# allowed_size <W>x<H>: whole multiples of 8, W 1024..1600, H 640..1200
+# allowed_size <W>x<H>: whole multiples of 8, W 800..1600, H 500..1200 (ZM1-C; the same
+# numbers as SCREEN_SIZE_LIMITS in packages/shared/src/screen.ts)
 allowed_size() {
     [[ "${1:-}" =~ ^([0-9]{3,4})x([0-9]{3,4})$ ]] || return 1
     local w=$((10#${BASH_REMATCH[1]})) h=$((10#${BASH_REMATCH[2]}))
-    [ "$w" -ge 1024 ] && [ "$w" -le 1600 ] && [ "$h" -ge 640 ] && [ "$h" -le 1200 ] &&
+    [ "$w" -ge 800 ] && [ "$w" -le 1600 ] && [ "$h" -ge 500 ] && [ "$h" -le 1200 ] &&
         [ $((w % 8)) -eq 0 ] && [ $((h % 8)) -eq 0 ]
 }
 
@@ -390,7 +391,7 @@ size() {
     fi
     case "$source" in tab | user) ;; *) source=user ;; esac
     allowed_size "$want" || {
-        echo "usage: december-screen size <W>x<H> (W 1024-1600, H 640-1200, multiples of 8) [--source tab|user]" >&2
+        echo "usage: december-screen size <W>x<H> (W 800-1600, H 500-1200, multiples of 8) [--source tab|user]" >&2
         exit 2
     }
     if [ "$(current_size)" != "$want" ]; then

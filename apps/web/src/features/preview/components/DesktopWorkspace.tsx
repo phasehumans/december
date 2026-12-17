@@ -1,9 +1,15 @@
 import { ChevronDown } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { ComputerMenu, ComputerQuickButton, type ComputerMenuRow } from './computer/ComputerMenu'
+import {
+    ComputerMenu,
+    ComputerPortChips,
+    ComputerQuickButton,
+    type ComputerMenuRow,
+} from './computer/ComputerMenu'
 import {
     ComputerBackdrop,
+    ComputerMachineWords,
     ComputerNote,
     ComputerPointerMark,
     ComputerPresencePill,
@@ -64,7 +70,7 @@ import {
     screenArea,
     screenPicture,
     screenStartLimit,
-    takeComputerStepRequest,
+    takeComputerStepRequestWithMarks,
     updateComputerScreen,
 } from '@/features/preview/lib/computerScreen'
 import {
@@ -125,6 +131,10 @@ const MAX_ERRORS_IN_PROMPT = 10
 /** CT4-B: the line moves through every step the server keeps */
 const ALL_STEPS = 300
 const NOTE_MS = 3000
+/** no step of a chat row is marked */
+const NO_STEPS: ReadonlySet<string> = new Set()
+/** how long the step a chat link lands on keeps its tint (MO10) */
+const LAND_TINT_MS = 800
 /** AS3-A: a click while the session is still loading waits this long for its status */
 const START_REQUEST_WAIT_MS = 5000
 /** the pictures read before the row says which ones are in view */
@@ -258,7 +268,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const [isSideMenuOpen, setIsSideMenuOpen] = useState(false)
     // RN2-B: the session's one stream, held above the tabs
     const stream = useComputerStream()
-    const { screen, computer, scale, setScale } = stream
+    const { screen, computer } = stream
     const machine = useComputerMachine({ sessionId: promptSessionId, machineStatus })
 
     const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false)
@@ -277,6 +287,14 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     } | null>(null)
     // ST2-G: Steps turns the line under the screen into the slider and opens the pictures
     const [isStripOpen, setIsStripOpen] = useState(false)
+    // UC1-B: the steps of the chat row that opened this look back; MO10: the one it landed on
+    const [markedSteps, setMarkedSteps] = useState<ReadonlySet<string>>(NO_STEPS)
+    const [landedStep, setLandedStep] = useState<string | null>(null)
+    useEffect(() => {
+        if (!landedStep) return undefined
+        const timer = window.setTimeout(() => setLandedStep(null), LAND_TINT_MS)
+        return () => window.clearTimeout(timer)
+    }, [landedStep])
     // SZ3-C: the browser's full screen on this tab alone
     const [root, setRoot] = useState<HTMLDivElement | null>(null)
     const [isFullScreen, setIsFullScreen] = useState(false)
@@ -388,6 +406,17 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const openIndex = openStep ? allSteps.findIndex((step) => step.id === openStep.id) : -1
     // ST4-B: steps with the same words in a row share one picture
     const stepGroups = useMemo(() => groupSteps(allSteps), [allSteps])
+    // the groups that hold a step of the chat row, by the id of the step they show
+    const markedGroups = useMemo(() => {
+        const marked = new Set<string>()
+        if (markedSteps.size === 0) return marked
+        for (const group of stepGroups) {
+            for (let at = group.start; at <= group.end; at++) {
+                if (markedSteps.has(allSteps[at]?.id ?? '')) marked.add(group.step.id)
+            }
+        }
+        return marked
+    }, [markedSteps, stepGroups, allSteps])
     // MB1-B: a phone shows the steps as a list, never the row of pictures
     const stripShown = isStripOpen && !isPhoneLayout && stepGroups.length > 0
     const picturedSteps = useMemo(() => {
@@ -445,10 +474,14 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         // the copy that is on the page takes the request, else the hidden one swallows it
         if (!effectiveSessionId || !isOnPage) return
         const take = () => {
-            const stepId = takeComputerStepRequest(effectiveSessionId)
-            if (!stepId) return
-            showStep(stepId)
+            const request = takeComputerStepRequestWithMarks(effectiveSessionId)
+            if (!request) return
+            showStep(request.stepId)
             setIsStripOpen(true)
+            // UC1-B: the steps of the chat row keep a blue edge until the look back ends.
+            // MO10: the step the link lands on has a blue tint that fades in 800 ms
+            setMarkedSteps(new Set(request.marked))
+            setLandedStep(request.stepId)
         }
         take()
         return onComputerStepRequest(take)
@@ -578,14 +611,14 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     // SZ1-C: the screen takes the tab's shape
     useScreenFit({
         sessionId: effectiveSessionId,
-        enabled: isConnected && isVisible && !isPhoneLayout,
+        // ZM2-B: while Steps is open the user looks at a step's picture, which scales to the
+        // room that is left: the screen keeps its size
+        enabled: isConnected && isVisible && !isPhoneLayout && !isStripOpen && !openStep,
         stage: stageSize,
         current: computer.screenSize,
-        // RN5-B: the screen takes the tab's shape when the tab opens and when full screen
-        // starts or ends; a divider drag only scales the picture
-        fitKey: `${isVisible ? 'open' : 'hidden'}:${isFullScreen ? 'full' : 'tab'}`,
-        // SP5-B: 1280 wide in the tab, up to the server's limit in full screen
-        widest: isFullScreen ? SCREEN_SIZE_LIMITS.maxWidth : SCREEN_TAB_MAX_WIDTH,
+        // SP5-B + ZM1-C: 1280 wide in the tab, up to the server's limit in full screen and
+        // in Pop out
+        widest: isFullScreen || popout ? SCREEN_SIZE_LIMITS.maxWidth : SCREEN_TAB_MAX_WIDTH,
     })
 
     // SZ3-C: full screen on this tab alone; Esc (the browser's own) leaves
@@ -640,6 +673,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const closeStrip = useCallback(() => {
         setIsStripOpen(false)
         setOpenStep(null)
+        setMarkedSteps(NO_STEPS)
     }, [])
     const stripKeys = isStripOpen && !isPhoneLayout
     useEffect(() => {
@@ -719,7 +753,10 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const hasSavedLogins =
         loginsSaved?.sessionId === effectiveSessionId && Boolean(loginsSaved?.saved)
 
-    const goLive = useCallback(() => setOpenStep(null), [])
+    const goLive = useCallback(() => {
+        setOpenStep(null)
+        setMarkedSteps(NO_STEPS)
+    }, [])
     /** the slider and its arrows: a place in the whole list; past the end is live */
     const pickStepAt = (index: number) => {
         if (allSteps.length === 0) return
@@ -778,8 +815,8 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         [runAction]
     )
 
-    // DT11-A, DT12-A, BAR2-A + MN2-B: the ⋯ menu, ten rows at most: "Open app", "Screen size"
-    // and "Restart" hold their own rows. Nothing was removed
+    // DT11-A, DT12-A, BAR2-A + MN2-B: the ⋯ menu, ten rows at most: "Open app" and "Restart"
+    // hold their own rows. ZM3-B: the Zoom rows are gone
     const menuGroups: ComputerMenuRow[][] = []
     const quickRows: ComputerMenuRow[] = []
     if (effectiveSessionId) {
@@ -951,17 +988,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             })
         }
         menuGroups.push(logins)
-        // DT6-A: Fit / 100%, how the picture is shown. TK1-B: the screen's own size is not
-        // the user's to set: it follows the tab's shape (SZ1-C)
-        if (isStream && !isPhoneLayout) {
-            const zoomRows: ComputerMenuRow[] = (['fit', 'real'] as const).map((option) => ({
-                id: `scale-${option}`,
-                label: option === 'fit' ? 'Fit' : '100%',
-                checked: scale === option,
-                onClick: () => setScale(option),
-            }))
-            menuGroups.push([{ id: 'zoom', label: 'Zoom', children: zoomRows }])
-        }
+        // ZM3-B: no Zoom rows: the picture always fits, and the screen takes the tab's size
         // BAR1: the console and network errors open from here, not from the bar
         if (totalErrors > 0) {
             menuGroups.push([
@@ -1020,13 +1047,10 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const hasStartFailure = Boolean(screen.startError || computer.startError)
 
     // SZ2-B + MB1-B: the screen fills the stage edge to edge, on a phone too
-    const box =
-        !isPhoneLayout && scale === 'real'
-            ? computer.screenSize
-            : fitScreen(
-                  { width: Math.max(0, stageSize.width), height: Math.max(0, stageSize.height) },
-                  computer.screenSize
-              )
+    const box = fitScreen(
+        { width: Math.max(0, stageSize.width), height: Math.max(0, stageSize.height) },
+        computer.screenSize
+    )
     // the stream is what shows now: not a step's picture, not a state
     const isLiveNow = isConnected && !openStep
     const pointerAt = pointerPlace(pointer, computer.screenSize)
@@ -1078,7 +1102,8 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const isOpening = isVisible && view === 'live' && !isConnected
     const isOpeningSaid = useDelayedFlag(
         isOpening,
-        computer.isReopening ? computerQuiet.reopenMs : computerQuiet.ms
+        // ZM2-B: the tab's own resize is as quiet as its own reopen, and says nothing
+        computer.isReopening || computer.isResizing ? computerQuiet.reopenMs : computerQuiet.ms
     )
     const canTryNow = useDelayedFlag(
         isOpening && computer.downSince !== null,
@@ -1515,17 +1540,24 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         </div>
     )
 
-    // BAR1 + TK1-B: the bar has the words and ⋯, nothing else. The screen is watch only
+    // LH1-B: the apps that run now, opened in the user's own browser
+    const runningPorts = isReady ? appPorts.filter((app) => app.running).map((app) => app.port) : []
+    const openInBrowser = (port: number) =>
+        void window.open(appUrl(port), '_blank', 'noopener,noreferrer')
+
+    // BAR1 + TK1-B + LB1-E: the bar has the machine's words, the port chips and ⋯. The screen
+    // is watch only
     const bar = (
         <WorkspaceSubBar
             status={null}
-            label="December's computer"
+            label=""
             className={cn(
                 'z-20',
                 isFullScreen && 'absolute inset-x-0 top-0 z-40 bg-[#191919]/85 backdrop-blur-sm'
             )}
         >
-            <span className="flex-1" />
+            <ComputerMachineWords machine={isReady ? screen.machine : null} />
+            <ComputerPortChips ports={runningPorts} onOpen={openInBrowser} />
             {!isPhoneLayout &&
                 quickRows.map((row) => <ComputerQuickButton key={row.id} row={row} />)}
             {hasMenu && effectiveSessionId && (
@@ -1726,7 +1758,8 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                     ref={setStage}
                     data-testid="computer-stage"
                     className={cn(
-                        'absolute inset-0 bg-[var(--ws-bg,#191919)] flex overflow-auto chat-scrollbar',
+                        // ZM3-B: the picture always fits the stage, so nothing scrolls
+                        'absolute inset-0 bg-[var(--ws-bg,#191919)] flex overflow-hidden',
                         isPhoneFullScreen && 'bg-black'
                     )}
                 >
@@ -1751,6 +1784,8 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 <ComputerStepPictures
                     groups={stepGroups}
                     pictures={stepPictures}
+                    markedGroups={markedGroups}
+                    landedStep={landedStep}
                     index={openIndex >= 0 ? openIndex : null}
                     onPick={handlePickGroup}
                     onRange={handlePictureRange}

@@ -2,6 +2,12 @@ import React from 'react'
 
 import type { ChatMessageProps } from '@/features/chat/types'
 
+import {
+    actionsRowClass,
+    clockTime,
+    CopyButton,
+    fullTime,
+} from '@/features/chat/components/ChatActions'
 import { ReviewCard } from '@/features/chat/components/ReviewCard'
 import { cn } from '@/shared/lib/utils'
 
@@ -14,7 +20,9 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
     attachments,
     review,
     rise,
+    createdAt,
 }) => {
+    const time = clockTime(createdAt)
     const bubbleRef = React.useRef<HTMLDivElement | null>(null)
     const [expanded, setExpanded] = React.useState(false)
     const [long, setLong] = React.useState(false)
@@ -35,7 +43,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
     return (
         <div
             className={cn(
-                'flex w-full flex-col items-end gap-1 font-sans',
+                'group/msg relative flex w-full flex-col items-end gap-1 font-sans',
                 rise && 'animate-chat-rise'
             )}
         >
@@ -70,6 +78,21 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                             {file.name}
                         </span>
                     ))}
+                </div>
+            )}
+            {/* HV2-B: the time and Copy, while the mouse is on the message. the row hangs in
+                the gap under the message, so the chat does not grow */}
+            {!review && content.trim() && (
+                <div
+                    data-testid="message-actions"
+                    className={cn(actionsRowClass(false, true), 'absolute right-0 top-full z-[1]')}
+                >
+                    {time && (
+                        <span className="mr-1" title={fullTime(createdAt)}>
+                            {time}
+                        </span>
+                    )}
+                    <CopyButton getText={() => content} label="Copy message" />
                 </div>
             )}
         </div>

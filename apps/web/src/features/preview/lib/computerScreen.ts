@@ -1,4 +1,4 @@
-import type { ScreenSizeInfo } from '@/features/preview/api/screen'
+import type { ScreenMachine, ScreenSizeInfo } from '@/features/preview/api/screen'
 
 import { getSharedSocket } from '@/features/generation/api/generation'
 import { getWebSocketUrl } from '@/shared/config/env'
@@ -46,6 +46,8 @@ export interface ComputerScreenSnapshot {
     startError: ScreenStartFailure | null
     /** the screen's size (GET /screen, ScreenSize events); null: not known */
     size: ScreenSizeInfo | null
+    /** LB1-E: the machine as GET /screen read it from the computer; null: not known */
+    machine: ScreenMachine | null
     /**
      * off because the computer pauses (the screen's off event or GET /screen said pause):
      * the tab shows it paused before SandboxStatus PAUSED comes, never Start screen
@@ -79,8 +81,19 @@ const INITIAL: ComputerScreenSnapshot = {
     sleepStepId: null,
     startError: null,
     size: null,
+    machine: null,
     pausing: false,
 }
+
+const sameMachine = (a: ScreenMachine | null, b: ScreenMachine | null) =>
+    a === b ||
+    (a !== null &&
+        b !== null &&
+        a.os === b.os &&
+        a.osId === b.osId &&
+        a.cpuCount === b.cpuCount &&
+        a.memoryMb === b.memoryMb &&
+        a.startedAt === b.startedAt)
 
 const sameSize = (a: ScreenSizeInfo | null, b: ScreenSizeInfo | null) =>
     a === b || (a !== null && b !== null && a.width === b.width && a.height === b.height)
@@ -97,11 +110,106 @@ export const screenSizeOf = (value: unknown): ScreenSizeInfo | null => {
     return { width, height }
 }
 
+/**
+ * LB1-E: the machine from GET /screen. Every part may be missing (an old server, a read that
+ * failed): a part that is not known is null. Null when no part is known
+ */
+export const screenMachineOf = (value: unknown): ScreenMachine | null => {
+    if (!value || typeof value !== 'object') return null
+    const raw = value as Record<string, unknown>
+    const text = (part: unknown) => (typeof part === 'string' && part.trim() ? part.trim() : null)
+    const count = (part: unknown) =>
+        typeof part === 'number' && Number.isFinite(part) && part > 0 ? part : null
+    const startedAt = text(raw.startedAt)
+    const machine: ScreenMachine = {
+        os: text(raw.os),
+        osId: text(raw.osId)?.toLowerCase() ?? null,
+        cpuCount: count(raw.cpuCount),
+        memoryMb: count(raw.memoryMb),
+        startedAt: startedAt && Number.isFinite(Date.parse(startedAt)) ? startedAt : null,
+    }
+    return Object.values(machine).some((part) => part !== null) ? machine : null
+}
+
+/**
+ * LB2-B: the short name of the system, from the name the computer says: "Ubuntu 24.04.1 LTS"
+ * is "Ubuntu 24.04", "Debian GNU/Linux 12 (bookworm)" is "Debian 12". No name is typed here:
+ * with no pretty name the system's id is the name ("ubuntu" is "Ubuntu")
+ */
+export const shortSystemName = (machine: Pick<ScreenMachine, 'os' | 'osId'>): string => {
+    const pretty = (machine.os ?? '').replace(/\s*\([^)]*\)/g, '').trim()
+    if (pretty) {
+        const parts = /^(.*?)\s+v?(\d+(?:\.\d+)?)/.exec(pretty)
+        const name = (parts ? parts[1]! : pretty).replace(/\s*GNU\/Linux/i, '').trim()
+        if (name) return parts ? `${name} ${parts[2]}` : name
+    }
+    const id = machine.osId ?? ''
+    return id ? id.charAt(0).toUpperCase() + id.slice(1) : ''
+}
+
+/**
+ * LB1-E: the memory the computer was made with: "512 MB", "1 GB", "1.5 GB". The computer
+ * says a little less than that (the kernel keeps a part: 985 MB of 1 GB), so the number goes
+ * up to the next size a computer is made in: 128 MB steps under 1 GB, half a GB under 4 GB,
+ * a whole GB from there
+ */
+export const memoryText = (memoryMb: number | null): string => {
+    if (memoryMb === null || !(memoryMb > 0)) return ''
+    const up = (value: number, step: number) => Math.ceil(value / step - 1e-9) * step
+    const mb = up(memoryMb, 128)
+    if (mb < 1024) return `${mb} MB`
+    const gb = memoryMb / 1024
+    return `${gb <= 4 ? up(gb, 0.5) : up(gb, 1)} GB`
+}
+
+/** LB1-E: "on for 12 min", "on for 2 h 5 min"; no words with no start time */
+export const onForText = (startedAt: string | null, now: number = Date.now()): string => {
+    if (!startedAt) return ''
+    const start = Date.parse(startedAt)
+    if (!Number.isFinite(start) || now < start) return ''
+    const minutes = Math.floor((now - start) / 60_000)
+    if (minutes < 1) return 'on for less than 1 min'
+    if (minutes < 60) return `on for ${minutes} min`
+    const rest = minutes % 60
+    const hours = Math.floor(minutes / 60)
+    return rest === 0 ? `on for ${hours} h` : `on for ${hours} h ${rest} min`
+}
+
+/**
+ * LB1-E: the words of the Computer bar, in order: the system, the CPUs, the memory, the time
+ * it is on. A part that is not known is left out; nothing known is no words
+ */
+export const machineWords = (
+    machine: ScreenMachine | null,
+    now: number = Date.now()
+): Array<{ id: 'os' | 'cpu' | 'memory' | 'on'; text: string }> => {
+    if (!machine) return []
+    const words: Array<{ id: 'os' | 'cpu' | 'memory' | 'on'; text: string }> = [
+        { id: 'os', text: shortSystemName(machine) },
+        { id: 'cpu', text: machine.cpuCount ? `${machine.cpuCount} CPU` : '' },
+        { id: 'memory', text: memoryText(machine.memoryMb) },
+        { id: 'on', text: onForText(machine.startedAt, now) },
+    ]
+    return words.filter((word) => word.text)
+}
+
+/**
+ * ZM2-B: the tab asked for a new screen size just now. A stream that closes in this time
+ * closed for the resize: the tab keeps the picture and shows no card and no "Reconnecting"
+ */
+export const TAB_RESIZE_QUIET_MS = 5_000
+const tabResizes = new Map<string, number>()
+export const markTabResize = (sessionId: string) => {
+    tabResizes.set(sessionId, Date.now())
+}
+export const isTabResizing = (sessionId: string) =>
+    Date.now() - (tabResizes.get(sessionId) ?? -Infinity) < TAB_RESIZE_QUIET_MS
+
 /** SZ1-C: the screen sizes the server takes */
 export const SCREEN_SIZE_LIMITS = {
-    minWidth: 1024,
+    minWidth: 800,
     maxWidth: 1600,
-    minHeight: 640,
+    minHeight: 500,
     maxHeight: 1200,
     step: 8,
 }
@@ -114,9 +222,11 @@ export const SCREEN_SIZE_LIMITS = {
 export const SCREEN_TAB_MAX_WIDTH = 1280
 
 /**
- * SZ1-C: the screen size that takes the tab's shape: the stage's CSS width rounded to 8 and
- * clamped to 1024..`widest`, the height from the stage's shape, rounded to 8, 640..1200. Null
- * while the stage has no size
+ * SZ1-C + ZM1-C: the screen size that takes the tab's own size: the stage's CSS width and
+ * height, each rounded DOWN to 8, so the screen is never larger than the stage and shows at
+ * 100% with nothing to scroll. The width stays in 800..`widest`; a stage outside that keeps
+ * its shape (the picture scales). The height stays in 504..1200 (504 is the first multiple
+ * of 8 from the limit of 500 up). Null while the stage has no size
  */
 export const tabScreenSize = (
     stage: { width: number; height: number },
@@ -126,10 +236,15 @@ export const tabScreenSize = (
     if (!(stage.width > 0) || !(stage.height > 0)) return null
     const { minWidth, minHeight, maxHeight, step } = SCREEN_SIZE_LIMITS
     const maxWidth = Math.max(minWidth, Math.min(widest, SCREEN_SIZE_LIMITS.maxWidth))
-    const round = (value: number) => Math.round(value / step) * step
+    const floor = (value: number) => Math.floor(value / step) * step
     const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
-    const width = clamp(round(stage.width), minWidth, maxWidth)
-    const height = clamp(round((width * stage.height) / stage.width), minHeight, maxHeight)
+    const own = floor(stage.width)
+    const width = clamp(own, minWidth, maxWidth)
+    // a width the limits changed keeps the stage's shape; else the height is the stage's own
+    const wanted = width === own ? stage.height : (width * stage.height) / stage.width
+    // the server takes multiples of 8 only: the smallest height is the first one from 500 up
+    const lowest = Math.ceil(minHeight / step) * step
+    const height = clamp(floor(wanted), lowest, maxHeight)
     return { width, height }
 }
 
@@ -151,7 +266,11 @@ export const getComputerScreen = (sessionId: string): ComputerScreenSnapshot =>
 export const updateComputerScreen = (sessionId: string, next: Partial<ComputerScreenSnapshot>) => {
     const current = getComputerScreen(sessionId)
     const changed = (Object.keys(next) as Array<keyof ComputerScreenSnapshot>).some((key) =>
-        key === 'size' ? !sameSize(current.size, next.size ?? null) : current[key] !== next[key]
+        key === 'size'
+            ? !sameSize(current.size, next.size ?? null)
+            : key === 'machine'
+              ? !sameMachine(current.machine, next.machine ?? null)
+              : current[key] !== next[key]
     )
     if (!changed) return
     screens.set(sessionId, { ...current, ...next })
@@ -173,6 +292,7 @@ export const subscribeComputerScreen = (sessionId: string, listener: () => void)
 /** for tests: forgets every session */
 export const resetComputerScreens = () => {
     screens.clear()
+    tabResizes.clear()
 }
 
 const isStartStep = (value: unknown): value is ScreenStartStep =>
@@ -280,6 +400,14 @@ export const applyScreenEvent = (sessionId: string, raw: unknown): boolean => {
                     at: Number(step.at ?? step.timestamp) || Date.now(),
                 },
             })
+            return true
+        }
+        case 'ScreenMachine': {
+            // LB1-E: the facts read at a screen start. The start time comes from GET /screen
+            const facts = screenMachineOf({ ...event, startedAt: null })
+            if (!facts) return false
+            const startedAt = getComputerScreen(sessionId).machine?.startedAt ?? null
+            updateComputerScreen(sessionId, { machine: { ...facts, startedAt } })
             return true
         }
         case 'ScreenSize': {
@@ -447,20 +575,30 @@ export const pickScreenQuality = (link: {
  * show the tab yet, so the request waits here until the tab reads it.
  */
 const STEP_REQUEST_EVENT = 'december:computer-step'
-let pendingStep: { sessionId: string; stepId: string; at: number } | null = null
+let pendingStep: { sessionId: string; stepId: string; marked: string[]; at: number } | null = null
 
-export const requestComputerStep = (sessionId: string, stepId: string) => {
-    pendingStep = { sessionId, stepId, at: Date.now() }
+/**
+ * `marked`: the steps of the chat row the request came from (UC1-B). The Computer tab gives
+ * their pictures a blue edge until the user goes back to live.
+ */
+export const requestComputerStep = (sessionId: string, stepId: string, marked: string[] = []) => {
+    pendingStep = { sessionId, stepId, marked, at: Date.now() }
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(STEP_REQUEST_EVENT))
 }
 
-/** the step a request asks for (20 s at most), taken once */
-export const takeComputerStepRequest = (sessionId: string): string | null => {
+/** the step a request asks for and the steps it marks (20 s at most), taken once */
+export const takeComputerStepRequestWithMarks = (
+    sessionId: string
+): { stepId: string; marked: string[] } | null => {
     if (!pendingStep || pendingStep.sessionId !== sessionId) return null
-    const { stepId, at } = pendingStep
+    const { stepId, marked, at } = pendingStep
     pendingStep = null
-    return Date.now() - at > 20_000 ? null : stepId
+    return Date.now() - at > 20_000 ? null : { stepId, marked }
 }
+
+/** the step a request asks for (20 s at most), taken once */
+export const takeComputerStepRequest = (sessionId: string): string | null =>
+    takeComputerStepRequestWithMarks(sessionId)?.stepId ?? null
 
 export const onComputerStepRequest = (handler: () => void) => {
     if (typeof window === 'undefined') return () => {}

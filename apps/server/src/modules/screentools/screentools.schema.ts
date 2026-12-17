@@ -1,4 +1,4 @@
-import { SANDBOX_OWN_PORTS, isAllowedScreenSize } from '@december/shared'
+import { SANDBOX_OWN_PORTS, SCREEN_SIZE_LIMITS, isAllowedScreenSize } from '@december/shared'
 import { z } from 'zod'
 
 export const screenToolsParamsSchema = z.object({
@@ -24,7 +24,11 @@ export const openPortBodySchema = z.object({
         .refine((port) => !SANDBOX_OWN_PORTS.includes(port), { message: 'Not an app port' }),
 })
 
-const SIZE_RULE = 'Width 1024-1600 and height 640-1200, multiples of 8'
+/** the words of a refused size, from the shared limits (ZM1-C: 800 x 500 at the least) */
+const SIZE_RULE =
+    `Width ${SCREEN_SIZE_LIMITS.minWidth}-${SCREEN_SIZE_LIMITS.maxWidth} and ` +
+    `height ${SCREEN_SIZE_LIMITS.minHeight}-${SCREEN_SIZE_LIMITS.maxHeight}, ` +
+    `multiples of ${SCREEN_SIZE_LIMITS.step}`
 
 /**
  * SZ1-C: any size within the limits, from the Computer tab's shape. A size the user picks

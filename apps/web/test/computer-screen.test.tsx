@@ -259,7 +259,9 @@ beforeEach(() => {
         spyOn(vncLoader, 'openSocket').mockImplementation(
             (url: string) => new FakeSocket(url) as unknown as WebSocket
         ),
-        spyOn(browserProfileAPI, 'get').mockResolvedValue({ saved: false, savedAt: null })
+        spyOn(browserProfileAPI, 'get').mockResolvedValue({ saved: false, savedAt: null }),
+        // ZM2-B: the tab sends its size 1 s after the stream is up; no test reaches the network
+        spyOn(screenAPI, 'setSize').mockResolvedValue({} as any)
     )
 })
 
@@ -885,7 +887,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         setStage(1400, 900)
         const setSize = spyOn(screenAPI, 'setSize').mockResolvedValue({
             width: 1280,
-            height: 824,
+            height: 816,
             applied: true,
         })
         spies.push(setSize)
@@ -895,11 +897,11 @@ describe('Computer tab round 2: size, bar, steps', () => {
         await waitFor(() => expect(setSize.mock.calls.length).toBe(1), { timeout: 2000 })
         // the tab is 1400 wide; the screen it asks for is not (SCREEN_TAB_MAX_WIDTH)
         expect(lib.SCREEN_TAB_MAX_WIDTH).toBe(1280)
-        expect(setSize.mock.calls[0]).toEqual(['s1', { width: 1280, height: 824 }])
-        expect(lib.getComputerScreen('s1').size).toEqual({ width: 1280, height: 824 })
+        expect(setSize.mock.calls[0]).toEqual(['s1', { width: 1280, height: 816 }])
+        expect(lib.getComputerScreen('s1').size).toEqual({ width: 1280, height: 816 })
     })
 
-    it('RN5-B: a stage that changes size sends nothing; full screen sends once more, up to 1600 wide', async () => {
+    it('ZM2-B: a drag only scales the picture; 1 s after it stops the screen takes the new size once', async () => {
         setStage(2000, 1000)
         const setSize = spyOn(screenAPI, 'setSize').mockImplementation(async (_id, size) => ({
             width: size.width,
@@ -911,16 +913,27 @@ describe('Computer tab round 2: size, bar, steps', () => {
         await waitFor(() => expect(setSize.mock.calls.length).toBe(1), { timeout: 2000 })
         expect(setSize.mock.calls[0]![1]).toEqual({ width: 1280, height: 640 })
 
-        // a divider drag, then the chat opens: the picture only scales
+        // a divider drag: the stage changes every 300 ms, and nothing is sent meanwhile
         resizeStage(1500, 1000)
         await wait(300)
+        resizeStage(1300, 950)
+        await wait(300)
         resizeStage(1100, 900)
-        await wait(1300)
+        await wait(700)
         expect(setSize.mock.calls.length).toBe(1)
-        const frame = screen.getByTestId('computer-screen')
-        expect(frame.style.width).toBe('1100px')
+        // the picture scales to the stage at once
+        expect(latest().scaleViewport).toBe(true)
+        expect(screen.getByTestId('computer-screen').style.width).toBe('1100px')
+        // 1 s after the last change: the stage's own size, rounded down to 8, once
+        await waitFor(() => expect(setSize.mock.calls.length).toBe(2), { timeout: 2000 })
+        expect(setSize.mock.calls[1]![1]).toEqual({ width: 1096, height: 896 })
+        await wait(1200)
+        expect(setSize.mock.calls.length).toBe(2)
+        // no card and no words of a reconnect for it
+        expect(screen.queryByTestId('computer-connecting')).toBeNull()
+        expect(screen.getByTestId('computer-live').textContent).toBe('Live')
 
-        // full screen is a new moment (fitKey): one more size, of the stage as it is then
+        // full screen: one more size, of the stage as it is then, up to 1600 wide
         const root = screen.getByTestId('desktop-workspace')
         try {
             Object.defineProperty(document, 'fullscreenElement', {
@@ -932,34 +945,87 @@ describe('Computer tab round 2: size, bar, steps', () => {
                 document.dispatchEvent(new Event('fullscreenchange'))
             })
             await wait(500)
-            expect(setSize.mock.calls.length).toBe(1)
-            await waitFor(() => expect(setSize.mock.calls.length).toBe(2), { timeout: 2000 })
-            expect(setSize.mock.calls[1]![1]).toEqual({ width: 1600, height: 888 })
-            await wait(1200)
             expect(setSize.mock.calls.length).toBe(2)
+            await waitFor(() => expect(setSize.mock.calls.length).toBe(3), { timeout: 2000 })
+            expect(setSize.mock.calls[2]![1]).toEqual({ width: 1600, height: 888 })
+            await wait(1200)
+            expect(setSize.mock.calls.length).toBe(3)
         } finally {
             Object.defineProperty(document, 'fullscreenElement', {
                 value: null,
                 configurable: true,
             })
         }
-    }, 12_000)
+    }, 15_000)
 
-    it('SZ1-C: a size 16 px away or less is not sent, and that fit moment is over', async () => {
+    it('ZM1-C: Pop out asks for up to 1600 wide', async () => {
+        setStage(1500, 900)
+        const setSize = spyOn(screenAPI, 'setSize').mockResolvedValue({} as any)
+        spies.push(setSize)
+        await live({ popout: true })
+        await waitFor(() => expect(setSize.mock.calls.length).toBe(1), { timeout: 2000 })
+        expect(setSize.mock.calls[0]![1]).toEqual({ width: 1496, height: 896 })
+    })
+
+    it('ZM2-B: a stream that closes for the tab own resize shows no card and no "Reconnecting"', async () => {
+        computerQuiet.ms = 0
+        setStage(1200, 800)
+        const setSize = spyOn(screenAPI, 'setSize').mockResolvedValue({} as any)
+        spies.push(setSize)
+        await live()
+        await waitFor(() => expect(setSize.mock.calls.length).toBe(1), { timeout: 2000 })
+        // the screen's server drops the stream for the new size
+        act(() => latest().fire('disconnect'))
+        await wait(100)
+        expect(screen.queryByTestId('computer-connecting')).toBeNull()
+        expect(lineWords()).toBe('')
+        expect(screen.queryByText('Reconnecting')).toBeNull()
+        await waitFor(() => expect(FakeRfb.all.length).toBe(2))
+        act(() => latest().fire('connect'))
+        expect(screen.getByTestId('computer-live').textContent).toBe('Live')
+    })
+
+    it('ZM2-B: while Steps is open no size is sent; the screen keeps its size', async () => {
+        setStage(1200, 800)
+        ;(workspaceAPI.getBrowserSteps as any).mockResolvedValue(twoSteps())
+        const setSize = spyOn(screenAPI, 'setSize').mockImplementation(async (_id, size) => ({
+            width: size.width,
+            height: size.height,
+            applied: true,
+        }))
+        spies.push(setSize)
+        await live()
+        await waitFor(() => expect(setSize.mock.calls.length).toBe(1), { timeout: 2000 })
+        expect(setSize.mock.calls[0]![1]).toEqual({ width: 1200, height: 800 })
+        fireEvent.click(await screen.findByTestId('computer-steps-button'))
+        // the row of pictures takes room from the stage
+        resizeStage(1200, 650)
+        await wait(1300)
+        expect(setSize.mock.calls.length).toBe(1)
+        // Steps closes: the tab's size goes again
+        fireEvent.click(screen.getByTestId('computer-steps-button'))
+        await waitFor(() => expect(setSize.mock.calls.length).toBe(2), { timeout: 2000 })
+        expect(setSize.mock.calls[1]![1]).toEqual({ width: 1200, height: 648 })
+    }, 10_000)
+
+    it('SZ1-C: a size 16 px away or less is not sent', async () => {
         setStage(1030, 772)
         const setSize = spyOn(screenAPI, 'setSize').mockResolvedValue({} as any)
         spies.push(setSize)
         await live()
-        // 1032 x 776 wanted, 1024 x 768 now: inside the slack, nothing is sent
+        // 1024 x 768 wanted, 1024 x 768 now: nothing is sent
+        await wait(1200)
+        expect(setSize.mock.calls.length).toBe(0)
+        // 1040 x 784 wanted: 16 px away, inside the slack
+        resizeStage(1040, 784)
         await wait(1200)
         expect(setSize.mock.calls.length).toBe(0)
         resizeStage(1200, 800)
-        await wait(1200)
-        expect(setSize.mock.calls.length).toBe(0)
-    })
+        await waitFor(() => expect(setSize.mock.calls.length).toBe(1), { timeout: 2000 })
+        expect(setSize.mock.calls[0]![1]).toEqual({ width: 1200, height: 800 })
+    }, 10_000)
 
-    // the key served ("open:tab") ends when the tab hides, so the way back fits again
-    it('RN5-B: a tab that is hidden and shown again takes the shape of the tab once more', async () => {
+    it('ZM2-B: a tab that is hidden and shown again at another size takes that size', async () => {
         setStage(1400, 900)
         const setSize = spyOn(screenAPI, 'setSize').mockResolvedValue({} as any)
         spies.push(setSize)
@@ -969,7 +1035,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         resizeStage(1100, 900)
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" isVisible />)
         await waitFor(() => expect(setSize.mock.calls.length).toBe(2), { timeout: 2000 })
-        expect(setSize.mock.calls[1]![1]).toEqual({ width: 1104, height: 904 })
+        expect(setSize.mock.calls[1]![1]).toEqual({ width: 1096, height: 896 })
     }, 10_000)
 
     it('SZ1-C: no size is sent while the tab is hidden or on a phone', async () => {
@@ -986,9 +1052,9 @@ describe('Computer tab round 2: size, bar, steps', () => {
         await live()
         openMenu()
         expect(screen.queryByRole('menuitem', { name: 'Screen size' })).toBeNull()
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
-        expect(screen.queryByRole('menuitemradio', { name: 'Fit the tab' })).toBeNull()
-        expect(screen.queryByRole('menuitemradio', { name: '1280 x 800' })).toBeNull()
+        // ZM3-B: and no Zoom: the picture always fits
+        expect(screen.queryByRole('menuitem', { name: 'Zoom' })).toBeNull()
+        expect(latest().scaleViewport).toBe(true)
     })
 
     it('ScreenSize events keep the size; the box takes the new shape before the stream draws', () => {
@@ -1041,10 +1107,12 @@ describe('Computer tab round 2: size, bar, steps', () => {
         }
     })
 
-    it('BAR1 + TK1-B: the bar has the words and ⋯ only; the step is said in the line under the screen', async () => {
+    it('BAR1 + TK1-B: the bar has ⋯ and no made-up words; the step is said in the line under the screen', async () => {
         await live()
         expect(screen.queryByRole('button', { name: 'You' })).toBeNull()
-        expect(screen.getByText("December's computer")).toBeDefined()
+        // LB1-E: nothing is known of the machine: no words at all, never the old text
+        expect(screen.queryByText("December's computer")).toBeNull()
+        expect(screen.queryByTestId('computer-machine')).toBeNull()
         expect(screen.getByRole('button', { name: 'More for the computer' })).toBeDefined()
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
         // the line: what happens now, and Live; nothing on the picture
@@ -1556,7 +1624,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         await waitFor(() => expect(writeText.mock.calls[0]![0]).toBe('https://3000-sbx1.e2b.dev/'))
     })
 
-    it('MN2-B: ⋯ keeps Full screen and Pop out at the top; Zoom and Restart hold their own rows', async () => {
+    it('MN2-B + ZM3-B: ⋯ keeps Full screen and Pop out at the top; Restart holds its own rows; no Zoom', async () => {
         const restart = spyOn(screenAPI, 'restart').mockResolvedValue({ ok: true })
         const open = spyOn(window, 'open').mockImplementation(() => null)
         spies.push(restart, open)
@@ -1568,34 +1636,19 @@ describe('Computer tab round 2: size, bar, steps', () => {
             'Copy from computer',
             'Downloads',
             'Keep logins',
-            'Zoom',
             'Restart',
         ])
         // Select area and Save screenshot are icon buttons beside ⋯, not menu rows
         expect(screen.getByRole('button', { name: 'Select area' })).toBeTruthy()
         expect(screen.getByRole('button', { name: 'Save screenshot to artifacts' })).toBeTruthy()
         // the rows of the two levels are not in the main list
-        for (const name of ['Fit', '100%', 'Restart Chrome', 'Restart screen']) {
+        for (const name of ['Zoom', 'Fit', '100%', 'Restart Chrome', 'Restart screen']) {
             expect(menuRows()).not.toContain(name)
         }
 
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
-        expect(menuRows()).toEqual(['Zoom', 'Fit', '100%'])
-        expect(
-            screen.getByRole('menuitemradio', { name: 'Fit' }).getAttribute('aria-checked')
-        ).toBe('true')
-        // DT6-A: 100% shows real pixels, the box takes the screen's own size
-        fireEvent.click(screen.getByRole('menuitemradio', { name: '100%' }))
-        expect(latest().scaleViewport).toBe(false)
-        expect(screen.getByTestId('computer-screen').style.width).toBe('1024px')
-        // the name of a level is the way back to the main list
-        openMenu()
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
-        expect(
-            screen.getByRole('menuitemradio', { name: '100%' }).getAttribute('aria-checked')
-        ).toBe('true')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
-        expect(menuRows()).toContain('Full screen')
+        // ZM3-B: the stream always scales to fit its box
+        expect(latest().scaleViewport).toBe(true)
+        expect(screen.getByTestId('computer-screen').style.width).toBe('800px')
 
         fireEvent.click(screen.getByRole('menuitem', { name: 'Restart' }))
         expect(menuRows()).toEqual(['Restart', 'Restart Chrome', 'Restart screen'])
@@ -1611,9 +1664,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" popout />)
         await waitFor(() => expect(FakeRfb.all.length).toBe(1))
         openMenu()
-        expect(menuRows()).toEqual(['Full screen', 'Downloads', 'Zoom', 'Restart'])
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Zoom' }))
-        expect(menuRows()).toEqual(['Zoom', 'Fit', '100%'])
+        expect(menuRows()).toEqual(['Full screen', 'Downloads', 'Restart'])
     })
 
     it('ONE4-B: on a phone Open app :3000 opens the public link in the phone browser', async () => {
@@ -2200,28 +2251,62 @@ describe('the December pointer (RC2-A, browser steps)', () => {
     })
 })
 
-describe('SZ1-C: the tab size', () => {
-    it('rounds to 8 and stays inside 1024..1280 x 640..1200; 1600 wide only when asked (SP5-B)', () => {
-        expect(lib.tabScreenSize({ width: 800, height: 600 })).toEqual({ width: 1024, height: 768 })
+describe('SZ1-C + ZM1-C: the tab size', () => {
+    it('the limits are 800..1600 x 500..1200', () => {
+        expect(lib.SCREEN_SIZE_LIMITS).toEqual({
+            minWidth: 800,
+            maxWidth: 1600,
+            minHeight: 500,
+            maxHeight: 1200,
+            step: 8,
+        })
+    })
+
+    it("takes the stage's own size, rounded down to 8, so the screen is never larger than the stage", () => {
+        expect(lib.tabScreenSize({ width: 800, height: 600 })).toEqual({ width: 800, height: 600 })
+        expect(lib.tabScreenSize({ width: 815, height: 515 })).toEqual({ width: 808, height: 512 })
+        expect(lib.tabScreenSize({ width: 1103, height: 903 })).toEqual({
+            width: 1096,
+            height: 896,
+        })
+        for (const stage of [
+            { width: 801, height: 505 },
+            { width: 999, height: 777 },
+            { width: 1279, height: 1199 },
+        ]) {
+            const size = lib.tabScreenSize(stage)!
+            expect(size.width).toBeLessThanOrEqual(stage.width)
+            expect(size.height).toBeLessThanOrEqual(stage.height)
+            expect(size.width % 8).toBe(0)
+            expect(size.height % 8).toBe(0)
+        }
+        // the smallest height is 504: the server takes multiples of 8, and 500 is not one
+        expect(lib.tabScreenSize({ width: 801, height: 501 })).toEqual({ width: 800, height: 504 })
+        expect(lib.tabScreenSize({ width: 0, height: 0 })).toBe(null)
+    })
+
+    it('stays inside 800..1280 x 500..1200; 1600 wide only when asked (SP5-B)', () => {
+        // a stage under 800 wide: 800, the height from the stage's shape (the picture scales)
+        expect(lib.tabScreenSize({ width: 640, height: 480 })).toEqual({ width: 800, height: 600 })
+        expect(lib.tabScreenSize({ width: 900, height: 300 })).toEqual({ width: 896, height: 504 })
         // the tab: 1280 wide at most, the height from the stage's shape
         expect(lib.tabScreenSize({ width: 1400, height: 900 })).toEqual({
             width: 1280,
-            height: 824,
+            height: 816,
         })
         expect(lib.tabScreenSize({ width: 2400, height: 1000 })).toEqual({
             width: 1280,
-            height: 640,
+            height: 528,
         })
         expect(lib.tabScreenSize({ width: 1100, height: 2000 })).toEqual({
-            width: 1104,
+            width: 1096,
             height: 1200,
         })
-        expect(lib.tabScreenSize({ width: 0, height: 0 })).toBe(null)
         // full screen: up to the server's limit
         const { maxWidth } = lib.SCREEN_SIZE_LIMITS
         expect(lib.tabScreenSize({ width: 1400, height: 900 }, maxWidth)).toEqual({
             width: 1400,
-            height: 904,
+            height: 896,
         })
         expect(lib.tabScreenSize({ width: 2400, height: 1000 }, maxWidth)).toEqual({
             width: 1600,
@@ -2233,9 +2318,218 @@ describe('SZ1-C: the tab size', () => {
             height: 664,
         })
         expect(lib.tabScreenSize({ width: 2400, height: 1000 }, 500)).toEqual({
-            width: 1024,
-            height: 640,
+            width: 800,
+            height: 504,
         })
+    })
+})
+
+describe('LB1-E: the words of the machine', () => {
+    const NOW = Date.parse('2026-12-17T10:12:30Z')
+    const machine = {
+        os: 'Ubuntu 24.04.1 LTS',
+        osId: 'ubuntu',
+        cpuCount: 2,
+        memoryMb: 1024,
+        startedAt: '2026-12-17T10:00:00Z',
+    }
+    const words = (value: unknown, now = NOW) =>
+        lib
+            .machineWords(lib.screenMachineOf(value), now)
+            .map((word) => word.text)
+            .join(' · ')
+
+    it('the short name is read from the name the computer says', () => {
+        expect(lib.shortSystemName({ os: 'Ubuntu 24.04.1 LTS', osId: 'ubuntu' })).toBe(
+            'Ubuntu 24.04'
+        )
+        expect(lib.shortSystemName({ os: 'Debian GNU/Linux 12 (bookworm)', osId: 'debian' })).toBe(
+            'Debian 12'
+        )
+        expect(lib.shortSystemName({ os: 'Arch Linux', osId: 'arch' })).toBe('Arch Linux')
+        expect(lib.shortSystemName({ os: null, osId: 'ubuntu' })).toBe('Ubuntu')
+        expect(lib.shortSystemName({ os: null, osId: null })).toBe('')
+    })
+
+    it('memory in a unit that reads well; the time counts from the last start', () => {
+        expect(lib.memoryText(1024)).toBe('1 GB')
+        // the computer says a little less than it was made with
+        expect(lib.memoryText(985)).toBe('1 GB')
+        expect(lib.memoryText(941)).toBe('1 GB')
+        expect(lib.memoryText(1536)).toBe('1.5 GB')
+        expect(lib.memoryText(1968)).toBe('2 GB')
+        expect(lib.memoryText(3920)).toBe('4 GB')
+        expect(lib.memoryText(7940)).toBe('8 GB')
+        expect(lib.memoryText(8192)).toBe('8 GB')
+        expect(lib.memoryText(512)).toBe('512 MB')
+        expect(lib.memoryText(481)).toBe('512 MB')
+        expect(lib.memoryText(null)).toBe('')
+        expect(lib.onForText(machine.startedAt, NOW)).toBe('on for 12 min')
+        expect(lib.onForText(machine.startedAt, NOW + 113 * 60_000)).toBe('on for 2 h 5 min')
+        expect(lib.onForText(machine.startedAt, NOW + 48 * 60_000)).toBe('on for 1 h')
+        expect(lib.onForText(machine.startedAt, Date.parse(machine.startedAt) + 20_000)).toBe(
+            'on for less than 1 min'
+        )
+        expect(lib.onForText('not a time', NOW)).toBe('')
+        expect(lib.onForText(null, NOW)).toBe('')
+    })
+
+    it('every part may be missing: it is left out; nothing known is no words', () => {
+        expect(words(machine)).toBe('Ubuntu 24.04 · 2 CPU · 1 GB · on for 12 min')
+        expect(words({ ...machine, memoryMb: null })).toBe('Ubuntu 24.04 · 2 CPU · on for 12 min')
+        expect(words({ cpuCount: 2 })).toBe('2 CPU')
+        expect(words({ os: 'Debian GNU/Linux 12 (bookworm)', osId: 'debian' })).toBe('Debian 12')
+        expect(words({ ...machine, cpuCount: 'two', startedAt: 'soon' })).toBe(
+            'Ubuntu 24.04 · 1 GB'
+        )
+        for (const nothing of [undefined, null, 'x', {}, { os: '', cpuCount: 0, memoryMb: -1 }]) {
+            expect(lib.screenMachineOf(nothing)).toBe(null)
+            expect(words(nothing)).toBe('')
+        }
+    })
+
+    it('the bar says the machine from GET /screen, with the white mark of its system', async () => {
+        const startedAt = new Date(Date.now() - 12 * 60_000 - 5_000).toISOString()
+        ;(screenAPI.state as any).mockResolvedValue({
+            status: 'live',
+            machine: { ...machine, startedAt },
+        })
+        await live()
+        const bar = await screen.findByTestId('computer-machine')
+        expect(bar.getAttribute('title')).toBe('Ubuntu 24.04 · 2 CPU · 1 GB · on for 12 min')
+        expect(
+            ['os', 'cpu', 'memory', 'on'].map(
+                (id) => screen.getByTestId(`computer-machine-${id}`).textContent
+            )
+        ).toEqual(['Ubuntu 24.04', '·2 CPU', '·1 GB', '·on for 12 min'])
+        const mark = screen.getByTestId('computer-system-mark')
+        expect(mark.getAttribute('data-system')).toBe('ubuntu')
+        expect(mark.getAttribute('class')).toContain('text-[#EDEDEF]')
+        expect(mark.getAttribute('class')).toContain('h-3.5 w-3.5')
+        // the mark is in the first part, so the words drop from the right
+        expect(screen.getByTestId('computer-machine-os').contains(mark)).toBe(true)
+        expect(screen.queryByText("December's computer")).toBeNull()
+    })
+
+    it('a Debian computer says Debian with its mark; a system with no shape has no mark', async () => {
+        ;(screenAPI.state as any).mockResolvedValue({
+            status: 'live',
+            machine: { os: 'Debian GNU/Linux 12 (bookworm)', osId: 'debian', cpuCount: 2 },
+        })
+        await live()
+        const bar = await screen.findByTestId('computer-machine')
+        expect(bar.getAttribute('title')).toBe('Debian 12 · 2 CPU')
+        expect(screen.getByTestId('computer-system-mark').getAttribute('data-system')).toBe(
+            'debian'
+        )
+        act(() =>
+            lib.updateComputerScreen('s1', {
+                machine: lib.screenMachineOf({ os: 'Fedora Linux 41', osId: 'fedora' }),
+            })
+        )
+        expect(screen.getByTestId('computer-machine').getAttribute('title')).toBe('Fedora Linux 41')
+        expect(screen.queryByTestId('computer-system-mark')).toBeNull()
+    })
+
+    it('the ScreenMachine event of a screen start gives the facts and keeps the start time', () => {
+        lib.updateComputerScreen('s1', { machine: lib.screenMachineOf(machine) })
+        expect(
+            lib.applyScreenEvent('s1', {
+                type: 'ScreenMachine',
+                sessionId: 's1',
+                os: 'Debian GNU/Linux 12 (bookworm)',
+                osId: 'debian',
+                cpuCount: 4,
+                memoryMb: null,
+            })
+        ).toBe(true)
+        expect(lib.getComputerScreen('s1').machine).toEqual({
+            os: 'Debian GNU/Linux 12 (bookworm)',
+            osId: 'debian',
+            cpuCount: 4,
+            memoryMb: null,
+            startedAt: machine.startedAt,
+        })
+        // an event with no fact changes nothing
+        expect(lib.applyScreenEvent('s1', { type: 'ScreenMachine', sessionId: 's1' })).toBe(false)
+    })
+})
+
+describe('LH1-B: the port chips in the bar', () => {
+    const withPorts = async (ports: number[]) => {
+        ;(sessionAPI.getSessionPreviewPort as any).mockResolvedValue({
+            port: ports[0] ?? null,
+            ports,
+            previewUrl: ports.length > 0 ? `https://${ports[0]}-sbx1.e2b.dev/` : null,
+            apps: [
+                ...ports.map((port) => ({ port, running: true })),
+                { port: 9999, running: false },
+            ],
+        })
+        const open = spyOn(window, 'open').mockImplementation(() => null)
+        spies.push(open)
+        await live()
+        await waitFor(() =>
+            expect(useAppStore.getState().previewPorts?.port ?? null).toBe(ports[0] ?? null)
+        )
+        return open
+    }
+
+    it('no app runs: no chip', async () => {
+        await withPorts([])
+        await wait(30)
+        expect(screen.queryByText(/^Port: /)).toBeNull()
+        expect(screen.queryByTestId('computer-ports')).toBeNull()
+        // a port that does not listen now has no chip
+        expect(screen.queryByTestId('computer-port-9999')).toBeNull()
+    })
+
+    it('one app: "Port: 3000" and an arrow, no green dot; a click opens it in a new browser tab', async () => {
+        const open = await withPorts([3000])
+        const chip = await screen.findByTestId('computer-port-3000')
+        expect(chip.textContent).toBe('Port: 3000 ↗')
+        expect(chip.innerHTML).not.toContain('4ADE80')
+        expect(chip.querySelector('i')).toBeNull()
+        fireEvent.click(chip)
+        expect(open.mock.calls[0]).toEqual([
+            'https://3000-sbx1.e2b.dev/',
+            '_blank',
+            'noopener,noreferrer',
+        ])
+        // the rows of the app stay in ⋯
+        openMenu()
+        expect(menuRows()[0]).toBe('Open app :3000')
+    })
+
+    it('two apps are two chips', async () => {
+        const open = await withPorts([3000, 5173])
+        await screen.findByTestId('computer-port-5173')
+        expect(screen.getByTestId('computer-port-3000').textContent).toBe('Port: 3000 ↗')
+        expect(screen.getByTestId('computer-port-5173').textContent).toBe('Port: 5173 ↗')
+        expect(screen.queryByTestId('computer-ports')).toBeNull()
+        fireEvent.click(screen.getByTestId('computer-port-5173'))
+        expect(open.mock.calls[0]![0]).toBe('https://5173-sbx1.e2b.dev/')
+    })
+
+    it('three apps are one chip "Ports: 3" that opens a flat list of the ports', async () => {
+        const open = await withPorts([3000, 5173, 8080])
+        const chip = await screen.findByTestId('computer-ports')
+        expect(chip.textContent).toBe('Ports: 3')
+        expect(screen.queryByTestId('computer-port-3000')).toBeNull()
+        fireEvent.click(chip)
+        const list = screen.getByRole('menu', { name: 'Ports' })
+        expect(
+            within(list)
+                .getAllByRole('menuitem')
+                .map((row) => row.textContent)
+        ).toEqual(['Port: 3000↗', 'Port: 5173↗', 'Port: 8080↗'])
+        // flat: rows only, no headings and no lines
+        expect([...list.children].every((child) => child.getAttribute('role') === 'menuitem')).toBe(
+            true
+        )
+        fireEvent.click(within(list).getByTestId('computer-port-8080'))
+        expect(open.mock.calls[0]![0]).toBe('https://8080-sbx1.e2b.dev/')
+        expect(screen.queryByRole('menu', { name: 'Ports' })).toBeNull()
     })
 })
 

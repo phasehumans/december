@@ -14,6 +14,7 @@ import { PullRequestsWorkspace } from './PullRequestsWorkspace'
 import { TerminalWorkspace } from './TerminalWorkspace'
 import { WorkspaceHeader } from './WorkspaceHeader'
 import { WorkspaceHeaderActions } from './WorkspaceHeaderActions'
+import { BASE_TAB_DEFS } from './WorkspaceHeaderViewTabs'
 import { WorkspaceScreenMainContent } from './WorkspaceScreenMainContent'
 
 import type { MobileWorkspaceTab } from '@/features/preview/hooks/useMobileWorkspaceTabs'
@@ -28,6 +29,7 @@ import { ChatThread as ChatSidebar } from '@/features/chat/components/ChatThread
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { useModelSelection } from '@/features/home/model-selection'
 import { MobileIconButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
+import { isOwnKeysTarget } from '@/features/navigation/hooks/useAppShortcuts'
 import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useMobileWorkspaceTabs } from '@/features/preview/hooks/useMobileWorkspaceTabs'
@@ -38,18 +40,27 @@ import {
 } from '@/features/preview/hooks/useSessionArtifacts'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useSessionMenu } from '@/features/preview/hooks/useSessionMenu'
+import { useSessionTabTitle } from '@/features/preview/hooks/useSessionTabTitle'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
 import {
     offeredPushedBranch,
     realPullRequestOf,
     toStoredPullRequest,
 } from '@/features/preview/lib/pullRequestState'
+import {
+    CHAT_MAX_SHARE,
+    CHAT_MIN_WIDTH,
+    readWorkspaceLayout,
+    rememberSessionTab,
+    writeWorkspaceLayout,
+} from '@/features/preview/lib/workspaceLayout'
 import { ReportSessionDialog } from '@/features/profile/components/ProfileFeedbackModal'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { useSessionTitleEvents } from '@/features/sessions/hooks/useSessionTitleEvents'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
-import { useIsPhone } from '@/shared/lib/useIsPhone'
+import { readIsPhone, useIsPhone } from '@/shared/lib/useIsPhone'
+import { cn } from '@/shared/lib/utils'
 
 // M1: text only, like the desktop tabs; the pull request tab is named after its number
 const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string }> = {
@@ -61,6 +72,9 @@ const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string }> = {
     shell: { label: 'Terminal' },
     pull_requests: { label: 'PR' },
 }
+
+/** how long a hidden workspace panel takes to leave (WK2-B); the chat widens in the same time */
+const PANEL_LEAVE_MS = 200
 
 export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     onBack,
@@ -114,6 +128,12 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     useSessionTitleEvents(projectId)
 
     const displayProjectName = currentSession?.title || projectName
+    // WK6-B: the browser tab says which session this is and what it does
+    useSessionTabTitle({
+        title: displayProjectName,
+        isWorking: isGenerating,
+        needsAnswer: Boolean(currentSession?.needsAnswer),
+    })
 
     const sessionTag = React.useMemo(() => {
         if (
@@ -189,17 +209,96 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         previewSession,
     })
 
-    const [chatWidth, setChatWidth] = React.useState<number | undefined>(undefined)
+    // WK3-B: this browser remembers the width of the chat and whether the workspace is hidden
+    const [chatWidth, setChatWidth] = React.useState<number | undefined>(
+        () => readWorkspaceLayout().chatWidth
+    )
     const [isResizingChat, setIsResizingChat] = React.useState(false)
-    const [isPreviewPanelCollapsed, setIsPreviewPanelCollapsed] = React.useState(false)
+    const [isPreviewPanelCollapsed, setIsPreviewPanelCollapsed] = React.useState(
+        () => readWorkspaceLayout().isWorkspaceHidden
+    )
+    // WK2-B: a hidden panel stays 200 ms at the width it had, and fades while the chat
+    // takes its room
+    const [leavingPanelWidth, setLeavingPanelWidth] = React.useState<number | null>(null)
+    const panelRef = React.useRef<HTMLDivElement | null>(null)
+    const leaveTimerRef = React.useRef<number | null>(null)
+    // a new number makes a new panel: one that opens on a tab while the old one still leaves
+    const [panelKey, setPanelKey] = React.useState(0)
+    const showPreviewPanel = React.useCallback(() => {
+        if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current)
+        leaveTimerRef.current = null
+        setLeavingPanelWidth(null)
+        setIsPreviewPanelCollapsed(false)
+    }, [])
+    const hidePreviewPanel = React.useCallback(() => {
+        const panel = panelRef.current
+        if (panel) {
+            setLeavingPanelWidth(cssRect(panel).width)
+            if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current)
+            leaveTimerRef.current = window.setTimeout(() => {
+                leaveTimerRef.current = null
+                setLeavingPanelWidth(null)
+            }, PANEL_LEAVE_MS)
+        }
+        setIsPreviewPanelCollapsed(true)
+    }, [])
+    const isPreviewPanelCollapsedRef = React.useRef(isPreviewPanelCollapsed)
+    isPreviewPanelCollapsedRef.current = isPreviewPanelCollapsed
+    const togglePreviewPanel = React.useCallback(() => {
+        if (isPreviewPanelCollapsedRef.current) showPreviewPanel()
+        else hidePreviewPanel()
+    }, [showPreviewPanel, hidePreviewPanel])
+    React.useEffect(
+        () => () => {
+            if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current)
+        },
+        []
+    )
     // a chat row asked for a tab while the workspace panel is closed: open it
-    const openPreviewPanel = React.useCallback(() => setIsPreviewPanelCollapsed(false), [])
-    useOpenWorkspaceOnRequest(isPreviewPanelCollapsed, openPreviewPanel)
+    useOpenWorkspaceOnRequest(isPreviewPanelCollapsed, showPreviewPanel)
     const chatWidthRef = React.useRef(chatWidth)
 
     React.useEffect(() => {
         chatWidthRef.current = chatWidth
     }, [chatWidth])
+
+    // the width is written when a drag ends, not on every pixel of it
+    React.useEffect(() => {
+        if (isResizingChat) return
+        writeWorkspaceLayout({ chatWidth, isWorkspaceHidden: isPreviewPanelCollapsed })
+    }, [chatWidth, isPreviewPanelCollapsed, isResizingChat])
+
+    // WK1-B: Ctrl \ hides and shows the workspace. Alt 1 to 6 open its tabs: the open
+    // panel takes those keys itself, and a hidden panel opens on the tab asked for.
+    // the editor and the terminal keep every key while they have the focus
+    React.useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || event.repeat || event.isComposing) return
+            if (readIsPhone() || isOwnKeysTarget(event.target)) return
+            const mod = event.ctrlKey || event.metaKey
+            if (mod && !event.altKey && !event.shiftKey && event.code === 'Backslash') {
+                event.preventDefault()
+                togglePreviewPanel()
+                return
+            }
+            if (!event.altKey || mod || event.shiftKey) return
+            if (!isPreviewPanelCollapsedRef.current) return
+            const digit = /^Digit([1-6])$/.exec(event.code)
+            if (!digit) return
+            const index = Number(digit[1]) - 1
+            const tab =
+                BASE_TAB_DEFS[index]?.id ??
+                (useAppStore.getState().pullRequest ? ('pull_requests' as const) : null)
+            if (!tab || !projectId) return
+            event.preventDefault()
+            rememberSessionTab(projectId, tab)
+            // the panel that still leaves holds its old tab: a new one reads the tab asked for
+            if (leaveTimerRef.current !== null) setPanelKey((key) => key + 1)
+            showPreviewPanel()
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [projectId, togglePreviewPanel, showPreviewPanel])
 
     const handleResizeMouseDown = React.useCallback((e: React.MouseEvent) => {
         e.preventDefault()
@@ -216,8 +315,11 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         const handleMouseMove = (moveEvent: MouseEvent) => {
             moveEvent.preventDefault()
             const deltaX = toCssPx(moveEvent.clientX) - startX
-            const maxAllowedWidth = Math.floor(viewportSize().width * 0.55)
-            const newWidth = Math.min(Math.max(startWidth + deltaX, 260), maxAllowedWidth)
+            const maxAllowedWidth = Math.floor(viewportSize().width * CHAT_MAX_SHARE)
+            const newWidth = Math.min(
+                Math.max(startWidth + deltaX, CHAT_MIN_WIDTH),
+                maxAllowedWidth
+            )
             setChatWidth(newWidth)
         }
 
@@ -755,9 +857,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                     setIsChatSidebarCollapsed(!isChatSidebarCollapsed)
                                 }
                                 isPreviewCollapsed={isPreviewPanelCollapsed}
-                                onTogglePreview={() =>
-                                    setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)
-                                }
+                                onTogglePreview={togglePreviewPanel}
                                 sessionTag={sessionTag}
                                 onUnpin={onUnpin}
                             />
@@ -786,21 +886,24 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                         customWidth={chatWidth}
                         isDragging={isResizingChat}
                         isPreviewCollapsed={isPreviewPanelCollapsed}
-                        onTogglePreview={() => setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)}
+                        onTogglePreview={togglePreviewPanel}
                         activeVersionId={activeVersionId}
                         isAuthenticated={isAuthenticated}
                     />
 
                     {/* Resizer Handle */}
                     {!isChatSidebarCollapsed && !isPreviewPanelCollapsed && (
-                        // P1-B: the gap before the workspace panel is the handle; X1: grey
+                        // P1-B: the gap before the workspace panel is the handle. MO11-B: its
+                        // whole line turns light under the mouse, and a double click sets
+                        // the split back to 45%
                         <div
                             onMouseDown={handleResizeMouseDown}
+                            onDoubleClick={() => setChatWidth(undefined)}
                             data-testid="chat-resizer"
-                            className="w-2 cursor-col-resize h-full flex items-center justify-center shrink-0 z-30 group select-none"
-                            title="Drag to resize chat panel"
+                            className="w-2 cursor-col-resize h-full flex items-stretch justify-center shrink-0 z-30 group select-none"
+                            title="Drag to resize, double-click to reset"
                         >
-                            <div className="w-[2px] h-8 rounded-full bg-transparent group-hover:bg-[#5A5A5E] group-active:bg-[#5A5A5E] transition-colors" />
+                            <div className="my-3 w-px rounded-full bg-transparent group-hover:w-[2px] group-hover:bg-[#5A5A5E] group-active:w-[2px] group-active:bg-[#8E8D8C] transition-[background-color,width] duration-100" />
                         </div>
                     )}
 
@@ -809,54 +912,70 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                         <div className="fixed inset-0 z-[9999] cursor-col-resize select-none bg-transparent" />
                     )}
 
-                    {!isPreviewPanelCollapsed && (
-                        <PanelErrorBoundary resetKey={projectId} className="flex-1 min-w-0">
-                            <WorkspaceScreenMainContent
-                                activeTab={activeTab}
-                                setActiveTab={setActiveTab}
-                                headerActions={
-                                    <WorkspaceHeaderActions
-                                        projectId={projectId}
-                                        isPreviewCollapsed={isPreviewPanelCollapsed}
-                                        onTogglePreview={() =>
-                                            setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)
-                                        }
-                                        part="status"
-                                    />
-                                }
-                                isPreviewCollapsed={isPreviewPanelCollapsed}
-                                onTogglePreview={() =>
-                                    setIsPreviewPanelCollapsed(!isPreviewPanelCollapsed)
-                                }
-                                onOpenInNewTab={handleOpenInNewTab}
-                                onBack={handleTriggerExit}
-                                generatedFiles={activeFilesToDisplay}
-                                activeGeneratedFilePath={activeGeneratedFilePath}
-                                isGenerating={isGenerating}
-                                iframeRef={iframeRef}
-                                onIframeMessage={handleIframeMessage}
-                                showStructureOnly={showStructureOnly}
-                                projectName={projectName}
-                                projectId={projectId}
-                                sessionBranch={currentSession?.prBranch}
-                                versions={versions}
-                                activeVersionId={activeVersionId}
-                                isVersionLoading={isVersionLoading}
-                                onSelectVersion={onSelectVersion}
-                                previewSession={previewSession}
-                                previewSessionError={
-                                    importState.status === 'failed'
-                                        ? importState.message || 'Import failed'
-                                        : previewSessionError
-                                }
-                                projectType={projectType}
-                                onRefresh={handleRefreshPreview}
-                                onAskAgent={handleAskAgent}
-                                onAddToChat={handleAddToChat}
-                                onSendToChat={handleSendToChat}
-                                isChatCollapsed={isChatSidebarCollapsed}
-                            />
-                        </PanelErrorBoundary>
+                    {(!isPreviewPanelCollapsed || leavingPanelWidth !== null) && (
+                        // WK2-B: the panel fades and moves 14 px in the 200 ms the chat
+                        // takes to change its width
+                        <div
+                            key={panelKey}
+                            ref={panelRef}
+                            data-testid="workspace-panel-frame"
+                            data-leaving={isPreviewPanelCollapsed ? 'true' : undefined}
+                            className={cn(
+                                'flex min-w-0 min-h-0',
+                                isPreviewPanelCollapsed
+                                    ? 'absolute inset-y-0 right-0 z-[25] pointer-events-none animate-workspace-panel-out'
+                                    : 'flex-1 animate-workspace-panel-in'
+                            )}
+                            style={
+                                isPreviewPanelCollapsed && leavingPanelWidth !== null
+                                    ? { width: leavingPanelWidth }
+                                    : undefined
+                            }
+                        >
+                            <PanelErrorBoundary resetKey={projectId} className="flex-1 min-w-0">
+                                <WorkspaceScreenMainContent
+                                    activeTab={activeTab}
+                                    setActiveTab={setActiveTab}
+                                    headerActions={
+                                        <WorkspaceHeaderActions
+                                            projectId={projectId}
+                                            isPreviewCollapsed={isPreviewPanelCollapsed}
+                                            onTogglePreview={togglePreviewPanel}
+                                            part="status"
+                                        />
+                                    }
+                                    isPreviewCollapsed={isPreviewPanelCollapsed}
+                                    onTogglePreview={togglePreviewPanel}
+                                    onOpenInNewTab={handleOpenInNewTab}
+                                    onBack={handleTriggerExit}
+                                    generatedFiles={activeFilesToDisplay}
+                                    activeGeneratedFilePath={activeGeneratedFilePath}
+                                    isGenerating={isGenerating}
+                                    iframeRef={iframeRef}
+                                    onIframeMessage={handleIframeMessage}
+                                    showStructureOnly={showStructureOnly}
+                                    projectName={projectName}
+                                    projectId={projectId}
+                                    sessionBranch={currentSession?.prBranch}
+                                    versions={versions}
+                                    activeVersionId={activeVersionId}
+                                    isVersionLoading={isVersionLoading}
+                                    onSelectVersion={onSelectVersion}
+                                    previewSession={previewSession}
+                                    previewSessionError={
+                                        importState.status === 'failed'
+                                            ? importState.message || 'Import failed'
+                                            : previewSessionError
+                                    }
+                                    projectType={projectType}
+                                    onRefresh={handleRefreshPreview}
+                                    onAskAgent={handleAskAgent}
+                                    onAddToChat={handleAddToChat}
+                                    onSendToChat={handleSendToChat}
+                                    isChatCollapsed={isChatSidebarCollapsed}
+                                />
+                            </PanelErrorBoundary>
+                        </div>
                     )}
                 </div>
             </div>

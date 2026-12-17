@@ -8,9 +8,11 @@ import {
     applyScreenEvent,
     getComputerScreen,
     isPausingRefusal,
+    isTabResizing,
     pickScreenQuality,
     startFailureOf,
     screenEvents,
+    screenMachineOf,
     screenSizeOf,
     screenSocketUrl,
     subscribeComputerScreen,
@@ -139,6 +141,7 @@ export const readScreenState = async (sessionId: string) => {
     const known =
         status === 'off' || status === 'starting' || status === 'live' || status === 'sleeping'
     const size = screenSizeOf(state?.size)
+    const machine = screenMachineOf(state?.machine)
     updateComputerScreen(sessionId, {
         status: known ? status : 'off',
         step: status === 'live' ? 'ready' : status === 'starting' ? (state.step ?? null) : null,
@@ -147,6 +150,8 @@ export const readScreenState = async (sessionId: string) => {
         // E #3: the worker pauses the computer now: the tab shows it paused
         pausing: status === 'off' && state?.reason === 'pause',
         ...(size ? { size } : {}),
+        // LB1-E: an answer with no machine keeps what an answer before said
+        ...(machine ? { machine } : {}),
     })
     return known ? status : 'off'
 }
@@ -229,8 +234,6 @@ interface UseComputerScreenOptions {
     watchOnOpen?: boolean
     /** the element noVNC draws in */
     container: HTMLDivElement | null
-    /** DT6-A: fit the box, or real pixels (the box scrolls) */
-    scale?: 'fit' | 'real'
     isPhone?: boolean
 }
 
@@ -258,7 +261,6 @@ export const useComputerScreen = ({
     watch,
     watchOnOpen = false,
     container,
-    scale = 'fit',
     isPhone = false,
 }: UseComputerScreenOptions) => {
     const [connection, setConnection] = React.useState<ScreenConnection>('idle')
@@ -267,7 +269,6 @@ export const useComputerScreen = ({
     const [isStartPending, setIsStartPending] = React.useState(false)
     const [startError, setStartError] = React.useState<string | null>(null)
     const rfbRef = React.useRef<RfbClient | null>(null)
-    const scaleRef = React.useRef(scale)
     const isPhoneRef = React.useRef(isPhone)
     // automatic retries since the stream last stayed up (screenRetry)
     const retriesRef = React.useRef(0)
@@ -298,6 +299,7 @@ export const useComputerScreen = ({
         setStartError(null)
         setHasConnected(false)
         setIsReopening(false)
+        setIsResizing(false)
         setDownSince(null)
         setScreenSize(SCREEN_SIZE)
     }, [sessionId])
@@ -312,6 +314,8 @@ export const useComputerScreen = ({
                 step: null,
                 startError: null,
                 pausing: false,
+                // LB1-E: the next start or wake has its own start time
+                machine: null,
             })
             setStartError(null)
         }
@@ -371,8 +375,13 @@ export const useComputerScreen = ({
     React.useEffect(() => {
         if (!keep && hasConnected) setIsReopening(true)
     }, [keep, hasConnected])
+    // ZM2-B: the stream closed just after the tab asked for a new screen size. The next open
+    // is for that resize, not a drop: the tab keeps the picture and says nothing
+    const [isResizing, setIsResizing] = React.useState(false)
     React.useEffect(() => {
-        if (connection === 'connected' || connection === 'lost') setIsReopening(false)
+        if (connection !== 'connected' && connection !== 'lost') return
+        setIsReopening(false)
+        setIsResizing(false)
     }, [connection])
     const shouldConnect =
         Boolean(sessionId && container && keep) &&
@@ -507,9 +516,9 @@ export const useComputerScreen = ({
                     credentials: { password: ticket.password },
                     shared: true,
                 })
-                // noVNC's own box scrolls the picture at 100%
-                container.firstElementChild?.classList.add('chat-scrollbar')
-                rfb.scaleViewport = scaleRef.current === 'fit'
+                // ZM3-B: the picture always scales to its box. ZM2-B: so a divider drag only
+                // scales it, until the screen takes the new size
+                rfb.scaleViewport = true
                 rfb.resizeSession = false
                 // TK1-B: watch only. No key, pointer or clipboard goes to the computer
                 rfb.focusOnClick = false
@@ -522,7 +531,6 @@ export const useComputerScreen = ({
                 })
                 client.addEventListener('connect', () => {
                     if (closed || isDisconnected) return
-                    // the effect that sets the scale reaches it only now
                     rfbRef.current = client
                     connectedAt = Date.now()
                     setConnection('connected')
@@ -555,6 +563,8 @@ export const useComputerScreen = ({
                     stopPictures()
                     keepPicture()
                     observer?.disconnect()
+                    // ZM2-B: a close just after the tab's own resize is not said as a reconnect
+                    if (isTabResizing(sessionId)) setIsResizing(true)
                     // noVNC has removed its canvas: the last picture shows, not "Live" on black
                     setConnection('connecting')
                     const upMs = connectedAt > 0 ? Date.now() - connectedAt : 0
@@ -642,13 +652,6 @@ export const useComputerScreen = ({
         isPhoneRef.current = isPhone
     }, [isPhone])
 
-    // DT6-A: Fit scales the canvas to the box; 100% shows real pixels
-    React.useEffect(() => {
-        scaleRef.current = scale
-        const rfb = rfbRef.current
-        if (rfb && connection === 'connected') rfb.scaleViewport = scale === 'fit'
-    }, [scale, connection])
-
     /** "Try now" during the waits between tries: the next try at once */
     const tryNow = React.useCallback(() => setAttempt((value) => value + 1), [])
 
@@ -728,6 +731,8 @@ export const useComputerScreen = ({
         /** IM2-B: the stream was up before in this mount */
         hasConnected,
         isReopening,
+        /** ZM2-B: the stream opens again after the tab's own change of the screen size */
+        isResizing,
         /** RN4-B: when the stream dropped (ms); null while it is up or was never up */
         downSince,
         tryNow,

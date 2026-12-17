@@ -1,6 +1,8 @@
 import { machinePausingKey, SCREEN_SIGNAL_CHANNEL, screenKeys } from '@december/shared'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
+import { LOOK_ARCHIVE_PATH, LOOK_NUMBER } from '../../src/screen-look'
+import { MACHINE_PROBE_COMMAND } from '../../src/screen-machine'
 import {
     ensureScreen,
     parseBrowserWarm,
@@ -53,9 +55,12 @@ const fakeSandbox = (
         startOut?: string
         /** the start's whole stdout (the size line), as E2B gives it at the end */
         startStdout?: string
+        /** what the computer says of itself (the machine probe); none: an old double */
+        probe?: string
     } = {}
 ) => {
     const commands: string[] = []
+    const written: string[] = []
     const envs: Array<Record<string, string> | undefined> = []
     const sandbox = {
         sandboxId: SANDBOX,
@@ -91,11 +96,20 @@ const fakeSandbox = (
                     }
                     return { exitCode: 0, stdout: options.startStdout ?? '', stderr: '' }
                 }
+                if (command === MACHINE_PROBE_COMMAND) {
+                    return { exitCode: 0, stdout: options.probe ?? '', stderr: '' }
+                }
                 return { exitCode: 0, stdout: '', stderr: '' }
             },
         },
+        files: {
+            write: async (path: string) => {
+                written.push(path)
+                commands.push(`files.write ${path}`)
+            },
+        },
     }
-    return { sandbox, commands, envs }
+    return { sandbox, commands, envs, written }
 }
 
 // every screen event names its session (Q1): checked here, then left out of the matches
@@ -694,5 +708,94 @@ describe('startFirstScreen', () => {
         ).toEqual({ ok: false, started: false, minimised: false, error: 'no browser' })
         expect(parseBrowserWarm('DECEMBER_BROWSER_RESULT:{bad').ok).toBe(false)
         expect(parseBrowserWarm('').ok).toBe(false)
+    })
+})
+
+// LB1-E + LG2-B: what the computer says of itself at a screen start
+describe('screen start: the machine facts and the look', () => {
+    let redis: ReturnType<typeof fakeRedis>
+    const probe = (look: string) =>
+        [
+            `DECEMBER_LOOK:${look}`,
+            'DECEMBER_CPU:2',
+            'DECEMBER_MEM_KB:1004996',
+            'PRETTY_NAME="Ubuntu 24.04.1 LTS"',
+            'ID=ubuntu',
+        ].join('\n')
+
+    beforeEach(() => {
+        redis = fakeRedis()
+        ScreenService.resetForTesting()
+        ScreenService.setMockRedis(redis)
+        ScreenService.setSleepForTesting(async () => undefined)
+    })
+
+    afterEach(() => {
+        ScreenService.resetForTesting()
+    })
+
+    it('saves the facts of this sandbox for GET /screen and tells the tabs', async () => {
+        const { sandbox } = fakeSandbox({ probe: probe(String(LOOK_NUMBER)) })
+        await ensureScreen(SESSION, sandbox)
+        expect(JSON.parse(redis.values[screenKeys.machine(SESSION)]!)).toMatchObject({
+            sandboxId: SANDBOX,
+            os: 'Ubuntu 24.04.1 LTS',
+            osId: 'ubuntu',
+            cpuCount: 2,
+            memoryMb: 981,
+        })
+        expect(events(redis)).toContainEqual({
+            type: 'ScreenMachine',
+            os: 'Ubuntu 24.04.1 LTS',
+            osId: 'ubuntu',
+            cpuCount: 2,
+            memoryMb: 981,
+        })
+        // the facts stay when the screen stops (the bar of a sleeping screen still has them)
+        await ScreenService.forgetScreen({ sessionId: SESSION })
+        expect(redis.values[screenKeys.machine(SESSION)]).toBeDefined()
+    })
+
+    it('a computer that says nothing: nothing saved, no event, the screen starts', async () => {
+        const { sandbox, written } = fakeSandbox()
+        await expect(ensureScreen(SESSION, sandbox)).resolves.toEqual({ status: 'live' })
+        expect(redis.values[screenKeys.machine(SESSION)]).toBeUndefined()
+        expect(events(redis).some((event) => event.type === 'ScreenMachine')).toBe(false)
+        expect(written).toEqual([])
+    })
+
+    it('an old look number: the look is copied before the screen starts', async () => {
+        const { sandbox, commands, written } = fakeSandbox({
+            probe: probe(String(LOOK_NUMBER - 1)),
+            status: 'live',
+        })
+        await ensureScreen(SESSION, sandbox)
+        expect(written).toEqual([LOOK_ARCHIVE_PATH])
+        const at = (part: string) => commands.findIndex((command) => command.includes(part))
+        // the old screen is stopped first, and the new one starts with the new files
+        expect(at(`${SCREEN_COMMAND} stop`)).toBeLessThan(at('files.write'))
+        expect(at('files.write')).toBeLessThan(at('tar -xzf'))
+        expect(at('tar -xzf')).toBeLessThan(at(`${SCREEN_COMMAND} start`))
+    })
+
+    it('no look number (made before the numbers): copied too', async () => {
+        const { sandbox, written } = fakeSandbox({ probe: probe('') })
+        await ensureScreen(SESSION, sandbox)
+        expect(written).toEqual([LOOK_ARCHIVE_PATH])
+    })
+
+    it('the same look number: nothing is copied', async () => {
+        const { sandbox, commands, written } = fakeSandbox({ probe: probe(String(LOOK_NUMBER)) })
+        await ensureScreen(SESSION, sandbox)
+        expect(written).toEqual([])
+        expect(commands.some((command) => command.includes('tar -xzf'))).toBe(false)
+    })
+
+    it('a look copy that fails does not stop the screen', async () => {
+        const { sandbox } = fakeSandbox({ probe: probe('1') })
+        sandbox.files.write = async () => {
+            throw new Error('upload failed')
+        }
+        await expect(ensureScreen(SESSION, sandbox)).resolves.toEqual({ status: 'live' })
     })
 })

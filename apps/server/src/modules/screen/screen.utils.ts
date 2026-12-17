@@ -6,7 +6,9 @@ import type {
     RfbInputFilter,
     ScreenSizeView,
     TicketLimitKey,
+    ToScreenMachine,
 } from './screen.types'
+import type { ScreenMachine } from '@december/shared'
 
 /**
  * The client side of an RFB (VNC) stream, read message by message, so the proxy drops every
@@ -345,3 +347,21 @@ export const isOlderThanWake = (
         typeof failed.at === 'number' &&
         failed.at < session.sandboxStartedAt.getTime()
     )
+
+/**
+ * LB1-E: `machine` of GET /screen. The facts are those the worker read on this sandbox
+ * (facts of another sandbox, or none: null). `startedAt` is the session's
+ * sandboxStartedAt, which the worker sets at every start and wake, while the computer runs.
+ */
+export const toScreenMachine = (data: ToScreenMachine): ScreenMachine => {
+    const { saved, session } = data
+    const facts = saved && session.vmId && saved.sandboxId === session.vmId ? saved : null
+    const runs = session.sandboxStatus === 'RUNNING' && Boolean(session.vmId)
+    return {
+        os: facts?.os ?? null,
+        osId: facts?.osId ?? null,
+        cpuCount: facts?.cpuCount ?? null,
+        memoryMb: facts?.memoryMb ?? null,
+        startedAt: runs && session.sandboxStartedAt ? session.sandboxStartedAt.toISOString() : null,
+    }
+}

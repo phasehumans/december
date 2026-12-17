@@ -1,6 +1,7 @@
 import { ArrowDown } from 'lucide-react'
 import React from 'react'
 
+import { AppRunningRow } from './AppRunningRow'
 import { AssistantTurn } from './AssistantTurn'
 import { ChatMessage } from './ChatMessage'
 import { ChatPromptInput } from './ChatPromptInput'
@@ -11,7 +12,7 @@ import { PlanStrip } from './PlanStrip'
 import { NotPushedLine, PullRequestCard, useChatPullRequest } from './PullRequestCard'
 import { QueuedMessages } from './QueuedMessages'
 import { SpendLimitQuestionCard } from './SpendLimitQuestionCard'
-import { NoticeDivider } from './StepRows'
+import { NoticeRow } from './StepRows'
 
 import type { ChatSidebarProps, Message, MessageBlock } from '@/features/chat/types'
 import type { PromptInputSubmitOptions } from '@/features/home/types'
@@ -331,14 +332,16 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                                     attachments={row.message.attachments}
                                     review={row.message.review}
                                     rise={rise}
+                                    createdAt={row.message.createdAt}
                                 />
                             </div>
                         )
                     }
                     if (row.type === 'notice') {
+                        // LN4-B: a grey row at the left, in the look of the step rows
                         return (
-                            <div key={row.key} data-testid="chat-notice">
-                                <NoticeDivider label={row.text} />
+                            <div key={row.key} data-testid="chat-notice" className="pl-1">
+                                <NoticeRow label={row.text} />
                             </div>
                         )
                     }
@@ -352,6 +355,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                                 promptCreatedAt={facts?.promptCreatedAt}
                                 finishesPlan={facts?.finishesPlan ?? false}
                                 sessionId={projectId}
+                                last={index === lastTurnIndex}
                                 onRetry={
                                     index === lastTurnIndex && !isWorking ? handleRetry : undefined
                                 }
@@ -366,6 +370,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     )
                 })
             )}
+            {/* LH1-E: the session's app runs: one row after the last turn, over the live line */}
+            {!showSkeleton && lastTurnIndex >= 0 && <AppRunningRow sessionId={projectId} />}
             {isGenerating && !showSkeleton && (
                 <LiveLine
                     blocks={streamsHere ? (liveMessage?.blocks ?? EMPTY_BLOCKS) : null}
@@ -452,19 +458,25 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         <aside
             className={cn(
                 'h-full bg-[#141414] flex flex-col overflow-hidden shrink-0 z-20 font-sans border-r-0',
-                isMounted && !isDragging && 'transition-[width] duration-200 ease-out',
+                // WK2-B: the width and its limit move together, so the chat slides to the
+                // full width and back while the workspace panel fades
+                isMounted &&
+                    !isDragging &&
+                    'transition-[width,max-width] duration-200 ease-out motion-reduce:transition-none',
                 isCollapsed
                     ? 'w-0 border-r-0'
                     : isPreviewCollapsed
-                      ? 'flex-1 w-full border-r-0'
+                      ? 'border-r-0'
                       : 'w-full absolute md:relative inset-0 md:inset-auto'
             )}
             style={
-                !isCollapsed && !isPreviewCollapsed && customWidth
-                    ? { width: `${customWidth}px`, maxWidth: '55%' }
-                    : !isCollapsed && !isPreviewCollapsed
-                      ? { width: '45%', maxWidth: '55%' }
-                      : undefined
+                isCollapsed
+                    ? undefined
+                    : isPreviewCollapsed
+                      ? { width: '100%', maxWidth: '100%' }
+                      : customWidth
+                        ? { width: `${customWidth}px`, maxWidth: '55%' }
+                        : { width: '45%', maxWidth: '55%' }
             }
         >
             {header}

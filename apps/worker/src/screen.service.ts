@@ -8,6 +8,7 @@ import {
     parseScreenSizeState,
     parseScreenState,
     SCREEN_ERROR_TTL_SECONDS,
+    SCREEN_MACHINE_TTL_SECONDS,
     SCREEN_SIGNAL_CHANNEL,
     SCREEN_START_ERROR_TEXT,
     SCREEN_STATE_TTL_SECONDS,
@@ -27,12 +28,22 @@ import {
     BROWSER_RUNNER_SCRIPT,
 } from './browser-runner-script'
 import { waitUntilReady } from './redis-subscriber'
+import { ScreenLook } from './screen-look'
+import {
+    hasMachineFacts,
+    MACHINE_PROBE_COMMAND,
+    NO_MACHINE_PROBE,
+    parseMachineProbe,
+} from './screen-machine'
 import { screenSleep } from './screen-sleep'
 import { releaseOwner, WORKER_ID } from './session-owner'
 import { shellQuote } from './shell-quote'
 
+import type { MachineProbe } from './screen-machine'
 import type { OwnerRedis } from './session-owner'
 import type {
+    ScreenMachineFacts,
+    ScreenMachineState,
     ScreenStartErrorKind,
     ScreenStartErrorState,
     ScreenState,
@@ -86,6 +97,14 @@ export interface ScreenSandbox {
     getHost?: (port: number) => string
     commands: {
         run: (command: string, options?: Record<string, unknown>) => Promise<any>
+    }
+    /** the look refresh (LG2-B) sends its archive with it */
+    files?: {
+        write: (
+            path: string,
+            data: ArrayBuffer,
+            options?: Record<string, unknown>
+        ) => Promise<unknown>
     }
 }
 
@@ -325,6 +344,58 @@ const saveStartedSize = async (data: {
         console.warn('[Screen] could not save the screen size:', (error as Error)?.message)
     }
     await emit(sessionId, { type: 'ScreenSize', sessionId, ...started, source })
+}
+
+/**
+ * LB1-E + LG2-B: what the computer says of itself before its screen starts, in one command:
+ * the system's name, CPUs and memory, and the look number on its disk. Never throws: a
+ * computer that does not answer gives no facts (they stay null) and gets no look refresh.
+ */
+const probeMachine = async (data: {
+    sessionId: string
+    sandbox: ScreenSandbox
+}): Promise<MachineProbe> => {
+    const { sessionId, sandbox } = data
+    try {
+        const result = await sandbox.commands.run(MACHINE_PROBE_COMMAND, {
+            timeoutMs: SHORT_TIMEOUT_MS,
+        })
+        return parseMachineProbe(String(result?.stdout ?? ''))
+    } catch (error) {
+        console.warn(
+            `[Screen] could not read the machine of ${sessionId}:`,
+            (error as Error)?.message || error
+        )
+        return NO_MACHINE_PROBE
+    }
+}
+
+/**
+ * LB1-E: the facts of this sandbox for GET /screen (`screen_machine:<id>`, kept when the
+ * screen stops) and a ScreenMachine event for the open tabs. Nothing read: nothing is
+ * saved, so the facts of an earlier start stay. Never throws.
+ */
+const saveMachineFacts = async (data: {
+    sessionId: string
+    sandboxId: string
+    facts: ScreenMachineFacts
+}): Promise<void> => {
+    const { sessionId, sandboxId, facts } = data
+    if (!hasMachineFacts(facts)) return
+    const saved: ScreenMachineState = { sandboxId, ...facts, at: Date.now() }
+    try {
+        const redis = await readyRedis()
+        await redis.set(
+            screenKeys.machine(sessionId),
+            JSON.stringify(saved),
+            'EX',
+            SCREEN_MACHINE_TTL_SECONDS
+        )
+    } catch (error) {
+        console.warn('[Screen] could not save the machine facts:', (error as Error)?.message)
+        return
+    }
+    await emit(sessionId, { type: 'ScreenMachine', ...facts })
 }
 
 /** the browser daemon and runner, so `december-open chromium` starts the same browser */
@@ -586,6 +657,10 @@ const startScreen = async (data: {
     await emitStatus(sessionId, 'starting')
 
     try {
+        // the machine for the Computer bar, and the look number of the disk (LB1-E, LG2-B)
+        const probe = await probeMachine({ sessionId, sandbox })
+        await saveMachineFacts({ sessionId, sandboxId, facts: probe.facts })
+
         await writeBrowserScripts(sandbox).catch((error: unknown) => {
             // the screen starts all the same; Chromium on it waits for the next browser step
             console.warn('[Screen] could not write the browser scripts:', (error as Error)?.message)
@@ -602,6 +677,15 @@ const startScreen = async (data: {
         if (current.stdout.trim() === 'live') {
             await runScreenCommand({ sandbox, args: 'stop' })
         }
+
+        // LG2-B: a computer made before the last change of the look gets the new look files
+        // now, while its screen is off (about 1 s, once per change). Never fails the start
+        await ScreenLook.refreshLook({
+            sessionId,
+            sandbox,
+            lookRead: probe.lookRead,
+            onComputer: probe.look,
+        })
 
         const password = generateVncPassword()
         const token = generateScreenToken()

@@ -178,7 +178,8 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                             aria-pressed={isSelected}
                                             onClick={() => handleOptionClick(qIdx, rawOpt, isMulti)}
                                             className={cn(
-                                                'group flex w-full min-w-0 items-center gap-2.5 rounded-[8px] px-1.5 py-[5px] text-left transition-colors max-md:min-h-9',
+                                                // MO5: the row gives under a press
+                                                'btn-press group flex w-full min-w-0 items-center gap-2.5 rounded-[8px] px-1.5 py-[5px] text-left max-md:min-h-9',
                                                 isSelected ? 'bg-[#232323]' : 'hover:bg-[#202020]',
                                                 isSubmitting
                                                     ? 'cursor-default opacity-60'
@@ -237,7 +238,7 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                     onClick={() => handleMultiSubmit(qIdx)}
                                     className={cn(
                                         primaryButtonClass,
-                                        'shrink-0 border border-[#EDEDED] disabled:opacity-40'
+                                        'btn-press shrink-0 border border-[#EDEDED] disabled:opacity-40'
                                     )}
                                 >
                                     {isSubmitting ? 'Sending…' : 'Submit'}

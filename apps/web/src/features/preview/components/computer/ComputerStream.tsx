@@ -30,17 +30,12 @@ interface Viewers {
     mini: boolean
 }
 
-export type ComputerScale = 'fit' | 'real'
-
 export interface ComputerStreamValue {
     sessionId: string
     screen: ComputerScreenSnapshot
     computer: ReturnType<typeof useComputerScreen>
     /** the element noVNC draws in; a ComputerScreenSlot shows it */
     host: HTMLDivElement | null
-    /** DT6-A: Fit, or real pixels */
-    scale: ComputerScale
-    setScale: (scale: ComputerScale) => void
     /** MB4-B: the phone layout (a phone, upright or sideways) */
     isPhoneLayout: boolean
     setViewer: (next: Partial<Viewers>) => void
@@ -59,7 +54,6 @@ export const ComputerStreamProvider: React.FC<{
     const isLandscapePhone = useIsLandscapePhone()
     const isPhoneLayout = isPhone || isLandscapePhone
     const screen = useComputerScreenState(sessionId)
-    const [scale, setScale] = React.useState<ComputerScale>('fit')
     const [viewers, setViewers] = React.useState<Viewers>(NO_VIEWERS)
     const setViewer = React.useCallback((next: Partial<Viewers>) => {
         setViewers((prev) => {
@@ -94,13 +88,12 @@ export const ComputerStreamProvider: React.FC<{
         watch: (viewers.tab && viewers.tabSized) || viewers.mini,
         watchOnOpen: true,
         container: host,
-        scale: viewers.tab && !isPhoneLayout ? scale : 'fit',
         isPhone: isPhoneLayout,
     })
 
     const value = React.useMemo<ComputerStreamValue>(
-        () => ({ sessionId, screen, computer, host, scale, setScale, isPhoneLayout, setViewer }),
-        [sessionId, screen, computer, host, scale, isPhoneLayout, setViewer]
+        () => ({ sessionId, screen, computer, host, isPhoneLayout, setViewer }),
+        [sessionId, screen, computer, host, isPhoneLayout, setViewer]
     )
     return <ComputerStreamContext.Provider value={value}>{children}</ComputerStreamContext.Provider>
 }

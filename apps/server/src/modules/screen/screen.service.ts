@@ -18,12 +18,14 @@ import {
     isOlderThanWake,
     isStaleStart,
     parseScreenSizeOutput,
+    toScreenMachine,
     toScreenWsPath,
 } from './screen.utils'
 
 import type {
     AppendScreenNotice,
     LiveScreen,
+    ReadScreenMachine,
     SaveScreenSize,
     ScreenNoticeRow,
     ScreenSession,
@@ -36,6 +38,7 @@ import type {
     SyncScreenSize,
     VerifyScreen,
 } from './screen.types'
+import type { ScreenMachine } from '@december/shared'
 
 /** the session of this user, or 404 */
 const requireOwnedSession = async (data: SessionOfUser): Promise<ScreenSession> => {
@@ -165,15 +168,31 @@ const verifyScreen = async (data: VerifyScreen): Promise<void> => {
     })
 }
 
-/** what the Computer tab shows when it opens: the screen, its size and why it is off */
+/**
+ * LB1-E: the machine for the Computer bar. One Redis read, nothing runs on the computer
+ * (the worker read the facts when the screen started). Never fails the status.
+ */
+const readScreenMachine = async (data: ReadScreenMachine): Promise<ScreenMachine> => {
+    const { session } = data
+    const saved = await screenRepository.readMachine(session.id).catch((error: unknown) => {
+        console.warn('[screen] could not read the machine facts:', error)
+        return null
+    })
+    return toScreenMachine({ saved, session })
+}
+
+/** what the Computer tab shows when it opens: the screen, its size, machine and why it is off */
 const getScreenStatus = async (data: SessionOfUser): Promise<ScreenStatusResult> => {
     const { userId, sessionId } = data
     const session = await requireOwnedSession({ userId, sessionId })
     const size = await readScreenSize({ sessionId })
-    if (!session.vmId || session.sandboxStatus !== 'RUNNING') return { status: 'off', size }
+    const machine = await readScreenMachine({ session })
+    if (!session.vmId || session.sandboxStatus !== 'RUNNING') {
+        return { status: 'off', size, machine }
+    }
     // E #3: the computer pauses now: the tab shows it paused and starts nothing
     if (await screenRepository.isPausing(sessionId)) {
-        return { status: 'off', reason: 'pause', size }
+        return { status: 'off', reason: 'pause', size, machine }
     }
     const state = await screenRepository.readState(sessionId)
     // a start left over from a worker that stopped reads as off, so the tab starts it (Q5)
@@ -185,17 +204,23 @@ const getScreenStatus = async (data: SessionOfUser): Promise<ScreenStatusResult>
                 status: 'sleeping',
                 ...(sleep.stepId ? { stepId: sleep.stepId } : {}),
                 size,
+                machine,
             }
         }
         // a start of this sandbox failed: the tab says why (no screen, or Try again)
         // E #2: one from before the last wake ran into the pause; the tab starts it again
         const failed = await screenRepository.readStartError(sessionId)
         if (failed && failed.sandboxId === session.vmId && !isOlderThanWake(failed, session)) {
-            return { status: 'off', error: failed.error, errorKind: failed.kind, size }
+            return { status: 'off', error: failed.error, errorKind: failed.kind, size, machine }
         }
-        return { status: 'off', size }
+        return { status: 'off', size, machine }
     }
-    return { status: state.status, ...(state.step ? { step: state.step } : {}), size }
+    return {
+        status: state.status,
+        ...(state.step ? { step: state.step } : {}),
+        size,
+        machine,
+    }
 }
 
 /** a one-use 60 s ticket for the screen's websocket, and the VNC password */
@@ -283,6 +308,7 @@ export const screenService = {
     appendScreenNotice,
     startScreen,
     verifyScreen,
+    readScreenMachine,
     getScreenStatus,
     createTicket,
     readScreenSize,

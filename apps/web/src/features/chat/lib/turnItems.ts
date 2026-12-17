@@ -5,7 +5,11 @@ import { isComputerTool } from '@/features/chat/lib/computerSteps'
 import { errorFactsOf, type RunErrorFacts } from '@/features/chat/lib/runError'
 import {
     classifyTool,
+    commandTextOf,
+    exploreKind,
+    exploreTarget,
     fileChangeOf,
+    parseToolInput,
     type CommandBlock,
     type FileChange,
 } from '@/features/chat/lib/toolSteps'
@@ -89,6 +93,8 @@ export type TurnItem =
     /** DT2-B: every computer and browser step of the turn, in one row where the first was */
     | { kind: 'computer'; key: string; blocks: CommandBlock[] }
     | { kind: 'tool'; key: string; block: CommandBlock }
+    /** CP2-B: runs of the same command, one after the other, as one row with a count */
+    | { kind: 'repeat'; key: string; blocks: CommandBlock[] }
     | {
           kind: 'file'
           key: string
@@ -108,19 +114,48 @@ export type TurnItem =
     | { kind: 'compaction'; key: string; summary: string }
     | { kind: 'interrupt'; key: string }
     /** ST1-B: the run used all its steps; the row offers Continue */
-    | { kind: 'step_limit'; key: string }
+    | { kind: 'step_limit'; key: string; limit?: number }
     | { kind: 'error'; key: string; error: string; facts: RunErrorFacts }
 
 const isStep = (item: TurnItem) =>
     item.kind === 'explore' ||
     item.kind === 'computer' ||
     item.kind === 'tool' ||
+    item.kind === 'repeat' ||
     item.kind === 'file' ||
     item.kind === 'plan'
 
 /** the number of tool calls an item stands for */
 const stepsIn = (item: TurnItem): number =>
-    item.kind === 'explore' || item.kind === 'computer' ? item.blocks.length : isStep(item) ? 1 : 0
+    item.kind === 'explore' || item.kind === 'computer' || item.kind === 'repeat'
+        ? item.blocks.length
+        : isStep(item)
+          ? 1
+          : 0
+
+/** the text of a shell command's call, or '' for any other tool */
+const commandOf = (block: CommandBlock): string =>
+    classifyTool(block.toolName) === 'command'
+        ? commandTextOf(parseToolInput(block.toolInput)).trim()
+        : ''
+
+/**
+ * CP2-B: a command joins the row before it when that row ran the same command. Only rows
+ * that touch join: a thought, a reply or another step between two runs keeps them apart.
+ */
+const pushTool = (items: TurnItem[], key: string, block: CommandBlock) => {
+    const command = commandOf(block)
+    const last = items[items.length - 1]
+    if (command && last?.kind === 'repeat' && commandOf(last.blocks[0]!) === command) {
+        last.blocks.push(block)
+        return
+    }
+    if (command && last?.kind === 'tool' && commandOf(last.block) === command) {
+        items[items.length - 1] = { kind: 'repeat', key: last.key, blocks: [last.block, block] }
+        return
+    }
+    items.push({ kind: 'tool', key, block })
+}
 
 /**
  * The rows of one assistant turn, in order. Back-to-back reads, searches and lists share one
@@ -225,9 +260,8 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
                         }
                     }
                     const change = kind === 'edit' || kind === 'write' ? fileChangeOf(block) : null
-                    items.push(
-                        change ? { kind: 'file', key, block, change } : { kind: 'tool', key, block }
-                    )
+                    if (change) items.push({ kind: 'file', key, block, change })
+                    else pushTool(items, key, block)
                     return
                 }
                 case 'file_change': {
@@ -248,7 +282,13 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
                 }
                 case 'step_limit': {
                     endExplore()
-                    items.push({ kind: 'step_limit', key })
+                    items.push({
+                        kind: 'step_limit',
+                        key,
+                        ...(typeof block.limit === 'number' && block.limit > 0
+                            ? { limit: block.limit }
+                            : {}),
+                    })
                     return
                 }
                 case 'error': {
@@ -278,8 +318,42 @@ export interface FinishedTurnLayout {
     questions: TurnItem[]
     /** the text after the last step */
     reply: TurnItem[]
-    /** errors, the stop notice and the step limit, after the reply */
+    /** errors, the step limit and a stop that has no steps to join, after the reply */
     tail: TurnItem[]
+    /** LN1-D: the user stopped the turn; the Worked row says so when the turn has steps */
+    stopped: boolean
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * CP1-B: what kind of work the steps of a turn were, for the Worked row: "edited 2 files,
+ * ran 3 commands". At most three kinds, the ones that changed something first. Null when
+ * the steps are of no kind named here (a plan update only): the row then counts steps.
+ */
+export const workSummary = (steps: TurnItem[]): string | null => {
+    const edited = new Set<string>()
+    const read = new Set<string>()
+    let commands = 0
+    let usedComputer = false
+    for (const item of steps) {
+        if (item.kind === 'file') edited.add(item.change.path)
+        else if (item.kind === 'computer') usedComputer = true
+        else if (item.kind === 'repeat') commands += item.blocks.length
+        else if (item.kind === 'tool' && commandOf(item.block)) commands++
+        else if (item.kind === 'explore') {
+            for (const block of item.blocks) {
+                if (exploreKind(block.toolName) !== 'read') continue
+                read.add(exploreTarget(block.toolName, parseToolInput(block.toolInput)))
+            }
+        }
+    }
+    const parts: string[] = []
+    if (edited.size > 0) parts.push(`edited ${count(edited.size, 'file', 'files')}`)
+    if (commands > 0) parts.push(`ran ${count(commands, 'command', 'commands')}`)
+    if (usedComputer) parts.push('used the computer')
+    if (read.size > 0) parts.push(`read ${count(read.size, 'file', 'files')}`)
+    return parts.length > 0 ? parts.slice(0, 3).join(', ') : null
 }
 
 /** the rows after the reply: what went wrong, the stop notice and the step limit */
@@ -288,7 +362,6 @@ const isTailItem = (item: TurnItem) =>
 
 /** a finished turn: its steps fold away, the reply and what went wrong stay in view */
 export const layoutFinishedTurn = (items: TurnItem[]): FinishedTurnLayout => {
-    const tail = items.filter(isTailItem)
     const questions = items.filter((item) => item.kind === 'question')
     const rest = items.filter((item) => !isTailItem(item) && item.kind !== 'question')
     let replyStart = rest.length
@@ -301,12 +374,17 @@ export const layoutFinishedTurn = (items: TurnItem[]): FinishedTurnLayout => {
         const lastText = [...steps].reverse().find((item) => item.kind === 'text')
         if (lastText) reply = [lastText]
     }
+    const stepCount = steps.reduce((sum, item) => sum + stepsIn(item), 0)
     return {
         steps,
-        stepCount: steps.reduce((sum, item) => sum + stepsIn(item), 0),
+        stepCount,
         questions,
         reply,
-        tail,
+        // LN1-D: with steps, the Worked row carries the stop and it has no row of its own
+        tail: items.filter(
+            (item) => isTailItem(item) && !(item.kind === 'interrupt' && stepCount > 0)
+        ),
+        stopped: items.some((item) => item.kind === 'interrupt'),
     }
 }
 

@@ -23,6 +23,120 @@
     /* the chat: a live row fades in, a sent message rises from the box */
     --animate-chat-row-in: chatRowIn 140ms ease-out both;
     --animate-chat-rise: chatRise 180ms ease-out both;
+    /* the workspace screen: the panel leaves and comes back with the chat's 200 ms (WK2-B),
+       a tab's content fades in (WK4-B), a tab's count rolls (MO9) */
+    --animate-workspace-panel-in: workspacePanelIn 200ms ease-out;
+    --animate-workspace-panel-out: workspacePanelOut 200ms ease-out forwards;
+    --animate-tab-in: tabIn 120ms ease-out;
+    --animate-count-in: countIn 200ms ease-out;
+    --animate-count-out: countOut 200ms ease-out forwards;
+    /* the chat: the files card of a turn that just ended rises 6 px (MO2) */
+    --animate-card-rise: cardRise 200ms ease-out both;
+    /* MO6: the picture of a computer step fades in and rises 6 px */
+    --animate-step-picture-in: cardRise 120ms ease-out both;
+}
+
+@keyframes cardRise {
+    0% {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* MO1: the dot of a step at work has a soft ring */
+@keyframes stepDotRing {
+    0% {
+        box-shadow: 0 0 0 0 rgba(135, 178, 244, 0.55);
+    }
+    70%,
+    100% {
+        box-shadow: 0 0 0 5px rgba(135, 178, 244, 0);
+    }
+}
+.step-dot-live {
+    animation: stepDotRing 1.6s ease-out infinite;
+}
+
+/* MO5: a button of the chat gives under a press */
+.btn-press {
+    transition:
+        color 150ms,
+        background-color 150ms,
+        border-color 150ms,
+        scale 80ms ease-out;
+}
+.btn-press:active:not(:disabled) {
+    scale: 0.96;
+}
+
+/* MO7: while a reply is written, each new block of it fades in once, as one piece */
+[data-reply][data-streaming] > * {
+    animation: chatRowIn 150ms ease-out;
+}
+
+/* MO10: the place a chat link lands on has a blue tint that fades in 800 ms */
+@keyframes landTint {
+    0% {
+        box-shadow: inset 0 0 0 999px rgba(0, 102, 245, 0.3);
+    }
+    100% {
+        box-shadow: inset 0 0 0 999px rgba(0, 102, 245, 0);
+    }
+}
+.land-tint {
+    animation: landTint 800ms ease-out;
+}
+
+@keyframes workspacePanelIn {
+    0% {
+        opacity: 0;
+        transform: translateX(14px);
+    }
+}
+
+@keyframes workspacePanelOut {
+    100% {
+        opacity: 0;
+        transform: translateX(14px);
+    }
+}
+
+@keyframes tabIn {
+    0% {
+        opacity: 0;
+    }
+}
+
+@keyframes countIn {
+    0% {
+        opacity: 0;
+        transform: translateY(100%);
+    }
+}
+
+@keyframes countOut {
+    100% {
+        opacity: 0;
+        transform: translateY(-100%);
+    }
+}
+
+/* WK5-B: a list that has scrolled fades out under the tab row; at its top there is no fade */
+@property --ws-edge {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+[data-soft-edge] {
+    mask-image: linear-gradient(to bottom, transparent, #000 var(--ws-edge));
+    transition: --ws-edge 150ms ease-out;
+}
+[data-soft-edge][data-scrolled] {
+    --ws-edge: 16px;
 }
 
 /* the Terminal's cursor: a still 1px line about as tall as a letter, not the whole row
@@ -464,8 +578,30 @@ body,
     .animate-popover-in,
     .animate-logo-pulse,
     .animate-chat-row-in,
-    .animate-chat-rise {
+    .animate-chat-rise,
+    .animate-workspace-panel-in,
+    .animate-tab-in,
+    .animate-count-in,
+    .animate-card-rise,
+    .animate-step-picture-in,
+    .step-dot-live,
+    .land-tint,
+    [data-reply][data-streaming] > * {
         animation: none;
+    }
+    .btn-press {
+        transition: none;
+    }
+    .btn-press:active:not(:disabled) {
+        scale: 1;
+    }
+    .animate-workspace-panel-out,
+    .animate-count-out {
+        animation: none;
+        opacity: 0;
+    }
+    [data-soft-edge] {
+        transition: none;
     }
     .animate-line-sweep {
         animation: none;

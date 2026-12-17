@@ -104,6 +104,11 @@ export const screenKeys = {
     size: (sessionId: string) => `screen_size:${sessionId}`,
     /** the last start that failed: `{ kind, error, sandboxId, at }` for 10 min */
     error: (sessionId: string) => `screen_error:${sessionId}`,
+    /**
+     * the facts of the computer (LB1-E): `{ sandboxId, os, osId, cpuCount, memoryMb, at }`,
+     * read on the computer at each start of its screen. It stays when the screen stops
+     */
+    machine: (sessionId: string) => `screen_machine:${sessionId}`,
 }
 
 const STATUSES = new Set(['starting', 'live'])
@@ -181,12 +186,14 @@ export interface ScreenDimensions {
 
 /**
  * Any screen size (SZ1-C): the Computer tab's shape, or a size the user picked. Both sides
- * are multiples of 8 within these limits.
+ * are multiples of 8 within these limits. ZM1-C: the smallest is 800 x 500 (before:
+ * 1024 x 640), so the screen fits a narrow tab at 100%. `december-screen` (allowed_size)
+ * holds the same numbers: change both together.
  */
 export const SCREEN_SIZE_LIMITS = {
-    minWidth: 1024,
+    minWidth: 800,
     maxWidth: 1600,
-    minHeight: 640,
+    minHeight: 500,
     maxHeight: 1200,
     step: 8,
 } as const
@@ -380,6 +387,108 @@ export const parseScreenError = (raw: string | null | undefined): ScreenStartErr
         }
     } catch {
         // Intentionally swallowed: a broken value reads as no error
+        return null
+    }
+}
+
+/**
+ * LB1-E: what the Computer bar says of the machine ("Ubuntu 24.04 · 2 CPU · 1 GB"). Every
+ * part is read on the real computer when its screen starts; a part nobody read is null.
+ */
+export interface ScreenMachineFacts {
+    /** PRETTY_NAME of /etc/os-release ("Ubuntu 24.04.1 LTS", "Debian GNU/Linux 12 (bookworm)") */
+    os: string | null
+    /** ID of /etc/os-release (ubuntu, debian): picks the mark */
+    osId: string | null
+    /** `nproc` */
+    cpuCount: number | null
+    /** MemTotal of /proc/meminfo in MiB (a little under the size the computer was made with) */
+    memoryMb: number | null
+}
+
+/** what the worker saves in `screen_machine:<id>` */
+export interface ScreenMachineState extends ScreenMachineFacts {
+    /** the sandbox the facts were read on: facts of another sandbox are not shown */
+    sandboxId: string
+    at: number
+}
+
+/** `machine` of GET /session/:id/screen */
+export interface ScreenMachine extends ScreenMachineFacts {
+    /** ISO time of the computer's last start or wake; null when it does not run */
+    startedAt: string | null
+}
+
+/** the `ScreenMachine` agent event, after the facts were read at a screen start */
+export interface ScreenMachineEvent extends ScreenMachineFacts {
+    type: 'ScreenMachine'
+    sessionId: string
+}
+
+/** a session can live 30 days: the facts stay that long after the last screen start */
+export const SCREEN_MACHINE_TTL_SECONDS = 31 * 24 * 60 * 60
+
+export const NO_SCREEN_MACHINE_FACTS: ScreenMachineFacts = {
+    os: null,
+    osId: null,
+    cpuCount: null,
+    memoryMb: null,
+}
+
+/** the value of one key of an os-release file: quotes off, shell escapes read */
+const osReleaseValue = (text: string, key: string): string | null => {
+    for (const line of text.split('\n')) {
+        const trimmed = line.trim()
+        if (!trimmed.startsWith(`${key}=`)) continue
+        let value = trimmed.slice(key.length + 1).trim()
+        const quote = value[0]
+        if ((quote === '"' || quote === "'") && value.length >= 2 && value.endsWith(quote)) {
+            value = value.slice(1, -1)
+            if (quote === '"') value = value.replace(/\\(["$`\\])/g, '$1')
+        }
+        value = value.trim()
+        if (!value || value.length > 80) return null
+        return value
+    }
+    return null
+}
+
+/** PRETTY_NAME and ID of an /etc/os-release text; null for a part it does not have */
+export const parseOsRelease = (
+    text: string | null | undefined
+): Pick<ScreenMachineFacts, 'os' | 'osId'> => {
+    const source = String(text ?? '')
+    const id = osReleaseValue(source, 'ID')
+    return {
+        os: osReleaseValue(source, 'PRETTY_NAME'),
+        osId: id && /^[a-z0-9._-]+$/.test(id) ? id : null,
+    }
+}
+
+const factText = (value: unknown): string | null =>
+    typeof value === 'string' && value.length > 0 && value.length <= 80 ? value : null
+
+const factCount = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+
+/** the saved facts, or null when they are missing or broken */
+export const parseScreenMachineState = (
+    raw: string | null | undefined
+): ScreenMachineState | null => {
+    if (!raw) return null
+    try {
+        const value = JSON.parse(raw)
+        if (!value || typeof value !== 'object' || typeof value.sandboxId !== 'string') return null
+        return {
+            sandboxId: value.sandboxId,
+            os: factText(value.os),
+            osId: factText(value.osId),
+            cpuCount: factCount(value.cpuCount),
+            memoryMb: factCount(value.memoryMb),
+            at: typeof value.at === 'number' ? value.at : 0,
+        }
+    } catch {
+        // Intentionally swallowed: a broken value reads as no facts
         return null
     }
 }

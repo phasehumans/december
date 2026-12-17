@@ -21,6 +21,8 @@ export const getShortcuts = (sendKey: SendKey): [string, string][] => [
     ['Go to Sessions', 'G then S'],
     ['Go to Pull requests', 'G then P'],
     ['Go to Super Crew', 'G then C'],
+    ['Open a workspace tab', 'Alt 1 to 6'],
+    ['Hide or show the workspace', 'Ctrl \\'],
     ['Keyboard shortcuts', 'Ctrl /'],
 ]
 

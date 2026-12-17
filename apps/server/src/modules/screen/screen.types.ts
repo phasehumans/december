@@ -1,4 +1,6 @@
 import type {
+    ScreenMachine,
+    ScreenMachineState,
     ScreenSizeSource,
     ScreenStartErrorKind,
     ScreenState,
@@ -46,6 +48,22 @@ export interface ScreenStatusResult {
     reason?: 'pause'
     /** the size of the screen (SZ1-C) and who set it; 1024x768 `tab` when none is saved */
     size: ScreenSizeView
+    /**
+     * LB1-E: the machine, for the Computer bar. Read on the computer when its screen
+     * starts; a part that was never read is null (never a guess)
+     */
+    machine: ScreenMachine
+}
+
+/** reads the machine of a session for GET /screen */
+export interface ReadScreenMachine {
+    session: ScreenSession
+}
+
+/** the saved facts of a computer and the session they are shown for */
+export interface ToScreenMachine {
+    saved: ScreenMachineState | null
+    session: ScreenSession
 }
 
 export interface ScreenSizeView {

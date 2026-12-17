@@ -22,9 +22,9 @@ import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 // the border keeps it as tall as SECONDARY beside it
-const PRIMARY = cn(primaryButtonClass, 'shrink-0 border border-[#EDEDED]')
+const PRIMARY = cn(primaryButtonClass, 'btn-press shrink-0 border border-[#EDEDED]')
 const SECONDARY =
-    'shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer transition-colors disabled:cursor-default disabled:opacity-70'
+    'btn-press shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer disabled:cursor-default disabled:opacity-70'
 
 const LABELS: Record<RunErrorAction, string> = {
     retry: 'Try again',

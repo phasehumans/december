@@ -42,6 +42,9 @@ import { cn } from '@/shared/lib/utils'
 
 export { CodeTokens } from '@/features/preview/components/changes/CodeText'
 
+/** how long the file a chat link lands on keeps its tint (MO10); as long as land-tint */
+const LAND_TINT_MS = 800
+
 /** a file with more changed lines than this starts closed (C6-A); its header opens it */
 const OPEN_LINES_MAX = 300
 // review CaB4w3o48ULcjs1vjC6vMb: no tags after file names (FH1) and unified only (DB1). a
@@ -272,6 +275,15 @@ export const ChangesWorkspace: React.FC<{
     const onLineFocusDone = React.useCallback((id: number) => {
         setLineFocus((prev) => (prev?.id === id ? null : prev))
     }, [])
+    // MO10: the file a chat link lands on has a blue tint on its header for 800 ms, once
+    // per request. A plain tab switch has no request, so it has no tint
+    const [landedPath, setLandedPath] = useState<string | null>(null)
+    const tintedFocusIdRef = useRef<number | null>(null)
+    useEffect(() => {
+        if (!landedPath) return undefined
+        const timer = window.setTimeout(() => setLandedPath(null), LAND_TINT_MS)
+        return () => window.clearTimeout(timer)
+    }, [landedPath])
     useEffect(() => {
         if (!focus) return
         const file = findFileDiff(fileDiffs, focus.path)
@@ -292,6 +304,11 @@ export const ChangesWorkspace: React.FC<{
         appliedFocusRef.current = { id: focus.id, filePath: file.filePath, withGitDiff }
         setOpen({ [file.filePath]: true })
         setScrollToPath(file.filePath)
+        // the same request shows again when the sandbox diff replaces the list: no new tint
+        if (tintedFocusIdRef.current !== focus.id) {
+            tintedFocusIdRef.current = focus.id
+            setLandedPath(file.filePath)
+        }
         if (focus.line) {
             setLineFocus({ path: file.filePath, line: focus.line, side: focus.side, id: focus.id })
         }
@@ -598,8 +615,10 @@ export const ChangesWorkspace: React.FC<{
                             >
                                 {/* the header stays at the top while its file scrolls (VW2) */}
                                 <div
+                                    data-landed={landedPath === file.filePath ? 'true' : undefined}
                                     className={cn(
-                                        'sticky top-0 z-[5] w-full shrink-0 min-h-[38px] flex items-center gap-3 px-4 py-2 select-none bg-[var(--ws-bg,#191919)] border-b border-[#262626]'
+                                        'sticky top-0 z-[5] w-full shrink-0 min-h-[38px] flex items-center gap-3 px-4 py-2 select-none bg-[var(--ws-bg,#191919)] border-b border-[#262626]',
+                                        landedPath === file.filePath && 'land-tint'
                                     )}
                                 >
                                     <button

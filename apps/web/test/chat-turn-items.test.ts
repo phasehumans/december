@@ -13,6 +13,7 @@ import {
     groupChatRows,
     layoutFinishedTurn,
     turnDurationMs,
+    workSummary,
 } from '../src/features/chat/lib/turnItems'
 
 import type { Message, MessageBlock } from '../src/features/chat/types'
@@ -341,4 +342,203 @@ test('an open <think> tag at the end of a turn is a thought still being written'
     )
     expect(items.map((item) => item.kind)).toEqual(['text', 'thought'])
     expect(items[1]!.kind === 'thought' && items[1]!.streaming).toBe(true)
+})
+
+describe('runs of the same command (CP2-B)', () => {
+    const kinds = (blocks: MessageBlock[]) =>
+        buildTurnItems([assistant('a', blocks)], false).map((item) =>
+            item.kind === 'repeat' ? `repeat:${item.blocks.length}` : item.kind
+        )
+
+    test('the same command, one run after the other, is one row with its runs', () => {
+        const items = buildTurnItems(
+            [
+                assistant('a', [
+                    cmd('1', 'bash', { command: 'bun test reports' }),
+                    cmd('2', 'bash', { command: 'bun test reports' }, 'error'),
+                ]),
+                // the next model call of the same turn joins too
+                assistant('b', [cmd('3', 'bash', { command: 'bun  test   reports' })]),
+            ],
+            false
+        )
+        expect(items).toHaveLength(1)
+        const repeat = items[0] as Extract<(typeof items)[number], { kind: 'repeat' }>
+        expect(repeat.kind).toBe('repeat')
+        expect(repeat.blocks.map((block) => block.toolCallId)).toEqual(['1', '2', '3'])
+        // the row keeps the key of its first run, so it does not remount when it grows
+        expect(repeat.key).toBe('a:0')
+        // each run is a step of the turn
+        expect(layoutFinishedTurn(items).stepCount).toBe(3)
+    })
+
+    test('only runs that touch join: a thought, a reply, a file or another command keeps them apart', () => {
+        const run = (id: string) => cmd(id, 'bash', { command: 'bun test' })
+        expect(kinds([run('1'), run('2'), run('3')])).toEqual(['repeat:3'])
+        expect(kinds([run('1'), { type: 'thinking', content: 'why red?' }, run('2')])).toEqual([
+            'tool',
+            'thought',
+            'tool',
+        ])
+        expect(kinds([run('1'), { type: 'text', content: 'Again.' }, run('2')])).toEqual([
+            'tool',
+            'text',
+            'tool',
+        ])
+        expect(
+            kinds([run('1'), cmd('e', 'write_file', { path: 'a.ts', content: 'x' }), run('2')])
+        ).toEqual(['tool', 'file', 'tool'])
+        expect(kinds([run('1'), cmd('r', 'read_file', { path: 'a.ts' }), run('2')])).toEqual([
+            'tool',
+            'explore',
+            'tool',
+        ])
+        expect(kinds([run('1'), cmd('o', 'bash', { command: 'bun lint' }), run('2')])).toEqual([
+            'tool',
+            'tool',
+            'tool',
+        ])
+        // two groups, each of its own command
+        expect(
+            kinds([
+                run('1'),
+                run('2'),
+                cmd('3', 'bash', { command: 'bun lint' }),
+                cmd('4', 'bash', { command: 'bun lint' }),
+                run('5'),
+            ])
+        ).toEqual(['repeat:2', 'repeat:2', 'tool'])
+    })
+
+    test('tools that are not commands never join, though their input is the same', () => {
+        const search = (id: string) => cmd(id, 'web_search', { query: 'bun test flags' })
+        const agent = (id: string) => cmd(id, 'invoke_subagent', { role: 'reviewer', task: 't' })
+        expect(kinds([search('1'), search('2')])).toEqual(['tool', 'tool'])
+        expect(kinds([agent('1'), agent('2')])).toEqual(['tool', 'tool'])
+        // a command with no text is not "the same command" as another one with none
+        expect(kinds([cmd('1', 'bash', {}), cmd('2', 'bash', {})])).toEqual(['tool', 'tool'])
+    })
+})
+
+describe('what the Worked row says (CP1-B)', () => {
+    const steps = (blocks: MessageBlock[]) =>
+        layoutFinishedTurn(buildTurnItems([assistant('a', blocks)], false)).steps
+
+    test('the kinds of work, the ones that changed something first, each file once', () => {
+        expect(
+            workSummary(
+                steps([
+                    cmd('r1', 'read_file', { path: 'src/a.ts' }),
+                    cmd('r2', 'read_file', { path: 'src/a.ts' }),
+                    cmd('r3', 'read_file', { path: 'src/b.ts' }),
+                    cmd('g1', 'grep_search', { query: 'limit' }),
+                    cmd('e1', 'edit_file', { path: 'src/a.ts', oldText: 'a', newText: 'b' }),
+                    cmd('e2', 'edit_file', { path: 'src/a.ts', oldText: 'b', newText: 'c' }),
+                    cmd('w1', 'write_file', { path: 'src/c.ts', content: 'x' }),
+                    cmd('b1', 'bash', { command: 'bun test' }),
+                    cmd('b2', 'bash', { command: 'bun test' }),
+                    cmd('b3', 'bash', { command: 'bun lint' }),
+                    { type: 'text', content: 'Done.' },
+                ])
+            )
+        ).toBe('edited 2 files, ran 3 commands, read 2 files')
+    })
+
+    test('one of a kind is not plural', () => {
+        expect(
+            workSummary(
+                steps([
+                    cmd('e1', 'write_file', { path: 'a.ts', content: 'x' }),
+                    cmd('b1', 'bash', { command: 'ls' }),
+                    cmd('r1', 'read_file', { path: 'b.ts' }),
+                ])
+            )
+        ).toBe('edited 1 file, ran 1 command, read 1 file')
+    })
+
+    test('three kinds at most: the reads leave first', () => {
+        expect(
+            workSummary(
+                steps([
+                    cmd('r1', 'read_file', { path: 'b.ts' }),
+                    cmd('c1', 'computer', { action: 'screenshot' }),
+                    cmd('e1', 'write_file', { path: 'a.ts', content: 'x' }),
+                    cmd('b1', 'bash', { command: 'ls' }),
+                ])
+            )
+        ).toBe('edited 1 file, ran 1 command, used the computer')
+        expect(workSummary(steps([cmd('c1', 'computer', { action: 'screenshot' })]))).toBe(
+            'used the computer'
+        )
+    })
+
+    test('null when the steps are of no named kind: the row then counts them', () => {
+        expect(workSummary([])).toBeNull()
+        expect(
+            workSummary(
+                steps([
+                    cmd('p1', 'update_plan', { items: [{ text: 'One', status: 'in_progress' }] }),
+                    cmd('s1', 'web_search', { query: 'x' }),
+                    cmd('g1', 'grep_search', { query: 'limit' }),
+                    cmd('l1', 'list_dir', { path: 'src' }),
+                    { type: 'thinking', content: 'hm' },
+                ])
+            )
+        ).toBeNull()
+    })
+})
+
+describe('a turn the user stopped (LN1-D)', () => {
+    test('with steps the Worked row carries the stop: no row of its own', () => {
+        const layout = layoutFinishedTurn(
+            buildTurnItems(
+                [
+                    assistant('a', [
+                        cmd('1', 'bash', { command: 'bun test' }),
+                        { type: 'text', content: 'I added the export route.' },
+                        { type: 'interrupt' },
+                    ]),
+                ],
+                false
+            )
+        )
+        expect(layout.stopped).toBe(true)
+        expect(layout.stepCount).toBe(1)
+        expect(layout.tail).toEqual([])
+        expect(layout.reply.map((item) => item.kind)).toEqual(['text'])
+    })
+
+    test('with no steps the stop is one row after the reply', () => {
+        const layout = layoutFinishedTurn(
+            buildTurnItems(
+                [assistant('a', [{ type: 'text', content: 'I will' }, { type: 'interrupt' }])],
+                false
+            )
+        )
+        expect(layout.stopped).toBe(true)
+        expect(layout.stepCount).toBe(0)
+        expect(layout.tail.map((item) => item.kind)).toEqual(['interrupt'])
+    })
+
+    test('an error and the step limit stay after the reply, with or without a stop', () => {
+        const layout = layoutFinishedTurn(
+            buildTurnItems(
+                [
+                    assistant('a', [
+                        cmd('1', 'bash', { command: 'ls' }),
+                        { type: 'error', error: 'The provider stopped the request.' },
+                        { type: 'step_limit', limit: 400 },
+                        { type: 'interrupt' },
+                    ]),
+                ],
+                false
+            )
+        )
+        expect(layout.tail.map((item) => item.kind)).toEqual(['error', 'step_limit'])
+        const plain = layoutFinishedTurn(
+            buildTurnItems([assistant('a', [cmd('1', 'bash', { command: 'ls' })])], false)
+        )
+        expect(plain.stopped).toBe(false)
+        expect(plain.tail).toEqual([])
+    })
 })

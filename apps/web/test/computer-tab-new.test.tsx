@@ -1377,7 +1377,7 @@ describe('AS1-B: a sleeping screen waits for Wake', () => {
     })
 })
 
-describe('RN5-B + SP5-B: the screen takes the shape of the tab', () => {
+describe('ZM1-C + ZM2-B + SP5-B: the screen takes the size of the tab', () => {
     it('one size is sent about 1 s after the tab opens, 1280 wide at most', async () => {
         setStage(1400, 900)
         await live()
@@ -1389,7 +1389,7 @@ describe('RN5-B + SP5-B: the screen takes the shape of the tab', () => {
         const [sessionId, size] = api.setSize.mock.calls[0]!
         expect(sessionId).toBe('s1')
         expect(size.width).toBeLessThanOrEqual(lib.SCREEN_TAB_MAX_WIDTH)
-        expect(size).toEqual({ width: 1280, height: 824 })
+        expect(size).toEqual({ width: 1280, height: 816 })
     }, 8_000)
 
     it('one size is sent about 1 s after a hidden tab becomes visible', async () => {
@@ -1405,22 +1405,26 @@ describe('RN5-B + SP5-B: the screen takes the shape of the tab', () => {
         const shownAt = performance.now()
         await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(1), { timeout: 2_000 })
         expect(performance.now() - shownAt).toBeGreaterThanOrEqual(950)
-        expect(api.setSize.mock.calls[0]![1]).toEqual({ width: 1280, height: 824 })
+        expect(api.setSize.mock.calls[0]![1]).toEqual({ width: 1280, height: 816 })
         await wait(1_200)
         expect(api.setSize).toHaveBeenCalledTimes(1)
     }, 10_000)
 
-    it('no size is sent when only the stage size changes', async () => {
+    it('a stage that changes size sends nothing while it changes, then its size once', async () => {
         setStage(1400, 900)
         await live()
         await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(1), { timeout: 2_000 })
-        // a divider drag, then the chat opens: the picture only scales
+        // a divider drag: the picture only scales
         resizeStage(1200, 900)
         await wait(300)
         resizeStage(1100, 700)
-        await wait(1_300)
+        await wait(700)
         expect(api.setSize).toHaveBeenCalledTimes(1)
-        expect(screen.getByTestId('computer-stage')).toBeDefined()
+        // 1 s after it stops: the new size, once
+        await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(2), { timeout: 2_000 })
+        expect(api.setSize.mock.calls[1]![1]).toEqual({ width: 1096, height: 696 })
+        await wait(1_200)
+        expect(api.setSize).toHaveBeenCalledTimes(2)
     }, 10_000)
 
     it('the size sent is the one of the stage when the wait ends', async () => {
@@ -1429,16 +1433,17 @@ describe('RN5-B + SP5-B: the screen takes the shape of the tab', () => {
         await wait(300)
         resizeStage(1100, 900)
         await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(1), { timeout: 2_000 })
-        expect(api.setSize.mock.calls[0]![1]).toEqual({ width: 1104, height: 904 })
+        expect(api.setSize.mock.calls[0]![1]).toEqual({ width: 1096, height: 896 })
     }, 8_000)
 
-    it('a stage in the shape of the screen sends nothing, and that moment is over', async () => {
+    it('a stage of the size of the screen sends nothing', async () => {
         setStage(1030, 772)
         await live()
-        // 1032 x 776 wanted, 1024 x 768 now: inside the 16 px slack
+        // 1024 x 768 wanted, 1024 x 768 now
         await wait(1_200)
         expect(api.setSize).toHaveBeenCalledTimes(0)
-        resizeStage(1400, 900)
+        // 1040 x 784: 16 px away, inside the slack
+        resizeStage(1040, 784)
         await wait(1_200)
         expect(api.setSize).toHaveBeenCalledTimes(0)
     }, 8_000)
@@ -1456,7 +1461,7 @@ describe('RN5-B + SP5-B: the screen takes the shape of the tab', () => {
         await live()
         await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(1), { timeout: 2_000 })
         await waitFor(() =>
-            expect(lib.getComputerScreen('s1').size).toEqual({ width: 1280, height: 824 })
+            expect(lib.getComputerScreen('s1').size).toEqual({ width: 1280, height: 816 })
         )
     })
 
@@ -1468,11 +1473,11 @@ describe('RN5-B + SP5-B: the screen takes the shape of the tab', () => {
         resizeStage(1100, 900)
         view.rerender(tab({ isVisible: true }))
         await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(2), { timeout: 2_000 })
-        expect(api.setSize.mock.calls[1]![1]).toEqual({ width: 1104, height: 904 })
+        expect(api.setSize.mock.calls[1]![1]).toEqual({ width: 1096, height: 896 })
     }, 10_000)
 })
 
-describe('tabScreenSize (SZ1-C, SP5-B)', () => {
+describe('tabScreenSize (SZ1-C, ZM1-C, SP5-B)', () => {
     const { tabScreenSize } = lib
 
     it('the widest screen the tab asks for is 1280', () => {
@@ -1487,14 +1492,14 @@ describe('tabScreenSize (SZ1-C, SP5-B)', () => {
     })
 
     it('a wide stage is 1280 wide at most by default', () => {
-        expect(tabScreenSize({ width: 1400, height: 900 })).toEqual({ width: 1280, height: 824 })
+        expect(tabScreenSize({ width: 1400, height: 900 })).toEqual({ width: 1280, height: 816 })
         expect(tabScreenSize({ width: 2400, height: 1200 })!.width).toBe(1280)
     })
 
     it('tabScreenSize(stage, 1600) gives up to 1600', () => {
         expect(tabScreenSize({ width: 1500, height: 900 }, 1600)).toEqual({
-            width: 1504,
-            height: 904,
+            width: 1496,
+            height: 896,
         })
         expect(tabScreenSize({ width: 1800, height: 1000 }, 1600)).toEqual({
             width: 1600,
@@ -1507,33 +1512,39 @@ describe('tabScreenSize (SZ1-C, SP5-B)', () => {
         expect(tabScreenSize({ width: 3000, height: 1500 }, 4000)!.width).toBe(1600)
     })
 
-    it('a `widest` under 1024 is still 1024', () => {
-        expect(tabScreenSize({ width: 3000, height: 1500 }, 500)!.width).toBe(1024)
+    it('a `widest` under 800 is still 800', () => {
+        expect(tabScreenSize({ width: 3000, height: 1500 }, 500)!.width).toBe(800)
     })
 
-    it('a narrow stage is 1024 wide, the height from its shape', () => {
-        expect(tabScreenSize({ width: 800, height: 600 })).toEqual({ width: 1024, height: 768 })
-        expect(tabScreenSize({ width: 500, height: 500 })).toEqual({ width: 1024, height: 1024 })
+    it("ZM1-C: a stage of 800 x 504 or more is the screen's size, nothing to scale", () => {
+        expect(tabScreenSize({ width: 800, height: 504 })).toEqual({ width: 800, height: 504 })
+        expect(tabScreenSize({ width: 800, height: 600 })).toEqual({ width: 800, height: 600 })
+        expect(tabScreenSize({ width: 1000, height: 700 })).toEqual({ width: 1000, height: 696 })
     })
 
-    it('the width and the height are rounded to 8', () => {
-        const size = tabScreenSize({ width: 1101, height: 903 })!
-        expect(size).toEqual({ width: 1104, height: 904 })
+    it('a stage under 800 wide is 800 wide, the height from its shape', () => {
+        expect(tabScreenSize({ width: 500, height: 500 })).toEqual({ width: 800, height: 800 })
+        expect(tabScreenSize({ width: 640, height: 480 })).toEqual({ width: 800, height: 600 })
+    })
+
+    it('the width and the height are rounded down to 8', () => {
+        const size = tabScreenSize({ width: 1103, height: 903 })!
+        expect(size).toEqual({ width: 1096, height: 896 })
         expect(size.width % 8).toBe(0)
         expect(size.height % 8).toBe(0)
     })
 
-    it('the height stays inside 640..1200', () => {
-        expect(tabScreenSize({ width: 2000, height: 400 })!.height).toBe(640)
+    it('the height stays inside 504..1200 (the first multiple of 8 from 500 up)', () => {
+        expect(tabScreenSize({ width: 2000, height: 400 })!.height).toBe(504)
         expect(tabScreenSize({ width: 600, height: 2000 })!.height).toBe(1200)
     })
 })
 
 describe('MN2-B: the ⋯ menu', () => {
-    it('has the rows "Zoom" and "Restart"; their own rows are one level down', async () => {
+    it('has the row "Restart" and no "Zoom" (ZM3-B); its own rows are one level down', async () => {
         await live()
         openMenu()
-        expect(menuRows()).toContain('Zoom')
+        expect(menuRows()).not.toContain('Zoom')
         expect(menuRows()).toContain('Restart')
         // TK1-B: nothing for a user at the keys
         expect(menuRows()).not.toContain('Screen size')
@@ -1543,14 +1554,10 @@ describe('MN2-B: the ⋯ menu', () => {
         expect(menuRows().length).toBeLessThanOrEqual(10)
     })
 
-    it('"Zoom" opens "Fit" and "100%" only: the screen size is not the user\'s to set', async () => {
+    it('ZM3-B: the stream always scales to fit its box', async () => {
         await live()
-        openMenu()
-        fireEvent.click(menuRow('Zoom'))
-        expect(menuRows()).toEqual(['Zoom', 'Fit', '100%'])
-        expect(
-            screen.getByRole('menuitemradio', { name: 'Fit' }).getAttribute('aria-checked')
-        ).toBe('true')
+        expect(latest().scaleViewport).toBe(true)
+        expect(screen.getByTestId('computer-screen').style.width).toBe('800px')
     })
 
     it('"Restart" opens "Restart Chrome" and "Restart screen"', async () => {
@@ -1572,26 +1579,11 @@ describe('MN2-B: the ⋯ menu', () => {
     it('a menu opened again starts at the main list', async () => {
         await live()
         openMenu()
-        fireEvent.click(menuRow('Zoom'))
+        fireEvent.click(menuRow('Restart'))
         openMenu()
         expect(screen.queryByRole('menu')).toBeNull()
         openMenu()
         expect(menuRows()).toContain('Restart')
-    })
-
-    it('"100%" shows real pixels and closes the menu', async () => {
-        await live()
-        openMenu()
-        fireEvent.click(menuRow('Zoom'))
-        fireEvent.click(screen.getByRole('menuitemradio', { name: '100%' }))
-        expect(screen.queryByRole('menu')).toBeNull()
-        expect(latest().scaleViewport).toBe(false)
-        expect(screen.getByTestId('computer-screen').style.width).toBe('1024px')
-        openMenu()
-        fireEvent.click(menuRow('Zoom'))
-        expect(
-            screen.getByRole('menuitemradio', { name: '100%' }).getAttribute('aria-checked')
-        ).toBe('true')
     })
 
     it('"Restart Chrome" calls the restart of chromium', async () => {
@@ -1613,12 +1605,11 @@ describe('MN2-B: the ⋯ menu', () => {
         await waitFor(() => expect(api.restart.mock.calls[0]).toEqual(['s1', 'screen']))
     })
 
-    it('a screen that is not connected has Zoom too', async () => {
+    it('a screen that is not connected has no Zoom either', async () => {
         render(tab())
         await waitFor(() => expect(FakeRfb.all.length).toBe(1))
         openMenu()
-        fireEvent.click(menuRow('Zoom'))
-        expect(menuRows()).toEqual(['Zoom', 'Fit', '100%'])
+        expect(menuRows()).not.toContain('Zoom')
     })
 
     describe('with an app on port 3000', () => {

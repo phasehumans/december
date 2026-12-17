@@ -1,6 +1,7 @@
 import { CONTINUE_PROMPT } from '@december/shared/run-waiting'
 import React from 'react'
 
+import { actionsRowClass, clockTime, CopyButton, fullTime } from './ChatActions'
 import { ComputerStepsRow } from './ComputerStepRows'
 import { ErrorCard } from './ErrorCard'
 import { formatQuestionAnswer, InteractiveQuestionCard } from './InteractiveQuestionCard'
@@ -10,8 +11,9 @@ import {
     Collapse,
     ExploreStepRow,
     FileStepRow,
-    NoticeDivider,
+    NoticeRow,
     PlanStepRow,
+    RepeatStepRow,
     ROW,
     ThoughtRow,
     ToolStepRow,
@@ -29,6 +31,7 @@ import {
     buildTurnItems,
     layoutFinishedTurn,
     turnDurationMs,
+    workSummary,
     type TurnItem,
 } from '@/features/chat/lib/turnItems'
 import { screenAPI } from '@/features/preview/api/screen'
@@ -55,6 +58,8 @@ interface AssistantTurnProps {
     sessionId?: string | null
     /** sends the last message of the user again; only the last turn has it */
     onRetry?: () => void
+    /** the last turn of the chat: its Copy row shows on a phone too (HV1-B) */
+    last?: boolean
     /**
      * sends a message the way the prompt box does: Continue at the step limit (ST1-B) and the
      * answer of a parked question (ST6-B). Only the last turn has it, while no run works
@@ -74,25 +79,40 @@ const TEST_APP_FAILURE = 'Could not send. Try again from the prompt box.'
 
 // the small secondary button of the chat cards (SECONDARY in ErrorCard)
 const SECONDARY_BUTTON =
-    'shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer transition-colors'
+    'btn-press shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer'
 
 /**
  * ST1-B: the run used all its steps before the task was done. Continue starts a new run of
- * the session with a short "Continue", as a message from the box does; the last turn only
+ * the session with a short "Continue", as a message from the box does; the last turn only.
+ * LN3-B: a card in the look of the error card, the other thing in the chat that needs a click
  */
-const StepLimitRow: React.FC<{ onContinue?: () => void }> = ({ onContinue }) => (
+const StepLimitCard: React.FC<{
+    /** how many steps the run had, when the server said it */
+    limit?: number
+    onContinue?: () => void
+}> = ({ limit, onContinue }) => (
     <div
         data-testid="step-limit-row"
-        className="my-1 flex min-w-0 items-center gap-2.5 text-[12.5px] text-[#8E8D8C]"
+        className="my-1 flex flex-col gap-[3px] rounded-[10px] border border-[#2A2928] bg-[#181818] px-3 py-2.5 font-sans"
     >
-        <span className="h-px flex-1 bg-[#2A2A2D]" />
-        <span>Step limit reached</span>
+        <div className="text-[13.5px] font-medium leading-[1.5] text-[#EDEDED]">
+            Step limit reached
+        </div>
+        <div className="text-[13px] leading-[1.55] text-[#8E8D8C]">
+            December used all {limit ? `${limit} steps` : 'the steps'} of this run. The work so far
+            is kept.
+        </div>
         {onContinue && (
-            <button type="button" onClick={onContinue} className={SECONDARY_BUTTON}>
-                Continue
-            </button>
+            <div className="mt-[7px] flex">
+                <button
+                    type="button"
+                    onClick={onContinue}
+                    className={cn(primaryButtonClass, 'btn-press shrink-0')}
+                >
+                    Continue
+                </button>
+            </div>
         )}
-        <span className="h-px flex-1 bg-[#2A2A2D]" />
     </div>
 )
 
@@ -146,7 +166,7 @@ export const TestTheAppButton: React.FC<{
         <button
             type="button"
             onClick={testTheApp}
-            className="shrink-0 rounded-[8px] border border-[#383736] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#242323] cursor-pointer transition-colors"
+            className="btn-press shrink-0 rounded-[8px] border border-[#383736] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#242323] cursor-pointer"
         >
             {failed ? 'Try again' : 'Test the app'}
         </button>
@@ -169,7 +189,7 @@ const PullRequestOffer: React.FC<{ sessionId: string }> = ({ sessionId }) => {
                 onClick={() => void create()}
                 disabled={isPending}
                 aria-busy={isPending}
-                className={cn(primaryButtonClass, 'shrink-0 border border-[#EDEDED]')}
+                className={cn(primaryButtonClass, 'btn-press shrink-0 border border-[#EDEDED]')}
             >
                 {isPending ? (
                     <>
@@ -202,12 +222,43 @@ const PullRequestOffer: React.FC<{ sessionId: string }> = ({ sessionId }) => {
     )
 }
 
+/** how long the numbers of a turn that just ended take to count up (MO2) */
+const COUNT_UP_MS = 400
+
+/** `target`, or while `active` a number that counts from 0 to it over 400 ms */
+const useCountUp = (target: number, active: boolean): number => {
+    const [value, setValue] = React.useState(active ? 0 : target)
+    React.useEffect(() => {
+        if (!active || target === 0) {
+            setValue(target)
+            return undefined
+        }
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            setValue(target)
+            return undefined
+        }
+        const startedAt = performance.now()
+        let frame = 0
+        const tick = (now: number) => {
+            const progress = Math.min(1, (now - startedAt) / COUNT_UP_MS)
+            // ease-out: quick at first, slow into the last number
+            setValue(Math.round(target * (1 - (1 - progress) ** 2)))
+            if (progress < 1) frame = requestAnimationFrame(tick)
+        }
+        frame = requestAnimationFrame(tick)
+        return () => cancelAnimationFrame(frame)
+    }, [target, active])
+    return value
+}
+
 /** "2 files changed +38 -3 · Review", and the pull request offer on the plan's last turn */
 const TurnOverview: React.FC<{
     messages: Message[]
     finishesPlan: boolean
     sessionId?: string | null
-}> = ({ messages, finishesPlan, sessionId }) => {
+    /** MO2: the turn just ended in this tab: the card rises and its numbers count up */
+    fresh: boolean
+}> = ({ messages, finishesPlan, sessionId, fresh }) => {
     const summary = React.useMemo(
         () => summarizeFileChanges(messages.flatMap((message) => message.blocks ?? [])),
         [messages]
@@ -220,25 +271,33 @@ const TurnOverview: React.FC<{
     const offer = Boolean(isLastFinisher && sessionId && pushedBranch)
     // comments left in the Changes tab and not sent yet (RV4)
     const draftCount = useReviewDrafts(sessionId).length
+    const added = useCountUp(summary.added, fresh)
+    const removed = useCountUp(summary.removed, fresh)
     if (summary.files === 0 && !offer) return null
     return (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] border border-[#2A2928] px-2.5 py-[7px] text-[13.5px] text-[#D6D5D4] font-sans whitespace-nowrap">
+        <div
+            data-testid="turn-overview"
+            className={cn(
+                'flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] border border-[#2A2928] px-2.5 py-[7px] text-[13.5px] text-[#D6D5D4] font-sans whitespace-nowrap',
+                fresh && 'animate-card-rise'
+            )}
+        >
             {summary.files > 0 && (
                 <>
                     <span>
                         {summary.files} {summary.files === 1 ? 'file' : 'files'} changed
                     </span>
                     <span className="font-mono text-[12px] font-medium text-[#4ADE80]">
-                        +{summary.added}
+                        +{added}
                     </span>
                     <span className="font-mono text-[12px] font-medium text-[#F87171]">
-                        -{summary.removed}
+                        -{removed}
                     </span>
                     <span className="flex-1" />
                     <button
                         type="button"
                         onClick={() => requestWorkspaceChanges()}
-                        className="font-medium text-[#EDEDEF] hover:text-white cursor-pointer"
+                        className="btn-press font-medium text-[#EDEDEF] hover:text-white cursor-pointer"
                     >
                         {draftCount > 0 ? `Review · ${draftCount}` : 'Review'}
                     </button>
@@ -269,6 +328,8 @@ const itemRow = (
             return <ComputerStepsRow blocks={item.blocks} active={live} sessionId={sessionId} />
         case 'tool':
             return <ToolStepRow block={item.block} />
+        case 'repeat':
+            return <RepeatStepRow blocks={item.blocks} />
         case 'file':
             return <FileStepRow block={item.block} change={item.change} />
         case 'plan':
@@ -309,11 +370,18 @@ const itemRow = (
                 </div>
             )
         case 'compaction':
-            return <NoticeDivider label="Context compacted" detail={item.summary} />
+            // LN2-B: a fold row, like a thought; a click opens the summary
+            return <NoticeRow label="Compacted the context" detail={item.summary} />
         case 'interrupt':
-            return <NoticeDivider label="Stopped" />
+            // LN1-D: only a stop with no steps has this row; else the Worked row says it
+            return <NoticeRow label="Stopped" />
         case 'step_limit':
-            return <StepLimitRow onContinue={onSend ? () => onSend(CONTINUE_PROMPT) : undefined} />
+            return (
+                <StepLimitCard
+                    limit={item.limit}
+                    onContinue={onSend ? () => onSend(CONTINUE_PROMPT) : undefined}
+                />
+            )
         case 'error':
             return (
                 <div className="my-1">
@@ -357,16 +425,27 @@ const ItemRows: React.FC<{
     </>
 )
 
+/** "Worked for 2m 14s", or "Stopped after 1m 12s" when the user stopped the turn (LN1-D) */
+export const workedLabel = (durationMs: number | null, stopped: boolean): string => {
+    if (durationMs === null) return stopped ? 'Stopped' : 'Worked'
+    return `${stopped ? 'Stopped after' : 'Worked for'} ${formatElapsed(durationMs)}`
+}
+
 /**
- * "Worked for 2m 14s · 9 steps": the closed steps of a finished turn; a click opens them.
- * `closing`: the turn just ended in this tab, so the row starts open and folds shut.
+ * "Worked for 2m 14s · edited 2 files, ran 3 commands": the closed steps of a finished turn;
+ * a click opens them. CP1-B: the row says what kind of work it was, or counts the steps when
+ * they are of no named kind. `closing`: the turn just ended in this tab, so the row starts
+ * open and folds shut.
  */
 const WorkedRow: React.FC<{
     durationMs: number | null
     stepCount: number
+    /** "edited 2 files, ran 3 commands", or null */
+    summary: string | null
+    stopped: boolean
     closing: boolean
     children: React.ReactNode
-}> = ({ durationMs, stepCount, closing, children }) => {
+}> = ({ durationMs, stepCount, summary, stopped, closing, children }) => {
     const [open, setOpen] = React.useState(closing)
     React.useEffect(() => {
         if (!closing) return
@@ -386,18 +465,54 @@ const WorkedRow: React.FC<{
                 type="button"
                 onClick={() => setOpen((value) => !value)}
                 aria-expanded={open}
-                className={cn(ROW, 'cursor-pointer hover:text-[#C4C3C2]')}
+                data-testid="worked-row"
+                // MO3: after a stop the row fades in where the live line was
+                className={cn(
+                    ROW,
+                    'cursor-pointer hover:text-[#C4C3C2]',
+                    closing && stopped && 'animate-chat-row-in'
+                )}
             >
                 <span className="truncate">
-                    {durationMs !== null ? `Worked for ${formatElapsed(durationMs)}` : 'Worked'}
+                    {workedLabel(durationMs, stopped)}
                     <span className="text-[#5E5D5C]"> · </span>
-                    {stepCount} {stepCount === 1 ? 'step' : 'steps'}
+                    {summary ?? `${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`}
                 </span>
                 <TrailingChevron open={open} />
             </button>
             <Collapse open={open}>
                 <div className="mt-1 mb-1 ml-[2px] flex flex-col gap-1 pl-[13px]">{children}</div>
             </Collapse>
+        </div>
+    )
+}
+
+/**
+ * HV1-B: Copy and the time under a reply, shown while the mouse is on the turn. The last
+ * turn keeps its row in the flow (and shows it on a phone); the turns before it hang the
+ * row in the gap under them, so the chat does not grow.
+ */
+const ReplyActions: React.FC<{ text: string; at?: string; last: boolean }> = ({
+    text,
+    at,
+    last,
+}) => {
+    const time = clockTime(at)
+    return (
+        <div
+            data-testid="reply-actions"
+            className={cn(
+                actionsRowClass(last, !last),
+                '-ml-1',
+                !last && 'absolute left-0 top-full z-[1]'
+            )}
+        >
+            <CopyButton getText={() => text} label="Copy reply" />
+            {time && (
+                <span className="ml-1" title={fullTime(at)}>
+                    {time}
+                </span>
+            )}
         </div>
     )
 }
@@ -411,6 +526,7 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
     sessionId,
     onRetry,
     onSend,
+    last = false,
 }) => {
     const items = React.useMemo(
         () => buildTurnItems(messages, planOpenBefore),
@@ -448,13 +564,23 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
     }
 
     const layout = layoutFinishedTurn(items)
+    const replyText = layout.reply
+        .map((item) => (item.kind === 'text' ? item.content.trim() : ''))
+        .filter(Boolean)
+        .join('\n\n')
+    const lastMessage = messages[messages.length - 1]
     return (
-        <div data-turn="done" className="flex w-full min-w-0 flex-col gap-1 pl-1 font-sans">
+        <div
+            data-turn="done"
+            className="group/msg relative flex w-full min-w-0 flex-col gap-1 pl-1 font-sans"
+        >
             {setupRows}
             {layout.stepCount > 0 ? (
                 <WorkedRow
                     durationMs={turnDurationMs(promptCreatedAt, messages)}
                     stepCount={layout.stepCount}
+                    summary={workSummary(layout.steps)}
+                    stopped={layout.stopped}
                     closing={justEnded}
                 >
                     <ItemRows items={layout.steps} live={false} sessionId={sessionId} />
@@ -468,7 +594,12 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
                     <ItemRows items={layout.reply} live={false} sessionId={sessionId} />
                 </div>
             )}
-            <TurnOverview messages={messages} finishesPlan={finishesPlan} sessionId={sessionId} />
+            <TurnOverview
+                messages={messages}
+                finishesPlan={finishesPlan}
+                sessionId={sessionId}
+                fresh={justEnded}
+            />
             <ItemRows
                 items={layout.tail}
                 live={false}
@@ -476,6 +607,13 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
                 onRetry={onRetry}
                 onSend={onSend}
             />
+            {replyText && (
+                <ReplyActions
+                    text={replyText}
+                    at={lastMessage?.updatedAt ?? lastMessage?.createdAt}
+                    last={last}
+                />
+            )}
         </div>
     )
 }
@@ -494,5 +632,6 @@ export const AssistantTurn = React.memo(
         prev.finishesPlan === next.finishesPlan &&
         prev.sessionId === next.sessionId &&
         prev.onRetry === next.onRetry &&
-        prev.onSend === next.onSend
+        prev.onSend === next.onSend &&
+        prev.last === next.last
 )

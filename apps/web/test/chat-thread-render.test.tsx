@@ -129,8 +129,11 @@ afterEach(() => {
 describe('a finished turn', () => {
     test('its steps fold into one closed "Worked for" row; the reply and the overview stay', () => {
         renderTurn()
-        expect(screen.getByText(/Worked for 2m 14s/)).not.toBeNull()
-        expect(screen.getByText(/5 steps/)).not.toBeNull()
+        // CP1-B: the row says what kind of work it was, not a count of steps
+        expect(screen.getByTestId('worked-row').textContent).toBe(
+            'Worked for 2m 14s · edited 2 files, ran 1 command, read 1 file›'
+        )
+        expect(screen.getByTestId('worked-row').getAttribute('aria-expanded')).toBe('false')
         // closed: no step rows
         expect(screen.queryByText('Ran')).toBeNull()
         // the reply
@@ -177,25 +180,57 @@ describe('a finished turn', () => {
         expect(peekWorkspaceChangesPath()).toBeNull()
     })
 
-    test('the reply is markdown: numbered lists, tables, and code as plain text', () => {
+    test('the reply is markdown: numbered lists, tables, and code in a quiet box with Copy', () => {
         renderTurn()
         expect(document.querySelector('[data-reply] ol')).not.toBeNull()
         expect(document.querySelector('[data-reply] table')).not.toBeNull()
         const pre = document.querySelector('[data-reply] pre')!
         expect(pre.textContent).toBe('if (a) {\n    run()\n}')
-        // no code box: no header, no Copy inside it
-        expect(within(pre as HTMLElement).queryByText('Copy')).toBeNull()
+        // CP4-B: a box with one Copy button beside the code; no header, no colours
+        const box = pre.closest('[data-code-box]') as HTMLElement
+        expect(within(box).getAllByRole('button')).toHaveLength(1)
+        expect(within(box).getByRole('button', { name: 'Copy code' })).not.toBeNull()
+        expect(box.textContent).toBe('if (a) {\n    run()\n}')
         expect(pre.querySelector('code')).toBeNull()
+        // a finished reply does not fade in
+        expect(document.querySelector('[data-reply]')?.getAttribute('data-streaming')).toBeNull()
     })
 
-    test('the reply has no Copy button', () => {
+    test('HV1-B: the reply has Copy and its time under it, and no Retry', () => {
         renderTurn()
-        expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+        const actions = screen.getByTestId('reply-actions')
+        expect(within(actions).getByRole('button', { name: 'Copy reply' })).not.toBeNull()
+        expect(within(actions).getAllByRole('button')).toHaveLength(1)
+        expect(actions.textContent).toBe(
+            new Date(finishedTurn.updatedAt!).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+            })
+        )
+        expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull()
     })
 
-    test('without message times the row says "Worked" with its steps', () => {
+    test('without message times the row says "Worked" and the kind of work', () => {
         renderTurn({ promptCreatedAt: undefined })
-        expect(screen.getByText(/^Worked/).textContent).toBe('Worked · 5 steps')
+        expect(screen.getByText(/^Worked/).textContent).toBe(
+            'Worked · edited 2 files, ran 1 command, read 1 file'
+        )
+    })
+
+    test('steps of no named kind are counted: "Worked · 2 steps"', () => {
+        const turn: Message = {
+            id: 'a5',
+            role: 'assistant',
+            content: '',
+            status: 'done',
+            blocks: [
+                cmd('p1', 'update_plan', plan(['in_progress', 'pending'])),
+                cmd('p2', 'update_plan', plan(['done', 'in_progress'])),
+                { type: 'text', content: 'Planned it.' },
+            ],
+        }
+        renderTurn({ messages: [turn] })
+        expect(screen.getByText(/^Worked/).textContent).toBe('Worked · 2 steps')
     })
 
     test('Create pull request shows only on the turn that finished the plan, with a pushed branch', async () => {
@@ -227,7 +262,7 @@ describe('a finished turn', () => {
         await waitFor(() => expect(screen.queryByText('Create pull request')).toBeNull())
     })
 
-    test('update_plan rows open their steps in the chat, compaction and stop are dividers', () => {
+    test('update_plan rows open their steps in the chat; compaction is a fold row, a stop joins the Worked row', () => {
         const turn: Message = {
             id: 'a2',
             role: 'assistant',
@@ -241,8 +276,12 @@ describe('a finished turn', () => {
             ],
         }
         renderTurn({ messages: [turn] })
-        expect(screen.getByText('Stopped')).not.toBeNull()
-        fireEvent.click(screen.getByText(/Worked for|Worked/))
+        // LN1-D: the Worked row says the turn was stopped; there is no row "Stopped"
+        const worked = screen.getByTestId('worked-row')
+        expect(worked.textContent).toBe('Stopped · 2 steps›')
+        expect(screen.queryByText('Stopped')).toBeNull()
+        expect(document.querySelector('[data-notice-row]')).toBeNull()
+        fireEvent.click(worked)
         expect(screen.getByText('Planned')).not.toBeNull()
         expect(screen.getByText('· 3 steps')).not.toBeNull()
         expect(screen.getByText('Updated plan')).not.toBeNull()
@@ -255,8 +294,13 @@ describe('a finished turn', () => {
             Array.from(steps.querySelectorAll('li')).map((li) => li.getAttribute('data-state'))
         ).toEqual(['done', 'current', 'pending'])
         expect(peekWorkspaceTabRequest()).toBeNull()
+        // LN2-B: a fold row like a thought, with no rule across the chat
         expect(screen.queryByText('Earlier work on the limiter.')).toBeNull()
-        fireEvent.click(screen.getByText('Context compacted'))
+        expect(screen.queryByText('Context compacted')).toBeNull()
+        const compacted = screen.getByText('Compacted the context').closest('button')!
+        expect(compacted.getAttribute('aria-expanded')).toBe('false')
+        fireEvent.click(compacted)
+        expect(compacted.getAttribute('aria-expanded')).toBe('true')
         expect(screen.getByText('Earlier work on the limiter.')).not.toBeNull()
         expect(document.body.textContent).not.toContain('{"items"')
     })
@@ -445,8 +489,19 @@ describe('chat details', () => {
             messages: [user('u1', 'test the app'), turn],
             onPromptSubmit: (prompt) => sent.push(prompt),
         })
-        expect(screen.getByTestId('step-limit-row').textContent).toContain('Step limit reached')
-        fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+        // LN3-B: a card with a title, one grey line and the button
+        const card = screen.getByTestId('step-limit-row')
+        expect(card.textContent).toBe(
+            'Step limit reached' +
+                'December used all 400 steps of this run. The work so far is kept.' +
+                'Continue'
+        )
+        expect(card.className).toContain('rounded-[10px]')
+        expect(card.className).toContain('border')
+        const button = within(card).getByRole('button', { name: 'Continue' })
+        // MO5: the button gives under a press
+        expect(button.className).toContain('btn-press')
+        fireEvent.click(button)
         expect(sent).toEqual(['Continue'])
     })
 
@@ -543,10 +598,18 @@ describe('chat details', () => {
         expect(screen.queryByText('old session message')).toBeNull()
     })
 
-    test('a user message has no Copy button', () => {
+    test('HV2-B: a user message has its time and Copy under it, and no Edit', () => {
         renderThread({ messages: [user('u1', 'hello there')] })
         expect(screen.getByText('hello there')).not.toBeNull()
-        expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+        const actions = screen.getByTestId('message-actions')
+        expect(within(actions).getByRole('button', { name: 'Copy message' })).not.toBeNull()
+        expect(within(actions).getAllByRole('button')).toHaveLength(1)
+        expect(actions.textContent).toBe(
+            new Date(PROMPT_AT).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        )
+        // the row hangs under the message: hidden, it takes no clicks from the row below
+        expect(actions.className).toContain('absolute')
+        expect(actions.className).toContain('pointer-events-none')
     })
 })
 

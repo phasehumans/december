@@ -91,6 +91,8 @@ export interface ChatMessageProps {
     review?: ReviewPayload
     /** sent from this tab just now: the bubble rises from the box */
     rise?: boolean
+    /** when the message was sent, for the time under it (HV2-B) */
+    createdAt?: string
 }
 
 export interface ChatPromptInputProps {

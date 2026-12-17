@@ -2,12 +2,13 @@ import React from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
+import { CopyButton } from '@/features/chat/components/ChatActions'
 import { tidyStreamingMarkdown } from '@/features/chat/lib/streamingMarkdown'
 
 /**
  * The agent's reply as markdown: headings, bold, italic, inline code, links, lists, tables
- * and quotes. Fenced code is plain mono text with its indentation and a thin grey rule: no
- * box, header, Copy or colours.
+ * and quotes. Fenced code is a quiet box in the look of a command's output, with Copy on
+ * hover (CP4-B): no header and no colours.
  */
 
 const REMARK_PLUGINS = [remarkGfm]
@@ -21,6 +22,20 @@ const textOf = (node: React.ReactNode): string => {
     }
     return ''
 }
+
+/** CP4-B: fenced code. Copy shows on hover, and always where there is no hover */
+const CodeBox: React.FC<{ code: string }> = ({ code }) => (
+    <div data-code-box className="group/code relative mb-2 last:mb-0">
+        <pre className="overflow-x-auto chat-scrollbar rounded-[8px] border border-[#242323] bg-[#101010] px-2.5 py-2 pr-9 font-mono text-[12.5px] leading-[1.55] text-[#C4C3C2] whitespace-pre select-text">
+            {code}
+        </pre>
+        <CopyButton
+            getText={() => code}
+            label="Copy code"
+            className="absolute right-1.5 top-1.5 bg-[#101010] opacity-0 transition-opacity duration-100 group-hover/code:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        />
+    </div>
+)
 
 const COMPONENTS: Components = {
     p: ({ children }) => (
@@ -88,11 +103,7 @@ const COMPONENTS: Components = {
             {children}
         </code>
     ),
-    pre: ({ children }) => (
-        <pre className="mb-2 overflow-x-auto border-l border-[#3A3938] py-0.5 pl-3 font-mono text-[13px] leading-[1.6] text-[#C4C3C2] whitespace-pre last:mb-0 select-text">
-            {textOf(children).replace(/\n$/, '')}
-        </pre>
-    ),
+    pre: ({ children }) => <CodeBox code={textOf(children).replace(/\n$/, '')} />,
     table: ({ children }) => (
         <div className="mb-2 max-w-full overflow-x-auto last:mb-0">
             <table className="w-full border-collapse text-[13.5px] text-[#D1D0CF]">
@@ -128,7 +139,12 @@ const COMPONENTS: Components = {
 /** `streaming`: the text is still being written, so a mark cut off at its end is tidied */
 export const ReplyMarkdown: React.FC<{ content: string; streaming?: boolean }> = React.memo(
     ({ content, streaming = false }) => (
-        <div data-reply className="min-w-0 w-full font-sans select-text">
+        // MO7: while the reply is written, each new block of it fades in once (index.css)
+        <div
+            data-reply
+            data-streaming={streaming ? 'true' : undefined}
+            className="min-w-0 w-full font-sans select-text"
+        >
             <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
                 {streaming ? tidyStreamingMarkdown(content) : content}
             </ReactMarkdown>

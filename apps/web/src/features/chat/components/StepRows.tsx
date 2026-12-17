@@ -41,9 +41,10 @@ const StepDot: React.FC<{ state: StepState }> = ({ state }) => (
     <span
         aria-hidden="true"
         data-step-state={state}
+        // MO1: a live dot has a soft ring, and fades to its end colour in 300 ms
         className={cn(
-            'h-[6px] w-[6px] shrink-0 rounded-full',
-            state === 'live' && 'bg-[#87B2F4]',
+            'h-[6px] w-[6px] shrink-0 rounded-full transition-colors duration-300 motion-reduce:transition-none',
+            state === 'live' && 'bg-[#87B2F4] step-dot-live',
             state === 'failed' && 'bg-[#F87171]',
             state === 'done' && 'bg-[#5E5D5C]'
         )}
@@ -120,6 +121,8 @@ interface StepRowProps {
     expanded?: boolean
     /** a chevron after the words (an Explored group) */
     chevron?: boolean
+    /** grey words after the target: "3 times, 2 failed" */
+    note?: string
 }
 
 const StepRow: React.FC<StepRowProps> = ({
@@ -132,11 +135,19 @@ const StepRow: React.FC<StepRowProps> = ({
     onClick,
     expanded,
     chevron,
+    note,
 }) => {
+    // MO1: "Running" becomes "Ran" with a short fade; the first words of a row do not fade
+    const firstVerbRef = React.useRef(verb)
     const content = (
         <>
             <StepDot state={state} />
-            <span className="shrink-0">{verb}</span>
+            <span
+                key={verb}
+                className={cn('shrink-0', firstVerbRef.current !== verb && 'animate-chat-row-in')}
+            >
+                {verb}
+            </span>
             {target && (
                 <span
                     className={cn(
@@ -155,6 +166,7 @@ const StepRow: React.FC<StepRowProps> = ({
                     )}
                 </span>
             )}
+            {note && <span className="shrink-0">{note}</span>}
             {chevron && <TrailingChevron open={Boolean(expanded)} />}
         </>
     )
@@ -288,6 +300,48 @@ export const ToolStepRow: React.FC<{ block: CommandBlock }> = React.memo(({ bloc
     )
 )
 ToolStepRow.displayName = 'ToolStepRow'
+
+/** "3 times", and ", 2 failed" when some runs failed */
+export const repeatNote = (states: StepState[]): string => {
+    const failed = states.filter((state) => state === 'failed').length
+    return `${states.length} times${failed > 0 ? `, ${failed} failed` : ''}`
+}
+
+/**
+ * CP2-B: runs of the same command, one after the other, as one row: "Ran bun test 3 times,
+ * 2 failed". The dot is the state of the last run. A click opens the runs, each with its
+ * own dot and output.
+ */
+export const RepeatStepRow: React.FC<{ blocks: CommandBlock[] }> = React.memo(({ blocks }) => {
+    const railClass = useRailClass()
+    const [open, setOpen] = React.useState(false)
+    const states = blocks.map(stateOf)
+    const state = states[states.length - 1] ?? 'done'
+    const { live, done, target } = verbs(blocks[0]!)
+    return (
+        <div className="min-w-0" data-testid="repeat-step-row">
+            <StepRow
+                state={state}
+                verb={state === 'live' ? live : done}
+                target={target}
+                mono
+                title={target || undefined}
+                note={repeatNote(states)}
+                onClick={() => setOpen((value) => !value)}
+                expanded={open}
+                chevron
+            />
+            <Collapse open={open}>
+                <div className={cn('my-[2px] flex flex-col gap-[1px]', railClass)}>
+                    {blocks.map((block) => (
+                        <OtherToolStepRow key={block.toolCallId} block={block} />
+                    ))}
+                </div>
+            </Collapse>
+        </div>
+    )
+})
+RepeatStepRow.displayName = 'RepeatStepRow'
 
 /** "Edited auth.routes.ts +12 -3": opens the file's diff in Changes */
 export const FileStepRow: React.FC<{
@@ -505,10 +559,34 @@ const ThoughtText: React.FC<{ text: string }> = ({ text }) => {
     )
 }
 
+/** a grey fold row that opens a text of at most 8 lines: a thought, a context summary */
+const FoldTextRow: React.FC<{ label: string; text: string }> = ({ label, text }) => {
+    const railClass = useRailClass()
+    const [open, setOpen] = React.useState(false)
+    return (
+        <div className="min-w-0">
+            <button
+                type="button"
+                onClick={text ? () => setOpen((value) => !value) : undefined}
+                aria-expanded={text ? open : undefined}
+                className={cn(ROW, text && 'cursor-pointer hover:text-[#C4C3C2]')}
+            >
+                <span>{label}</span>
+                {text && <TrailingChevron open={open} />}
+            </button>
+            {text && (
+                <Collapse open={open}>
+                    <div className={cn('my-1', railClass)}>
+                        <ThoughtText text={text} />
+                    </div>
+                </Collapse>
+            )}
+        </div>
+    )
+}
+
 export const ThoughtRow: React.FC<{ content: string; durationMs?: number }> = React.memo(
     ({ content, durationMs }) => {
-        const railClass = useRailClass()
-        const [open, setOpen] = React.useState(false)
         const seconds = durationMs !== undefined ? Math.max(1, Math.round(durationMs / 1000)) : null
         const label =
             seconds === null
@@ -516,62 +594,26 @@ export const ThoughtRow: React.FC<{ content: string; durationMs?: number }> = Re
                 : seconds < 60
                   ? `Thought for ${seconds}s`
                   : `Thought for ${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
-        const text = content.trim()
-        return (
-            <div className="min-w-0">
-                <button
-                    type="button"
-                    onClick={text ? () => setOpen((value) => !value) : undefined}
-                    aria-expanded={text ? open : undefined}
-                    className={cn(ROW, text && 'cursor-pointer hover:text-[#C4C3C2]')}
-                >
-                    <span>{label}</span>
-                    {text && <TrailingChevron open={open} />}
-                </button>
-                {text && (
-                    <Collapse open={open}>
-                        <div className={cn('my-1', railClass)}>
-                            <ThoughtText text={text} />
-                        </div>
-                    </Collapse>
-                )}
-            </div>
-        )
+        return <FoldTextRow label={label} text={content.trim()} />
     }
 )
 ThoughtRow.displayName = 'ThoughtRow'
 
-/** a thin centred line with grey words: "Context compacted" (opens the summary), "Stopped" */
-export const NoticeDivider: React.FC<{ label: string; detail?: string }> = React.memo(
+/**
+ * An event that is not a step and not a reply, as a grey row in the look of the step rows
+ * (LN1 to LN4: the chat has no rule across it). With `detail` the row folds open on that
+ * text, as a thought does: "Compacted the context" (LN2-B). Without it the row is plain
+ * words: "Stopped" (LN1-D), "Screen restarted" (LN4-B).
+ */
+export const NoticeRow: React.FC<{ label: string; detail?: string }> = React.memo(
     ({ label, detail }) => {
-        const [open, setOpen] = React.useState(false)
         const text = detail?.trim()
-        const line = 'h-px flex-1 bg-[#2A2A2D]'
+        if (text) return <FoldTextRow label={label} text={text} />
         return (
-            <div className="my-1 min-w-0">
-                <div className="flex items-center gap-2.5 text-[12.5px] text-[#8E8D8C]">
-                    <span className={line} />
-                    {text ? (
-                        <button
-                            type="button"
-                            onClick={() => setOpen((value) => !value)}
-                            aria-expanded={open}
-                            className="cursor-pointer hover:text-[#C4C3C2]"
-                        >
-                            {label}
-                        </button>
-                    ) : (
-                        <span>{label}</span>
-                    )}
-                    <span className={line} />
-                </div>
-                {open && text && (
-                    <div className="mt-1.5 text-[13.5px] leading-relaxed text-[#8E8D8C] whitespace-pre-wrap break-words select-text">
-                        {text}
-                    </div>
-                )}
+            <div className={ROW} data-notice-row>
+                <span className="truncate">{label}</span>
             </div>
         )
     }
 )
-NoticeDivider.displayName = 'NoticeDivider'
+NoticeRow.displayName = 'NoticeRow'

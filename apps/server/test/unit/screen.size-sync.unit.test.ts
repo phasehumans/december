@@ -31,7 +31,7 @@ describe('parseScreenSizeOutput', () => {
     it('off, nothing, or a size outside the limits is no size', () => {
         expect(parseScreenSizeOutput('DECEMBER_SCREEN_SIZE:off\n')).toBeNull()
         expect(parseScreenSizeOutput('')).toBeNull()
-        expect(parseScreenSizeOutput('DECEMBER_SCREEN_SIZE:800x600 user')).toBeNull()
+        expect(parseScreenSizeOutput('DECEMBER_SCREEN_SIZE:640x480 user')).toBeNull()
         expect(parseScreenSizeOutput('DECEMBER_SCREEN_SIZE:1281x800 user')).toBeNull()
         expect(parseScreenSizeOutput('mock-stdout for: december-screen')).toBeNull()
     })

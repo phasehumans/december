@@ -87,6 +87,7 @@ describe('screen routes and websocket', () => {
             `screen_start_request:${sessionId}`,
             `screen_verify_request:${sessionId}`,
             screenKeys.error(sessionId),
+            screenKeys.machine(sessionId),
             machinePausingKey(sessionId)
         )
     }
@@ -329,15 +330,28 @@ describe('screen routes and websocket', () => {
     describe('GET /session/:id/screen', () => {
         // SZ1-C: no size saved yet is the start size, the tab's to change
         const START_SIZE = { width: 1024, height: 768, source: 'tab' }
+        // LB1-E: a computer nobody read the facts of, and no start time: every part is null
+        const NO_MACHINE = {
+            os: null,
+            osId: null,
+            cpuCount: null,
+            memoryMb: null,
+            startedAt: null,
+        }
 
         it('says off, then live (no one but the agent holds it: no mode)', async () => {
             const session = await runningSession('status')
             let res = await as(owner.token).get(`/session/${session.id}/screen`)
-            expect(res.body.data).toEqual({ status: 'off', size: START_SIZE })
+            expect(res.body.data).toEqual({ status: 'off', size: START_SIZE, machine: NO_MACHINE })
 
             await markLive(session)
             res = await as(owner.token).get(`/session/${session.id}/screen`)
-            expect(res.body.data).toEqual({ status: 'live', step: 'ready', size: START_SIZE })
+            expect(res.body.data).toEqual({
+                status: 'live',
+                step: 'ready',
+                size: START_SIZE,
+                machine: NO_MACHINE,
+            })
 
             const other = await as(stranger.token).get(`/session/${session.id}/screen`)
             expect(other.status).toBe(404)
@@ -362,6 +376,7 @@ describe('screen routes and websocket', () => {
                 error: 'This computer has no screen. Start a new session to get one.',
                 errorKind: 'no_screen',
                 size: START_SIZE,
+                machine: NO_MACHINE,
             })
 
             // an error of an older sandbox is not this computer's
@@ -370,7 +385,7 @@ describe('screen routes and websocket', () => {
                 JSON.stringify({ kind: 'failed', error: 'x', sandboxId: 'older', at: 1 })
             )
             res = await as(owner.token).get(`/session/${session.id}/screen`)
-            expect(res.body.data).toEqual({ status: 'off', size: START_SIZE })
+            expect(res.body.data).toEqual({ status: 'off', size: START_SIZE, machine: NO_MACHINE })
         })
 
         it('E #2: a start error from before the last wake is old: plain off, so the tab starts it', async () => {
@@ -388,7 +403,11 @@ describe('screen routes and websocket', () => {
                 )
             await saveError(wokeAt.getTime() - 60_000)
             let res = await as(owner.token).get(`/session/${session.id}/screen`)
-            expect(res.body.data).toEqual({ status: 'off', size: START_SIZE })
+            expect(res.body.data).toEqual({
+                status: 'off',
+                size: START_SIZE,
+                machine: { ...NO_MACHINE, startedAt: wokeAt.toISOString() },
+            })
 
             // one of this wake still counts
             await saveError(wokeAt.getTime() + 1_000)
@@ -405,7 +424,77 @@ describe('screen routes and websocket', () => {
                 status: 'off',
                 reason: 'pause',
                 size: START_SIZE,
+                machine: NO_MACHINE,
             })
+        })
+    })
+
+    describe('GET /session/:id/screen: machine (LB1-E)', () => {
+        const FACTS = {
+            os: 'Ubuntu 24.04.1 LTS',
+            osId: 'ubuntu',
+            cpuCount: 2,
+            memoryMb: 981,
+        }
+        const saveFacts = (session: { id: string }, sandboxId: string | null, facts = FACTS) =>
+            redis().set(
+                screenKeys.machine(session.id),
+                JSON.stringify({ sandboxId, ...facts, at: Date.now() }),
+                'EX',
+                600
+            )
+
+        it('gives the facts the worker read on this computer and its last start', async () => {
+            const startedAt = new Date(Date.now() - 12 * 60_000)
+            const session = await runningSession('machine', { sandboxStartedAt: startedAt })
+            await saveFacts(session, session.vmId)
+            await markLive(session)
+            const res = await as(owner.token).get(`/session/${session.id}/screen`)
+            expect(res.body.data.machine).toEqual({
+                ...FACTS,
+                startedAt: startedAt.toISOString(),
+            })
+            await redis().del(screenKeys.machine(session.id))
+        })
+
+        it('facts of another sandbox, or parts nobody read, are null', async () => {
+            const session = await runningSession('machine-other', {
+                sandboxStartedAt: new Date(),
+            })
+            await saveFacts(session, 'an-older-sandbox')
+            let res = await as(owner.token).get(`/session/${session.id}/screen`)
+            expect(res.body.data.machine).toMatchObject({
+                os: null,
+                osId: null,
+                cpuCount: null,
+                memoryMb: null,
+            })
+            await saveFacts(session, session.vmId, {
+                os: 'Debian GNU/Linux 12 (bookworm)',
+                osId: 'debian',
+                cpuCount: null as any,
+                memoryMb: 'much' as any,
+            })
+            res = await as(owner.token).get(`/session/${session.id}/screen`)
+            expect(res.body.data.machine).toMatchObject({
+                os: 'Debian GNU/Linux 12 (bookworm)',
+                osId: 'debian',
+                cpuCount: null,
+                memoryMb: null,
+            })
+            await redis().del(screenKeys.machine(session.id))
+        })
+
+        it('a paused computer keeps its facts and has no start time', async () => {
+            const session = await runningSession('machine-paused', {
+                sandboxStatus: 'PAUSED',
+                sandboxStartedAt: new Date(),
+            })
+            await saveFacts(session, session.vmId)
+            const res = await as(owner.token).get(`/session/${session.id}/screen`)
+            expect(res.body.data.status).toBe('off')
+            expect(res.body.data.machine).toEqual({ ...FACTS, startedAt: null })
+            await redis().del(screenKeys.machine(session.id))
         })
     })
 

@@ -340,3 +340,98 @@ export const ComputerMenu: React.FC<{
         </div>
     )
 }
+
+/** LH1-B: the look of a chip in the Computer bar */
+const portChipClass =
+    'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] border border-[#383736] px-[9px] font-mono text-[11.5px] text-[#EDEDEF] whitespace-nowrap hover:bg-[#2A2A2A] transition-colors cursor-pointer outline-none focus-visible:bg-[#2A2A2A]'
+
+/**
+ * LH1-B: the apps that run on a port, as chips in the Computer bar: "Port: 3000" and an
+ * arrow. A click opens the app in a new tab of the user's own browser. Two apps are two
+ * chips; three or more are one chip, "Ports: 3", that opens a flat list of the ports
+ */
+export const ComputerPortChips: React.FC<{
+    ports: number[]
+    /** opens the app of one port in the user's browser */
+    onOpen: (port: number) => void
+}> = ({ ports, onOpen }) => {
+    const [isOpen, setIsOpen] = React.useState(false)
+    const menuRef = React.useRef<HTMLDivElement | null>(null)
+    const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+    const close = React.useCallback(() => setIsOpen(false), [])
+    const isList = ports.length >= 3
+    const isListOpen = isOpen && isList
+
+    React.useEffect(() => {
+        if (!isListOpen) return
+        const onDown = (event: MouseEvent) => {
+            const target = event.target as Node
+            if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) close()
+        }
+        document.addEventListener('mousedown', onDown)
+        return () => document.removeEventListener('mousedown', onDown)
+    }, [isListOpen, close])
+    useMenuKeys(isListOpen, menuRef, triggerRef, close)
+
+    if (ports.length === 0) return null
+    if (!isList) {
+        return (
+            <>
+                {ports.map((port) => (
+                    <button
+                        key={port}
+                        type="button"
+                        data-testid={`computer-port-${port}`}
+                        aria-label={`Open the app on port ${port} in your browser`}
+                        onClick={() => onOpen(port)}
+                        className={portChipClass}
+                    >
+                        Port: {port} <span aria-hidden>↗</span>
+                    </button>
+                ))}
+            </>
+        )
+    }
+    return (
+        <div className="relative flex shrink-0">
+            <button
+                ref={triggerRef}
+                type="button"
+                data-testid="computer-ports"
+                aria-haspopup="menu"
+                aria-expanded={isListOpen}
+                onClick={() => setIsOpen((open) => !open)}
+                className={cn(portChipClass, isListOpen && 'bg-[#2A2A2A]')}
+            >
+                Ports: {ports.length}
+            </button>
+            {isListOpen && (
+                <div
+                    ref={menuRef}
+                    role="menu"
+                    aria-label="Ports"
+                    className={cn('absolute right-0 top-8', sessionMenuPanelClass, 'z-50')}
+                >
+                    {ports.map((port) => (
+                        <button
+                            key={port}
+                            type="button"
+                            role="menuitem"
+                            data-testid={`computer-port-${port}`}
+                            onClick={() => {
+                                onOpen(port)
+                                close()
+                            }}
+                            className={menuRowClass}
+                        >
+                            <span className="truncate">Port: {port}</span>
+                            <span aria-hidden className="ml-auto text-[#8E8D8C]">
+                                ↗
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    )
+}

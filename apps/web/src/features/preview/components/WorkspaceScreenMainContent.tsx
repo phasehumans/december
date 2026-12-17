@@ -17,10 +17,13 @@ import type { GeneratedProjectFile, PreviewSessionStatus } from '@/features/prev
 import type { BackendProjectVersionSummary } from '@/features/sessions/api/session'
 
 import { useAppStore } from '@/app/store'
+import { isOwnKeysTarget } from '@/features/navigation/hooks/useAppShortcuts'
 import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useArtifactsCount } from '@/features/preview/hooks/useSessionArtifacts'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
+import { useUnseenTabCounts } from '@/features/preview/hooks/useUnseenTabCounts'
 import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
+import { recallSessionTab, rememberSessionTab } from '@/features/preview/lib/workspaceLayout'
 import {
     clearWorkspaceTabRequest,
     onWorkspaceTabRequest,
@@ -69,9 +72,8 @@ interface WorkspaceScreenMainContentProps {
     isChatCollapsed?: boolean
 }
 
-// the tab each session was on. closing the panel unmounts it, so the tab is kept here and
-// the panel opens on it again
-const lastTabs = new Map<string, WorkspaceTabId>()
+/** a tab that shows: its content fades in over 120 ms (WK4-B). only opacity moves */
+const SHOWN_TAB_CLASS = 'flex-1 min-h-0 flex flex-col w-full h-full animate-tab-in'
 
 export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProps> = ({
     headerActions,
@@ -91,13 +93,21 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     onAddToChat,
     onSendToChat,
     isChatCollapsed = false,
+    isPreviewCollapsed = false,
 }) => {
     const sessionId = projectId || previewSession?.previewId || undefined
     const [activeTab, setActiveTab] = React.useState<WorkspaceTabId>(
-        () => (sessionId && lastTabs.get(sessionId)) || 'changes'
+        () => (sessionId && recallSessionTab(sessionId)) || 'changes'
     )
+    // another session opened in the same screen: it shows its own last tab, and the tab of
+    // the session before is not written over it
+    const [tabSessionId, setTabSessionId] = React.useState(sessionId)
+    if (tabSessionId !== sessionId) {
+        setTabSessionId(sessionId)
+        if (tabSessionId && sessionId) setActiveTab(recallSessionTab(sessionId) || 'changes')
+    }
     React.useEffect(() => {
-        if (sessionId) lastTabs.set(sessionId, activeTab)
+        if (sessionId) rememberSessionTab(sessionId, activeTab)
     }, [sessionId, activeTab])
     const initialMountRef = React.useRef(true)
     const prevFilePathRef = React.useRef<string | null>(activeGeneratedFilePath || null)
@@ -183,6 +193,41 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     // Test the app and Open on the computer (computerOpen.ts) wake it
     const pickTab = React.useCallback((tab: WorkspaceTabId) => setActiveTab(tab), [])
 
+    // WK7-B: the count of Changes or Artifacts stays light when it grew while another tab
+    // was open, until its tab is opened
+    const unseenTabs = useUnseenTabCounts(
+        shownTab,
+        { changes: workspaceCounts.changes, artifacts: artifactCount },
+        sessionId
+    )
+
+    // WK1-B: Alt 1 to 6 open the tabs in their order. the editor and the terminal keep
+    // every key while they have the focus
+    React.useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || event.repeat || event.isComposing) return
+            if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+            if (readIsPhone() || isOwnKeysTarget(event.target)) return
+            // a panel that is on its way out takes no keys: the screen opens a new one
+            if (isPreviewCollapsed) return
+            const digit = /^Digit([1-6])$/.exec(event.code)
+            const tab = digit ? openTabs[Number(digit[1]) - 1] : undefined
+            if (!tab) return
+            event.preventDefault()
+            setActiveTab(tab)
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [openTabs, isPreviewCollapsed])
+
+    // WK5-B: a list that has scrolled fades out under the tab row. scroll events do not
+    // bubble, so the panel catches them on their way down
+    const markScrolled = React.useCallback((event: React.UIEvent<HTMLDivElement>) => {
+        const scroller = event.target
+        if (!(scroller instanceof HTMLElement) || !scroller.hasAttribute('data-soft-edge')) return
+        scroller.toggleAttribute('data-scrolled', scroller.scrollTop > 2)
+    }, [])
+
     // a pull request row, a chat row or the /diff command asked for a tab. the pull request
     // tab waits until the session's pull request is loaded. on a phone the phone tabs show
     // Changes, Artifacts, the Editor and the Terminal, so they take those requests
@@ -240,6 +285,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         // P1-B: the workspace is a rounded panel on the page, apart from the chat
         <div
             data-testid="workspace-panel"
+            onScrollCapture={markScrolled}
             className={cn(
                 'flex-1 flex flex-col min-w-0 min-h-0 mt-1.5 mr-2 mb-2 rounded-xl border border-[#232323] bg-[var(--ws-bg,#191919)] relative overflow-hidden',
                 isChatCollapsed && 'ml-2'
@@ -254,6 +300,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     availablePrs={availablePrs}
                     counts={tabCounts}
                     live={liveTabs}
+                    unseen={unseenTabs}
                 />
 
                 {headerActions}
@@ -271,13 +318,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     />
                 )}
 
-                <div
-                    className={
-                        shownTab === 'desktop'
-                            ? 'flex-1 min-h-0 flex flex-col w-full h-full'
-                            : 'hidden'
-                    }
-                >
+                <div className={shownTab === 'desktop' ? SHOWN_TAB_CLASS : 'hidden'}>
                     <DesktopWorkspace
                         sessionId={previewSession?.previewId || projectId || undefined}
                         isGenerating={isGenerating}
@@ -298,14 +339,12 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
             </ComputerStreamProvider>
 
             {shownTab === 'changes' && (
-                <ChangesWorkspace focus={changesFocus} onFocusApplied={handleFocusApplied} />
+                <div className={SHOWN_TAB_CLASS}>
+                    <ChangesWorkspace focus={changesFocus} onFocusApplied={handleFocusApplied} />
+                </div>
             )}
 
-            <div
-                className={
-                    shownTab === 'shell' ? 'flex-1 min-h-0 flex flex-col w-full h-full' : 'hidden'
-                }
-            >
+            <div className={shownTab === 'shell' ? SHOWN_TAB_CLASS : 'hidden'}>
                 <TerminalWorkspace
                     previewSessionId={previewSession?.previewId || projectId}
                     generatedFiles={generatedFiles}
@@ -318,29 +357,29 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
             </div>
 
             {shownTab === 'artifacts' && (
-                <ArtifactsWorkspace
-                    sessionId={sessionId}
-                    request={artifactRequest}
-                    onRequestApplied={handleArtifactRequestApplied}
-                    onAskAgent={onAskAgent}
-                    isWorking={isGenerating}
-                />
+                <div className={SHOWN_TAB_CLASS}>
+                    <ArtifactsWorkspace
+                        sessionId={sessionId}
+                        request={artifactRequest}
+                        onRequestApplied={handleArtifactRequestApplied}
+                        onAskAgent={onAskAgent}
+                        isWorking={isGenerating}
+                    />
+                </div>
             )}
 
             {shownTab === 'pull_requests' && (
-                <PullRequestsWorkspace
-                    sessionId={previewSession?.previewId || projectId || undefined}
-                    branch={sessionBranch}
-                    onSendToChat={onSendToChat}
-                />
+                <div className={SHOWN_TAB_CLASS}>
+                    <PullRequestsWorkspace
+                        sessionId={previewSession?.previewId || projectId || undefined}
+                        branch={sessionBranch}
+                        onSendToChat={onSendToChat}
+                    />
+                </div>
             )}
 
             {/* kept in the page while other tabs show, so unsaved text stays */}
-            <div
-                className={
-                    shownTab === 'editor' ? 'flex-1 min-h-0 flex flex-col w-full h-full' : 'hidden'
-                }
-            >
+            <div className={shownTab === 'editor' ? SHOWN_TAB_CLASS : 'hidden'}>
                 <LazyEditorWorkspace
                     sessionId={previewSession?.previewId || projectId || undefined}
                     request={editorRequest}

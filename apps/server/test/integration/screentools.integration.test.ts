@@ -197,12 +197,13 @@ describe('screen tools routes', () => {
             expect(size.status).toBe(400)
             for (const body of [
                 { width: 1284, height: 800, source: 'tab' },
-                { width: 1016, height: 800, source: 'tab' },
+                // ZM1-C: under 800 x 500
+                { width: 792, height: 800, source: 'tab' },
                 { width: 1608, height: 800, source: 'tab' },
                 // TK1-B: the user picks no size of their own any more
                 { width: 1280, height: 800, source: 'user' },
                 { size: '1280x800' },
-                { width: 1280, height: 632, source: 'tab' },
+                { width: 1280, height: 496, source: 'tab' },
                 { width: 1280, height: 1208, source: 'tab' },
                 { width: 1280, height: 800, source: 'agent' },
                 { width: 1280.5, height: 800, source: 'tab' },

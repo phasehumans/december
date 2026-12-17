@@ -3,6 +3,7 @@ import React from 'react'
 import { screenAPI } from '@/features/preview/api/screen'
 import {
     SCREEN_SIZE_SLACK_PX,
+    markTabResize,
     screenSizeOf,
     tabScreenSize,
     updateComputerScreen,
@@ -16,6 +17,8 @@ export const sendScreenSize = async (
     sessionId: string,
     size: { width: number; height: number }
 ) => {
+    // ZM2-B: the tab's own resize: a stream that closes for it shows no reconnect
+    markTabResize(sessionId)
     const result = await screenAPI.setSize(sessionId, size)
     const saved = screenSizeOf(result)
     if (saved) updateComputerScreen(sessionId, { size: saved })
@@ -23,71 +26,56 @@ export const sendScreenSize = async (
 }
 
 /**
- * SZ1-C + RN5-B: the screen takes the Computer tab's shape, but only at the moments named by
- * `fitKey` (the tab opens, full screen starts or ends, Pop out opens). A divider drag or an
- * opened chat only scales the picture: a resize of the sandbox screen redraws every window
- * and looks like a reconnect. 1 s after such a moment the tab's size goes to the server, only
- * while `enabled` (the screen is live, the tab shows, not a phone), and only when it is more
- * than 16 px away from the screen's size now. TK1-B: the user picks no size of their own
+ * SZ1-C + ZM1-C + ZM2-B: the screen takes the Computer tab's own size. 1 s after the stage
+ * stops changing size (the tab opens, a divider drag ends, the window is resized, full screen
+ * starts or ends) the tab's size goes to the server once, only while `enabled` (the screen is
+ * live, the tab shows, not a phone, no step picture is open), and only when it is more than
+ * 16 px away from the screen's size now. While the stage still changes, the picture only
+ * scales (noVNC scaleViewport). A size the server did not take is not asked again until the
+ * stage changes again. TK1-B: the user picks no size of their own
  */
 export const useScreenFit = ({
     sessionId,
     enabled,
     stage,
     current,
-    fitKey,
     widest,
 }: {
     sessionId: string | null | undefined
     enabled: boolean
     stage: { width: number; height: number }
     current: { width: number; height: number }
-    /** changes when the screen may take the tab's shape again (RN5-B) */
-    fitKey: string
-    /** SP5-B: the widest screen to ask for (1280 in the tab, 1600 in full screen) */
+    /** SP5-B: the widest screen to ask for (1280 in the tab, 1600 in full screen and Pop out) */
     widest?: number
 }) => {
     const target = tabScreenSize(stage, widest)
     const targetWidth = target?.width ?? 0
     const targetHeight = target?.height ?? 0
-    // the newest values, read when the wait ends: the stage may still move during it
-    const latestRef = React.useRef({ targetWidth, targetHeight, current })
+    // the screen's size now, read when the wait ends
+    const currentRef = React.useRef(current)
     React.useEffect(() => {
-        latestRef.current = { targetWidth, targetHeight, current }
-    }, [targetWidth, targetHeight, current])
-    // the fit moment already served, so a later change of the stage sends nothing
-    const servedRef = React.useRef<string | null>(null)
+        currentRef.current = current
+    }, [current])
     const canSend = Boolean(sessionId && enabled && targetWidth > 0 && targetHeight > 0)
-    const key = `${sessionId ?? ''}:${fitKey}`
 
-    // a new fit moment (the tab hides, or shows again) ends the one served: a tab that was
-    // hidden and comes back at another size fits again. A drop of the stream changes no key
-    const lastKeyRef = React.useRef(key)
-    React.useEffect(() => {
-        if (lastKeyRef.current === key) return
-        lastKeyRef.current = key
-        servedRef.current = null
-    }, [key])
-
+    // every change of the wanted size starts the wait again, so a drag sends nothing until
+    // it has stopped for 1 s
     React.useEffect(() => {
         if (!canSend || !sessionId) return
-        if (servedRef.current === key) return
         const timer = setTimeout(() => {
-            servedRef.current = key
-            const now = latestRef.current
+            const now = currentRef.current
             const isFar =
-                Math.abs(now.targetWidth - now.current.width) > SCREEN_SIZE_SLACK_PX ||
-                Math.abs(now.targetHeight - now.current.height) > SCREEN_SIZE_SLACK_PX
+                Math.abs(targetWidth - now.width) > SCREEN_SIZE_SLACK_PX ||
+                Math.abs(targetHeight - now.height) > SCREEN_SIZE_SLACK_PX
             if (!isFar) return
-            sendScreenSize(sessionId, {
-                width: now.targetWidth,
-                height: now.targetHeight,
-            }).catch((error: unknown) => {
-                console.warn('[computer] could not fit the screen to the tab', error)
-            })
+            sendScreenSize(sessionId, { width: targetWidth, height: targetHeight }).catch(
+                (error: unknown) => {
+                    console.warn('[computer] could not fit the screen to the tab', error)
+                }
+            )
         }, SCREEN_FIT_WAIT_MS)
         return () => clearTimeout(timer)
-    }, [canSend, sessionId, key])
+    }, [canSend, sessionId, targetWidth, targetHeight])
 
     return { target }
 }

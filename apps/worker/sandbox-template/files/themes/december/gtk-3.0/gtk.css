@@ -73,6 +73,14 @@ menu separator {
     font-weight: 600;
 }
 
+/* LG1-D: the December button has no icon. Its image is the empty december-blank (the
+   plugin always shows an image, 16 px wide): this takes its room away, so the word starts
+   where the icon did */
+#applicationmenu-button image {
+    margin-left: -16px;
+    opacity: 0;
+}
+
 .xfce4-panel.background label {
     color: inherit;
 }

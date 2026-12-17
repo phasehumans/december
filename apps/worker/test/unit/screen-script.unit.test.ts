@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { SCREEN_SIZE_LIMITS } from '@december/shared'
 import { afterAll, describe, expect, it } from 'bun:test'
 
 const SCRIPT = join(import.meta.dir, '../../sandbox-template/files/bin/december-screen')
@@ -64,6 +65,52 @@ describe('december-screen: a screen to watch (IN3-A, RC2-A)', () => {
         const arrow = body.indexOf('xsetroot -cursor_name left_ptr')
         expect(arrow).toBeGreaterThan(body.indexOf('wait_for 100 xdpyinfo'))
         expect(arrow).toBeLessThan(body.indexOf('launch wm xfwm4'))
+    })
+})
+
+// ZM1-C: the smallest screen is 800 x 500 (before: 1024 x 640), the largest 1600 x 1200
+describe('december-screen: the sizes it takes (ZM1-C)', () => {
+    const allowed = (size: string) =>
+        spawnSync('bash', [
+            '-c',
+            `${functionBody('allowed_size')}\n}\nallowed_size "$1"`,
+            'x',
+            size,
+        ]).status === 0
+
+    it.skipIf(spawnSync('sh', ['-c', 'command -v bash']).status !== 0)(
+        'takes multiples of 8 from 800 x 500 to 1600 x 1200',
+        () => {
+            for (const size of ['800x504', '824x648', '1024x640', '1024x768', '1600x1200']) {
+                expect(allowed(size)).toBe(true)
+            }
+            for (const size of [
+                '792x600',
+                '800x496',
+                // 500 is no multiple of 8: the first height is 504
+                '800x500',
+                '1608x800',
+                '1280x1208',
+                '1284x800',
+                '80x50',
+                '',
+            ]) {
+                expect(allowed(size)).toBe(false)
+            }
+        }
+    )
+
+    it('says the same limits in its usage text as the shared limits', () => {
+        const { minWidth, maxWidth, minHeight, maxHeight, step } = SCREEN_SIZE_LIMITS
+        expect(source).toContain(
+            `(W ${minWidth}-${maxWidth}, H ${minHeight}-${maxHeight}, multiples of ${step})`
+        )
+        expect(source).toContain(`any W ${minWidth}..${maxWidth}, H ${minHeight}..${maxHeight}`)
+        const body = functionBody('allowed_size')
+        expect(body).toContain(`[ "$w" -ge ${minWidth} ] && [ "$w" -le ${maxWidth} ]`)
+        expect(body).toContain(`[ "$h" -ge ${minHeight} ] && [ "$h" -le ${maxHeight} ]`)
+        // the start size stays 1024 x 768
+        expect(source).toContain('WIDTH=1024\nHEIGHT=768')
     })
 })
 

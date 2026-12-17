@@ -211,7 +211,7 @@ export const PullRequestCard: React.FC<{ pullRequest: ChatPullRequest }> = ({ pu
                         href={url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer transition-colors"
+                        className="btn-press shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer"
                     >
                         View on {GIT_HOST_LABELS[host]}
                     </a>
@@ -219,7 +219,7 @@ export const PullRequestCard: React.FC<{ pullRequest: ChatPullRequest }> = ({ pu
                 <button
                     type="button"
                     onClick={() => requestWorkspaceTab('pull_requests')}
-                    className="text-[12.5px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer"
+                    className="btn-press text-[12.5px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer"
                 >
                     Open tab
                 </button>

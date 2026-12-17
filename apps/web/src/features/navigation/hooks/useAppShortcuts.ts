@@ -33,7 +33,7 @@ const isTypingTarget = (target: EventTarget | null) => {
 }
 
 /** the code editor and the terminal own their keys while focused */
-const isOwnKeysTarget = (target: EventTarget | null) => {
+export const isOwnKeysTarget = (target: EventTarget | null) => {
     const el = target as HTMLElement | null
     if (!el || typeof el.closest !== 'function') return false
     return Boolean(el.closest('.cm-editor, .xterm'))

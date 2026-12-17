@@ -1016,6 +1016,9 @@ describe('the look (round 2: U2-U10)', () => {
     test('U2 + U10: pills scroll sideways; the picked tab scrolls into view; the edge fades', async () => {
         const scrolled: string[] = []
         const proto = HTMLElement.prototype as { scrollIntoView?: unknown }
+        // the method lives on Element: putting it "back" on HTMLElement would leave a copy
+        // there that hides what later test files put on Element.prototype
+        const hadOwn = Object.prototype.hasOwnProperty.call(proto, 'scrollIntoView')
         const before = proto.scrollIntoView
         proto.scrollIntoView = function (this: HTMLElement) {
             if (this.dataset.tabPath) scrolled.push(this.dataset.tabPath)
@@ -1053,7 +1056,8 @@ describe('the look (round 2: U2-U10)', () => {
             fireEvent.scroll(strip)
             await waitFor(() => expect(strip.getAttribute('data-more')).toBeNull())
         } finally {
-            proto.scrollIntoView = before
+            if (hadOwn) proto.scrollIntoView = before
+            else delete proto.scrollIntoView
         }
     })
 })

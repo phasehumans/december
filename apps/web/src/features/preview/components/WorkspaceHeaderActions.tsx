@@ -433,6 +433,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
             {showStatus && onTogglePreview && (
                 <Tooltip
                     content={isPreviewCollapsed ? 'Show workspace' : 'Hide workspace'}
+                    shortcut="Ctrl \\"
                     position="bottom"
                     align="end"
                 >

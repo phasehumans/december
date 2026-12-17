@@ -2,6 +2,7 @@ import { prisma } from '@december/database'
 import {
     machinePausingKey,
     parseScreenError,
+    parseScreenMachineState,
     parseScreenSizeState,
     parseScreenSleep,
     parseScreenState,
@@ -15,6 +16,7 @@ import { AppError } from '../../shared/appError'
 
 import type { SaveScreenSize, ScreenNoticeBlock, ScreenSession, ScreenTicket } from './screen.types'
 import type {
+    ScreenMachineState,
     ScreenSizeState,
     ScreenSleepState,
     ScreenStartErrorState,
@@ -183,6 +185,11 @@ export async function saveScreenSize(data: SaveScreenSize): Promise<ScreenSizeSt
     return value
 }
 
+/** the facts the worker read on the computer at a screen start (LB1-E), or null */
+export async function readMachine(sessionId: string): Promise<ScreenMachineState | null> {
+    return parseScreenMachineState(await redis().get(screenKeys.machine(sessionId)))
+}
+
 export async function saveTimeZone(sessionId: string, tz: string): Promise<void> {
     await redis().set(screenKeys.timeZone(sessionId), tz, 'EX', SCREEN_STATE_TTL_SECONDS * 7)
 }
@@ -209,6 +216,7 @@ export const screenRepository = {
     takeTicket,
     readScreenSize,
     saveScreenSize,
+    readMachine,
     saveTimeZone,
     duplicateSubscriber,
 }

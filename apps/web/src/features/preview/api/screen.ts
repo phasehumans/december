@@ -16,6 +16,19 @@ export interface ScreenSizeInfo {
     height: number
 }
 
+/**
+ * LB1-E: the machine, read from the computer itself (never typed into the app). `os` is the
+ * system's own pretty name ("Ubuntu 24.04.1 LTS"), `osId` its id ("ubuntu", "debian"),
+ * `startedAt` the ISO time of the last start or wake. A part that is not known is null
+ */
+export interface ScreenMachine {
+    os: string | null
+    osId: string | null
+    cpuCount: number | null
+    memoryMb: number | null
+    startedAt: string | null
+}
+
 /** one file in the screen's ~/Downloads */
 export interface ScreenDownload {
     name: string
@@ -42,6 +55,8 @@ export const screenAPI = {
             reason?: 'pause'
             /** the screen's size now (SZ1-C) */
             size?: ScreenSizeInfo
+            /** LB1-E: the machine; an older server does not send it */
+            machine?: Partial<ScreenMachine> | null
         }>(`/session/${enc(sessionId)}/screen`),
 
     /** starts the desktop; the steps come as ScreenStatus events */

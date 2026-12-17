@@ -4,6 +4,7 @@ import {
     createRfbInputFilter,
     parseScreenWsPath,
     rfbClientMessageLength,
+    toScreenMachine,
     toScreenUpstreamUrl,
     toScreenWsPath,
 } from '../../src/modules/screen/screen.utils'
@@ -139,5 +140,75 @@ describe('screen paths', () => {
         expect(toScreenUpstreamUrl('6080-abc.e2b.app', null)).toBe(
             'wss://6080-abc.e2b.app/websockify'
         )
+    })
+})
+
+// LB1-E: every word of the Computer bar is read from the real computer, or it is null
+describe('toScreenMachine', () => {
+    const startedAt = new Date('2026-12-17T10:00:00.000Z')
+    const session = {
+        id: 's1',
+        vmId: 'sbx-1',
+        sandboxStatus: 'RUNNING',
+        sandboxStartedAt: startedAt,
+    }
+    const saved = {
+        sandboxId: 'sbx-1',
+        os: 'Ubuntu 24.04.1 LTS',
+        osId: 'ubuntu',
+        cpuCount: 2,
+        memoryMb: 981,
+        at: 1,
+    }
+
+    it('gives the saved facts of this sandbox and the last start or wake', () => {
+        expect(toScreenMachine({ saved, session })).toEqual({
+            os: 'Ubuntu 24.04.1 LTS',
+            osId: 'ubuntu',
+            cpuCount: 2,
+            memoryMb: 981,
+            startedAt: '2026-12-17T10:00:00.000Z',
+        })
+    })
+
+    it('a computer that never reported is all null, never a guess', () => {
+        expect(toScreenMachine({ saved: null, session })).toEqual({
+            os: null,
+            osId: null,
+            cpuCount: null,
+            memoryMb: null,
+            startedAt: '2026-12-17T10:00:00.000Z',
+        })
+        expect(
+            toScreenMachine({ saved: null, session: { ...session, sandboxStartedAt: null } })
+                .startedAt
+        ).toBeNull()
+    })
+
+    it("facts of another sandbox are not this computer's", () => {
+        const other = toScreenMachine({ saved: { ...saved, sandboxId: 'older' }, session })
+        expect(other.os).toBeNull()
+        expect(other.cpuCount).toBeNull()
+    })
+
+    it('a part that was not read stays null next to the parts that were', () => {
+        const part = toScreenMachine({ saved: { ...saved, os: null, memoryMb: null }, session })
+        expect(part).toMatchObject({ os: null, osId: 'ubuntu', cpuCount: 2, memoryMb: null })
+    })
+
+    it('no start time while the computer does not run', () => {
+        for (const sandboxStatus of ['PAUSED', 'STARTING', 'STOPPED', null]) {
+            const machine = toScreenMachine({ saved, session: { ...session, sandboxStatus } })
+            expect(machine.startedAt).toBeNull()
+            // the facts of a paused computer are still true
+            expect(machine.os).toBe('Ubuntu 24.04.1 LTS')
+        }
+        expect(toScreenMachine({ saved, session: { ...session, vmId: null } })).toEqual({
+            os: null,
+            osId: null,
+            cpuCount: null,
+            memoryMb: null,
+            startedAt: null,
+        })
     })
 })

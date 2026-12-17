@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- the thin bar at the top (TB1-C): Apps (HS6-A), CPU and memory, date and time. The open
-     windows are in the dock, which december-desktop draws -->
+<!-- the thin bar at the top (TB1-C): December (the list of apps, HS6-A), CPU and memory, date
+     and time. The open windows are in the dock, which december-desktop draws.
+     LG1-D + LG3-A: the left button is the word "December" with no icon. The applicationsmenu
+     plugin has no setting for "no icon" (an empty button-icon gives its default icon, and its
+     image is always shown), so button-icon is december-blank, an empty picture, and gtk.css
+     of the december theme takes away the room it holds.
+     A change here is a change of the look: bump LOOK_NUMBER (apps/worker/src/screen-look.ts) -->
 <channel name="xfce4-panel" version="1.0">
   <property name="configver" type="int" value="2"/>
   <property name="panels" type="array">
@@ -26,8 +31,8 @@
   </property>
   <property name="plugins" type="empty">
     <property name="plugin-1" type="string" value="applicationsmenu">
-      <property name="button-title" type="string" value="Apps"/>
-      <property name="button-icon" type="string" value="december-apps"/>
+      <property name="button-title" type="string" value="December"/>
+      <property name="button-icon" type="string" value="december-blank"/>
       <property name="show-button-title" type="bool" value="true"/>
       <property name="custom-menu" type="bool" value="true"/>
       <property name="custom-menu-file" type="string" value="/etc/xdg/menus/december-apps.menu"/>
