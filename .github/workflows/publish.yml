@@ -64,8 +64,12 @@ jobs:
               shell: bash
               run: |
                   expected="$(node -p "require('./apps/cli/package.json').version")"
-                  (cd served && python3 -m http.server 8791 >/dev/null 2>&1 &)
-                  sleep 2
+                  # Bound to loopback only: on the Intel Mac runner a server on all addresses is not reachable.
+                  (cd served && python3 -m http.server 8791 --bind 127.0.0.1 >/dev/null 2>&1 &)
+                  for i in 1 2 3 4 5 6 7 8 9 10; do
+                      curl -s -o /dev/null --max-time 2 http://127.0.0.1:8791/ && break
+                      sleep 1
+                  done
                   export HOME="$RUNNER_TEMP/home"
                   mkdir -p "$HOME"
                   DECEMBER_DOWNLOAD_BASE=http://127.0.0.1:8791 bash apps/docs/public/install.sh
