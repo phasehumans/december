@@ -2,9 +2,10 @@ import React from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useSuperCrewIntro, type SuperCrewIntro } from '../hooks/useSuperCrewIntro'
-import { INTRO_STEPS, WORK_TAGS } from '../lib/intro'
+import { INTRO_STEPS } from '../lib/intro'
 
 import { CheckInPicture } from './intro/CheckInPicture'
+import { CrewCard, CrewHeads, LiveNote } from './intro/CrewRow'
 import { GoalPicture } from './intro/GoalPicture'
 import { OfficeBackdrop, OfficePicture } from './intro/OfficePicture'
 import { WorkPicture } from './intro/WorkPicture'
@@ -90,37 +91,32 @@ const primary =
 /** the phone buttons: full width, 40 tall */
 const phoneButton = 'h-10 w-full rounded-[10px] text-[14px]'
 
+/** the first and the last screen show the live office, with the crew in it */
+const hasOffice = ({ name }: SuperCrewIntro) => name === 'meet' || name === 'join'
+
 /** the picture of the current screen; each one fades in when its screen opens (G3) */
-const Picture: React.FC<{ intro: SuperCrewIntro; isPhone: boolean; fadeTo: string }> = ({
-    intro,
-    isPhone,
-    fadeTo,
-}) => {
-    const { name, goalIndex, pickGoal } = intro
+const Picture: React.FC<{ intro: SuperCrewIntro; isPhone: boolean }> = ({ intro, isPhone }) => {
+    const { name, goalIndex, pickGoal, follow, toggleFollow } = intro
+    const office = hasOffice(intro)
     return (
         <>
-            {(name === 'goal' || name === 'work' || name === 'checkin') && (
-                <OfficeBackdrop isPhone={isPhone} />
-            )}
+            {!office && <OfficeBackdrop />}
             <div
-                key={name}
+                // meet and join are the same live office, so it goes on when the step changes
+                key={office ? 'office' : name}
                 className="absolute inset-0 animate-chat-row-in motion-reduce:animate-none"
             >
-                {name === 'meet' && <OfficePicture isPhone={isPhone} tagText={WORK_TAGS} />}
+                {office && (
+                    <OfficePicture isPhone={isPhone} follow={follow} onPick={toggleFollow} />
+                )}
                 {name === 'goal' && (
                     <GoalPicture isPhone={isPhone} goalIndex={goalIndex} onPick={pickGoal} />
                 )}
                 {name === 'work' && <WorkPicture isPhone={isPhone} />}
                 {name === 'checkin' && <CheckInPicture isPhone={isPhone} />}
-                {name === 'join' && <OfficePicture isPhone={isPhone} faded />}
             </div>
-            {/* the picture runs into the card instead of ending on a line (G2) */}
-            <div
-                className={cn(
-                    'pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-14 bg-gradient-to-b from-transparent',
-                    fadeTo
-                )}
-            />
+            {name === 'meet' && <LiveNote isPhone={isPhone} />}
+            {office && follow && <CrewCard key={follow} role={follow} />}
         </>
     )
 }
@@ -129,16 +125,19 @@ const Heading: React.FC<{ intro: SuperCrewIntro }> = ({ intro }) => {
     const { name, joined, onLast, text, joinFailed } = intro
     return (
         <div key={`${name}-${joined}`}>
-            <h1
-                className={cn(
-                    pageTitleClass,
-                    'mb-0 leading-[1.25] animate-chat-rise motion-reduce:animate-none'
-                )}
-            >
-                {onLast && joined && <DrawnCheck />}
-                {text.title}
-            </h1>
-            <p className="mt-1 text-[13px] leading-[1.5] text-[#8F8E8D] animate-chat-rise [animation-delay:50ms] motion-reduce:animate-none">
+            <div className="flex min-h-8 flex-wrap items-center gap-x-2">
+                <h1
+                    className={cn(
+                        pageTitleClass,
+                        'mb-0 leading-[1.25] animate-chat-rise motion-reduce:animate-none'
+                    )}
+                >
+                    {onLast && joined && <DrawnCheck />}
+                    {text.title}
+                </h1>
+                {name === 'meet' && <CrewHeads follow={intro.follow} onPick={intro.toggleFollow} />}
+            </div>
+            <p className="text-[13px] leading-[1.5] text-[#8F8E8D] animate-chat-rise [animation-delay:50ms] motion-reduce:animate-none">
                 {text.line}
             </p>
             {joinFailed && onLast && !joined && (
@@ -222,7 +221,7 @@ export const SuperCrewPhoneBody: React.FC<{ intro: SuperCrewIntro }> = ({ intro 
                 onPointerDown={onPointerDown}
                 onPointerUp={onPointerUp}
             >
-                <Picture intro={intro} isPhone fadeTo="to-[#1E1E1E]" />
+                <Picture intro={intro} isPhone />
             </div>
             <div className="px-5 pb-[14px] pt-1.5">
                 <Heading intro={intro} />
@@ -305,25 +304,39 @@ const DesktopSuperCrew: React.FC = () => {
         ) : null
 
     return (
-        <div className="relative flex h-full w-full flex-1 overflow-y-auto bg-background font-sans no-scrollbar">
+        // the card is 720 wide (S2), so one office pixel is two screen pixels. it shrinks with
+        // the window's width and height, so Continue is always in view (Q5-a). every screen has the
+        // same height
+        <div className="relative h-full w-full flex-1 bg-background font-sans [container-type:size]">
             <style>{KEYFRAMES}</style>
-            <div className="m-auto w-full max-w-[600px] px-6 py-10">
-                <div className="relative overflow-hidden rounded-[14px] border border-[#262626] bg-[#1A1A1A]">
-                    <div className="relative h-[300px] overflow-hidden bg-[#1A1A1A]">
-                        <Picture intro={intro} isPhone={false} fadeTo="to-[#1A1A1A]" />
-                    </div>
-                    <div className="px-5 pb-4 pt-[18px]">
-                        <Heading intro={intro} />
-                        <div className="mt-[18px] flex items-center gap-1.5">
-                            <div className="flex-1">{segmentsOf(intro)}</div>
-                            {canBack && (
-                                <button type="button" onClick={back} className={ghost}>
-                                    Back
-                                </button>
-                            )}
-                            {replayButton}
-                            {primaryButton}
+            <div className="flex h-full overflow-y-auto no-scrollbar">
+                <div
+                    className="m-auto shrink-0 overflow-hidden rounded-[14px] border border-[#262626] bg-[#1A1A1A]"
+                    style={{
+                        width: 'max(460px, min(720px, 100cqw - 48px, (100cqh - 140px) * 360 / 190))',
+                    }}
+                >
+                    <div className="relative">
+                        {/* gives the picture its height: the office's shape */}
+                        <div className="aspect-[360/190]" />
+                        <div className="absolute inset-0 flex flex-col">
+                            <div className="relative min-h-0 flex-1 overflow-hidden">
+                                <Picture intro={intro} isPhone={false} />
+                            </div>
                         </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 px-5 pb-4 pt-2.5">
+                        <div className="min-w-0 flex-1">
+                            <Heading intro={intro} />
+                        </div>
+                        <div className="mr-2">{segmentsOf(intro)}</div>
+                        {canBack && (
+                            <button type="button" onClick={back} className={ghost}>
+                                Back
+                            </button>
+                        )}
+                        {replayButton}
+                        {primaryButton}
                     </div>
                 </div>
             </div>

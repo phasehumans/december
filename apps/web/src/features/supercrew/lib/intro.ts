@@ -3,7 +3,7 @@
 // will do, drawn in December's own styles; none of it is real data.
 
 import type { WaitlistGoal } from '../api/waitlist'
-import type { Role } from '../office/officeEngine'
+import type { CrewRole } from '../office/crewArt'
 
 export const INTRO_STEPS = ['meet', 'goal', 'work', 'checkin', 'join'] as const
 export type IntroStep = (typeof INTRO_STEPS)[number]
@@ -36,15 +36,23 @@ export const clampStep = (step: number): number => Math.min(LAST_STEP, Math.max(
 export const goalToSend = (chosen: boolean, index: number): WaitlistGoal | undefined =>
     chosen ? GOALS[index]?.id : undefined
 
-export type CrewName = 'planner' | 'backend' | 'frontend' | 'reviewer' | 'ops' | 'biscuit'
+export type CrewName =
+    | 'planner'
+    | 'backend'
+    | 'frontend'
+    | 'reviewer'
+    | 'tester'
+    | 'ops'
+    | 'security'
 
-export const ROLE_OF: Record<CrewName, Role> = {
+export const ROLE_OF: Record<CrewName, CrewRole> = {
     planner: 'plan',
     backend: 'backend',
     frontend: 'frontend',
     reviewer: 'review',
+    tester: 'test',
     ops: 'ops',
-    biscuit: 'dog',
+    security: 'security',
 }
 
 export const GOALS: { id: WaitlistGoal; label: string; crew: [CrewName, string][] }[] = [
@@ -65,6 +73,7 @@ export const GOALS: { id: WaitlistGoal; label: string; crew: [CrewName, string][
             ['backend', 'Fixes server bugs'],
             ['frontend', 'Fixes UI bugs'],
             ['reviewer', 'Reviews each fix'],
+            ['tester', 'Tries each fix in a browser'],
         ],
     },
     {
@@ -80,6 +89,7 @@ export const GOALS: { id: WaitlistGoal; label: string; crew: [CrewName, string][
         label: 'Keep dependencies up to date',
         crew: [
             ['ops', 'Checks for new versions'],
+            ['security', 'Checks for known risks'],
             ['backend', 'Upgrades and runs the tests'],
             ['reviewer', 'Reviews the upgrade'],
         ],
@@ -91,17 +101,45 @@ export const GOALS: { id: WaitlistGoal; label: string; crew: [CrewName, string][
     },
 ]
 
-/** the meet screen's office: each tag says what that crew member is on */
-export const WORK_TAGS: Record<Role, string> = {
-    plan: 'planner · splitting tasks',
-    backend: 'backend · auth.ts',
-    frontend: 'frontend · LoginForm.tsx',
-    review: 'reviewer · PR #412',
-    ops: 'ops · CI',
-    dog: 'biscuit · zz',
-}
+/** the crew row under the office, and the card that opens for one person (E1) */
+export const CREW: { name: CrewName; now: string; does: string; where: string }[] = [
+    {
+        name: 'planner',
+        now: 'Splitting tasks',
+        does: 'Splits the goal into tasks',
+        where: 'Meeting room',
+    },
+    { name: 'backend', now: 'auth.ts', does: 'Writes the server code', where: 'Desks' },
+    { name: 'frontend', now: 'Login.tsx', does: 'Builds the screens', where: 'Desks' },
+    { name: 'reviewer', now: 'PR #412', does: 'Reviews every change', where: 'Desks' },
+    {
+        name: 'tester',
+        now: 'Sign-in page',
+        does: 'Tries each change in a browser',
+        where: 'Meeting room',
+    },
+    { name: 'ops', now: 'CI on main', does: 'Keeps CI green', where: 'Server room' },
+    {
+        name: 'security',
+        now: 'Dependencies',
+        does: 'Looks for risks and leaked keys',
+        where: 'Server room',
+    },
+]
 
-export type WorkStepKind = 'read' | 'create' | 'edit' | 'run' | 'commit' | 'push' | 'pr' | 'note'
+/** the notes in the corner of the meet screen, one after the other (E5) */
+export const LIVE_NOTES: { name: CrewName; text: string; added?: number; removed?: number }[] = [
+    { name: 'backend', text: 'opened PR #413', added: 65, removed: 3 },
+    { name: 'tester', text: 'tried the sign-in page' },
+    { name: 'reviewer', text: 'approved PR #412' },
+    { name: 'security', text: 'found no leaked keys' },
+    { name: 'frontend', text: 'edited Login.tsx', added: 12, removed: 4 },
+    { name: 'ops', text: 'fixed CI on main' },
+    { name: 'planner', text: 'planned issue #398' },
+]
+export const LIVE_NOTE_MS = 4000
+
+export type WorkStepKind = 'read' | 'create' | 'edit' | 'run' | 'commit' | 'push' | 'pr' | 'check'
 
 /** live and done verbs, as the chat's step rows say them (chat/components/StepRows.tsx) */
 export const WORK_VERBS: Record<WorkStepKind, [live: string, done: string]> = {
@@ -111,8 +149,8 @@ export const WORK_VERBS: Record<WorkStepKind, [live: string, done: string]> = {
     run: ['Running', 'Ran'],
     commit: ['Committing', 'Committed'],
     push: ['Pushing', 'Pushed'],
-    pr: ['Opening pull request', 'Opened pull request'],
-    note: ['Checking', ''],
+    pr: ['Opening PR', 'Opened PR'],
+    check: ['Checking', 'Checked'],
 }
 
 export interface WorkStep {
@@ -164,8 +202,8 @@ export const WORK_BOXES: WorkBox[] = [
         startSeconds: 123,
         delayMs: 450,
         steps: [
-            { kind: 'read', target: 'LoginForm.tsx', ms: 800 },
-            { kind: 'edit', target: 'LoginForm.tsx', ms: 1300, added: 12, removed: 4 },
+            { kind: 'read', target: 'Login.tsx', ms: 800 },
+            { kind: 'edit', target: 'Login.tsx', ms: 1300, added: 12, removed: 4 },
             { kind: 'edit', target: 'errors.ts', ms: 900, added: 3, removed: 1 },
             {
                 kind: 'run',
@@ -208,7 +246,7 @@ export const WORK_BOXES: WorkBox[] = [
                 ms: 2200,
                 output: [['ok', 'test   0m51s']],
             },
-            { kind: 'note', target: 'CI is green on main', ms: 900 },
+            { kind: 'check', target: 'CI on main', ms: 900 },
         ],
     },
 ]
@@ -223,7 +261,7 @@ export const INBOX_ROWS: { name: CrewName; kind: string; text: string; ago: stri
     {
         name: 'planner',
         kind: 'Needs a decision',
-        text: 'Move auth into its own service, or keep it in the API?',
+        text: 'Split auth into its own service?',
         ago: '2m',
     },
     {

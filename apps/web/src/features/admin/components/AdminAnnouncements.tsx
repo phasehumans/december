@@ -181,7 +181,7 @@ const AnnouncementEditor: React.FC<{
                 <h2 className="text-[15px] font-medium text-white">
                     {existing ? 'Edit announcement' : 'New announcement'}
                 </h2>
-                <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_306px]">
                     <div className="flex flex-col gap-3 min-w-0">
                         <Field label="Title" hint="80 characters" htmlFor="ann-title">
                             <input
