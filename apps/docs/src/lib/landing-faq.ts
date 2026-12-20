@@ -14,7 +14,7 @@ export const landingFaq: FaqEntry[] = [
         question: 'How is December different from Claude Code or Codex?',
         answer: [
             "Those tools are built around one company's models. December works with any model, with your own keys or a plan you already pay for.",
-            'It is fully open source, and in December Cloud it works on its own computer, not just in your terminal.',
+            'All the code is on GitHub, and in December Cloud it works on its own computer, not just in your terminal.',
         ],
     },
     {
@@ -29,7 +29,7 @@ export const landingFaq: FaqEntry[] = [
         label: 'Pricing',
         question: 'Is December free?',
         answer: [
-            'Yes. The CLI is free and open source. With your own API keys, you only pay your model provider, with no markup.',
+            'Yes. The CLI is free. With your own API keys, you only pay your model provider, with no markup.',
             'December Cloud is optional. It uses December credits or your own API keys.',
         ],
     },
