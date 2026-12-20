@@ -61,6 +61,27 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toContain('npm install -g @trydecember/cli')
         })
 
+        it('has the cloud agent popup with its sign-up link and its clip', () => {
+            const html = getLandingHtml()
+            const popup =
+                html.match(/<aside[^>]*id="cloud-agent-popup"[\s\S]*?<\/aside>/)?.[0] ?? ''
+
+            expect(popup).toContain('hidden')
+            // Phones get the card too
+            expect(popup).not.toContain('max-lg:hidden')
+            expect(popup).toContain('Watch December work')
+            expect(popup).toContain('On its own computer.')
+            expect(popup).toMatch(/<button[^>]*data-cloud-agent-close[^>]*aria-label="Close"/)
+            expect(popup).not.toContain('Not now')
+            expect(popup).toMatch(/<a[^>]*href="[^"]*\/signup"[^>]*data-cloud-agent-signup/)
+            // CLIP_READY is true in CloudAgentPopup.astro: the video is there, and the script gives
+            // it its files only when the card opens
+            expect(popup).not.toContain('data-cloud-agent-empty')
+            expect(popup).toContain('<video')
+            expect(popup).toContain('data-poster="/illustrations/cloud-agent-poster.jpg"')
+            expect(popup).not.toMatch(/<source[^>]* src=/)
+        })
+
         it('shows the curl command first and offers PowerShell and npm in the picker', () => {
             const html = getLandingHtml()
 

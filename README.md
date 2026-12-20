@@ -14,7 +14,7 @@ December is a coding agent with its own computer. It reads your code, writes cha
 
 - **Use any model.** Link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, Gemini or Amazon Q Developer), or use your own API keys from 40+ providers. You can also buy December credits.
 - **Its own computer.** In December Cloud, each session gets a Linux desktop with Chrome. December runs your app and clicks through it. You watch it live in a watch-only view.
-- **Undo any turn.** December saves your files at each turn. Run `/rewind` to go back.
+- **Undo any turn.** December saves your files at each turn.
 - **Start from GitHub.** Comment on an issue or a pull request, and December starts work.
 - **Split big tasks.** Helper agents work on side tasks at the same time.
 - **Add your own tools.** Use skills, hooks, plugins and MCP servers.

@@ -6,6 +6,7 @@ import type { PromptInputProps } from '@/features/home/types'
 
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
+import { nextTextBelow, textWraps } from '@/features/home/lib/promptRefs'
 import { SlashHelpPanel, SlashMenu } from '@/features/home/slash/SlashMenu'
 import { repoKey } from '@/features/profile/hooks/useConnectedRepos'
 import { menuRowClass, sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
@@ -116,6 +117,21 @@ export const PromptInput: React.FC<
         onNavigate: navigate,
     })
 
+    // a long prompt takes a row of its own below the chips (see promptTextRow)
+    const hasChips =
+        selectedRepos.length > 0 ||
+        Boolean(issueChip) ||
+        slash.chips.length > 0 ||
+        attachments.length > 0
+    const [textBelow, setTextBelow] = React.useState(false)
+    React.useLayoutEffect(() => {
+        const field = textareaRef.current
+        if (!field) return
+        setTextBelow((below) =>
+            nextTextBelow({ below, hasChips, input, wraps: () => textWraps(field, input) })
+        )
+    }, [input, hasChips, textareaRef])
+
     return (
         <div
             data-prompt-box
@@ -165,7 +181,11 @@ export const PromptInput: React.FC<
                                 value={selectedBranch}
                                 onChange={(e) => setSelectedBranch(e.target.value)}
                                 placeholder="default branch"
-                                className="bg-transparent text-[12px] text-[#EDEDEF] focus:outline-none w-20 md:w-28 placeholder-[#8F8E8D]"
+                                // as wide as the name: a fixed width left empty space after "main"
+                                style={{
+                                    width: `${Math.min(Math.max(selectedBranch.length || 14, 4), 28) + 1}ch`,
+                                }}
+                                className="bg-transparent text-[12px] text-[#EDEDEF] focus:outline-none max-w-[45vw] placeholder-[#8F8E8D]"
                             />
                         </div>
                     )}
@@ -236,7 +256,8 @@ export const PromptInput: React.FC<
                     {/* beside a repo chip the text needs room for its placeholder. with less
                         than that (phones) it takes the next line */}
                     <div
-                        className={`relative flex-1 ${selectedRepos.length > 0 ? 'min-w-[180px]' : 'min-w-[100px]'}`}
+                        {...(textBelow ? { 'data-text-below': 'true' } : {})}
+                        className={`relative flex-1 ${textBelow ? 'basis-full' : selectedRepos.length > 0 ? 'min-w-[180px]' : 'min-w-[100px]'}`}
                     >
                         <textarea
                             id="home-prompt-textarea"

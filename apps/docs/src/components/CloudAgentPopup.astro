@@ -1,0 +1,227 @@
+---
+// Home page nudge: a small card fixed at the bottom right, drawn with the landing page's own
+// colours and square corners. The clip is on top. Below it is one row: the title and one short
+// line on the left, the "Sign up" button on the right. A small close button is on the corner of
+// the clip.
+// It shows on each visit. From lg (1024px) up it is 320px wide and opens 3 seconds after the page
+// loads. On smaller screens it is the same card at the bottom, as wide as the page content (25px from
+// each side: the 24px page padding and the 1px side rail, so its edges are on the edges of the cards
+// of the page), and it opens when the visitor
+// scrolls past the hero (its button and its video are off the screen). The close button, Escape or the "Sign up" button close it for that visit.
+// It has no backdrop and takes no focus.
+
+// The clip of the cloud agent at work. false: the media area is an empty box and the page asks
+// for no file. true: the video below is used. Before you set it to true, add these files to
+// public/illustrations/: cloud-agent.webm, cloud-agent.mp4 and cloud-agent-poster.jpg (1040 x 650).
+const CLIP_READY = true;
+
+const CLIP_WEBM = '/illustrations/cloud-agent.webm';
+const CLIP_MP4 = '/illustrations/cloud-agent.mp4';
+const CLIP_POSTER = '/illustrations/cloud-agent-poster.jpg';
+
+interface Props {
+  /** The sign-up page of the web app: the same URL as the hero "Get Started" button. */
+  signupUrl: string;
+}
+
+const { signupUrl } = Astro.props;
+---
+
+<aside
+  id="cloud-agent-popup"
+  aria-label="Watch December work"
+  hidden
+  class="cloud-agent-popup group fixed right-[25px] bottom-3 left-[25px] z-40 mx-auto max-w-[440px] border border-[#cbd5e1] bg-white font-sans shadow-[0_1px_2px_rgba(9,10,15,0.04),0_12px_32px_-8px_rgba(9,10,15,0.14)] lg:right-5 lg:bottom-5 lg:left-auto lg:mx-0 lg:w-[320px] lg:max-w-none"
+>
+  <!-- Media area, 1040 x 650. The clip is dark UI, so with the clip on the box is dark before the
+       poster loads. The video has no src and no poster here: the script sets them when the card
+       opens, so the first load of the page does not pay for the clip. -->
+  {CLIP_READY ? (
+    <!-- -mx-px -mt-px: the clip covers the card's light border on the top and the sides, or the
+         border shows as a white line around the dark picture -->
+    <div class="-mx-px -mt-px aspect-[1040/650] overflow-hidden bg-[#1e1e1e]">
+      <video
+        data-cloud-agent-clip
+        data-poster={CLIP_POSTER}
+        aria-label="December Cloud at work: the agent writes code and tests the app on its own computer"
+        class="block h-full w-full object-cover"
+        width="1040"
+        height="650"
+        muted
+        playsinline
+        preload="none"
+      >
+        <source data-src={CLIP_WEBM} type="video/webm" />
+        <source data-src={CLIP_MP4} type="video/mp4" />
+      </video>
+    </div>
+  ) : (
+    <div data-cloud-agent-empty aria-hidden="true" class="aspect-[1040/650] w-full border-b border-[#e2e8f0] bg-[#f8fafc]"></div>
+  )}
+
+  <!-- With a mouse the close button shows only while the pointer is on the card, or when the
+       button has keyboard focus. Touch screens have no hover, so there it always shows. -->
+  <button
+    type="button"
+    data-cloud-agent-close
+    aria-label="Close"
+    class="absolute top-1.5 right-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-none bg-[#090a0f]/60 text-white transition-[opacity,background-color] group-hover:opacity-100 hover:bg-[#090a0f]/85 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#87b2f4]"
+  >
+    <svg aria-hidden="true" viewBox="0 0 12 12" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square">
+      <path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path>
+    </svg>
+  </button>
+
+  <div class="flex items-center justify-between gap-3 py-[9px] pr-[9px] pl-3">
+    <div class="min-w-0">
+      <p class="text-[13px] font-medium leading-[1.3] tracking-[-0.005em] text-[#090a0f]">Watch December work</p>
+      <p class="mt-px text-[12px] leading-[1.4] text-[#52525b]">On its own computer.</p>
+    </div>
+    <a
+      href={signupUrl}
+      data-cloud-agent-signup
+      class="inline-flex h-7 shrink-0 items-center justify-center rounded-none border border-[#090a0f] bg-[#090a0f] px-[11px] text-[12.5px] font-medium whitespace-nowrap text-white shadow-xs transition-all hover:bg-[#27272a] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#87b2f4]"
+    >
+      Sign up
+    </a>
+  </div>
+</aside>
+
+<style>
+  /* Closed: a little lower and clear. The script sets data-open one frame after it shows the card. */
+  .cloud-agent-popup {
+    opacity: 0;
+    transform: translateY(12px);
+    transition:
+      opacity 0.28s ease-out,
+      transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .cloud-agent-popup[data-open] {
+    opacity: 1;
+    transform: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cloud-agent-popup {
+      transform: none;
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  const OPEN_DELAY_MS = 3000;
+  // The lg breakpoint of the landing page (Tailwind default)
+  const DESKTOP_QUERY = '(min-width: 1024px)';
+  // Below lg the card covers a large part of the screen: it waits until the last part of the hero
+  // (the video in index.astro) is above the screen. Then the card is the only sign-up button and
+  // the only video in view.
+  const HERO_END_ID = 'hero-media-placeholder';
+  // Used only if the page has no hero video: the share of the screen height to scroll
+  const PHONE_SCROLL_SHARE = 1;
+
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
+  let removeKeyListener: (() => void) | undefined;
+  let removeScrollListener: (() => void) | undefined;
+
+  // The card shows on each visit to the home page. The close button, Escape or "Sign up" close it for
+  // this visit only: nothing is saved, so the next load of the page shows it again. The value
+  // stays through client navigations, so a closed card does not come back in the same visit.
+  let closedThisVisit = false;
+  const wasClosed = () => closedThisVisit;
+  const rememberClosed = () => {
+    closedThisVisit = true;
+  };
+
+  // Only when the card opens: give the video its poster and sources. With reduced motion the
+  // poster is the picture, and the clip does not load or play.
+  const startClip = (card: HTMLElement) => {
+    const video = card.querySelector<HTMLVideoElement>('[data-cloud-agent-clip]');
+    if (!video || video.dataset.started) return;
+    video.dataset.started = '1';
+    if (video.dataset.poster) video.poster = video.dataset.poster;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    video.querySelectorAll<HTMLSourceElement>('source[data-src]').forEach((source) => {
+      source.src = source.dataset.src ?? '';
+    });
+    video.load();
+    video.play().catch(() => {
+      // The browser did not allow autoplay: the poster stays
+    });
+  };
+
+  const initCloudAgentPopup = () => {
+    if (openTimer) clearTimeout(openTimer);
+    removeKeyListener?.();
+    removeKeyListener = undefined;
+    removeScrollListener?.();
+    removeScrollListener = undefined;
+
+    const card = document.getElementById('cloud-agent-popup');
+    if (!card || wasClosed()) return;
+
+    // The page content sits in <main>, which is a layer below the footer. Move the card to the
+    // end of <body>, so that the footer does not cover it at the bottom of the page.
+    if (card.parentElement !== document.body) document.body.appendChild(card);
+
+    const close = () => {
+      rememberClosed();
+      removeKeyListener?.();
+      removeKeyListener = undefined;
+      card.removeAttribute('data-open');
+      const video = card.querySelector<HTMLVideoElement>('[data-cloud-agent-clip]');
+      video?.pause();
+      // After the fade (0.28s in the style block)
+      setTimeout(() => {
+        card.hidden = true;
+      }, 300);
+    };
+
+    const open = () => {
+      if (wasClosed() || !card.hidden) return;
+      card.hidden = false;
+      startClip(card);
+      // Two frames: the browser must draw the closed state first, or there is no slide
+      requestAnimationFrame(() => requestAnimationFrame(() => card.setAttribute('data-open', '')));
+
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') close();
+      };
+      document.addEventListener('keydown', onKeyDown);
+      removeKeyListener = () => document.removeEventListener('keydown', onKeyDown);
+    };
+
+    card.querySelector<HTMLElement>('[data-cloud-agent-close]')?.addEventListener('click', close);
+    // The clip plays one time. When it ends, the card closes by itself. With reduced motion the
+    // clip does not play, so the card stays until the visitor closes it.
+    card
+      .querySelector<HTMLVideoElement>('[data-cloud-agent-clip]')
+      ?.addEventListener('ended', close);
+    // The link opens the sign-up page itself: only remember that the card is done
+    card.querySelector<HTMLElement>('[data-cloud-agent-signup]')?.addEventListener('click', rememberClosed);
+
+    if (window.matchMedia(DESKTOP_QUERY).matches) {
+      openTimer = setTimeout(open, OPEN_DELAY_MS);
+      return;
+    }
+
+    const heroEnd = document.getElementById(HERO_END_ID);
+    const isPastHero = () =>
+      heroEnd
+        ? heroEnd.getBoundingClientRect().bottom <= 0
+        : window.scrollY >= window.innerHeight * PHONE_SCROLL_SHARE;
+
+    const onScroll = () => {
+      if (!isPastHero()) return;
+      removeScrollListener?.();
+      removeScrollListener = undefined;
+      open();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    removeScrollListener = () => window.removeEventListener('scroll', onScroll);
+    // The browser can restore a page that is already scrolled past the hero
+    onScroll();
+  };
+
+  // astro:page-load fires on the first load and after each client navigation
+  document.addEventListener('astro:page-load', initCloudAgentPopup);
+</script>

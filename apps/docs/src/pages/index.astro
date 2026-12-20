@@ -13,6 +13,7 @@ import HowItWorksSection from '../components/HowItWorksSection.astro';
 import ProviderLogos from '../components/ProviderLogos.astro';
 import ProviderMarquee from '../components/ProviderMarquee.astro';
 import ShippedSection from '../components/ShippedSection.astro';
+import CloudAgentPopup from '../components/CloudAgentPopup.astro';
 import { SITE_DESCRIPTION } from '../lib/site';
 import { releaseCount } from '../lib/changelog';
 import { formatCount, npmStats, roundDownForText } from '../lib/npm-stats';
@@ -115,7 +116,6 @@ const pricingPlans = [
         <!-- Headline -->
         <h1 data-dither-hole="text" class="text-[38px] sm:text-4xl md:text-5xl lg:text-[64px] font-medium tracking-[-0.035em] text-[#090a0f] leading-[1.12] sm:leading-[1.08] text-center select-none">
           <span class="block">
-            <span class="block sm:inline">december<span class="hidden sm:inline">,</span></span>
             <span class="block sm:inline">a coding agent</span>
           </span>
           <span class="block">
@@ -124,10 +124,25 @@ const pricingPlans = [
           </span>
         </h1>
 
-        <!-- Subtitle -->
-        <p data-dither-hole="text" class="mt-4 sm:mt-5 text-base sm:text-lg md:text-[19px] text-[#52525b] font-normal leading-relaxed text-center text-balance max-w-xl sm:max-w-2xl">
-          Give it a task. It writes the code, tests it on its own computer, and opens a pull request.
-        </p>
+        <!-- Super Crew in one line. From sm up: name, the seven faces close together, a short line, Soon.
+             Phones have less room: five faces, the short line and Soon, without the name -->
+        <div data-dither-hole="box" class="mt-4 sm:mt-5 flex items-center justify-center gap-2 sm:gap-3 font-mono text-[12px] sm:text-[14px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:22px] sm:[--face:26px]">
+          <span class="hidden sm:inline">Super Crew</span>
+          <span class="inline-flex items-center" role="img" aria-label="The agents of the Super Crew">
+            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+              <span
+                class:list={[
+                  'inline-block h-[var(--face)] w-[var(--face)] shrink-0 [image-rendering:pixelated]',
+                  i > 0 && '-ml-1 sm:-ml-[5px]',
+                  i > 4 && 'max-sm:hidden',
+                ]}
+                style={`background: url(/illustrations/crew-faces.webp) calc(var(--face) * ${-i}) 0 / calc(var(--face) * 7) var(--face);`}
+              />
+            ))}
+          </span>
+          <span>your own team of agents</span>
+          <span class="border border-[#bcd3fb] px-[5px] sm:px-[6px] py-[3px] text-[10.5px] sm:text-[11.5px] leading-none tracking-[0.04em] text-[#0b63f6] uppercase">Soon</span>
+        </div>
 
         <!-- Quick Install Command Bar -->
         <div class="mt-7 sm:mt-8 w-full max-w-[400px] sm:max-w-[540px] mx-auto">
@@ -703,6 +718,7 @@ const pricingPlans = [
     </section>
     </div>
   </div>
+  <CloudAgentPopup signupUrl={`${appUrl}/signup`} />
 </BaseLayout>
 
 <script>

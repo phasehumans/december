@@ -14,7 +14,7 @@ December 是一个拥有自己电脑的编程智能体。它读取你的代码�
 
 - **支持任意模型。** 可以关联你已付费的套餐（Claude、ChatGPT、GitHub Copilot、Gemini 或 Amazon Q Developer），或使用来自 40 多家服务商的 API 密钥。你也可以购买 December 额度。
 - **自己的电脑。** 在 December Cloud 中，每个会话都有一台装有 Chrome 的 Linux 桌面电脑。December 运行你的应用并逐一点击测试。你可以实时观看，画面仅供查看。
-- **撤销任意一轮。** December 在每一轮都会保存你的文件。运行 `/rewind` 即可回退。
+- **撤销任意一轮。** December 在每一轮都会保存你的文件。
 - **从 GitHub 开始。** 在 Issue 或 Pull Request 中评论，December 就会开始工作。
 - **拆分大任务。** 辅助智能体同时处理子任务。
 - **添加你自己的工具。** 使用 Skills、Hooks、插件和 MCP 服务器。

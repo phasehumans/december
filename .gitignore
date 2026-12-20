@@ -23,6 +23,8 @@ env/
 **/.astro/
 *.tsbuildinfo
 *.map
+**/__pycache__/
+*.pyc
 
 # Tool & Linter Caches
 **/.eslintcache
