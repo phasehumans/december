@@ -66,8 +66,11 @@ const changelogPath = path.resolve(process.cwd(), 'CHANGELOG.md')
 const highlightsPath = path.resolve(process.cwd(), 'apps/cli/src/constants/release-highlights.json')
 updateReleaseHighlightsFile(changelogPath, highlightsPath, version)
 
+// Release commits are authored by the trydecember GitHub App bot, so it shows as a repo contributor
+const releaseAuthor = 'trydecember[bot] <305699241+trydecember[bot]@users.noreply.github.com>'
+
 await $`git add .`
-await $`git commit -m ${`chore(release): v${version}`}`
+await $`git commit --author ${releaseAuthor} -m ${`chore(release): v${version}`}`
 
 await $`git tag -a ${`v${version}`} -m ${`december v${version}`}`
 

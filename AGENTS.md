@@ -57,6 +57,7 @@ Reference gold standard modules: `auth`, `notification`, `session`.
 ## Git & Pull Request Guidelines
 
 - **Lowercase Only for Git & PRs**: Always write commit messages, PR reviews/review comments, and PR titles/descriptions/messages strictly in lowercase only.
+- **No AI Co-Author Trailers**: Never add `Co-authored-by` lines for Claude or any AI (no `noreply@anthropic.com`). The only bot credit is `trydecember[bot]`, which `scripts/release.ts` sets as the author of release commits.
 
 ## Outreach & Cold Email Standards
 
