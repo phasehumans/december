@@ -125,9 +125,9 @@ const pricingPlans = [
         </h1>
 
         <!-- Super Crew in one line. From sm up: name, the seven faces close together, a short line, Soon.
-             Phones have less room: five faces, the short line and Soon, without the name -->
-        <div data-dither-hole="box" class="mt-4 sm:mt-5 flex items-center justify-center gap-2 sm:gap-3 font-mono text-[12px] sm:text-[14px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:22px] sm:[--face:26px]">
-          <span class="hidden sm:inline">Super Crew</span>
+             Phones have less room: the name, five faces, "team of agents" and Soon -->
+        <div data-dither-hole="box" class="mt-4 sm:mt-5 flex items-center justify-center gap-1.5 sm:gap-3 font-mono text-[11.5px] sm:text-[14px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:20px] sm:[--face:26px]">
+          <span>Super Crew</span>
           <span class="inline-flex items-center" role="img" aria-label="The agents of the Super Crew">
             {[0, 1, 2, 3, 4, 5, 6].map((i) => (
               <span
@@ -140,8 +140,8 @@ const pricingPlans = [
               />
             ))}
           </span>
-          <span>your own team of agents</span>
-          <span class="border border-[#bcd3fb] px-[5px] sm:px-[6px] py-[3px] text-[10.5px] sm:text-[11.5px] leading-none tracking-[0.04em] text-[#0b63f6] uppercase">Soon</span>
+          <span><span class="hidden sm:inline">your own </span>team of agents</span>
+          <span class="text-[9px] sm:text-[11px] font-normal leading-none text-[#0b63f6] lowercase">Soon</span>
         </div>
 
         <!-- Quick Install Command Bar -->
