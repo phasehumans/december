@@ -55,8 +55,9 @@ describe('apps/docs page content & layout tests', () => {
             const html = getLandingHtml()
 
             expect(html).toContain('december')
-            expect(html).toContain('a better')
-            expect(html).toContain('coding agent.')
+            expect(html).toContain('a coding agent')
+            expect(html).toContain('with its own')
+            expect(html).toContain('computer.')
             expect(html).toContain('npm install -g @trydecember/cli')
         })
 

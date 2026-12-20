@@ -6,7 +6,7 @@
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <b>한국어</b> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <a href="README.mr.md">मराठी</a>
 </p>
 
-December는 더 나은 코딩 에이전트입니다. 코드를 읽고, 변경 사항을 작성하고, 명령을 실행합니다. 터미널에서도, 브라우저의 [December Cloud](https://app.trydecember.com)에서도 사용할 수 있습니다.
+December는 자체 컴퓨터를 가진 코딩 에이전트입니다. 코드를 읽고, 변경 사항을 작성하고, 명령을 실행합니다. 터미널에서도, 브라우저의 [December Cloud](https://app.trydecember.com)에서도 사용할 수 있습니다.
 
 <p align="center">
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>

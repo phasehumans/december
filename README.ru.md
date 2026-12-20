@@ -6,7 +6,7 @@
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <b>Русский</b> | <a href="README.mr.md">मराठी</a>
 </p>
 
-December является более совершенным агентом для программирования. Он читает ваш код, вносит изменения и выполняет команды. Используйте его в терминале или в браузере с [December Cloud](https://app.trydecember.com).
+December - это агент для программирования с собственным компьютером. Он читает ваш код, вносит изменения и выполняет команды. Используйте его в терминале или в браузере с [December Cloud](https://app.trydecember.com).
 
 <p align="center">
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>

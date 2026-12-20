@@ -6,7 +6,7 @@
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <b>मराठी</b>
 </p>
 
-December हा एक अधिक चांगला कोडिंग एजंट आहे. तो तुमचा कोड वाचतो, बदल लिहितो आणि कमांड चालवतो. तुम्ही तो टर्मिनलमध्ये किंवा ब्राउझरमध्ये [December Cloud](https://app.trydecember.com) सह वापरू शकता.
+December हा स्वतःचा संगणक असलेला कोडिंग एजंट आहे. तो तुमचा कोड वाचतो, बदल लिहितो आणि कमांड चालवतो. तुम्ही तो टर्मिनलमध्ये किंवा ब्राउझरमध्ये [December Cloud](https://app.trydecember.com) सह वापरू शकता.
 
 <p align="center">
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>

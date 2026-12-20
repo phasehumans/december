@@ -6,7 +6,7 @@
   <a href="README.md">English</a> | <b>简体中文</b> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <a href="README.mr.md">मराठी</a>
 </p>
 
-December 是一个更好的编程智能体。它读取你的代码、编写修改并运行命令。你可以在终端中使用，也可以在浏览器中通过 [December Cloud](https://app.trydecember.com) 使用。
+December 是一个拥有自己电脑的编程智能体。它读取你的代码、编写修改并运行命令。你可以在终端中使用，也可以在浏览器中通过 [December Cloud](https://app.trydecember.com) 使用。
 
 <p align="center">
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>

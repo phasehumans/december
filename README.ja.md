@@ -6,7 +6,7 @@
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <b>日本語</b> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <a href="README.mr.md">मराठी</a>
 </p>
 
-December はより優れたコーディングエージェントです。コードを読み、変更を書き、コマンドを実行します。ターミナルでも、ブラウザの [December Cloud](https://app.trydecember.com) でも使えます。
+December は自分専用のコンピューターを持つコーディングエージェントです。コードを読み、変更を書き、コマンドを実行します。ターミナルでも、ブラウザの [December Cloud](https://app.trydecember.com) でも使えます。
 
 <p align="center">
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>

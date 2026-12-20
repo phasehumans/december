@@ -6,7 +6,7 @@
   <b>English</b> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <a href="README.mr.md">मराठी</a>
 </p>
 
-December is a better coding agent. It reads your code, writes changes, and runs commands. Use it in your terminal, or in your browser with [December Cloud](https://app.trydecember.com).
+December is a coding agent with its own computer. It reads your code, writes changes, and runs commands. Use it in your terminal, or in your browser with [December Cloud](https://app.trydecember.com).
 
 <p align="center">
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
