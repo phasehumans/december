@@ -1,9 +1,9 @@
 {
-    "version": "0.4.25",
-    "title": "What's New in v0.4.25",
+    "version": "0.4.26",
+    "title": "What's New in v0.4.26",
     "bullets": [
-        "Computer is for the agent, runs work until done, test login, new desktop live",
-        "Agent quality pass, search modal actions, cli installers, model data sync"
+        "Super crew office and people redrawn in fine pixels",
+        "Cli /agents screen for local and cloud sessions, with pending work"
     ],
     "url": "https://trydecember.com/docs/changelog"
 }

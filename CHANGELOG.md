@@ -1,3 +1,14 @@
+## [0.4.26] - 2026-12-20
+
+### Features
+
+- Super crew office and people redrawn in fine pixels
+- Cli /agents screen for local and cloud sessions, with pending work
+
+### Miscellaneous Tasks
+
+- Release commits authored by trydecember[bot], no ai co-author trailers
+
 ## [0.4.25] - 2026-12-17
 
 ### Features
@@ -8,6 +19,11 @@
 - New email design, readme and seo pass, cli installer fixes, slash commands cleanup
 - Chat and workspace polish, computer on ubuntu 24.04, screen takes the tab size
 
+### Bug Fixes
+
+- _(ci)_ Installer check no longer fails on a missing shell file
+- _(ci)_ Installer test server listens on loopback and is waited for
+
 ### Testing
 
 - _(providers)_ Drop the context window check for a model the sync removed
@@ -16,6 +32,7 @@
 
 - _(sandbox)_ Track the sandbox desktop scripts
 - _(sandbox)_ Mark the sandbox desktop scripts as executable
+- _(release)_ V0.4.25
 
 ## [0.4.24] - 2026-12-14
 

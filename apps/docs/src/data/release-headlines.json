@@ -8,5 +8,6 @@
     "0.4.22": "Use your own keys in December Cloud",
     "0.4.23": "Local models with Ollama, and pull request reviews from the GitHub App",
     "0.4.24": "A new computer tab and a code editor in December Cloud",
-    "0.4.25": "One-command CLI installers, and an Ubuntu computer in December Cloud"
+    "0.4.25": "One-command CLI installers, and an Ubuntu computer in December Cloud",
+    "0.4.26": "One list for all your sessions with /agents, here and in December Cloud"
 }
