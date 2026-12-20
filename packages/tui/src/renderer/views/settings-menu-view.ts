@@ -1,5 +1,6 @@
 import { formatProviderName } from '../../constants/providers'
 import { THEME } from '../../theme'
+import { flashOnChange } from '../motion'
 import { drawText } from '../ui'
 
 import { MenuFooterView } from './menu-footer-view'
@@ -22,6 +23,8 @@ export interface SettingsMenuViewProps {
     height: number
     selectedIndex: number
     settings: SettingItem[]
+    /** Clock for the flash of a changed value (N1); tests pass a fixed value */
+    now?: number
 }
 
 /** M4.3: short descriptions, used when a setting has no `description` of its own */
@@ -35,6 +38,7 @@ export const SETTING_DESCRIPTIONS: Record<string, string> = {
     steering_mode: 'Messages sent mid-turn are added all at once or one per step.',
     browser_visible: 'Show the browser window or run it hidden.',
     notify: 'Ring the bell or send a desktop notification when December needs you.',
+    prompt_suggestions: 'Sometimes offer a next prompt in grey. Tab puts it in the box.',
 }
 
 /**
@@ -70,6 +74,7 @@ export const SettingsMenuView = {
         const width = props.width
         const rowWidth = Math.max(0, width - x - 2)
 
+        const now = props.now ?? Date.now()
         drawPanelTitle(buffer, { x, y, title: 'Settings', width: rowWidth })
         y += 2
 
@@ -91,13 +96,15 @@ export const SettingsMenuView = {
                 ellipsis: true,
                 style: { fg: color },
             })
-            // M4.1: no brackets, the value in text color (brand on the selected row)
-            drawText(buffer, formatSettingValue(item), {
+            // M4.1: no brackets, the value in text color (brand on the selected row).
+            // N1: a value that just changed is white for two frames.
+            const value = formatSettingValue(item)
+            drawText(buffer, value, {
                 x: x + 2 + LABEL_WIDTH,
                 y: rowY,
                 maxWidth: Math.max(0, rowWidth - 2 - LABEL_WIDTH),
                 ellipsis: true,
-                style: { fg: color },
+                style: { fg: flashOnChange(`settings:${item.id}`, value, now, color) },
             })
         }
 

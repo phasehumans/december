@@ -162,7 +162,7 @@ describe('chargeRunUsage: the price of a Claude call', () => {
         expect(event.inputTokens).toBe(10)
     })
 
-    it('saves no cache metadata when the provider counts cache tokens inside the prompt', async () => {
+    it('prices cached tokens inside the prompt once, at the cache price (R5)', async () => {
         // OpenAI style: 1M prompt tokens hold the 400K cached ones
         const { event } = await charge({
             model: 'claude-sonnet-5-5',
@@ -170,8 +170,10 @@ describe('chargeRunUsage: the price of a Claude call', () => {
             completionTokens: 0,
             cacheReadInputTokens: 400_000,
         })
-        expect(event.metadata).toBe(null)
+        expect(event.metadata).toEqual({ cacheWriteTokens: 0, cacheReadTokens: 400_000 })
         expect(event.inputTokens).toBe(1_000_000)
+        // 600K plain * $2 (120 cents) + 400K cache reads * $0.10 (4 cents)
+        expect(event.costInCents).toBeCloseTo(124, 6)
     })
 
     it('records own-key usage at the model price but never charges the wallet', async () => {
@@ -192,6 +194,50 @@ describe('chargeRunUsage: the price of a Claude call', () => {
         expect(event.billingSource).toBe('OWN_KEY')
         expect(event.metadata).toEqual({ cacheWriteTokens: 0, cacheReadTokens: 1_000_000 })
         expect(balance).toBe(5_000)
+    })
+
+    it('charges a call id once, even when its usage comes twice (R7)', async () => {
+        const run = await runOf(10_000)
+        const usage = {
+            type: 'AgentUsage',
+            model: 'claude-opus-5-5',
+            promptTokens: 100_000,
+            completionTokens: 0,
+            usageId: `dup-${stamp}`,
+        }
+        await chargeRunUsage(run.sessionId, usage, 'CREDITS', noPublish)
+        await chargeRunUsage(run.sessionId, usage, 'CREDITS', noPublish)
+        const events = await prisma.usageEvent.findMany({ where: { sessionId: run.sessionId } })
+        const user = await prisma.user.findUniqueOrThrow({ where: { id: run.userId } })
+        expect(events).toHaveLength(1)
+        expect(events[0]!.externalRequestId).toBe(`run:dup-${stamp}`)
+        // 100K input * $4 = 40 cents, taken once
+        expect(user.creditBalance).toBeCloseTo(10_000 - 40, 6)
+    })
+
+    it('charges $10 per 1,000 web searches on top of the tokens, and keeps the kind', async () => {
+        const { event } = await charge({
+            model: 'claude-haiku-5-5',
+            kind: 'search',
+            promptTokens: 10_000,
+            completionTokens: 1_000,
+            webSearches: 3,
+            promptTokensExcludeCache: true,
+        })
+        // 10K * $0.10 (0.1 cent) + 1K * $0.50 (0.05 cent) + 3 searches (3 cents)
+        expect(event.costInCents).toBeCloseTo(3.15, 6)
+        expect(event.metadata).toEqual({ kind: 'search', webSearches: 3 })
+    })
+
+    it('keeps the subagent of a subagent call, so the usage list can count them', async () => {
+        const { event } = await charge({
+            model: 'claude-sonnet-5-5',
+            kind: 'subagent',
+            subagentId: 'subagent-reviewer-1',
+            promptTokens: 1_000,
+            completionTokens: 100,
+        })
+        expect(event.metadata).toEqual({ kind: 'subagent', subagentId: 'subagent-reviewer-1' })
     })
 
     it('saves nothing for a session that does not exist', async () => {

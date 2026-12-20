@@ -83,15 +83,17 @@ export const useInfiniteSessions = (filters?: SessionFilters) => {
         // a new sort, filter or search keeps the current rows on screen until its rows
         // arrive, instead of dropping to the loading skeleton
         placeholderData: keepPreviousData,
-        // a stopped or finished run leaves "Running" within a few seconds
-        refetchInterval: (query) =>
-            listRefreshMs(
-                Boolean(
-                    query.state.data?.pages.some((page) =>
-                        page.sessions.some((session) => isSessionWorking(session))
-                    )
-                )
-            ),
+        // a stopped or finished run leaves "Running" within a few seconds. a read again
+        // reads every loaded page, one after another (D13): once more than the first page is
+        // loaded, the socket's run events (applySessionStatus) keep the rows right and only
+        // the no-socket fallback reads again
+        refetchInterval: (query) => {
+            const pages = query.state.data?.pages ?? []
+            const working = pages.some((page) =>
+                page.sessions.some((session) => isSessionWorking(session))
+            )
+            return listRefreshMs(working && pages.length <= 1)
+        },
     })
 }
 

@@ -28,6 +28,7 @@ import {
     type OpenSessionDialog,
 } from '@/features/sessions/hooks/useCopySessionLink'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
+import { sessionPrefetchAttrs } from '@/features/sessions/hooks/useSessionPrefetch'
 import {
     isNewTabClick,
     openSessionInNewTab,
@@ -245,6 +246,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
         return (
             <>
                 <div
+                    {...sessionPrefetchAttrs(row.sessionId)}
                     className={cn('relative flex flex-col gap-1 py-2.5', listRowClass)}
                     onClick={() => onOpen(row.sessionId)}
                 >
@@ -321,6 +323,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
 
     return (
         <div
+            {...sessionPrefetchAttrs(row.sessionId)}
             className={cn('group relative flex items-center gap-3 min-w-0', listRowClass)}
             style={{ zIndex: isMenuOpen ? 50 : undefined }}
             onClick={(event) => {

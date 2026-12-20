@@ -61,3 +61,40 @@ export const takeFlag = async (key: string): Promise<boolean> => {
     local.delete(key)
     return had
 }
+
+/** gives a claim back before it runs out, so the next caller of the key gets it */
+export const releaseClaim = async (key: string): Promise<void> => {
+    local.delete(key)
+    if (!redisReady()) return
+    try {
+        await redisClient!.del(key)
+    } catch (error) {
+        // the claim runs out by itself
+        console.warn('[releaseClaim] redis failed', error)
+    }
+}
+
+/**
+ * Runs fn while it holds the key, so two callers of one key never run it at the same time
+ * (two webhooks for one pull request). Waits up to waitMs for the key, then runs anyway: a
+ * lock that was never released must not stop the work.
+ */
+export const withClaim = async <T>(
+    key: string,
+    fn: () => Promise<T>,
+    options: { ttlSeconds?: number; waitMs?: number; stepMs?: number } = {}
+): Promise<T> => {
+    const { ttlSeconds = 60, waitMs = 8000, stepMs = 200 } = options
+    const until = Date.now() + waitMs
+    let held = await claimOnce(key, ttlSeconds)
+    while (!held && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, stepMs))
+        held = await claimOnce(key, ttlSeconds)
+    }
+    if (!held) console.warn(`[withClaim] ${key} is still held after ${waitMs}ms, going on`)
+    try {
+        return await fn()
+    } finally {
+        if (held) await releaseClaim(key)
+    }
+}

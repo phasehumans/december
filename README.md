@@ -2,8 +2,6 @@
   <img src="./apps/web/assets/logo.svg" alt="december" width="80" height="80" />
 </p>
 
-<h1 align="center">December</h1>
-
 <p align="center">
   <b>English</b> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <a href="README.mr.md">मराठी</a>
 </p>
@@ -15,7 +13,7 @@ December is a better coding agent. It reads your code, writes changes, and runs 
 </p>
 
 - **Use any model.** Link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, Gemini or Amazon Q Developer), or use your own API keys from 40+ providers. You can also buy December credits.
-- **Work in the cloud.** Each session runs in a sandbox with a live preview of your app.
+- **Its own computer.** In December Cloud, each session gets a Linux desktop with Chrome. December runs your app and clicks through it. You watch it live in a watch-only view.
 - **Undo any turn.** December saves your files at each turn. Run `/rewind` to go back.
 - **Start from GitHub.** Comment on an issue or a pull request, and December starts work.
 - **Split big tasks.** Helper agents work on side tasks at the same time.
@@ -47,7 +45,7 @@ December is a better coding agent. It reads your code, writes changes, and runs 
 
 3. Type `/login` to connect a model. Then tell December what to do.
 
-Read the [docs](https://trydecember.com/docs/) for more: [Quickstart](https://trydecember.com/docs/quickstart/), [CLI reference](https://trydecember.com/docs/cli/), [Model providers](https://trydecember.com/docs/integrations/) and [Security](https://trydecember.com/docs/security/).
+Read the [docs](https://trydecember.com/docs/) for more.
 
 ### Feedback and bugs
 

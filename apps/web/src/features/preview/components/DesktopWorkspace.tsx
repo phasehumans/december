@@ -80,6 +80,7 @@ import {
 import { AddCreditsModal } from '@/features/profile/components/AddCreditsModal'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
+import { cssRect } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 import { queryClient } from '@/shared/providers/query-provider'
@@ -224,7 +225,9 @@ const useElementSize = (element: HTMLElement | null) => {
             setSize((prev) =>
                 prev.width === width && prev.height === height ? prev : { width, height }
             )
-        const rect = element.getBoundingClientRect()
+        // CSS pixels, like the ResizeObserver below: a plain rect is in screen pixels under
+        // the page zoom (FT1-A)
+        const rect = cssRect(element)
         read(rect.width, rect.height)
         if (typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver((entries) => {

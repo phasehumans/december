@@ -21,6 +21,7 @@ import {
     MAX_FILE_PAGES,
     NO_PULL_REQUEST_MESSAGE,
     NOT_FOUND_MESSAGE,
+    PULL_REQUEST_NOT_FOUND_MESSAGE,
     NO_WRITE_MESSAGE,
     PULL_REQUEST_CACHE_SECONDS,
     READY_FOR_REVIEW_MUTATION,
@@ -116,16 +117,26 @@ const cacheKeyOf = (sessionId: string, key: string) => `pr_review:${sessionId}:$
 const cacheIndexOf = (sessionId: string) => `pr_review:${sessionId}:keys`
 const cacheGenerationOf = (sessionId: string) => `pr_review:${sessionId}:gen`
 
-/** the session of this user with a GitHub pull request, or 404 / 409 */
+/**
+ * the session of this user with a GitHub pull request, or 404 / 409. with a number, that
+ * pull request must be one of the session's (404 else); with none, the newest
+ */
 const loadContext = async (data: LoadPullRequestContext): Promise<PullRequestContext> => {
-    const { userId, sessionId } = data
+    const { userId, sessionId, number: asked } = data
     const session = await pullRequestRepository.findPullRequestSession(sessionId, userId)
     if (!session) {
         throw new AppError('Session not found', 404)
     }
+    if (
+        asked !== undefined &&
+        asked !== session.prNumber &&
+        !(await pullRequestRepository.hasSessionPullRequest({ sessionId, number: asked }))
+    ) {
+        throw new AppError(PULL_REQUEST_NOT_FOUND_MESSAGE, 404)
+    }
     const owner = session.githubRepoOwner
     const name = session.githubRepoName
-    const number = session.prNumber
+    const number = asked ?? session.prNumber
     if (session.gitProvider !== 'GITHUB' || !owner || !name || !number) {
         throw new AppError(NO_PULL_REQUEST_MESSAGE, 409)
     }
@@ -242,11 +253,13 @@ const withGithubToken = async <T>(
 
 /** a view from the cache, or loaded and kept for 30 s; no cache without Redis */
 const cachedView = async <T>(data: CachedView<T>): Promise<T> => {
-    const { sessionId, key, load } = data
+    const { ctx, key, load } = data
+    const { sessionId } = ctx
     const redis = cacheClient()
     if (!redis) return load()
 
-    const fullKey = cacheKeyOf(sessionId, key)
+    // each pull request of the session has its own views; a write clears them all
+    const fullKey = cacheKeyOf(sessionId, `${ctx.number}:${key}`)
     let generation: string | null = null
     try {
         const [raw, gen] = await redis.mget(fullKey, cacheGenerationOf(sessionId))
@@ -463,18 +476,18 @@ const getNodeId = async (data: GetPullRequestNodeId): Promise<{ id: string; draf
 // ---- reads ----
 
 const getPullRequestDetail = async (data: GetPullRequestDetail): Promise<PullRequestDetail> => {
-    const { userId, sessionId } = data
-    const ctx = await loadContext({ userId, sessionId })
-    return cachedView({ sessionId, key: 'detail', load: () => loadDetail({ ctx }) })
+    const { userId, sessionId, number } = data
+    const ctx = await loadContext({ userId, sessionId, number })
+    return cachedView({ ctx, key: 'detail', load: () => loadDetail({ ctx }) })
 }
 
 const getPullRequestTimeline = async (
     data: GetPullRequestTimeline
 ): Promise<PullRequestTimeline> => {
-    const { userId, sessionId } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     return cachedView({
-        sessionId,
+        ctx,
         key: 'timeline',
         load: async () => {
             const { result } = await withGithubToken({
@@ -505,10 +518,10 @@ const getPullRequestTimeline = async (
 }
 
 const getPullRequestCommits = async (data: GetPullRequestCommits): Promise<PullRequestCommits> => {
-    const { userId, sessionId } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     const commits = await cachedView({
-        sessionId,
+        ctx,
         key: 'commits',
         load: () => loadCommits({ ctx }),
     })
@@ -516,14 +529,14 @@ const getPullRequestCommits = async (data: GetPullRequestCommits): Promise<PullR
 }
 
 const getPullRequestFiles = async (data: GetPullRequestFiles): Promise<PullRequestFiles> => {
-    const { userId, sessionId, sha } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number: asked, sha } = data
+    const ctx = await loadContext({ userId, sessionId, number: asked })
     const { owner, name, number } = ctx
 
     if (sha) {
         // only a commit of this pull request: the route is not a window on the whole repository
         const commits = await cachedView({
-            sessionId,
+            ctx,
             key: 'commits',
             load: () => loadCommits({ ctx }),
         })
@@ -532,7 +545,7 @@ const getPullRequestFiles = async (data: GetPullRequestFiles): Promise<PullReque
             throw new AppError('This commit is not in the pull request.', 400)
         }
         return cachedView({
-            sessionId,
+            ctx,
             key: `files:${fullSha.toLowerCase()}`,
             load: async () => {
                 const { result } = await withGithubToken({
@@ -554,7 +567,7 @@ const getPullRequestFiles = async (data: GetPullRequestFiles): Promise<PullReque
     }
 
     return cachedView({
-        sessionId,
+        ctx,
         key: 'files',
         load: async () => {
             const { result } = await withGithubToken({
@@ -625,17 +638,17 @@ const readViewedFiles = async (data: ReadViewedFiles): Promise<Map<string, boole
 }
 
 const getPullRequestChecks = async (data: GetPullRequestChecks): Promise<PullRequestChecks> => {
-    const { userId, sessionId } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     const { owner, name } = ctx
-    const detail = await cachedView({ sessionId, key: 'detail', load: () => loadDetail({ ctx }) })
+    const detail = await cachedView({ ctx, key: 'detail', load: () => loadDetail({ ctx }) })
     const headSha = detail.headSha
     if (!headSha) {
         return { headSha, checks: [] }
     }
 
     return cachedView({
-        sessionId,
+        ctx,
         key: `checks:${headSha.toLowerCase()}`,
         load: async () => {
             const { result } = await withGithubToken({
@@ -696,8 +709,8 @@ const getPullRequestChecks = async (data: GetPullRequestChecks): Promise<PullReq
 // ---- writes ----
 
 const postPullRequestComment = async (data: PostPullRequestComment) => {
-    const { userId, sessionId, body, replyTo } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number, body, replyTo } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     const repo = repoApiPath(ctx.owner, ctx.name)
     await withGithubToken({
         ctx,
@@ -716,8 +729,8 @@ const postPullRequestComment = async (data: PostPullRequestComment) => {
 }
 
 const submitPullRequestReview = async (data: SubmitPullRequestReview) => {
-    const { userId, sessionId, event, body, commitId, comments } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number, event, body, commitId, comments } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     await withGithubToken({
         ctx,
         call: (auth) =>
@@ -750,8 +763,8 @@ const submitPullRequestReview = async (data: SubmitPullRequestReview) => {
 }
 
 const mergePullRequest = async (data: MergePullRequest) => {
-    const { userId, sessionId, method, sha } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number, method, sha } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     const { result } = await withGithubToken({
         ctx,
         call: (auth) =>
@@ -773,6 +786,7 @@ const mergePullRequest = async (data: MergePullRequest) => {
     const now = new Date()
     await pullRequestRepository.savePullRequestState({
         sessionId,
+        number: ctx.number,
         state: 'merged',
         mergedAt: now,
         closedAt: now,
@@ -782,8 +796,8 @@ const mergePullRequest = async (data: MergePullRequest) => {
 }
 
 const markPullRequestReady = async (data: MarkPullRequestReady) => {
-    const { userId, sessionId } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     const { result: wasDraft } = await withGithubToken({
         ctx,
         call: async (auth) => {
@@ -801,15 +815,19 @@ const markPullRequestReady = async (data: MarkPullRequestReady) => {
     // a pull request that was no draft (a stale tab, a double click) keeps its saved state:
     // a merged or closed one must not read as open again
     if (wasDraft) {
-        await pullRequestRepository.savePullRequestState({ sessionId, state: 'open' })
+        await pullRequestRepository.savePullRequestState({
+            sessionId,
+            number: ctx.number,
+            state: 'open',
+        })
         await sessionService.invalidateRecentSessions({ userId })
     }
     return { ok: true as const }
 }
 
 const setPullRequestState = async (data: SetPullRequestState) => {
-    const { userId, sessionId, state } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number, state } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     const { result } = await withGithubToken({
         ctx,
         call: (auth) =>
@@ -825,6 +843,7 @@ const setPullRequestState = async (data: SetPullRequestState) => {
     const saved = toPrState({ ...pr, state: pr.state ?? state })
     await pullRequestRepository.savePullRequestState({
         sessionId,
+        number: ctx.number,
         state: saved,
         closedAt: saved === 'closed' ? new Date(pr.closed_at ?? Date.now()) : null,
     })
@@ -833,8 +852,8 @@ const setPullRequestState = async (data: SetPullRequestState) => {
 }
 
 const resolvePullRequestThread = async (data: ResolvePullRequestThread) => {
-    const { userId, sessionId, threadId, resolved } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number, threadId, resolved } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     await withGithubToken({
         ctx,
         call: async (auth) => {
@@ -867,8 +886,8 @@ const resolvePullRequestThread = async (data: ResolvePullRequestThread) => {
 }
 
 const setPullRequestFileViewed = async (data: SetPullRequestFileViewed) => {
-    const { userId, sessionId, path, viewed } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number, path, viewed } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     await withGithubToken({
         ctx,
         // GitHub keeps viewed files per user: the app cannot mark them
@@ -887,8 +906,8 @@ const setPullRequestFileViewed = async (data: SetPullRequestFileViewed) => {
 }
 
 const deletePullRequestBranch = async (data: DeletePullRequestBranch) => {
-    const { userId, sessionId } = data
-    const ctx = await loadContext({ userId, sessionId })
+    const { userId, sessionId, number } = data
+    const ctx = await loadContext({ userId, sessionId, number })
     // read now, not from the cache: the branch must still be safe to delete
     const detail = await loadDetail({ ctx })
     if (!detail.viewer.canDeleteBranch || !isValidBranchName(detail.headRef)) {
@@ -921,11 +940,15 @@ const notifyPullRequestWebhook = async (data: NotifyPullRequestWebhook) => {
     if (sessions.length === 0) return { notified: 0 }
 
     const io = await pullRequestSocket.io()
+    const cleared = new Set<string>()
     for (const session of sessions) {
-        await invalidateCache({ sessionId: session.id })
+        if (!cleared.has(session.id)) {
+            cleared.add(session.id)
+            await invalidateCache({ sessionId: session.id })
+        }
         io?.to(`session:${session.id}`).emit('pull_request_updated', {
             sessionId: session.id,
-            number: session.prNumber,
+            number: session.number,
             event,
         })
     }

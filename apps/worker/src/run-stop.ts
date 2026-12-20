@@ -13,7 +13,7 @@
  * stop request and the abort are passed in. The channel name is in packages/shared
  * (run-contract.ts), the same for the server.
  */
-import { INTERRUPT_CHANNEL_PREFIX } from '@december/shared'
+import { INTERRUPT_CHANNEL_PREFIX, parseRunStopReason } from '@december/shared'
 
 import { subscribeWhenReady } from './redis-subscriber'
 
@@ -42,7 +42,7 @@ const parseInterrupt = (channel: string, message: string): RunInterrupt | null =
         const parsed = JSON.parse(message)
         if (parsed?.type !== 'INTERRUPT') return null
         // a message with no reason is the stop button
-        return { sessionId, reason: parsed.reason === 'limit' ? 'limit' : 'user' }
+        return { sessionId, reason: parseRunStopReason(parsed.reason) }
     } catch {
         // Intentionally swallowed: a message that is not json is not an interrupt
         return null
@@ -209,13 +209,26 @@ export interface StoppedRunEvents {
 }
 
 /**
+ * The card of a run stopped because a charge took the balance to $0 (C1): the same code as
+ * a run that could not start, so the chat shows "Out of credits" with Add credits.
+ */
+export const outOfCreditsError = (): RunEvent => ({
+    type: 'AgentError',
+    code: 'INSUFFICIENT_CREDITS',
+    error: 'Out of credits',
+    message: 'Out of credits. Add credits to keep this session going.',
+})
+
+/**
  * The last events of a stopped run: a result for each tool that was running (so nothing
- * stays marked as working), the interrupt, and the end with the reason.
+ * stays marked as working), the interrupt, and the end with the reason. A run stopped at
+ * $0 also says so.
  */
 export const stoppedRunEvents = (data: StoppedRunEvents): RunEvent[] => {
     const { runningToolCallIds, reason } = data
     return [
         ...runningToolCallIds.map(stoppedToolResult),
+        ...(reason === 'credits' ? [outOfCreditsError()] : []),
         { type: 'AgentInterrupt' },
         stoppedRunEnd(reason),
     ]

@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
+import { useShallow } from 'zustand/react/shallow'
 
 import type { ViewState } from '@/app/types'
 import type { Message } from '@/features/chat/types'
@@ -71,6 +72,8 @@ export const useChatController = (
     lastAutoFixSignatureRef: React.MutableRefObject<string | null>
 ) => {
     const queryClient = useQueryClient()
+    // one shallow selector: this re-renders when one of these changes, not on every store
+    // write (each streamed frame wrote the store and re-rendered the whole app)
     const {
         activeProjectId,
         activeProjectVersionId,
@@ -107,7 +110,45 @@ export const useChatController = (
         isAuthenticated,
         setShowAuthModal,
         setShowOutOfCreditsModal,
-    } = useAppStore()
+    } = useAppStore(
+        useShallow((s) => ({
+            activeProjectId: s.activeProjectId,
+            activeProjectVersionId: s.activeProjectVersionId,
+            setActiveProjectId: s.setActiveProjectId,
+            setActiveProjectName: s.setActiveProjectName,
+            setActiveProjectVersionId: s.setActiveProjectVersionId,
+            setProjectVersions: s.setProjectVersions,
+            setProjectLoadError: s.setProjectLoadError,
+            setMessages: s.setMessages,
+            setGenerationPhase: s.setGenerationPhase,
+            setActiveOperation: s.setActiveOperation,
+            setIsGenerating: s.setIsGenerating,
+            setProjectType: s.setProjectType,
+            setCurrentGenerationFilePaths: s.setCurrentGenerationFilePaths,
+            appendAssistantChunk: s.appendAssistantChunk,
+            appendThinkingChunk: s.appendThinkingChunk,
+            appendStreamChunk: s.appendStreamChunk,
+            addToolCallBlock: s.addToolCallBlock,
+            appendToolCallOutput: s.appendToolCallOutput,
+            updateToolCallResult: s.updateToolCallResult,
+            addFileChangeBlock: s.addFileChangeBlock,
+            addCompactionBlock: s.addCompactionBlock,
+            addInterruptBlock: s.addInterruptBlock,
+            setAssistantStatusMessage: s.setAssistantStatusMessage,
+            setAssistantStatus: s.setAssistantStatus,
+            setAssistantError: s.setAssistantError,
+            setAssistantAppliedFiles: s.setAssistantAppliedFiles,
+            startGeneratedFile: s.startGeneratedFile,
+            appendGeneratedFileChunk: s.appendGeneratedFileChunk,
+            completeGeneratedFile: s.completeGeneratedFile,
+            markGeneratedFileError: s.markGeneratedFileError,
+            replaceGeneratedOutput: s.replaceGeneratedOutput,
+            resetGeneratedOutput: s.resetGeneratedOutput,
+            isAuthenticated: s.isAuthenticated,
+            setShowAuthModal: s.setShowAuthModal,
+            setShowOutOfCreditsModal: s.setShowOutOfCreditsModal,
+        }))
+    )
     const isGenerating = useAppStore((state) => state.isGenerating)
 
     // a new message while December works (#637): the messages this tab sent that no run
@@ -552,7 +593,10 @@ export const useChatController = (
                                     // the run ends, so a new message is queued or sent (#637)
                                     if (event.type === 'TurnEnd') return
                                     setIsGenerating(false)
-                                    void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                                    void queryClient.invalidateQueries(
+                                        { queryKey: ['sessions'] },
+                                        { cancelRefetch: false }
+                                    )
                                     const currentPid = useAppStore.getState().activeProjectId
                                     if (currentPid) {
                                         void queryClient.invalidateQueries({
@@ -658,7 +702,10 @@ export const useChatController = (
                                     if (event.data?.versions) {
                                         setProjectVersions(event.data.versions)
                                     }
-                                    void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                                    void queryClient.invalidateQueries(
+                                        { queryKey: ['sessions'] },
+                                        { cancelRefetch: false }
+                                    )
                                     const currentPid =
                                         event.data?.project?.id ||
                                         useAppStore.getState().activeProjectId
@@ -1131,7 +1178,10 @@ export const useChatController = (
                                 // run ends, so a new message is queued or sent (#637)
                                 if (event.type === 'TurnEnd') return
                                 setIsGenerating(false)
-                                void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                                void queryClient.invalidateQueries(
+                                    { queryKey: ['sessions'] },
+                                    { cancelRefetch: false }
+                                )
                                 const currentPid = useAppStore.getState().activeProjectId
                                 if (currentPid) {
                                     void queryClient.invalidateQueries({
@@ -1235,7 +1285,10 @@ export const useChatController = (
                                         deletedFiles: event.data.deletedFiles,
                                         assistantMessage: event.data.assistantMessage,
                                     })
-                                    void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                                    void queryClient.invalidateQueries(
+                                        { queryKey: ['sessions'] },
+                                        { cancelRefetch: false }
+                                    )
                                 }
                                 return
                             case 'project-created':
@@ -1281,7 +1334,10 @@ export const useChatController = (
                     // an agent run ends with AgentEnd, which carries no project to load
                     if (result && !didHydrateStreamResult && Array.isArray(result.appliedFiles)) {
                         hydrateAppliedProjectChange(result)
-                        void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                        void queryClient.invalidateQueries(
+                            { queryKey: ['sessions'] },
+                            { cancelRefetch: false }
+                        )
                     }
                 } catch (error) {
                     if (abortController.signal.aborted) {

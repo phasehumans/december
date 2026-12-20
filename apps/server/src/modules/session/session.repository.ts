@@ -1,5 +1,6 @@
 import { Prisma, prisma } from '@december/database'
 import { STALE_SANDBOX_START_MS } from '@december/shared'
+import { toPullRequestRowFields } from '@december/shared/git'
 
 import { AppError } from '../../shared/appError'
 import { escapeLike } from '../../shared/escape-like'
@@ -134,9 +135,11 @@ export async function findManySessions(userId: string, filters?: SessionFilters)
                         githubUsername: true,
                     },
                 },
+                // the row shows a short preview of the last message: its text, not its blocks
                 messages: {
                     orderBy: { sequence: 'desc' },
                     take: 1,
+                    select: { content: true },
                 },
             },
         }),
@@ -172,18 +175,39 @@ export async function createSession(data: Prisma.SessionUncheckedCreateInput) {
     return prisma.session.create({ data })
 }
 
+/** the session row only: most callers check it exists or read a field, never the chat */
 export async function findSessionById(sessionId: string, userId: string) {
     return prisma.session.findFirst({
         where: {
             id: sessionId,
             userId,
         },
+    })
+}
+
+/**
+ * the session with its chat, oldest first. with `messageLimit`, only the newest that many
+ * (and one more, so the caller can tell older ones exist)
+ */
+export async function findSessionWithMessages(
+    sessionId: string,
+    userId: string,
+    messageLimit?: number
+) {
+    const session = await prisma.session.findFirst({
+        where: {
+            id: sessionId,
+            userId,
+        },
         include: {
-            messages: {
-                orderBy: { sequence: 'asc' },
-            },
+            messages:
+                messageLimit === undefined
+                    ? { orderBy: { sequence: 'asc' } }
+                    : { orderBy: { sequence: 'desc' }, take: messageLimit + 1 },
         },
     })
+    if (session && messageLimit !== undefined) session.messages.reverse()
+    return session
 }
 
 export async function updateSession(
@@ -218,6 +242,15 @@ export async function findSessionOwner(sessionId: string) {
             sandboxStatus: true,
         },
     })
+}
+
+/** the credits of a user, in cents. null when the user is gone */
+export async function findUserCreditBalance(userId: string) {
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { creditBalance: true },
+    })
+    return user ? user.creditBalance : null
 }
 
 // every session of a user, with what is needed to stop its sandbox first (#636)
@@ -1084,9 +1117,14 @@ export async function findUserRunDefaults(userId: string) {
 
 /**
  * The sessions of this user that a prompt mentions, never the session it is sent to. Each
- * comes with its first prompt and its last reply.
+ * comes with its first prompt, its last replies and its latest /compact summary.
  */
-export async function findMentionedSessions(ids: string[], userId: string, excludeId: string) {
+export async function findMentionedSessions(
+    ids: string[],
+    userId: string,
+    excludeId: string,
+    recentReplies = 1
+) {
     const sessions = await prisma.session.findMany({
         where: { id: { in: ids, not: excludeId }, userId },
         select: {
@@ -1107,12 +1145,31 @@ export async function findMentionedSessions(ids: string[], userId: string, exclu
     })
     return Promise.all(
         sessions.map(async (session) => {
-            const lastReply = await prisma.message.findFirst({
-                where: { sessionId: session.id, role: 'ASSISTANT' },
-                orderBy: { sequence: 'desc' },
-                select: { content: true },
-            })
-            return { ...session, lastReply: lastReply?.content ?? null }
+            const [replies, summary] = await Promise.all([
+                // the last replies, newest first; a /compact summary is not a reply
+                prisma.message.findMany({
+                    where: {
+                        sessionId: session.id,
+                        role: 'ASSISTANT',
+                        // a NOT alone would leave out the rows with no status (sql null)
+                        OR: [{ status: null }, { status: { not: 'summary' } }],
+                    },
+                    orderBy: { sequence: 'desc' },
+                    take: recentReplies,
+                    select: { content: true },
+                }),
+                prisma.message.findFirst({
+                    where: { sessionId: session.id, role: 'ASSISTANT', status: 'summary' },
+                    orderBy: { sequence: 'desc' },
+                    select: { content: true },
+                }),
+            ])
+            return {
+                ...session,
+                lastReply: replies[0]?.content ?? null,
+                recentReplies: replies.map((reply) => reply.content).reverse(),
+                summary: summary?.content ?? null,
+            }
         })
     )
 }
@@ -1162,6 +1219,8 @@ const pullRequestSessionSelect = {
     prOpenedAt: true,
     prUpdatedAt: true,
     prCheckedAt: true,
+    githubRepoId: true,
+    vmStatus: true,
     settings: { select: { config: true } },
 } as const
 
@@ -1204,6 +1263,132 @@ export async function savePullRequest(
         }),
     ])
     return session
+}
+
+// ---- SessionPullRequest: one row for each pull request a session opened ----
+
+const sessionPullRequestRowSelect = {
+    number: true,
+    gitProvider: true,
+    url: true,
+    title: true,
+    state: true,
+    headRef: true,
+    baseRef: true,
+    openedAt: true,
+    hostUpdatedAt: true,
+    additions: true,
+    deletions: true,
+    changedFiles: true,
+} as const
+
+/** every pull request row of a session, newest first */
+export async function findSessionPullRequestRows(sessionId: string) {
+    return prisma.sessionPullRequest.findMany({
+        where: { sessionId },
+        orderBy: [{ openedAt: { sort: 'desc', nulls: 'last' } }, { number: 'desc' }],
+        select: sessionPullRequestRowSelect,
+    })
+}
+
+/**
+ * The row of the newest pull request (the pr* fields of Session) made the same as those
+ * fields, created when it is missing. Called after every write to those fields, so the row
+ * of the newest pull request never falls behind. A session with no pull request: nothing
+ */
+export async function saveNewestPullRequestRow(
+    sessionId: string,
+    // what only the opening knows: the base branch it was opened on, the files it changes
+    opened: { baseRef?: string | null; changedFiles?: number | null } = {}
+) {
+    const session = await prisma.session.findUnique({
+        where: { id: sessionId },
+        select: {
+            gitProvider: true,
+            githubRepoId: true,
+            branch: true,
+            prNumber: true,
+            prUrl: true,
+            prState: true,
+            prTitle: true,
+            prBranch: true,
+            prOpenedAt: true,
+            prMergedAt: true,
+            prClosedAt: true,
+            prUpdatedAt: true,
+            prAdditions: true,
+            prDeletions: true,
+        },
+    })
+    if (!session?.prNumber) return
+    // a field the session does not know keeps what the row has
+    const known = toPullRequestRowFields({
+        githubRepoId: session.githubRepoId ?? undefined,
+        prUrl: session.prUrl ?? undefined,
+        prTitle: session.prTitle ?? undefined,
+        prBranch: session.prBranch ?? undefined,
+        prOpenedAt: session.prOpenedAt ?? undefined,
+        prUpdatedAt: session.prUpdatedAt ?? undefined,
+        prAdditions: session.prAdditions ?? undefined,
+        prDeletions: session.prDeletions ?? undefined,
+        // the state and its dates are always the session's: a reopen clears them
+        prState: session.prState,
+        prMergedAt: session.prMergedAt,
+        prClosedAt: session.prClosedAt,
+    })
+    const fromOpening = {
+        ...(opened.baseRef ? { baseRef: opened.baseRef } : {}),
+        ...(typeof opened.changedFiles === 'number' ? { changedFiles: opened.changedFiles } : {}),
+    }
+    try {
+        await prisma.sessionPullRequest.upsert({
+            where: { sessionId_number: { sessionId, number: session.prNumber } },
+            create: {
+                sessionId,
+                gitProvider: session.gitProvider,
+                number: session.prNumber,
+                // the base branch of the session
+                baseRef: session.branch,
+                ...known,
+                ...fromOpening,
+            },
+            update: { ...known, ...fromOpening },
+        })
+    } catch (error) {
+        // two writes made the row at the same moment: the other one saved it
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) {
+            throw error
+        }
+        await prisma.sessionPullRequest.updateMany({
+            where: { sessionId, number: session.prNumber },
+            data: { ...known, ...fromOpening },
+        })
+    }
+}
+
+/**
+ * The pull request as the host reports it now, on every row that matches (an older pull
+ * request of a session too). previousState: the state before this write, so the caller sees
+ * a change to merged or closed
+ */
+export async function updatePullRequestRows(
+    where: Prisma.SessionPullRequestWhereInput,
+    data: Prisma.SessionPullRequestUpdateManyMutationInput
+) {
+    const rows = await prisma.sessionPullRequest.findMany({
+        where,
+        select: { id: true, sessionId: true, state: true, session: { select: { userId: true } } },
+    })
+    if (rows.length === 0) return []
+    await prisma.sessionPullRequest.updateMany({
+        where: { id: { in: rows.map((row) => row.id) } },
+        data,
+    })
+    return rows.map((row) => ({
+        id: row.sessionId,
+        userId: row.session.userId,
+        previousState: row.state,
+    }))
 }
 
 const computerStepSelect = {
@@ -1295,6 +1480,9 @@ export const sessionRepository = {
     countOpenPullRequests,
     findStalePullRequests,
     updatePullRequestFields,
+    findSessionPullRequestRows,
+    saveNewestPullRequestRow,
+    updatePullRequestRows,
     archiveSessionsOnMerge,
     findUserRunDefaults,
     findSessionRunConfig,
@@ -1321,8 +1509,10 @@ export const sessionRepository = {
     clearStaleHeldRun,
     createSession,
     findSessionById,
+    findSessionWithMessages,
     findMessagesBySessionId,
     updateSession,
     findSessionOwner,
+    findUserCreditBalance,
     deleteSession,
 }

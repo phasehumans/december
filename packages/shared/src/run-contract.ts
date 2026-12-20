@@ -52,7 +52,14 @@ export const stopRequestKey = (sessionId: string) => `${STOP_REQUEST_PREFIX}${se
 export const sessionStatusChannel = (sessionId: string) => `${SESSION_STATUS_PREFIX}${sessionId}`
 
 /** who asked for the stop: the user (stop button) or a spend limit */
-export type RunStopReason = 'user' | 'limit'
+export type RunStopReason = 'user' | 'limit' | 'credits'
+
+/**
+ * The reason of a stop as it comes over redis. 'limit': a spend limit. 'credits': a charge
+ * took the balance to $0 (C1). Anything else is the stop button.
+ */
+export const parseRunStopReason = (value: unknown): RunStopReason =>
+    value === 'limit' || value === 'credits' ? value : 'user'
 
 /** the part of an ioredis client that the run contract uses */
 export interface RunContractRedis {
@@ -266,7 +273,7 @@ export const readStopRequest = async (
     if (!value) return null
     const split = value.indexOf(':')
     if (split < 0 || value.slice(split + 1) !== runId) return null
-    return value.slice(0, split) === 'limit' ? 'limit' : 'user'
+    return parseRunStopReason(value.slice(0, split))
 }
 
 /**

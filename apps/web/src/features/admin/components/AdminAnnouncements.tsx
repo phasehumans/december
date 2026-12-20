@@ -25,7 +25,8 @@ import {
 
 import { AnnouncementCard } from '@/features/announcements/components/AnnouncementCard'
 import { usePictureUrl } from '@/features/announcements/hooks/usePictureUrl'
-import { ANNOUNCEMENT_PICTURE_SIZE } from '@/features/announcements/lib/rules'
+import { ANNOUNCEMENT_PICTURE_SIZE, isCliInstallAction } from '@/features/announcements/lib/rules'
+import { CLI_INSTALL_COMMAND } from '@/shared/lib/cliInstallCommand'
 import { cn } from '@/shared/lib/utils'
 
 const LIST_KEY = ['admin', 'announcements']
@@ -212,7 +213,11 @@ const AnnouncementEditor: React.FC<{
                                     onChange={(e) => set('actionLabel', e.target.value)}
                                 />
                             </Field>
-                            <Field label="Link" hint="/path or https://" htmlFor="ann-url">
+                            <Field
+                                label="Link"
+                                hint="/path, https:// or cli-install"
+                                htmlFor="ann-url"
+                            >
                                 <input
                                     id="ann-url"
                                     className={adminInputClass}
@@ -293,6 +298,9 @@ const AnnouncementEditor: React.FC<{
                             body={fields.body || 'One line under the title.'}
                             actionLabel={fields.actionLabel || 'Button'}
                             pictureUrl={previewUrl}
+                            command={
+                                isCliInstallAction(fields.actionUrl) ? CLI_INSTALL_COMMAND : null
+                            }
                         />
                     </div>
                 </div>

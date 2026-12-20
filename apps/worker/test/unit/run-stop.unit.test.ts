@@ -10,6 +10,7 @@ import {
     runKillableCommand,
     stoppableRun,
     stoppedRunEnd,
+    stoppedRunEvents,
     stoppedToolResult,
     watchRunStop,
 } from '../../src/run-stop'
@@ -293,6 +294,14 @@ describe('stop of a running agent (#637)', () => {
 
             expect(stop.stoppedBy()).toBe('limit')
             expect(other.stoppedBy()).toBe(null)
+        })
+
+        it('an interrupt for a balance at $0 keeps its reason (C1)', () => {
+            const { redis, message } = fakeRedis()
+            const hub = createInterruptHub(redis)
+            const stop = watchRunStop({ sessionId: 'sess-1', subscribe: hub.subscribe })
+            message('session_interrupts:sess-1', '{"type":"INTERRUPT","reason":"credits"}')
+            expect(stop.stoppedBy()).toBe('credits')
         })
 
         it('an interrupt with no reason is a stop by the user', () => {
@@ -790,5 +799,26 @@ describe('stop of a running agent (#637)', () => {
             ])
             expect(interrupts.count()).toBe(0)
         })
+    })
+})
+
+describe('stoppedRunEvents: a run stopped at $0 (C1)', () => {
+    it('says "Out of credits" before it ends, with the code the chat words its card from', () => {
+        const events = stoppedRunEvents({ runningToolCallIds: ['t1'], reason: 'credits' })
+        expect(events.map((event) => event.type)).toEqual([
+            'ToolCallResult',
+            'AgentError',
+            'AgentInterrupt',
+            'AgentEnd',
+        ])
+        expect(events[1]).toMatchObject({ code: 'INSUFFICIENT_CREDITS' })
+        expect(events[3]).toMatchObject({ stopped: true, reason: 'credits' })
+    })
+
+    it('a stop by the user or a limit has no error', () => {
+        for (const reason of ['user', 'limit'] as const) {
+            const events = stoppedRunEvents({ runningToolCallIds: [], reason })
+            expect(events.some((event) => event.type === 'AgentError')).toBe(false)
+        }
     })
 })

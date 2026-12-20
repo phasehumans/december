@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
     ArrowUpRight,
     BarChart3,
@@ -25,9 +25,9 @@ import { ProfileFeedbackModal } from './ProfileFeedbackModal'
 import { ProfileMembersSettings } from './ProfileMembersSettings'
 import { ProfileModelKeysSettings } from './ProfileModelKeysSettings'
 import { ProfileNameModal } from './ProfileNameModal'
-import { ProfilePullRequestSettings } from './ProfilePullRequestSettings'
+import { PULL_REQUEST_SETTINGS_KEY, ProfilePullRequestSettings } from './ProfilePullRequestSettings'
 import { ProfileRepositoriesSettings } from './ProfileRepositoriesSettings'
-import { ProfileSandboxSettings } from './ProfileSandboxSettings'
+import { ProfileSandboxSettings, SANDBOX_SETTINGS_KEY } from './ProfileSandboxSettings'
 import { ProfileSecretsSettings } from './ProfileSecretsSettings'
 import { ProfileSettingsContent } from './ProfileSettingsContent'
 import { ProfileSettingsSkeleton } from './ProfileSettingsSkeleton'
@@ -38,11 +38,16 @@ import type { ProfileSettingsProps } from '@/features/profile/types'
 
 import { useAppStore } from '@/app/store'
 import { getProfileTabFromSlug, getSlugForProfileTab, type ProfileTab } from '@/app/types'
+import { billingAPI } from '@/features/billing/api/billing'
+import { billingQueryKeys } from '@/features/billing/hooks/useBillingData'
 import { ConnectionsPage } from '@/features/connections/components/ConnectionsPage'
 import { CONNECTIONS_BASE_PATH } from '@/features/connections/lib/paths'
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { MobileBackButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { profileAPI } from '@/features/profile/api/profile'
+import { sandboxAPI } from '@/features/profile/api/sandbox'
+import { SECRETS_LIST_KEY, secretsAPI } from '@/features/profile/api/secrets'
+import { TEAM_QUERY_KEY, teamAPI } from '@/features/profile/api/team'
 import { isTeamsEnabled } from '@/features/profile/lib/teams'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Icons } from '@/shared/components/ui/Icons'
@@ -72,6 +77,43 @@ interface SettingsNavItem {
 
 // the settings list: one flat list, in one order on desktop and phones. a new page joins
 // here, and SETTINGS_ROWS in MobileSettingsLevel for phones
+/**
+ * P5: a settings page's main read starts when the pointer rests on its menu item, so the page
+ * opens with its rows (a fresh copy is not read again)
+ */
+const TAB_PREFETCH: Partial<Record<ProfileTab, (queryClient: QueryClient) => Promise<void>>> = {
+    PullRequests: (queryClient) =>
+        queryClient.prefetchQuery({
+            queryKey: PULL_REQUEST_SETTINGS_KEY,
+            queryFn: profileAPI.getPullRequestSettings,
+            staleTime: 30_000,
+        }),
+    Sandbox: (queryClient) =>
+        queryClient.prefetchQuery({
+            queryKey: SANDBOX_SETTINGS_KEY,
+            queryFn: sandboxAPI.getSettings,
+            staleTime: 30_000,
+        }),
+    Secrets: (queryClient) =>
+        queryClient.prefetchQuery({
+            queryKey: SECRETS_LIST_KEY,
+            queryFn: secretsAPI.getSecrets,
+            staleTime: 30_000,
+        }),
+    Members: (queryClient) =>
+        queryClient.prefetchQuery({
+            queryKey: TEAM_QUERY_KEY,
+            queryFn: teamAPI.getTeam,
+            staleTime: 30_000,
+        }),
+    Billing: (queryClient) =>
+        queryClient.prefetchQuery({
+            queryKey: billingQueryKeys.overview,
+            queryFn: billingAPI.getOverview,
+            staleTime: 30_000,
+        }),
+}
+
 const NAV_ITEMS: SettingsNavItem[] = [
     {
         label: 'Account',
@@ -158,6 +200,7 @@ const NAV_LINKS = [
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onBack }) => {
     const location = useLocation()
     const navigate = useNavigate()
+    const queryClient = useQueryClient()
     const isAuthenticated = useAppStore((s) => s.isAuthenticated)
     const isAuthRestored = useAppStore((s) => s.isAuthRestored)
     const openMobileSheet = useAppStore((s) => s.openMobileSheet)
@@ -378,6 +421,11 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                                 <button
                                     key={item.label}
                                     onClick={() => navigate(item.to)}
+                                    onPointerEnter={() => {
+                                        for (const tab of item.tabs) {
+                                            void TAB_PREFETCH[tab]?.(queryClient)
+                                        }
+                                    }}
                                     className={navItemClass(item.tabs.includes(activeTab))}
                                 >
                                     {item.icon}

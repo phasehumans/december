@@ -24,3 +24,14 @@ export const shouldOpenAnnouncement = (input: OpenInput) => {
 
 /** "/settings/models" opens in the app; an https link opens in a new tab */
 export const isInAppLink = (url: string) => url.startsWith('/') && !url.startsWith('//')
+
+/**
+ * A link value that opens no page: the card shows the command that installs the CLI and the
+ * button copies it. The same word as in apps/server/src/modules/announcement/announcement.utils.ts
+ */
+export const CLI_INSTALL_ACTION = 'cli-install'
+
+export const isCliInstallAction = (url: string) => url.trim() === CLI_INSTALL_ACTION
+
+/** the card stays this long after the copy, so the person sees "Copied" */
+export const COPIED_CLOSE_MS = 1200

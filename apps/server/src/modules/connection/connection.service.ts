@@ -18,6 +18,7 @@ import {
     isMissingOnHost,
     mapInBatches,
     mergeHeaders,
+    pluginMcpNames,
     toFoundMcps,
     toFoundRule,
     toFoundSkill,
@@ -267,12 +268,22 @@ const getPromptBoxLists = async (data: UserRef) => {
             ...pluginSkills,
         ],
         plugins: plugins.map((plugin) => ({ name: plugin.name, enabled: plugin.enabled })),
-        mcps: servers.map((server) => ({
-            name: server.name,
-            enabled: server.enabled,
-            status: server.status,
-            lastError: server.lastError,
-        })),
+        mcps: [
+            ...servers.map((server) => ({
+                name: server.name,
+                enabled: server.enabled,
+                status: server.status,
+                lastError: server.lastError,
+                plugin: null as string | null,
+            })),
+            ...pluginMcpNames({ plugins, servers }).map(({ name, plugin }) => ({
+                name,
+                enabled: true,
+                status: 'unknown',
+                lastError: null as string | null,
+                plugin: plugin as string | null,
+            })),
+        ],
     }
 }
 

@@ -49,7 +49,6 @@ const Session: React.FC = () => {
             onPromptSubmit={handleOutputPromptSubmit}
             onBack={() => {}}
             isGenerating={isGenerating}
-            executionTime={0}
             editPrompt={prompt}
             setEditPrompt={setPrompt}
             handleApplyEdit={() => {}}

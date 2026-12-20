@@ -20,10 +20,17 @@ export const sniffPictureType = (bytes: Uint8Array): string | null => {
 }
 
 /**
- * The button's link: a path in the app ("/settings/models", not "//host") or an https link.
- * Anything else (javascript:, http:, data:) is refused.
+ * A link value that opens no page: the card shows the command that installs the CLI and the
+ * button copies it. The same word as in apps/web/src/features/announcements/lib/rules.ts.
+ */
+export const CLI_INSTALL_ACTION = 'cli-install'
+
+/**
+ * The button's link: a path in the app ("/settings/models", not "//host"), an https link, or
+ * "cli-install". Anything else (javascript:, http:, data:) is refused.
  */
 export const isSafeActionUrl = (url: string) => {
+    if (url === CLI_INSTALL_ACTION) return true
     // no spaces or control characters anywhere in the link
     if ([...url].some((ch) => ch.charCodeAt(0) <= 0x20 || ch.charCodeAt(0) === 0x7f)) return false
     if (url.startsWith('/')) return !url.startsWith('//') && !url.startsWith('/\\')

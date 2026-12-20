@@ -335,7 +335,7 @@ describe('activity line (L0)', () => {
         )
         expect(lines.slice(1).map(text)).toEqual([
             '    ✓ Find where the TTL is set',
-            '    ▸ Move TTL to env',
+            '    ◐ Move TTL to env',
             '    ○ Update tests',
             '    ❭ also update the docs',
             '      queued · sends when this turn ends · ↑ to edit',
@@ -391,7 +391,7 @@ describe('activity line (L0)', () => {
         }))
         const lines = new ActivityTracker().getLines(planInput(items), 100)
         expect(lines.slice(1).map(text)).toEqual([
-            '    ▸ step 0',
+            '    ◐ step 0',
             '    ○ step 1',
             '    ○ step 2',
             '    ○ step 3',
@@ -407,7 +407,7 @@ describe('activity line (L0)', () => {
         const lines = new ActivityTracker().getLines(planInput(items), 100)
         expect(lines.slice(1).map(text)).toEqual([
             '    ✓ 2 done',
-            '    ▸ step 2',
+            '    ◐ step 2',
             '    ○ step 3',
             '    ○ step 4',
             '    ○ … 5 more',

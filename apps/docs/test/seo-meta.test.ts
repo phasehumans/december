@@ -24,7 +24,7 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
         'docs/architecture/index.html',
         'docs/agent-loop/index.html',
         'docs/checkpoints/index.html',
-        'docs/previews/index.html',
+        'docs/computer/index.html',
         'docs/cli/index.html',
         'docs/slash-commands/index.html',
         'docs/prompting/index.html',

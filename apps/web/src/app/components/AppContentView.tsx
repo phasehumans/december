@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import React from 'react'
 
 import type { ViewState } from '@/app/types'
@@ -61,32 +60,16 @@ interface AppContentViewProps {
     onResetImportState?: () => void
 }
 
-const pageTransition = {
-    duration: 0.15,
-    ease: [0.22, 1, 0.36, 1] as const,
-}
-
-// the new page fades in; the old one goes at once, so there is no gap between them
-const pageVariants = {
-    initial: { opacity: 0 },
-    animate: { opacity: 1 },
-}
-
+// the new page fades in (animate-fade-in, 150 ms); the old one goes at once, so there is no
+// gap between them. the key mounts a new div per page, so the fade plays on each change
 const AnimatedPage: React.FC<{ pageKey: string; children: React.ReactNode }> = ({
     pageKey,
     children,
 }) => {
     return (
-        <motion.div
-            key={pageKey}
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            transition={pageTransition}
-            className="h-full min-h-0"
-        >
+        <div key={pageKey} className="h-full min-h-0 animate-fade-in">
             {children}
-        </motion.div>
+        </div>
     )
 }
 
@@ -94,7 +77,7 @@ const AnimatedPage: React.FC<{ pageKey: string; children: React.ReactNode }> = (
 // would look like a different screen for a moment, mostly on phones
 const RouteSuspenseFallback: React.FC = () => <div className="h-full w-full bg-background" />
 
-export const AppContentView: React.FC<AppContentViewProps> = ({
+const AppContentViewView: React.FC<AppContentViewProps> = ({
     view,
     isHome,
     onHomePromptSubmit,
@@ -170,3 +153,6 @@ export const AppContentView: React.FC<AppContentViewProps> = ({
         </React.Suspense>
     )
 }
+
+// App re-renders on its own store reads; this part only when its props change
+export const AppContentView = React.memo(AppContentViewView)

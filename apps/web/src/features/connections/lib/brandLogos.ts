@@ -2,7 +2,14 @@
 // (review I-A). sources: simple-icons (CC0) for the one-colour marks, playwright.dev for
 // the Playwright mask, the MCP project for its mark, and context7.com for the Context7 tile.
 
-export type LogoKey =
+import toolLogos from './toolLogos.json'
+
+/** the marks of the marketplace tools: Simple Icons 16.40.0 (CC0), @lobehub/icons-static-svg
+ * 1.107.0 (MIT), devicon 2.17.0 (MIT), and the logo files of devin-marketplace (MIT) for the
+ * few Simple Icons does not have. each mark belongs to its owner */
+type ToolLogoKey = keyof typeof toolLogos
+
+type BrandKey =
     | 'github'
     | 'gitlab'
     | 'puppeteer'
@@ -32,7 +39,7 @@ export type LogoArt =
     /** a small picture */
     | { kind: 'image'; src: string }
 
-export const BRAND_LOGOS: Record<LogoKey, LogoArt> = {
+export const BRAND_LOGOS: Record<BrandKey, LogoArt> = {
     github: {
         kind: 'path',
         hex: '#181717',
@@ -157,6 +164,20 @@ export const BRAND_LOGOS: Record<LogoKey, LogoArt> = {
     },
 }
 
+export type LogoKey = BrandKey | ToolLogoKey
+
+/** every logo by its key: the app's own marks win over a tool mark of the same name */
+export const LOGOS: Record<LogoKey, LogoArt> = {
+    ...(Object.fromEntries(
+        Object.entries(toolLogos).map(([key, value]) => [key, value.art as LogoArt])
+    ) as Record<ToolLogoKey, LogoArt>),
+    ...BRAND_LOGOS,
+}
+
+/** true for a key that has a logo */
+export const isLogoKey = (key: string): key is LogoKey =>
+    Object.prototype.hasOwnProperty.call(LOGOS, key)
+
 /** the grey a logo is drawn in when its brand colour is too dark for the dark tile (L-A) */
 export const LIGHT_LOGO_FILL = '#EDEDED'
 
@@ -172,7 +193,10 @@ export const relativeLuminance = (hex: string) => {
 /** the colour a one-colour logo is drawn in on the dark tile */
 export const logoFill = (hex: string) => (relativeLuminance(hex) < 0.25 ? LIGHT_LOGO_FILL : hex)
 
-/** the marketplace entries by name. the reference servers of the MCP project get its mark */
+/**
+ * the marketplace entries whose name is not the key of their logo. any other entry uses the
+ * logo of its own name, and the reference servers of the MCP project get its mark
+ */
 const CATALOG_LOGOS: Record<string, LogoKey> = {
     github: 'github',
     playwright: 'playwright',
@@ -186,11 +210,24 @@ const CATALOG_LOGOS: Record<string, LogoKey> = {
     postgres: 'postgresql',
     sqlite: 'sqlite',
     slack: 'slack',
+    'google-cloud': 'googlecloud',
+    'chrome-devtools': 'chromedevtools',
+    'hugging-face': 'huggingface',
+    'new-relic': 'newrelic',
+    'better-stack': 'betterstack',
+    'argo-cd': 'argo',
+    wandb: 'weightsandbiases',
+    'google-maps': 'googlemaps',
+    cockroachdb: 'cockroachlabs',
+    'aws-lambda': 'awslambda',
+    'aws-dynamodb': 'amazondynamodb',
 }
 
 /** the logo of a marketplace entry, by its name */
-export const logoForCatalogName = (name: string): LogoKey | undefined =>
-    Object.prototype.hasOwnProperty.call(CATALOG_LOGOS, name) ? CATALOG_LOGOS[name] : undefined
+export const logoForCatalogName = (name: string): LogoKey | undefined => {
+    if (Object.prototype.hasOwnProperty.call(CATALOG_LOGOS, name)) return CATALOG_LOGOS[name]
+    return isLogoKey(name) ? name : undefined
+}
 
 /** the logo of an installed plugin: only a plugin from the marketplace has one */
 export const logoForPlugin = (plugin: {

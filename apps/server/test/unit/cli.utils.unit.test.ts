@@ -3,6 +3,7 @@ import { describe, it, expect } from 'bun:test'
 import {
     generateCliSessionName,
     parseOpenAiChatRequest,
+    readCliSession,
     reconcileCliMessages,
 } from '../../src/modules/cli/cli.utils'
 
@@ -201,6 +202,28 @@ describe('CLI Utils - Unit Tests', () => {
                 status: 'error',
                 output: 'Tool execution failed: bash error exit code 127',
             })
+        })
+    })
+
+    describe('readCliSession: the terminal session a credits call belongs to (R8)', () => {
+        it('reads the id and title the terminal sends', () => {
+            expect(
+                readCliSession({ december_session: { id: 'abc', title: 'Fix the login' } })
+            ).toEqual({ id: 'abc', title: 'Fix the login' })
+        })
+
+        it('a call with no session, or a session with no id, has none', () => {
+            expect(readCliSession({})).toBeNull()
+            expect(readCliSession({ december_session: { title: 'x' } })).toBeNull()
+            expect(readCliSession({ december_session: 'abc' })).toBeNull()
+        })
+
+        it('cuts a long id and title, so a row stays small', () => {
+            const read = readCliSession({
+                december_session: { id: 'i'.repeat(500), title: 't'.repeat(500) },
+            })
+            expect(read!.id.length).toBe(100)
+            expect(read!.title!.length).toBe(120)
         })
     })
 })

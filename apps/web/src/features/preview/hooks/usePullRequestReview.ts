@@ -5,61 +5,128 @@ import type { PendingComment } from '@/features/preview/lib/pullRequestReview'
 import type { PullRequestUpdatedEvent } from '@/features/pullrequests/types'
 
 import { getSharedSocket } from '@/features/generation/api/generation'
+import { sessionPullRequestsKey } from '@/features/preview/hooks/useSessionPullRequests'
 import {
     pendingCommentsKey,
     readPendingComments,
     writePendingComments,
 } from '@/features/preview/lib/pullRequestReview'
-import { pullRequestReviewAPI } from '@/features/pullrequests/api/pullRequestReview'
+import {
+    pullRequestReviewAPI,
+    type PullRequestTarget,
+} from '@/features/pullrequests/api/pullRequestReview'
 
 export type PullRequestView = 'detail' | 'timeline' | 'commits' | 'checks' | 'files'
 
-/** react-query keys: ['pull-request', sessionId, view, sha?] */
-export const pullRequestKey = (sessionId: string, view?: PullRequestView, sha?: string | null) =>
-    view
+/**
+ * The number of the pull request the tab shows when the session has several (M1-A); null is
+ * the newest. The views read it from here, so each of them asks for the same pull request.
+ */
+export const PullRequestNumberContext = React.createContext<number | null>(null)
+
+/** the pull request the views of this session talk about */
+export const usePullRequestTarget = (sessionId: string): PullRequestTarget => {
+    const number = React.useContext(PullRequestNumberContext)
+    return React.useMemo(() => (number ? { sessionId, number } : sessionId), [sessionId, number])
+}
+
+const targetParts = (target: PullRequestTarget) =>
+    typeof target === 'string'
+        ? { sessionId: target, number: 0 }
+        : { sessionId: target.sessionId, number: target.number ?? 0 }
+
+/**
+ * react-query keys: ['pull-request', sessionId, number, view, sha?]. number 0 is the newest.
+ * ['pull-request', sessionId] covers every pull request of the session
+ */
+export const pullRequestKey = (
+    target: PullRequestTarget,
+    view?: PullRequestView,
+    sha?: string | null
+) => {
+    const { sessionId, number } = targetParts(target)
+    return view
         ? sha
-            ? ['pull-request', sessionId, view, sha]
-            : ['pull-request', sessionId, view]
+            ? ['pull-request', sessionId, number, view, sha]
+            : ['pull-request', sessionId, number, view]
         : ['pull-request', sessionId]
+}
 
 // GitHub answers are cached 30 s on the server; a webhook or a write clears both
 const QUERY_OPTIONS = { retry: false, refetchOnWindowFocus: true, staleTime: 5_000 } as const
 
-export const usePullRequestDetail = (sessionId: string) =>
+/**
+ * P4: once the session has a pull request, its newest one (the PR tab's first view: the detail,
+ * then the conversation) is read while the browser is idle, so the tab opens on it
+ */
+export const usePrefetchPullRequest = (sessionId: string | undefined, hasPullRequest: boolean) => {
+    const queryClient = useQueryClient()
+    React.useEffect(() => {
+        if (!sessionId || !hasPullRequest) return
+        const prefetch = () => {
+            void queryClient
+                .prefetchQuery({
+                    queryKey: pullRequestKey(sessionId, 'detail'),
+                    queryFn: () => pullRequestReviewAPI.getDetail(sessionId),
+                    staleTime: 30_000,
+                })
+                .then(() => {
+                    if (!queryClient.getQueryData(pullRequestKey(sessionId, 'detail'))) return
+                    return queryClient.prefetchQuery({
+                        queryKey: pullRequestKey(sessionId, 'timeline'),
+                        queryFn: () => pullRequestReviewAPI.getTimeline(sessionId),
+                        staleTime: 30_000,
+                    })
+                })
+        }
+        if (typeof window.requestIdleCallback === 'function') {
+            const handle = window.requestIdleCallback(prefetch, { timeout: 3000 })
+            return () => window.cancelIdleCallback(handle)
+        }
+        const timer = window.setTimeout(prefetch, 1500)
+        return () => window.clearTimeout(timer)
+    }, [sessionId, hasPullRequest, queryClient])
+}
+
+export const usePullRequestDetail = (target: PullRequestTarget) =>
     useQuery({
-        queryKey: pullRequestKey(sessionId, 'detail'),
-        queryFn: () => pullRequestReviewAPI.getDetail(sessionId),
+        queryKey: pullRequestKey(target, 'detail'),
+        queryFn: () => pullRequestReviewAPI.getDetail(target),
         ...QUERY_OPTIONS,
     })
 
-export const usePullRequestTimeline = (sessionId: string, enabled: boolean) =>
+export const usePullRequestTimeline = (target: PullRequestTarget, enabled: boolean) =>
     useQuery({
-        queryKey: pullRequestKey(sessionId, 'timeline'),
-        queryFn: () => pullRequestReviewAPI.getTimeline(sessionId),
+        queryKey: pullRequestKey(target, 'timeline'),
+        queryFn: () => pullRequestReviewAPI.getTimeline(target),
         enabled,
         ...QUERY_OPTIONS,
     })
 
-export const usePullRequestCommits = (sessionId: string, enabled: boolean) =>
+export const usePullRequestCommits = (target: PullRequestTarget, enabled: boolean) =>
     useQuery({
-        queryKey: pullRequestKey(sessionId, 'commits'),
-        queryFn: () => pullRequestReviewAPI.getCommits(sessionId),
+        queryKey: pullRequestKey(target, 'commits'),
+        queryFn: () => pullRequestReviewAPI.getCommits(target),
         enabled,
         ...QUERY_OPTIONS,
     })
 
-export const usePullRequestChecks = (sessionId: string, enabled: boolean) =>
+export const usePullRequestChecks = (target: PullRequestTarget, enabled: boolean) =>
     useQuery({
-        queryKey: pullRequestKey(sessionId, 'checks'),
-        queryFn: () => pullRequestReviewAPI.getChecks(sessionId),
+        queryKey: pullRequestKey(target, 'checks'),
+        queryFn: () => pullRequestReviewAPI.getChecks(target),
         enabled,
         ...QUERY_OPTIONS,
     })
 
-export const usePullRequestFiles = (sessionId: string, sha: string | null, enabled: boolean) =>
+export const usePullRequestFiles = (
+    target: PullRequestTarget,
+    sha: string | null,
+    enabled: boolean
+) =>
     useQuery({
-        queryKey: pullRequestKey(sessionId, 'files', sha),
-        queryFn: () => pullRequestReviewAPI.getFiles(sessionId, sha),
+        queryKey: pullRequestKey(target, 'files', sha),
+        queryFn: () => pullRequestReviewAPI.getFiles(target, sha),
         enabled,
         ...QUERY_OPTIONS,
     })
@@ -84,6 +151,8 @@ export const usePullRequestLive = (sessionId: string) => {
             timer = setTimeout(() => {
                 timer = null
                 void queryClient.invalidateQueries({ queryKey: pullRequestKey(sessionId) })
+                // a merge or close changes the row of the list too
+                void queryClient.invalidateQueries({ queryKey: sessionPullRequestsKey(sessionId) })
             }, LIVE_DEBOUNCE_MS)
         }
         if (socket.connected) join()
@@ -108,7 +177,10 @@ export const usePullRequestWrite = <TInput, TResult>(
     const queryClient = useQueryClient()
     return useMutation({
         mutationFn: write,
-        onSettled: () => queryClient.invalidateQueries({ queryKey: pullRequestKey(sessionId) }),
+        onSettled: () => {
+            void queryClient.invalidateQueries({ queryKey: sessionPullRequestsKey(sessionId) })
+            return queryClient.invalidateQueries({ queryKey: pullRequestKey(sessionId) })
+        },
     })
 }
 

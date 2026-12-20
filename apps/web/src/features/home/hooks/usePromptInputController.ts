@@ -892,10 +892,14 @@ export const usePromptInputController = ({
                 repoUrl = primaryRepo.htmlUrl || primaryRepo.cloneUrl
                 // empty: the server picks the repo's default branch (S4)
                 branch = selectedBranch.trim() || undefined
-                const repoUrls = selectedRepos
-                    .map((r) => r.htmlUrl || r.cloneUrl || r.name)
-                    .join('\n')
-                finalPrompt = finalPrompt.trim() ? `${repoUrls}\n\n${finalPrompt}` : repoUrls
+                // the session carries the repo, and the agent's environment names it (R1-a):
+                // the message shows only what was typed. a send with a repo and no text
+                // still says which repo
+                if (!finalPrompt.trim()) {
+                    finalPrompt = selectedRepos
+                        .map((r) => r.htmlUrl || r.cloneUrl || r.name)
+                        .join('\n')
+                }
             } else {
                 const urlMatch = text.match(/https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)/i)
                 if (urlMatch) {

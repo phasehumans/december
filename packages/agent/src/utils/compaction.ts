@@ -1,5 +1,6 @@
 import { DEFAULT_CONTEXT_WINDOW, resolveContextWindow } from '@december/providers'
 
+import type { UsageChunk } from '../usage-sink'
 import type { LLMProvider } from '@december/providers'
 import type { Message, AgentMessage } from '@december/shared'
 
@@ -318,6 +319,8 @@ export interface CompactionOptions {
     focus?: string
     /** the context size as the provider counted it, used instead of the estimate when known */
     currentTokens?: number
+    /** the summary call's usage, so it is charged like any model call */
+    onUsage?: (usage: UsageChunk) => void
 }
 
 /** messages kept as-is after a forced compaction (about two turns) */
@@ -513,6 +516,8 @@ Keep each section concise. You MUST preserve exact file paths, function names, l
         if (signal?.aborted) throw new Error('Aborted')
         if (chunk.type === 'text') {
             summary += chunk.text
+        } else if (chunk.type === 'usage') {
+            options?.onUsage?.(chunk)
         }
     }
 

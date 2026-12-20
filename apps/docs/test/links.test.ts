@@ -35,7 +35,7 @@ describe('apps/docs link integrity verification', () => {
         '/docs/checkpoints',
         '/docs/worktrees',
         '/docs/artifacts',
-        '/docs/previews',
+        '/docs/computer',
         '/docs/cli',
         '/docs/slash-commands',
         '/docs/memory',

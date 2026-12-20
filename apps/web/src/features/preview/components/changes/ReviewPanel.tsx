@@ -154,7 +154,7 @@ const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'trigger
                     placeholder="Add a note"
                     aria-label="Review note"
                     rows={2}
-                    className="block w-full resize-none rounded-[10px] border border-[#313131] bg-transparent px-3 py-2 text-[13px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none focus:border-white/15 max-md:text-[16px]"
+                    className="no-scrollbar block w-full resize-none rounded-[10px] border border-[#313131] bg-transparent px-3 py-2 text-[13px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none focus:border-white/15 max-md:text-[16px]"
                 />
             </div>
             {error && (

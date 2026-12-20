@@ -1,4 +1,6 @@
 import { THEME } from '../../theme'
+import { sanitizeText } from '../cell'
+import { loadingSegments } from '../motion'
 import { drawHighlightedText, drawText } from '../ui'
 
 import type { ScreenBuffer } from '../buffer'
@@ -24,6 +26,20 @@ export function takePanelCursor(): { x: number; y: number } | null {
     const cursor = requestedCursor
     requestedCursor = null
     return cursor
+}
+
+/**
+ * N4: a "Loading…" line. Still grey text first; after 400 ms the shimmer of the activity
+ * line, until the view stops drawing it. `key` names the view.
+ */
+export function drawLoadingText(
+    buffer: ScreenBuffer,
+    opts: { x: number; y: number; key: string; text: string; now?: number }
+): void {
+    let cx = opts.x
+    for (const seg of loadingSegments(opts.key, opts.text, opts.now)) {
+        cx = drawText(buffer, seg.text, { x: cx, y: opts.y, style: seg.style }).x
+    }
 }
 
 /** G2: the title in bold text color, then meta in muted on the same row */
@@ -389,8 +405,10 @@ export function drawPagerRow(
     const codeX = o.x + 2 + o.gutterWidth + 1
     const maxWidth = Math.max(1, o.width - (codeX - o.x) - 1)
     if (!o.text) return
+    // File and log lines hold tabs and, for command logs, color codes
+    const text = sanitizeText(o.text)
     if (o.query && o.query.trim()) {
-        drawHighlightedText(buffer, o.text, o.query, {
+        drawHighlightedText(buffer, text, o.query, {
             x: codeX,
             y: o.y,
             maxWidth,
@@ -399,7 +417,7 @@ export function drawPagerRow(
         })
         return
     }
-    drawText(buffer, o.text, { x: codeX, y: o.y, maxWidth, style: { fg: THEME.colors.text, bg } })
+    drawText(buffer, text, { x: codeX, y: o.y, maxWidth, style: { fg: THEME.colors.text, bg } })
 }
 
 /** A pager title row (G2, M19.4): bold title, muted meta, and a muted position at the right end */

@@ -53,7 +53,7 @@ const buttonNames = (container: HTMLElement) =>
     )
 
 describe('Report on an error card (E-B)', () => {
-    test('a grey Report link after the buttons and before Details opens the report dialog', () => {
+    test('a Report button after the action buttons and before Details opens the report dialog', () => {
         const { container } = render(
             <ErrorCard
                 error="429 rate_limit_error from acme/rocket"
@@ -77,7 +77,7 @@ describe('Report on an error card (E-B)', () => {
         })
     })
 
-    test('no open session: no Report link', () => {
+    test('no open session: no Report button', () => {
         useAppStore.setState({ activeProjectId: null })
         render(<ErrorCard error="boom" facts={{}} onRetry={() => {}} />)
         expect(screen.queryByRole('button', { name: 'Report' })).toBeNull()

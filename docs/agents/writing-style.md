@@ -14,20 +14,21 @@ The reader is a developer who wants to do one thing and leave. Every sentence he
 6. **Condition first.** "If you use your own keys, run `/login` first." Warnings go before the step they apply to.
 7. **Short paragraphs.** One topic, six sentences or fewer.
 8. **Concrete.** Give the number, the command, the file name, the provider name. Replace an adjective with the fact behind it.
-9. **Keep articles.** Write "the file", "a sandbox". STE keeps them so sentences parse in one read.
+9. **Keep articles.** Write "the file", "a computer". STE keeps them so sentences parse in one read.
 
 ## User-facing terms
 
-| Use                       | For                                                               |
-| ------------------------- | ----------------------------------------------------------------- |
-| December                  | the product and the agent                                         |
-| the CLI                   | the `@trydecember/cli` terminal app                               |
-| December Cloud            | the hosted web app at app.trydecember.com                         |
-| sandbox                   | the cloud machine a December Cloud session runs in                |
-| preview                   | the live view of the running app in a sandbox                     |
-| your own keys             | bring-your-own API keys (write "BYOK" only after the full phrase) |
-| plan                      | a Claude Code or Codex subscription the user already pays for     |
-| skill, MCP server, plugin | as defined on their docs pages                                    |
+| Use                       | For                                                                |
+| ------------------------- | ------------------------------------------------------------------ |
+| December                  | the product and the agent                                          |
+| the CLI                   | the `@trydecember/cli` terminal app                                |
+| December Cloud            | the hosted web app at app.trydecember.com                          |
+| computer                  | the cloud machine a December Cloud session runs on (not "sandbox") |
+| your own machine          | the user's own laptop or desktop, so "computer" keeps one meaning  |
+| Computer tab              | the watch-only live view of the computer's screen                  |
+| your own keys             | bring-your-own API keys (write "BYOK" only after the full phrase)  |
+| plan                      | a Claude Code or Codex subscription the user already pays for      |
+| skill, MCP server, plugin | as defined on their docs pages                                     |
 
 Internal architecture terms (Brain, Hands, Lease, Mailbox) live in `GLOSSARY.md` and stay out of public pages.
 
@@ -46,4 +47,4 @@ Before:
 
 After:
 
-> December Cloud runs your project in a sandbox. You do not need to set anything up. You see a live preview of your app, and you can sync with GitHub.
+> December Cloud runs your project on its own cloud computer. You do not need to set anything up. You watch December test your app, and you can sync with GitHub.

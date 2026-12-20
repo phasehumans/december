@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
@@ -19,11 +19,23 @@ describe('Auth Flow Typography & Landing Page Font Alignment', () => {
         cleanup()
     })
 
-    it('index.html imports Geist and Geist Mono from Google Fonts', () => {
+    it('index.html serves Geist and Geist Mono itself, with no Google Fonts', () => {
         const html = readFileSync(join(__dirname, '../src/index.html'), 'utf-8')
-        expect(html).toContain('family=Geist+Mono')
-        expect(html).toContain('family=Geist:')
-        expect(html).not.toContain('family=Inter')
+        expect(html).toContain("font-family: 'Geist';")
+        expect(html).toContain("font-family: 'Geist Mono';")
+        expect(html).toContain("url('/assets/fonts/Geist-latin.woff2')")
+        expect(html).toContain("url('/assets/fonts/GeistMono-latin.woff2')")
+        expect(html).not.toContain('fonts.googleapis.com')
+        expect(html).not.toContain('Inter')
+        for (const file of [
+            'Geist-latin.woff2',
+            'Geist-latin-ext.woff2',
+            'GeistMono-latin.woff2',
+            'GeistMono-latin-ext.woff2',
+            'GeistMono-symbols.woff2',
+        ]) {
+            expect(existsSync(join(__dirname, '../assets/fonts', file))).toBe(true)
+        }
     })
 
     it('index.css configures Geist as primary sans and Geist Mono as mono', () => {

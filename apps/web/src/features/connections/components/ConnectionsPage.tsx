@@ -1,10 +1,7 @@
 import React from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 
-import { useMcps } from '../hooks/useConnectionsData'
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
-import { usePlugins } from '../hooks/usePlugins'
-import { usePluginSecrets } from '../hooks/usePluginSecrets'
 import { CONNECTIONS_BASE_PATH } from '../lib/paths'
 import {
     CONNECTIONS_TAB_LABELS,
@@ -40,30 +37,6 @@ const TAB_SUBTITLES: Record<ConnectionsTab, string> = {
     mcps: 'Servers that give your sessions more tools.',
     memory: 'What December remembers in every session.',
 }
-
-/**
- * PG2-A: how many things on a tab need you. MCPs: servers that are on and did not connect.
- * Plugins: plugins that are on and miss a secret their MCP servers read
- */
-const useAttentionCounts = (): Partial<Record<ConnectionsTab, number>> => {
-    const { mcps } = useMcps()
-    const { plugins } = usePlugins()
-    const { missingFor } = usePluginSecrets()
-    return {
-        mcps: mcps.filter((mcp) => mcp.enabled && mcp.status === 'error').length,
-        plugins: plugins.filter((plugin) => plugin.enabled && missingFor(plugin.env).length > 0)
-            .length,
-    }
-}
-
-const AttentionCount: React.FC<{ count: number; tab: string }> = ({ count, tab }) => (
-    <span
-        aria-label={`${count} in ${tab} ${count === 1 ? 'needs' : 'need'} attention`}
-        className="ml-1.5 inline-block min-w-[15px] px-1 rounded-full border border-[#383735] text-[#E5B567] text-[10.5px] leading-[13px] text-center align-[1px]"
-    >
-        {count}
-    </span>
-)
 
 const isSection = (value: string | undefined): value is ConnectionsSection =>
     Boolean(value && (CONNECTIONS_TABS as readonly string[]).includes(value))
@@ -103,7 +76,6 @@ export const ConnectionsPage: React.FC = () => {
     const location = useLocation()
     const { toTab } = useConnectionsNav()
     const openMobileSheet = useAppStore((s) => s.openMobileSheet)
-    const attention = useAttentionCounts()
 
     const redirect = redirectFor(location.pathname, location.search)
     if (redirect) {
@@ -164,17 +136,7 @@ export const ConnectionsPage: React.FC = () => {
                                 fill
                                 options={CONNECTIONS_TABS.map((value) => ({
                                     value,
-                                    label: attention[value] ? (
-                                        <>
-                                            {CONNECTIONS_TAB_LABELS[value]}
-                                            <AttentionCount
-                                                count={attention[value] ?? 0}
-                                                tab={CONNECTIONS_TAB_LABELS[value]}
-                                            />
-                                        </>
-                                    ) : (
-                                        CONNECTIONS_TAB_LABELS[value]
-                                    ),
+                                    label: CONNECTIONS_TAB_LABELS[value],
                                 }))}
                                 value={tab}
                                 onChange={toTab}

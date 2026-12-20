@@ -1,5 +1,5 @@
 import { THEME } from '../../theme'
-import { areStylesEqual, getCharWidth, sliceToWidth, stringWidth } from '../cell'
+import { areStylesEqual, getCharWidth, sanitizeText, sliceToWidth, stringWidth } from '../cell'
 
 import type { CellStyle } from '../types'
 
@@ -29,8 +29,10 @@ function parseInlineMarkdown(
                 const codeText = lineText.slice(i + 1, closing)
                 segments.push({
                     text: codeText,
+                    // C1-A: inline code reads as text on a faint band, not brand blue
                     style: {
-                        fg: THEME.colors.brand,
+                        fg: THEME.colors.text,
+                        bg: THEME.colors.codespanBg,
                     },
                 })
                 i = closing + 1
@@ -41,7 +43,8 @@ function parseInlineMarkdown(
                 segments.push({
                     text: remaining,
                     style: {
-                        fg: THEME.colors.brand,
+                        fg: THEME.colors.text,
+                        bg: THEME.colors.codespanBg,
                     },
                 })
                 break
@@ -74,7 +77,7 @@ function parseInlineMarkdown(
                         segments.push({
                             text: url,
                             style: {
-                                fg: THEME.colors.brand,
+                                fg: THEME.colors.text,
                                 underline: true,
                             },
                         })
@@ -82,7 +85,7 @@ function parseInlineMarkdown(
                         segments.push({
                             text: label,
                             style: {
-                                fg: THEME.colors.brand,
+                                fg: THEME.colors.text,
                                 underline: true,
                             },
                         })
@@ -107,7 +110,7 @@ function parseInlineMarkdown(
             segments.push({
                 text: rawUrl,
                 style: {
-                    fg: THEME.colors.brand,
+                    fg: THEME.colors.text,
                     underline: true,
                 },
             })
@@ -223,7 +226,8 @@ export function wrapSegments(segments: FormattedLine, maxWidth: number): Formatt
     const targetWidth = Math.max(10, Number.isFinite(maxWidth) ? maxWidth : 80)
 
     for (const seg of segments) {
-        const words = seg.text.split(/(\s+)/)
+        // Control characters and escape sequences never reach a cell; tabs become spaces
+        const words = sanitizeText(seg.text).split(/(\s+)/)
         for (let token of words) {
             if (!token) continue
 
@@ -310,11 +314,11 @@ function highlightCodeLine(lineText: string, language: string): FormattedLine {
         } else if (str) {
             segments.push({ text: str, style: { fg: THEME.colors.success } })
         } else if (keyword) {
-            segments.push({ text: keyword, style: { fg: THEME.colors.brand } })
+            segments.push({ text: keyword, style: { fg: THEME.colors.muted } })
         } else if (num) {
             segments.push({ text: num, style: { fg: THEME.colors.warning } })
         } else if (typeIdent) {
-            segments.push({ text: typeIdent, style: { fg: THEME.colors.brand } })
+            segments.push({ text: typeIdent, style: { fg: THEME.colors.text } })
         } else {
             segments.push({ text: other || full, style: { fg: THEME.colors.text } })
         }
@@ -443,8 +447,8 @@ function formatTableAsList(cells: FormattedLine[][], maxWidth: number): Formatte
     bodyRows.forEach((row, r) => {
         if (r > 0) output.push([{ text: '', style: {} }])
 
-        // D6: bold only for headings and **strong**; the first cell is a label in brand
-        const title = row[0].map((s) => ({ ...s, style: { ...s.style, fg: THEME.colors.brand } }))
+        // D6: bold only for headings and **strong**; the first cell is the row's label (C3-A: text color)
+        const title = row[0].map((s) => ({ ...s, style: { ...s.style, fg: THEME.colors.text } }))
         output.push(...wrapToWidth(title, maxWidth))
 
         for (let c = 1; c < row.length; c++) {
@@ -490,9 +494,10 @@ function formatMarkdownTable(tableLines: string[], maxWidth: number): FormattedL
         Array.from({ length: colCount }, (_, c) => {
             const segments = parseInlineMarkdown(row[c] ?? '')
             if (r !== 0) return segments
+            // C3-A: the header row is plain text color, not brand and not bold
             return segments.map((s) => ({
                 ...s,
-                style: { ...s.style, fg: THEME.colors.brand },
+                style: { ...s.style, fg: THEME.colors.text },
             }))
         })
     )
@@ -566,7 +571,7 @@ function formatMermaidDiagram(code: string): FormattedLine[] {
         if (titleMatch && titleMatch[1]) {
             title = titleMatch[1].trim()
         }
-        output.push([{ text: `• ${title}`, style: { fg: THEME.colors.brand } }])
+        output.push([{ text: `• ${title}`, style: { fg: THEME.colors.text } }])
 
         const slices: { label: string; value: number }[] = []
         for (let i = 1; i < lines.length; i++) {
@@ -586,7 +591,7 @@ function formatMermaidDiagram(code: string): FormattedLine[] {
                 { text: `  ${s.label.padEnd(16)} `, style: { fg: THEME.colors.text } },
                 {
                     text: bar,
-                    style: { fg: i % 2 === 0 ? THEME.colors.brand : THEME.colors.warning },
+                    style: { fg: i % 2 === 0 ? THEME.colors.muted : THEME.colors.warning },
                 },
                 { text: ` ${pct}%`, style: { fg: THEME.colors.muted } },
             ])
@@ -596,7 +601,7 @@ function formatMermaidDiagram(code: string): FormattedLine[] {
 
     // 2. Sequence diagram
     if (firstLine.startsWith('sequencediagram')) {
-        output.push([{ text: '• Sequence Diagram', style: { fg: THEME.colors.brand } }])
+        output.push([{ text: '• Sequence Diagram', style: { fg: THEME.colors.text } }])
         for (let i = 1; i < lines.length; i++) {
             const m = lines[i].match(
                 /^([A-Za-z0-9_]+)\s*(->>|-->>|->)\s*([A-Za-z0-9_]+)\s*:\s*(.*)$/
@@ -605,9 +610,9 @@ function formatMermaidDiagram(code: string): FormattedLine[] {
                 const [, from, arrow, to, text] = m
                 const arrowStr = arrow.includes('--') ? ' ◄┄┄ ' : ' ──► '
                 output.push([
-                    { text: `  [${from}]`, style: { fg: THEME.colors.brand } },
+                    { text: `  [${from}]`, style: { fg: THEME.colors.text } },
                     { text: arrowStr, style: { fg: THEME.colors.muted } },
-                    { text: `[${to}]`, style: { fg: THEME.colors.brand } },
+                    { text: `[${to}]`, style: { fg: THEME.colors.text } },
                     { text: `: ${text}`, style: { fg: THEME.colors.text } },
                 ])
             }
@@ -617,7 +622,7 @@ function formatMermaidDiagram(code: string): FormattedLine[] {
 
     // 3. Flowchart / Graph
     if (firstLine.startsWith('graph') || firstLine.startsWith('flowchart')) {
-        output.push([{ text: '• Flowchart', style: { fg: THEME.colors.brand } }])
+        output.push([{ text: '• Flowchart', style: { fg: THEME.colors.text } }])
         for (let i = 1; i < lines.length; i++) {
             const edgeMatch = lines[i].match(
                 /^([A-Za-z0-9_]+)(?:\[(.*?)\])?\s*(-->|---|==>|-\.->)(?:\|(.*?)\|)?\s*([A-Za-z0-9_]+)(?:\[(.*?)\])?/
@@ -630,9 +635,9 @@ function formatMermaidDiagram(code: string): FormattedLine[] {
                 const labelStr = edgeLabel ? ` (${edgeLabel})` : ''
 
                 output.push([
-                    { text: `  [${fromDisplay}]`, style: { fg: THEME.colors.brand } },
+                    { text: `  [${fromDisplay}]`, style: { fg: THEME.colors.text } },
                     { text: arrowStr, style: { fg: THEME.colors.muted } },
-                    { text: `[${toDisplay}]`, style: { fg: THEME.colors.brand } },
+                    { text: `[${toDisplay}]`, style: { fg: THEME.colors.text } },
                     { text: labelStr, style: { fg: THEME.colors.dim } },
                 ])
             }
@@ -690,6 +695,9 @@ export function formatMarkdownToLines(
     maxWidth: number,
     cache?: StreamingMarkdownCache
 ): FormattedLine[] {
+    // Model and tool text can hold tabs, color codes and other control characters. Sent to
+    // the terminal as they are, they would move its cursor away from where the cells are.
+    markdown = sanitizeText(markdown)
     const rawLines = markdown.split(/\r?\n/)
     const outputLines: FormattedLine[] = []
 

@@ -1,4 +1,4 @@
-import { getCharWidth } from './cell'
+import { getCharWidth, sanitizeText, sliceToWidth, stringWidth } from './cell'
 
 import type { ScreenBuffer } from './buffer'
 import type { CellStyle } from './types'
@@ -148,14 +148,16 @@ export function drawText(
     if (maxWidth <= 0) return { x, y, linesRendered: 0 }
 
     if (!wrap) {
-        let display = text
-        if (ellipsis && display.length > maxWidth && maxWidth > 1) {
-            display = display.slice(0, maxWidth - 1) + '…'
-        } else if (display.length > maxWidth) {
-            display = display.slice(0, maxWidth)
+        // Widths are terminal columns: wide and joined characters are cut where they are drawn
+        let display = sanitizeText(text)
+        const displayWidth = stringWidth(display)
+        if (ellipsis && displayWidth > maxWidth && maxWidth > 1) {
+            display = sliceToWidth(display, maxWidth - 1) + '…'
+        } else if (displayWidth > maxWidth) {
+            display = sliceToWidth(display, maxWidth)
         }
         buffer.write(x, y, display, style)
-        return { x: x + display.length, y, linesRendered: 1 }
+        return { x: x + stringWidth(display), y, linesRendered: 1 }
     }
 
     // Wrap mode: wrap by words or characters

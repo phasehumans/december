@@ -95,7 +95,6 @@ const Thread: React.FC<{ isGenerating?: boolean }> = ({ isGenerating = false }) 
             onPromptSubmit={() => {}}
             onBack={() => {}}
             isGenerating={isGenerating}
-            executionTime={0}
             editPrompt=""
             setEditPrompt={() => {}}
             handleApplyEdit={() => {}}

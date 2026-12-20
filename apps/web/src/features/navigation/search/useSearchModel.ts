@@ -78,9 +78,13 @@ export const useSearchModel = (options: SearchModelOptions) => {
         SESSION_SEARCH_DEBOUNCE_MS
     )
 
-    const { data: recentData } = useSessions(undefined, { enabled: Boolean(isAuthenticated) })
+    // the modal is always mounted (sidebar and phone menu): its list loads when it opens
+    const { data: recentData } = useSessions(undefined, {
+        enabled: Boolean(isOpen && isAuthenticated),
+    })
     const { data: searchData, isFetching: isTitleSearchFetching } = useQuery({
-        queryKey: ['sessions', 'search-modal', debouncedSearch],
+        // not under ['sessions']: a run end or a pin reads the lists again, not a search
+        queryKey: ['session-search', 'title', debouncedSearch],
         queryFn: () =>
             sessionAPI.getSessions({
                 type: 'WEB',
@@ -338,7 +342,9 @@ export const useSearchModel = (options: SearchModelOptions) => {
         aiText === searchText
     )
     const { data: aiData, isFetching: isAiFetching } = useQuery({
-        queryKey: ['sessions', 'smart-search', aiText.toLowerCase()],
+        // not under ['sessions']: the AI search (a model call) must not run again each time a
+        // run ends or a list changes while the modal is open
+        queryKey: ['session-search', 'smart', aiText.toLowerCase()],
         queryFn: ({ signal }) => sessionAPI.smartSearchSessions(aiText, signal),
         enabled: isAiEnabled,
         staleTime: 10 * 60_000,

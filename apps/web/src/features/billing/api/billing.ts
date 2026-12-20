@@ -114,6 +114,46 @@ export interface UsageEvent {
 
 export type UsageBillingSource = 'CREDITS' | 'OWN_KEY'
 
+/** one kind of call and model inside a session row: what the open row lists */
+export interface UsageGroupPart {
+    /** agent, subagent, skill, compaction, search, or a daily kind like search-filters */
+    kind: string
+    model: string
+    modelLabel?: string | null
+    billingSource: UsageBillingSource
+    totalTokens: number
+    costInCents: number
+    calls: number
+    /** how many subagents made these calls */
+    subagents: number
+}
+
+/** one row of the usage list grouped by session: a session, or a day of calls with none */
+export interface UsageGroup {
+    key: string
+    sessionId: string | null
+    title: string | null
+    /** the type of a daily row with no session, such as 'search-filters' */
+    type: string | null
+    /** 'session', 'cli', 'daily', 'terminal' or 'other' */
+    source: string
+    day: string
+    lastAt: string
+    model: string | null
+    modelLabel?: string | null
+    /** models besides the one with the most cost */
+    otherModels: number
+    totalTokens: number
+    /** the cost on December credits */
+    costInCents: number
+    /** every call ran on the user's own key */
+    ownKeyOnly: boolean
+    calls: number
+    /** the calls a daily row counts, such as the searches of an AI search day */
+    dailyCalls?: number | null
+    parts: UsageGroupPart[]
+}
+
 /** the sums of every event of the range. own-key cost is not in the cost */
 export interface UsageTotals {
     costInCents: number
@@ -147,11 +187,15 @@ export interface CreditsHistoryParams {
     billingSource?: UsageBillingSource
     // the time zone of the days and hours
     timezone?: string
+    // 'session': one row for each session in place of one for each model call
+    group?: 'session'
 }
 
 export interface CreditsHistoryResponse {
-    // one page of events
-    events: UsageEvent[]
+    // one page of events (no group)
+    events?: UsageEvent[]
+    // one page of session rows (group 'session')
+    groups?: UsageGroup[]
     total: number
     limit: number
     offset: number
@@ -187,6 +231,7 @@ const getCreditsHistory = (params: CreditsHistoryParams = {}) => {
     if (params.periodEnd !== undefined) query.set('periodEnd', params.periodEnd)
     if (params.billingSource !== undefined) query.set('billingSource', params.billingSource)
     if (params.timezone !== undefined) query.set('timezone', params.timezone)
+    if (params.group !== undefined) query.set('group', params.group)
 
     const queryString = query.toString()
     const path = `/billing/credits/history${queryString ? `?${queryString}` : ''}`

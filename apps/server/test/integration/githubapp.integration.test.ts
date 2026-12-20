@@ -398,6 +398,133 @@ describe('GitHubApp Module Integration Tests', () => {
         }
     })
 
+    it('6c2. POST /api/v1/githubapp/webhook - review summaries, edits that add the handle, and one run for a delivery (200)', async () => {
+        const { githubAppService } = await import('../../src/modules/githubapp/githubapp.service')
+        const reviews: any[] = []
+        const comments: any[] = []
+        const originalReview = githubAppService.handlePullRequestReview
+        const originalComment = githubAppService.handleIssueComment
+        githubAppService.handlePullRequestReview = (async (data: any) => {
+            reviews.push(data)
+            return { handled: false }
+        }) as any
+        githubAppService.handleIssueComment = (async (data: any) => {
+            comments.push(data)
+            return { handled: false }
+        }) as any
+        const pullRequest = {
+            number: 5,
+            title: 'pr',
+            user: { login: 'tester' },
+            head: { ref: 'feat/a', sha: 'aa', repo: { full_name: 'test-org/my-repo' } },
+            base: { ref: 'main' },
+        }
+        const issueComment = (action: string, body: string, from?: string) => ({
+            action,
+            installation: { id: 99999 },
+            repository: webhookRepository,
+            issue: {
+                number: 6,
+                title: 'bug',
+                body: 'it breaks',
+                user: { login: 'stranger' },
+                author_association: 'NONE',
+            },
+            comment: { id: 88, body, user: { login: 'tester' }, author_association: 'MEMBER' },
+            ...(from !== undefined ? { changes: { body: { from } } } : {}),
+        })
+
+        try {
+            // G1: a review summary
+            await signedWebhook('pull_request_review', {
+                action: 'submitted',
+                installation: { id: 99999 },
+                repository: webhookRepository,
+                pull_request: pullRequest,
+                review: {
+                    id: 41,
+                    body: '@trydecember address these',
+                    state: 'changes_requested',
+                    user: { login: 'tester' },
+                    author_association: 'MEMBER',
+                },
+            })
+            expect(reviews[0]).toMatchObject({
+                review: { id: 41, state: 'changes_requested', authorAssociation: 'MEMBER' },
+                pullRequest: { number: 5, head: { repoFullName: 'test-org/my-repo' } },
+            })
+
+            // G6: an edit that adds the handle is a request; other edits are not
+            await signedWebhook('issue_comment', issueComment('edited', '@trydecember fix', 'fix'))
+            await signedWebhook(
+                'issue_comment',
+                issueComment('edited', '@trydecember fix it', '@trydecember fix')
+            )
+            await signedWebhook('issue_comment', issueComment('edited', 'no handle', 'old'))
+            expect(comments).toHaveLength(1)
+            // R1: the issue author goes with it
+            expect(comments[0].issue).toMatchObject({
+                authorLogin: 'stranger',
+                authorAssociation: 'NONE',
+            })
+
+            // G4: the same delivery twice runs once
+            const delivery = `test-delivery-${Date.now()}`
+            const payloadStr = JSON.stringify(issueComment('created', '@trydecember go'))
+            const hmac = crypto.createHmac('sha256', env.GITHUB_APP_WEBHOOK_SECRET || 'secret')
+            hmac.update(payloadStr)
+            const signature = `sha256=${hmac.digest('hex')}`
+            for (let i = 0; i < 2; i += 1) {
+                const res = await request(app)
+                    .post('/api/v1/githubapp/webhook')
+                    .set('Content-Type', 'application/json')
+                    .set('x-hub-signature-256', signature)
+                    .set('x-github-event', 'issue_comment')
+                    .set('x-github-delivery', delivery)
+                    .send(payloadStr)
+                expect(res.status).toBe(200)
+            }
+            expect(comments).toHaveLength(2)
+        } finally {
+            githubAppService.handlePullRequestReview = originalReview
+            githubAppService.handleIssueComment = originalComment
+        }
+    })
+
+    // B4: a failing handler does not skip the inbox step, and says 500
+    it('6c3. POST /api/v1/githubapp/webhook - a failed run start still reaches the inbox step (500)', async () => {
+        const { githubAppService } = await import('../../src/modules/githubapp/githubapp.service')
+        const originalComment = githubAppService.handleIssueComment
+        const originalNotify = githubAppService.notifyGithubActivity
+        let notified = 0
+        githubAppService.handleIssueComment = (async () => {
+            throw new Error('database down')
+        }) as any
+        githubAppService.notifyGithubActivity = (async () => {
+            notified += 1
+            return { notified: false }
+        }) as any
+        try {
+            const res = await signedWebhook('issue_comment', {
+                action: 'created',
+                installation: { id: 99999 },
+                repository: webhookRepository,
+                issue: { number: 6, title: 'bug', body: '' },
+                comment: {
+                    id: 89,
+                    body: '@trydecember fix',
+                    user: { login: 'tester' },
+                    author_association: 'MEMBER',
+                },
+            })
+            expect(res.status).toBe(500)
+            expect(notified).toBe(1)
+        } finally {
+            githubAppService.handleIssueComment = originalComment
+            githubAppService.notifyGithubActivity = originalNotify
+        }
+    })
+
     it('6d. POST /api/v1/githubapp/webhook - an @trydecember issue comment becomes a session with a github run (200)', async () => {
         const { setAgentQueue } = await import('@december/shared/queue')
         const jobs: { name: string; data: any }[] = []

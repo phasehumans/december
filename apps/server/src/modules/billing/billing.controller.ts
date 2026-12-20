@@ -78,6 +78,7 @@ const getCreditsHistory = asyncHandler(async (req: Request, res: Response) => {
         periodEnd: parsedQuery.periodEnd,
         billingSource: parsedQuery.billingSource,
         timezone: parsedQuery.timezone,
+        group: parsedQuery.group,
     })
     return sendSuccess(res, 'credits history fetched successfully', result)
 })

@@ -43,6 +43,7 @@ import { ViewMenu } from '@/features/sessions/components/ViewMenu'
 import { ARCHIVE_UNDO_MS } from '@/features/sessions/hooks/useSessionActions'
 import { useSessionDialogs } from '@/features/sessions/hooks/useSessionDialogs'
 import { useSessionListMutations } from '@/features/sessions/hooks/useSessionListMutations'
+import { useSessionPrefetch } from '@/features/sessions/hooks/useSessionPrefetch'
 import { useSessionCounts, useSessionFacets } from '@/features/sessions/hooks/useSessions'
 import {
     SESSIONS_SORT_OPTIONS,
@@ -67,6 +68,8 @@ interface PullRequestsPageProps {
 
 /** pull requests that December opened, across all sessions */
 export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProject }) => {
+    // P1: a hovered, focused or pressed row reads its session before the click
+    const prefetch = useSessionPrefetch()
     const isAuthenticated = useAppStore((s) => s.isAuthenticated)
 
     const github = useGithubConnection(isAuthenticated)
@@ -424,6 +427,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                     </ListEmptyState>
                 ) : (
                     <div
+                        {...prefetch}
                         aria-busy={isSwitching || undefined}
                         className={cn(
                             'flex flex-col gap-1 pb-4 transition-opacity',

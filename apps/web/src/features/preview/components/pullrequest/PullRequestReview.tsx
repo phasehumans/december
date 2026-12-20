@@ -30,6 +30,7 @@ import {
     usePullRequestChecks,
     usePullRequestCommits,
     usePullRequestFiles,
+    usePullRequestTarget,
     usePullRequestTimeline,
 } from '@/features/preview/hooks/usePullRequestReview'
 import { actorName } from '@/features/preview/lib/pullRequestReview'
@@ -237,16 +238,17 @@ export const PullRequestReview: React.FC<PullRequestReviewProps> = ({
     const pending = usePendingComments(sessionId, summary.number)
 
     const hasDetail = Boolean(detail)
+    const target = usePullRequestTarget(sessionId)
     const timeline = usePullRequestTimeline(
-        sessionId,
+        target,
         hasDetail && (tab === 'conversation' || tab === 'files')
     )
     const checks = usePullRequestChecks(
-        sessionId,
+        target,
         hasDetail && (tab === 'conversation' || tab === 'checks')
     )
-    const commits = usePullRequestCommits(sessionId, hasDetail && tab === 'commits')
-    const files = usePullRequestFiles(sessionId, commitSha, hasDetail && tab === 'files')
+    const commits = usePullRequestCommits(target, hasDetail && tab === 'commits')
+    const files = usePullRequestFiles(target, commitSha, hasDetail && tab === 'files')
 
     const activeQuery =
         tab === 'conversation'

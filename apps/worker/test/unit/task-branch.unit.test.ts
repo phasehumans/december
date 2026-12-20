@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { workspaceExcludeCommand } from '@december/shared'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
 import { markSessionStartCommand } from '../../src/git-diff'
@@ -54,6 +55,9 @@ const sandboxAt = (workspace: string) => {
         },
     }
 }
+
+// the exclude list, then the start mark (one command)
+const startCommand = `${workspaceExcludeCommand()}; ${markSessionStartCommand()}`
 
 describe('the task branch of a new sandbox', () => {
     let root: string
@@ -355,7 +359,7 @@ describe('settleTaskBranch', () => {
         expect(saved).toEqual([])
         // the start of the session is marked before the branch is looked for
         expect(commands).toHaveLength(2)
-        expect(commands[0]).toBe(markSessionStartCommand())
+        expect(commands[0]).toBe(startCommand)
         expect(commands[1]).toContain('git ls-remote --exit-code --heads origin')
     })
 
@@ -412,7 +416,7 @@ describe('settleTaskBranch', () => {
         })
 
         // only the local start mark, no git host command
-        expect(commands).toEqual([markSessionStartCommand()])
+        expect(commands).toEqual([startCommand])
         expect(note).toContain('It has no repository')
     })
 
@@ -429,7 +433,7 @@ describe('settleTaskBranch', () => {
             save: async () => ({}) as any,
         })
 
-        expect(commands).toEqual([markSessionStartCommand()])
+        expect(commands).toEqual([startCommand])
         expect(note).toContain('Work that was not pushed is gone.')
     })
 })

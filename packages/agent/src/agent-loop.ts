@@ -26,6 +26,7 @@ import pRetry, { AbortError } from 'p-retry'
 
 import { Agent, TOOL_NOT_RUN_TEXT } from './agent'
 import { NoopTracer } from './telemetry/noop-tracer'
+import { estimateStoppedUsage, toUsageEvent, type UsageChunk } from './usage-sink'
 import { trimToolSchema } from './utils/schema-trimmer'
 import { toolImagesForModel } from './utils/tool-images'
 
@@ -319,6 +320,8 @@ export const READ_ONLY_TOOLS = new Set([
     'web_fetch',
     'browser',
     'ask_question',
+    // shows an image file of the sandbox to the model (cloud runs, U1-A)
+    'view_image',
 ])
 
 export async function* runAgentLoop(
@@ -329,6 +332,8 @@ export async function* runAgentLoop(
     const eventQueue = new AsyncQueue<AgentEvent>()
     const abortController = new AbortController()
     agent.activeAbortController = abortController
+    // subagent and compaction usage goes out with this run's events, so it is charged
+    const detachUsage = agent.usage.attach((event) => eventQueue.push(event))
 
     const isReadOnly = Boolean(
         options?.readOnly ||
@@ -422,6 +427,7 @@ export async function* runAgentLoop(
             agent.activeAbortController = undefined
             // The turn ends after its snapshot is recorded, so /rewind always sees it
             await agent.pendingSnapshot
+            detachUsage()
             if (agent.tracer) {
                 // Detached non-blocking flush in background to ensure zero stream termination latency
                 agent.tracer.flush().catch(() => {
@@ -684,7 +690,17 @@ async function compactOrKeepContext(
             agent.getContextWindow(),
             agent.modelOptions,
             signal,
-            options
+            {
+                ...options,
+                onUsage: (chunk) =>
+                    agent.usage.report(
+                        toUsageEvent({
+                            chunk,
+                            model: (agent.modelOptions as any)?.model,
+                            kind: 'compaction',
+                        })
+                    ),
+            }
         )
     } catch (error) {
         if (signal.aborted) throw new AbortError(new Error('Aborted'))
@@ -696,6 +712,9 @@ async function compactOrKeepContext(
         return { compacted: false }
     }
 }
+
+/** the usage of each agent's last model call: a stopped answer is priced like it */
+const lastCallUsage = new WeakMap<Agent, UsageChunk>()
 
 async function streamAssistantResponse(
     agent: Agent,
@@ -727,6 +746,9 @@ async function streamAssistantResponse(
     // a request longer than the model allows is compacted and sent again, once
     let overflowRetried = false
     let forceCompact = false
+    // a stop before the usage chunk: the output that came, to estimate the charge (Q1-a)
+    let usageSeen = false
+    let streamedChars = 0
 
     try {
         const retryPromise = pRetry(
@@ -738,6 +760,8 @@ async function streamAssistantResponse(
                 thoughtSignature = ''
                 providerBlocks = undefined
                 lastUsage = undefined
+                usageSeen = false
+                streamedChars = 0
                 if (signal.aborted) throw new AbortError(new Error('Aborted'))
 
                 const compactionResult = await compactOrKeepContext(agent, eventQueue, signal, {
@@ -825,6 +849,8 @@ async function streamAssistantResponse(
                     ...(agent.sessionId && agent.sessionId !== 'default'
                         ? { sessionId: agent.sessionId }
                         : {}),
+                    // December credits group a terminal session's usage under its title (G4-A)
+                    ...(agent.sessionTitle ? { sessionTitle: agent.sessionTitle } : {}),
                 }
 
                 loggedMessages = dialogueMessages
@@ -873,9 +899,11 @@ async function streamAssistantResponse(
                     if (signal.aborted) throw new AbortError(new Error('Aborted'))
                     if (chunk.type === 'text') {
                         assistantMessage += chunk.text
+                        streamedChars += chunk.text.length
                         eventQueue.push({ type: 'StreamChunk', content: chunk.text })
                     } else if (chunk.type === 'thinking_delta') {
                         thinkingText += chunk.text
+                        streamedChars += chunk.text.length
                         eventQueue.push({ type: 'ThinkingChunk', content: chunk.text })
                     } else if (chunk.type === 'thought_signature') {
                         thoughtSignature += chunk.signature
@@ -908,6 +936,7 @@ async function streamAssistantResponse(
                         }
                         if (chunk.inputDelta) {
                             tc.input += chunk.inputDelta
+                            streamedChars += chunk.inputDelta.length
                             // a long tool input (a big file) streams with nothing else to show:
                             // the same status again every 2 s tells the web the model still
                             // writes, so it does not say "Still waiting on the provider"
@@ -950,15 +979,11 @@ async function streamAssistantResponse(
                             completionTokens: chunk.completionTokens,
                             totalTokens: (chunk.promptTokens || 0) + (chunk.completionTokens || 0),
                         }
-                        eventQueue.push({
-                            type: 'AgentUsage',
-                            promptTokens: chunk.promptTokens,
-                            completionTokens: chunk.completionTokens,
-                            cacheCreationInputTokens: chunk.cacheCreationInputTokens,
-                            cacheReadInputTokens: chunk.cacheReadInputTokens,
-                            promptTokensExcludeCache: chunk.promptTokensExcludeCache,
-                            model: loggedModel,
-                        })
+                        if (chunk.kind !== 'search') {
+                            usageSeen = true
+                            lastCallUsage.set(agent, chunk)
+                        }
+                        eventQueue.push(toUsageEvent({ chunk, model: loggedModel }))
                     }
                 }
                 toolCalls = Array.from(activeToolCalls.values()).map((tc) => ({
@@ -1187,6 +1212,18 @@ async function streamAssistantResponse(
         }
 
         if (signal.aborted || (error.name === 'AbortError' && errorMsg === 'Aborted')) {
+            // Q1-a: a stopped answer that had begun is charged by estimate. A try that
+            // failed on the provider's side is not charged
+            if (!usageSeen && streamedChars > 0) {
+                eventQueue.push(
+                    estimateStoppedUsage({
+                        previous: lastCallUsage.get(agent),
+                        promptTokens: agent.conversation.contextTokens(),
+                        outputChars: streamedChars,
+                        model: loggedModel,
+                    })
+                )
+            }
             eventQueue.push({ type: 'AgentInterrupt' })
             if (!assistantMessage) {
                 hideUnansweredUserMessage(agent.messages)

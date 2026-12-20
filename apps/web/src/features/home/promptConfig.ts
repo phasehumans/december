@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 
+import { sessionAPI } from '@/features/sessions/api/session'
+
 /**
  * Configuration for one session. Plan first is turned on with /plan (a chip in the box
  * shows it) and is sent with the prompt (#632). Fast and Deep are the model control in the
@@ -28,6 +30,10 @@ interface PromptConfigState {
     mcpsOff: string[]
     /** an open session: its own switches, by session id, sent with each message */
     sessionSwitches: Record<string, SessionSwitches>
+    /** the open sessions whose saved switches are read: a change is saved at once (P2-a) */
+    sessionLoaded: Record<string, true>
+    /** changes made before the saved switches were read, applied over them (P1-A) */
+    sessionEdits: Record<string, SwitchEdit[]>
     setValue: <K extends keyof PromptConfigValues>(key: K, value: PromptConfigValues[K]) => void
     /** everything back to the base values, after the first prompt of a new session */
     reset: () => void
@@ -40,6 +46,8 @@ interface PromptConfigState {
 
 const NO_NAMES: string[] = []
 
+type SwitchEdit = { list: keyof SessionSwitches; name: string; off: boolean }
+
 const toggleName = (list: string[], name: string, off: boolean) =>
     off ? [...new Set([...list, name])] : list.filter((item) => item !== name)
 
@@ -48,6 +56,8 @@ export const usePromptConfig = create<PromptConfigState>((set) => ({
     pluginsOff: [],
     mcpsOff: [],
     sessionSwitches: {},
+    sessionLoaded: {},
+    sessionEdits: {},
     setValue: (key, value) => set((s) => ({ values: { ...s.values, [key]: value } })),
     reset: () => set({ values: BASE_PROMPT_CONFIG, pluginsOff: [], mcpsOff: [] }),
     setPluginOff: (name, off, sessionId) =>
@@ -62,6 +72,7 @@ export const usePromptConfig = create<PromptConfigState>((set) => ({
                         pluginsOff: toggleName(current.pluginsOff, name, off),
                     },
                 },
+                ...withEdit(s, sessionId, { list: 'pluginsOff', name, off }),
             }
         }),
     setMcpOff: (name, off, sessionId) =>
@@ -73,15 +84,65 @@ export const usePromptConfig = create<PromptConfigState>((set) => ({
                     ...s.sessionSwitches,
                     [sessionId]: { ...current, mcpsOff: toggleName(current.mcpsOff, name, off) },
                 },
+                ...withEdit(s, sessionId, { list: 'mcpsOff', name, off }),
             }
         }),
     loadSessionSwitches: (sessionId, switches) =>
-        set((s) =>
-            s.sessionSwitches[sessionId]
-                ? s
-                : { sessionSwitches: { ...s.sessionSwitches, [sessionId]: switches } }
-        ),
+        set((s) => {
+            // read once: from then on this tab's switches are the saved ones (P2-a)
+            if (s.sessionLoaded[sessionId]) return s
+            // a change made while the session loaded goes over the saved switches (P1-A)
+            const edits = s.sessionEdits[sessionId] ?? []
+            const merged = edits.reduce<SessionSwitches>(
+                (acc, edit) => ({
+                    ...acc,
+                    [edit.list]: toggleName(acc[edit.list], edit.name, edit.off),
+                }),
+                switches
+            )
+            const { [sessionId]: _done, ...otherEdits } = s.sessionEdits
+            return {
+                sessionSwitches: { ...s.sessionSwitches, [sessionId]: merged },
+                sessionLoaded: { ...s.sessionLoaded, [sessionId]: true },
+                sessionEdits: otherEdits,
+            }
+        }),
 }))
+
+/** a change before the saved switches are read is kept, to go over them when they come */
+function withEdit(
+    s: PromptConfigState,
+    sessionId: string,
+    edit: SwitchEdit
+): Partial<PromptConfigState> {
+    if (s.sessionLoaded[sessionId]) return {}
+    return {
+        sessionEdits: {
+            ...s.sessionEdits,
+            [sessionId]: [...(s.sessionEdits[sessionId] ?? []), edit],
+        },
+    }
+}
+
+/**
+ * Saves the switches of an open session (P2-a), once its saved switches are read: before
+ * that, the lists here are not whole, and loadSessionSwitches saves the merged lists.
+ */
+export const saveSessionSwitches = (sessionId: string): Promise<void> => {
+    const state = usePromptConfig.getState()
+    const switches = state.sessionSwitches[sessionId]
+    if (!state.sessionLoaded[sessionId] || !switches) return Promise.resolve()
+    return sessionAPI
+        .saveSessionSwitches(sessionId, {
+            disabledPlugins: switches.pluginsOff,
+            disabledMcps: switches.mcpsOff,
+        })
+        .then(() => undefined)
+        .catch((error: unknown) => {
+            // the switches are still sent with the next message, which saves them
+            console.warn('[promptConfig] could not save the session switches', error)
+        })
+}
 
 /** the plugins turned off for an open session, or for a new one */
 export const selectPluginsOff =

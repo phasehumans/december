@@ -923,6 +923,9 @@ describe('Computer tab round 2: size, bar, steps', () => {
         expect(setSize.mock.calls.length).toBe(1)
         // the picture scales to the stage at once
         expect(latest().scaleViewport).toBe(true)
+        // FT1-A: noVNC's box undoes the page zoom, so its measure (screen pixels) and the
+        // canvas (CSS pixels) agree on a wide window and nothing is cut
+        expect(vncHost().className).toContain('[zoom:calc(1/var(--zoom))]')
         expect(screen.getByTestId('computer-screen').style.width).toBe('1100px')
         // 1 s after the last change: the stage's own size, rounded down to 8, once
         await waitFor(() => expect(setSize.mock.calls.length).toBe(2), { timeout: 2000 })

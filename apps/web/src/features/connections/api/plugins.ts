@@ -12,6 +12,8 @@ export type ApiPluginMcpServer = {
 
 export type ApiPlugin = {
     name: string
+    /** the brand name of a marketplace plugin ("GitHub"); the name for any other */
+    title: string
     description: string
     version: string | null
     author: string | null
@@ -31,14 +33,43 @@ export type ApiPlugin = {
     updatedAt: string
 }
 
+/** a value a marketplace plugin reads from the Secrets page */
+export type ApiCatalogSecret = {
+    name: string
+    /** what it is, for the field: "API key", "Region" */
+    label: string
+    /** a value that is not secret, like a host or a region */
+    setting: boolean
+    /** the server starts without it */
+    optional: boolean
+}
+
+/** an MCP server of a marketplace plugin: hosted at an address, or a command on the computer */
+export type ApiCatalogServer = {
+    name: string
+    kind: 'hosted' | 'command'
+    /** the host ("mcp.linear.app"), or the program ("npx") */
+    target: string
+}
+
 export type ApiMarketplacePlugin = {
     name: string
+    /** the brand name: "GitHub", "Brave Search" */
+    title: string
+    /** one short line */
     description: string
     category: string
     author: string
     version: string
+    /** the tool's own page about its MCP server */
+    docs: string | null
+    /** where a key is made, when the plugin needs one */
+    keyUrl: string | null
+    /** the names of the secrets it needs to start */
     env: string[]
+    secrets: ApiCatalogSecret[]
     mcpServers: string[]
+    servers: ApiCatalogServer[]
     installed: boolean
     updateAvailable: boolean
 }

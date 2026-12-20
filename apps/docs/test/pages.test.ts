@@ -7,8 +7,8 @@ import { beforeAll, describe, expect, it } from 'bun:test'
 import { BUILT_IN_MARKETPLACE } from '../../../packages/shared/src/plugin-catalog'
 import { PROVIDER_LOGOS } from '../../../packages/shared/src/provider-logos'
 import { PROVIDER_MENU_ITEMS } from '../../../packages/tui/src/constants/providers'
+import toolLogos from '../../web/src/features/connections/lib/toolLogos.json'
 import { POPULAR_PROVIDER_IDS } from '../../web/src/features/onboarding/providerKeys'
-import toolLogos from '../src/data/tool-logos.json'
 import { byokProviders } from '../src/lib/byok-providers'
 import {
     headlinesFor,
@@ -661,10 +661,10 @@ describe('apps/docs page content & layout tests', () => {
             expect(end).toBeGreaterThan(start)
             expect(sectionHtml).toContain('Connect the tools you already use')
 
-            // each cell is a logo and a name: the plugins, then the servers, then the tools for later
-            expect(landingTools.length).toBe(
-                pluginCount + landingServers.length + landingLater.length
-            )
+            // each cell is a logo and a name: the plugins, then the tools for later (the plugins
+            // and their servers are one list since 20 Dec 2026)
+            expect(landingTools.length).toBe(pluginCount + landingLater.length)
+            expect(landingServers.length).toBe(pluginCount)
             expect(gridHtml.match(/<li /g)?.length).toBe(landingTools.length)
             // a logo is a drawing, or a picture for a logo with many colours
             expect(gridHtml.match(/<li [^>]*>\s*<(?:svg|img) /g)?.length).toBe(landingTools.length)
@@ -778,21 +778,21 @@ describe('apps/docs page content & layout tests', () => {
             // 4 rows of 15 on tablets, 4 rows of 20 on wide screens (asked for on 12 Dec 2026);
             // phones show the moving rows
             expect(sectionHtml).toContain('hidden sm:grid grid-cols-15 lg:grid-cols-20')
-            expect(tiles.length).toBe(80)
-            expect(wideTiles.length).toBe(20)
-            expect(tiles.length - wideTiles.length).toBe(60)
+            expect(tiles.length).toBe(100)
+            expect(wideTiles.length).toBe(10)
+            expect(tiles.length - wideTiles.length).toBe(90)
             // the tiles for wide screens come last, so a smaller screen keeps its full rows
-            expect(tiles.slice(-20)).toEqual(wideTiles)
-            for (const tile of tiles.slice(0, 60)) {
+            expect(tiles.slice(-10)).toEqual(wideTiles)
+            for (const tile of tiles.slice(0, 90)) {
                 expect(tile).toContain('class="flex ')
             }
 
-            expect(landingTools.length).toBe(80)
-            expect(landingTools.filter((tool) => tool.wideOnly).length).toBe(20)
-            expect(landingTools.slice(-20).every((tool) => tool.wideOnly)).toBe(true)
-            // a tool for wide screens only is a server that works, with its name for a screen reader
-            for (const tool of landingTools.slice(-20)) {
-                expect(tool.kind).toBe('server')
+            expect(landingTools.length).toBe(100)
+            expect(landingTools.filter((tool) => tool.wideOnly).length).toBe(10)
+            expect(landingTools.slice(-10).every((tool) => tool.wideOnly)).toBe(true)
+            // a tool for wide screens only is a plugin that works, with its name for a screen reader
+            for (const tool of landingTools.slice(-10)) {
+                expect(tool.kind).toBe('plugin')
                 expect(sectionHtml).toContain(`>${asPageText(tool.title)}</span>`)
             }
         })
@@ -814,15 +814,15 @@ describe('apps/docs page content & layout tests', () => {
             expect(landingServers.length).toBeGreaterThanOrEqual(30)
             for (const server of landingServers) {
                 // December starts a local server with a command, or adds a hosted one by its address
+                // (a server of your own, like Kibana, has its address in a setting: ${KIBANA_URL})
                 expect(server.via, server.title).toMatch(
-                    /^(https:\/\/\S+|(npx|uvx|uv|docker) \S.*)$/
+                    /^(https:\/\/\S+|\$\{[A-Z_]+\}\S*|(npx|uvx|uv) \S.*)$/
                 )
                 expect(server.docs, server.title).toMatch(/^https:\/\/\S+$/)
             }
             const names = landingServers.map((server) => server.title)
             for (const name of [
                 'Linear',
-                'Sentry',
                 'Stripe',
                 'Supabase',
                 'Datadog',
@@ -842,7 +842,7 @@ describe('apps/docs page content & layout tests', () => {
                 'Atlassian',
                 'Jira',
                 'Asana',
-                'HubSpot',
+                // HubSpot is in: its local server takes a private app token (20 Dec 2026)
                 'Webflow',
                 'Prisma',
                 'Auth0',
@@ -856,7 +856,7 @@ describe('apps/docs page content & layout tests', () => {
             }
         })
 
-        it('keeps a mark in tool-logos.json only for a tool of the page, as colours and plain path data', () => {
+        it('keeps a mark in toolLogos.json only for a tool of the page, as colours and plain path data or a small picture', () => {
             const marks: Record<string, { art: LogoArt }> = toolLogos as Record<
                 string,
                 { art: LogoArt }
@@ -878,6 +878,10 @@ describe('apps/docs page content & layout tests', () => {
                         expect(path.fill).toMatch(colour)
                         expect(path.d).toMatch(pathData)
                     }
+                } else if (mark.art.kind === 'image') {
+                    // a mark with many colours or a gradient, from the Devin marketplace (MIT)
+                    expect(mark.art.src).toMatch(/^data:image\/(png|webp|svg\+xml);base64,/)
+                    expect(mark.art.src.length, key).toBeLessThan(40_000)
                 } else {
                     throw new Error(`the mark "${key}" has the kind ${mark.art.kind}`)
                 }
@@ -955,12 +959,13 @@ describe('apps/docs page content & layout tests', () => {
                 (node) => node['@type'] === 'FAQPage'
             )
 
-            expect(landingFaq.length).toBe(5)
+            // 20 Dec 2026: "What is December's computer?" added as the second question
+            expect(landingFaq.length).toBe(6)
             expect(landingFaq.at(-1)?.question).toBe('Does December train on my code?')
             for (const entry of landingFaq) {
                 expect(faqHtml).toContain(asPageText(entry.question))
             }
-            expect(faqHtml).toContain('>05<')
+            expect(faqHtml).toContain('>06<')
             expect(faqHtml).toContain(
                 'December does not use your code, your prompts, or your repositories to train models.'
             )
@@ -1031,7 +1036,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toContain('href="/docs/architecture/"')
             expect(html).toContain('href="/docs/agent-loop/"')
             expect(html).toContain('href="/docs/checkpoints/"')
-            expect(html).toContain('href="/docs/previews/"')
+            expect(html).toContain('href="/docs/computer/"')
             expect(html).toContain('href="/docs/cli/"')
             expect(html).toContain('href="/docs/slash-commands/"')
             expect(html).toContain('href="/docs/prompting/"')
@@ -1050,7 +1055,7 @@ describe('apps/docs page content & layout tests', () => {
             { slug: 'checkpoints', title: 'Git checkpoints' },
             { slug: 'worktrees', title: 'Git worktrees' },
             { slug: 'artifacts', title: 'Plans and artifacts' },
-            { slug: 'previews', title: 'Live previews' },
+            { slug: 'computer', title: 'Agent computer' },
             { slug: 'slash-commands', title: 'Slash commands' },
             { slug: 'memory', title: 'Project rules and /learn' },
             { slug: 'prompting', title: 'Prompting guide' },
@@ -1083,7 +1088,11 @@ describe('apps/docs page content & layout tests', () => {
     describe('docs round of 12 Dec 2026 (subpages review)', () => {
         const docsDir = join(distDir, 'docs')
         const subpageSlugs = readdirSync(docsDir).filter(
-            (name) => name !== 'changelog' && existsSync(join(docsDir, name, 'index.html'))
+            // previews is the redirect to computer (20 Dec 2026), not a page
+            (name) =>
+                name !== 'changelog' &&
+                name !== 'previews' &&
+                existsSync(join(docsDir, name, 'index.html'))
         )
 
         it('D1-A: every docs page has the page list at the left and a Pages row for phones, with the open page marked', () => {

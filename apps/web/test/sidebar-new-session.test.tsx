@@ -41,6 +41,7 @@ describe('Sidebar Navigation - Create New Session', () => {
             sessionLoadError: null,
             isMobileSidebarOpen: false,
             isSuperCrewOpen: false,
+            isSuperCrewModalOpen: false,
             showAuthModal: false,
         })
     })
@@ -62,6 +63,7 @@ describe('Sidebar Navigation - Create New Session', () => {
             sessionLoadError: null,
             isMobileSidebarOpen: false,
             isSuperCrewOpen: false,
+            isSuperCrewModalOpen: false,
             showAuthModal: false,
         })
     })
@@ -530,14 +532,20 @@ describe('Sidebar Navigation - Create New Session', () => {
             .getAllByRole('button')
             .find((b) => b.textContent?.includes('Super Crew'))
         expect(superCrewBtn).toBeDefined()
-        // E1-B: the row opens the Super Crew page (and shows as the current row there); the
-        // corner card only pops by itself
-        useAppStore.setState({ isSuperCrewOpen: true })
+        // the row opens the Super Crew modal over the page (and shows as the current row while it
+        // is open); the corner card closes first and only pops by itself
+        useAppStore.setState({ isSuperCrewOpen: true, isSuperCrewModalOpen: false })
         await act(async () => {
             fireEvent.click(superCrewBtn!)
         })
         expect(useAppStore.getState().isSuperCrewOpen).toBe(false)
+        // the modal waits for the card's back-button entry to go (at most 300 ms)
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 350))
+        })
+        expect(useAppStore.getState().isSuperCrewModalOpen).toBe(true)
         expect(superCrewBtn!.className).toContain('bg-[#1F1F1F]')
+        useAppStore.setState({ isSuperCrewModalOpen: false })
     })
 
     test('SearchModal and SuperCrewCard are mutually exclusive in Sidebar, and Sign in closes SuperCrewCard', async () => {
@@ -564,7 +572,7 @@ describe('Sidebar Navigation - Create New Session', () => {
         expect(superCrewBtn).toBeDefined()
         expect(searchBtn).toBeDefined()
 
-        // the card is open (it pops by itself; the sidebar row opens the page instead)
+        // the card is open (it pops by itself; the sidebar row opens the modal instead)
         await act(async () => {
             useAppStore.setState({ isSuperCrewOpen: true })
         })

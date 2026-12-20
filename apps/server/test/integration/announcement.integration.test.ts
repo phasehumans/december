@@ -165,6 +165,15 @@ describe('announcements', () => {
             expect(res.status).toBe(400)
         })
 
+        it('takes "cli-install" as the link (the card copies the install command)', async () => {
+            const made = await asAdmin.post('/announcements', fields({ actionUrl: 'cli-install' }))
+            expect(made.status).toBe(201)
+            createdIds.push(made.body.data.announcement.id)
+            expect(made.body.data.announcement.actionUrl).toBe('cli-install')
+            const res = await asAdmin.post('/announcements', fields({ actionUrl: 'cli-installer' }))
+            expect(res.status).toBe(400)
+        })
+
         it('takes an https link and writes the audit log', async () => {
             const draft = await createDraft({ actionUrl: 'https://github.com/apps/trydecember' })
             expect(draft.status).toBe('draft')

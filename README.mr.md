@@ -2,8 +2,6 @@
   <img src="./apps/web/assets/logo.svg" alt="december" width="80" height="80" />
 </p>
 
-<h1 align="center">December</h1>
-
 <p align="center">
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <b>मराठी</b>
 </p>
@@ -15,7 +13,7 @@ December हा एक अधिक चांगला कोडिंग एज
 </p>
 
 - **कोणतेही मॉडेल वापरा.** तुम्ही आधीच पैसे भरत असलेला प्लॅन (Claude, ChatGPT, GitHub Copilot, Gemini किंवा Amazon Q Developer) जोडा किंवा 40 पेक्षा जास्त प्रोव्हायडर्सच्या तुमच्या स्वतःच्या API की वापरा. तुम्ही December क्रेडिट्स देखील विकत घेऊ शकता.
-- **क्लाउडमध्ये काम करा.** प्रत्येक सेशन सँडबॉक्समध्ये चालते आणि तुमच्या ॲपचा लाइव्ह प्रिव्ह्यू दाखवते.
+- **स्वतःचा कॉम्प्युटर.** December Cloud मध्ये प्रत्येक सेशनला Chrome असलेला Linux डेस्कटॉप मिळतो. December तुमचे ॲप चालवते आणि त्यावर क्लिक करून तपासते. तुम्ही ते फक्त पाहण्यासाठीच्या व्ह्यूमध्ये लाइव्ह पाहता.
 - **कोणताही टर्न मागे घ्या.** December प्रत्येक टर्नला तुमच्या फाइल्स सेव्ह करतो. मागे जाण्यासाठी `/rewind` चालवा.
 - **GitHub वरून सुरुवात करा.** इश्यू किंवा पुल रिक्वेस्टवर कमेंट करा आणि December काम सुरू करतो.
 - **मोठी कामे विभागा.** मदतनीस एजंट्स उप-कामे एकाच वेळी करतात.
@@ -47,7 +45,7 @@ December हा एक अधिक चांगला कोडिंग एज
 
 3. मॉडेल जोडण्यासाठी `/login` टाइप करा. मग December ला काय करायचे ते सांगा.
 
-अधिक माहितीसाठी [डॉक्स](https://trydecember.com/docs/) वाचा: [क्विकस्टार्ट](https://trydecember.com/docs/quickstart/), [CLI संदर्भ](https://trydecember.com/docs/cli/), [मॉडेल प्रोव्हायडर्स](https://trydecember.com/docs/integrations/) आणि [सुरक्षा](https://trydecember.com/docs/security/).
+अधिक माहितीसाठी [डॉक्स](https://trydecember.com/docs/) वाचा.
 
 ### अभिप्राय आणि बग्स
 

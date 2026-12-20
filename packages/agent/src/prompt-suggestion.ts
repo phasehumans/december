@@ -1,0 +1,166 @@
+import { isToolErrorText, stripTitleMarkup } from '@december/shared'
+
+import type { LLMProvider } from '@december/providers'
+import type { AgentMessage } from '@december/shared'
+
+// A1-A / A2-A: after some turns the prompt box shows a grey guess of the next prompt.
+// It shows only when the turn ends with a clear next step: a question or an offer in the
+// reply, or a failed step. The model may still answer NONE, and should most of the time.
+
+const SUGGESTION_TIMEOUT_MS = 5_000
+const MAX_SUGGESTION_LENGTH = 80
+const PROMPT_CHAR_BUDGET = 600
+const REPLY_CHAR_BUDGET = 1200
+
+const SUGGESTION_SYSTEM_PROMPT = `You guess the next message a developer will send to their coding agent.
+
+Read the developer's last message and the end of the agent's reply. If the reply ends with a clear next step (a question, an offer, or a failure to fix), write the developer's likely next message.
+
+Rules:
+- 2 to 8 words, lowercase, in the developer's voice, for example: run the full test suite
+- Reply with the message only. No quotes, no markdown, no trailing period.
+- If there is no clear next step, or you are not sure, reply with NONE.`
+
+/** The offers and questions that make a next prompt likely */
+const NEXT_STEP_PATTERN =
+    /\?|\b(want me to|should i|shall i|would you like|do you want|let me know|next step|i can also|you could|if you want)\b/i
+
+function messageText(msg: AgentMessage): string {
+    const content: unknown = (msg as any).content
+    if (typeof content === 'string') return content
+    if (Array.isArray(content)) {
+        return content
+            .map((part: any) => (typeof part === 'string' ? part : part?.text || ''))
+            .join(' ')
+    }
+    return ''
+}
+
+interface LastTurn {
+    prompt: string
+    reply: string
+    failed: boolean
+}
+
+/** The last user prompt, the agent's final reply text after it, and whether a step failed */
+export function lastTurnOf(messages: AgentMessage[]): LastTurn | null {
+    let start = -1
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const msg = messages[i]!
+        if (msg.role === 'user' && !msg.isUI && messageText(msg).trim()) {
+            start = i
+            break
+        }
+    }
+    if (start === -1) return null
+
+    let reply = ''
+    let failed = false
+    for (let i = start + 1; i < messages.length; i++) {
+        const msg = messages[i]!
+        if (msg.role === 'tool') {
+            if (msg.isError || isToolErrorText(messageText(msg))) failed = true
+            continue
+        }
+        if (msg.role === 'assistant') {
+            const text = messageText(msg).trim()
+            if (text) reply = text
+        }
+    }
+    if (!reply) return null
+    return { prompt: messageText(messages[start]!).trim(), reply, failed }
+}
+
+/** A2-A: true when the last turn ends with a question, an offer or a failed step */
+export function hasClearNextStep(messages: AgentMessage[]): boolean {
+    const turn = lastTurnOf(messages)
+    if (!turn) return false
+    if (turn.failed) return true
+    // code blocks are dropped first, so a `?` in code does not count
+    const tail = stripTitleMarkup(turn.reply).slice(-400)
+    return NEXT_STEP_PATTERN.test(tail)
+}
+
+/**
+ * Cleans raw model output into one short prompt, or an empty string when the model
+ * said NONE or wrote something that does not look like a prompt.
+ */
+export function cleanPromptSuggestion(raw: string): string {
+    const firstLine =
+        (raw || '')
+            .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
+            .split('\n')
+            .map((l) => l.trim())
+            .find((l) => l.length > 0) || ''
+    const cleaned = stripTitleMarkup(firstLine)
+        .replace(/^(next\s+)?(message|prompt|suggestion)\s*:\s*/i, '')
+        .replace(/^[*_`"'“‘]+|[*_`"'”’]+$/g, '')
+        .replace(/[.!]+$/, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    if (!cleaned || /^none\b/i.test(cleaned)) return ''
+    // a slash command would run something when sent; the box only offers plain prompts
+    if (cleaned.startsWith('/')) return ''
+    if (cleaned.length < 3 || cleaned.length > MAX_SUGGESTION_LENGTH) return ''
+    return cleaned.toLowerCase()
+}
+
+export interface GeneratePromptSuggestionData {
+    llm: LLMProvider
+    messages: AgentMessage[]
+    modelOptions?: Record<string, any>
+    signal?: AbortSignal
+}
+
+/**
+ * Asks the session's own model (Q1-a) for the next prompt. Returns an empty string when
+ * the turn has no clear next step, the model says NONE, or the call fails or times out.
+ */
+export async function generatePromptSuggestion(
+    data: GeneratePromptSuggestionData
+): Promise<string> {
+    const { llm, messages, modelOptions, signal } = data
+    if (!hasClearNextStep(messages)) return ''
+    const turn = lastTurnOf(messages)
+    if (!turn) return ''
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), SUGGESTION_TIMEOUT_MS)
+    const onParentAbort = () => controller.abort()
+    signal?.addEventListener('abort', onParentAbort, { once: true })
+
+    const prompt = stripTitleMarkup(turn.prompt).slice(0, PROMPT_CHAR_BUDGET)
+    const reply = stripTitleMarkup(turn.reply).slice(-REPLY_CHAR_BUDGET)
+    const failedNote = turn.failed ? '\n\n(A step in this turn failed.)' : ''
+
+    try {
+        const stream = llm.stream(
+            [
+                {
+                    role: 'user',
+                    content: `Developer:\n${prompt}\n\nEnd of the agent's reply:\n${reply}${failedNote}\n\nNext message:`,
+                },
+            ],
+            undefined,
+            SUGGESTION_SYSTEM_PROMPT,
+            { ...modelOptions, thinkingLevel: 'off' },
+            controller.signal
+        )
+        let raw = ''
+        for await (const chunk of stream) {
+            if (controller.signal.aborted) break
+            if (chunk.type === 'text') {
+                raw += chunk.text
+                if (raw.length > 300) break
+            }
+        }
+        if (controller.signal.aborted) return ''
+        return cleanPromptSuggestion(raw)
+    } catch {
+        // Intentionally swallowed: no suggestion is shown
+        return ''
+    } finally {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onParentAbort)
+    }
+}

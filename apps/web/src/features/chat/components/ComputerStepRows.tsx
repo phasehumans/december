@@ -4,13 +4,14 @@ import { createPortal } from 'react-dom'
 import { Collapse, ROW, TrailingChevron } from './StepRows'
 
 import { computerStepWords } from '@/features/chat/lib/computerSteps'
-import { stepFailed, type CommandBlock } from '@/features/chat/lib/toolSteps'
+import { parseToolInput, stepFailed, type CommandBlock } from '@/features/chat/lib/toolSteps'
 import { useComputerStepOf } from '@/features/preview/hooks/useComputerActivity'
 import {
     getComputerActivity,
     loadComputerSteps,
     stepClock,
     stepOfToolCall,
+    subscribeComputerActivity,
 } from '@/features/preview/lib/computerActivity'
 import { requestComputerStep } from '@/features/preview/lib/computerScreen'
 import { requestWorkspaceTab } from '@/features/preview/lib/workspaceTabRequest'
@@ -20,9 +21,12 @@ import { cn } from '@/shared/lib/utils'
 /**
  * DT2-B and UC1-D: a turn's computer and browser steps under one row, "Used the computer ·
  * 4 steps". The words open the Computer tab with Steps open on the row's first step, and
- * the row's steps are marked there. The arrow opens the steps in the chat as a row of small
- * pictures; a picture shows large on hover and opens its step in the Computer tab on a
- * click. The tab never changes by itself.
+ * the row's steps are marked there. Under the row the steps show as small pictures (PO1-A:
+ * always, the arrow folds one row); a picture shows large on hover and opens its step in
+ * the Computer tab on a click. The tab never changes by itself.
+ *
+ * WT1-B + WT2-B: only steps with a picture are in the row and its count. A wait never has
+ * one, and neither does a step whose screenshot failed or a browser step that took none.
  */
 
 type StepState = 'done' | 'failed' | 'live'
@@ -68,6 +72,72 @@ const openComputerOnStep = (
         return Boolean(step)
     }
     if (!ask()) void loadComputerSteps(sessionId).then(ask)
+}
+
+/** WT1-B: a wait takes no screenshot, so it never has a picture */
+export const isWaitStep = (block: CommandBlock): boolean =>
+    (block.toolName || '').toLowerCase() === 'computer' &&
+    String(parseToolInput(block.toolInput).action || '') === 'wait'
+
+type PictureState = 'yes' | 'no' | 'pending'
+
+/**
+ * WT1-B + WT2-B: whether one step of a row has a picture. `yes` once its step says so, or
+ * while it runs; `no` for a wait, a step that says it has none, a failed call (it saves no
+ * step), and a finished call the saved list has no step for; `pending` until that is known.
+ * `listRead`: the saved list was read after the row's turn ended
+ */
+export const pictureStateOf = (
+    block: CommandBlock,
+    step: { hasPicture: boolean } | null,
+    turnLive: boolean,
+    listRead: boolean
+): PictureState => {
+    if (isWaitStep(block)) return 'no'
+    if (step) return step.hasPicture ? 'yes' : 'no'
+    if (block.status === 'running') return 'yes'
+    if (stepFailed(block)) return 'no'
+    // a live turn's step event may come a moment after its tool call ends
+    return listRead && !turnLive ? 'no' : 'pending'
+}
+
+/**
+ * The steps of a row that have a picture (WT1-B + WT2-B), and whether some are not known
+ * yet. A finished row whose steps the page did not see reads the saved list once
+ */
+const usePictureSteps = (
+    blocks: CommandBlock[],
+    sessionId: string | null | undefined,
+    turnLive: boolean
+) => {
+    const [, setVersion] = React.useState(0)
+    React.useEffect(() => {
+        if (!sessionId) return undefined
+        return subscribeComputerActivity(sessionId, () => setVersion((value) => value + 1))
+    }, [sessionId])
+    const [listRead, setListRead] = React.useState(false)
+    const activity = sessionId ? getComputerActivity(sessionId) : null
+    const states = blocks.map((block) =>
+        pictureStateOf(
+            block,
+            activity ? stepOfToolCall(activity, block.toolCallId) : null,
+            turnLive,
+            listRead || !sessionId
+        )
+    )
+    const isPending = states.includes('pending')
+    React.useEffect(() => {
+        if (!sessionId || turnLive || !isPending || listRead) return undefined
+        let current = true
+        void loadComputerSteps(sessionId).then(() => {
+            if (current) setListRead(true)
+        })
+        return () => {
+            current = false
+        }
+    }, [sessionId, turnLive, isPending, listRead])
+    const shown = blocks.filter((_, index) => states[index] !== 'no')
+    return { shown, isPending }
 }
 
 const POPOVER_WIDTH = 200
@@ -123,17 +193,16 @@ const TILE_GAP = 8
 
 /**
  * One step as a small picture with its number and words. Its picture is read once the tile
- * is in view of the row. Hover shows the large picture, a click opens the step in Computer.
+ * nears the window. Hover shows the large picture, a click opens the step in Computer.
  */
 const StepTile: React.FC<{
     block: CommandBlock
     number: number
     sessionId?: string | null
-    film: HTMLElement | null
     onOpen: () => void
     /** the click ended a drag of the row: it opens nothing */
     wasDragged: () => boolean
-}> = ({ block, number, sessionId, film, onOpen, wasDragged }) => {
+}> = ({ block, number, sessionId, onOpen, wasDragged }) => {
     const { verb, target } = computerStepWords(block)
     const words = target ? `${verb} ${target}` : verb
     const state = stateOf(block)
@@ -146,11 +215,13 @@ const StepTile: React.FC<{
             (entries) => {
                 if (entries.some((entry) => entry.isIntersecting)) setInView(true)
             },
-            { root: film, rootMargin: '0px 240px' }
+            // PO1-A: every row is open, so a tile reads its picture once it nears the
+            // window, not when its row mounts far up the chat
+            { root: null, rootMargin: '300px 0px' }
         )
         observer.observe(tile)
         return () => observer.disconnect()
-    }, [film, inView])
+    }, [inView])
     const { picture } = useComputerStepOf(sessionId, block.toolCallId, inView)
 
     // the hovered tile, once the mouse rests on it
@@ -342,7 +413,6 @@ const StepFilm: React.FC<{ blocks: CommandBlock[]; sessionId?: string | null }> 
                     block={block}
                     number={index + 1}
                     sessionId={sessionId}
-                    film={film}
                     wasDragged={wasDragged}
                     onOpen={() => openComputerOnStep(sessionId, block.toolCallId, toolCallIds)}
                 />
@@ -353,35 +423,35 @@ const StepFilm: React.FC<{ blocks: CommandBlock[]; sessionId?: string | null }> 
 
 /**
  * "Used the computer · 4 steps": the words open the Computer tab on the row's first step
- * (UC1-B), the arrow shows the steps as pictures (UC1-C). Open while the turn is live,
- * closed after; a click on the arrow wins
+ * (UC1-B), the pictures show under it (UC1-C). PO1-A: open live, after the turn and after a
+ * reload; the arrow folds this row until the page loads again. A row with no picture at all
+ * shows nothing (WT1-B + WT2-B)
  */
 export const ComputerStepsRow: React.FC<{
     blocks: CommandBlock[]
     active: boolean
     sessionId?: string | null
 }> = React.memo(({ blocks, active, sessionId }) => {
-    const [toggled, setToggled] = React.useState<boolean | null>(null)
-    const [wasActive, setWasActive] = React.useState(active)
-    if (active && !wasActive) setWasActive(true)
-    const open = toggled ?? (active || wasActive)
+    const [open, setOpen] = React.useState(true)
+    const { shown, isPending } = usePictureSteps(blocks, sessionId, active)
 
-    const states = blocks.map(stateOf)
+    const states = shown.map(stateOf)
     const state: StepState = states.includes('live')
         ? 'live'
         : states.every((s) => s === 'failed')
           ? 'failed'
           : 'done'
-    const count = blocks.length
+    const count = shown.length
     const openRow = () => {
-        const first = blocks[0]
+        const first = shown[0]
         if (!first) return
         openComputerOnStep(
             sessionId,
             first.toolCallId,
-            blocks.map((block) => block.toolCallId)
+            shown.map((block) => block.toolCallId)
         )
     }
+    if (count === 0 && !isPending) return null
 
     return (
         <div className="min-w-0" data-testid="computer-steps">
@@ -401,7 +471,7 @@ export const ComputerStepsRow: React.FC<{
                 </button>
                 <button
                     type="button"
-                    onClick={() => setToggled(!open)}
+                    onClick={() => setOpen(!open)}
                     aria-expanded={open}
                     aria-label={open ? 'Hide steps' : 'Show steps'}
                     className="flex items-center px-1 cursor-pointer outline-none"
@@ -410,7 +480,7 @@ export const ComputerStepsRow: React.FC<{
                 </button>
             </div>
             <Collapse open={open}>
-                <StepFilm blocks={blocks} sessionId={sessionId} />
+                <StepFilm blocks={shown} sessionId={sessionId} />
             </Collapse>
         </div>
     )

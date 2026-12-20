@@ -53,6 +53,19 @@ export function generateCliSessionName(): string {
     return `cli-session-${Date.now()}`
 }
 
+/**
+ * The terminal session a credits call belongs to (R8): the CLI sends its session id and
+ * title, so the Usage page shows one row for the session, not one per call. Ids and titles
+ * are cut to a safe size; anything else reads as no session.
+ */
+export const readCliSession = (body: any): { id: string; title?: string } | null => {
+    const raw = body?.december_session
+    const id = typeof raw?.id === 'string' ? raw.id.trim().slice(0, 100) : ''
+    if (!id) return null
+    const title = typeof raw?.title === 'string' ? raw.title.trim().slice(0, 120) : ''
+    return title ? { id, title } : { id }
+}
+
 export function parseOpenAiChatRequest(body: any): {
     systemPrompt?: string
     messages: Message[]

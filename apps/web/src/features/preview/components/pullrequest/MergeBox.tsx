@@ -21,7 +21,11 @@ import type {
 } from '@/features/pullrequests/types'
 
 import { useAppStore } from '@/app/store'
-import { usePullRequestWrite, writeErrorOf } from '@/features/preview/hooks/usePullRequestReview'
+import {
+    usePullRequestTarget,
+    usePullRequestWrite,
+    writeErrorOf,
+} from '@/features/preview/hooks/usePullRequestReview'
 import { actorName, buildFixPrompt, checkOutcome } from '@/features/preview/lib/pullRequestReview'
 import { pullRequestReviewAPI } from '@/features/pullrequests/api/pullRequestReview'
 import { sessionAPI } from '@/features/sessions/api/session'
@@ -73,17 +77,22 @@ export const READ_ONLY_LINE = 'You can read this pull request but not change it.
 const rowClass =
     'flex items-center gap-2.5 border-b border-[#262626] px-3 py-2.5 text-[13px] text-[#D6D5D4]'
 
-/** the merged or closed state of the store entry and the session lists follows a write */
-const useApplyStateToSession = (sessionId: string) => {
+/**
+ * the merged or closed state of the store entry and the session lists follows a write. the
+ * store holds the newest pull request: an older one of the session leaves it alone
+ */
+const useApplyStateToSession = (sessionId: string, number: number) => {
     const queryClient = useQueryClient()
     return React.useCallback(
         (state: 'open' | 'closed' | 'merged') => {
             const store = useAppStore.getState()
-            if (store.pullRequest?.prNumber) store.setPullRequest({ ...store.pullRequest, state })
+            if (store.pullRequest?.prNumber === number) {
+                store.setPullRequest({ ...store.pullRequest, state })
+            }
             void queryClient.invalidateQueries({ queryKey: ['session', sessionId] })
             void queryClient.invalidateQueries({ queryKey: ['sessions'] })
         },
-        [queryClient, sessionId]
+        [queryClient, sessionId, number]
     )
 }
 
@@ -169,23 +178,26 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
     React.useEffect(() => {
         if (confirmSha && confirmSha !== detail.headSha) setConfirmSha(null)
     }, [confirmSha, detail.headSha])
-    const applyState = useApplyStateToSession(sessionId)
+    const applyState = useApplyStateToSession(sessionId, detail.number)
+    // archiving after a merge is offered on the session's newest pull request only: an older
+    // one that merged says nothing about the work still open
+    const newestNumber = useAppStore((state) => state.pullRequest?.prNumber ?? null)
+    const isNewest = newestNumber === null || newestNumber === detail.number
     const shownMethod: MergeMethod | null =
         method && detail.mergeMethods.includes(method) ? method : (detail.mergeMethods[0] ?? null)
 
+    const target = usePullRequestTarget(sessionId)
     const mergeWrite = usePullRequestWrite(
         sessionId,
         (input: { method: MergeMethod; sha: string }) =>
-            pullRequestReviewAPI.merge(sessionId, { method: input.method, sha: input.sha })
+            pullRequestReviewAPI.merge(target, { method: input.method, sha: input.sha })
     )
-    const readyWrite = usePullRequestWrite(sessionId, () =>
-        pullRequestReviewAPI.markReady(sessionId)
-    )
+    const readyWrite = usePullRequestWrite(sessionId, () => pullRequestReviewAPI.markReady(target))
     const stateWrite = usePullRequestWrite(sessionId, (state: 'open' | 'closed') =>
-        pullRequestReviewAPI.setState(sessionId, state)
+        pullRequestReviewAPI.setState(target, state)
     )
     const branchWrite = usePullRequestWrite(sessionId, () =>
-        pullRequestReviewAPI.deleteBranch(sessionId)
+        pullRequestReviewAPI.deleteBranch(target)
     )
     const error =
         writeErrorOf(mergeWrite.error) ??
@@ -227,7 +239,7 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
                             {branchWrite.isPending ? 'Deleting branch…' : 'Delete branch'}
                         </button>
                     )}
-                    {isMerged && <ArchiveSessionButton sessionId={sessionId} />}
+                    {isMerged && isNewest && <ArchiveSessionButton sessionId={sessionId} />}
                     {!isMerged && viewer.canWrite && (
                         <button
                             type="button"

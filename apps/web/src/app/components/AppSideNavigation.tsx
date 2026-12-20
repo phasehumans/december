@@ -28,7 +28,7 @@ interface AppSideNavigationProps {
     isWorkspaceScreen?: boolean
 }
 
-export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
+const AppSideNavigationView: React.FC<AppSideNavigationProps> = ({
     showSidebar,
     currentView,
     isMobileSidebarOpen,
@@ -161,3 +161,6 @@ export const AppSideNavigation: React.FC<AppSideNavigationProps> = ({
         </>
     )
 }
+
+// App re-renders on its own store reads; this part only when its props change
+export const AppSideNavigation = React.memo(AppSideNavigationView)

@@ -177,7 +177,20 @@ export interface AgentUsageEvent {
     /** true when promptTokens does not include the cache read and cache write tokens */
     promptTokensExcludeCache?: boolean
     model?: string
+    /** which call this was. no kind: the run's own answer ('agent') */
+    kind?: UsageKind
+    /** one id per model call: the worker charges each id once */
+    usageId?: string
+    /** the subagent that made the call, so the usage list can count subagents */
+    subagentId?: string
+    /** a stopped answer sends no usage: these tokens are an estimate (Q1-a) */
+    estimated?: boolean
+    /** web searches the provider ran: Anthropic charges $10 per 1,000 */
+    webSearches?: number
 }
+
+/** the kinds of model calls a session is charged for (usage review G3) */
+export type UsageKind = 'agent' | 'subagent' | 'skill' | 'compaction' | 'search' | 'title'
 
 export interface AgentEndEvent {
     type: 'AgentEnd'

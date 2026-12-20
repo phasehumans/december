@@ -169,7 +169,11 @@ describe('POST /billing/wallet/order/razorpay', () => {
                 const res = await api(user.token).post('/billing/wallet/order/razorpay', body)
                 expect(res.status).toBe(400)
             }
-            expect(create).not.toHaveBeenCalled()
+            // only this user's orders: a request of another test file can still be in flight
+            const mine = create.mock.calls.filter(
+                ([data]) => (data as any)?.notes?.userId === user.userId
+            )
+            expect(mine).toHaveLength(0)
         } finally {
             create.mockRestore()
         }

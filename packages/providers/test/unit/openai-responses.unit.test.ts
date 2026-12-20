@@ -1193,6 +1193,9 @@ describe('OpenAI web search', () => {
                 promptTokens: 8000,
                 completionTokens: 300,
                 cacheReadInputTokens: 1000,
+                // the search is its own usage row, on the model that searched
+                kind: 'search',
+                model: 'gpt-5.5',
             },
             { type: 'usage', promptTokens: 900, completionTokens: 120, cacheReadInputTokens: 700 },
         ])

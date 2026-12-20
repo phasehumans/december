@@ -853,14 +853,99 @@ describe('files, commits and checks', () => {
     })
 })
 
+describe('?number=: one of the session pull requests', () => {
+    it('reads the asked pull request when it is a row of the session', async () => {
+        givenSession()
+        givenUserToken('user-token')
+        const owned = spyOn(pullRequestRepository, 'hasSessionPullRequest').mockImplementation(
+            (async () => true) as any
+        )
+        stubGithub((call) =>
+            call.url.endsWith('/pulls/400/commits?per_page=100&page=1')
+                ? json([
+                      {
+                          sha: 'a'.repeat(40),
+                          commit: { message: 'older work', author: { date: '2026-01-01' } },
+                      },
+                  ])
+                : undefined
+        )
+        const result = await pullRequestService.getPullRequestCommits({
+            userId: USER,
+            sessionId: SESSION,
+            number: 400,
+        })
+        expect(result.commits).toHaveLength(1)
+        expect(owned.mock.calls[0]![0]).toEqual({ sessionId: SESSION, number: 400 })
+        expect(calls.every((call) => call.url.includes('/pulls/400/'))).toBe(true)
+        owned.mockRestore()
+    })
+
+    it('the newest number needs no row; a number the session did not open is 404', async () => {
+        givenSession()
+        givenUserToken('user-token')
+        const owned = spyOn(pullRequestRepository, 'hasSessionPullRequest').mockImplementation(
+            (async () => false) as any
+        )
+        stubGithub(() => json([]))
+        await pullRequestService.getPullRequestCommits({
+            userId: USER,
+            sessionId: SESSION,
+            number: 482,
+        })
+        expect(owned).not.toHaveBeenCalled()
+
+        const error = await pullRequestService
+            .getPullRequestCommits({ userId: USER, sessionId: SESSION, number: 999 })
+            .catch((e) => e)
+        expect(error).toBeInstanceOf(AppError)
+        expect(error.statusCode).toBe(404)
+        expect(error.message).toBe('Pull request not found')
+        // nothing was asked of GitHub for the foreign number
+        expect(calls.some((call) => call.url.includes('/pulls/999'))).toBe(false)
+        owned.mockRestore()
+    })
+
+    it('closing an older pull request saves the state with its number', async () => {
+        givenSession()
+        givenUserToken('user-token')
+        spyOn(pullRequestRepository, 'hasSessionPullRequest').mockImplementation(
+            (async () => true) as any
+        )
+        const saved = spyOn(pullRequestRepository, 'savePullRequestState').mockImplementation(
+            (async () => undefined) as any
+        )
+        spyOn(sessionService, 'invalidateRecentSessions').mockImplementation(
+            (async () => undefined) as any
+        )
+        stubGithub((call) =>
+            call.method === 'PATCH' && call.url.endsWith('/pulls/400')
+                ? json({ number: 400, state: 'closed', closed_at: '2026-12-20T10:00:00Z' })
+                : undefined
+        )
+        await pullRequestService.setPullRequestState({
+            userId: USER,
+            sessionId: SESSION,
+            number: 400,
+            state: 'closed',
+        })
+        expect(saved.mock.calls[0]![0]).toMatchObject({
+            sessionId: SESSION,
+            number: 400,
+            state: 'closed',
+        })
+        saved.mockRestore()
+    })
+})
+
 describe('notifyPullRequestWebhook', () => {
     it('finds the sessions of the pull request and tells their rooms', async () => {
         const found = spyOn(
             pullRequestRepository,
             'findSessionsForPullRequests'
         ).mockImplementation((async () => [
-            { id: 's1', prNumber: 482 },
-            { id: 's2', prNumber: 482 },
+            { id: 's1', number: 482 },
+            { id: 's2', number: 482 },
         ]) as any)
         const emitted: { room: string; event: string; payload: unknown }[] = []
         spyOn(pullRequestSocket, 'io').mockImplementation(async () => ({

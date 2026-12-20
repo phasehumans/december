@@ -34,7 +34,7 @@ import {
     resolveGitToken,
     resolveGitUser,
 } from './git-remote'
-import { finishGithubRun } from './github-run'
+import { finishGithubRun, noteGithubRunPaused } from './github-run'
 import { syncPortIcons } from './port-icons'
 import { schedulePortRechecks } from './port-recheck'
 import {
@@ -55,8 +55,10 @@ import { publishWhenReady, subscribeWhenReady } from './redis-subscriber'
 import { moveMessagesToEnd } from './run-steering'
 import { closeStoppedTurn, createInterruptHub } from './run-stop'
 import { rememberSeenPorts } from './seen-ports'
+import { saveSessionPullRequestRow } from './session-pull-request'
 import { shellQuote as sh } from './shell-quote'
 import { checkRunSpend, prismaSpendLimitStore, spendLimitEvent } from './spend-limits'
+import { chargeOnce, usageEventMetadata } from './usage-charge'
 
 import type { BillingSource } from './llm-source'
 import type { RunSteering } from './run-steering'
@@ -91,11 +93,54 @@ export const readSessionBaseBranch = async (sessionId: string): Promise<string> 
     }
 }
 
-export async function updateSandboxGitDiff(
+type GitDiffResult = { gitStatus: string; gitDiff: string } | null
+
+interface GitDiffQueue {
+    running: boolean
+    next: { sandbox: any; baseBranch?: string } | null
+    waiters: Array<(result: GitDiffResult) => void>
+}
+
+// one read of the diff at a time per session: the calls that come while one runs (a burst
+// of tool calls) become one more read after it, which they all get
+const gitDiffQueues = new Map<string, GitDiffQueue>()
+
+const drainGitDiffQueue = async (sessionId: string, queue: GitDiffQueue) => {
+    queue.running = true
+    while (queue.next) {
+        const { sandbox, baseBranch } = queue.next
+        queue.next = null
+        const waiters = queue.waiters
+        queue.waiters = []
+        const result = await readAndPublishGitDiff(sessionId, sandbox, baseBranch)
+        for (const resolve of waiters) resolve(result)
+    }
+    queue.running = false
+    gitDiffQueues.delete(sessionId)
+}
+
+export function updateSandboxGitDiff(
     sessionId: string,
     sandbox: any,
     baseBranch?: string
-): Promise<{ gitStatus: string; gitDiff: string } | null> {
+): Promise<GitDiffResult> {
+    return new Promise((resolve) => {
+        let queue = gitDiffQueues.get(sessionId)
+        if (!queue) {
+            queue = { running: false, next: null, waiters: [] }
+            gitDiffQueues.set(sessionId, queue)
+        }
+        queue.next = { sandbox, baseBranch }
+        queue.waiters.push(resolve)
+        if (!queue.running) void drainGitDiffQueue(sessionId, queue)
+    })
+}
+
+async function readAndPublishGitDiff(
+    sessionId: string,
+    sandbox: any,
+    baseBranch?: string
+): Promise<GitDiffResult> {
     if (!sandbox?.commands?.run) return null
     try {
         const statusRes = await sandbox.commands.run('git status --porcelain', {
@@ -318,6 +363,14 @@ const openBranchPullRequest = async (data: {
                     error
                 )
             })
+        // one row for each pull request of the session: a later run may open a new one
+        await saveSessionPullRequestRow({
+            sessionId,
+            gitProvider,
+            fields: { ...saved, prNumber: prResult.prNumber },
+            baseRef: baseBranch,
+            changedFiles: prResult.diffSummary.changedFiles,
+        })
     }
 
     await publishPullRequestUpdate(sessionId, prResult)
@@ -885,6 +938,12 @@ export async function processGrpcStream(
         // in the sandbox
         if (runStopped || runWaiting) {
             await backUpRunWork({ sessionId, sandbox: activeSandbox })
+            await noteGithubRunPaused({
+                sessionId,
+                reason: runWaiting ?? 'stopped',
+            }).catch((err: unknown) => {
+                console.error(`[WORKER LISTENER] could not tell GitHub about ${sessionId}:`, err)
+            })
             return
         }
         const handled = await finishGithubRun({
@@ -1307,12 +1366,13 @@ export async function chargeRunUsage(
         })
         if (!session) return
 
-        // cache writes and reads are charged at their own rates (Anthropic counts them apart)
+        // cache writes and reads are charged at their own rates, web searches per search
         const {
             inputTokens: plainInputTokens,
             outputTokens: completionTokens,
             cacheWriteTokens,
             cacheReadTokens,
+            webSearches,
         } = readUsageTokens(event)
         // the saved event counts every input token: plain, cache writes and cache reads
         const inputTokens = plainInputTokens + cacheWriteTokens + cacheReadTokens
@@ -1328,7 +1388,17 @@ export async function chargeRunUsage(
             outputTokens: completionTokens,
             cacheWriteTokens,
             cacheReadTokens,
+            webSearches,
         })
+        const metadata = usageEventMetadata({
+            event,
+            cacheWriteTokens,
+            cacheReadTokens,
+            webSearches,
+        })
+        // R7: one id per model call, so a retry or a second delivery never charges twice
+        const externalRequestId =
+            typeof event.usageId === 'string' && event.usageId ? `run:${event.usageId}` : undefined
 
         console.log(
             `[WORKER LISTENER] Recording UsageEvent for session '${sessionId}': model=${model}, plainInputTokens=${plainInputTokens}, cacheWriteTokens=${cacheWriteTokens}, cacheReadTokens=${cacheReadTokens}, completionTokens=${completionTokens}, costInCents=${calculatedCost}`
@@ -1337,57 +1407,65 @@ export async function chargeRunUsage(
         let balanceAfter: number | null = null
         // this charge took the balance under the user's alert amount (#638)
         let creditsLow = false
-        await prisma.$transaction(async (tx) => {
-            if (session.userId && billingSource === 'CREDITS') {
-                const updated = await tx.user.update({
-                    where: { id: session.userId },
-                    data: {
-                        creditBalance: {
-                            decrement: calculatedCost,
+        const charge = () =>
+            prisma.$transaction(async (tx) => {
+                if (session.userId && billingSource === 'CREDITS') {
+                    const updated = await tx.user.update({
+                        where: { id: session.userId },
+                        data: {
+                            creditBalance: {
+                                decrement: calculatedCost,
+                            },
                         },
-                    },
-                    select: { creditBalance: true, lowBalanceAlertCents: true },
-                })
-                balanceAfter = updated.creditBalance
-                // the one rule, shared with the server's own charges (@december/shared)
-                creditsLow = crossedLowCreditsAmount({
-                    balanceBefore: updated.creditBalance + calculatedCost,
-                    balanceAfter: updated.creditBalance,
-                    alertCents: updated.lowBalanceAlertCents,
-                })
-                if (creditsLow) {
-                    // a new drop under the amount: the mark of the drop before it (before a
-                    // top-up) is cleared, so the server sends one alert for this one
-                    await tx.user.updateMany({
-                        where: { id: session.userId, lowBalanceAlertedAt: { not: null } },
-                        data: { lowBalanceAlertedAt: null },
+                        select: { creditBalance: true, lowBalanceAlertCents: true },
                     })
+                    balanceAfter = updated.creditBalance
+                    // the one rule, shared with the server's own charges (@december/shared)
+                    creditsLow = crossedLowCreditsAmount({
+                        balanceBefore: updated.creditBalance + calculatedCost,
+                        balanceAfter: updated.creditBalance,
+                        alertCents: updated.lowBalanceAlertCents,
+                    })
+                    if (creditsLow) {
+                        // a new drop under the amount: the mark of the drop before it (before a
+                        // top-up) is cleared, so the server sends one alert for this one
+                        await tx.user.updateMany({
+                            where: { id: session.userId, lowBalanceAlertedAt: { not: null } },
+                            data: { lowBalanceAlertedAt: null },
+                        })
+                    }
                 }
-            }
 
-            await tx.usageEvent.create({
-                data: {
-                    userId: session.userId,
-                    sessionId,
-                    model,
-                    inputTokens,
-                    outputTokens: completionTokens,
-                    totalTokens,
-                    costInCents: calculatedCost,
-                    ...(cacheWriteTokens || cacheReadTokens
-                        ? { metadata: { cacheWriteTokens, cacheReadTokens } }
-                        : {}),
-                    billingSource,
-                    periodStart,
-                    periodEnd,
-                },
+                await tx.usageEvent.create({
+                    data: {
+                        userId: session.userId,
+                        sessionId,
+                        model,
+                        inputTokens,
+                        outputTokens: completionTokens,
+                        totalTokens,
+                        costInCents: calculatedCost,
+                        ...(metadata ? { metadata } : {}),
+                        ...(externalRequestId ? { externalRequestId } : {}),
+                        billingSource,
+                        periodStart,
+                        periodEnd,
+                    },
+                })
             })
-        })
+        const charged = await chargeOnce(charge)
+        if (!charged) return
 
         // this charge took the balance under the alert amount: the server tells the user
         // once (#636). it is not sent again until a top-up takes the balance back over
         if (creditsLow && balanceAfter !== null) {
             await publish(sessionId, { type: 'CreditsLow', balanceInCents: balanceAfter })
+        }
+
+        // C1: this charge took the balance to $0 or under. the server stops the run with
+        // reason `credits`; the call that got there stays charged
+        if (balanceAfter !== null && balanceAfter <= 0) {
+            await publish(sessionId, { type: 'OutOfCredits', balanceInCents: balanceAfter })
         }
 
         // spend limits (#638): when the session or the day of the user reached its amount,

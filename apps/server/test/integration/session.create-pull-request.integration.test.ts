@@ -242,6 +242,12 @@ describe('POST /session/:id/pull-request', () => {
             .set('x-forwarded-for', getRandomIP())
             .set('Authorization', `Bearer ${owner.token}`)
         expect(read.status).toBe(200)
-        expect(read.body.data).toEqual({ pullRequest: null, pushedBranch: 'feat/cart' })
+        expect(read.body.data).toEqual({
+            pullRequest: null,
+            pullRequests: [],
+            pushedBranch: 'feat/cart',
+            pullRequestAsked: false,
+            hasRepository: true,
+        })
     })
 })

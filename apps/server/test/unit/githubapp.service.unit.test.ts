@@ -17,6 +17,8 @@ import { secretsService } from '../../src/modules/secrets/secrets.service'
 import { sessionService } from '../../src/modules/session/session.service'
 import { AppError } from '../../src/shared/appError'
 import { appCache } from '../../src/shared/cache'
+import { releaseClaim } from '../../src/shared/claim-once'
+import { claimRun, resetLocalRunMarks } from '../../src/shared/run-mark'
 
 describe('GitHubApp Service - Unit Tests', () => {
     describe('verifySignature', () => {
@@ -781,7 +783,17 @@ describe('GitHubApp Service - Unit Tests', () => {
             pr?: Record<string, unknown>
             runs?: any[]
             githubUsername?: string | null
-            prSession?: { userId: string } | null
+            prSession?: { id?: string; userId: string } | null
+            // the role GitHub gives for /collaborators/<login>/permission (R3)
+            role?: string
+            // the line comments of a review (G1)
+            reviewComments?: { id: number; body: string; path: string; line: number }[]
+            // what giving a request to an existing session does (B1, B2)
+            deliverSteering?: (data: any) => Promise<any>
+            // the new session's run claim; null when the session is busy (G3)
+            claimRun?: string | null
+            // the queue fails (B4)
+            queueFails?: boolean
         }
 
         // stubs every outside call; returns what the handler did
@@ -793,6 +805,9 @@ describe('GitHubApp Service - Unit Tests', () => {
                 githubRuns: [] as any[],
                 jobs: [] as { name: string; data: any }[],
                 secretLoads: 0,
+                steered: [] as any[],
+                prompts: [] as any[],
+                reactionBodies: [] as string[],
             }
             const repo = githubAppRepository as any
             const saved = {
@@ -807,6 +822,8 @@ describe('GitHubApp Service - Unit Tests', () => {
                 createSession: sessionService.createSession,
                 claimSessionRun: sessionService.claimSessionRun,
                 releaseRun: sessionService.releaseRun,
+                deliverSteering: sessionService.deliverSteering,
+                recordUserPrompt: sessionService.recordUserPrompt,
                 getAllDecryptedSecrets: secretsService.getAllDecryptedSecrets,
                 fetch: globalThis.fetch,
             }
@@ -826,7 +843,16 @@ describe('GitHubApp Service - Unit Tests', () => {
                 calls.githubRuns.push(run)
                 return { id: _id }
             }
-            repo.findGithubRuns = async () => stubs.runs ?? []
+            // with no runs given, the sessions this test made (so a second request finds the first)
+            repo.findGithubRuns = async () =>
+                stubs.runs ??
+                calls.githubRuns.map((run, index) => ({
+                    id: `session-${index + 1}`,
+                    githubRun: run,
+                    isArchived: false,
+                    prNumber: null,
+                    prState: null,
+                }))
             repo.findUserGithubUsername = async () => stubs.githubUsername ?? 'owner-login'
             repo.findSessionByPullRequest = async () => stubs.prSession ?? null
             ;(sessionService as any).createSession =
@@ -836,8 +862,19 @@ describe('GitHubApp Service - Unit Tests', () => {
                     return { id: 'session-1' }
                 })
             // the new session is free: its run claims it (the run mark, not in this test)
-            ;(sessionService as any).claimSessionRun = async () => 'run-1'
+            ;(sessionService as any).claimSessionRun = async () =>
+                stubs.claimRun === undefined ? 'run-1' : stubs.claimRun
             ;(sessionService as any).releaseRun = async () => {}
+            ;(sessionService as any).deliverSteering = async (data: any) => {
+                calls.steered.push(data)
+                return stubs.deliverSteering
+                    ? stubs.deliverSteering(data)
+                    : { delivery: 'steered', runId: null }
+            }
+            ;(sessionService as any).recordUserPrompt = async (data: any) => {
+                calls.prompts.push(data)
+                return 41
+            }
             // one saved secret, so a run that loads them carries it
             ;(secretsService as any).getAllDecryptedSecrets = async () => {
                 calls.secretLoads += 1
@@ -845,6 +882,7 @@ describe('GitHubApp Service - Unit Tests', () => {
             }
             setAgentQueue({
                 add: (async (name: string, data: any) => {
+                    if (stubs.queueFails) throw new Error('queue down')
                     calls.jobs.push({ name, data })
                     return { id: 'job-1' }
                 }) as any,
@@ -856,8 +894,17 @@ describe('GitHubApp Service - Unit Tests', () => {
                         status: 201,
                     })
                 }
+                if (href.includes('/collaborators/')) {
+                    return new Response(JSON.stringify({ role_name: stubs.role ?? 'read' }), {
+                        status: 200,
+                    })
+                }
+                if (href.includes('/reviews/') && href.includes('/comments')) {
+                    return new Response(JSON.stringify(stubs.reviewComments ?? []), { status: 200 })
+                }
                 if (href.includes('/reactions')) {
                     calls.reactions.push(href)
+                    calls.reactionBodies.push(JSON.parse(options?.body || '{}').content)
                     return new Response(JSON.stringify({ id: 1 }), { status: 201 })
                 }
                 if (href.includes('/comments') && options?.method === 'POST') {
@@ -913,6 +960,8 @@ describe('GitHubApp Service - Unit Tests', () => {
                 ;(sessionService as any).createSession = saved.createSession
                 ;(sessionService as any).claimSessionRun = saved.claimSessionRun
                 ;(sessionService as any).releaseRun = saved.releaseRun
+                ;(sessionService as any).deliverSteering = saved.deliverSteering
+                ;(sessionService as any).recordUserPrompt = saved.recordUserPrompt
                 ;(secretsService as any).getAllDecryptedSecrets = saved.getAllDecryptedSecrets
                 setAgentQueue(null)
                 globalThis.fetch = saved.fetch
@@ -948,6 +997,8 @@ describe('GitHubApp Service - Unit Tests', () => {
         })
 
         it('tells people who are not collaborators that it only runs for collaborators', async () => {
+            // R2: one reply for each issue; the key can be left from an earlier test run
+            await releaseClaim('github-refused:org/test-repo#101')
             const { result, calls } = await withStubs({}, () =>
                 githubAppService.handleIssueComment(
                     comment('@trydecember fix this', { authorAssociation: 'NONE' })
@@ -1078,15 +1129,21 @@ describe('GitHubApp Service - Unit Tests', () => {
             expect(result.handled).toBe(true)
             expect(calls.githubRuns[0]).toMatchObject({ mode: 'review', fromFork: true })
             expect(calls.secretLoads).toBe(0)
-            expect(calls.jobs[0].data.secrets).toEqual([])
+            expect(calls.jobs[0].data.secretScope).toEqual({ none: true })
+            expect(calls.jobs[0].data.secrets).toBeUndefined()
         })
 
+        // K1-A: the job names the repository; the worker reads and opens the secrets
         it('a run on a pull request from the same repository gets the secrets', async () => {
             const { calls } = await withStubs({}, () =>
                 githubAppService.handleIssueComment(onPullRequest('@trydecember review'))
             )
             expect(calls.githubRuns[0].fromFork).toBe(false)
-            expect(calls.jobs[0].data.secrets).toEqual([{ key: 'API_TOKEN', value: 's3cret' }])
+            expect(calls.jobs[0].data.secretScope).toEqual({
+                repoFullName: calls.githubRuns[0].repoFullName,
+            })
+            expect(calls.jobs[0].data.secrets).toBeUndefined()
+            expect(calls.secretLoads).toBe(0)
         })
 
         describe('the model source of a run', () => {
@@ -1246,9 +1303,9 @@ describe('GitHubApp Service - Unit Tests', () => {
                         handled: true,
                     })
                     expect(calls.githubRuns[0].fromFork).toBe(false)
-                    expect(calls.jobs[0].data.secrets).toEqual([
-                        { key: 'API_TOKEN', value: 's3cret' },
-                    ])
+                    expect(calls.jobs[0].data.secretScope).toEqual({
+                        repoFullName: calls.githubRuns[0].repoFullName,
+                    })
                 }
             })
 
@@ -1324,7 +1381,7 @@ describe('GitHubApp Service - Unit Tests', () => {
                 expect(result.handled).toBe(true)
                 expect(calls.githubRuns[0].fromFork).toBe(true)
                 expect(calls.secretLoads).toBe(0)
-                expect(calls.jobs[0].data.secrets).toEqual([])
+                expect(calls.jobs[0].data.secretScope).toEqual({ none: true })
             })
 
             it('paused: no automatic review', async () => {
@@ -1480,6 +1537,362 @@ describe('GitHubApp Service - Unit Tests', () => {
                     githubAppService.handleCheckSuite(suite)
                 )
                 expect(result.reason).toBe('not_december_pull_request')
+            })
+        })
+
+        describe('the end-to-end review of @trydecember (2026-12-20)', () => {
+            const lineComment = (body: string, id = 9) => ({
+                installationId: 'inst-999',
+                repository,
+                pullRequest: {
+                    number: 7,
+                    title: 'feat: sessions',
+                    body: '',
+                    authorLogin: 'teammate',
+                    head: { ref: 'feat/sessions', sha: 'abc123', repoFullName: 'org/test-repo' },
+                    base: { ref: 'main' },
+                },
+                comment: {
+                    id,
+                    body,
+                    path: 'src/a.ts',
+                    line: 4,
+                    diffHunk: '@@ -1 +1 @@',
+                    user: { login: 'someuser' },
+                    authorAssociation: 'MEMBER',
+                },
+            })
+            const changeSession = (extra: Record<string, unknown> = {}) => ({
+                id: 'session-0',
+                isArchived: false,
+                prNumber: null,
+                prState: null,
+                githubRun: {
+                    mode: 'change',
+                    installationId: 'inst-999',
+                    repoFullName: 'org/test-repo',
+                    repoOwner: 'org',
+                    repoName: 'test-repo',
+                    number: 7,
+                    title: 'feat: sessions',
+                    requestedBy: 'someone',
+                    baseRef: 'main',
+                    headRef: 'feat/sessions',
+                },
+                ...extra,
+            })
+
+            // B1: the line comments of one review arrive together and go into one session
+            it('two line comments at once start one session; the second joins it', async () => {
+                const { calls } = await withStubs({}, () =>
+                    Promise.all([
+                        githubAppService.handleReviewComment(
+                            lineComment('@trydecember use a const', 9)
+                        ),
+                        githubAppService.handleReviewComment(
+                            lineComment('@trydecember and rename it', 10)
+                        ),
+                    ])
+                )
+                expect(calls.sessions).toHaveLength(1)
+                expect(calls.jobs).toHaveLength(1)
+                expect(calls.steered).toHaveLength(1)
+                expect(calls.steered[0].sessionId).toBe('session-1')
+                expect(calls.steered[0].message.prompt).toContain('and rename it')
+                expect(calls.steered[0].message.userMessageSequence).toBe(41)
+                expect(calls.comments.filter((c) => c.startsWith('On it'))).toHaveLength(1)
+                expect(
+                    calls.comments.some((c) => c.startsWith('Added to the running session'))
+                ).toBe(true)
+            })
+
+            it('a request on a pull request whose session waits runs again in that session', async () => {
+                const { result, calls } = await withStubs(
+                    {
+                        runs: [changeSession()],
+                        deliverSteering: async () => ({ delivery: 'run', runId: 'run-2' }),
+                    },
+                    () =>
+                        githubAppService.handleIssueComment(
+                            onPullRequest('@trydecember also update the docs')
+                        )
+                )
+                expect(result).toMatchObject({ handled: true, sessionId: 'session-0' })
+                expect(calls.sessions).toEqual([])
+                expect(calls.jobs[0].data).toMatchObject({
+                    sessionId: 'session-0',
+                    runId: 'run-2',
+                    userMessageSequence: 41,
+                    secretScope: { repoFullName: 'org/test-repo' },
+                })
+                expect(calls.githubRuns[0].requestedBy).toBe('someuser')
+                expect(calls.comments[0]).toContain('/session/session-0')
+            })
+
+            // B2: a second request on an issue goes on in its pull request
+            it('a second request on an issue with an open pull request continues that session', async () => {
+                const issueSession = changeSession({
+                    prNumber: 12,
+                    prState: 'open',
+                    githubRun: { ...changeSession().githubRun, mode: 'issue', number: 101 },
+                })
+                const { calls } = await withStubs(
+                    {
+                        runs: [issueSession],
+                        deliverSteering: async () => ({ delivery: 'run', runId: 'run-2' }),
+                    },
+                    () =>
+                        githubAppService.handleIssueComment(comment('@trydecember also cover null'))
+                )
+                expect(calls.sessions).toEqual([])
+                expect(calls.jobs[0].data.sessionId).toBe('session-0')
+            })
+
+            it('an issue whose pull request was merged starts a new session', async () => {
+                const issueSession = changeSession({
+                    prNumber: 12,
+                    prState: 'merged',
+                    githubRun: { ...changeSession().githubRun, mode: 'issue', number: 101 },
+                })
+                const { calls } = await withStubs({ runs: [issueSession] }, () =>
+                    githubAppService.handleIssueComment(comment('@trydecember it broke again'))
+                )
+                expect(calls.sessions).toHaveLength(1)
+                expect(calls.steered).toEqual([])
+            })
+
+            it('a review never joins a running session', async () => {
+                const { calls } = await withStubs({ runs: [changeSession()] }, () =>
+                    githubAppService.handleIssueComment(onPullRequest('@trydecember review'))
+                )
+                expect(calls.sessions).toHaveLength(1)
+                expect(calls.steered).toEqual([])
+            })
+
+            // B4: a failure after the eyes reaction still answers on GitHub
+            it('a queue failure replies on GitHub', async () => {
+                const { result, calls } = await withStubs({ queueFails: true }, () =>
+                    githubAppService.handleIssueComment(comment('@trydecember fix this'))
+                )
+                expect(result.reason).toBe('start_error')
+                expect(calls.comments.at(-1)).toContain('could not start this run')
+            })
+
+            // G3
+            it('a session that cannot take its run replies on GitHub', async () => {
+                const { result, calls } = await withStubs({ claimRun: null }, () =>
+                    githubAppService.handleIssueComment(comment('@trydecember fix this'))
+                )
+                expect(result.reason).toBe('session_busy')
+                expect(calls.comments.at(-1)).toContain('could not start this run')
+            })
+
+            // G5
+            it('the handle alone on a pull request reviews it', async () => {
+                const { calls } = await withStubs({}, () =>
+                    githubAppService.handleIssueComment(onPullRequest('@trydecember'))
+                )
+                expect(calls.githubRuns[0].mode).toBe('review')
+            })
+
+            // B5
+            it('thanks get a heart and start nothing', async () => {
+                const { result, calls } = await withStubs({}, () =>
+                    githubAppService.handleIssueComment(comment('thanks @trydecember!'))
+                )
+                expect(result.reason).toBe('thanks')
+                expect(calls.reactionBodies).toEqual(['heart'])
+                expect(calls.sessions).toEqual([])
+                expect(calls.comments).toEqual([])
+            })
+
+            it('a quoted command starts nothing', async () => {
+                const { result, calls } = await withStubs({}, () =>
+                    githubAppService.handleIssueComment(comment('> @trydecember fix this\n\n+1'))
+                )
+                expect(result.reason).toBe('not_mentioned')
+                expect(calls.sessions).toEqual([])
+            })
+
+            // R1
+            it('an issue written by someone outside the repository runs with no secrets', async () => {
+                const data = comment('@trydecember fix this')
+                const { calls } = await withStubs({}, () =>
+                    githubAppService.handleIssueComment({
+                        ...data,
+                        issue: {
+                            ...data.issue,
+                            authorLogin: 'stranger',
+                            authorAssociation: 'NONE',
+                        },
+                    })
+                )
+                expect(calls.githubRuns[0].noSecrets).toBe(true)
+                expect(calls.jobs[0].data.secretScope).toEqual({ none: true })
+                expect(calls.sessions[0].prompt).toContain('Someone outside the repository')
+            })
+
+            it('an issue by a collaborator keeps the secrets', async () => {
+                const data = comment('@trydecember fix this')
+                const { calls } = await withStubs({}, () =>
+                    githubAppService.handleIssueComment({
+                        ...data,
+                        issue: {
+                            ...data.issue,
+                            authorLogin: 'teammate',
+                            authorAssociation: 'MEMBER',
+                        },
+                    })
+                )
+                expect(calls.jobs[0].data.secretScope).toEqual({ repoFullName: 'org/test-repo' })
+            })
+
+            // R2
+            it('a stranger gets one reply for each issue, then only a thumbs down', async () => {
+                await releaseClaim('github-refused:org/test-repo#202')
+                const data = comment('@trydecember fix this', { authorAssociation: 'NONE' })
+                const onIssue = { ...data, issue: { ...data.issue, number: 202 } }
+                const { calls } = await withStubs({}, async () => {
+                    await githubAppService.handleIssueComment(onIssue)
+                    await githubAppService.handleIssueComment(onIssue)
+                })
+                expect(calls.comments).toHaveLength(1)
+                expect(calls.reactionBodies).toEqual(['-1'])
+                await releaseClaim('github-refused:org/test-repo#202')
+            })
+
+            // R3
+            it('a member with a private membership who can push is trusted', async () => {
+                const { result, calls } = await withStubs({ role: 'write' }, () =>
+                    githubAppService.handleIssueComment(
+                        comment('@trydecember fix this', { authorAssociation: 'CONTRIBUTOR' })
+                    )
+                )
+                expect(result.handled).toBe(true)
+                expect(calls.sessions).toHaveLength(1)
+            })
+
+            it('"all" reviews a pull request by a private member who can push', async () => {
+                const { result } = await withStubs(
+                    { settings: { autoReview: 'all' }, role: 'maintain' },
+                    () =>
+                        githubAppService.handlePullRequestEvent({
+                            installationId: 'inst-999',
+                            action: 'opened',
+                            repository,
+                            pullRequest: {
+                                number: 7,
+                                title: 'feat: sessions',
+                                body: '',
+                                draft: false,
+                                head: { ref: 'feat/x', sha: 'p1', repoFullName: 'org/test-repo' },
+                                base: { ref: 'main' },
+                                user: { login: 'private-member' },
+                                authorAssociation: 'CONTRIBUTOR',
+                            },
+                        })
+                )
+                expect(result.handled).toBe(true)
+            })
+
+            // G1
+            describe('review summaries', () => {
+                const review = (body: string, state = 'changes_requested') => ({
+                    installationId: 'inst-999',
+                    repository,
+                    pullRequest: {
+                        number: 7,
+                        title: 'feat: sessions',
+                        body: '',
+                        authorLogin: 'teammate',
+                        head: {
+                            ref: 'feat/sessions',
+                            sha: 'abc123',
+                            repoFullName: 'org/test-repo',
+                        },
+                        base: { ref: 'main' },
+                    },
+                    review: {
+                        id: 77,
+                        body,
+                        state,
+                        user: { login: 'someuser' },
+                        authorAssociation: 'MEMBER',
+                    },
+                })
+
+                it('"@trydecember address these" works on the line comments of the review', async () => {
+                    const { result, calls } = await withStubs(
+                        {
+                            reviewComments: [
+                                { id: 1, body: 'this leaks', path: 'src/a.ts', line: 3 },
+                                { id: 2, body: '@trydecember rename', path: 'src/b.ts', line: 8 },
+                            ],
+                        },
+                        () =>
+                            githubAppService.handlePullRequestReview(
+                                review('@trydecember address these')
+                            )
+                    )
+                    expect(result.handled).toBe(true)
+                    expect(calls.githubRuns[0]).toMatchObject({ mode: 'change', trigger: 'review' })
+                    expect(calls.sessions[0].prompt).toContain('src/a.ts line 3: this leaks')
+                    // a line comment with the handle starts or joins a run by itself
+                    expect(calls.sessions[0].prompt).not.toContain('src/b.ts')
+                })
+
+                it('a review summary without the handle starts nothing', async () => {
+                    const { result } = await withStubs({}, () =>
+                        githubAppService.handlePullRequestReview(review('please fix'))
+                    )
+                    expect(result.reason).toBe('not_mentioned')
+                })
+
+                it('an approval starts nothing', async () => {
+                    const { result } = await withStubs({}, () =>
+                        githubAppService.handlePullRequestReview(review('LGTM', 'approved'))
+                    )
+                    expect(result.reason).toBe('approved')
+                })
+
+                it('a review summary from someone outside the repository starts nothing', async () => {
+                    await releaseClaim('github-refused:org/test-repo#7')
+                    const data = review('@trydecember fix')
+                    data.review.authorAssociation = 'NONE'
+                    const { result, calls } = await withStubs({}, () =>
+                        githubAppService.handlePullRequestReview(data)
+                    )
+                    expect(result.reason).toBe('unauthorized_sender')
+                    expect(calls.sessions).toEqual([])
+                    await releaseClaim('github-refused:org/test-repo#7')
+                })
+            })
+
+            // B1: a fix of failed checks waits for the run that works on the pull request
+            it('failed checks start nothing while a run works on the pull request', async () => {
+                resetLocalRunMarks()
+                const runId = await claimRun('session-0')
+                try {
+                    const { result, calls } = await withStubs(
+                        { prSession: { id: 'session-0', userId: 'user-1' }, runs: [] },
+                        () =>
+                            githubAppService.handleCheckSuite({
+                                installationId: 'inst-999',
+                                repository,
+                                conclusion: 'failure',
+                                headSha: 'abc123',
+                                pullRequestNumbers: [7],
+                            })
+                    )
+                    expect(result.reason).toBe('busy')
+                    expect(calls.sessions).toEqual([])
+                } finally {
+                    if (runId) {
+                        const { releaseRun } = await import('../../src/shared/run-mark')
+                        await releaseRun('session-0', runId)
+                    }
+                    resetLocalRunMarks()
+                }
             })
         })
     })

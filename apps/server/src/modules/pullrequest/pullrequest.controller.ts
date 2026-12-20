@@ -7,6 +7,7 @@ import {
     postCommentBodySchema,
     pullRequestFilesQuerySchema,
     pullRequestParamsSchema,
+    pullRequestQuerySchema,
     resolveThreadBodySchema,
     setStateBodySchema,
     setViewedBodySchema,
@@ -28,46 +29,61 @@ const userIdOf = (req: Request): string => {
 const getPullRequestDetail = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
-    const result = await pullRequestService.getPullRequestDetail({ userId, sessionId: id })
+    const { number } = pullRequestQuerySchema.parse(req.query)
+    const result = await pullRequestService.getPullRequestDetail({ userId, sessionId: id, number })
     return sendSuccess(res, 'pull request fetched', result)
 })
 
 const getPullRequestTimeline = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
-    const result = await pullRequestService.getPullRequestTimeline({ userId, sessionId: id })
+    const { number } = pullRequestQuerySchema.parse(req.query)
+    const result = await pullRequestService.getPullRequestTimeline({
+        userId,
+        sessionId: id,
+        number,
+    })
     return sendSuccess(res, 'pull request timeline fetched', result)
 })
 
 const getPullRequestFiles = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
-    const { sha } = pullRequestFilesQuerySchema.parse(req.query)
-    const result = await pullRequestService.getPullRequestFiles({ userId, sessionId: id, sha })
+    const { sha, number } = pullRequestFilesQuerySchema.parse(req.query)
+    const result = await pullRequestService.getPullRequestFiles({
+        userId,
+        sessionId: id,
+        number,
+        sha,
+    })
     return sendSuccess(res, 'pull request files fetched', result)
 })
 
 const getPullRequestCommits = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
-    const result = await pullRequestService.getPullRequestCommits({ userId, sessionId: id })
+    const { number } = pullRequestQuerySchema.parse(req.query)
+    const result = await pullRequestService.getPullRequestCommits({ userId, sessionId: id, number })
     return sendSuccess(res, 'pull request commits fetched', result)
 })
 
 const getPullRequestChecks = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
-    const result = await pullRequestService.getPullRequestChecks({ userId, sessionId: id })
+    const { number } = pullRequestQuerySchema.parse(req.query)
+    const result = await pullRequestService.getPullRequestChecks({ userId, sessionId: id, number })
     return sendSuccess(res, 'pull request checks fetched', result)
 })
 
 const postComment = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
+    const { number } = pullRequestQuerySchema.parse(req.query)
     const { body, replyTo } = postCommentBodySchema.parse(req.body)
     const result = await pullRequestService.postPullRequestComment({
         userId,
         sessionId: id,
+        number,
         body,
         replyTo,
     })
@@ -77,10 +93,12 @@ const postComment = asyncHandler(async (req: Request, res: Response) => {
 const submitReview = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
+    const { number } = pullRequestQuerySchema.parse(req.query)
     const { event, body, commitId, comments } = submitReviewBodySchema.parse(req.body)
     const result = await pullRequestService.submitPullRequestReview({
         userId,
         sessionId: id,
+        number,
         event,
         body,
         commitId,
@@ -92,10 +110,12 @@ const submitReview = asyncHandler(async (req: Request, res: Response) => {
 const merge = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
+    const { number } = pullRequestQuerySchema.parse(req.query)
     const { method, sha } = mergeBodySchema.parse(req.body)
     const result = await pullRequestService.mergePullRequest({
         userId,
         sessionId: id,
+        number,
         method,
         sha,
     })
@@ -105,25 +125,34 @@ const merge = asyncHandler(async (req: Request, res: Response) => {
 const markReady = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
-    const result = await pullRequestService.markPullRequestReady({ userId, sessionId: id })
+    const { number } = pullRequestQuerySchema.parse(req.query)
+    const result = await pullRequestService.markPullRequestReady({ userId, sessionId: id, number })
     return sendSuccess(res, 'pull request ready for review', result)
 })
 
 const setState = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
+    const { number } = pullRequestQuerySchema.parse(req.query)
     const { state } = setStateBodySchema.parse(req.body)
-    const result = await pullRequestService.setPullRequestState({ userId, sessionId: id, state })
+    const result = await pullRequestService.setPullRequestState({
+        userId,
+        sessionId: id,
+        number,
+        state,
+    })
     return sendSuccess(res, 'pull request state changed', result)
 })
 
 const resolveThread = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id, threadId } = threadParamsSchema.parse(req.params)
+    const { number } = pullRequestQuerySchema.parse(req.query)
     const { resolved } = resolveThreadBodySchema.parse(req.body)
     const result = await pullRequestService.resolvePullRequestThread({
         userId,
         sessionId: id,
+        number,
         threadId,
         resolved,
     })
@@ -133,10 +162,12 @@ const resolveThread = asyncHandler(async (req: Request, res: Response) => {
 const setViewed = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
+    const { number } = pullRequestQuerySchema.parse(req.query)
     const { path, viewed } = setViewedBodySchema.parse(req.body)
     const result = await pullRequestService.setPullRequestFileViewed({
         userId,
         sessionId: id,
+        number,
         path,
         viewed,
     })
@@ -146,7 +177,12 @@ const setViewed = asyncHandler(async (req: Request, res: Response) => {
 const deleteBranch = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
-    const result = await pullRequestService.deletePullRequestBranch({ userId, sessionId: id })
+    const { number } = pullRequestQuerySchema.parse(req.query)
+    const result = await pullRequestService.deletePullRequestBranch({
+        userId,
+        sessionId: id,
+        number,
+    })
     return sendSuccess(res, 'branch deleted', result)
 })
 

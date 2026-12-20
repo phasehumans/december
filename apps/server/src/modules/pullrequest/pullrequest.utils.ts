@@ -47,6 +47,8 @@ export const CONNECT_GITHUB_MESSAGE = 'Connect GitHub to see this pull request.'
 export const CONNECT_GITHUB_VIEWED_MESSAGE = 'Connect GitHub to mark files viewed.'
 export const NO_PULL_REQUEST_MESSAGE = 'This session has no GitHub pull request.'
 export const NOT_FOUND_MESSAGE = 'Pull request not found on GitHub.'
+// ?number= of a pull request this session did not open
+export const PULL_REQUEST_NOT_FOUND_MESSAGE = 'Pull request not found'
 export const NO_WRITE_MESSAGE = 'Your GitHub account cannot change this repository.'
 const NO_ANSWER_MESSAGE = 'GitHub did not answer. Try again.'
 

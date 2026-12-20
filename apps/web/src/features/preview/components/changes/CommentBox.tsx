@@ -156,7 +156,7 @@ export const CommentBox: React.FC<{
                 placeholder={placeholder}
                 aria-label="Comment"
                 rows={1}
-                className="block max-h-[220px] w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-[11px] pb-0.5 text-[13.5px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none chat-scrollbar max-md:max-h-[262px] max-md:text-[16px]"
+                className="block max-h-[220px] w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-[11px] pb-0.5 text-[13.5px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none no-scrollbar max-md:max-h-[262px] max-md:text-[16px]"
             />
             {notice && <div className="px-3.5 pt-0.5 text-[11.5px] text-[#C4C3C2]">{notice}</div>}
             <div className="flex items-center gap-1 pb-2 pl-3.5 pr-2 pt-1">

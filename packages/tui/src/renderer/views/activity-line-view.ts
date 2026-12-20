@@ -11,10 +11,11 @@ import {
     toolFilePath,
     webQuery,
 } from '../../utils/tool-kind'
+import { settle, shimmer } from '../motion'
 
 import { isTurnStart } from './message-line-cache'
 
-import type { FormattedLine, TextSegment } from './markdown'
+import type { FormattedLine } from './markdown'
 import type { MessageItem } from './message-list-view'
 
 export type ActivityPhase =
@@ -336,28 +337,6 @@ export function formatElapsed(ms: number): string {
     return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
 }
 
-/** One shimmer band sweeping across the text (L3) */
-function shimmer(text: string, now: number, base: string, reduceMotion?: boolean): TextSegment[] {
-    if (reduceMotion) return [{ text, style: { fg: base } }]
-    const n = text.length
-    const pos = (Math.floor(now / 60) % (n + 14)) - 3
-    const segments: TextSegment[] = []
-    let run = ''
-    let runColor = base
-    for (let i = 0; i < n; i++) {
-        const d = Math.abs(i - pos)
-        const color = d === 0 ? THEME.colors.highlight : d === 1 ? THEME.colors.text : base
-        if (color !== runColor && run) {
-            segments.push({ text: run, style: { fg: runColor } })
-            run = ''
-        }
-        runColor = color
-        run += text[i]
-    }
-    if (run) segments.push({ text: run, style: { fg: runColor } })
-    return segments
-}
-
 export interface PlanItem {
     text: string
     status: 'pending' | 'in_progress' | 'done'
@@ -402,7 +381,15 @@ export function currentPlan(messages: MessageItem[]): PlanItem[] {
     return []
 }
 
-function planLines(items: PlanItem[], width: number): FormattedLine[] {
+/** The mark of the plan step in progress: half of the ○ that waits and the ✓ that is done */
+const PLAN_CURRENT_GLYPH = '◐'
+
+function planLines(
+    items: PlanItem[],
+    width: number,
+    /** When each step was ticked, by its text, and the clock: a new tick settles to grey (S5) */
+    motion?: { doneAt: ReadonlyMap<string, number>; now: number }
+): FormattedLine[] {
     if (items.length === 0) return []
     const MAX_ROWS = 5
     const lines: FormattedLine[] = []
@@ -423,10 +410,19 @@ function planLines(items: PlanItem[], width: number): FormattedLine[] {
     for (const item of visible) {
         const text = item.text.length > max ? `${item.text.slice(0, max - 1)}…` : item.text
         if (item.status === 'done') {
-            lines.push([{ text: `    ✓ ${text}`, style: { fg: THEME.colors.dim } }])
+            const fg = motion
+                ? settle(
+                      motion.doneAt.get(item.text),
+                      motion.now,
+                      [THEME.colors.text, THEME.colors.muted],
+                      THEME.colors.dim
+                  )
+                : THEME.colors.dim
+            lines.push([{ text: `    ✓ ${text}`, style: { fg } }])
         } else if (item.status === 'in_progress') {
             lines.push([
-                { text: '    ▸ ', style: { fg: THEME.colors.brand } },
+                // C8-A: the step in progress is marked in text color, not brand blue
+                { text: `    ${PLAN_CURRENT_GLYPH} `, style: { fg: THEME.colors.text } },
                 { text, style: { fg: THEME.colors.text } },
             ])
         } else {
@@ -450,8 +446,18 @@ export class ActivityTracker {
     private detailSince = 0
     private thought: string | undefined
     private thoughtSince = 0
+    /** The sentence on screen and when it came, so its shimmer starts at the first letter (S3) */
+    private sentence = ''
+    private sentenceSince = 0
+    /** Plan steps seen as not done, and when each one was ticked after that (S5) */
+    private planOpen = new Set<string>()
+    private planDoneAt = new Map<string, number>()
 
     reset(): void {
+        this.sentence = ''
+        this.sentenceSince = 0
+        this.planOpen.clear()
+        this.planDoneAt.clear()
         this.phase = null
         this.phaseSince = 0
         this.detail = undefined
@@ -522,7 +528,16 @@ export class ActivityTracker {
             lines.push([{ text: `    ${text}`, style: { fg: THEME.colors.dim } }])
         }
         const plan = currentPlan(input.messages)
-        lines.push(...planLines(plan.length > 0 ? plan : (input.seededPlan ?? []), width))
+        const items = plan.length > 0 ? plan : (input.seededPlan ?? [])
+        for (const item of items) {
+            if (item.status !== 'done') {
+                this.planOpen.add(item.text)
+                this.planDoneAt.delete(item.text)
+            } else if (this.planOpen.delete(item.text)) {
+                this.planDoneAt.set(item.text, now)
+            }
+        }
+        lines.push(...planLines(items, width, { doneAt: this.planDoneAt, now }))
         const queuedLines: FormattedLine[] = []
         const queued = (input.queued ?? []).filter(Boolean)
         if (queued.length > 0) {
@@ -641,11 +656,38 @@ export class ActivityTracker {
         }
 
         const base = warn ? THEME.colors.warning : THEME.colors.muted
+        if (sentence !== this.sentence) {
+            this.sentence = sentence
+            this.sentenceSince = now
+        }
         return [
             { text: `${glyph} `, style: { fg: warn ? THEME.colors.warning : THEME.colors.brand } },
-            ...shimmer(`${sentence}…`, now, base, input.reduceMotion),
+            ...shimmer(`${sentence}…`, now - this.sentenceSince, base, input.reduceMotion),
             ...(detailText ? [{ text: detailText, style: { fg: THEME.colors.dim } }] : []),
             ...(metaText ? [{ text: `  ${metaText}`, style: { fg: THEME.colors.dim } }] : []),
         ]
     }
+}
+
+/**
+ * U1-A: the activity sentence for a session seen from outside (/agents), from its chat
+ * alone: "Running bun test", "Editing app.ts". undefined when no turn runs.
+ */
+export function describeActivity(
+    messages: MessageItem[],
+    isStreaming: boolean
+): string | undefined {
+    const now = Date.now()
+    const phase = detectPhase({
+        messages,
+        isStreaming,
+        waitingForUser: false,
+        now,
+        turnStartedAt: now,
+        pausedMs: 0,
+        lastActivityAt: now,
+        firstTokenAt: now,
+        isColdStart: false,
+    })
+    return phase ? activitySentence(phase.phase, phase.detail) : undefined
 }

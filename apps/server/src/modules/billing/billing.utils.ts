@@ -13,6 +13,7 @@ import type {
     UsageBucketSum,
     UsageDay,
     UsageDayBucket,
+    UsageDayLookup,
     UsageHour,
     UsageHourBucket,
     UsageRange,
@@ -209,6 +210,25 @@ export const usageDayBuckets = (data: UsageRange): UsageDayBucket[] => {
 }
 
 /**
+ * The days of a range in the form the database reads to find the day of an event. An
+ * event before the first day (a range longer than the chart) gets the offset of that day.
+ */
+export const usageDayLookup = (data: {
+    buckets: UsageDayBucket[]
+    timezone: string
+    /** the instant the offset is read at when the range has no days */
+    fallback: Date
+}): UsageDayLookup => {
+    const { buckets, timezone, fallback } = data
+    const first = buckets[0]?.startsAt ?? fallback
+    return {
+        startsAt: buckets.map((bucket) => bucket.startsAt),
+        dates: buckets.map((bucket) => bucket.date),
+        offsetMinutes: Math.round(zoneOffsetMs(first.getTime(), timezone) / MINUTE_MS),
+    }
+}
+
+/**
  * Each clock hour from the hour of `start` to the hour of `end` in a time zone, or null
  * when the range is more than 24 hours (then the chart shows days).
  */
@@ -388,6 +408,36 @@ export type UsageExportRow = {
     costInCents: number
     billingSource: string
     session: { title: string | null } | null
+    metadata?: unknown
+}
+
+/** the kinds of usage a row can hold, as the usage list names them */
+const USAGE_KIND_LABELS: Record<string, string> = {
+    agent: 'agent',
+    subagent: 'subagent',
+    skill: 'skill',
+    compaction: 'compaction',
+    search: 'search',
+    'search-filters': 'ai search',
+}
+
+/**
+ * The session and kind of one usage row (G5-A): a cloud session's title, a terminal
+ * session's title, or what the call was when it has no session.
+ */
+export const usageRowLabels = (row: Pick<UsageExportRow, 'session' | 'metadata'>) => {
+    const meta = (row.metadata ?? {}) as Record<string, unknown>
+    const text = (value: unknown) => (typeof value === 'string' ? value : '')
+    const type = text(meta.type)
+    const kindKey = text(meta.kind) || type || 'agent'
+    const kind = USAGE_KIND_LABELS[kindKey] ?? kindKey
+    if (row.session) return { session: row.session.title ?? '', kind }
+    if (text(meta.cliSessionTitle) || text(meta.cliSessionId)) {
+        return { session: text(meta.cliSessionTitle) || 'Terminal session', kind }
+    }
+    if (type === 'search-filters') return { session: 'AI search', kind }
+    if (text(meta.requestedModel)) return { session: 'Terminal', kind }
+    return { session: '', kind }
 }
 
 /**
@@ -405,6 +455,7 @@ export const buildUsageCsv = (rows: UsageExportRow[]): string => {
     const header = [
         'date',
         'session',
+        'kind',
         'model',
         'input_tokens',
         'output_tokens',
@@ -415,7 +466,8 @@ export const buildUsageCsv = (rows: UsageExportRow[]): string => {
     const lines = rows.map((row) =>
         [
             row.createdAt.toISOString(),
-            row.session?.title ?? '',
+            usageRowLabels(row).session,
+            usageRowLabels(row).kind,
             row.model,
             row.inputTokens,
             row.outputTokens,

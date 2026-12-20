@@ -25,6 +25,7 @@ import type {
     PluginItem,
     PluginManagerOptions,
 } from './types'
+import type { McpServerConfig } from '../mcp/types'
 
 function authorName(author: MarketplacePluginEntry['author']): string | undefined {
     return typeof author === 'string' ? author : author?.name
@@ -116,6 +117,17 @@ async function stageSourceDir(data: {
     )
     return '1.0.0'
 }
+
+/** the servers of a marketplace entry without the arguments meant for a cloud session */
+const localServers = (servers: Record<string, McpServerConfig>) =>
+    Object.fromEntries(
+        Object.entries(servers).map(([name, config]) => {
+            const { cloudArgs: _cloudArgs, ...rest } = config as McpServerConfig & {
+                cloudArgs?: string[]
+            }
+            return [name, rest]
+        })
+    )
 
 export class PluginManager {
     private workspaceDir: string
@@ -429,7 +441,8 @@ export class PluginManager {
         if (entry.mcpServers && Object.keys(entry.mcpServers).length > 0) {
             await fs.writeFile(
                 path.join(dest, 'mcp.json'),
-                JSON.stringify({ mcpServers: entry.mcpServers }, null, 2) + '\n',
+                // a laptop gets the local arguments; the cloud ones are for the agent computer
+                JSON.stringify({ mcpServers: localServers(entry.mcpServers) }, null, 2) + '\n',
                 'utf8'
             )
         }

@@ -8,9 +8,10 @@ const notifyRow = (cfg: Partial<DecemberConfig>) =>
     buildSettingsFromConfig({ providers: {}, ...cfg }).find((row) => row.id === 'notify')
 
 describe('notify setting (#617)', () => {
-    it('is the last /settings row and is off when not set', () => {
+    it('comes just before Prompt suggestions and is off when not set', () => {
         const rows = buildSettingsFromConfig({ providers: {} })
-        expect(rows.at(-1)).toEqual({ id: 'notify', title: 'Notify me', value: 'off' })
+        expect(rows.at(-2)).toEqual({ id: 'notify', title: 'Notify me', value: 'off' })
+        expect(rows.at(-1)?.id).toBe('prompt_suggestions')
     })
 
     it('shows the saved mode', () => {

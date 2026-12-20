@@ -3,6 +3,7 @@ import { describe, expect, it } from 'bun:test'
 import {
     startOfLocalDay,
     usageDayBuckets,
+    usageDayLookup,
     usageHourBuckets,
     usageTimezone,
 } from '../../src/modules/billing/billing.utils'
@@ -149,6 +150,38 @@ describe('usage buckets', () => {
             })
 
             expect(hours).toBeNull()
+        })
+    })
+
+    describe('usageDayLookup', () => {
+        it('has the start and the date of each day, and the offset of the first day', () => {
+            const range = {
+                start: new Date('2026-03-10T00:00:00.000Z'),
+                end: new Date('2026-03-11T12:00:00.000Z'),
+                timezone: 'Asia/Calcutta',
+            }
+            const lookup = usageDayLookup({
+                buckets: usageDayBuckets(range),
+                timezone: range.timezone,
+                fallback: range.end,
+            })
+
+            expect(lookup.startsAt.map(iso)).toEqual([
+                '2026-03-09T18:30:00.000Z',
+                '2026-03-10T18:30:00.000Z',
+            ])
+            expect(lookup.dates).toEqual(['2026-03-10', '2026-03-11'])
+            expect(lookup.offsetMinutes).toBe(330)
+        })
+
+        it('reads the offset at the fallback when the range has no days', () => {
+            const lookup = usageDayLookup({
+                buckets: [],
+                timezone: 'America/New_York',
+                fallback: new Date('2026-01-15T12:00:00.000Z'),
+            })
+
+            expect(lookup).toEqual({ startsAt: [], dates: [], offsetMinutes: -300 })
         })
     })
 

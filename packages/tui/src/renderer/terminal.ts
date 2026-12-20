@@ -194,9 +194,11 @@ export class TerminalController {
         if (this.isCleanedUp) return
         this.isCleanedUp = true
 
-        // 0. Disable mouse tracking, bracketed paste and focus reporting modes
+        // 0. Disable mouse tracking, bracketed paste and focus reporting modes; wrap back on
         try {
-            this.stdout.write('\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1007l\x1b[?2004l\x1b[?1004l')
+            this.stdout.write(
+                '\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1007l\x1b[?2004l\x1b[?1004l\x1b[?7h'
+            )
         } catch {
             // Intentionally swallowed: stdout may be closed on sudden termination
         }

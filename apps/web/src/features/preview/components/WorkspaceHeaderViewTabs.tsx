@@ -107,7 +107,7 @@ const TAB_HINTS: Partial<Record<WorkspaceTabId, string>> = {
     desktop: "The session's computer, shared with the agent",
     shell: 'A shell in the computer',
     artifacts: 'Plans, screenshots and files the agent shared',
-    pull_requests: "This session's pull request",
+    pull_requests: "This session's pull requests",
 }
 
 const ViewTabItem: React.FC<{

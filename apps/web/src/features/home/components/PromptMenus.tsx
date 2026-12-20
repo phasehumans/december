@@ -8,7 +8,12 @@ import type { BackendSession } from '@/features/sessions/api/session'
 
 import { Switch } from '@/features/connections/components/ConnectionsUi'
 import { usePromptBoxConnections } from '@/features/home/api/promptBoxConnections'
-import { selectMcpsOff, selectPluginsOff, usePromptConfig } from '@/features/home/promptConfig'
+import {
+    saveSessionSwitches,
+    selectMcpsOff,
+    selectPluginsOff,
+    usePromptConfig,
+} from '@/features/home/promptConfig'
 import { SECRETS_MENTION_KEY, secretsAPI, uniqueSecretNames } from '@/features/profile/api/secrets'
 import { repoKey, useConnectedRepos } from '@/features/profile/hooks/useConnectedRepos'
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
@@ -228,8 +233,15 @@ export const CommandSideList: React.FC<{
 export const SkillSideList: React.FC<{
     onPick: (name: string) => void
     onManage: () => void
-}> = ({ onPick, onManage }) => {
-    const { skills, isLoading } = usePromptBoxConnections()
+    sessionId?: string
+}> = ({ onPick, onManage, sessionId }) => {
+    const connections = usePromptBoxConnections()
+    const pluginsOff = usePromptConfig(selectPluginsOff(sessionId))
+    const isLoading = connections.isLoading
+    // a skill of a plugin switched off for this session is not in the run (SK1-a)
+    const skills = connections.skills.filter(
+        (skill) => !(skill.plugin && pluginsOff.includes(skill.plugin))
+    )
 
     if (isLoading) return <div className={emptyClass}>Loading…</div>
     if (skills.length === 0) {
@@ -294,7 +306,11 @@ export const PluginSessionList: React.FC<{ onBrowse: () => void; sessionId?: str
                         size="sm"
                         label={`Use ${plugin.name} in this session`}
                         checked={!pluginsOff.includes(plugin.name)}
-                        onChange={(checked) => setPluginOff(plugin.name, !checked, sessionId)}
+                        onChange={(checked) => {
+                            setPluginOff(plugin.name, !checked, sessionId)
+                            // an open session saves it at once (P2-a)
+                            if (sessionId) void saveSessionSwitches(sessionId)
+                        }}
                     />
                 </div>
             ))}
@@ -307,9 +323,13 @@ export const McpSessionList: React.FC<{ onManage: () => void; sessionId?: string
     onManage,
     sessionId,
 }) => {
-    const { mcps, isLoading } = usePromptBoxConnections()
+    const connections = usePromptBoxConnections()
+    const pluginsOff = usePromptConfig(selectPluginsOff(sessionId))
     const mcpsOff = usePromptConfig(selectMcpsOff(sessionId))
     const setMcpOff = usePromptConfig((s) => s.setMcpOff)
+    const isLoading = connections.isLoading
+    // a server of a plugin switched off for this session does not run (M1-A)
+    const mcps = connections.mcps.filter((mcp) => !(mcp.plugin && pluginsOff.includes(mcp.plugin)))
 
     if (isLoading) return <div className={emptyClass}>Loading…</div>
     if (mcps.length === 0) {
@@ -327,9 +347,16 @@ export const McpSessionList: React.FC<{ onManage: () => void; sessionId?: string
     return (
         <>
             {mcps.map((mcp) => (
-                <div key={mcp.name} className={rowClass}>
+                <div key={`${mcp.plugin ?? ''}:${mcp.name}`} className={rowClass}>
                     <span className="flex flex-col min-w-0">
-                        <span className="truncate">{mcp.name}</span>
+                        <span className="flex items-baseline gap-1.5 min-w-0">
+                            <span className="truncate">{mcp.name}</span>
+                            {mcp.plugin && (
+                                <span className="shrink-0 text-[12px] text-[#8F8E8D]">
+                                    {mcp.plugin}
+                                </span>
+                            )}
+                        </span>
                         {mcp.status === 'error' && mcp.lastError && (
                             <span className="text-[12px] text-[#8F8E8D] truncate">
                                 {mcp.lastError}
@@ -340,7 +367,10 @@ export const McpSessionList: React.FC<{ onManage: () => void; sessionId?: string
                         size="sm"
                         label={`Use ${mcp.name} in this session`}
                         checked={!mcpsOff.includes(mcp.name)}
-                        onChange={(checked) => setMcpOff(mcp.name, !checked, sessionId)}
+                        onChange={(checked) => {
+                            setMcpOff(mcp.name, !checked, sessionId)
+                            if (sessionId) void saveSessionSwitches(sessionId)
+                        }}
                     />
                 </div>
             ))}

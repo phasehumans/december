@@ -277,6 +277,7 @@ export class ConversationManager {
             maxTurns: options?.maxTurns,
             minTokens: options?.minTokens,
             onStatus: options?.onStatus,
+            onUsage: options?.onUsage,
             force: options?.force,
             focus: options?.focus,
             // a prune only makes the context smaller, so the lower of the old count and a

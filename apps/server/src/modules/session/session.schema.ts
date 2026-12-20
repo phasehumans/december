@@ -155,6 +155,11 @@ export const getSessionByIdSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
 
+/** GET /session/:id?messageLimit=0 is the light read (header, menu, status): no chat */
+export const getSessionQuerySchema = z.object({
+    messageLimit: z.coerce.number().int().min(0).max(1000).optional(),
+})
+
 export const renameSessionParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
@@ -177,6 +182,16 @@ export const pinSessionParamsSchema = z.object({
 
 export const unpinSessionParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
+})
+
+// the + menu switches of an open session, saved as soon as one changes (P2-a)
+export const saveSessionSwitchesParamsSchema = z.object({
+    id: z.string().uuid('Invalid session ID'),
+})
+
+export const saveSessionSwitchesBodySchema = z.object({
+    disabledPlugins: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+    disabledMcps: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
 })
 
 export const unarchiveSessionsBodySchema = z.object({

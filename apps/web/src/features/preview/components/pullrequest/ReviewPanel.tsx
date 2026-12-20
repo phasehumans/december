@@ -10,7 +10,11 @@ import {
 import type { PendingComments } from '@/features/preview/hooks/usePullRequestReview'
 import type { PullRequestDetail, ReviewEvent } from '@/features/pullrequests/types'
 
-import { usePullRequestWrite, writeErrorOf } from '@/features/preview/hooks/usePullRequestReview'
+import {
+    usePullRequestTarget,
+    usePullRequestWrite,
+    writeErrorOf,
+} from '@/features/preview/hooks/usePullRequestReview'
 import { buildFixPrompt } from '@/features/preview/lib/pullRequestReview'
 import { pullRequestReviewAPI } from '@/features/pullrequests/api/pullRequestReview'
 import { cn } from '@/shared/lib/utils'
@@ -43,8 +47,9 @@ export const ReviewPanel: React.FC<{
     const [body, setBody] = React.useState('')
     const [event, setEvent] = React.useState<ReviewEvent>('COMMENT')
     const shownEvent = !viewer.canApprove && event !== 'COMMENT' ? 'COMMENT' : event
+    const target = usePullRequestTarget(sessionId)
     const reviewWrite = usePullRequestWrite(sessionId, () =>
-        pullRequestReviewAPI.review(sessionId, {
+        pullRequestReviewAPI.review(target, {
             event: shownEvent,
             ...(body.trim() ? { body: body.trim() } : {}),
             commitId,

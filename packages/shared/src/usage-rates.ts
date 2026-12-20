@@ -9,7 +9,19 @@ export interface ModelRate {
     cacheReadRate?: number
     /** the rates of a call whose prompt (input and cache tokens) is over aboveTokens */
     longPrompt?: { aboveTokens: number; inputRate: number; outputRate: number }
+    /** cents for each web search the provider runs, on top of the tokens */
+    webSearchCents?: number
 }
+
+/**
+ * Anthropic's web search tool: $10 per 1,000 searches, on top of the tokens (first-party
+ * list price). Every Claude model pays it, so it is not written on each row.
+ */
+export const ANTHROPIC_WEB_SEARCH_CENTS = 1
+
+const webSearchCentsOf = (rate: ModelRate): number =>
+    rate.webSearchCents ??
+    (/(^|\/)claude-/.test(rate.name.toLowerCase()) ? ANTHROPIC_WEB_SEARCH_CENTS : 0)
 
 export const OFFICIAL_MODEL_RATES: Record<string, ModelRate> = {
     // Google Gemini
@@ -563,6 +575,8 @@ export function calculateGenerationCost(data: {
     cacheWriteTokens?: number
     /** tokens read from the prompt cache (anthropic): the model cache price, else 0.1x input */
     cacheReadTokens?: number
+    /** web searches: $10 per 1,000 on Claude models */
+    webSearches?: number
     customCache?: Map<string, ModelRate>
 }): number {
     const { modelName, customCache, ...tokens } = data
@@ -586,11 +600,20 @@ export function costOfTokens(
         outputTokens: number
         cacheWriteTokens?: number
         cacheReadTokens?: number
+        /** web searches the provider ran: each costs the model's search fee */
+        webSearches?: number
     }
 ): number {
-    const { inputTokens, outputTokens, cacheWriteTokens = 0, cacheReadTokens = 0 } = tokens
+    const {
+        inputTokens,
+        outputTokens,
+        cacheWriteTokens = 0,
+        cacheReadTokens = 0,
+        webSearches = 0,
+    } = tokens
     const promptTokens = inputTokens + cacheWriteTokens + cacheReadTokens
-    if (promptTokens === 0 && outputTokens === 0) return 0
+    const searchCents = Math.max(0, webSearches) * webSearchCentsOf(rate)
+    if (promptTokens === 0 && outputTokens === 0) return searchCents
 
     const long = rate.longPrompt && promptTokens > rate.longPrompt.aboveTokens
     const inputRate = long ? rate.longPrompt!.inputRate : rate.inputRate
@@ -605,15 +628,17 @@ export function costOfTokens(
             cacheReadTokens * cacheReadRate) /
         10_000
 
-    if (rawCost <= 0) return 0
+    const cost = Math.max(0, rawCost) + searchCents
+    if (cost <= 0) return 0
     // exact sub-cent precision rounded to 6 decimal places (micro-cent resolution)
-    return Math.round(rawCost * 1_000_000) / 1_000_000
+    return Math.round(cost * 1_000_000) / 1_000_000
 }
 
 /**
  * The token counts of one model call, from a usage chunk or event. Anthropic counts cache
- * writes and reads apart from the prompt tokens (`promptTokensExcludeCache`); other
- * providers count them inside, so they are not charged a second time.
+ * writes and reads apart from the prompt tokens (`promptTokensExcludeCache`). OpenAI and
+ * Gemini count cached tokens inside the prompt: those are taken out of the plain input, so
+ * they are priced once, at the cache read price (R5). They have no cache write price.
  */
 export function readUsageTokens(usage: {
     promptTokens?: number
@@ -621,18 +646,34 @@ export function readUsageTokens(usage: {
     cacheCreationInputTokens?: number
     cacheReadInputTokens?: number
     promptTokensExcludeCache?: boolean
+    webSearches?: number
 }): {
     inputTokens: number
     outputTokens: number
     cacheWriteTokens: number
     cacheReadTokens: number
+    webSearches: number
 } {
-    const cacheApart = usage.promptTokensExcludeCache === true
+    const prompt = Math.max(0, Number(usage.promptTokens) || 0)
+    const cacheRead = Math.max(0, Number(usage.cacheReadInputTokens) || 0)
+    const webSearches = Math.max(0, Number(usage.webSearches) || 0)
+    const outputTokens = Number(usage.completionTokens) || 0
+    if (usage.promptTokensExcludeCache === true) {
+        return {
+            inputTokens: prompt,
+            outputTokens,
+            cacheWriteTokens: Math.max(0, Number(usage.cacheCreationInputTokens) || 0),
+            cacheReadTokens: cacheRead,
+            webSearches,
+        }
+    }
+    const inside = Math.min(cacheRead, prompt)
     return {
-        inputTokens: Number(usage.promptTokens) || 0,
-        outputTokens: Number(usage.completionTokens) || 0,
-        cacheWriteTokens: cacheApart ? Number(usage.cacheCreationInputTokens) || 0 : 0,
-        cacheReadTokens: cacheApart ? Number(usage.cacheReadInputTokens) || 0 : 0,
+        inputTokens: prompt - inside,
+        outputTokens,
+        cacheWriteTokens: 0,
+        cacheReadTokens: inside,
+        webSearches,
     }
 }
 

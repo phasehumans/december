@@ -272,8 +272,8 @@ describe('import setup', () => {
         // the dialog closes, and the three lists of connections are read again
         await waitFor(() => expect(isClosed()).toBe(true))
         await waitFor(() => expect(gets('/connections/skills').length).toBe(skillReads + 1))
-        // the page watches the MCPs for its tab counts, so that list is read again at once
-        await waitFor(() => expect(gets('/connections/mcps').length).toBeGreaterThan(0))
+        // the MCPs list is not on this tab: it is marked stale and read when its tab opens
+        expect(client.getQueryState(['connections', 'mcps'])?.isInvalidated).toBe(true)
         expect(client.getQueryState(['connections', 'prompt-box'])?.isInvalidated).toBe(true)
     })
 

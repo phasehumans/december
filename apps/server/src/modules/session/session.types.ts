@@ -195,6 +195,21 @@ export type MentionedSession = {
     prUrl: string | null
     firstPrompt: string | null
     lastReply: string | null
+    /** the latest /compact summary of the session (S1-A) */
+    summary?: string | null
+    /** with no summary: the last replies, oldest first (S1-A) */
+    recentReplies?: string[]
+    /** the files the session changed, from the diff of its last run (S1-A) */
+    changedFiles?: ChangedFile[]
+    /** files changed past the ones listed */
+    moreChangedFiles?: number
+}
+
+/** one file of a diff, with the lines added and removed */
+export type ChangedFile = {
+    path: string
+    added: number
+    removed: number
 }
 
 export type ToPromptWithMentions = {
@@ -321,6 +336,8 @@ export type TurnConfig = SessionRunConfig &
 export type GetSession = {
     userId: string
     sessionId: string
+    /** 0: the session without its chat; n: the newest n messages; left out: every message */
+    messageLimit?: number
 }
 
 export type RenameSession = {
@@ -342,6 +359,14 @@ export type UnarchiveSession = {
 export type PinSession = {
     userId: string
     sessionId: string
+}
+
+/** the + menu switches of an open session; a list left out keeps its saved value */
+export type SaveSessionSwitches = {
+    userId: string
+    sessionId: string
+    disabledPlugins?: string[]
+    disabledMcps?: string[]
 }
 
 export type UnpinSession = {
@@ -636,6 +661,54 @@ export type ReadSessionPullRequest = {
     session: SavedPullRequestRow & { id: string }
 }
 
+/** GET /session/:id/pull-requests */
+export type SessionPullRequests = {
+    /** the newest pull request (the pr* fields of the session), or null */
+    pullRequest: SessionPullRequest | null
+    /** every pull request of the session, newest first; the first is `pullRequest` */
+    pullRequests: SessionPullRequest[]
+    pushedBranch: string | null
+    /** a run is going whose end opens a pull request ("Opens when this run ends") */
+    pullRequestAsked: boolean
+    /** the session has a GitHub or GitLab repository */
+    hasRepository: boolean
+}
+
+/** one SessionPullRequest row as the list reads it */
+export type SessionPullRequestRow = {
+    number: number
+    gitProvider: 'GITHUB' | 'GITLAB'
+    url: string | null
+    title: string | null
+    state: string | null
+    headRef: string | null
+    baseRef: string | null
+    openedAt: Date | null
+    hostUpdatedAt: Date | null
+    additions: number | null
+    deletions: number | null
+    changedFiles: number | null
+}
+
+export type ToRowPullRequest = {
+    row: SessionPullRequestRow
+    /** the session title, for a row with no title */
+    sessionTitle: string | null
+}
+
+export type MergeSessionPullRequests = {
+    rows: SessionPullRequestRow[]
+    newest: SessionPullRequest | null
+    sessionTitle: string | null
+}
+
+export type IsPullRequestAsked = {
+    config: unknown
+    hasRepository: boolean
+    vmStatus: string
+    pullRequests: SessionPullRequest[]
+}
+
 export type ResolvePullRequestUserToken = {
     userId: string
     gitProvider: 'GITHUB' | 'GITLAB'
@@ -811,7 +884,7 @@ export type HandleRunEvent = {
         balanceInCents?: unknown
         /** on AgentEnd: the run failed (the worker sent an AgentError before it) */
         failed?: unknown
-        /** on AgentEnd: the run was stopped (#637), with the reason ('user' | 'limit') */
+        /** on AgentEnd: the run was stopped (#637), with the reason ('user' | 'limit' | 'credits') */
         stopped?: unknown
         reason?: unknown
         /** on AgentEnd: the run waits for the user ('step_limit' | 'question', ST1-B, ST6-B) */
@@ -903,7 +976,7 @@ export type NotifySessionOwner = {
 }
 
 /** who asks for the stop of a run (#637): the user (stop button) or a spend limit */
-export type RunStopReason = 'user' | 'limit'
+export type RunStopReason = 'user' | 'limit' | 'credits'
 
 export type RequestRunStop = {
     sessionId: string

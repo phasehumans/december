@@ -86,8 +86,8 @@ describe('usePromptInputController - repository and branch onboarding', () => {
         await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
         sessionAPI.createSession = originalCreate
         const [submittedPrompt, submittedOptions] = onSubmit.mock.calls[0]
-        expect(submittedPrompt).toContain('https://github.com/phasehumans/december')
-        expect(submittedPrompt).toContain('Implement repository onboarding #583')
+        // R1-a: the repo goes in the options, the message is only what was typed
+        expect(submittedPrompt).toBe('Implement repository onboarding #583')
         expect(submittedOptions).toEqual({
             repoUrl: 'https://github.com/phasehumans/december',
             branch: 'feature/auth-v2',

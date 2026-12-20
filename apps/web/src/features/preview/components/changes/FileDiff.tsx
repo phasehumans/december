@@ -918,11 +918,15 @@ export const FileDiff: React.FC<FileDiffProps> = ({
             )}
             {file.lines.length === 0 ? (
                 <div className="py-2 pl-11 pr-4 text-[12px] text-[#8E8D8C] font-sans">
-                    {file.binary
-                        ? 'Binary file, not shown.'
-                        : file.renamedFrom
-                          ? `Renamed from ${file.renamedFrom}, no changes inside.`
-                          : 'No lines changed.'}
+                    {file.omitted === 'folder'
+                        ? `${(file.folderFiles ?? 0).toLocaleString()} ${file.action === 'created' ? 'new files' : 'files'}, not shown.`
+                        : file.binary
+                          ? 'Binary file, not shown.'
+                          : file.omitted === 'large'
+                            ? 'Too large to show.'
+                            : file.renamedFrom
+                              ? `Renamed from ${file.renamedFrom}, no changes inside.`
+                              : 'No lines changed.'}
                 </div>
             ) : (
                 <div className={cn('py-0.5 w-full', !isPhone && 'overflow-x-auto no-scrollbar')}>

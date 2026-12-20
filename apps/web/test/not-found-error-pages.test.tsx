@@ -225,8 +225,21 @@ describe('session links that match no session', () => {
             listCalls += 1
             return Promise.resolve({ sessions: [] })
         }) as any
-        renderAt('/sessions/some-id')
+        // an id (a uuid) is read directly; a title slug goes to the search
+        renderAt('/sessions/3f2b8c1e-5d4a-4e6b-9c7d-1a2b3c4d5e6f')
         await waitFor(() => expect(listCalls).toBeGreaterThan(0))
+        expect(screen.getByText('looking')).toBeDefined()
+    })
+
+    test('a title search that fails keeps looking too', async () => {
+        let listCalls = 0
+        sessionAPI.getSessions = ((filters?: { search?: string }) => {
+            listCalls += 1
+            if (filters?.search) return Promise.reject(new ApiError('Server error', 500))
+            return Promise.resolve({ sessions: [] })
+        }) as any
+        renderAt('/sessions/fix-login-redirect')
+        await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2))
         expect(screen.getByText('looking')).toBeDefined()
     })
 })

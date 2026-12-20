@@ -17,10 +17,11 @@ currentSlug: 'security'
 
 If you run December with `-y` or `--print`, December approves tool calls without asking. Use these flags only in folders you trust.
 
-### 2. Sandboxes in December Cloud
+### 2. The agent computer in December Cloud
 
-- One sandbox per session: Each December Cloud session runs in its own sandbox, not on your computer.
-- Active limit: You can have 10 running sandboxes. If you start one more, December pauses the one you used least recently.
+- One computer per session: Each December Cloud session runs on its own cloud computer, not on your own machine.
+- Watch only: The **Computer** tab shows the screen of the computer. Nobody can click or type on it through the tab.
+- Active limit: You can have 10 running computers. If you start one more, December pauses the one you used least recently.
 
 ### 3. API keys
 
@@ -29,7 +30,7 @@ If you run December with `-y` or `--print`, December approves tool calls without
 
 ### 4. Secrets in December Cloud
 
-A secret is a value that your code needs, such as an API token. December Cloud gives your secrets to the sandbox as environment variables.
+A secret is a value that your code needs, such as an API token. December Cloud gives your secrets to the computer as environment variables. December hides secret values in its step names.
 
 1. Open **Settings > Secrets** and select **Add secret**.
 2. Type the name, for example `STRIPE_KEY`, and the value.

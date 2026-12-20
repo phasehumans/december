@@ -83,6 +83,11 @@ describe('session mentions and switches', () => {
                 prUrl: null,
                 firstPrompt: 'fix the login redirect',
                 lastReply: 'the last answer',
+                // S1-A: no /compact summary, so the last replies; no run left a diff
+                summary: null,
+                recentReplies: ['first answer', 'the last answer'],
+                changedFiles: [],
+                moreChangedFiles: 0,
             },
         ])
     })

@@ -238,6 +238,24 @@ const stringRecord = (value: unknown): Record<string, string> => {
 export const fillSecrets = (value: string, secrets: Record<string, string>) =>
     value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => secrets[name] ?? '')
 
+/** the names a value reads with ${NAME} */
+const namesIn = (value: string) =>
+    [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((match) => match[1]!)
+
+/**
+ * The headers of a hosted server with their secrets filled in. A header that reads a secret
+ * the run does not have is left out: an optional header (an org id) is then not sent at all,
+ * and a missing key gives the server's own "not signed in" answer, never "Bearer " alone
+ */
+export const fillHeaders = (headers: Record<string, string>, secrets: Record<string, string>) => {
+    const out: Record<string, string> = {}
+    for (const [key, value] of Object.entries(headers)) {
+        if (namesIn(value).some((name) => !secrets[name])) continue
+        out[key] = fillSecrets(value, secrets)
+    }
+    return out
+}
+
 /**
  * The mcp servers of the plugins of this run. A name that a saved server has, a name that
  * an earlier plugin has, or a name turned off for the session is skipped.
@@ -430,11 +448,13 @@ export const connectPluginMcpServers = async (data: {
             const env: Record<string, string> = {}
             for (const [key, value] of Object.entries(config.env))
                 env[key] = fillSecrets(value, secrets)
+            // ${NAME} in an argument is a setting or a key of the run (a database url)
+            const filled = { ...config, args: config.args.map((arg) => fillSecrets(arg, secrets)) }
             const transport =
-                makeTransport?.({ ...server, config }) ??
+                makeTransport?.({ ...server, config: filled }) ??
                 new SandboxStdioTransport({
                     sandbox,
-                    config,
+                    config: filled,
                     cwd,
                     envs: { ...(secretEnvsOf(sandbox) ?? {}), ...env },
                 })
@@ -444,13 +464,14 @@ export const connectPluginMcpServers = async (data: {
                 transport
             )
         } else {
-            const checked = checkMcpUrl(config.url)
+            // ${NAME} in the address is a setting of the run (a host, a region). the filled
+            // address is checked, so a setting cannot point the server at an internal address
+            const url = fillSecrets(config.url, secrets)
+            const checked = checkMcpUrl(url)
             if (checked.ok === false) return 'error'
-            const headers: Record<string, string> = {}
-            for (const [key, value] of Object.entries(config.headers))
-                headers[key] = fillSecrets(value, secrets)
+            const headers = fillHeaders(config.headers, secrets)
             attempt = manager.connectServer(name, {
-                url: config.url,
+                url,
                 transport: config.transport,
                 ...(Object.keys(headers).length > 0 ? { headers } : {}),
                 eager: true,

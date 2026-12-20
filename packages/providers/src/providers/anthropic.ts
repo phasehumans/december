@@ -415,7 +415,14 @@ export function anthropicProvider(
             if (promptTokens > 0 || completionTokens > 0) {
                 // first, so the answer's own chunk stays the last one: it is the context size
                 const searched = searchUsage.take()
-                if (searched) yield { type: 'usage', ...searched, promptTokensExcludeCache: true }
+                if (searched) {
+                    yield {
+                        type: 'usage',
+                        ...searched,
+                        kind: 'search',
+                        promptTokensExcludeCache: true,
+                    }
+                }
                 yield {
                     type: 'usage',
                     promptTokens,

@@ -39,6 +39,12 @@ export const KEYBINDING_ACTIONS = {
     commandMenu: { description: 'Toggle slash command menu', defaults: ['ctrl+l'] },
     copyLastResponse: { description: 'Copy last assistant response', defaults: ['ctrl+y'] },
     toggleTasks: { description: 'Toggle background tasks', defaults: ['ctrl+t'], global: true },
+    openAgents: {
+        description: 'Open the agents list at the first session that waits',
+        defaults: ['ctrl+o'],
+        global: true,
+    },
+    redraw: { description: 'Redraw the screen', defaults: ['ctrl+r'], global: true },
     moveToBackground: {
         description: 'Move the running command to the background',
         defaults: ['ctrl+b'],

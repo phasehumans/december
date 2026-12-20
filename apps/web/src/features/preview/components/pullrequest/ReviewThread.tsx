@@ -16,7 +16,11 @@ import type { DiffLine } from '@/features/preview/utils/diffParser'
 import type { PrComment, PrThread } from '@/features/pullrequests/types'
 
 import { ReplyMarkdown } from '@/features/chat/components/ReplyMarkdown'
-import { usePullRequestWrite, writeErrorOf } from '@/features/preview/hooks/usePullRequestReview'
+import {
+    usePullRequestTarget,
+    usePullRequestWrite,
+    writeErrorOf,
+} from '@/features/preview/hooks/usePullRequestReview'
 import { actorName, buildFixPrompt, hunkTail } from '@/features/preview/lib/pullRequestReview'
 import { pullRequestReviewAPI } from '@/features/pullrequests/api/pullRequestReview'
 import { RelativeTime } from '@/features/sessions/components/ListParts'
@@ -100,14 +104,15 @@ export const ReviewThread: React.FC<ReviewThreadProps> = ({
     const [isOpen, setIsOpen] = React.useState(!thread.isResolved)
     const [reply, setReply] = React.useState('')
     const firstComment = thread.comments[0]
+    const target = usePullRequestTarget(sessionId)
     const replyWrite = usePullRequestWrite(sessionId, (body: string) =>
-        pullRequestReviewAPI.comment(sessionId, {
+        pullRequestReviewAPI.comment(target, {
             body,
             ...(firstComment ? { replyTo: firstComment.databaseId } : {}),
         })
     )
     const resolveWrite = usePullRequestWrite(sessionId, (resolved: boolean) =>
-        pullRequestReviewAPI.resolveThread(sessionId, thread.id, resolved)
+        pullRequestReviewAPI.resolveThread(target, thread.id, resolved)
     )
     const tail = React.useMemo(() => hunkTail(thread.diffHunk), [thread.diffHunk])
 

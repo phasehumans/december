@@ -71,6 +71,12 @@ export type ProviderStreamChunk =
            * tokens (anthropic). Default: promptTokens includes them (openai, gemini).
            */
           promptTokensExcludeCache?: boolean
+          /** 'search': the tokens of web searches, sent just before the answer's own */
+          kind?: 'search'
+          /** the model of these tokens, when it is not the answer's model (a search) */
+          model?: string
+          /** web searches the provider ran ($10 per 1,000 on Anthropic) */
+          webSearches?: number
       }
 
 export interface LLMProvider {

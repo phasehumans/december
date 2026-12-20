@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { MotionConfig } from 'framer-motion'
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -15,7 +14,6 @@ import {
     SessionNotFoundPage,
 } from './features/errors/components/NotFoundPage'
 import { PanelErrorBoundary } from './features/errors/components/PanelErrorBoundary'
-import { OnboardingPage } from './features/onboarding/components/OnboardingPage'
 import { profileAPI } from './features/profile/api/profile'
 import { AddKeyDialog } from './features/profile/components/AddKeyModal'
 import { useFinishSound } from './features/profile/hooks/useFinishSound'
@@ -32,6 +30,40 @@ import { useDelayedFlag } from '@/shared/lib/useDelayedFlag'
 const AdminPage = React.lazy(() =>
     import('./features/admin/components/AdminPage').then((m) => ({ default: m.AdminPage }))
 )
+// only new accounts see onboarding, so the rest never download it
+const OnboardingPage = React.lazy(() =>
+    import('./features/onboarding/components/OnboardingPage').then((m) => ({
+        default: m.OnboardingPage,
+    }))
+)
+const loadSuperCrewModal = () => import('./features/supercrew/components/SuperCrewModal')
+const SuperCrewModal = React.lazy(() =>
+    loadSuperCrewModal().then((m) => ({ default: m.SuperCrewModal }))
+)
+
+/** the Super Crew modal mounts on its first open; its code is fetched once the app is idle */
+const LazySuperCrewModal: React.FC = () => {
+    const isOpen = useAppStore((s) => s.isSuperCrewModalOpen)
+    const [wanted, setWanted] = React.useState(isOpen)
+    if (isOpen && !wanted) setWanted(true)
+
+    React.useEffect(() => {
+        const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 2000))
+        idle(() => {
+            loadSuperCrewModal().catch((err) => {
+                // the modal loads again when it is opened; this was only a head start
+                console.warn('Super Crew preload failed', err)
+            })
+        })
+    }, [])
+
+    if (!wanted) return null
+    return (
+        <React.Suspense fallback={null}>
+            <SuperCrewModal />
+        </React.Suspense>
+    )
+}
 
 /** opening a session faster than this shows no loader, so the screen does not blink */
 const OPEN_LOADER_DELAY_MS = 300
@@ -73,6 +105,8 @@ const App: React.FC = () => {
 
     const location = useLocation()
     const navigate = useNavigate()
+    // stable, so the memoized side navigation and content view skip App's re-renders
+    const openAuth = React.useCallback(() => setShowAuthModal(true), [setShowAuthModal])
     // the same cached profile the controller loads; only the admin's has adminPath
     const { data: profile } = useQuery({
         queryKey: ['profile'],
@@ -147,7 +181,11 @@ const App: React.FC = () => {
     }
 
     if (isOnboardingRoute) {
-        return <OnboardingPage />
+        return (
+            <React.Suspense fallback={<LogoLoader />}>
+                <OnboardingPage />
+            </React.Suspense>
+        )
     }
 
     if (needsOnboarding) {
@@ -178,12 +216,14 @@ const App: React.FC = () => {
                     onNavigate={handleNavigate}
                     onOpenProject={handleOpenProject}
                     isAuthenticated={isAuthenticated}
-                    onOpenAuth={() => setShowAuthModal(true)}
+                    onOpenAuth={openAuth}
                     onSignOut={handleSignOut}
                     isWorkspaceScreen={!isHome && (view === 'chat' || view === 'project')}
                 />
 
                 <SuperCrewCard />
+                {/* desktop: Super Crew over the page you are on */}
+                {isAuthenticated && <LazySuperCrewModal />}
                 <AnnouncementHost isHome={isHome && !isUnknownPath} />
 
                 {/* Add key, opened from the prompt box and the error cards of the chat */}
@@ -225,7 +265,7 @@ const App: React.FC = () => {
                                 onHomePromptSubmit={handlePromptSubmit}
                                 onOutputPromptSubmit={handleOutputPromptSubmit}
                                 onPreviewRuntimeError={handlePreviewRuntimeError}
-                                onOpenAuth={() => setShowAuthModal(true)}
+                                onOpenAuth={openAuth}
                                 onBackFromOutput={handleBackFromOutput}
                                 onNewProject={handleNewThread}
                                 onOpenProject={handleOpenProject}
@@ -242,11 +282,6 @@ const App: React.FC = () => {
     )
 }
 
-/** framer-motion follows the system "reduce motion" setting, like the css animations (A5) */
-const AppWithMotionConfig: React.FC = () => (
-    <MotionConfig reducedMotion="user">
-        <App />
-    </MotionConfig>
-)
-
-export default AppWithMotionConfig
+// the screen and page fades are css (animate-fade-in), so the system "reduce motion" setting
+// turns them off with the other css animations (A5)
+export default App

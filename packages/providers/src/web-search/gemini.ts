@@ -128,7 +128,7 @@ export const geminiWebSearch = async (
             httpOptions: { timeout: SEARCH_TIMEOUT_MS },
         },
     })
-    onUsage?.(geminiSearchUsage(response?.usageMetadata))
+    onUsage?.({ ...geminiSearchUsage(response?.usageMetadata), model })
 
     const parsed = parseGeminiSearchResponse(response)
     if (!parsed.searched) {

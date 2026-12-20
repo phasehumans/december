@@ -8,13 +8,15 @@ import {
     isGithubRun,
     toBranchName,
     toPullRequestSettings,
+    workspaceExcludeCommand,
 } from '@december/shared'
 
 import { envInt } from './env-number'
+import { saveSessionPullRequestRow } from './session-pull-request'
 import { shellQuote as sh } from './shell-quote'
 import { restoreTaskBranch } from './task-branch'
 
-import type { GithubRun, ReviewLineComment } from '@december/shared'
+import type { GithubRun, ReviewLineComment, RunWaiting } from '@december/shared'
 
 /**
  * The GitHub part of a session the December GitHub App started (Session.githubRun):
@@ -336,6 +338,44 @@ const reply = async (data: { token: string; run: GithubRun; body: string }) => {
     })
 }
 
+/** the tests line of a reply or pull request: a failure shows the end of its output */
+export const describeTestsForGithub = (tests: TestResult): string => {
+    const line = `**Tests:** ${describeTests(tests)}`
+    if (tests.status !== 'failed') return line
+    return [
+        line,
+        '',
+        '<details><summary>Test output</summary>',
+        '',
+        '```',
+        tests.output.replace(/```/g, "'''"),
+        '```',
+        '',
+        '</details>',
+    ].join('\n')
+}
+
+/**
+ * B6: puts the work on top of what is on the remote branch now. A person (or another run)
+ * can push while December works; without this the push is refused. 'conflict' when the work
+ * cannot go on top: the rebase is undone and nothing is pushed.
+ */
+export const syncWithRemoteBranch = async (data: {
+    sandbox: SandboxLike
+    branch: string
+}): Promise<'new_branch' | 'up_to_date' | 'rebased' | 'conflict'> => {
+    const { sandbox, branch } = data
+    const fetched = await run(sandbox, `git fetch origin ${sh(branch)}`, 180_000)
+    // the branch is not on the remote yet: the first push of an issue run
+    if (fetched.exitCode !== 0) return 'new_branch'
+    const contains = await run(sandbox, 'git merge-base --is-ancestor FETCH_HEAD HEAD')
+    if (contains.exitCode === 0) return 'up_to_date'
+    const rebased = await run(sandbox, 'git rebase FETCH_HEAD', 180_000)
+    if (rebased.exitCode === 0) return 'rebased'
+    await run(sandbox, 'git rebase --abort')
+    return 'conflict'
+}
+
 const finishReview = async (data: {
     sandbox: SandboxLike
     token: string
@@ -406,30 +446,16 @@ const finishWork = async (data: {
         return
     }
 
+    // B3: failing tests do not hold the work back. they can fail before the change too (a
+    // database the computer does not have, a flaky test), so the work is pushed and the
+    // failure is shown with it, and a new pull request opens as a draft
     const tests = await runRepositoryTests(sandbox)
-    if (tests.status === 'failed') {
-        await reply({
-            token,
-            run: githubRun,
-            body: [
-                `December made changes, but the tests failed, so nothing was pushed. Open the session to continue.`,
-                '',
-                `Tests: ${describeTests(tests)}`,
-                '```',
-                tests.output,
-                '```',
-                '',
-                footer({ sessionId, run: githubRun }),
-            ].join('\n'),
-        })
-        return
-    }
 
     const subject =
         githubRun.mode === 'issue'
             ? `fix #${githubRun.number}: ${githubRun.title}`
             : `update #${githubRun.number}: ${githubRun.trigger === 'failed_checks' ? 'fix failed checks' : 'apply requested changes'}`
-    await run(sandbox, 'git add -A')
+    await run(sandbox, `${workspaceExcludeCommand()}; git add -A`)
     if (status.stdout.trim()) {
         await run(sandbox, `git commit -m ${sh(subject.slice(0, 120))}`)
     }
@@ -438,8 +464,25 @@ const finishWork = async (data: {
         sandbox,
         `git remote set-url origin ${sh(authedRemote(token, githubRun.repoFullName))}`
     )
-    const push = await run(sandbox, `git push origin ${sh(`HEAD:refs/heads/${branch}`)}`, 180_000)
+    const synced = await syncWithRemoteBranch({ sandbox, branch })
+    const push =
+        synced === 'conflict'
+            ? null
+            : await run(sandbox, `git push origin ${sh(`HEAD:refs/heads/${branch}`)}`, 180_000)
     await run(sandbox, `git remote set-url origin ${sh(plainRemote(githubRun.repoFullName))}`)
+
+    if (!push) {
+        await reply({
+            token,
+            run: githubRun,
+            body: [
+                `Someone pushed to \`${branch}\` while December worked, and the changes conflict, so nothing was pushed. Open the session to continue.`,
+                '',
+                footer({ sessionId, run: githubRun }),
+            ].join('\n'),
+        })
+        return
+    }
 
     if (push.exitCode !== 0) {
         await reply({
@@ -454,7 +497,7 @@ const finishWork = async (data: {
         return
     }
 
-    const testsLine = `**Tests:** ${describeTests(tests)}`
+    const testsLine = describeTestsForGithub(tests)
 
     // a change on a pull request, or a later run on an issue that already has its pull request
     if (githubRun.mode === 'change' || prNumber) {
@@ -486,7 +529,7 @@ const finishWork = async (data: {
             title: githubRun.title,
             head: branch,
             base: githubRun.baseRef,
-            draft: settings.prDraft,
+            draft: settings.prDraft || tests.status === 'failed',
             body: [
                 clip(summary.trim() || `Changes for #${githubRun.number}.`),
                 '',
@@ -498,24 +541,28 @@ const finishWork = async (data: {
             ].join('\n'),
         })
 
+        const savedFields = {
+            prNumber: pr.number,
+            // the webhook finds this pull request by the repository id
+            ...(pr.base?.repo?.id != null ? { githubRepoId: String(pr.base.repo.id) } : {}),
+            prUrl: pr.html_url ?? null,
+            prState: pr.draft ? 'draft' : 'open',
+            prTitle: pr.title ?? githubRun.title,
+            prBranch: branch,
+            prOpenedAt: pr.created_at ? new Date(pr.created_at) : new Date(),
+            prUpdatedAt: pr.updated_at ? new Date(pr.updated_at) : new Date(),
+        }
         await prisma.session
-            .update({
-                where: { id: sessionId },
-                data: {
-                    prNumber: pr.number,
-                    // the webhook finds this pull request by the repository id
-                    ...(pr.base?.repo?.id != null ? { githubRepoId: String(pr.base.repo.id) } : {}),
-                    prUrl: pr.html_url ?? null,
-                    prState: pr.draft ? 'draft' : 'open',
-                    prTitle: pr.title ?? githubRun.title,
-                    prBranch: branch,
-                    prOpenedAt: pr.created_at ? new Date(pr.created_at) : new Date(),
-                    prUpdatedAt: pr.updated_at ? new Date(pr.updated_at) : new Date(),
-                },
-            })
+            .update({ where: { id: sessionId }, data: savedFields })
             .catch((err: unknown) => {
                 console.error('[GITHUB RUN] could not save the pull request on the session:', err)
             })
+        await saveSessionPullRequestRow({
+            sessionId,
+            gitProvider: 'GITHUB',
+            fields: savedFields,
+            baseRef: githubRun.baseRef,
+        })
 
         await reply({
             token,
@@ -534,6 +581,32 @@ const finishWork = async (data: {
             ].join('\n'),
         })
     }
+}
+
+/**
+ * G2: a github run that a person asked for stopped before its end (the stop button), or
+ * waits for the user (a question, the step limit). GitHub hears it, so the "On it" reply is
+ * not the last word there. Automatic runs stay quiet, like on a failure.
+ */
+export const noteGithubRunPaused = async (data: {
+    sessionId: string
+    reason: 'stopped' | RunWaiting
+}): Promise<boolean> => {
+    const { sessionId, reason } = data
+    const session = await loadGithubRun(sessionId)
+    if (!session) return false
+    if (session.run.requestedBy === 'december') return true
+    const token = await getGithubRunToken(session.run)
+    if (!token) return true
+    const link = sessionLink(sessionId)
+    const body =
+        reason === 'question'
+            ? `December has a question before it goes on. Answer it in the session: ${link}`
+            : reason === 'step_limit'
+              ? `December reached its step limit. Continue it in the session: ${link}`
+              : `December was stopped before it finished. Nothing was pushed. [Session](${link})`
+    await reply({ token, run: session.run, body })
+    return true
 }
 
 /**

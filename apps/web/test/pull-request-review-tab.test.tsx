@@ -381,6 +381,15 @@ describe('PR tab: Conversation (M1)', () => {
         expect(await screen.findByRole('button', { name: 'Archive session' })).not.toBeNull()
     })
 
+    test('an older merged pull request does not offer Archive session (M1-A)', async () => {
+        // the session's newest pull request is #490, still open; this one (#482) merged before
+        useAppStore.setState({ pullRequest: { prNumber: 490, state: 'open' } })
+        detail = detailOf({ state: 'merged', mergedAt: '2026-12-13T11:00:00Z', mergedBy: person })
+        renderTab()
+        expect(await screen.findByText(/Merged by octocat/)).not.toBeNull()
+        expect(screen.queryByRole('button', { name: 'Archive session' })).toBeNull()
+    })
+
     test('S5: closed offers Reopen', async () => {
         detail = detailOf({ state: 'closed', closedAt: '2026-12-13T11:00:00Z' })
         renderTab()

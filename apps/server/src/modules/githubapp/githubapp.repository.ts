@@ -169,19 +169,22 @@ const findSessionByPullRequest = async (data: {
         githubRepoOwner: { equals: escapeLike(repoOwner), mode: 'insensitive' },
         githubRepoName: { equals: escapeLike(repoName), mode: 'insensitive' },
     }
+    // like the pull request state (#632): a session that saved the repository id matches
+    // only by it, so a new repository with the old name of a renamed one does not take its
+    // notices. a session saved before the id was kept matches by owner and name
+    const byRepo: Prisma.SessionWhereInput = repoId
+        ? { OR: [{ githubRepoId: repoId }, { githubRepoId: null, ...byName }] }
+        : byName
     return prisma.session.findFirst({
         where: {
             gitProvider: 'GITHUB',
-            prNumber,
-            // like the pull request state (#632): a session that saved the repository id
-            // matches only by it, so a new repository with the old name of a renamed one
-            // does not take its notices. a session saved before the id was kept matches
-            // by owner and name
-            ...(repoId
-                ? { OR: [{ githubRepoId: repoId }, { githubRepoId: null, ...byName }] }
-                : byName),
+            AND: [
+                // the session's newest pull request, or an older one it keeps a row of
+                { OR: [{ prNumber }, { pullRequests: { some: { number: prNumber } } }] },
+                byRepo,
+            ],
         },
-        select: { userId: true },
+        select: { id: true, userId: true },
         orderBy: { updatedAt: 'desc' },
     })
 }
@@ -250,7 +253,16 @@ const findGithubRuns = async (data: {
                 { githubRun: { path: ['number'], equals: number } },
             ],
         },
-        select: { id: true, status: true, githubRun: true, createdAt: true },
+        select: {
+            id: true,
+            status: true,
+            githubRun: true,
+            createdAt: true,
+            // a new request goes on in the newest session, while its pull request is open
+            prNumber: true,
+            prState: true,
+            isArchived: true,
+        },
         orderBy: { createdAt: 'desc' },
         take: 20,
     })

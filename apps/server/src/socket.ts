@@ -1,4 +1,5 @@
 import { readSessionEffort, SESSION_STATUS_PREFIX } from '@december/shared'
+import { AGENT_JOB_RETENTION } from '@december/shared/queue'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { Queue } from 'bullmq'
 import Redis from 'ioredis'
@@ -11,7 +12,6 @@ import { attachmentService } from './modules/attachment/attachment.service'
 import { getTokenIssuedAtMs } from './modules/auth/auth.utils'
 import { SOCKET_IO_UPGRADE_OPTIONS } from './modules/screen/screen.proxy'
 import { withEventSessionId } from './modules/screen/screen.utils'
-import { secretsService } from './modules/secrets/secrets.service'
 import { sessionService } from './modules/session/session.service'
 import { mergeHeldRun, toPromptWithMentions, toReviewBlock } from './modules/session/session.utils'
 import { usageService } from './modules/usage/usage.service'
@@ -48,7 +48,10 @@ redisSubClient.on('error', (err) => {
     console.error('[Socket Redis EventSubClient Error]', err?.message || err)
 })
 
-const agentJobsQueue = new Queue('agent_jobs', { connection: pubClient as any })
+const agentJobsQueue = new Queue('agent_jobs', {
+    connection: pubClient as any,
+    defaultJobOptions: AGENT_JOB_RETENTION,
+})
 
 let io: Server
 
@@ -132,6 +135,8 @@ export function initSocket(httpServer: any) {
                     event?.type === 'CreditsLow' ||
                     // a charge or a run start reached a spend limit: the session pauses (#638)
                     event?.type === 'SpendLimitReached' ||
+                    // a charge took the balance to $0: the run stops (C1)
+                    event?.type === 'OutOfCredits' ||
                     // the worker saved the end of the run: the cached lists are old now
                     event?.type === 'RunClosed' ||
                     // the worker named the session: the cached lists show the old title
@@ -591,20 +596,6 @@ export function initSocket(httpServer: any) {
                         }
                     }
 
-                    // fetch user secrets (phase 3.6 secrets management)
-                    let decryptedSecrets: Array<{ key: string; value: string }> = []
-                    if (socket.data.userId) {
-                        try {
-                            // "all repositories" secrets plus the ones of this session's repository
-                            decryptedSecrets = await secretsService.getAllDecryptedSecrets({
-                                userId: socket.data.userId,
-                                sessionId: targetSessionId,
-                            })
-                        } catch (secErr) {
-                            console.warn('[Socket] Failed to fetch secrets for user:', secErr)
-                        }
-                    }
-
                     // one run for a session: a prompt that arrives during a run never starts a
                     // second job. on "queue" the web keeps it and sends it when the run ends
                     const routed = await sessionService.routePrompt({
@@ -733,7 +724,7 @@ export function initSocket(httpServer: any) {
                         // the owner of the session's run mark: the worker runs only this job
                         ...(runId ? { runId } : {}),
                         prompt: agentPrompt,
-                        secrets: decryptedSecrets,
+                        // no secret values in redis: the worker reads them when the run starts
                         model: turn.model,
                         provider: turn.provider,
                         billingSource,
@@ -778,8 +769,9 @@ export function initSocket(httpServer: any) {
             const sessionId = data?.sessionId
             console.log(`[Socket] Received STOP signal for session ${sessionId}`)
             if (typeof sessionId !== 'string' || !sessionId || !socket.data.userId) return
+            // also ends a run whose worker is gone, as the ⋯ menu's Stop does
             await sessionService
-                .requestRunStop({ sessionId, userId: socket.data.userId, reason: 'user' })
+                .stopRun({ sessionId, userId: socket.data.userId })
                 .catch((error: unknown) => {
                     console.error('[Socket] could not stop the run', error)
                 })

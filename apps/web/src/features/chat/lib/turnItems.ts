@@ -133,11 +133,38 @@ const stepsIn = (item: TurnItem): number =>
           ? 1
           : 0
 
+// per block, parsed once: a live turn groups its rows again on every frame
+const commandTexts = new WeakMap<CommandBlock, string>()
+
 /** the text of a shell command's call, or '' for any other tool */
-const commandOf = (block: CommandBlock): string =>
-    classifyTool(block.toolName) === 'command'
-        ? commandTextOf(parseToolInput(block.toolInput)).trim()
-        : ''
+const commandOf = (block: CommandBlock): string => {
+    const cached = commandTexts.get(block)
+    if (cached !== undefined) return cached
+    const command =
+        classifyTool(block.toolName) === 'command'
+            ? commandTextOf(parseToolInput(block.toolInput)).trim()
+            : ''
+    commandTexts.set(block, command)
+    return command
+}
+
+/**
+ * the rows built again for a live turn, with each grouped row (explore, computer, repeat)
+ * keeping the blocks array of the last build when its blocks are the same ones
+ */
+export const keepUnchangedBlocks = (next: TurnItem[], previous: TurnItem[]): TurnItem[] => {
+    if (previous.length === 0) return next
+    const byKey = new Map(previous.map((item) => [item.key, item]))
+    return next.map((item) => {
+        if (!('blocks' in item)) return item
+        const before = byKey.get(item.key)
+        if (!before || before.kind !== item.kind || !('blocks' in before)) return item
+        const same =
+            before.blocks.length === item.blocks.length &&
+            before.blocks.every((block, index) => block === item.blocks[index])
+        return same ? { ...item, blocks: before.blocks } : item
+    })
+}
 
 /**
  * CP2-B: a command joins the row before it when that row ran the same command. Only rows

@@ -8,6 +8,7 @@ import {
 } from '@december/tools'
 
 import { ConversationManager, type CompactResult } from './conversation-manager'
+import { generatePromptSuggestion } from './prompt-suggestion'
 import {
     deriveTitleFromPrompt,
     generateSessionTitle,
@@ -15,6 +16,7 @@ import {
     type SessionTitleSource,
 } from './session-title'
 import { createAgentTracer } from './telemetry/tracer.factory'
+import { toUsageEvent, UsageSink } from './usage-sink'
 
 import type { SessionRepository } from './harness/session-repository'
 import type { PlatformAdapter } from './platform-adapter'
@@ -157,6 +159,8 @@ export class Agent {
     /** The workspace snapshot of the running turn; tools that can change files wait for it */
     public pendingSnapshot?: Promise<void>
     private titleUpgradeAttempted = new Set<string>()
+    /** usage of subagents and compaction: the run that is on sends it with its events */
+    public readonly usage = new UsageSink()
     /** where the host reads a model's context window (the cli adds the provider's own list) */
     private contextWindowSource?: (model: string) => number | undefined
     /** Saves run one after another, so a background save never overlaps the next one */
@@ -440,7 +444,19 @@ export class Agent {
                 this.getContextWindow(),
                 this.modelOptions,
                 abortController.signal,
-                { force: true, focus: options?.focus, onStatus: options?.onStatus }
+                {
+                    force: true,
+                    focus: options?.focus,
+                    onStatus: options?.onStatus,
+                    onUsage: (chunk) =>
+                        this.usage.report(
+                            toUsageEvent({
+                                chunk,
+                                model: (this.modelOptions as any)?.model,
+                                kind: 'compaction',
+                            })
+                        ),
+                }
             )
             if (result.compacted || result.pruned) await this.saveContext()
             return result
@@ -536,6 +552,16 @@ export class Agent {
     /** asks the model for a short title of the current conversation. empty string on failure. */
     public async generateSessionTitle(signal?: AbortSignal): Promise<string> {
         return generateSessionTitle({
+            llm: this.llm,
+            messages: this.messages,
+            modelOptions: this.modelOptions,
+            signal,
+        })
+    }
+
+    /** A1-A: a grey guess of the next prompt, or an empty string when the turn has none */
+    public async generatePromptSuggestion(signal?: AbortSignal): Promise<string> {
+        return generatePromptSuggestion({
             llm: this.llm,
             messages: this.messages,
             modelOptions: this.modelOptions,

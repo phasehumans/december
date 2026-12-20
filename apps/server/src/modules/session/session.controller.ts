@@ -8,6 +8,7 @@ import {
     getPullRequestsSchema,
     createSessionSchema,
     getSessionByIdSchema,
+    getSessionQuerySchema,
     getSessionMessagesQuerySchema,
     renameSessionParamsSchema,
     renameSessionBodySchema,
@@ -15,6 +16,8 @@ import {
     unarchiveSessionParamsSchema,
     pinSessionParamsSchema,
     unpinSessionParamsSchema,
+    saveSessionSwitchesBodySchema,
+    saveSessionSwitchesParamsSchema,
     unarchiveSessionsBodySchema,
     updateSessionTagsParamsSchema,
     updateSessionTagsBodySchema,
@@ -143,8 +146,9 @@ export const getSessionById = asyncHandler(async (req: Request, res: Response) =
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
     const { id } = getSessionByIdSchema.parse(req.params)
+    const { messageLimit } = getSessionQuerySchema.parse(req.query)
 
-    const result = await sessionService.getSession({ userId, sessionId: id })
+    const result = await sessionService.getSession({ userId, sessionId: id, messageLimit })
     return sendSuccess(res, 'session fetched successfully', result)
 })
 
@@ -202,6 +206,21 @@ export const unpinSession = asyncHandler(async (req: Request, res: Response) => 
 
     const session = await sessionService.unpinSession({ userId, sessionId: id })
     return sendSuccess(res, 'session unpinned successfully', { session })
+})
+
+export const saveSessionSwitches = asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId
+    if (!userId) throw new AppError('unauthorized', 401)
+    const { id } = saveSessionSwitchesParamsSchema.parse(req.params)
+    const { disabledPlugins, disabledMcps } = saveSessionSwitchesBodySchema.parse(req.body)
+
+    const switches = await sessionService.saveSessionSwitches({
+        userId,
+        sessionId: id,
+        disabledPlugins,
+        disabledMcps,
+    })
+    return sendSuccess(res, 'session switches saved', switches)
 })
 
 export const archiveMergedSessions = asyncHandler(async (req: Request, res: Response) => {
@@ -681,6 +700,7 @@ export const sessionController = {
     unarchiveSession,
     pinSession,
     unpinSession,
+    saveSessionSwitches,
     archiveMergedSessions,
     unarchiveSessions,
     getSessionCounts,

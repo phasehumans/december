@@ -25,6 +25,7 @@ import {
     planInMessage,
     planProgress,
 } from '@/features/chat/lib/agentPlan'
+import { useChatDraft } from '@/features/chat/lib/chatDraft'
 import { groupChatRows, pullRequestAnchorKey } from '@/features/chat/lib/turnItems'
 import { generationAPI } from '@/features/generation/api/generation'
 import { lastPlanFinisherId } from '@/features/preview/lib/pullRequestState'
@@ -55,6 +56,23 @@ const firstLine = (content: string): string => {
     const text = line.trim()
     if (!text) return 'Your message'
     return text.length > 80 ? `${text.slice(0, 80)}…` : text
+}
+
+/** a Stop with no end of the run after this long can be pressed again */
+const STOP_RETRY_MS = 15_000
+
+/** the prompt box with the shared draft (useChatDraft), unless the parent holds the text */
+const DraftPromptInput: React.FC<React.ComponentProps<typeof ChatPromptInput>> = (props) => {
+    const draft = useChatDraft((s) => s.draft)
+    const setDraft = useChatDraft((s) => s.setDraft)
+    const isControlled = props.value !== undefined
+    return (
+        <ChatPromptInput
+            {...props}
+            value={isControlled ? props.value : draft}
+            onChange={isControlled ? props.onChange : setDraft}
+        />
+    )
 }
 
 export const ChatThread: React.FC<ChatSidebarProps> = ({
@@ -88,6 +106,29 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
     const isOpening = useAppStore((state) => state.isProjectOpening)
     const isGeneratingRef = React.useRef(isGenerating)
     isGeneratingRef.current = isGenerating
+
+    // the session whose Stop was sent: the button waits until the run ends. A stop that
+    // got no answer lets the button work again after a while
+    const [stoppingId, setStoppingId] = React.useState<string | null>(null)
+    const isStopping = Boolean(projectId) && stoppingId === projectId && isGenerating
+    React.useEffect(() => {
+        if (!stoppingId) return
+        const timer = setTimeout(() => setStoppingId(null), STOP_RETRY_MS)
+        return () => clearTimeout(timer)
+    }, [stoppingId])
+    React.useEffect(() => {
+        if (!isGenerating) setStoppingId(null)
+    }, [isGenerating])
+    const handleStop = React.useMemo(
+        () =>
+            projectId
+                ? () => {
+                      setStoppingId(projectId)
+                      generationAPI.stopSessionStream(projectId)
+                  }
+                : undefined,
+        [projectId]
+    )
 
     React.useEffect(() => {
         const timer = setTimeout(() => {
@@ -158,7 +199,10 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         setFarFromBottom(false)
     }
 
-    const handleSubmit = (options?: PromptInputSubmitOptions, text = editPrompt) => {
+    const handleSubmit = (
+        options?: PromptInputSubmitOptions,
+        text = editPrompt ?? useChatDraft.getState().draft
+    ) => {
         const nextPrompt = text.trim()
 
         if (!nextPrompt) {
@@ -166,7 +210,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         }
 
         onPromptSubmit(nextPrompt, options)
-        setEditPrompt('')
+        ;(setEditPrompt ?? useChatDraft.getState().setDraft)('')
     }
 
     // Retry on an error sends the last message of the user again, the way the box sends one
@@ -355,7 +399,6 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                                 promptCreatedAt={facts?.promptCreatedAt}
                                 finishesPlan={facts?.finishesPlan ?? false}
                                 sessionId={projectId}
-                                last={index === lastTurnIndex}
                                 onRetry={
                                     index === lastTurnIndex && !isWorking ? handleRetry : undefined
                                 }
@@ -421,7 +464,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
             {notice}
             {showPlanStrip && plan && <PlanStrip progress={plan} />}
             <div>
-                <ChatPromptInput
+                <DraftPromptInput
                     value={editPrompt}
                     onChange={setEditPrompt}
                     onSubmit={handleSubmit}
@@ -430,9 +473,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     isApplyingEdit={isApplyingEdit}
                     isAuthenticated={isAuthenticated}
                     onOpenAuth={onOpenAuth}
-                    onStop={
-                        projectId ? () => generationAPI.stopSessionStream(projectId) : undefined
-                    }
+                    onStop={handleStop}
+                    isStopping={isStopping}
                 />
             </div>
         </div>

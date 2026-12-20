@@ -13,6 +13,7 @@ import {
 
 import { Agent } from '../agent'
 import { runAgentLoop } from '../agent-loop'
+import { forwardSubagentUsage } from '../usage-sink'
 
 import type { DiscoveredSkill, Tool, AgentEvent } from '@december/shared'
 
@@ -144,6 +145,14 @@ export async function executeSkillInSubagent(
 
         for await (const event of runAgentLoop(childAgent, promptText)) {
             onEvent?.(event)
+            if (event.type === 'AgentUsage') {
+                forwardSubagentUsage({
+                    parent: parentAgent,
+                    event,
+                    kind: 'skill',
+                    subagentId: `skill:${skill.name}`,
+                })
+            }
             if (event.type === 'TurnEnd') {
                 totalTurns++
             } else if (event.type === 'AgentError') {

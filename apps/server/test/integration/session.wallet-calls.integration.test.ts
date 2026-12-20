@@ -254,9 +254,9 @@ describe('calls December pays for: Claude only, cache tokens charged', () => {
             expect(before - (await balance())).toBeCloseTo(2 * HAIKU_SHORT.cents, 6)
         })
 
-        it('does not charge cache tokens twice when the provider counts them inside the prompt', async () => {
+        it('charges cached tokens inside the prompt once, at the cache price (R5)', async () => {
             // 30,000 prompt tokens with 20,000 of them read from the cache, counted inside:
-            // 30,000 x $0.10 / 1M = $0.003
+            // 10,000 x $0.10 / 1M + 20,000 x $0.01 / 1M = $0.0012
             replyText = '{"topic":["stripe"]}'
             usageChunk = {
                 type: 'usage',
@@ -268,7 +268,7 @@ describe('calls December pays for: Claude only, cache tokens charged', () => {
 
             const event = await dailyEvent('search-filters')
             expect(event!.inputTokens).toBe(30_000)
-            expect(event!.costInCents).toBeCloseTo(0.3, 6)
+            expect(event!.costInCents).toBeCloseTo(0.12, 6)
         })
     })
 

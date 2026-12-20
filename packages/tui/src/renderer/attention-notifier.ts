@@ -37,8 +37,19 @@ const MESSAGES: Record<AttentionReason, string> = {
     turn_finished: 'December finished',
 }
 
-export function attentionMessage(reason: AttentionReason): string {
-    return MESSAGES[reason]
+/** with the session's title, so a notification says which session needs the user (B2) */
+const TITLED: Record<AttentionReason, (title: string) => string> = {
+    tool_permission: (t) => `${t} needs your approval to run a tool`,
+    ask_question: (t) => `${t} has a question for you`,
+    plan_approve: (t) => `${t} has a plan for you to approve`,
+    turn_finished: (t) => `${t} finished`,
+}
+
+export function attentionMessage(reason: AttentionReason, title?: string): string {
+    const name = title?.replace(/\s+/g, ' ').trim()
+    if (!name) return MESSAGES[reason]
+    const short = name.length > 60 ? `${name.slice(0, 59)}…` : name
+    return TITLED[reason](short)
 }
 
 export function nextNotifyMode(mode: string): NotifyMode {
@@ -110,10 +121,10 @@ export class AttentionNotifier {
      * One event: a prompt opened, or a turn ended normally. `elapsedMs` is how long the
      * turn has run. Returns true when the terminal got a bell or notification.
      */
-    notify(reason: AttentionReason, elapsedMs: number): boolean {
+    notify(reason: AttentionReason, elapsedMs: number, title?: string): boolean {
         // "turn finished" is only an event for long turns, for the hook too
         if (reason === 'turn_finished' && elapsedMs < ATTENTION_THRESHOLD_MS) return false
-        const message = attentionMessage(reason)
+        const message = attentionMessage(reason, title)
         try {
             this.options.onAttention?.({ reason, message })
         } catch {

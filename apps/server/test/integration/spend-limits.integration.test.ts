@@ -93,13 +93,14 @@ describe('spend limits: pause and ask', () => {
     const sessionRow = (id: string) => prisma.session.findUniqueOrThrow({ where: { id } })
     const interrupts = () =>
         published.filter((sent) => sent.channel.startsWith('session_interrupts:'))
+    // the inbox row names the session in its title and asks in its message
     const inboxTitles = async (user: TestUser) =>
         (
             await prisma.notification.findMany({
                 where: { userId: user.userId },
                 orderBy: { createdAt: 'asc' },
             })
-        ).map((row) => row.title)
+        ).map((row) => row.message)
 
     beforeAll(() => {
         // the worker is not there: what the server publishes and queues is kept here
@@ -180,7 +181,7 @@ describe('spend limits: pause and ask', () => {
                 { question: 'Reached $5. Continue?', options: ['Continue', 'Stop here'] },
             ])
             // the inbox asks too, once (no mail: inbox review, round 2)
-            expect(await inboxTitles(user)).toEqual(['Reached $5. Continue?'])
+            expect(await inboxTitles(user)).toEqual(['Paused: Reached $5. Continue?'])
             expect(emails.filter((sent) => sent.to === user.email)).toEqual([])
             // the list marks the session as "needs answer"
             const list = await as(user.token).get('/session?needsAnswer=true')
@@ -205,7 +206,7 @@ describe('spend limits: pause and ask', () => {
             expect(row.limitQuestionKind).toBe('session')
             expect(row.pendingQuestionAt).not.toBe(null)
             // a stopped run is not a "finished" one
-            expect(await inboxTitles(user)).toEqual(['Reached $5. Continue?'])
+            expect(await inboxTitles(user)).toEqual(['Paused: Reached $5. Continue?'])
         })
 
         it('"Continue" lets the session run for the same amount again and queues the run', async () => {
@@ -361,8 +362,9 @@ describe('spend limits: pause and ask', () => {
                 prompt: 'add a dark mode',
                 skills: ['design'],
                 userMessageSequence: 4,
-                secrets: [],
             })
+            // K1-A: no secret values in the job, the worker reads them
+            expect(runs[0]?.data.secrets).toBeUndefined()
             expect((await sessionRow(session.id)).limitHeldRun).toBe(null)
         })
     })
@@ -396,8 +398,8 @@ describe('spend limits: pause and ask', () => {
                 { question: 'Reached $20 today. Continue?', options: ['Continue', 'Stop here'] },
             ])
             expect(await inboxTitles(user)).toEqual([
-                'Reached $20 today. Continue?',
-                'Reached $20 today. Continue?',
+                'Paused: Reached $20 today. Continue?',
+                'Paused: Reached $20 today. Continue?',
             ])
 
             // "Continue" in the first session: the $21 of today is let through
@@ -438,6 +440,38 @@ describe('spend limits: pause and ask', () => {
 
             expect(interrupts()).toHaveLength(1)
             expect((await sessionRow(session.id)).limitQuestionKind).toBe('day')
+        })
+    })
+
+    describe('a charge that takes the balance to $0 (C1)', () => {
+        const outOfCredits = (sessionId: string) =>
+            sessionService.handleRunEvent({
+                sessionId,
+                event: { type: 'OutOfCredits', balanceInCents: -3 },
+            })
+
+        it('stops the run once with reason credits', async () => {
+            const user = await userWith({})
+            await prisma.user.update({ where: { id: user.userId }, data: { creditBalance: -3 } })
+            const session = await workingSession(user, 'broke')
+            await outOfCredits(session.id)
+            // each later charge of the run sends it again, and every node gets it
+            await outOfCredits(session.id)
+            expect(interrupts()).toEqual([
+                {
+                    channel: `session_interrupts:${session.id}`,
+                    message: { type: 'INTERRUPT', reason: 'credits' },
+                },
+            ])
+            // no spend limit question is asked
+            expect((await sessionRow(session.id)).limitQuestionKind).toBe(null)
+        })
+
+        it('a top-up that came in between keeps the run going', async () => {
+            const user = await userWith({})
+            const session = await workingSession(user, 'topped')
+            await outOfCredits(session.id)
+            expect(interrupts()).toEqual([])
         })
     })
 })

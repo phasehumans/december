@@ -38,12 +38,46 @@ describe('GitHub Utils - Unit Tests', () => {
             expect(res.instruction).toBe('please refactor this module')
         })
 
-        it('provides default instruction if comment only contains mention', () => {
+        // G5: the caller decides what the handle alone means (a review on a pull request)
+        it('gives an empty instruction when the comment is only the mention', () => {
             const res = extractBotMention('@trydecember')
             expect(res.isMentioned).toBe(true)
-            expect(res.instruction).toBe(
-                'Fix the issue described in the issue description and ensure tests pass.'
-            )
+            expect(res.instruction).toBe('')
+        })
+
+        // B5: "Quote reply" and code are not requests
+        it('does not count the handle in quotes, code blocks, code spans or html comments', () => {
+            for (const body of [
+                '> @trydecember fix this\n\nagreed',
+                '  > > @trydecember review',
+                'comment `@trydecember review` on the pull request',
+                '```\n@trydecember fix\n```',
+                '~~~md\n@trydecember fix\n~~~\nok',
+                '```\nunclosed @trydecember fix',
+                '<!-- @trydecember fix -->',
+            ]) {
+                expect({ body, mentioned: extractBotMention(body).isMentioned }).toEqual({
+                    body,
+                    mentioned: false,
+                })
+            }
+        })
+
+        it('counts the handle next to a quote, and keeps the quote in the instruction', () => {
+            const res = extractBotMention('> the token expires early\n\n@trydecember fix this')
+            expect(res.isMentioned).toBe(true)
+            expect(res.instruction).toBe('> the token expires early\n\nfix this')
+        })
+
+        it('takes punctuation after the handle', () => {
+            for (const body of [
+                'hey @trydecember!',
+                'can you look @trydecember?',
+                '(@trydecember)',
+            ]) {
+                expect(extractBotMention(body).isMentioned).toBe(true)
+            }
+            expect(extractBotMention('@trydecemberx fix').isMentioned).toBe(false)
         })
     })
 
@@ -232,6 +266,53 @@ describe('github app helpers (#568)', () => {
         expect(parseBotCommand('@trydecember reviewer list is wrong').intent).toBe('task')
         expect(parseBotCommand('hello').isMentioned).toBe(false)
         expect(parseBotCommand('@december review').isMentioned).toBe(false)
+        expect(parseBotCommand('@trydecember')).toEqual({
+            isMentioned: true,
+            intent: 'task',
+            instruction: '',
+        })
+    })
+
+    // B5: thanks start no run
+    it('parseBotCommand: a comment that only thanks is "thanks"', async () => {
+        const { parseBotCommand } = await import('../../src/utils/github')
+        for (const body of [
+            'thanks @trydecember',
+            '@trydecember thank you so much!',
+            'LGTM @trydecember, great work',
+            '@trydecember 🙏',
+            'nice job @trydecember :)',
+        ]) {
+            expect({ body, intent: parseBotCommand(body).intent }).toEqual({
+                body,
+                intent: 'thanks',
+            })
+        }
+        for (const body of [
+            'thanks @trydecember, now fix the tests too',
+            '@trydecember great, also rename the flag',
+            '@trydecember done?',
+        ]) {
+            expect({ body, intent: parseBotCommand(body).intent }).toEqual({ body, intent: 'task' })
+        }
+    })
+
+    it('parseBotCommand: review in a quote does not make a review', async () => {
+        const { parseBotCommand } = await import('../../src/utils/github')
+        const command = parseBotCommand('> review the auth part\n@trydecember fix it')
+        expect(command.intent).toBe('task')
+        expect(command.instruction).toBe('> review the auth part\nfix it')
+    })
+
+    // R3: the role behind a private organisation membership
+    it('canPushWithRole: write, maintain and admin can push', async () => {
+        const { canPushWithRole } = await import('../../src/utils/github')
+        for (const role of ['admin', 'maintain', 'write', 'WRITE']) {
+            expect(canPushWithRole(role)).toBe(true)
+        }
+        for (const role of ['triage', 'read', 'none', null, undefined, '']) {
+            expect(canPushWithRole(role)).toBe(false)
+        }
     })
 
     // review E2: git's own rules for a branch name (git check-ref-format --branch)

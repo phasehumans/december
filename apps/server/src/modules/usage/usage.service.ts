@@ -250,6 +250,7 @@ const recordUsageEvent = async (data: RecordUsageEvent) => {
         metadata,
         cacheWriteTokens,
         cacheReadTokens,
+        webSearches,
     } = data
     const user = await getUsageUser(userId)
 
@@ -275,6 +276,7 @@ const recordUsageEvent = async (data: RecordUsageEvent) => {
         outputTokens,
         cacheWriteTokens,
         cacheReadTokens,
+        webSearches,
     })
     // the saved event counts every input token: plain, cache writes and cache reads
     const savedInputTokens = inputTokens + (cacheWriteTokens ?? 0) + (cacheReadTokens ?? 0)

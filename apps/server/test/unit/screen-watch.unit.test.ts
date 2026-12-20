@@ -68,13 +68,24 @@ describe('withEventSessionId (Q1)', () => {
         })
     })
 
-    it('keeps an id that is there, and leaves other events as they are', () => {
+    it('names the session of run events too, so another session drops them', () => {
+        expect(withEventSessionId({ type: 'AgentEnd', data: { stopped: true } }, 's1')).toEqual({
+            type: 'AgentEnd',
+            data: { stopped: true },
+            sessionId: 's1',
+        })
+        expect(withEventSessionId({ type: 'GitDiffUpdate', data: {} }, 's2')).toMatchObject({
+            sessionId: 's2',
+        })
+    })
+
+    it('keeps an id that is there, and leaves other values as they are', () => {
         expect(withEventSessionId({ type: 'ScreenSize', sessionId: 'a' }, 'b')).toEqual({
             type: 'ScreenSize',
             sessionId: 'a',
         })
-        const text = { type: 'AgentText', text: 'hi' }
-        expect(withEventSessionId(text, 's1')).toBe(text)
+        const untyped = { text: 'hi' }
+        expect(withEventSessionId(untyped, 's1')).toBe(untyped)
         expect(withEventSessionId(null, 's1')).toBeNull()
     })
 })

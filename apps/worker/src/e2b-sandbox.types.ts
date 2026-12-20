@@ -17,6 +17,11 @@ export interface ProvisionSandboxInput {
     gitToken?: string
     /** a start of the Computer tab (AS2-B): a failure is not a run failure */
     withoutRun?: boolean
+    /**
+     * a move to a new computer (computer-move.ts): the old computer's files come back, so
+     * the chat gets no "new sandbox" row and the agent no note
+     */
+    keepsWork?: boolean
 }
 
 export interface ProvisionSandboxResult {

@@ -177,7 +177,15 @@ export async function handlePluginCommand(options: HandlePluginCommandOptions = 
                 console.log(
                     `\n${GREEN}✓${RESET} Installed ${BOLD}${plugin.name}${RESET}${parts.length ? ` (${parts.join(', ')})` : ''}`
                 )
-                console.log(`${DIM}${plugin.dirPath}${RESET}\n`)
+                console.log(`${DIM}${plugin.dirPath}${RESET}`)
+                // Q3-a: the cli reads keys from the shell, it does not store them
+                const unset = (listed?.entry.env ?? []).filter((name) => !process.env[name])
+                if (unset.length > 0) {
+                    console.log(
+                        `${DIM}Set ${unset.join(', ')} in your shell before you start.${RESET}`
+                    )
+                }
+                console.log('')
                 return
             }
 

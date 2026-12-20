@@ -1,3 +1,4 @@
+import { workspaceExcludeCommand } from '@december/shared'
 import { pickPullRequestTokens, wantsAppToken } from '@december/shared/git'
 import { describe, expect, it } from 'bun:test'
 
@@ -154,12 +155,12 @@ describe('pull request opening settings (#637)', () => {
 
         it('adds December as Co-authored-by to the commit', () => {
             expect(gitCommitCommand({ subject: 'feat: add search', coAuthor: null })).toBe(
-                `git add -A && git commit -m 'feat: add search'`
+                `${workspaceExcludeCommand()}; git add -A && git commit -m 'feat: add search'`
             )
             expect(
                 gitCommitCommand({ subject: 'feat: add search', coAuthor: DECEMBER_IDENTITY })
             ).toBe(
-                `git add -A && git commit -m 'feat: add search' -m 'Co-authored-by: December Agent <agent@trydecember.com>'`
+                `${workspaceExcludeCommand()}; git add -A && git commit -m 'feat: add search' -m 'Co-authored-by: December Agent <agent@trydecember.com>'`
             )
         })
     })

@@ -7,6 +7,7 @@ import {
     spendLimitQuestion,
     walletModelRefusal,
     WALLET_PROVIDER,
+    readSessionRunConfig,
 } from '@december/shared'
 import { detectGitProvider, getGitProvider } from '@december/shared/git'
 
@@ -23,8 +24,11 @@ import type {
     FormatOutput,
     FormatterName,
     HeldRunParts,
+    IsPullRequestAsked,
     LimitQuestionPrompt,
+    MergeSessionPullRequests,
     MergeHeldRun,
+    ChangedFile,
     MentionedSession,
     MessageWhileWorking,
     ParseWorkspaceFileRead,
@@ -44,6 +48,7 @@ import type {
     StoredSessionFile,
     ToLimitQuestionPrompt,
     ToPromptWithMentions,
+    ToRowPullRequest,
     ToWalletTurnModel,
     WalletTurnModel,
     WorkspaceFileContent,
@@ -318,6 +323,38 @@ export const toListTitle = (title: string | null | undefined, firstPrompt?: stri
 export const MAX_SESSION_MENTIONS = 3
 const MENTION_PROMPT_CHARS = 500
 const MENTION_REPLY_CHARS = 1500
+const MENTION_SUMMARY_CHARS = 3000
+/** with no summary, the last replies of a session; the block keeps its size */
+export const MENTION_RECENT_REPLIES = 3
+const MENTION_RECENT_REPLY_CHARS = 800
+/** the changed files listed for a mentioned session */
+export const MENTION_CHANGED_FILES = 30
+
+/**
+ * The files of a unified diff (`git diff`), each with the lines added and removed, in the
+ * order of the diff. A binary file counts 0 and 0. A rename is listed by its new path.
+ */
+export const toChangedFiles = (gitDiff: string): ChangedFile[] => {
+    const files: ChangedFile[] = []
+    let current: ChangedFile | null = null
+    for (const line of gitDiff.split('\n')) {
+        if (line.startsWith('diff --git ')) {
+            const match = / b\/(.+)$/.exec(line)
+            current = { path: match?.[1] ?? line.slice(11), added: 0, removed: 0 }
+            files.push(current)
+            continue
+        }
+        if (!current) continue
+        if (line.startsWith('+++ ') || line.startsWith('--- ')) {
+            const path = line.slice(4).replace(/^b\//, '')
+            if (line.startsWith('+++ ') && path !== '/dev/null') current.path = path
+            continue
+        }
+        if (line.startsWith('+')) current.added++
+        else if (line.startsWith('-')) current.removed++
+    }
+    return files
+}
 
 const clip = (text: string | null, max: number): string | null => {
     const flat = text?.trim()
@@ -336,8 +373,28 @@ const describeMention = (session: MentionedSession): string => {
     if (session.prUrl) lines.push(`Pull request: ${session.prUrl}`)
     const firstPrompt = clip(session.firstPrompt, MENTION_PROMPT_CHARS)
     if (firstPrompt) lines.push(`First request: ${firstPrompt}`)
-    const lastReply = clip(session.lastReply, MENTION_REPLY_CHARS)
-    if (lastReply) lines.push(`Last reply: ${lastReply}`)
+    const summary = clip(session.summary ?? null, MENTION_SUMMARY_CHARS)
+    const recent = (session.recentReplies ?? [])
+        .map((reply) => clip(reply, MENTION_RECENT_REPLY_CHARS))
+        .filter((reply): reply is string => Boolean(reply))
+    if (summary) {
+        lines.push(`Summary of the session: ${summary}`)
+        const lastReply = clip(session.lastReply, MENTION_REPLY_CHARS)
+        if (lastReply) lines.push(`Last reply: ${lastReply}`)
+    } else if (recent.length > 1) {
+        lines.push('Last replies, oldest first:', ...recent.map((reply) => `- ${reply}`))
+    } else {
+        const lastReply = clip(session.lastReply, MENTION_REPLY_CHARS)
+        if (lastReply) lines.push(`Last reply: ${lastReply}`)
+    }
+    const files = session.changedFiles ?? []
+    if (files.length > 0) {
+        lines.push(
+            'Files it changed:',
+            ...files.map((file) => `- ${file.path} (+${file.added} -${file.removed})`)
+        )
+        if (session.moreChangedFiles) lines.push(`- and ${session.moreChangedFiles} more`)
+    }
     return lines.join('\n')
 }
 
@@ -545,6 +602,65 @@ export const pickSessionPullRequest = (data: {
     }
     if (saved) return saved
     return cached?.prNumber ? cleanCachedPullRequest(cached, gitProvider) : null
+}
+
+/** one SessionPullRequest row in the shape of the session's pull request */
+export const toRowPullRequest = (data: ToRowPullRequest): SessionPullRequest => {
+    const { row, sessionTitle } = data
+    const url = webLinkOrNull(row.url)
+    // GitLab does not count lines: a saved count there is not real
+    const lineCounts =
+        row.gitProvider === 'GITHUB' && row.additions !== null && row.deletions !== null
+            ? { additions: row.additions, deletions: row.deletions }
+            : {}
+    const summary = {
+        ...lineCounts,
+        ...(row.changedFiles !== null ? { changedFiles: row.changedFiles } : {}),
+    }
+    return {
+        prNumber: row.number,
+        gitProvider: row.gitProvider,
+        ...(url ? { url } : {}),
+        title: row.title || sessionTitle || `Pull request #${row.number}`,
+        state: toPullRequestState(row.state),
+        headRef: row.headRef || '',
+        ...(row.baseRef ? { baseRef: row.baseRef } : {}),
+        ...(Object.keys(summary).length > 0 ? { diffSummary: summary } : {}),
+        ...(row.openedAt ? { createdAt: row.openedAt.toISOString() } : {}),
+        ...(row.hostUpdatedAt ? { updatedAt: row.hostUpdatedAt.toISOString() } : {}),
+    }
+}
+
+/**
+ * Every pull request of a session, newest first (opened, then number). The newest one is the
+ * session's own (with the worker's cache of the run's end), so the list never disagrees
+ * with `pullRequest`; a newest one with no row yet still comes first
+ */
+export const mergeSessionPullRequests = (data: MergeSessionPullRequests): SessionPullRequest[] => {
+    const { rows, newest, sessionTitle } = data
+    const older = rows
+        .filter((row) => row.number !== newest?.prNumber)
+        .map((row) => toRowPullRequest({ row, sessionTitle }))
+    const all = newest ? [newest, ...older] : older
+    const openedAt = (pr: SessionPullRequest) => (pr.createdAt ? Date.parse(pr.createdAt) : 0)
+    return all.sort((a, b) => {
+        // the session's own pull request is the newest one, whatever the host dates say
+        if (newest && a === newest) return -1
+        if (newest && b === newest) return 1
+        return openedAt(b) - openedAt(a) || (b.prNumber ?? 0) - (a.prNumber ?? 0)
+    })
+}
+
+/**
+ * true while a run is going whose end opens a pull request: the user asked for one
+ * (openPullRequest), the session has a repository and no open or draft pull request
+ */
+export const isPullRequestAsked = (data: IsPullRequestAsked): boolean => {
+    const { config, hasRepository, vmStatus, pullRequests } = data
+    if (!hasRepository) return false
+    if (!isWorkingVmStatus(vmStatus)) return false
+    if (!readSessionRunConfig(config).openPullRequest) return false
+    return !pullRequests.some((pr) => pr.state === 'open' || pr.state === 'draft')
 }
 
 // about 1 MB of text: more would freeze the file viewer

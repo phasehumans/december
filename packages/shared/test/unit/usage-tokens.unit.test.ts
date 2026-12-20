@@ -26,18 +26,36 @@ describe('readUsageTokens: the token counts a usage report holds', () => {
             outputTokens: 40,
             cacheWriteTokens: 3000,
             cacheReadTokens: 9000,
+            webSearches: 0,
         })
     })
 
-    test('a provider that counts cached tokens inside the prompt has no cache tokens apart', () => {
-        // OpenAI: the 9000 cached tokens are already part of the 9120 prompt tokens
+    test('cached tokens inside the prompt (OpenAI, Gemini) come out of the plain input (R5)', () => {
+        // OpenAI: the 9000 cached tokens are already part of the 9120 prompt tokens, so 120
+        // are plain input and 9000 are priced as cache reads, once
         expect(
             readUsageTokens({
                 promptTokens: 9120,
                 completionTokens: 40,
                 cacheReadInputTokens: 9000,
             })
-        ).toEqual({ inputTokens: 9120, outputTokens: 40, cacheWriteTokens: 0, cacheReadTokens: 0 })
+        ).toEqual({
+            inputTokens: 120,
+            outputTokens: 40,
+            cacheWriteTokens: 0,
+            cacheReadTokens: 9000,
+            webSearches: 0,
+        })
+    })
+
+    test('a cache count over the prompt never makes the plain input negative', () => {
+        expect(readUsageTokens({ promptTokens: 100, cacheReadInputTokens: 500 })).toEqual({
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheWriteTokens: 0,
+            cacheReadTokens: 100,
+            webSearches: 0,
+        })
     })
 
     test('missing or bad counts read as 0', () => {
@@ -46,6 +64,7 @@ describe('readUsageTokens: the token counts a usage report holds', () => {
             outputTokens: 0,
             cacheWriteTokens: 0,
             cacheReadTokens: 0,
+            webSearches: 0,
         })
         expect(
             readUsageTokens({
@@ -54,7 +73,13 @@ describe('readUsageTokens: the token counts a usage report holds', () => {
                 cacheReadInputTokens: Number.NaN,
                 promptTokensExcludeCache: true,
             })
-        ).toEqual({ inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 })
+        ).toEqual({
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheWriteTokens: 0,
+            cacheReadTokens: 0,
+            webSearches: 0,
+        })
     })
 })
 
@@ -247,5 +272,58 @@ describe('resolveModelRate: the rate of a model', () => {
         const rate = resolveModelRate('some-unknown-model-xyz')
         expect(rate.inputRate).toBe(2)
         expect(rate.outputRate).toBe(8)
+    })
+})
+
+describe('official Anthropic list prices (usage review, 2026-12-20)', () => {
+    test('Opus 5.5 cache reads are $0.20 per 1M (0.05x input), not 0.1x', () => {
+        // 1M cache reads = $0.20 = 20 cents
+        expect(
+            calculateGenerationCost({
+                modelName: 'claude-opus-5-5',
+                inputTokens: 0,
+                outputTokens: 0,
+                cacheReadTokens: 1_000_000,
+            })
+        ).toBeCloseTo(20, 6)
+    })
+
+    test('Fable 5.2 cache writes are 1.25x input: $10 per 1M', () => {
+        expect(
+            calculateGenerationCost({
+                modelName: 'claude-fable-5-2',
+                inputTokens: 0,
+                outputTokens: 0,
+                cacheWriteTokens: 1_000_000,
+            })
+        ).toBeCloseTo(1000, 6)
+    })
+
+    test('a web search on a Claude model costs 1 cent on top of its tokens', () => {
+        const tokens = { inputTokens: 10_000, outputTokens: 1_000 }
+        const plain = calculateGenerationCost({ modelName: 'claude-haiku-5-5', ...tokens })
+        expect(
+            calculateGenerationCost({ modelName: 'claude-haiku-5-5', ...tokens, webSearches: 3 })
+        ).toBeCloseTo(plain + 3, 6)
+        // a search with no tokens reported still costs its fee
+        expect(
+            calculateGenerationCost({
+                modelName: 'claude-haiku-5-5',
+                inputTokens: 0,
+                outputTokens: 0,
+                webSearches: 1,
+            })
+        ).toBe(1)
+    })
+
+    test('searches on other providers carry no Anthropic fee', () => {
+        expect(
+            calculateGenerationCost({
+                modelName: 'gemini-3.5-flash',
+                inputTokens: 0,
+                outputTokens: 0,
+                webSearches: 2,
+            })
+        ).toBe(0)
     })
 })

@@ -56,6 +56,8 @@ interface PromptFooterProps {
     sendWhileLoading?: boolean
     /** stops the run. the stop button shows while December works */
     onStop?: () => void
+    /** the stop was sent and the run has not ended yet: the button waits */
+    isStopping?: boolean
     onVoiceTranscript?: (text: string) => void
     onVoiceStateChange?: (isListening: boolean) => void
     isAuthenticated?: boolean
@@ -117,6 +119,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     isLoading,
     sendWhileLoading,
     onStop,
+    isStopping = false,
     onVoiceTranscript,
     onVoiceStateChange,
     isAuthenticated,
@@ -317,6 +320,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                 onPickSkill &&
                 sideWhenSignedIn(
                     <SkillSideList
+                        sessionId={sessionId}
                         onPick={picked(onPickSkill)}
                         onManage={() => openConnections('/settings/connections/skills')}
                     />
@@ -401,11 +405,13 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     const stopButton = (
         <button
             type="button"
-            aria-label="Stop"
-            title="Stop"
+            aria-label={isStopping ? 'Stopping' : 'Stop'}
+            title={isStopping ? 'Stopping' : 'Stop'}
             onClick={onStop}
+            disabled={isStopping}
             className={cn(
-                'flex items-center justify-center rounded-full bg-[#2A2928] text-[#D6D5D4] hover:bg-[#333231] transition-colors duration-200 outline-none touch-manipulation',
+                'flex items-center justify-center rounded-full bg-[#2A2928] text-[#D6D5D4] transition-colors duration-200 outline-none touch-manipulation',
+                isStopping ? 'opacity-50 cursor-default' : 'hover:bg-[#333231]',
                 buttonSize
             )}
         >

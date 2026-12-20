@@ -31,9 +31,17 @@ Write the command in a comment.
 | :-------------------- | :------------- | :---------------------------------------------------------------------------------- |
 | `@trydecember <task>` | An issue       | Makes the change on a new branch, runs the tests, and opens a pull request.         |
 | `@trydecember review` | A pull request | Posts one review with a summary and comments on lines. It never approves or blocks. |
+| `@trydecember`        | A pull request | Does the same as `@trydecember review`.                                             |
 | `@trydecember <task>` | A pull request | Pushes commits to the branch of that pull request.                                  |
+| `@trydecember <task>` | A review       | Pushes commits that do the task and answer the line comments of that review.        |
 
 Each run is a session in December Cloud. December replies on GitHub with a link to the session.
+
+A new request on the same issue or pull request goes into its session. If the session is running, December adds the request to the run. If the pull request of an issue is merged or closed, the next request starts a new session.
+
+December pushes the work even if the tests fail. The reply shows the test output, and a new pull request opens as a draft. If someone pushed to the branch during the run, December puts its commits on top of that push. If the changes conflict, December pushes nothing and tells you.
+
+December ignores the mention in quoted text and in code. A comment that only thanks December gets a heart reaction and starts no run. If you add `@trydecember` when you edit a comment, December starts the run.
 
 ## Settings
 
@@ -65,4 +73,9 @@ These settings control what December does from GitHub:
 
 December reviews a pull request one time, when it opens or when it is ready for review. To review it again after a push, comment `@trydecember review`. December does not review draft pull requests without a request.
 
-December only runs for the owners, members and collaborators of a repository. It does not answer comments from bots. A run on a pull request from a fork gets none of your secrets.
+December only runs for the owners, members and collaborators of a repository, and for people who can push to it. It does not answer comments from bots. December replies one time on each issue or pull request to other people. After that, it adds a thumbs-down reaction.
+
+These runs get none of your secrets:
+
+- A run on a pull request from a fork.
+- A run on an issue that someone outside the repository wrote.

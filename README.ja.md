@@ -2,8 +2,6 @@
   <img src="./apps/web/assets/logo.svg" alt="december" width="80" height="80" />
 </p>
 
-<h1 align="center">December</h1>
-
 <p align="center">
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <b>日本語</b> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <a href="README.mr.md">मराठी</a>
 </p>
@@ -15,7 +13,7 @@ December はより優れたコーディングエージェントです。コー�
 </p>
 
 - **どのモデルでも使えます。** 契約中のプラン（Claude、ChatGPT、GitHub Copilot、Gemini、Amazon Q Developer）を連携するか、40 以上のプロバイダーの API キーを使えます。December クレジットを購入することもできます。
-- **クラウドで作業できます。** 各セッションはサンドボックスで動き、アプリのライブプレビューを表示します。
+- **専用のコンピューター。** December Cloud では、各セッションに Chrome 入りの Linux デスクトップが付きます。December がアプリを起動し、クリックして確認します。その様子を閲覧専用の画面でライブで見られます。
 - **どのターンでも元に戻せます。** December はターンごとにファイルを保存します。戻すには `/rewind` を実行します。
 - **GitHub から始められます。** Issue やプルリクエストにコメントすると、December が作業を始めます。
 - **大きなタスクを分割できます。** 補助エージェントがサブタスクを同時に進めます。
@@ -47,7 +45,7 @@ December はより優れたコーディングエージェントです。コー�
 
 3. `/login` と入力してモデルを接続し、December にやりたいことを伝えます。
 
-詳しくは[ドキュメント](https://trydecember.com/docs/)をご覧ください：[クイックスタート](https://trydecember.com/docs/quickstart/)、[CLI リファレンス](https://trydecember.com/docs/cli/)、[モデルプロバイダー](https://trydecember.com/docs/integrations/)、[セキュリティ](https://trydecember.com/docs/security/)。
+詳しくは[ドキュメント](https://trydecember.com/docs/)をご覧ください。
 
 ### フィードバック & バグ報告
 

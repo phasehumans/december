@@ -21,7 +21,10 @@ export const AnnouncementFieldsSchema = z
             .trim()
             .min(1, 'enter a link')
             .max(500, 'use at most 500 characters')
-            .refine(isSafeActionUrl, 'use a path in the app (/settings) or an https link'),
+            .refine(
+                isSafeActionUrl,
+                'use a path in the app (/settings), an https link, or cli-install'
+            ),
         priority: z.number().int().min(-1000).max(1000).default(10),
         startsAt: optionalDate,
         endsAt: optionalDate,

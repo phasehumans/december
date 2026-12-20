@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useShallow } from 'zustand/react/shallow'
 
 import { useAppStore } from '@/app/store'
 import { getViewForPath, toProjectSlug, type ViewState } from '@/app/types'
@@ -8,6 +9,7 @@ import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
 import { generationAPI, getSharedSocket } from '@/features/generation/api/generation'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { isSessionWorking } from '@/features/sessions/lib/runState'
+import { takeSessionDetail } from '@/features/sessions/lib/sessionDetailCache'
 
 export const useSessionController = (
     view: ViewState,
@@ -18,30 +20,106 @@ export const useSessionController = (
     const queryClient = useQueryClient()
     const navigate = useNavigate()
 
+    // one shallow selector: this re-renders when one of these changes, not on every store
+
+    // write (each streamed frame wrote the store and re-rendered the whole app)
+
     const {
         activeProjectId,
+
         activeProjectName,
+
         activeProjectVersionId,
+
         setActiveProjectId,
+
         setActiveProjectName,
+
         setProjectVersions,
+
         setActiveProjectVersionId,
+
         setProjectLoadError,
+
         setMessages,
+
         replaceGeneratedOutput,
+
         setGenerationPhase,
+
         setActiveOperation,
+
         setIsMobileSidebarOpen,
+
         setIsProjectOpening,
+
         isGenerating,
+
         setIsGenerating,
+
         isAuthenticated,
+
         setShowAuthModal,
+
         setImportState,
+
         resetGeneratedOutput,
-    } = useAppStore()
+
+        setPreviewSession,
+
+        setPreviewSessionError,
+    } = useAppStore(
+        useShallow((s) => ({
+            activeProjectId: s.activeProjectId,
+
+            activeProjectName: s.activeProjectName,
+
+            activeProjectVersionId: s.activeProjectVersionId,
+
+            setActiveProjectId: s.setActiveProjectId,
+
+            setActiveProjectName: s.setActiveProjectName,
+
+            setProjectVersions: s.setProjectVersions,
+
+            setActiveProjectVersionId: s.setActiveProjectVersionId,
+
+            setProjectLoadError: s.setProjectLoadError,
+
+            setMessages: s.setMessages,
+
+            replaceGeneratedOutput: s.replaceGeneratedOutput,
+
+            setGenerationPhase: s.setGenerationPhase,
+
+            setActiveOperation: s.setActiveOperation,
+
+            setIsMobileSidebarOpen: s.setIsMobileSidebarOpen,
+
+            setIsProjectOpening: s.setIsProjectOpening,
+
+            isGenerating: s.isGenerating,
+
+            setIsGenerating: s.setIsGenerating,
+
+            isAuthenticated: s.isAuthenticated,
+
+            setShowAuthModal: s.setShowAuthModal,
+
+            setImportState: s.setImportState,
+
+            resetGeneratedOutput: s.resetGeneratedOutput,
+
+            setPreviewSession: s.setPreviewSession,
+
+            setPreviewSessionError: s.setPreviewSessionError,
+        }))
+    )
 
     const lastAutoFixSignatureRef = React.useRef<string | null>(null)
+    // the listener that follows a run already working when its session opens: dropped
+    // when another session (or this one again) opens, so listeners do not pile up
+    const followRunAbortRef = React.useRef<AbortController | null>(null)
 
     const requireAuthOr = React.useCallback(
         (action: () => void) => {
@@ -69,6 +147,13 @@ export const useSessionController = (
 
             // read before the store changes: true when this session is the one already open
             const wasOpen = useAppStore.getState().activeProjectId === projectId
+            if (!wasOpen) {
+                // the diff, the files, the screen and the preview in the store belong to the
+                // session open before: dropped, so the tabs read the ones of this session
+                resetGeneratedOutput()
+                setPreviewSession(null)
+                setPreviewSessionError(null)
+            }
             setActiveProjectId(projectId)
             setActiveProjectName(projectName)
             setProjectVersions(versions)
@@ -102,25 +187,39 @@ export const useSessionController = (
             const isRunActive =
                 projectOrSession?.isRunActive === true || detail.session?.isRunActive === true
 
+            followRunAbortRef.current?.abort()
+            followRunAbortRef.current = null
             if (isSessionWorking({ vmStatus }) || isRunActive) {
                 setIsGenerating(true)
                 setGenerationPhase('building')
                 setActiveOperation('build')
+                const followRun = new AbortController()
+                followRunAbortRef.current = followRun
+                // the run state in the store is the one of the session on screen
+                const isOnScreen = () => useAppStore.getState().activeProjectId === projectId
                 void generationAPI
-                    .listenToSessionStream(projectId, (event) => {
-                        if (event.type === 'AgentEnd') {
-                            setIsGenerating(false)
-                            setGenerationPhase('done')
-                            setActiveOperation(null)
-                            void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-                            void queryClient.invalidateQueries({ queryKey: ['session', projectId] })
-                        } else if (event.type === 'AgentError') {
-                            setIsGenerating(false)
-                            setGenerationPhase(null)
-                            setActiveOperation(null)
-                            void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-                        }
-                    })
+                    .listenToSessionStream(
+                        projectId,
+                        (event) => {
+                            if (event.type === 'AgentEnd') {
+                                void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                                void queryClient.invalidateQueries({
+                                    queryKey: ['session', projectId],
+                                })
+                                if (!isOnScreen()) return
+                                setIsGenerating(false)
+                                setGenerationPhase('done')
+                                setActiveOperation(null)
+                            } else if (event.type === 'AgentError') {
+                                void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                                if (!isOnScreen()) return
+                                setIsGenerating(false)
+                                setGenerationPhase(null)
+                                setActiveOperation(null)
+                            }
+                        },
+                        followRun.signal
+                    )
                     .catch(() => {
                         // Intentionally swallowed: background stream listener fallback
                     })
@@ -146,6 +245,9 @@ export const useSessionController = (
             navigate,
             queryClient,
             replaceGeneratedOutput,
+            resetGeneratedOutput,
+            setPreviewSession,
+            setPreviewSessionError,
             setActiveProjectId,
             setActiveProjectName,
             setProjectVersions,
@@ -191,7 +293,10 @@ export const useSessionController = (
             originView?: ViewState
             abortActiveGeneration?: boolean
         }) => {
-            if (abortActiveGeneration) {
+            // the chat follows the run of the session open before: another session stops
+            // following it (the run goes on, and is followed again when it opens)
+            const isOtherSession = useAppStore.getState().activeProjectId !== projectId
+            if (abortActiveGeneration || isOtherSession) {
                 abortGenerationRequest()
                 setIsGenerating(false)
                 resetGenerationRefs()
@@ -211,7 +316,8 @@ export const useSessionController = (
             setProjectLoadError(null)
 
             try {
-                const detail = await sessionAPI.getSessionDetail(projectId, versionId)
+                // a row prefetched it on hover or press (P1): then it opens without a wait
+                const detail = await takeSessionDetail(queryClient, projectId, versionId)
                 // ['session', id] holds the session itself (what getSession returns), not the
                 // whole detail: the header, the pull request load and the + menu read it
                 const openedSession = detail.project || detail.session

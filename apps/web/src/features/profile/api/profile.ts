@@ -1,5 +1,5 @@
 import { apiRequest } from '@/shared/api/client'
-import { getApiBaseUrl, getGithubAppName } from '@/shared/config/env'
+import { getApiBaseUrl } from '@/shared/config/env'
 
 export type Profile = {
     id: string
@@ -292,9 +292,9 @@ const getGithubConnectUrl = () => {
             ? window.location.pathname + window.location.search
             : '/settings/repositories'
     const redirectPath = origin ? `${origin}${currentPath}` : currentPath
-    const appName = getGithubAppName() || 'trydecember'
-    // only the page to come back to: the server takes the user from the sign-in cookie (V5)
-    return `https://github.com/apps/${appName}/installations/new?state=${encodeURIComponent(redirectPath)}`
+    // the server signs in with GitHub first: an app that is already installed is linked at
+    // once, and the install page opens only when there is nothing to link
+    return `${getApiBaseUrl()}/githubapp/connect?returnUrl=${encodeURIComponent(redirectPath)}`
 }
 
 const submitFeedback = (data: {

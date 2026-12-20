@@ -20,6 +20,7 @@ import {
     pageTitleClass,
     sectionSpaceClass,
 } from '@/features/profile/components/settingsStyles'
+import { useSessionPrefetch } from '@/features/sessions/hooks/useSessionPrefetch'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { cn } from '@/shared/lib/utils'
 
@@ -117,6 +118,8 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
     onStopSession,
     onOpenDialog,
 }) => {
+    // P1: a hovered, focused or pressed row reads its session before the click
+    const prefetch = useSessionPrefetch()
     // the undo line keeps the list on screen when the archived row was the last one
     const hasSessions = sessions.length > 0 || Boolean(archivedUndo)
     // a load error with nothing to show replaces the list; other errors stay in the header
@@ -195,6 +198,7 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
                 </ListEmptyState>
             ) : (
                 <div
+                    {...prefetch}
                     aria-busy={isRefreshing || undefined}
                     className={cn(
                         'flex flex-col gap-1 pb-4 transition-opacity',

@@ -27,6 +27,7 @@ import {
     toUsageHours,
     usageDayBuckets,
     usageHourBuckets,
+    usageDayLookup,
     usageTimezone,
     usdToInrRate,
     USAGE_EXPORT_MAX_ROWS,
@@ -40,6 +41,7 @@ import type {
     VerifyRazorpayPayment,
     CreditsHistory,
     ExportUsage,
+    FindSessionRows,
     ListTransactions,
     HandleRazorpayWebhook,
     RequestFreeCredits,
@@ -252,7 +254,7 @@ const verifyRazorpayPayment = async (data: VerifyRazorpayPayment) => {
 }
 
 const getCreditsHistory = async (data: CreditsHistory) => {
-    const { userId, limit, offset, periodStart, periodEnd, billingSource, timezone } = data
+    const { userId, limit, offset, periodStart, periodEnd, billingSource, timezone, group } = data
     const user = await billingRepository.findUserById(userId)
 
     if (!user) {
@@ -294,9 +296,29 @@ const getCreditsHistory = async (data: CreditsHistory) => {
     const hourBuckets = usageHourBuckets(range)
 
     // the list is one page. the totals, the days and the hours are for every event of the range
-    const [events, total, totals, daySums, hourSums] = await Promise.all([
-        billingRepository.findManyUsageEvents(where, offset, limit),
-        billingRepository.countUsageEvents(where),
+    const [list, totals, daySums, hourSums] = await Promise.all([
+        group === 'session'
+            ? findSessionRows({
+                  filter,
+                  days: usageDayLookup({
+                      buckets: dayBuckets,
+                      timezone: range.timezone,
+                      fallback: range.end,
+                  }),
+                  offset,
+                  limit,
+              })
+            : Promise.all([
+                  billingRepository.findManyUsageEvents(where, offset, limit),
+                  billingRepository.countUsageEvents(where),
+              ]).then(([events, total]) => ({
+                  // the name of the model from the bundled model list: the page shows it
+                  events: events.map((event) => ({
+                      ...event,
+                      modelLabel: findMetadataModelName(event.model) ?? null,
+                  })),
+                  total,
+              })),
         billingRepository.sumUsage(filter),
         billingRepository.sumUsageByBucket(
             { ...filter, start: daysFrom },
@@ -309,18 +331,43 @@ const getCreditsHistory = async (data: CreditsHistory) => {
     ])
 
     return {
-        // the name of the model from the bundled model list: the page shows it, not the id
-        events: events.map((event) => ({
-            ...event,
-            modelLabel: findMetadataModelName(event.model) ?? null,
-        })),
-        total,
+        ...list,
         limit,
         offset,
         totals,
         days: toUsageDays(dayBuckets, daySums),
         ...(hourBuckets ? { hours: toUsageHours(hourBuckets, hourSums) } : {}),
     }
+}
+
+/**
+ * The usage list with one row for each session (G1-A, G2-A): its title, the model with the
+ * most cost (and how many more), and its calls split by kind and model for the open row.
+ */
+const findSessionRows = async (data: FindSessionRows) => {
+    const { filter, days, offset, limit } = data
+    const { rows, total } = await billingRepository.findUsageGroups(filter, days, offset, limit)
+    const sessionIds = rows.map((row) => row.sessionId).filter((id): id is string => Boolean(id))
+    const titles = new Map(
+        (await billingRepository.findSessionTitles(sessionIds)).map((s) => [s.id, s.title])
+    )
+    const groups = rows.map((row) => {
+        const parts = (row.parts ?? []).map((part) => ({
+            ...part,
+            modelLabel: findMetadataModelName(part.model) ?? null,
+        }))
+        const models = [...new Set(parts.map((part) => part.model))]
+        const top = parts[0]
+        return {
+            ...row,
+            title: (row.sessionId && titles.get(row.sessionId)) || row.cliTitle || null,
+            model: top?.model ?? null,
+            modelLabel: top?.modelLabel ?? null,
+            otherModels: Math.max(0, models.length - 1),
+            parts,
+        }
+    })
+    return { groups, total }
 }
 
 const exportUsage = async (data: ExportUsage) => {

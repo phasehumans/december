@@ -90,8 +90,6 @@ interface ErrorCardProps {
     onRetry?: () => void
 }
 
-const TEXT_LINK = 'shrink-0 text-[12.5px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer'
-
 /** the provider's id when it is one that takes a key, else null (the dialog starts at the list) */
 const keyProviderOf = (facts: RunErrorFacts): string | null => {
     const id = facts.provider?.trim()
@@ -286,7 +284,7 @@ export const ErrorCard: React.FC<ErrorCardProps> = ({ error, facts, onRetry }) =
                         )}
                         {note && <span className="text-[12.5px] text-[#8E8D8C]">{note}</span>}
                         {sessionId && (
-                            <button type="button" onClick={report} className={TEXT_LINK}>
+                            <button type="button" onClick={report} className={SECONDARY}>
                                 Report
                             </button>
                         )}

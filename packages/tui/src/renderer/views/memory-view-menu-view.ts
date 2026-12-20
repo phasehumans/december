@@ -2,7 +2,7 @@ import { THEME } from '../../theme'
 import { drawText } from '../ui'
 
 import { MenuFooterView } from './menu-footer-view'
-import { drawPagerRow, drawPagerTitle } from './panel'
+import { drawLoadingText, drawPagerRow, drawPagerTitle } from './panel'
 
 import type { ScreenBuffer } from '../buffer'
 
@@ -56,11 +56,7 @@ export const MemoryViewMenuView = {
         const contentHeight = Math.max(1, footerY - y - 1)
 
         if (props.isLoading) {
-            drawText(buffer, 'Loading…', {
-                x,
-                y,
-                style: { fg: THEME.colors.dim },
-            })
+            drawLoadingText(buffer, { x, y, key: 'memory', text: 'Loading…' })
         } else if (lines.length === 0) {
             drawText(buffer, 'No AGENTS.md found. Press [c] to create a starter AGENTS.md.', {
                 x,

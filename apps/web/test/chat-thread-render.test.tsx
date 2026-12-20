@@ -101,7 +101,6 @@ const renderThread = (props: Partial<React.ComponentProps<typeof ChatThread>> = 
                     onPromptSubmit={() => {}}
                     onBack={() => {}}
                     isGenerating={false}
-                    executionTime={0}
                     editPrompt=""
                     setEditPrompt={() => {}}
                     handleApplyEdit={() => {}}
@@ -196,17 +195,10 @@ describe('a finished turn', () => {
         expect(document.querySelector('[data-reply]')?.getAttribute('data-streaming')).toBeNull()
     })
 
-    test('HV1-B: the reply has Copy and its time under it, and no Retry', () => {
+    test('the reply has no Copy, no time and no Retry under it', () => {
         renderTurn()
-        const actions = screen.getByTestId('reply-actions')
-        expect(within(actions).getByRole('button', { name: 'Copy reply' })).not.toBeNull()
-        expect(within(actions).getAllByRole('button')).toHaveLength(1)
-        expect(actions.textContent).toBe(
-            new Date(finishedTurn.updatedAt!).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-            })
-        )
+        expect(screen.queryByTestId('reply-actions')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull()
         expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull()
     })
 
@@ -374,7 +366,6 @@ describe('the chat while December works', () => {
                         onPromptSubmit={() => {}}
                         onBack={() => {}}
                         isGenerating={false}
-                        executionTime={0}
                         editPrompt=""
                         setEditPrompt={() => {}}
                         handleApplyEdit={() => {}}

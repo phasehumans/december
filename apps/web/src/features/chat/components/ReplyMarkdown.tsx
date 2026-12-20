@@ -136,19 +136,80 @@ const COMPONENTS: Components = {
     ),
 }
 
+const FENCE = /^ {0,3}(```|~~~)/
+// a block that starts like this may belong to the one before it (a loose list, a table, a
+// quote, an indented line): it is never cut off from it
+const JOINS_PREVIOUS = /^(\s|[-*+] |\d+[.)] |\||>)/
+
+/**
+ * where a reply being written can be cut into parts that parse on their own: blank lines
+ * outside a code fence. the text only grows, so a part, once cut, never changes.
+ */
+export const streamingCuts = (content: string): number[] => {
+    const cuts = [0]
+    let inFence = false
+    let lineStart = 0
+    let blankBefore = false
+    while (lineStart <= content.length) {
+        const end = content.indexOf('\n', lineStart)
+        const lineEnd = end === -1 ? content.length : end
+        const line = content.slice(lineStart, lineEnd)
+        if (FENCE.test(line)) {
+            if (!inFence && blankBefore) cuts.push(lineStart)
+            inFence = !inFence
+            blankBefore = false
+        } else if (!inFence) {
+            if (line.trim() === '') blankBefore = true
+            else {
+                if (blankBefore && lineStart > 0 && !JOINS_PREVIOUS.test(line)) {
+                    cuts.push(lineStart)
+                }
+                blankBefore = false
+            }
+        }
+        if (end === -1) break
+        lineStart = end + 1
+    }
+    return cuts
+}
+
+const MarkdownPart: React.FC<{ text: string }> = React.memo(({ text }) => (
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
+        {text}
+    </ReactMarkdown>
+))
+MarkdownPart.displayName = 'MarkdownPart'
+
 /** `streaming`: the text is still being written, so a mark cut off at its end is tidied */
 export const ReplyMarkdown: React.FC<{ content: string; streaming?: boolean }> = React.memo(
-    ({ content, streaming = false }) => (
-        // MO7: while the reply is written, each new block of it fades in once (index.css)
-        <div
-            data-reply
-            data-streaming={streaming ? 'true' : undefined}
-            className="min-w-0 w-full font-sans select-text"
-        >
-            <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
-                {streaming ? tidyStreamingMarkdown(content) : content}
-            </ReactMarkdown>
-        </div>
-    )
+    ({ content, streaming = false }) => {
+        // while it is written, the reply renders in parts: the finished parts keep their
+        // parse, and only the last one parses again on each frame (it was the whole reply).
+        // each part keeps its key (its start), so a block that is done is never mounted
+        // again and its fade-in plays once
+        const parts = React.useMemo(() => {
+            if (!streaming) return null
+            const cuts = streamingCuts(content)
+            return cuts.map((start, i) => {
+                const isLast = i === cuts.length - 1
+                const text = content.slice(start, isLast ? undefined : cuts[i + 1])
+                return { start, text: isLast ? tidyStreamingMarkdown(text) : text }
+            })
+        }, [content, streaming])
+        return (
+            // MO7: while the reply is written, each new block of it fades in once (index.css)
+            <div
+                data-reply
+                data-streaming={streaming ? 'true' : undefined}
+                className="min-w-0 w-full font-sans select-text"
+            >
+                {parts ? (
+                    parts.map((part) => <MarkdownPart key={part.start} text={part.text} />)
+                ) : (
+                    <MarkdownPart text={content} />
+                )}
+            </div>
+        )
+    }
 )
 ReplyMarkdown.displayName = 'ReplyMarkdown'

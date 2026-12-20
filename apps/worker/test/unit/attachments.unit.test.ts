@@ -93,6 +93,19 @@ The user attached these files to this message. They are outside the repository. 
 </attached-files>`)
     })
 
+    // U1-A: a model that reads images is told to look at an attached image
+    it('names view_image for an image when the run has it', () => {
+        const shot = {
+            name: 'shot.png',
+            path: '/home/user/.december/attachments/3/shot.png',
+            isImage: true,
+        }
+        expect(withAttachments('look', [shot], { viewImages: true })).toContain(
+            '- shot.png (image: look at it with view_image): /home/user/.december/attachments/3/shot.png'
+        )
+        expect(withAttachments('look', [shot])).toContain('- shot.png (image): ')
+    })
+
     it('the turn prompt has the files before plan first', async () => {
         const prompt = await buildTurnPrompt({
             prompt: 'fix it',

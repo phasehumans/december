@@ -31,6 +31,8 @@ export interface ParsedCliArgs {
     eager?: boolean
     /** Show the performance overlay (frame time, output bytes, first-token time) */
     perf: boolean
+    /** `december agents --needs-you`: open the list on the first session waiting on you */
+    needsYou?: boolean
     positionals: string[]
 }
 
@@ -157,6 +159,7 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
                 header: { type: 'string', short: 'H', multiple: true },
                 eager: { type: 'boolean' },
                 perf: { type: 'boolean' },
+                'needs-you': { type: 'boolean' },
             },
             allowPositionals: true,
             strict: false,
@@ -207,6 +210,7 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
             'link',
             'key',
             'resume',
+            'agents',
             'changelog',
             'docs',
             'ask',
@@ -247,6 +251,7 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
             isGlobal,
             isLocal,
             resume: isResume || command === 'resume',
+            needsYou: Boolean(values['needs-you']),
             isInline,
             model,
             provider,
@@ -295,6 +300,10 @@ Usage:
   december "<prompt>"               Execute headless agent task
   december ask "<question>"         Ask a question about the codebase (read-only Q&A mode)
   december resume [name]            Resume the most recent session, or one by title or ID
+  december agents [--needs-you]     See and answer every December session, here and in the cloud
+  december agents ls [--json]       List the sessions
+  december agents send <s> <text>   Send a message to a session (ID or title words)
+  december agents read <s> [--json] Print the last answer of a session
   december auth [status|import]     Inspect active subscriptions and authentication status
   december link <provider>          Link AI subscription (copilot, claude, chatgpt, gemini, etc.)
   december key <provider> [key]     Save BYOK API key (openai, anthropic, deepseek, etc.) [--base-url <url>]

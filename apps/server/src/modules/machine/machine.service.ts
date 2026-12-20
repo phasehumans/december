@@ -1,7 +1,6 @@
 import { enqueueJob, publishEvent } from '@december/shared/queue'
 
 import { AppError } from '../../shared/appError'
-import { secretsService } from '../secrets/secrets.service'
 import { usageService } from '../usage/usage.service'
 
 import { machineRepository } from './machine.repository'
@@ -65,14 +64,6 @@ const publishSandboxStatus = async (data: PublishSandboxStatus) => {
 const queueMachineStart = async (data: QueueMachineStart): Promise<void> => {
     const { userId, sessionId, action, sandboxId, previousStatus } = data
 
-    let secrets: Array<{ key: string; value: string }> = []
-    try {
-        secrets = await secretsService.getAllDecryptedSecrets({ userId, sessionId })
-    } catch (error) {
-        // the computer still starts; a woken one keeps the secrets file of its last run
-        console.warn('[machine] could not read the secrets for a start', error)
-    }
-
     await machineRepository.markStartQueued(sessionId)
     try {
         await enqueueJob('sandbox_control', {
@@ -82,7 +73,7 @@ const queueMachineStart = async (data: QueueMachineStart): Promise<void> => {
             userId,
             sandboxId,
             previousStatus,
-            secrets,
+            // no secret values in redis (K1-A): the worker reads them for the start
         })
     } catch (error) {
         console.error(`[machine] could not queue the ${action}:`, error)

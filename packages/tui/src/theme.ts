@@ -20,6 +20,7 @@ export const THEME = {
         warning: '#FDD663',
         diffAddBg: '#0F2419',
         diffDeleteBg: '#2C1214',
+        /** The faint band behind inline code in replies */
         codespanBg: '#303030',
     },
     padding: {
@@ -32,7 +33,7 @@ export const THEME = {
         selector: '❭',
         bullet: '•',
         status: '●',
-        /** One finished or running step. Color carries the state: dim done, red failed, accent live. */
+        /** One finished or running step. Color carries the state: dim done, red failed, white blinking live. */
         step: '●',
         /** One result line under a step */
         result: '└',

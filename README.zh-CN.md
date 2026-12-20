@@ -2,8 +2,6 @@
   <img src="./apps/web/assets/logo.svg" alt="december" width="80" height="80" />
 </p>
 
-<h1 align="center">December</h1>
-
 <p align="center">
   <a href="README.md">English</a> | <b>简体中文</b> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.ru.md">Русский</a> | <a href="README.mr.md">मराठी</a>
 </p>
@@ -15,7 +13,7 @@ December 是一个更好的编程智能体。它读取你的代码、编写修�
 </p>
 
 - **支持任意模型。** 可以关联你已付费的套餐（Claude、ChatGPT、GitHub Copilot、Gemini 或 Amazon Q Developer），或使用来自 40 多家服务商的 API 密钥。你也可以购买 December 额度。
-- **在云端工作。** 每个会话都在沙箱中运行，并提供应用的实时预览。
+- **自己的电脑。** 在 December Cloud 中，每个会话都有一台装有 Chrome 的 Linux 桌面电脑。December 运行你的应用并逐一点击测试。你可以实时观看，画面仅供查看。
 - **撤销任意一轮。** December 在每一轮都会保存你的文件。运行 `/rewind` 即可回退。
 - **从 GitHub 开始。** 在 Issue 或 Pull Request 中评论，December 就会开始工作。
 - **拆分大任务。** 辅助智能体同时处理子任务。
@@ -47,7 +45,7 @@ December 是一个更好的编程智能体。它读取你的代码、编写修�
 
 3. 输入 `/login` 连接一个模型，然后告诉 December 要做什么。
 
-更多内容请阅读[文档](https://trydecember.com/docs/)：[快速上手](https://trydecember.com/docs/quickstart/)、[CLI 参考](https://trydecember.com/docs/cli/)、[模型服务商](https://trydecember.com/docs/integrations/)和[安全](https://trydecember.com/docs/security/)。
+更多内容请阅读[文档](https://trydecember.com/docs/)。
 
 ### 反馈与问题报告
 

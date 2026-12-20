@@ -47,6 +47,12 @@ export interface WorkspaceCounts {
 
 /** the quiet count on the Changes tab */
 export const useWorkspaceCounts = (): WorkspaceCounts => {
-    const files = useWorkspaceFileDiffs()
-    return { changes: files.length }
+    // a number from the selector: the tab bars re-render when the count changes, not on every
+    // streamed frame (the parses above are cached, so the selector stays cheap)
+    const changes = useAppStore((state) =>
+        hasGitDiff(state.gitDiff)
+            ? filesOfGitDiff(state.gitDiff).length
+            : filesOfMessages(state.messages).length
+    )
+    return React.useMemo(() => ({ changes }), [changes])
 }

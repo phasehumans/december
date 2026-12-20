@@ -1,15 +1,21 @@
 import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
+import { claimOnce, releaseClaim } from '../../shared/claim-once'
 import { sendSuccess } from '../../shared/response'
 import { pullRequestService } from '../pullrequest/pullrequest.service'
 
 import { listInstallationReposQuerySchema } from './githubapp.schema'
 import { githubAppService } from './githubapp.service'
 import {
+    readConnectState,
     resolveInstallReturnUrl,
+    signConnectState,
+    toConnectCallbackUrl,
+    toInstallUrl,
     toGithubActivity,
     toInstallProblem,
+    isNewBotRequest,
     toLocalCallbackUrl,
     withInstallProblem,
     toPullRequestStateEvent,
@@ -83,26 +89,83 @@ const handleCallback = asyncHandler(async (req: Request, res: Response) => {
     return res.redirect(redirectTarget)
 })
 
-const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
-    const signature = req.headers['x-hub-signature-256'] as string
-    if (!signature) {
-        throw new AppError('Missing signature', 401)
+// Connect GitHub: sign in with GitHub first (one click when the app was authorized before).
+// /connect/callback then links an install the user already has, or sends them on to the
+// install page. Without sign-in or a client id this is the old install page link
+const startConnect = asyncHandler(async (req: Request, res: Response) => {
+    const userId: string | undefined = (req as any).user?.userId
+    const requested = typeof req.query.returnUrl === 'string' ? req.query.returnUrl : ''
+    const returnUrl = resolveInstallReturnUrl({ returnUrl: requested || '/settings/repositories' })
+
+    if (!userId || !env.GITHUB_CLIENT_ID) {
+        return res.redirect(toInstallUrl(returnUrl))
     }
 
-    const rawBody = Buffer.isBuffer(req.body)
-        ? req.body.toString('utf8')
-        : typeof req.body === 'string'
-          ? req.body
-          : JSON.stringify(req.body)
+    const params = new URLSearchParams({
+        client_id: env.GITHUB_CLIENT_ID,
+        redirect_uri: toConnectCallbackUrl({ returnUrl }),
+        state: signConnectState({ userId, returnUrl }),
+    })
+    return res.redirect(`https://github.com/login/oauth/authorize?${params.toString()}`)
+})
 
-    if (!githubAppService.verifySignature({ payload: rawBody, signature })) {
-        throw new AppError('Invalid signature', 401)
+const finishConnect = asyncHandler(async (req: Request, res: Response) => {
+    const userId: string | undefined = (req as any).user?.userId
+    const state = readConnectState({
+        state: typeof req.query.state === 'string' ? req.query.state : null,
+    })
+    if (!state) {
+        return res.redirect(
+            withInstallProblem(
+                resolveInstallReturnUrl({ returnUrl: '/settings/repositories' }),
+                'unverified'
+            )
+        )
     }
 
-    const payload =
-        typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? req.body : JSON.parse(rawBody)
-    const event = req.headers['x-github-event']
+    const returnUrl = resolveInstallReturnUrl({ returnUrl: state.returnUrl })
+    // cancelled on github: back to the page, nothing changed
+    if (req.query.error) {
+        return res.redirect(returnUrl)
+    }
+    if (!userId) {
+        return res.redirect(withInstallProblem(returnUrl, 'signed_out'))
+    }
+    const code = typeof req.query.code === 'string' ? req.query.code : ''
+    if (userId !== state.userId || !code) {
+        return res.redirect(withInstallProblem(returnUrl, 'unverified'))
+    }
 
+    const { outcome } = await githubAppService.linkUserInstallations({ userId, code })
+    if (outcome === 'none') {
+        return res.redirect(toInstallUrl(returnUrl))
+    }
+    const problem: InstallProblem | null =
+        outcome === 'in_use' ? 'in_use' : outcome === 'unverified' ? 'unverified' : null
+    return res.redirect(withInstallProblem(returnUrl, problem))
+})
+
+// a delivery id is kept this long: GitHub keeps deliveries for redelivery for 3 days
+const DELIVERY_SECONDS = 3 * 24 * 60 * 60
+
+// the pull request fields of a review comment or review event
+const toWebhookPullRequest = (payload: any) => ({
+    number: payload.pull_request?.number,
+    title: payload.pull_request?.title,
+    body: payload.pull_request?.body,
+    authorLogin: payload.pull_request?.user?.login,
+    head: {
+        ref: payload.pull_request?.head?.ref,
+        sha: payload.pull_request?.head?.sha,
+        repoFullName: payload.pull_request?.head?.repo?.full_name,
+    },
+    base: {
+        ref: payload.pull_request?.base?.ref || 'main',
+    },
+})
+
+/** the GitHub App part of one webhook event: installs, runs and reviews */
+const dispatchWebhookEvent = async (event: unknown, payload: any) => {
     if (event === 'installation' && payload.action === 'created') {
         const installationId = payload.installation.id.toString()
         const accountLogin = payload.installation.account?.login
@@ -131,7 +194,14 @@ const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
         // the row stays: an unsuspend makes it work again
         const installationId = payload.installation.id.toString()
         await githubAppService.notifyInstallationLost({ installationId, reason: 'suspended' })
-    } else if (event === 'issue_comment' && payload.action === 'created') {
+    } else if (
+        event === 'issue_comment' &&
+        isNewBotRequest({
+            action: payload.action,
+            before: payload.changes?.body?.from,
+            body: payload.comment?.body,
+        })
+    ) {
         const installationId = payload.installation?.id?.toString()
         if (installationId) {
             await githubAppService.handleIssueComment({
@@ -142,6 +212,8 @@ const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
                     title: payload.issue?.title,
                     body: payload.issue?.body,
                     pullRequest: payload.issue?.pull_request,
+                    authorLogin: payload.issue?.user?.login,
+                    authorAssociation: payload.issue?.author_association,
                 },
                 comment: {
                     id: payload.comment?.id,
@@ -186,26 +258,20 @@ const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
                 },
             })
         }
-    } else if (event === 'pull_request_review_comment' && payload.action === 'created') {
+    } else if (
+        event === 'pull_request_review_comment' &&
+        isNewBotRequest({
+            action: payload.action,
+            before: payload.changes?.body?.from,
+            body: payload.comment?.body,
+        })
+    ) {
         const installationId = payload.installation?.id?.toString()
         if (installationId) {
             await githubAppService.handleReviewComment({
                 installationId,
                 repository: toWebhookRepository(payload),
-                pullRequest: {
-                    number: payload.pull_request?.number,
-                    title: payload.pull_request?.title,
-                    body: payload.pull_request?.body,
-                    authorLogin: payload.pull_request?.user?.login,
-                    head: {
-                        ref: payload.pull_request?.head?.ref,
-                        sha: payload.pull_request?.head?.sha,
-                        repoFullName: payload.pull_request?.head?.repo?.full_name,
-                    },
-                    base: {
-                        ref: payload.pull_request?.base?.ref || 'main',
-                    },
-                },
+                pullRequest: toWebhookPullRequest(payload),
                 comment: {
                     id: payload.comment?.id,
                     body: payload.comment?.body || '',
@@ -217,6 +283,32 @@ const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
                         type: payload.comment?.user?.type,
                     },
                     authorAssociation: payload.comment?.author_association || 'NONE',
+                },
+            })
+        }
+    } else if (
+        event === 'pull_request_review' &&
+        isNewBotRequest({
+            action: payload.action === 'submitted' ? 'created' : payload.action,
+            before: payload.changes?.body?.from,
+            body: payload.review?.body,
+        })
+    ) {
+        const installationId = payload.installation?.id?.toString()
+        if (installationId) {
+            await githubAppService.handlePullRequestReview({
+                installationId,
+                repository: toWebhookRepository(payload),
+                pullRequest: toWebhookPullRequest(payload),
+                review: {
+                    id: payload.review?.id,
+                    body: payload.review?.body || '',
+                    state: payload.review?.state || '',
+                    user: {
+                        login: payload.review?.user?.login,
+                        type: payload.review?.user?.type,
+                    },
+                    authorAssociation: payload.review?.author_association || 'NONE',
                 },
             })
         }
@@ -233,6 +325,46 @@ const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
                     .filter((n: unknown): n is number => typeof n === 'number'),
             })
         }
+    }
+}
+
+const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
+    const signature = req.headers['x-hub-signature-256'] as string
+    if (!signature) {
+        throw new AppError('Missing signature', 401)
+    }
+
+    const rawBody = Buffer.isBuffer(req.body)
+        ? req.body.toString('utf8')
+        : typeof req.body === 'string'
+          ? req.body
+          : JSON.stringify(req.body)
+
+    if (!githubAppService.verifySignature({ payload: rawBody, signature })) {
+        throw new AppError('Invalid signature', 401)
+    }
+
+    const payload =
+        typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? req.body : JSON.parse(rawBody)
+    const event = req.headers['x-github-event']
+
+    // G4: a delivery sent again (a redelivery on the app page, a proxy) starts nothing twice
+    const deliveryId = req.headers['x-github-delivery']
+    const deliveryKey =
+        typeof deliveryId === 'string' && deliveryId ? `github-delivery:${deliveryId}` : null
+    if (deliveryKey && !(await claimOnce(deliveryKey, DELIVERY_SECONDS))) {
+        return sendSuccess(res, 'webhook already processed', null)
+    }
+
+    // B4: a failed event still updates the pull request state and the inbox below
+    let failed = false
+    try {
+        await dispatchWebhookEvent(event, payload)
+    } catch (err) {
+        failed = true
+        console.error('[GitHubApp Webhook] event handling failed:', err)
+        // a redelivery from the app page can try it again
+        if (deliveryKey) await releaseClaim(deliveryKey)
     }
 
     // the saved pull request state on december sessions (#632); never fails the webhook
@@ -262,6 +394,7 @@ const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
         console.error('[GitHubApp Webhook] pull request live update failed:', err)
     }
 
+    if (failed) throw new AppError('webhook event handling failed', 500)
     return sendSuccess(res, 'webhook processed successfully', null)
 })
 
@@ -295,6 +428,8 @@ const getStatus = asyncHandler(async (req: Request, res: Response) => {
 
 export const githubAppController = {
     startInstall,
+    startConnect,
+    finishConnect,
     handleCallback,
     handleWebhook,
     getRepos,

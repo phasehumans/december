@@ -216,8 +216,10 @@ export const useSessionListMutations = ({
         onSuccess: () => {
             setActionError(null)
         },
-        onSettled: (_data, _error, variables) => {
-            invalidateAllSessionQueries(variables?.sessionId)
+        // D14: the new title is already on every row (onMutate) and the server keeps the order,
+        // so only a failure reads the lists again (to undo it)
+        onSettled: (_data, error, variables) => {
+            if (error) invalidateAllSessionQueries(variables?.sessionId)
         },
     })
 
@@ -264,8 +266,20 @@ export const useSessionListMutations = ({
         onSuccess: () => {
             setActionError(null)
         },
-        onSettled: (_data, _error, variables) => {
-            invalidateAllSessionQueries(variables?.sessionId)
+        // D14: the tags are already on the rows (onMutate); the tag filter's list may change.
+        // a failure reads everything again (to undo it)
+        onSettled: (_data, error, variables) => {
+            if (error) {
+                invalidateAllSessionQueries(variables?.sessionId)
+                return
+            }
+            // the tag filter's options, and any list filtered by tag (the row may join or leave)
+            void queryClient.invalidateQueries({
+                queryKey: ['sessions'],
+                predicate: (query) =>
+                    query.queryKey[1] === 'facets' ||
+                    JSON.stringify(query.queryKey).includes('"tag'),
+            })
         },
     })
 

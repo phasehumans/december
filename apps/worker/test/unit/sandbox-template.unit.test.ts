@@ -5,6 +5,7 @@ import { Template } from 'e2b'
 import {
     decemberDevTemplate,
     NPM_TOOLS,
+    PIP_TOOLS,
     TOOL_CHECK_COMMAND,
     TOOL_PACKAGES,
 } from '../../sandbox-template/template'
@@ -28,6 +29,11 @@ describe('P4: the tools of the sandbox image', () => {
         for (const tool of NPM_TOOLS) expect(tool).toMatch(/^[a-z]+@\d+$/)
     })
 
+    it('installs uv with pip, below version 1, for the plugins that start with uvx', () => {
+        expect(PIP_TOOLS).toEqual(['uv<1'])
+        expect(TOOL_CHECK_COMMAND).toContain('uvx --version')
+    })
+
     it('runs the installs as root in one step, then checks that each tool starts', async () => {
         const steps = await templateSteps()
         const step = steps.find((item) => item.type === 'RUN' && item.args[0]?.includes('ripgrep'))
@@ -35,7 +41,8 @@ describe('P4: the tools of the sandbox image', () => {
         const [command, user] = step!.args
         expect(user).toBe('root')
         expect(command).toMatch(/apt-get install -y --no-install-recommends [^&]* ripgrep jq &&/)
-        expect(command).toContain(`npm install -g ${NPM_TOOLS.join(' ')} && ${TOOL_CHECK_COMMAND}`)
+        expect(command).toContain(`npm install -g ${NPM_TOOLS.join(' ')} && pip install`)
+        expect(command).toContain(`'uv<1' && ${TOOL_CHECK_COMMAND}`)
         // the check is after both installs, so a missing tool fails the build
         expect(command!.indexOf(TOOL_CHECK_COMMAND)).toBeGreaterThan(
             command!.indexOf('npm install -g')
@@ -46,7 +53,7 @@ describe('P4: the tools of the sandbox image', () => {
     })
 
     it('checks every tool it adds, by the name the model is told', () => {
-        for (const name of ['rg', 'jq', 'bun', 'pnpm']) {
+        for (const name of ['rg', 'jq', 'bun', 'pnpm', 'uv']) {
             expect(TOOL_CHECK_COMMAND).toContain(`${name} --version`)
             expect(ENVIRONMENT_TOOL_NAMES as readonly string[]).toContain(name)
         }

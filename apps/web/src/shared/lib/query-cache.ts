@@ -1,6 +1,6 @@
 import { dehydrate, hydrate } from '@tanstack/react-query'
 
-import type { QueryClient } from '@tanstack/react-query'
+import type { QueryClient, QueryKey } from '@tanstack/react-query'
 
 /**
  * Standardized stale times across the client application.
@@ -23,13 +23,34 @@ export const GC_PRESETS = {
 
 export const DEFAULT_PERSIST_KEY = 'december_query_cache'
 
-export const DEFAULT_PERSIST_WHITELIST = [
-    'profile',
-    'settings',
-    'user-info',
-    'repositories',
-    'billing-plans',
-]
+/** what a reload shows at once, before the server answers: the account, the sidebar and Home */
+const PERSISTED_ROOTS = ['profile', 'quickinfo', 'billing-overview', 'github-repos']
+
+/** the short session lists (sidebar Recent, Home tabs) and their counts; no search results */
+const PERSISTED_SESSION_LIST_LIMIT = 20
+
+export const DEFAULT_PERSIST_WHITELIST = (key: QueryKey): boolean => {
+    const [root, second] = key
+    if (typeof root !== 'string') return false
+    if (PERSISTED_ROOTS.includes(root)) return true
+    if (root !== 'sessions') return false
+    if (second === 'counts') return key.length === 2
+    if (key.length !== 2 || !second || typeof second !== 'object') return false
+    const filters = second as { limit?: unknown; search?: unknown }
+    return (
+        !filters.search &&
+        typeof filters.limit === 'number' &&
+        filters.limit <= PERSISTED_SESSION_LIST_LIMIT
+    )
+}
+
+type PersistWhitelist = string[] | ((key: QueryKey) => boolean)
+
+const isPersisted = (key: QueryKey, whitelist: PersistWhitelist) => {
+    if (typeof whitelist === 'function') return whitelist(key)
+    const firstPart = key[0]
+    return typeof firstPart === 'string' && whitelist.includes(firstPart)
+}
 
 interface PersistedCachePayload {
     timestamp: number
@@ -53,7 +74,7 @@ const getStorage = (): Storage | null => {
 export const persistQueryCache = (
     queryClient: QueryClient,
     storageKey = DEFAULT_PERSIST_KEY,
-    whitelist = DEFAULT_PERSIST_WHITELIST
+    whitelist: PersistWhitelist = DEFAULT_PERSIST_WHITELIST
 ): void => {
     const storage = getStorage()
     if (!storage) {
@@ -66,8 +87,7 @@ export const persistQueryCache = (
                 if (query.state.status !== 'success') {
                     return false
                 }
-                const firstPart = query.queryKey[0]
-                return typeof firstPart === 'string' && whitelist.includes(firstPart)
+                return isPersisted(query.queryKey, whitelist)
             },
         })
 
@@ -168,18 +188,18 @@ export const resetUserQueryCache = (
 export const initQueryCachePersistence = (
     queryClient: QueryClient,
     storageKey = DEFAULT_PERSIST_KEY,
-    whitelist = DEFAULT_PERSIST_WHITELIST
+    whitelist: PersistWhitelist = DEFAULT_PERSIST_WHITELIST,
+    { restore = true }: { restore?: boolean } = {}
 ): (() => void) => {
-    // 1. Hydrate saved cache immediately
-    restoreQueryCache(queryClient, storageKey)
+    // 1. Hydrate saved cache immediately (the app restores it before its first render instead)
+    if (restore) restoreQueryCache(queryClient, storageKey)
 
     // 2. Debounce persistence writes
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
         if (event.type === 'updated' && event.query.state.status === 'success') {
-            const firstPart = event.query.queryKey[0]
-            if (typeof firstPart === 'string' && whitelist.includes(firstPart)) {
+            if (isPersisted(event.query.queryKey, whitelist)) {
                 if (debounceTimer) {
                     clearTimeout(debounceTimer)
                 }

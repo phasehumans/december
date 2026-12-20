@@ -45,8 +45,9 @@ export const CrewTable: React.FC<{
  * the whole crew at one long table, for the card under the prompt box. small: for phones, so all
  * seven fit at 360 px. clicks go through to the card
  */
-export const CrewBench: React.FC<{ small?: boolean; className?: string }> = ({
+export const CrewBench: React.FC<{ small?: boolean; greet?: boolean; className?: string }> = ({
     small = false,
+    greet = false,
     className,
 }) => (
     <div
@@ -66,6 +67,7 @@ export const CrewBench: React.FC<{ small?: boolean; className?: string }> = ({
                 <CrewFace
                     key={role}
                     role={role}
+                    greet={greet}
                     className={small ? '-mx-[7px] h-[51px] w-[51px]' : '-mx-2.5'}
                 />
             ))}

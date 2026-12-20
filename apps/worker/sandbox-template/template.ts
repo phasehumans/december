@@ -90,6 +90,8 @@ const NODE_DIST = `https://nodejs.org/dist/v${NODE_VERSION}`
 
 /** where Chromium lives, readable by every user of the sandbox */
 const BROWSERS_PATH = '/opt/ms-playwright'
+/** Playwright's Chromium at a path that stays the same over Playwright versions */
+export const CHROMIUM_LINK = '/usr/local/bin/chromium'
 
 /**
  * The December desktop (Computer tab): TigerVNC's Xvnc as the X screen and VNC server, the
@@ -148,8 +150,15 @@ export const TOOL_PACKAGES = ['oathtool', 'ripgrep', 'jq']
  */
 export const NPM_TOOLS = ['bun@1', 'pnpm@10']
 
+/**
+ * uv, for the plugins whose MCP servers start with uvx or uv run (Fetch, SQLite, AWS, Redis...).
+ * pip installs it for every user into /usr/local/bin. Below 1, so a rebuild keeps the same flags
+ */
+export const PIP_TOOLS = ['uv<1']
+
 /** a tool that did not install fails the build of the template, not a run weeks later */
-export const TOOL_CHECK_COMMAND = 'rg --version && jq --version && bun --version && pnpm --version'
+export const TOOL_CHECK_COMMAND =
+    'rg --version && jq --version && bun --version && pnpm --version && uv --version && uvx --version'
 
 /** F5: the default ls colours with folders anyone can write to (ow, tw) in plain bold blue */
 const DIRCOLORS_COMMAND = [
@@ -210,6 +219,10 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
             `npm install -g playwright@${PLAYWRIGHT_VERSION}`,
             `PLAYWRIGHT_BROWSERS_PATH=${BROWSERS_PATH} npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium`,
             `chmod -R a+rX ${BROWSERS_PATH}`,
+            // one fixed path to Playwright's Chromium, for the browser plugins (Playwright,
+            // Chrome DevTools) that start their own headless browser
+            `ln -sfn "$(ls -d ${BROWSERS_PATH}/chromium-*/chrome-linux*/chrome | head -n 1)" ${CHROMIUM_LINK}`,
+            `test -x ${CHROMIUM_LINK}`,
             // the worker's commands do not get the template's env, so playwright looks in its
             // default place (~/.cache/ms-playwright): point that at the shared copy, for both users
             `mkdir -p /home/user/.cache /root/.cache`,
@@ -228,6 +241,8 @@ export const decemberDevTemplate = Template({ fileContextPath: here })
             `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${DESKTOP_PACKAGES.join(' ')} ${TERMINAL_PACKAGES.join(' ')} ${TOOL_PACKAGES.join(' ')}`,
             'rm -rf /var/lib/apt/lists/*',
             `npm install -g ${NPM_TOOLS.join(' ')}`,
+            // Ubuntu 24.04 keeps its python for apt (PEP 668); uv is one binary and touches none of it
+            `pip install --no-cache-dir --break-system-packages ${PIP_TOOLS.map((tool) => `'${tool}'`).join(' ')}`,
             TOOL_CHECK_COMMAND,
             // Geist, the font of the windows (WL-A), and Geist Mono for the terminal
             `cd /tmp && npm pack geist@${GEIST_VERSION} >/dev/null && tar xzf geist-${GEIST_VERSION}.tgz`,

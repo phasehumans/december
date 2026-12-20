@@ -1,4 +1,24 @@
-import { copyCell, getClusterWidth, graphemeClusters, resetCell } from './cell'
+import {
+    copyCell,
+    getClusterWidth,
+    getWidthProfile,
+    graphemeClusters,
+    perCodePointChar,
+    resetCell,
+} from './cell'
+
+/** Format characters that draw nothing and that terminals give different widths */
+function isInvisibleFormat(code: number): boolean {
+    return (
+        code === 0xad ||
+        code === 0x200b ||
+        code === 0x200e ||
+        code === 0x200f ||
+        (code >= 0x202a && code <= 0x202e) ||
+        (code >= 0x2060 && code <= 0x2069) ||
+        code === 0xfeff
+    )
+}
 
 import type { Cell, CellStyle } from './types'
 
@@ -54,9 +74,10 @@ export class ScreenBuffer {
     ): { x: number; y: number } {
         let x = startX
         let y = startY
+        const perCodePoint = getWidthProfile().perCodePoint
 
         // One cell per grapheme cluster, so ZWJ emoji and flags take the columns the terminal draws
-        for (const char of graphemeClusters(text)) {
+        for (let char of graphemeClusters(text)) {
             if (char === '\r') {
                 continue
             }
@@ -70,21 +91,39 @@ export class ScreenBuffer {
                 break
             }
 
+            const first = char.charCodeAt(0)
+            // A raw control character would move the terminal's cursor or change its state, so
+            // none is ever stored in a cell. A tab that was not expanded is one space.
+            if (first === 0x09) char = ' '
+            else if (first < 0x20 || (first >= 0x7f && first < 0xa0)) continue
+            else if (isInvisibleFormat(first)) continue
+
             const w = getClusterWidth(char)
+            if (perCodePoint && first >= 0x200c) {
+                // Emoji selectors and joiners are left out; half of a flag is its letter
+                char = perCodePointChar(char)
+                if (!char) continue
+            }
             if (w === 0) {
-                // Zero-width combining mark: attach to previous cell if exists
-                if (x > 0 && this.isInBounds(x - 1, y)) {
-                    const prev = this.get(x - 1, y)
-                    if (prev) {
-                        prev.char += char
-                    }
+                // Zero-width combining mark: attach to the character before it, if there is one
+                let px = x - 1
+                while (
+                    px > 0 &&
+                    this.isInBounds(px, y) &&
+                    this.cells[this.getIndex(px, y)]!.width === 0
+                ) {
+                    px -= 1
+                }
+                if (px >= 0 && this.isInBounds(px, y)) {
+                    const prev = this.cells[this.getIndex(px, y)]!
+                    if (prev.char && prev.char !== ' ') prev.char += char
                 }
                 continue
             }
 
-            if (w === 2) {
-                // If wide character cannot fit in current line, wrap or stop
-                if (x + 1 >= this.width) {
+            if (w >= 2) {
+                // If the wide character cannot fit in the current line, wrap or stop
+                if (x + w > this.width) {
                     y += 1
                     x = startX
                     if (y >= this.height) break
@@ -92,7 +131,7 @@ export class ScreenBuffer {
                 if (this.isInBounds(x, y)) {
                     const cell = this.cells[this.getIndex(x, y)]!
                     cell.char = char
-                    cell.width = 2
+                    cell.width = w
                     cell.fg = style?.fg
                     cell.bg = style?.bg
                     cell.bold = style?.bold
@@ -102,8 +141,9 @@ export class ScreenBuffer {
                     cell.inverse = style?.inverse
                     cell.strikethrough = style?.strikethrough
 
-                    if (this.isInBounds(x + 1, y)) {
-                        const contCell = this.cells[this.getIndex(x + 1, y)]!
+                    for (let k = 1; k < w; k++) {
+                        if (!this.isInBounds(x + k, y)) break
+                        const contCell = this.cells[this.getIndex(x + k, y)]!
                         contCell.char = ''
                         contCell.width = 0
                         contCell.fg = style?.fg
@@ -116,7 +156,7 @@ export class ScreenBuffer {
                         contCell.strikethrough = undefined
                     }
                 }
-                x += 2
+                x += w
             } else {
                 if (x >= this.width) {
                     y += 1

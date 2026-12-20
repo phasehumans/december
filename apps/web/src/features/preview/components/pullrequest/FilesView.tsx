@@ -26,6 +26,7 @@ import type {
 
 import {
     pullRequestKey,
+    usePullRequestTarget,
     usePullRequestWrite,
     writeErrorOf,
 } from '@/features/preview/hooks/usePullRequestReview'
@@ -293,12 +294,13 @@ export const FilesView: React.FC<FilesViewProps> = ({
         }
     }, [isReviewOpen])
 
-    const filesKey = pullRequestKey(sessionId, 'files')
+    const target = usePullRequestTarget(sessionId)
+    const filesKey = pullRequestKey(target, 'files')
     const viewedWrite = usePullRequestWrite(sessionId, (input: { path: string; viewed: boolean }) =>
-        pullRequestReviewAPI.setViewed(sessionId, input.path, input.viewed)
+        pullRequestReviewAPI.setViewed(target, input.path, input.viewed)
     )
     const commentNowWrite = usePullRequestWrite(sessionId, (input: Draft) =>
-        pullRequestReviewAPI.review(sessionId, {
+        pullRequestReviewAPI.review(target, {
             event: 'COMMENT',
             commitId: files.headSha ?? detail.headSha,
             comments: [

@@ -20,6 +20,11 @@ export interface CommandInfo {
 // the cli lists the commands in this order
 export const COMMAND_LIST = [
     {
+        name: 'agents',
+        description: 'See and answer every December session',
+        shortDescription: 'All sessions',
+    },
+    {
         name: 'btw',
         description: 'Ask a side question. It is not saved.',
         shortDescription: 'Side question',

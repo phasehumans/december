@@ -5,9 +5,11 @@ import {
     getCleanProviderDisplayName,
     pausesAfterStop,
     readSessionEffort,
+    readSessionSwitches,
     readStopRequest,
     runMarkKey,
 } from '@december/shared'
+import { AGENT_JOB_RETENTION } from '@december/shared/queue'
 import { Queue, Worker, Job } from 'bullmq'
 import Redis from 'ioredis'
 import jwt from 'jsonwebtoken'
@@ -36,6 +38,7 @@ import { readPreviousStatus, runMachineStart } from './machine-start'
 import { createMachineStartDeps } from './machine-start-deps'
 import { retrySessionPush } from './push-retry'
 import { createRunTracker, queueContinueRun, shutdownRuns } from './run-handoff'
+import { loadRunSecrets } from './run-secrets'
 import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steering'
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
 import { IdleSandboxSweeper } from './sandbox-limits'
@@ -56,7 +59,7 @@ import { WakeUpSweeper } from './wake-up-sweeper'
 import { backUpBeforeStop, waitForStoppedRun } from './work-backup'
 
 import type { RunSteering } from './run-steering'
-import type { RunStop } from './run-stop'
+import type { RunStop, RunStopReason } from './run-stop'
 import type { LLMProvider } from '@december/providers'
 
 if (process.env.NODE_ENV === 'production' && !process.env.REDIS_URL) {
@@ -83,7 +86,10 @@ redisConnection.on('error', (err: any) => {
 const steeringStore = createRedisSteeringStore(() => redisConnection)
 let agentJobsQueue: Queue | null = null
 const getAgentJobsQueue = () => {
-    agentJobsQueue ??= new Queue('agent_jobs', { connection: redisConnection })
+    agentJobsQueue ??= new Queue('agent_jobs', {
+        connection: redisConnection,
+        defaultJobOptions: AGENT_JOB_RETENTION,
+    })
     return agentJobsQueue
 }
 
@@ -98,8 +104,7 @@ const activeRuns = createRunTracker()
 export const worker = new Worker(
     'agent_jobs',
     async (job: Job) => {
-        const { sessionId, userId, taskType, prUrl, gitToken, reviewId, secrets, model, provider } =
-            job.data
+        const { sessionId, userId, taskType, prUrl, gitToken, reviewId, model, provider } = job.data
         const billingSource = normalizeBillingSource(job.data.billingSource)
         const effectiveTaskType = taskType || job.name
 
@@ -170,7 +175,8 @@ export const worker = new Worker(
                         userId,
                         sandboxId: typeof sandboxId === 'string' ? sandboxId : null,
                         previousStatus: readPreviousStatus(job.data.previousStatus),
-                        secrets: Array.isArray(secrets) ? secrets : undefined,
+                        // read from the database here: the job holds no values (K1-A)
+                        secrets: await loadRunSecrets(job.data),
                     },
                     createMachineStartDeps(() => redisConnection)
                 )
@@ -294,7 +300,7 @@ export const worker = new Worker(
         let runStarted = false
         // the run was stopped before the agent started (a stop while the job waited in the
         // queue or ran its checks): the run ends as stopped, and no sandbox is started for it
-        const endStoppedBeforeStart = async (reason: 'user' | 'limit') => {
+        const endStoppedBeforeStart = async (reason: RunStopReason) => {
             console.log(
                 `[WORKER ENGINE] Session '${sessionId}' was stopped before job #${job.id} started. The agent does not start.`
             )
@@ -377,10 +383,26 @@ export const worker = new Worker(
                         const {
                             userMessageSequence: _sequence,
                             attachments: _attachments,
+                            // a job queued before K1-A held secret values: the next run reads
+                            // them from the database, so no value goes back into redis
+                            secrets: _secrets,
                             ...sameRun
                         } = job.data
+                        // the + menu switches as saved now: one changed during this run holds
+                        // for the next (P3-a). a failed read keeps the switches of this run
+                        const switches = await prisma.sessionSettings
+                            .findUnique({ where: { sessionId }, select: { config: true } })
+                            .then((row) => readSessionSwitches(row?.config))
+                            .catch((error: unknown) => {
+                                console.warn(
+                                    `[WORKER ENGINE] could not read the switches of '${sessionId}'`,
+                                    error
+                                )
+                                return {}
+                            })
                         await getAgentJobsQueue().add('run_agent', {
                             ...sameRun,
+                            ...switches,
                             // the session is already marked for this run
                             runId: nextRunId,
                             prompt: last.prompt,
@@ -597,6 +619,8 @@ export const worker = new Worker(
             console.log(
                 `[WORKER ENGINE] Acquiring the sandbox for session '${sessionId}' (userId: '${userId || 'anonymous'}')...`
             )
+            // the job holds no secret values (K1-A): they are read and opened here
+            const secrets = await loadRunSecrets(job.data)
             const provisionResult = await E2BSandboxService.acquireSessionSandbox({
                 sessionId,
                 userId,
@@ -607,6 +631,10 @@ export const worker = new Worker(
             )
             // the session moved from Starting to Running: the lists hear it at once (R2)
             await E2BSandboxService.announceSessionStatus({ sessionId })
+            // a stop while the sandbox started: the agent does not start, so the stop is
+            // not held behind the setup of the run (checkpoint, plugins, MCP servers)
+            const stoppedWhileStarting = stop.stoppedBy()
+            if (stoppedWhileStarting) return await endStoppedBeforeStart(stoppedWhileStarting)
 
             // the api the agent in the sandbox calls back, from SERVER_URL
             const serverUrl = process.env.SERVER_URL?.trim()
@@ -707,6 +735,8 @@ export const worker = new Worker(
     {
         connection: redisConnection,
         concurrency: 5,
+        // a job queued with no retention of its own (an older server) is not kept for good
+        ...AGENT_JOB_RETENTION,
     }
 )
 

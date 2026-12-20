@@ -21,6 +21,10 @@ import { isOwnKeysTarget } from '@/features/navigation/hooks/useAppShortcuts'
 import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useArtifactsCount } from '@/features/preview/hooks/useSessionArtifacts'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
+import {
+    pullRequestListOf,
+    useSessionPullRequests,
+} from '@/features/preview/hooks/useSessionPullRequests'
 import { useUnseenTabCounts } from '@/features/preview/hooks/useUnseenTabCounts'
 import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
 import { recallSessionTab, rememberSessionTab } from '@/features/preview/lib/workspaceLayout'
@@ -131,37 +135,30 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     // the phone tabs read the same list (WorkspaceScreen passes the session id)
     const artifactCount = useArtifactsCount(sessionId)
     const workspaceCounts = useWorkspaceCounts()
+    // T2-B: "Pull requests" with a count, like Artifacts. the count is the session's pull
+    // requests (an older server sends only the newest)
+    const prSessionId = previewSession?.previewId || projectId || undefined
+    const sessionPullRequests = useSessionPullRequests(prSessionId)
+    const pullRequestCount = pullRequestListOf(sessionPullRequests.data, pullRequest).length
     const tabCounts = React.useMemo(
         () => ({
             ...(workspaceCounts.changes > 0 ? { changes: String(workspaceCounts.changes) } : {}),
             ...(artifactCount > 0 ? { artifacts: String(artifactCount) } : {}),
+            ...(pullRequestCount > 0 ? { pull_requests: String(pullRequestCount) } : {}),
         }),
-        [workspaceCounts.changes, artifactCount]
+        [workspaceCounts.changes, artifactCount, pullRequestCount]
     )
-    const availablePrs = React.useMemo(() => {
-        if (!pullRequest) return []
-        return [
-            {
-                id: 'pull_requests' as const,
-                label: pullRequest.prNumber ? `PR #${pullRequest.prNumber}` : 'PR',
-            },
-        ]
-    }, [pullRequest])
+    const availablePrs = React.useMemo(
+        () => [{ id: 'pull_requests' as const, label: 'Pull requests' }],
+        []
+    )
 
-    // a fixed set: Changes, Artifacts, Computer, Editor, Terminal, and the PR when the
-    // session has one
+    // a fixed set (T1-A): Changes, Artifacts, Computer, Editor, Terminal, Pull requests
     const openTabs = React.useMemo<WorkspaceTabId[]>(
-        () => [
-            'changes',
-            'artifacts',
-            'desktop',
-            'editor',
-            'shell',
-            ...(pullRequest ? (['pull_requests'] as const) : []),
-        ],
-        [pullRequest]
+        () => ['changes', 'artifacts', 'desktop', 'editor', 'shell', 'pull_requests'],
+        []
     )
-    // a tab that left the set (the PR) gives way to Changes
+    // a remembered tab that is not in the set gives way to Changes
     const shownTab: WorkspaceTabId = openTabs.includes(activeTab) ? activeTab : 'changes'
 
     React.useEffect(() => {
@@ -188,7 +185,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     )
     const showComputer = React.useCallback(() => setActiveTab('desktop'), [])
     // the id the Computer tab knows its session by
-    const computerId = previewSession?.previewId || projectId || sessionId || ''
+    const computerId = projectId || previewSession?.previewId || sessionId || ''
     // AS1-B: a click on the Computer tab only shows it. A paused computer shows Resume; only
     // Test the app and Open on the computer (computerOpen.ts) wake it
     const pickTab = React.useCallback((tab: WorkspaceTabId) => setActiveTab(tab), [])
@@ -228,15 +225,13 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         scroller.toggleAttribute('data-scrolled', scroller.scrollTop > 2)
     }, [])
 
-    // a pull request row, a chat row or the /diff command asked for a tab. the pull request
-    // tab waits until the session's pull request is loaded. on a phone the phone tabs show
-    // Changes, Artifacts, the Editor and the Terminal, so they take those requests
-    const hasPullRequest = Boolean(pullRequest)
+    // a pull request row, a chat row or the /diff command asked for a tab. on a phone the
+    // phone tabs show Changes, Artifacts, the Editor and the Terminal, so they take those
+    // requests
     React.useEffect(() => {
         const applyRequest = () => {
             const requested = peekWorkspaceTabRequest()
             if (!requested) return
-            if (requested === 'pull_requests' && !hasPullRequest) return
             if (requested !== 'pull_requests' && readIsPhone()) return
             // the Chat tab is a phone tab: on a desktop the chat is always beside
             if (requested === 'chat') {
@@ -279,7 +274,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         }
         applyRequest()
         return onWorkspaceTabRequest(applyRequest)
-    }, [hasPullRequest])
+    }, [])
 
     return (
         // P1-B: the workspace is a rounded panel on the page, apart from the chat
@@ -313,14 +308,13 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                         sessionId={sessionId}
                         machineStatus={machine.status}
                         lastStep={agentOnScreen.lastStep}
-                        tab={shownTab}
                         onOpen={showComputer}
                     />
                 )}
 
                 <div className={shownTab === 'desktop' ? SHOWN_TAB_CLASS : 'hidden'}>
                     <DesktopWorkspace
-                        sessionId={previewSession?.previewId || projectId || undefined}
+                        sessionId={projectId || previewSession?.previewId || undefined}
                         isGenerating={isGenerating}
                         iframeRef={iframeRef}
                         previewUrl={previewSession?.previewUrl}
@@ -346,7 +340,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
 
             <div className={shownTab === 'shell' ? SHOWN_TAB_CLASS : 'hidden'}>
                 <TerminalWorkspace
-                    previewSessionId={previewSession?.previewId || projectId}
+                    previewSessionId={projectId || previewSession?.previewId}
                     generatedFiles={generatedFiles}
                     machineStatus={machine.status}
                     onResume={handleResume}
@@ -371,7 +365,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
             {shownTab === 'pull_requests' && (
                 <div className={SHOWN_TAB_CLASS}>
                     <PullRequestsWorkspace
-                        sessionId={previewSession?.previewId || projectId || undefined}
+                        sessionId={projectId || previewSession?.previewId || undefined}
                         branch={sessionBranch}
                         onSendToChat={onSendToChat}
                     />
@@ -381,7 +375,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
             {/* kept in the page while other tabs show, so unsaved text stays */}
             <div className={shownTab === 'editor' ? SHOWN_TAB_CLASS : 'hidden'}>
                 <LazyEditorWorkspace
-                    sessionId={previewSession?.previewId || projectId || undefined}
+                    sessionId={projectId || previewSession?.previewId || undefined}
                     request={editorRequest}
                     isVisible={shownTab === 'editor'}
                     machineStatus={machine.status}

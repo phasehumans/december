@@ -2,8 +2,6 @@
   <img src="./apps/web/assets/logo.svg" alt="december" width="80" height="80" />
 </p>
 
-<h1 align="center">December</h1>
-
 <p align="center">
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <b>Русский</b> | <a href="README.mr.md">मराठी</a>
 </p>
@@ -15,7 +13,7 @@ December является более совершенным агентом дл�
 </p>
 
 - **Любая модель.** Подключите подписку, за которую вы уже платите (Claude, ChatGPT, GitHub Copilot, Gemini или Amazon Q Developer), или используйте свои API-ключи от более чем 40 провайдеров. Также можно купить кредиты December.
-- **Работа в облаке.** Каждая сессия работает в песочнице с живым предпросмотром приложения.
+- **Свой компьютер.** В December Cloud у каждой сессии есть рабочий стол Linux с Chrome. December запускает ваше приложение и прокликивает его. Вы смотрите на это вживую, в режиме только для просмотра.
 - **Отмена любого хода.** December сохраняет ваши файлы на каждом ходу. Чтобы вернуться назад, выполните `/rewind`.
 - **Запуск из GitHub.** Оставьте комментарий к issue или pull request, и December начнёт работу.
 - **Разделение больших задач.** Вспомогательные агенты выполняют подзадачи одновременно.
@@ -47,7 +45,7 @@ December является более совершенным агентом дл�
 
 3. Введите `/login`, чтобы подключить модель. Затем скажите December, что сделать.
 
-Подробнее читайте в [документации](https://trydecember.com/docs/): [Быстрый старт](https://trydecember.com/docs/quickstart/), [Справочник по CLI](https://trydecember.com/docs/cli/), [Провайдеры моделей](https://trydecember.com/docs/integrations/) и [Безопасность](https://trydecember.com/docs/security/).
+Подробнее читайте в [документации](https://trydecember.com/docs/).
 
 ### Обратная связь и ошибки
 

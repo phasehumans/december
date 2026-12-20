@@ -28,30 +28,50 @@ const reply = (data: unknown, status = 200) =>
         headers: { 'Content-Type': 'application/json' },
     })
 
-const event = (id: string, overrides: Record<string, unknown> = {}) => ({
-    id,
-    model: 'gpt-4o',
-    inputTokens: 60,
-    outputTokens: 40,
-    totalTokens: 1500,
-    costInCents: 12.345,
-    billingSource: 'CREDITS',
-    periodStart: '2026-03-11T10:00:00.000Z',
-    periodEnd: '2026-03-11T10:00:00.000Z',
-    metadata: null,
-    createdAt: '2026-03-11T10:00:00.000Z',
-    session: { title: `run ${id}` },
-    ...overrides,
-})
+/** one row of the list: a session with all its calls summed (group=session) */
+const event = (id: string, overrides: Record<string, unknown> = {}) => {
+    const model = (overrides.model as string) ?? 'gpt-4o'
+    const billingSource = (overrides.billingSource as string) ?? 'CREDITS'
+    return {
+        key: `s:${id}`,
+        sessionId: `session-${id}`,
+        title: `run ${id}`,
+        type: null,
+        source: 'session',
+        day: '2026-03-11',
+        lastAt: '2026-03-11T10:00:00.000Z',
+        model,
+        modelLabel: null,
+        otherModels: 0,
+        totalTokens: 1500,
+        costInCents: 12.345,
+        ownKeyOnly: billingSource === 'OWN_KEY',
+        calls: 1,
+        dailyCalls: null,
+        parts: [
+            {
+                kind: 'agent',
+                model,
+                modelLabel: overrides.modelLabel ?? null,
+                billingSource,
+                totalTokens: 1500,
+                costInCents: 12.345,
+                calls: 1,
+                subagents: 0,
+            },
+        ],
+        ...overrides,
+    }
+}
 
-/** a range of `total` events: each request gets the page it asks for */
+/** a range of `total` rows: each request gets the page it asks for */
 const rangeOf = (total: number, make = (index: number) => event(`e${index + 1}`)) => {
     const all = Array.from({ length: total }, (_, index) => make(index))
     return (query: URLSearchParams) => {
         const limit = Number(query.get('limit'))
         const offset = Number(query.get('offset'))
         return reply({
-            events: all.slice(offset, offset + limit),
+            groups: all.slice(offset, offset + limit),
             total,
             limit,
             offset,
@@ -103,6 +123,8 @@ describe('usage page: rows', () => {
         await view.findAllByText('run e1')
         expect(lastCall().get('limit')).toBe('10')
         expect(lastCall().get('offset')).toBe('0')
+        // one row for each session, not one for each model call
+        expect(lastCall().get('group')).toBe('session')
         // $0.12345 shows as $0.12 on the desktop and the phone row
         expect(view.getAllByText('$0.12').length).toBe(6)
         // a row the server sent no model name for shows the model id
@@ -111,7 +133,13 @@ describe('usage page: rows', () => {
 
     test('a daily AI search row says how many searches it has', async () => {
         historyReply = rangeOf(1, () =>
-            event('s1', { session: null, metadata: { type: 'search-filters', calls: 3 } })
+            event('s1', {
+                sessionId: null,
+                title: null,
+                source: 'daily',
+                type: 'search-filters',
+                dailyCalls: 3,
+            })
         )
         const view = renderUsage()
         await waitFor(() => expect(view.getAllByText('AI search (3 searches)').length).toBe(2))
@@ -145,7 +173,7 @@ describe('usage page: rows', () => {
     test('a range with nothing in it shows the empty chart and no list or pager', async () => {
         historyReply = () =>
             reply({
-                events: [],
+                groups: [],
                 total: 0,
                 limit: 10,
                 offset: 0,
@@ -246,5 +274,114 @@ describe('usage page: page size and pager', () => {
         const model = view.getAllByText('some-very-long-model-name-v2')[0]!
         expect(model.className).toContain('truncate')
         expect(model.parentElement?.className).toContain('min-w-0')
+    })
+})
+
+describe('usage page: one row for each session (G1-A)', () => {
+    const session = event('big', {
+        title: 'Fix the login',
+        model: 'claude-opus-5-5',
+        modelLabel: 'Claude Opus 5.5',
+        otherModels: 2,
+        costInCents: 46,
+        calls: 7,
+        parts: [
+            {
+                kind: 'agent',
+                model: 'claude-opus-5-5',
+                modelLabel: 'Claude Opus 5.5',
+                billingSource: 'CREDITS',
+                totalTokens: 300,
+                costInCents: 30,
+                calls: 3,
+                subagents: 0,
+            },
+            {
+                kind: 'subagent',
+                model: 'claude-sonnet-5-5',
+                modelLabel: 'Claude Sonnet 5.5',
+                billingSource: 'CREDITS',
+                totalTokens: 200,
+                costInCents: 8,
+                calls: 2,
+                subagents: 2,
+            },
+            {
+                kind: 'compaction',
+                model: 'claude-opus-5-5',
+                modelLabel: 'Claude Opus 5.5',
+                billingSource: 'CREDITS',
+                totalTokens: 100,
+                costInCents: 6,
+                calls: 1,
+                subagents: 0,
+            },
+            {
+                kind: 'search',
+                model: 'claude-haiku-5-5',
+                modelLabel: 'Claude Haiku 5.5',
+                billingSource: 'CREDITS',
+                totalTokens: 100,
+                costInCents: 2,
+                calls: 1,
+                subagents: 0,
+            },
+        ],
+    })
+
+    test('the row shows the model with the most cost and how many more', async () => {
+        historyReply = rangeOf(1, () => session)
+        const view = renderUsage()
+        await waitFor(() => expect(view.getAllByText('Claude Opus 5.5 +2').length).toBe(2))
+        expect(view.getAllByText('$0.46').length).toBe(2)
+        // the title goes to the session
+        const link = view.getAllByText('Fix the login')[0]!.closest('a')
+        expect(link?.getAttribute('href')).toBe('/sessions/session-big')
+    })
+
+    test('a click opens the split by kind, and a second click closes it', async () => {
+        historyReply = rangeOf(1, () => session)
+        const view = renderUsage()
+        await view.findAllByText('Claude Opus 5.5 +2')
+        expect(view.queryByText('Subagents (2)')).toBeNull()
+        const row = view
+            .getAllByRole('button', { expanded: false })
+            .find((el) => el.textContent?.includes('Fix the login'))!
+        fireEvent.click(row)
+        await waitFor(() => expect(view.getAllByText('Subagents (2)').length).toBeGreaterThan(0))
+        expect(view.getAllByText('Agent').length).toBeGreaterThan(0)
+        expect(view.getAllByText('Compaction').length).toBeGreaterThan(0)
+        expect(view.getAllByText('Web search').length).toBeGreaterThan(0)
+        expect(view.getAllByText('$0.08').length).toBeGreaterThan(0)
+        fireEvent.click(row)
+        await waitFor(() => expect(view.queryByText('Subagents (2)')).toBeNull())
+    })
+
+    test('a row with one kind of call does not open', async () => {
+        const view = renderUsage()
+        await view.findAllByText('run e1')
+        expect(
+            view
+                .queryAllByRole('button', { expanded: false })
+                .some((el) => el.textContent?.includes('run e1'))
+        ).toBe(false)
+    })
+
+    test('rows with no session say what they are', async () => {
+        historyReply = rangeOf(
+            3,
+            (i) =>
+                [
+                    event('c', { sessionId: null, title: 'Write tests', source: 'cli' }),
+                    event('t', { sessionId: null, title: null, source: 'terminal' }),
+                    event('o', { sessionId: null, title: null, source: 'other' }),
+                ][i]!
+        )
+        const view = renderUsage()
+        await waitFor(() => expect(view.getAllByText('Write tests').length).toBe(2))
+        expect(view.getAllByText('Terminal').length).toBe(2)
+        expect(view.getAllByText('Deleted sessions').length).toBe(2)
+        // no link for a row that has no cloud session
+        expect(view.getAllByText('Write tests')[0]!.closest('a')).toBeNull()
     })
 })

@@ -1,4 +1,5 @@
 import { THEME } from '../../theme'
+import { flashOnChange } from '../motion'
 import { drawText } from '../ui'
 
 import { MenuFooterView } from './menu-footer-view'
@@ -467,6 +468,8 @@ export const McpMenuView = {
                 const isSelected = actualIndex === safeIndex
                 const confirming = props.confirmDeleteName === s.name
                 const mark = toggleMark(isServerOn(s))
+                // N1: the mark is white for two frames after the server is turned on or off
+                mark.color = flashOnChange(`mcp:${s.name}`, mark.char, Date.now(), mark.color)
 
                 drawText(buffer, isSelected ? `${THEME.glyphs.selector} ` : '  ', {
                     x,

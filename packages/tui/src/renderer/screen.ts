@@ -1,9 +1,22 @@
 import { ScreenBuffer } from './buffer'
+import { setWidthProfile } from './cell'
 import { computeDiff } from './diff'
 import { findScrollMove, hashRows, scrollMoveSequence } from './scroll'
 import { TerminalController } from './terminal'
+import {
+    profileFromColumns,
+    takeCursorReports,
+    WIDTH_PROBE_REPLIES,
+    widthProbeSequence,
+} from './width-probe'
 
 import type { CellStyle, CursorPosition, DiffOptions, DifferentialScreenOptions } from './types'
+
+/** Mouse wheel reports, bracketed paste, focus reports on; wrap at the right edge off */
+const SCREEN_MODES_ON = '\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[?7l'
+const SCREEN_MODES_OFF =
+    '\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1007l\x1b[?2004l\x1b[?1004l\x1b[?7h'
+const WIDTH_PROBE_TIMEOUT_MS = 2000
 
 export class DifferentialScreen {
     readonly terminal: TerminalController
@@ -17,7 +30,14 @@ export class DifferentialScreen {
     private frontHashes: Int32Array | null = null
     private cursor?: CursorPosition
     private forceFullRedraw = false
+    /** The next frame erases the terminal first: its content is not what the front buffer says */
+    private eraseOnNextFrame = false
     private isRunning = false
+    /** Cursor reports still expected from the width probe; null when no probe is waiting */
+    private probeColumns: number[] | null = null
+    private probeCarry = ''
+    private probeTimer: ReturnType<typeof setTimeout> | null = null
+    private readonly widthProfileListeners = new Set<() => void>()
     private unsubscribeResize?: () => void
     private readonly resizeListeners = new Set<(cols: number, rows: number) => void>()
 
@@ -59,7 +79,10 @@ export class DifferentialScreen {
         // 1000 + 1006: report wheel ticks as SGR mouse events so they never reach the
         // arrow-key handler (prompt history). Plain drag-select then needs Shift+drag.
         // 1004: focus in/out reports, so notifications stay quiet while the user looks (#617)
-        this.terminal.write('\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h')
+        // ?7l: no wrap at the right edge, so a row the terminal draws wider than December
+        // counts is cut there and cannot spill into the next row
+        this.terminal.write(SCREEN_MODES_ON)
+        this.startWidthProbe()
 
         this.unsubscribeResize = this.terminal.onResize((cols, rws) => {
             this.handleResize(cols, rws)
@@ -67,6 +90,7 @@ export class DifferentialScreen {
 
         // Initial clear and full draw
         this.forceFullRedraw = true
+        this.eraseOnNextFrame = true
         this.backBuffer.clear()
         this.render()
     }
@@ -80,14 +104,16 @@ export class DifferentialScreen {
             this.unsubscribeResize = undefined
         }
 
-        this.terminal.write('\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1007l\x1b[?2004l\x1b[?1004l')
+        this.endWidthProbe()
+        this.terminal.write(SCREEN_MODES_OFF)
         this.terminal.cleanup()
     }
 
     /** Temporarily leaves alt-screen & raw mode so an interactive child command can use the TTY */
     suspend(): void {
         if (!this.isRunning) return
-        this.terminal.write('\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1007l\x1b[?2004l\x1b[?1004l')
+        this.endWidthProbe()
+        this.terminal.write(SCREEN_MODES_OFF)
         this.terminal.disableRawMode()
         this.terminal.showCursor()
         this.terminal.exitAlternateScreen()
@@ -99,10 +125,87 @@ export class DifferentialScreen {
         this.terminal.enterAlternateScreen()
         this.terminal.hideCursor()
         this.terminal.enableRawMode()
-        this.terminal.write('\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h')
+        this.terminal.write(SCREEN_MODES_ON)
         this.forceFullRedraw = true
+        this.eraseOnNextFrame = true
         this.backBuffer.clear()
         this.render()
+    }
+
+    /**
+     * Makes the next frame erase the terminal and draw every cell. For when the terminal may
+     * show something the front buffer does not know about: stray output from another program,
+     * text the terminal drew wider than counted, or a whole new screen (another session).
+     */
+    invalidate(): void {
+        this.forceFullRedraw = true
+        this.eraseOnNextFrame = true
+        this.frontHashes = null
+    }
+
+    /** Calls `listener` when the measured column rules of the terminal change */
+    onWidthProfileChange(listener: () => void): () => void {
+        this.widthProfileListeners.add(listener)
+        return () => {
+            this.widthProfileListeners.delete(listener)
+        }
+    }
+
+    /**
+     * Asks the terminal how many columns it gives to joined emoji, combining marks and Indic
+     * text (see width-probe.ts). The answers come in as input: the owner of stdin passes
+     * each chunk through takeProbeReplies().
+     */
+    private startWidthProbe(): void {
+        const forced = process.env.DECEMBER_WIDTHS
+        if (forced === 'codepoint' || forced === 'cluster') {
+            setWidthProfile({ perCodePoint: forced === 'codepoint' })
+            return
+        }
+        if (
+            forced === 'off' ||
+            process.env.NODE_ENV === 'test' ||
+            !this.terminal.stdout?.isTTY ||
+            !this.terminal.stdin?.isTTY
+        ) {
+            return
+        }
+        this.probeColumns = []
+        this.probeCarry = ''
+        this.terminal.write(widthProbeSequence())
+        // A terminal that does not answer must not make later key input look like a reply
+        this.probeTimer = setTimeout(() => this.endWidthProbe(), WIDTH_PROBE_TIMEOUT_MS)
+        this.probeTimer.unref?.()
+    }
+
+    private endWidthProbe(): void {
+        this.probeColumns = null
+        this.probeCarry = ''
+        if (this.probeTimer) {
+            clearTimeout(this.probeTimer)
+            this.probeTimer = null
+        }
+    }
+
+    /**
+     * Removes the width probe's cursor reports from an input chunk and returns the rest.
+     * With all reports in, the column rules are set and the listeners are told.
+     */
+    takeProbeReplies(data: string): string {
+        if (!this.probeColumns) return data
+        const wanted = WIDTH_PROBE_REPLIES - this.probeColumns.length
+        const { columns, rest, carry } = takeCursorReports(this.probeCarry + data, wanted)
+        this.probeCarry = carry
+        this.probeColumns.push(...columns)
+        if (this.probeColumns.length < WIDTH_PROBE_REPLIES) return rest
+
+        const profile = profileFromColumns(this.probeColumns)
+        this.endWidthProbe()
+        if (profile && setWidthProfile(profile)) {
+            this.invalidate()
+            for (const listener of this.widthProfileListeners) listener()
+        }
+        return rest
     }
 
     onResize(listener: (cols: number, rows: number) => void): () => void {
@@ -129,6 +232,7 @@ export class DifferentialScreen {
 
         // Window dimension change necessitates a full frame redraw to eliminate visual corruption
         this.forceFullRedraw = true
+        this.eraseOnNextFrame = true
         this.frontHashes = null
 
         for (const listener of this.resizeListeners) {
@@ -177,6 +281,7 @@ export class DifferentialScreen {
 
         const diffOptions: DiffOptions = {
             forceFullRedraw,
+            eraseFirst: forceFullRedraw && (options?.eraseFirst ?? this.eraseOnNextFrame),
             synchronized: options?.synchronized ?? this.synchronized,
             cursor: options?.cursor ?? this.cursor,
             prefix,
@@ -192,6 +297,7 @@ export class DifferentialScreen {
         // Synchronize front buffer to back buffer
         this.frontBuffer.copyFrom(this.backBuffer)
         this.forceFullRedraw = false
+        this.eraseOnNextFrame = false
 
         return delta
     }

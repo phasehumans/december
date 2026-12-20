@@ -50,9 +50,9 @@ export const docCategories: DocsNavCategory[] = [
                 desc: 'Get a plan from December and approve it before December changes your code.',
             },
             {
-                slug: 'previews',
-                label: 'Live previews',
-                desc: 'Instant browser previews that show your changes as you build.',
+                slug: 'computer',
+                label: 'Agent computer',
+                desc: 'Each cloud session runs on its own computer. Watch December test your app.',
             },
         ],
     },

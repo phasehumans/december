@@ -5,7 +5,7 @@ import { THEME } from '../../theme'
 import { drawText } from '../ui'
 
 import { MenuFooterView } from './menu-footer-view'
-import { drawPagerRow, drawPagerTitle } from './panel'
+import { drawLoadingText, drawPagerRow, drawPagerTitle } from './panel'
 
 import type { ScreenBuffer } from '../buffer'
 
@@ -73,11 +73,7 @@ export const FileViewMenuView = {
         const visibleLineCount = Math.max(1, footerY - y - 1)
 
         if (props.isLoading) {
-            drawText(buffer, 'Loading file…', {
-                x,
-                y,
-                style: { fg: THEME.colors.dim },
-            })
+            drawLoadingText(buffer, { x, y, key: 'fileview', text: 'Loading file…' })
         } else if (props.error) {
             const cleanErr = props.error.replace(/^Error:\s*/i, '').trim()
             drawText(buffer, cleanErr, {

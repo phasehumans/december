@@ -72,8 +72,13 @@ export const ComputerStreamProvider: React.FC<{
         const element = document.createElement('div')
         // watch only: noVNC hides the pointer over its canvas (an inline `cursor: none`), so the
         // canvas takes the cursor of the view around it: the arrow in the tab, the hand in the
-        // mini window
-        element.className = 'absolute inset-0 [&_canvas]:[cursor:inherit]!'
+        // mini window.
+        // FT1-A: wide windows zoom the page (html zoom, index.css). noVNC measures its box in
+        // screen pixels but sizes the canvas in CSS pixels, so under a zoom of 1.1 the canvas
+        // came out 10% too big and its box scrolled (the dock was cut). Undoing the zoom here,
+        // as the terminal does, makes one CSS pixel one screen pixel inside the host
+        element.className =
+            'absolute inset-0 [zoom:calc(1/var(--zoom))] [&_canvas]:[cursor:inherit]!'
         element.setAttribute('data-testid', 'computer-vnc-host')
         element.setAttribute('data-session', sessionId)
         return element

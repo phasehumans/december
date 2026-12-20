@@ -1,4 +1,4 @@
-import { Minus, ArrowUpRightFromSquare } from 'lucide-react'
+import { Minus, Monitor } from 'lucide-react'
 import React from 'react'
 
 import { ComputerStartScreen, useFirstStart } from './computer/ComputerStartScreen'
@@ -10,7 +10,6 @@ import {
 } from './computer/ComputerStream'
 import { ComputerLiveDot } from './ComputerLiveDot'
 
-import type { WorkspaceTabId } from './WorkspaceHeaderViewTabs'
 import type { MachineStatus } from '@/features/preview/api/workspace'
 import type { ComputerStepRef } from '@/features/preview/lib/computerActivity'
 
@@ -24,8 +23,9 @@ import { cn } from '@/shared/lib/utils'
 /**
  * DT3-A: while the agent uses the screen and another workspace tab shows, a small live picture
  * of the screen sits over the tab. Read only: a click goes to Computer, a drag moves it.
- * MW3-B: the picture only, the step words on it, and on hover Pop out / Fold.
- * One size, in the shape of the computer screen (no empty sides). MW4-B: each tab has its own start place and keeps its own drag.
+ * MW3-B: the picture only, the step words on it, and on hover Fold.
+ * One size, in the shape of the computer screen (no empty sides). It starts at the bottom right
+ * on every tab, as on Artifacts, and a drag moves it on all tabs.
  * MW5-B: Fold makes it a small pill; a click on the pill opens it again. MW6-B: while the
  * stream is not live the picture goes grey with a small doodle and one word.
  * Desktop only. RN2-B: it shows the session's one stream, the same one as the Computer tab.
@@ -36,12 +36,10 @@ const BORDER = 1
 const MARGIN = 12
 // the workspace tab bar (h-8) and a gap: the window never goes over the tabs
 const TOP_MIN = 32 + 8
-// MW4-B: on Editor it starts left of the minimap and scroll bar
-const EDITOR_RIGHT = 84
 // a press that moves less than this is a click
 const DRAG_START_PX = 4
 
-const placeKey = (tab: string) => `december:computer-mini-place:${tab}`
+const PLACE_KEY = 'december:computer-mini-place'
 const foldedKey = (sessionId: string) => `december:computer-mini-folded:${sessionId}`
 
 /** right, and either top or bottom: where the window hangs from in the pane */
@@ -69,15 +67,11 @@ const writeStorage = (key: string, value: string | null) => {
     }
 }
 
-/** MW4-B: where each tab starts: Terminal's new lines are at the bottom, so it starts on top */
-export const startPlace = (tab: string): MiniPlace => {
-    if (tab === 'shell') return { right: MARGIN, top: TOP_MIN }
-    if (tab === 'editor') return { right: EDITOR_RIGHT, bottom: MARGIN }
-    return { right: MARGIN, bottom: MARGIN }
-}
+/** where it starts on every tab: the bottom right, as on Artifacts */
+export const START_PLACE: MiniPlace = { right: MARGIN, bottom: MARGIN }
 
-const readPlace = (tab: string): MiniPlace => {
-    const raw = readStorage(placeKey(tab))
+const readPlace = (): MiniPlace => {
+    const raw = readStorage(PLACE_KEY)
     if (raw) {
         try {
             const place = JSON.parse(raw)
@@ -88,10 +82,10 @@ const readPlace = (tab: string): MiniPlace => {
                 return { right: place.right, bottom: place.bottom }
             }
         } catch {
-            // Intentionally swallowed: a broken value falls back to the tab's start place
+            // Intentionally swallowed: a broken value falls back to the start place
         }
     }
-    return startPlace(tab)
+    return START_PLACE
 }
 
 /** keeps the window inside the pane and under the tab bar */
@@ -149,8 +143,6 @@ interface ComputerMiniWindowProps {
     machineStatus: MachineStatus
     /** the agent's newest screen step: its words and picture until the stream draws */
     lastStep: ComputerStepRef | null
-    /** the workspace tab it shows over (MW4-B) */
-    tab: WorkspaceTabId
     /** shows the Computer tab */
     onOpen: () => void
 }
@@ -223,7 +215,7 @@ const MiniButton: React.FC<{
     </Tooltip>
 )
 
-const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, tab, onOpen }) => {
+const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, onOpen }) => {
     const boxRef = React.useRef<HTMLElement | null>(null)
     const setBox = React.useCallback((element: HTMLElement | null) => {
         boxRef.current = element
@@ -233,10 +225,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
     React.useEffect(() => {
         setIsFolded(readStorage(foldedKey(sessionId)) === '1')
     }, [sessionId])
-    const [place, setPlace] = React.useState<MiniPlace>(() => readPlace(tab))
-    React.useEffect(() => {
-        setPlace(readPlace(tab))
-    }, [tab])
+    const [place, setPlace] = React.useState<MiniPlace>(readPlace)
     const dragRef = React.useRef<{
         x: number
         y: number
@@ -309,7 +298,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
         event.currentTarget.releasePointerCapture?.(event.pointerId)
         if (!drag) return
         if (drag.moved) {
-            writeStorage(placeKey(tab), JSON.stringify(drag.last))
+            writeStorage(PLACE_KEY, JSON.stringify(drag.last))
             return
         }
         onOpen()
@@ -340,7 +329,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
         observer.observe(pane)
         observer.observe(box)
         return () => observer.disconnect()
-    }, [isFolded, tab])
+    }, [isFolded])
 
     const fold = (next: boolean) => {
         writeStorage(foldedKey(sessionId), next ? '1' : null)
@@ -355,11 +344,12 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                 aria-label="Show the computer"
                 data-testid="computer-mini-pill"
                 onClick={() => fold(false)}
-                className="absolute z-[30] flex max-w-[260px] items-center gap-2 rounded-full border border-[#333] bg-[#191919] py-1 pl-1 pr-3 text-[11.5px] text-[#D6D5D4] shadow-[0_6px_16px_rgba(0,0,0,0.5)] hover:bg-[#222] outline-none focus-visible:border-[#555] cursor-pointer font-sans"
+                className="absolute z-[30] flex max-w-[260px] items-center gap-2 rounded-full border border-[#313131] bg-[#1F1F1F] py-1 pl-1 pr-3 text-[11.5px] text-[#D6D5D4] shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-colors hover:bg-[#262626] hover:text-[#EDEDEF] outline-none focus-visible:border-white/15 cursor-pointer font-sans"
                 style={placeStyle(place)}
             >
-                <span className="relative h-[22px] w-[34px] shrink-0 overflow-hidden rounded-full bg-black">
-                    {picture && (
+                {/* the screen's last picture; with none yet, a grey screen mark (not a black blot) */}
+                <span className="relative flex h-[22px] w-[34px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2A2A2A] text-[#8E8D8C]">
+                    {picture ? (
                         <img
                             src={picture}
                             alt=""
@@ -368,6 +358,13 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                                 'h-full w-full object-cover',
                                 state.word && 'grayscale brightness-[0.55]'
                             )}
+                        />
+                    ) : (
+                        <Monitor
+                            className="h-3 w-3"
+                            strokeWidth={2}
+                            aria-hidden="true"
+                            data-testid="computer-mini-pill-mark"
                         />
                     )}
                 </span>
@@ -455,19 +452,6 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, ta
                 </div>
             )}
             <div className="absolute right-1.5 top-1.5 z-[13] flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                <MiniButton
-                    label="Pop out"
-                    testId="computer-mini-popout"
-                    onClick={() =>
-                        void window.open(
-                            `/sessions/${encodeURIComponent(sessionId)}/computer`,
-                            '_blank',
-                            'noopener'
-                        )
-                    }
-                >
-                    <ArrowUpRightFromSquare className="h-3 w-3" strokeWidth={2.25} />
-                </MiniButton>
                 <MiniButton label="Fold" testId="computer-mini-fold" onClick={() => fold(true)}>
                     <Minus className="h-3 w-3" strokeWidth={2.5} />
                 </MiniButton>

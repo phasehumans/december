@@ -206,6 +206,9 @@ export type CallWithTokenFallback<T> = {
     isRead?: boolean
 }
 
+/** a session and pull request number a webhook is about */
+export type PullRequestWebhookSession = { id: string; number: number }
+
 /** the session row a pull request route needs */
 export type PullRequestSessionRow = {
     id: string
@@ -237,8 +240,12 @@ export type PullRequestWebhookTarget = {
 
 export type FindSessionsForPullRequests = PullRequestWebhookTarget
 
+export type HasSessionPullRequest = { sessionId: string; number: number }
+
 export type SavePullRequestState = {
     sessionId: string
+    /** the pull request the tab changed: the session fields follow only for the newest */
+    number: number
     state: PrState
     mergedAt?: Date | null
     closedAt?: Date | null
@@ -246,7 +253,8 @@ export type SavePullRequestState = {
 
 // ---- service inputs ----
 
-export type PullRequestSessionInput = { userId: string; sessionId: string }
+/** number: one of the session's pull requests (?number=); none is the newest */
+export type PullRequestSessionInput = { userId: string; sessionId: string; number?: number }
 
 export type GetPullRequestDetail = PullRequestSessionInput
 export type GetPullRequestTimeline = PullRequestSessionInput
@@ -294,7 +302,11 @@ export type WithGithubToken<T> = {
     userOnly?: boolean
     isRead?: boolean
 }
-export type CachedView<T> = { sessionId: string; key: string; load: () => Promise<T> }
+export type CachedView<T> = {
+    ctx: PullRequestContext
+    key: string
+    load: () => Promise<T>
+}
 export type InvalidatePullRequestCache = { sessionId: string }
 export type GetViewerLogin = { userId: string; token: string }
 export type LoadPullRequestDetail = { ctx: PullRequestContext }

@@ -300,23 +300,15 @@ export const watchKeepsAwake = (data: {
     return now - (lastTouchAt ?? 0) >= everyMs
 }
 
-/** the screen and computer events a Computer tab applies: each must name its session (Q1) */
-const SESSION_SCOPED_EVENTS = new Set([
-    'ScreenStatus',
-    'ScreenSize',
-    'ComputerStep',
-    'SandboxStatus',
-])
-
 /**
- * A screen or computer event relayed from `session_events:<id>` gets the session id of its
- * channel when it has none. A page's socket stays in the room of every session it opened,
- * so a tab of another session drops it by this id.
+ * An event relayed from `session_events:<id>` gets the session id of its channel when it has
+ * none. A page's socket stays in the room of every session it opened, so the chat stream and
+ * the tabs of another session drop it by this id (the end of one run must not end another).
  */
 export const withEventSessionId = (event: unknown, sessionId: string): unknown => {
     if (!event || typeof event !== 'object' || Array.isArray(event)) return event
     const record = event as Record<string, unknown>
-    if (typeof record.type !== 'string' || !SESSION_SCOPED_EVENTS.has(record.type)) return event
+    if (typeof record.type !== 'string') return event
     if (typeof record.sessionId === 'string' && record.sessionId) return event
     return { ...record, sessionId }
 }

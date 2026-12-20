@@ -28,6 +28,12 @@ export interface ParsedFileDiff {
     lines: DiffLine[]
     /** git says the file is binary: there are no lines to show */
     binary?: boolean
+    /**
+     * the worker left the text out (DIFF_LIMITS): a file too large to show, or a folder
+     * of many new files sent as one row (`folderFiles` files)
+     */
+    omitted?: 'large' | 'folder'
+    folderFiles?: number
     /** the path before a rename */
     renamedFrom?: string
 }
@@ -173,6 +179,9 @@ export function splitFilePath(fullPath: string): {
     return { directory, fileName, repoName }
 }
 
+/** the stub line the worker writes for a file or folder it left out (diff-limits.ts) */
+const STUB_LINE = /^# december: (large|binary|folder)(?: (\d+))? \+(\d+) -(\d+)$/
+
 export function parseUnifiedGitDiff(rawDiff: string): ParsedFileDiff[] {
     if (!rawDiff || !rawDiff.trim()) return []
 
@@ -227,6 +236,31 @@ export function parseUnifiedGitDiff(rawDiff: string): ParsedFileDiff[] {
                   .replace(/^\.\//, '')
                   .replace(/^\/+/, '')
             : undefined
+
+        const stub = header
+            .map((l) => l.match(STUB_LINE))
+            .find((match): match is RegExpMatchArray => match !== null)
+        if (stub) {
+            const [, kind, files, added, deleted] = stub
+            const folder = kind === 'folder'
+            const shownPath = folder ? cleanPath.replace(/\/+$/, '') : cleanPath
+            const parts = splitFilePath(shownPath)
+            result.push({
+                filePath: cleanPath,
+                directory: parts.directory,
+                fileName: folder ? `${parts.fileName}/` : parts.fileName,
+                repoName,
+                action,
+                diff: '',
+                additions: Number(added) || 0,
+                deletions: Number(deleted) || 0,
+                lines: [],
+                ...(kind === 'binary' ? { binary: true } : {}),
+                omitted: folder ? 'folder' : 'large',
+                ...(folder ? { folderFiles: Number(files) || 0 } : {}),
+            })
+            continue
+        }
 
         const { additions, deletions } = extractDiffStats(diffText)
 

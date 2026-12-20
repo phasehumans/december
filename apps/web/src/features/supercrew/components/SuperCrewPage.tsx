@@ -1,30 +1,34 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { useSuperCrewIntro, type SuperCrewIntro } from '../hooks/useSuperCrewIntro'
 import { INTRO_STEPS } from '../lib/intro'
+import { openSuperCrew } from '../lib/open'
 
 import { CheckInPicture } from './intro/CheckInPicture'
 import { CrewCard, CrewHeads, LiveNote } from './intro/CrewRow'
+import { CrewBench } from './intro/CrewTable'
 import { GoalPicture } from './intro/GoalPicture'
 import { OfficeBackdrop, OfficePicture } from './intro/OfficePicture'
 import { WorkPicture } from './intro/WorkPicture'
 
+import type { SuperCrewIntro } from '../hooks/useSuperCrewIntro'
+
 import { useAppStore } from '@/app/store'
 import { MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { pageTitleClass } from '@/features/profile/components/settingsStyles'
+import { CloseButton } from '@/shared/components/ui/CloseButton'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-// /super-crew: on the first visit a short intro (meet, goal, work, check in), then the join waitlist
-// card. after that the page opens on that card, with Replay intro (P1-B). desktop shows one card in
-// the app (L1-A). phones have no page: the intro is a level of the menu sheet (E1-A, review
-// VaZGFEsXGr9VccafmxegdM), so /super-crew on a phone opens Home with that sheet (R1-A).
+// Super Crew: on the first visit a short intro (meet, goal, work, check in), then the join waitlist
+// card. after that it opens on that card, with Replay intro (P1-B). it opens over the page you are
+// on: a modal on desktop (SuperCrewModal), a level of the menu sheet on phones (E1-A, review
+// VaZGFEsXGr9VccafmxegdM). /super-crew is only a link: it opens Home with Super Crew on top.
 
 const SWIPE_PX = 50
 
 /** the thin bars under the text: one per step; a click jumps there, the current one fills in */
-const Segments: React.FC<{
+export const Segments: React.FC<{
     step: number
     allDone: boolean
     onJump?: (step: number) => void
@@ -38,6 +42,8 @@ const Segments: React.FC<{
                 aria-current={i === step ? 'step' : undefined}
                 disabled={!onJump}
                 onClick={() => onJump?.(i)}
+                // in the sheet the bars sit on the drag handle's row: a tap is not a drag
+                onPointerDown={(e) => e.stopPropagation()}
                 className="group py-2.5 outline-none cursor-pointer disabled:cursor-default"
             >
                 <span className="relative block h-[3px] w-[22px] overflow-hidden rounded-full bg-[#2E2E2E] group-focus-visible:ring-1 group-focus-visible:ring-[#87b2f4]">
@@ -149,7 +155,7 @@ const Heading: React.FC<{ intro: SuperCrewIntro }> = ({ intro }) => {
     )
 }
 
-const segmentsOf = (intro: SuperCrewIntro) => (
+export const segmentsOf = (intro: SuperCrewIntro) => (
     <Segments
         step={intro.current}
         allDone={intro.onLast && intro.joined}
@@ -158,9 +164,34 @@ const segmentsOf = (intro: SuperCrewIntro) => (
 )
 
 /**
- * the intro on a phone, below the sheet header: the picture takes the free space, then the text,
- * the step bars and the buttons. swiping the picture sideways changes screens (S1-A). after joining
- * there is only Replay intro; the sheet closes the usual way
+ * the phone picture's height (P1-A, review JR64XAasfwarp8fVHfzCoZ): 380 px on every intro screen, so
+ * nothing jumps on Continue; less on short phones, so the sheet stays under 92% of the screen
+ */
+const PHONE_PICTURE = 'h-[min(380px,calc(92dvh-190px))]'
+
+/** once joined: the crew at their table waves, then the title and Replay intro (L1-A). no office */
+const PhoneJoined: React.FC<{ intro: SuperCrewIntro }> = ({ intro }) => (
+    <div className="flex flex-col pt-1.5 font-sans">
+        <CrewBench small greet className="mx-auto w-[340px] max-w-full" />
+        <div className="px-5 pt-4">
+            <Heading intro={intro} />
+        </div>
+        <div className="px-4 pb-1 pt-4">
+            <button
+                type="button"
+                onClick={intro.replay}
+                className={cn(ghost, phoneButton, 'bg-[#262626] text-[#D6D5D4]')}
+            >
+                Replay intro
+            </button>
+        </div>
+    </div>
+)
+
+/**
+ * the intro on a phone, below the sheet header (‹ and the step bars, A1-A): the picture, then the
+ * text and the buttons, with even gaps (G1-A). swiping the picture sideways changes screens (S1-A).
+ * after joining it is the short joined screen; the sheet closes the usual way
  */
 export const SuperCrewPhoneBody: React.FC<{ intro: SuperCrewIntro }> = ({ intro }) => {
     const { onLast, joined, canBack, next, back } = intro
@@ -176,97 +207,85 @@ export const SuperCrewPhoneBody: React.FC<{ intro: SuperCrewIntro }> = ({ intro 
         if (dx > SWIPE_PX && canBack) back()
     }
 
-    let buttons: React.ReactNode
-    if (!onLast) {
-        buttons = (
-            <button type="button" onClick={next} className={cn(primary, phoneButton)}>
-                Continue
-            </button>
-        )
-    } else if (!joined) {
-        buttons = (
-            <button
-                type="button"
-                onClick={intro.joinNow}
-                disabled={intro.isJoining}
-                className={cn(primary, phoneButton)}
-            >
-                Join waitlist
-            </button>
-        )
-    } else {
-        buttons = (
-            <button
-                type="button"
-                onClick={intro.replay}
-                className={cn(ghost, phoneButton, 'bg-[#262626] text-[#D6D5D4]')}
-            >
-                Replay intro
-            </button>
-        )
-    }
+    if (onLast && joined) return <PhoneJoined intro={intro} />
+
+    const button = onLast ? (
+        <button
+            type="button"
+            onClick={intro.joinNow}
+            disabled={intro.isJoining}
+            className={cn(primary, phoneButton)}
+        >
+            Join waitlist
+        </button>
+    ) : (
+        <button type="button" onClick={next} className={cn(primary, phoneButton)}>
+            Continue
+        </button>
+    )
     // the intro played in this visit ends on Join with no Replay; a returning visit gets it
     const replay =
-        onLast && !joined && !intro.playedIntro ? (
+        onLast && !intro.playedIntro ? (
             <button type="button" onClick={intro.replay} className={cn(ghost, phoneButton)}>
                 Replay intro
             </button>
         ) : null
 
     return (
-        <div className="flex h-full flex-col font-sans">
+        <div className="flex flex-col font-sans">
             <style>{KEYFRAMES}</style>
             <div
-                className="relative min-h-[200px] flex-1 overflow-hidden touch-pan-y"
+                className={cn('relative flex-none overflow-hidden touch-pan-y', PHONE_PICTURE)}
                 onPointerDown={onPointerDown}
                 onPointerUp={onPointerUp}
             >
                 <Picture intro={intro} isPhone />
             </div>
-            <div className="px-5 pb-[14px] pt-1.5">
+            <div className="px-5 pt-3">
                 <Heading intro={intro} />
             </div>
-            <div className="flex flex-col items-center gap-2 px-4 pb-1 pt-1">
-                {segmentsOf(intro)}
-                {buttons}
+            <div className="flex flex-col gap-2 px-4 pb-1 pt-4">
+                {button}
                 {replay}
             </div>
         </div>
     )
 }
 
-/** phones: /super-crew opens Home with the Super Crew sheet, as /settings opens the settings sheet */
-const PhoneRedirect: React.FC = () => {
+/** /super-crew opens Home with Super Crew on top: the modal on desktop, the sheet on phones */
+export const SuperCrewPage: React.FC = () => {
     const navigate = useNavigate()
+    const isPhone = useIsPhone()
     const isAuthenticated = useAppStore((s) => s.isAuthenticated)
-    const openMobileSheet = useAppStore((s) => s.openMobileSheet)
     React.useEffect(() => {
         if (!isAuthenticated) return
         navigate('/', { replace: true })
-        openMobileSheet('supercrew')
-    }, [isAuthenticated, navigate, openMobileSheet])
+        openSuperCrew()
+    }, [isAuthenticated, navigate])
     return (
         <div className="relative flex h-full w-full flex-1 flex-col bg-background font-sans">
-            <MobileTopBar title="Super Crew" />
+            {isPhone && <MobileTopBar title="Super Crew" />}
         </div>
     )
 }
 
-const DesktopSuperCrew: React.FC = () => {
-    const intro = useSuperCrewIntro(true)
+/**
+ * the desktop card: 720 wide (S2), so one office pixel is two screen pixels. it shrinks with the
+ * window's width and height, so Continue is always in view (Q5-a). every screen has the same height.
+ * the X closes it, as do Esc, the back button and a click outside (SuperCrewModal)
+ */
+export const SuperCrewDesktopCard: React.FC<{ intro: SuperCrewIntro; onClose: () => void }> = ({
+    intro,
+    onClose,
+}) => {
     const { onLast, current, playedIntro, joined, canBack, next, back } = intro
 
-    // G4: arrows move, Enter is Continue. not while typing, in a dialog or on a focused button
+    // G4: arrows move, Enter is Continue. not while typing or on a focused button
     React.useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.metaKey || e.ctrlKey || e.altKey) return
+            if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
             const target = e.target as HTMLElement | null
-            if (
-                target?.closest(
-                    'input, textarea, select, [contenteditable="true"], [role="dialog"]'
-                )
-            )
-                return
+            if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
             if (e.key === 'ArrowRight' && !onLast) next()
             else if (e.key === 'ArrowLeft' && current > 0 && playedIntro) back()
             else if (e.key === 'Enter' && !onLast && !target?.closest('button, a')) next()
@@ -274,8 +293,6 @@ const DesktopSuperCrew: React.FC = () => {
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
     }, [onLast, current, playedIntro, next, back])
-
-    if (!intro.isReady) return <div className="relative flex h-full w-full flex-1 bg-background" />
 
     let primaryButton: React.ReactNode = null
     if (!onLast) {
@@ -304,28 +321,27 @@ const DesktopSuperCrew: React.FC = () => {
         ) : null
 
     return (
-        // the card is 720 wide (S2), so one office pixel is two screen pixels. it shrinks with
-        // the window's width and height, so Continue is always in view (Q5-a). every screen has the
-        // same height
-        <div className="relative h-full w-full flex-1 bg-background font-sans [container-type:size]">
+        <div
+            className="overflow-hidden rounded-[14px] border border-[#262626] bg-[#1A1A1A] font-sans shadow-2xl"
+            style={{
+                width: 'max(460px, min(720px, 100vw - 48px, (100dvh - 140px) * 360 / 190))',
+            }}
+        >
             <style>{KEYFRAMES}</style>
-            <div className="flex h-full overflow-y-auto no-scrollbar">
-                <div
-                    className="m-auto shrink-0 overflow-hidden rounded-[14px] border border-[#262626] bg-[#1A1A1A]"
-                    style={{
-                        width: 'max(460px, min(720px, 100cqw - 48px, (100cqh - 140px) * 360 / 190))',
-                    }}
-                >
-                    <div className="relative">
-                        {/* gives the picture its height: the office's shape */}
-                        <div className="aspect-[360/190]" />
-                        <div className="absolute inset-0 flex flex-col">
-                            <div className="relative min-h-0 flex-1 overflow-hidden">
-                                <Picture intro={intro} isPhone={false} />
-                            </div>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 px-5 pb-4 pt-2.5">
+            <div className="relative">
+                {/* gives the picture its height: the office's shape */}
+                <div className="aspect-[360/190]" />
+                <div className="absolute inset-0 overflow-hidden">
+                    {intro.isReady && <Picture intro={intro} isPhone={false} />}
+                </div>
+                <CloseButton
+                    onClick={onClose}
+                    className="absolute right-2.5 top-2.5 z-[3] rounded-full bg-black/60 text-[#E1E1E1] outline-none hover:bg-black/80 hover:text-white focus-visible:ring-1 focus-visible:ring-[#87b2f4]"
+                />
+            </div>
+            <div className="flex min-h-[70px] items-center gap-1.5 px-5 pb-4 pt-2.5">
+                {intro.isReady && (
+                    <>
                         <div className="min-w-0 flex-1">
                             <Heading intro={intro} />
                         </div>
@@ -337,14 +353,9 @@ const DesktopSuperCrew: React.FC = () => {
                         )}
                         {replayButton}
                         {primaryButton}
-                    </div>
-                </div>
+                    </>
+                )}
             </div>
         </div>
     )
-}
-
-export const SuperCrewPage: React.FC = () => {
-    const isPhone = useIsPhone()
-    return isPhone ? <PhoneRedirect /> : <DesktopSuperCrew />
 }

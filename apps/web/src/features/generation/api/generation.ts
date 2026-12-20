@@ -778,6 +778,13 @@ const toPromptPayload = (data: {
     }
 }
 
+/** the session the server named on a relayed event, or null for an event without one */
+export const eventSessionIdOf = (event: unknown): string | null => {
+    if (!event || typeof event !== 'object') return null
+    const id = (event as { sessionId?: unknown }).sessionId
+    return typeof id === 'string' && id ? id : null
+}
+
 const runOverSocket = async (
     sessionId: string,
     prompt: string,
@@ -863,8 +870,29 @@ const runOverSocket = async (
             }
         }
 
+        // the socket stays in the room of every session opened before: a pull request of
+        // another session is not put on the one on screen
+        const applyPullRequestUpdate = (event: GenerationStreamEvent) => {
+            if (event.type !== 'PullRequestUpdate') return
+            const forSession = event.data?.sessionId ?? sessionId
+            const store = useAppStore.getState()
+            if (event.data?.pullRequest !== undefined && forSession === store.activeProjectId) {
+                store.setPullRequest(event.data.pullRequest)
+            }
+        }
+
         const handleAgentEvent = (rawEvent: any) => {
+            // the socket stays in the room of every session opened before: the server names
+            // the session of each event, and this stream drops the events of other sessions
+            // (the end of another run must not end this one)
+            const eventSession = eventSessionIdOf(rawEvent)
             let streamEvent = normalizeAgentStreamEvent(rawEvent)
+            if (eventSession !== null && eventSession !== sessionId) {
+                // a pull request is opened after its run ended (and its stream closed): it
+                // is put on the session it names when that one is on screen
+                if (streamEvent.type === 'PullRequestUpdate') applyPullRequestUpdate(streamEvent)
+                return
+            }
             // a worker from before FilesUpdated sent the written files as `result` after each
             // tool call: it is not the end of the run, so it must not end the chat's stream
             if (streamEvent.type === 'result') {
@@ -872,11 +900,15 @@ const runOverSocket = async (
             }
             onEvent(streamEvent)
 
-            if (streamEvent.data?.generatedFiles) {
+            // the files, the diff and the screen in the store belong to the session on
+            // screen: a run that goes on after a switch does not write over them
+            const isOnScreen = sessionId === useAppStore.getState().activeProjectId
+
+            if (isOnScreen && streamEvent.data?.generatedFiles) {
                 useAppStore.getState().replaceGeneratedOutput(streamEvent.data.generatedFiles)
             }
 
-            if (streamEvent.type === 'GitDiffUpdate') {
+            if (isOnScreen && streamEvent.type === 'GitDiffUpdate') {
                 if (streamEvent.data?.gitDiff !== undefined) {
                     useAppStore.getState().setGitDiff(streamEvent.data.gitDiff)
                 }
@@ -885,18 +917,7 @@ const runOverSocket = async (
                 }
             }
 
-            if (streamEvent.type === 'PullRequestUpdate') {
-                // the socket stays in the room of every session opened before: a pull request
-                // of another session is not put on the one on screen
-                const forSession = streamEvent.data?.sessionId ?? sessionId
-                const store = useAppStore.getState()
-                if (
-                    streamEvent.data?.pullRequest !== undefined &&
-                    forSession === store.activeProjectId
-                ) {
-                    store.setPullRequest(streamEvent.data.pullRequest)
-                }
-            }
+            if (streamEvent.type === 'PullRequestUpdate') applyPullRequestUpdate(streamEvent)
 
             if (streamEvent.type === 'PreviewPortDetected') {
                 // the Computer tab's ports, also when no preview session is open (B1)
@@ -908,7 +929,7 @@ const runOverSocket = async (
                         previewUrl: streamEvent.data?.previewUrl ?? null,
                     })
                 }
-                if (streamEvent.data?.previewUrl) {
+                if (isOnScreen && streamEvent.data?.previewUrl) {
                     const currentSession = useAppStore.getState().previewSession
                     if (currentSession) {
                         useAppStore.getState().setPreviewSession({
@@ -924,7 +945,7 @@ const runOverSocket = async (
                 streamEvent.type === 'BrowserViewportUpdate' ||
                 streamEvent.type === 'DesktopViewportUpdate'
             ) {
-                if (streamEvent.data) {
+                if (isOnScreen && streamEvent.data) {
                     useAppStore.getState().setDesktopViewport(streamEvent.data)
                 }
             }

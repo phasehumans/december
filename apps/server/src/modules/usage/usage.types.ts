@@ -22,6 +22,8 @@ export type RecordUsageEvent = {
     cacheWriteTokens?: number
     /** tokens read from the prompt cache (Anthropic): 0.1x the input price */
     cacheReadTokens?: number
+    /** web searches the provider ran, charged per search */
+    webSearches?: number
     totalTokens: number
     costInCents?: number
     sessionId?: string
@@ -47,6 +49,8 @@ export type CalculateGenerationCost = {
     outputTokens: number
     cacheWriteTokens?: number
     cacheReadTokens?: number
+    /** web searches the provider ran: $10 per 1,000 on Claude models */
+    webSearches?: number
 }
 
 export type UsageUser = {
@@ -56,11 +60,8 @@ export type UsageUser = {
     creditBalance: number
 }
 
-export type ModelRate = {
-    name: string
-    inputRate: number // usd per 1m tokens
-    outputRate: number // usd per 1m tokens
-}
+/** usd per 1m tokens, with the cache price, the long prompt price and the search fee */
+export type ModelRate = import('@december/shared').ModelRate
 
 /** a charge on the server: the balance in cents before and after it */
 export type AlertIfCreditsLow = {

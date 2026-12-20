@@ -8,6 +8,8 @@ import type {
     PreviewTab,
 } from '@/features/preview/types'
 
+import { useChatDraft } from '@/features/chat/lib/chatDraft'
+
 interface UseWorkspaceScreenControllerArgs {
     isGenerating: boolean
     generatedFiles?: Record<string, GeneratedProjectFile>
@@ -27,10 +29,12 @@ export const useWorkspaceScreenController = ({
     previewSession,
 }: UseWorkspaceScreenControllerArgs) => {
     const [activeTab, setActiveTab] = React.useState<PreviewTab>('preview')
-    const [editPrompt, setEditPrompt] = React.useState('')
+    // the box text is in useChatDraft, so a key press does not re-render the workspace
+    const setEditPrompt = useChatDraft((s) => s.setDraft)
+    // a closed workspace leaves an empty box for the next one, as when it was state here
+    React.useEffect(() => () => useChatDraft.getState().setDraft(''), [])
     const [isApplyingEdit, setIsApplyingEdit] = React.useState(false)
     const [isChatSidebarCollapsed, setIsChatSidebarCollapsed] = React.useState(false)
-    const [executionTime, setExecutionTime] = React.useState(0)
     const iframeRef = React.useRef<HTMLIFrameElement>(null)
     const hasSwitchedToCodeForBuildRef = React.useRef(false)
 
@@ -40,17 +44,8 @@ export const useWorkspaceScreenController = ({
             return
         }
 
-        const start = Date.now()
-        const timerInterval = setInterval(() => {
-            setExecutionTime((Date.now() - start) / 1000)
-        }, 100)
-
         hasSwitchedToCodeForBuildRef.current = false
         setActiveTab((prev) => (activeOperation === 'build' || !activeOperation ? 'preview' : prev))
-
-        return () => {
-            clearInterval(timerInterval)
-        }
     }, [activeOperation, isGenerating])
 
     React.useEffect(() => {
@@ -72,7 +67,7 @@ export const useWorkspaceScreenController = ({
     )
 
     const handleApplyEdit = React.useCallback(async () => {
-        const nextPrompt = editPrompt.trim()
+        const nextPrompt = useChatDraft.getState().draft.trim()
 
         if (!nextPrompt) {
             return
@@ -91,7 +86,7 @@ export const useWorkspaceScreenController = ({
                 setEditPrompt('')
             }
         }
-    }, [editPrompt, onPromptSubmit])
+    }, [onPromptSubmit, setEditPrompt])
 
     const handleOpenInNewTab = () => {
         if (previewSession?.previewUrl) {
@@ -119,12 +114,10 @@ export const useWorkspaceScreenController = ({
     return {
         activeTab,
         setActiveTab,
-        editPrompt,
         setEditPrompt,
         isApplyingEdit,
         isChatSidebarCollapsed,
         setIsChatSidebarCollapsed,
-        executionTime,
         iframeRef,
         handleIframeMessage,
         handleApplyEdit,

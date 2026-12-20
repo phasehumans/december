@@ -15,6 +15,7 @@ describe('the task branch when git refuses a step (review E2)', () => {
         findPrSettings: prisma.pullRequestSettings.findUnique,
         findSettings: prisma.sessionSettings.findUnique,
         upsertSettings: prisma.sessionSettings.upsert,
+        upsertPullRequestRow: prisma.sessionPullRequest.upsert,
     }
     let sessionUpdates: any[] = []
     let prSettings: Record<string, unknown> | null = null
@@ -63,6 +64,8 @@ describe('the task branch when git refuses a step (review E2)', () => {
         prisma.pullRequestSettings.findUnique = mock(async () => prSettings) as any
         prisma.sessionSettings.findUnique = mock(async () => null) as any
         prisma.sessionSettings.upsert = mock(async () => ({})) as any
+        // the sessions here are not in the database: their pull request rows are mocked
+        prisma.sessionPullRequest.upsert = mock(async () => ({})) as any
         prisma.user.findUnique = mock(async () => ({ id: userId, githubToken: 'ghu_t' })) as any
         prisma.session.update = mock(async (args: any) => {
             sessionUpdates.push(args)
@@ -94,6 +97,7 @@ describe('the task branch when git refuses a step (review E2)', () => {
         prisma.pullRequestSettings.findUnique = original.findPrSettings
         prisma.sessionSettings.findUnique = original.findSettings
         prisma.sessionSettings.upsert = original.upsertSettings
+        prisma.sessionPullRequest.upsert = original.upsertPullRequestRow
     })
 
     it('uses december/<id> when the saved prefix gives a name git refuses', async () => {

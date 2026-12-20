@@ -72,6 +72,8 @@ export interface CursorPosition {
 export interface DiffOptions {
     /** Force redrawing every cell regardless of front buffer contents */
     forceFullRedraw?: boolean
+    /** Erase the whole terminal screen before the cells are drawn (with forceFullRedraw) */
+    eraseFirst?: boolean
     /** Wrap output in synchronized update escape sequences (\x1b[?2026h ... \x1b[?2026l) */
     synchronized?: boolean
     /** Position and show/hide cursor at the end of the frame */

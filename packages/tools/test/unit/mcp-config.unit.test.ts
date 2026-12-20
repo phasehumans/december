@@ -11,6 +11,7 @@ import {
     removeMcpServerConfig,
     getMcpServerConfig,
     listMcpServersWithScope,
+    fillPluginServerEnv,
 } from '../../src/mcp/config'
 
 describe('MCP Config Loader (Unit)', () => {
@@ -286,5 +287,38 @@ describe('MCP Config Loader (Unit)', () => {
             const check = await getMcpServerConfig('to-remove', { homeDir, workspaceDir })
             expect(check).toBeNull()
         })
+    })
+})
+
+describe('fillPluginServerEnv (keys from the shell, Q3-a)', () => {
+    it('fills ${NAME} in arguments, env, address and headers from the environment', () => {
+        const before = { ...process.env }
+        process.env.DECEMBER_TEST_KEY = 'k1'
+        process.env.DECEMBER_TEST_SITE = 'datadoghq.eu'
+        try {
+            expect(
+                fillPluginServerEnv({
+                    command: 'npx',
+                    args: ['-y', 'x', '--api-key', '${DECEMBER_TEST_KEY}'],
+                    env: { ACCESS_TOKEN: '${DECEMBER_TEST_KEY}' },
+                })
+            ).toMatchObject({
+                args: ['-y', 'x', '--api-key', 'k1'],
+                env: { ACCESS_TOKEN: 'k1' },
+            })
+            const hosted = fillPluginServerEnv({
+                url: 'https://mcp.${DECEMBER_TEST_SITE}/v1/mcp',
+                transport: 'http',
+                headers: {
+                    Authorization: 'Bearer ${DECEMBER_TEST_KEY}',
+                    'X-Org': '${DECEMBER_TEST_UNSET}',
+                },
+            } as never) as { url: string; headers: Record<string, string> }
+            expect(hosted.url).toBe('https://mcp.datadoghq.eu/v1/mcp')
+            // a header whose variable is not set is not sent
+            expect(hosted.headers).toEqual({ Authorization: 'Bearer k1' })
+        } finally {
+            process.env = before
+        }
     })
 })

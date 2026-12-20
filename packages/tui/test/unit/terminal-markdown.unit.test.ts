@@ -79,7 +79,8 @@ describe('Terminal Markdown Formatter (Renderer)', () => {
         // Code blocks are indented 2 columns, with no gutter
         expect(lines[0].map((s) => s.text).join('')).toBe('  const x = 42')
         expect(lines[0].every((s) => s.style?.bg === undefined)).toBe(true)
-        expect(lines[0].find((s) => s.text === 'const')?.style?.fg).toBe(THEME.colors.brand)
+        // C4-A: keywords are grey, not brand blue
+        expect(lines[0].find((s) => s.text === 'const')?.style?.fg).toBe(THEME.colors.muted)
     })
 
     it('formats bullet lists with bullet glyph', () => {
@@ -101,12 +102,13 @@ describe('Terminal Markdown Formatter (Renderer)', () => {
         const boldSeg = lines[0].find((s) => s.text === 'important')
         expect(boldSeg?.style?.bold).toBe(true)
 
+        // C1-A: inline code is text color on the faint code band
         const codeSeg = lines[0].find((s) => s.text === 'inline_code')
-        expect(codeSeg?.style?.fg).toBe(THEME.colors.brand)
-        expect(codeSeg?.style?.bg).toBeUndefined()
+        expect(codeSeg?.style?.fg).toBe(THEME.colors.text)
+        expect(codeSeg?.style?.bg).toBe(THEME.colors.codespanBg)
     })
 
-    it('formats markdown links and raw URLs with underline and brand styling', () => {
+    it('formats markdown links and raw URLs underlined in text color (C2-A)', () => {
         const text =
             'Open URL: [https://github.com/login/device](https://github.com/login/device) or visit https://example.com directly.'
         const lines = formatMarkdownToLines(text, 120)
@@ -118,6 +120,8 @@ describe('Terminal Markdown Formatter (Renderer)', () => {
         const rawUrlSeg = lines[0].find((s) => s.text.includes('https://example.com'))
         expect(rawUrlSeg).toBeDefined()
         expect(rawUrlSeg?.style?.underline).toBe(true)
+        expect(urlSeg?.style?.fg).toBe(THEME.colors.text)
+        expect(rawUrlSeg?.style?.fg).toBe(THEME.colors.text)
     })
 
     it('chunks very long continuous URLs cleanly so no line exceeds maxWidth', () => {
@@ -139,7 +143,7 @@ describe('Terminal Markdown Formatter (Renderer)', () => {
 
         expect(lines.length).toBe(2)
         const constSeg = lines[0].find((s) => s.text === 'const')
-        expect(constSeg?.style?.fg).toBe(THEME.colors.brand)
+        expect(constSeg?.style?.fg).toBe(THEME.colors.muted)
         expect(constSeg?.style?.bold).toBeUndefined()
 
         const strSeg = lines[0].find((s) => s.text.includes('hello'))
@@ -332,8 +336,8 @@ describe('Terminal Markdown Formatter (Renderer)', () => {
         const text = lines[0].map((s) => s.text).join('')
         expect(text).toBe('Here is streaming code')
         const codeSeg = lines[0].find((s) => s.text === 'streaming code')
-        expect(codeSeg?.style?.fg).toBe(THEME.colors.brand)
-        expect(codeSeg?.style?.bg).toBeUndefined()
+        expect(codeSeg?.style?.fg).toBe(THEME.colors.text)
+        expect(codeSeg?.style?.bg).toBe(THEME.colors.codespanBg)
     })
 })
 
@@ -378,12 +382,16 @@ describe('lists, headings and bold with code (M1, M2, M3)', () => {
             'A. Web Client (/web)',
         ])
         expect(heading[0]!.every((seg) => seg.style?.bold)).toBe(true)
-        expect(heading[0]!.find((seg) => seg.text === '/web')?.style?.fg).toBe(THEME.colors.brand)
+        // a level-4 heading is muted, its code too, on the code band
+        const headingCode = heading[0]!.find((seg) => seg.text === '/web')
+        expect(headingCode?.style?.fg).toBe(THEME.colors.muted)
+        expect(headingCode?.style?.bg).toBe(THEME.colors.codespanBg)
 
         const bullet = formatMarkdownToLines('- **`README.md`**: restored', 60)
         expect(bullet[0]!.map((seg) => seg.text).join('')).toBe('• README.md: restored')
         const code = bullet[0]!.find((seg) => seg.text === 'README.md')
         expect(code?.style?.bold).toBe(true)
-        expect(code?.style?.fg).toBe(THEME.colors.brand)
+        expect(code?.style?.fg).toBe(THEME.colors.text)
+        expect(code?.style?.bg).toBe(THEME.colors.codespanBg)
     })
 })

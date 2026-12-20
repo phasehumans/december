@@ -10,6 +10,7 @@ import {
     toolbarOutlineButtonClass,
 } from './settingsStyles'
 import { SettingsPage } from './SettingsUi'
+import { UsageSessionRows } from './UsageSessionRows'
 import { UsageSummary } from './UsageSummary'
 
 import type { UsageEvent } from '@/features/billing/api/billing'
@@ -21,13 +22,6 @@ import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { downloadBlob } from '@/shared/lib/downloadBlob'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
-
-/** label for usage rows that have no session, such as the daily AI search total */
-const usageEventLabel = (row: UsageEvent): string | null => {
-    if (row.metadata?.type !== 'search-filters') return null
-    const calls = Number(row.metadata?.calls ?? 0)
-    return calls > 1 ? `AI search (${calls} searches)` : 'AI search'
-}
 
 /**
  * The name of the model of a row: the name the server found in the model list December
@@ -67,27 +61,6 @@ export const ProfileUsageSettings: React.FC = () => {
         const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS)
         return () => clearInterval(timer)
     }, [])
-
-    const formatRowDate = (dateStr: string) => {
-        const date = new Date(dateStr)
-        return date.toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-        })
-    }
-
-    // Own-key runs are paid by the user's provider, so they show no December charge: the
-    // words are grey and not in the number font, so they do not read as an amount
-    const rowCost = (row: UsageEvent) =>
-        row.billingSource === 'OWN_KEY' ? (
-            <span className="font-sans font-normal text-[#7B7A79]">Your key</span>
-        ) : (
-            <span className="tabular-nums font-medium text-[#D6D5C9]">
-                ${(row.costInCents / 100).toFixed(2)}
-            </span>
-        )
 
     const [exporting, setExporting] = useState(false)
     const [exportError, setExportError] = useState<string | null>(null)
@@ -130,13 +103,15 @@ export const ProfileUsageSettings: React.FC = () => {
         offset,
         periodStart: activeDateRange.start,
         timezone: activeDateRange.timezone,
+        // one row for each session, not one for each model call (G1-A)
+        group: 'session',
     })
 
     // the server sums every event of the range. own-key runs are paid by the provider of
     // the user, so their cost is not in the total
     const totals = history?.totals ?? NO_TOTALS
-    const paginatedEvents = history?.events ?? []
-    // the count of every event of the range, not of the rows on this page
+    const sessionRows = history?.groups ?? []
+    // the count of every session row of the range, not of the rows on this page
     const totalEvents = history?.total ?? 0
 
     const isLoading = isHistoryLoading || isSkeletonPreviewActive()
@@ -280,56 +255,11 @@ export const ProfileUsageSettings: React.FC = () => {
                         </div>
 
                         {/* Table Body */}
-                        {paginatedEvents.length === 0 ? (
+                        {sessionRows.length === 0 ? (
                             <div className={listEmptyClass}>No usage in this period</div>
                         ) : (
                             <div className={listRowsClass}>
-                                {paginatedEvents.map((row) => (
-                                    <div key={row.id} className="flex flex-col">
-                                        {/* Mobile row (< md) */}
-                                        <div className="lg:hidden p-3.5 flex flex-col gap-1.5 text-[13px]">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="font-medium text-[#D6D5C9] truncate">
-                                                    {row.session?.title ||
-                                                        usageEventLabel(row) ||
-                                                        'Workspace event'}
-                                                </span>
-                                                <span className="shrink-0">{rowCost(row)}</span>
-                                            </div>
-                                            <div className="flex items-center justify-between gap-2 font-sans text-[11.5px] text-[#7B7A79]">
-                                                <div className="flex items-center gap-1.5 min-w-0">
-                                                    <span className="shrink-0 whitespace-nowrap">
-                                                        {formatRowDate(row.createdAt)}
-                                                    </span>
-                                                    <span>•</span>
-                                                    <span className="truncate">
-                                                        {usageModelName(row)}
-                                                    </span>
-                                                </div>
-                                                <span className="tabular-nums text-[#7B7A79] shrink-0">
-                                                    {row.totalTokens.toLocaleString()} tokens
-                                                </span>
-                                            </div>
-                                        </div>
-
-                                        {/* Desktop row (>= md) */}
-                                        <div className="hidden lg:grid grid-cols-[130px_200px_1fr_100px_70px] items-center px-4 py-3 text-[13px]">
-                                            <div className="font-sans text-[13px] text-[#7B7A79]">
-                                                {formatRowDate(row.createdAt)}
-                                            </div>
-                                            <div className="text-[#D6D5C9] truncate pr-2 font-medium">
-                                                {row.session?.title || usageEventLabel(row) || '-'}
-                                            </div>
-                                            <div className="text-[#7B7A79] truncate pr-2">
-                                                {usageModelName(row)}
-                                            </div>
-                                            <div className="text-[#D6D5C9] tabular-nums">
-                                                {row.totalTokens.toLocaleString()}
-                                            </div>
-                                            <div className="text-right">{rowCost(row)}</div>
-                                        </div>
-                                    </div>
-                                ))}
+                                <UsageSessionRows groups={sessionRows} />
                             </div>
                         )}
                     </div>

@@ -14,7 +14,15 @@ export const landingFaq: FaqEntry[] = [
         question: 'How is December different from Claude Code or Codex?',
         answer: [
             "Those tools are built around one company's models. December works with any model, with your own keys or a plan you already pay for.",
-            'It is fully open source, and it can run in cloud sandboxes with live previews, not just in your terminal.',
+            'It is fully open source, and in December Cloud it works on its own computer, not just in your terminal.',
+        ],
+    },
+    {
+        label: 'Computer',
+        question: "What is December's computer?",
+        answer: [
+            'In December Cloud, each session runs on its own cloud computer: Ubuntu 24.04 with a desktop and Chrome. December runs your app there and clicks through it with the mouse and the keyboard.',
+            'You watch it live in the Computer tab. The tab is watch only, so you tell December what to do in the chat.',
         ],
     },
     {

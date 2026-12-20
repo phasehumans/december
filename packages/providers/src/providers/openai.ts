@@ -291,7 +291,7 @@ export function openaiProvider(
                     if (chunk.type === 'usage') {
                         // first, so the answer's own chunk stays the last one: it is the context size
                         const searched = searchUsage.take()
-                        if (searched) yield { type: 'usage', ...searched }
+                        if (searched) yield { type: 'usage', ...searched, kind: 'search' }
                     }
                     yield chunk
                 }

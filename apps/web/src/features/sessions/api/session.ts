@@ -267,6 +267,19 @@ export interface PullRequestsResponse {
     openCount?: number
 }
 
+/** GET /session/:id/pull-requests */
+export interface SessionPullRequestsResponse {
+    /** the newest pull request */
+    pullRequest: any | null
+    pushedBranch?: string | null
+    /** every pull request of the session, newest first (absent from an older server) */
+    pullRequests?: any[]
+    /** a run is going whose end opens the pull request the user asked for */
+    pullRequestAsked?: boolean
+    /** the session has a GitHub or GitLab repository */
+    hasRepository?: boolean
+}
+
 export const sessionAPI = {
     getSessions: async (filters?: SessionFilters): Promise<PaginatedSessionsResponse> => {
         const queryParams = new URLSearchParams()
@@ -309,8 +322,9 @@ export const sessionAPI = {
         )
     },
 
+    /** the session without its chat (the light read): header, menus, machine and PR state */
     getSession: async (id: string): Promise<BackendSession> => {
-        const data = await apiRequest<{ session: BackendSession }>(`/session/${id}`)
+        const data = await apiRequest<{ session: BackendSession }>(`/session/${id}?messageLimit=0`)
         return data.session
     },
 
@@ -343,10 +357,8 @@ export const sessionAPI = {
     },
 
     /** the pull request of the session, or the branch a run pushed when it has none */
-    getSessionPullRequests: async (
-        sessionId: string
-    ): Promise<{ pullRequest: any | null; pushedBranch?: string | null }> => {
-        const data = await apiRequest<{ pullRequest: any | null; pushedBranch?: string | null }>(
+    getSessionPullRequests: async (sessionId: string): Promise<SessionPullRequestsResponse> => {
+        const data = await apiRequest<SessionPullRequestsResponse>(
             `/session/${sessionId}/pull-requests`
         )
         return data || { pullRequest: null, pushedBranch: null }
@@ -465,6 +477,16 @@ export const sessionAPI = {
         })
         return res.session
     },
+
+    /** the + menu switches of an open session, saved as soon as one changes (P2-a) */
+    saveSessionSwitches: async (
+        id: string,
+        switches: { disabledPlugins: string[]; disabledMcps: string[] }
+    ): Promise<{ disabledPlugins: string[]; disabledMcps: string[] }> =>
+        apiRequest(`/session/${id}/switches`, {
+            method: 'PATCH',
+            body: JSON.stringify(switches),
+        }),
 
     /** archives every merged, not running session; the ids and pins are for the undo */
     archiveMergedSessions: (): Promise<{ sessionIds: string[]; pins: RemovedPin[] }> =>

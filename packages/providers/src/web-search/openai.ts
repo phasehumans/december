@@ -101,7 +101,7 @@ export const openaiWebSearch = async (
         },
         { signal, timeout: SEARCH_TIMEOUT_MS }
     )
-    onUsage?.(openaiSearchUsage(response?.usage))
+    onUsage?.({ ...openaiSearchUsage(response?.usage), model })
 
     const parsed = parseOpenAISearchResponse(response)
     if (parsed.error) throw new Error(`OpenAI web search failed: ${parsed.error}`)

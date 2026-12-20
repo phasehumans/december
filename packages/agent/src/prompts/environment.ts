@@ -15,6 +15,8 @@ export interface EnvironmentInfo {
     /** the shell that runs the bash tool: "bash", "sh", "zsh", "cmd" */
     shell?: string
     isGitRepo?: boolean
+    /** `owner/name` of the repository the session was started on (cloud runs) */
+    repository?: string
     branch?: string
     defaultBranch?: string
     /** `git status --short` from the start of the session, or "" when the tree is clean */
@@ -89,6 +91,7 @@ export function formatEnvironmentBlock(workspaceDir: string, info?: EnvironmentI
     if (info?.isGitRepo !== undefined) {
         if (info.isGitRepo) {
             const facts = ['yes']
+            if (info.repository) facts.push(info.repository)
             if (info.branch) facts.push(`branch ${info.branch}`)
             if (info.defaultBranch) facts.push(`default branch ${info.defaultBranch}`)
             lines.push(`Git repository: ${facts.join(', ')}`)

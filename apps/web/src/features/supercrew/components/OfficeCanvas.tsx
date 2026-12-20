@@ -30,6 +30,11 @@ const DOT: Partial<Record<LabelRole, string>> = {
     you: 'bg-[#8F8E8D]',
 }
 
+// the desk rows, in office pixels: from the name tags above the back desks to the front desks' legs.
+// a short, wide frame shows only these, so no wall band above them and no rug below
+const DESKS_TOP = 29
+const DESKS_BOTTOM = 158
+
 const clamp = (value: number, low: number, high: number) =>
     low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value))
 
@@ -39,6 +44,7 @@ const clamp = (value: number, low: number, high: number) =>
 // scale: screen pixels for one office pixel, for small frames. without it the whole office fits.
 // still: one frame and no animation, for the dim office behind the pictures.
 // tour: a slow look around the rooms, for tall frames. follow: the camera goes to this person.
+// desks: frame the desk rows only (the phone sheet's short picture).
 // onPick: a click on a person in the picture.
 export const OfficeCanvas: React.FC<{
     className?: string
@@ -46,9 +52,19 @@ export const OfficeCanvas: React.FC<{
     scale?: number
     still?: boolean
     tour?: boolean
+    desks?: boolean
     follow?: CrewRole | null
     onPick?: (role: CrewRole) => void
-}> = ({ className, style, scale, still = false, tour = false, follow = null, onPick }) => {
+}> = ({
+    className,
+    style,
+    scale,
+    still = false,
+    tour = false,
+    desks = false,
+    follow = null,
+    onPick,
+}) => {
     const frameRef = React.useRef<HTMLDivElement | null>(null)
     const canvasRef = React.useRef<HTMLCanvasElement | null>(null)
     const tagRefs = React.useRef<Partial<Record<LabelRole, HTMLSpanElement | null>>>({})
@@ -83,9 +99,15 @@ export const OfficeCanvas: React.FC<{
             }
             const labels = labelsRef.current
 
-            const base = scale ?? Math.max(width / OFFICE_W, height / OFFICE_H)
+            const base =
+                scale ??
+                Math.max(width / OFFICE_W, height / (desks ? DESKS_BOTTOM - DESKS_TOP : OFFICE_H))
             const person = labels.find((l) => l.role === followRef.current)
-            const target = { x: DESKS_X, y: OFFICE_H / 2, scale: base }
+            const target = {
+                x: DESKS_X,
+                y: desks ? (DESKS_TOP + DESKS_BOTTOM) / 2 : OFFICE_H / 2,
+                scale: base,
+            }
             if (person) {
                 target.x = person.x
                 target.y = person.y + 18
@@ -166,7 +188,7 @@ export const OfficeCanvas: React.FC<{
             views?.disconnect()
             redrawRef.current = null
         }
-    }, [still, scale, tour])
+    }, [still, scale, tour, desks])
 
     const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
         const camera = cameraRef.current

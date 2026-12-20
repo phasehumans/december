@@ -1,4 +1,5 @@
 import { THEME } from '../../theme'
+import { FLASH, settle } from '../motion'
 import { drawDivider, drawText } from '../ui'
 
 import type { ScreenBuffer } from '../buffer'
@@ -24,14 +25,34 @@ export interface InputBarViewProps {
     runningTasksCount?: number
     mcpServersCount?: number
     queuedPromptsCount?: number
+    /** V8-A: other sessions waiting on the user */
+    agentsWaitingCount?: number
     modeTag?: string
     showExitConfirm?: boolean
+    /** When the exit hint came up: one dot goes each second, so the time left shows (P3) */
+    exitConfirmAt?: number
+    /** When the turn ended: the prompt mark is white for two frames, then blue (P1) */
+    turnEndedAt?: number
+    /** When the token count crossed a limit: it blinks white two times (P8) */
+    contextCrossedAt?: number
+    /** Clock for the motions above; tests pass a fixed value */
+    now?: number
     toast?: { message: string; variant?: string } | null
     pendingModelFallback?: { fallbackModel: string; failedModel: string }
     /** One-line notice shown in the empty prompt, e.g. after an update is installed */
     restartNotice?: string
     /** Background work such as /update, shown as plain text in the status row */
     backgroundStatus?: string
+}
+
+/** The exit hint stays this long (the app clears it after the same time) */
+export const EXIT_CONFIRM_SECONDS = 3
+
+/** 0 below 70% of the context window, 1 from 70%, 2 from 90%: the colors of the count (S26) */
+export function contextBand(tokens: number | undefined, max: number | undefined): number {
+    if (!tokens || !max || max <= 0) return 0
+    const pct = Math.min(100, Math.round((tokens / max) * 100))
+    return pct >= 90 ? 2 : pct >= 70 ? 1 : 0
 }
 
 export function formatTokenCount(n: number): string {
@@ -208,6 +229,7 @@ export const InputBarView = {
         const y = props.y
         const width = props.width
         const input = props.input
+        const now = props.now ?? Date.now()
         const cursorPos = props.cursorPos ?? input.length
         const paddingLeft = THEME.padding.paddingLeft ?? 2
         const paddingRight = THEME.padding.paddingRight ?? 4
@@ -261,7 +283,9 @@ export const InputBarView = {
                     x: x + paddingLeft,
                     y: currentY,
                     style: {
-                        fg: props.isStreaming ? THEME.colors.muted : THEME.colors.brand,
+                        fg: props.isStreaming
+                            ? THEME.colors.muted
+                            : settle(props.turnEndedAt, now, FLASH, THEME.colors.brand),
                     },
                 })
                 if (props.modeTag) {
@@ -344,12 +368,24 @@ export const InputBarView = {
         // 4. Status row
         const statusY = bottomDividerY + 1
         if (props.showExitConfirm) {
-            drawText(buffer, '· Press Ctrl+C again to exit', {
+            const hint = '· Press Ctrl+C again to exit'
+            const hintEnd = drawText(buffer, hint, {
                 x: x + paddingLeft,
                 y: statusY,
                 maxWidth: width - paddingLeft - 2,
                 style: { fg: THEME.colors.muted },
-            })
+            }).x
+            // P3: three dots, one goes each second
+            if (props.exitConfirmAt !== undefined) {
+                const left = EXIT_CONFIRM_SECONDS - Math.floor((now - props.exitConfirmAt) / 1000)
+                if (left > 0 && hintEnd + 1 + left <= width - 2) {
+                    drawText(buffer, '·'.repeat(Math.min(EXIT_CONFIRM_SECONDS, left)), {
+                        x: hintEnd + 1,
+                        y: statusY,
+                        style: { fg: THEME.colors.dim },
+                    })
+                }
+            }
         } else {
             // Left side status items
             let leftX = x + paddingLeft
@@ -431,6 +467,18 @@ export const InputBarView = {
                 leftX += queuedText.length
             }
 
+            // V8-A: other December sessions waiting on the user (/agents lists them)
+            const waitingCount = props.agentsWaitingCount ?? 0
+            if (waitingCount > 0) {
+                const waitingText = ` · ${waitingCount} need${waitingCount === 1 ? 's' : ''} you`
+                drawText(buffer, waitingText, {
+                    x: leftX,
+                    y: statusY,
+                    style: { fg: THEME.colors.warning },
+                })
+                leftX += waitingText.length
+            }
+
             // Background work (L17): plain text, no loader glyph
             if (props.backgroundStatus) {
                 const bgText = ` · ${props.backgroundStatus}`
@@ -486,7 +534,14 @@ export const InputBarView = {
                 drawText(buffer, tokenLabel, {
                     x: rightX,
                     y: statusY,
-                    style: { fg: tokenFg },
+                    style: {
+                        fg: settle(
+                            props.contextCrossedAt,
+                            now,
+                            [THEME.colors.highlight, tokenFg, THEME.colors.highlight],
+                            tokenFg
+                        ),
+                    },
                 })
             }
         }

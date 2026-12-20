@@ -2,9 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { workspaceExcludeCommand } from '@december/shared'
 import { afterAll, describe, expect, it } from 'bun:test'
 
+import { capDiffText, DIFF_LIMITS, fitsLimits, planDiff, toEntries } from '../../src/diff-limits'
 import { markSessionStartCommand, readBranchDiff } from '../../src/git-diff'
+
+import type { DiffStatEntry } from '../../src/diff-limits'
 
 // issue 654: the changes tab diffs against the base branch, so it survives the pull request commit
 
@@ -102,7 +106,7 @@ describe('the changes tab diff (#654)', () => {
         expect(changedFiles(diff)).toEqual(['a.txt', 'new.ts'])
         expect(diff).toContain('+TWO')
         expect(diff).toContain('+export const x = 1')
-        expect(commands[0]).toBe('git add -N .')
+        expect(commands[0]).toBe(`${workspaceExcludeCommand()}; git add -N .`)
         expect(commands.some((c) => /^git diff [0-9a-f]{40}$/.test(c))).toBe(true)
         expect(commands).not.toContain('git diff HEAD')
     })
@@ -291,5 +295,100 @@ describe('the changes tab diff (#654)', () => {
         const diff = await readBranchDiff({ sandbox, sessionId: 'no-commit', baseBranch: 'main' })
 
         expect(changedFiles(diff)).toEqual(['a.txt'])
+    })
+})
+
+describe('the changes tab diff stays small (venv lag)', () => {
+    const writeMany = (dir: string, count: number, body = 'x = 1\n') => {
+        fs.mkdirSync(dir, { recursive: true })
+        for (let i = 0; i < count; i += 1) fs.writeFileSync(path.join(dir, `f${i}.py`), body)
+    }
+
+    it('leaves out a venv, node_modules and caches the repo does not ignore', async () => {
+        const { work } = clonedRepo()
+        makeChanges(work)
+        writeMany(path.join(work, '.venv/lib/site'), 5)
+        writeMany(path.join(work, 'venv/bin'), 3)
+        writeMany(path.join(work, 'node_modules/pkg'), 3)
+        writeMany(path.join(work, 'src/__pycache__'), 2)
+        const { sandbox } = localSandbox(work)
+
+        const diff = await readBranchDiff({ sandbox, sessionId: 'venv', baseBranch: 'main' })
+
+        expect(changedFiles(diff)).toEqual(['a.txt', 'new.ts'])
+        // the same list keeps them out of the commit of a pull request
+        expect(sh(work, 'git status --porcelain')).not.toContain('venv')
+        expect(sh(work, 'git status --porcelain')).not.toContain('node_modules')
+    })
+
+    it('writes the exclude list once', async () => {
+        const { work } = clonedRepo()
+        const { sandbox } = localSandbox(work)
+        await readBranchDiff({ sandbox, sessionId: 'once', baseBranch: 'main' })
+        await readBranchDiff({ sandbox, sessionId: 'once', baseBranch: 'main' })
+        const exclude = fs.readFileSync(path.join(work, '.git/info/exclude'), 'utf8')
+        expect(exclude.split('\n').filter((line) => line === '.venv/')).toHaveLength(1)
+    })
+
+    it('sends a big new folder as one row and a large file as a stub', async () => {
+        const { work } = clonedRepo()
+        makeChanges(work)
+        writeMany(path.join(work, 'data/rows'), 320)
+        fs.writeFileSync(path.join(work, 'big.txt'), 'line\n'.repeat(DIFF_LIMITS.maxFileLines + 5))
+        const { sandbox } = localSandbox(work)
+
+        const diff = await readBranchDiff({ sandbox, sessionId: 'big', baseBranch: 'main' })
+
+        expect(changedFiles(diff)).toEqual(['a.txt', 'big.txt', 'data/', 'new.ts'])
+        expect(diff).toContain('+TWO')
+        expect(diff).toContain(`# december: large +${DIFF_LIMITS.maxFileLines + 5} -0`)
+        expect(diff).toContain('# december: folder 320 +320 -0')
+        expect(diff).not.toContain('+line')
+    })
+})
+
+describe('diff limits', () => {
+    const entry = (path: string, added = 1, status: DiffStatEntry['status'] = 'A') => ({
+        path,
+        added,
+        deleted: 0,
+        binary: false,
+        status,
+    })
+
+    it('reads numstat and name-status output', () => {
+        const entries = toEntries('3\t1\ta.ts\0-\t-\timg.png\0', 'M\0a.ts\0A\0img.png\0')
+        expect(entries).toEqual([
+            { path: 'a.ts', added: 3, deleted: 1, binary: false, status: 'M' },
+            { path: 'img.png', added: 0, deleted: 0, binary: true, status: 'A' },
+        ])
+    })
+
+    it('fits a normal diff, not too many files or lines', () => {
+        expect(fitsLimits([entry('a.ts', 10)])).toBe(true)
+        expect(fitsLimits([entry('a.ts', DIFF_LIMITS.maxFileLines + 1)])).toBe(false)
+        const many = Array.from({ length: DIFF_LIMITS.maxFiles + 1 }, (_, i) => entry(`f${i}`))
+        expect(fitsLimits(many)).toBe(false)
+    })
+
+    it('collapses the outermost all-new folder, not one with an edited file', () => {
+        const entries = [
+            ...Array.from({ length: 400 }, (_, i) => entry(`gen/out/f${i}.js`)),
+            ...Array.from({ length: 60 }, (_, i) => entry(`src/new${i}.ts`)),
+            entry('src/app.ts', 2, 'M'),
+        ]
+        const plan = planDiff(entries)
+        expect(plan.folders.map((row) => row.folder)).toEqual(['gen/'])
+        expect(plan.folders[0]).toMatchObject({ files: 400, added: 400, allNew: true })
+        expect(plan.full).toHaveLength(61)
+    })
+
+    it('stubs a section whose text is too long, and keeps a small diff as it is', () => {
+        const small = 'diff --git a/a b/a\n@@ -1 +1 @@\n-x\n+y\n'
+        expect(capDiffText(small)).toBe(small)
+        const long = `diff --git a/min.js b/min.js\nnew file mode 100644\n--- /dev/null\n+++ b/min.js\n@@ -0,0 +1 @@\n+${'a'.repeat(DIFF_LIMITS.maxFileBytes)}\n`
+        expect(capDiffText(small + long)).toBe(
+            `${small}diff --git a/min.js b/min.js\nnew file mode 100644\n# december: large +1 -0\n`
+        )
     })
 })

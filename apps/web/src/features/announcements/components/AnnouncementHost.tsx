@@ -6,11 +6,18 @@ import { useNavigate } from 'react-router-dom'
 import { announcementsAPI } from '../api/announcements'
 import { useCornerCardHeight } from '../hooks/useCornerCardHeight'
 import { usePictureUrl } from '../hooks/usePictureUrl'
-import { ANNOUNCEMENT_DELAY_MS, isInAppLink, shouldOpenAnnouncement } from '../lib/rules'
+import {
+    ANNOUNCEMENT_DELAY_MS,
+    COPIED_CLOSE_MS,
+    isCliInstallAction,
+    isInAppLink,
+    shouldOpenAnnouncement,
+} from '../lib/rules'
 
 import { AnnouncementCard } from './AnnouncementCard'
 
 import { useAppStore } from '@/app/store'
+import { CLI_INSTALL_COMMAND } from '@/shared/lib/cliInstallCommand'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 export const ANNOUNCEMENT_QUERY_KEY = ['announcements', 'next'] as const
@@ -47,6 +54,8 @@ export const AnnouncementHost: React.FC<{ isHome: boolean }> = ({ isHome }) => {
     // ids ended in this page load never open again, even before the server answers
     const doneRef = React.useRef(new Set<string>())
     const [openId, setOpenId] = React.useState<string | null>(null)
+    // the CLI card: the command is on the clipboard, the card shows "Copied" and then closes
+    const [isCopied, setIsCopied] = React.useState(false)
 
     const picturePath =
         next?.kind === 'standard' && next.pictureVersion
@@ -100,6 +109,15 @@ export const AnnouncementHost: React.FC<{ isHome: boolean }> = ({ isHome }) => {
     }, [openId])
 
     React.useEffect(() => {
+        if (!isCopied) return
+        const timer = setTimeout(() => {
+            setIsCopied(false)
+            setOpenId(null)
+        }, COPIED_CLOSE_MS)
+        return () => clearTimeout(timer)
+    }, [isCopied])
+
+    React.useEffect(() => {
         if (!isOpen) return
         const onKey = (event: KeyboardEvent) => {
             if (event.key === 'Escape') later()
@@ -110,7 +128,26 @@ export const AnnouncementHost: React.FC<{ isHome: boolean }> = ({ isHome }) => {
 
     if (!isOpen || !next || typeof document === 'undefined') return null
 
+    const command = isCliInstallAction(next.actionUrl) ? CLI_INSTALL_COMMAND : null
+
+    const copyCommand = async () => {
+        if (!command || isCopied) return
+        try {
+            await navigator.clipboard.writeText(command)
+        } catch (error) {
+            // the card stays open: the person can select the command by hand
+            report('copy')(error)
+            return
+        }
+        announcementsAPI.click(next.id).catch(report('click'))
+        setIsCopied(true)
+    }
+
     const act = () => {
+        if (command) {
+            void copyCommand()
+            return
+        }
         announcementsAPI.click(next.id).catch(report('click'))
         setOpenId(null)
         if (isInAppLink(next.actionUrl)) navigate(next.actionUrl)
@@ -124,6 +161,8 @@ export const AnnouncementHost: React.FC<{ isHome: boolean }> = ({ isHome }) => {
             body={next.body}
             actionLabel={next.actionLabel}
             pictureUrl={pictureUrl ?? null}
+            command={command}
+            isCopied={isCopied}
             onAction={act}
             onLater={later}
             className="fixed z-[200] right-4 bottom-4 animate-popover-in"

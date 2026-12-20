@@ -24,7 +24,7 @@ const docModules = import.meta.glob<{ frontmatter: PageFrontmatter }>('../pages/
 })
 
 const SUMMARY =
-    'December is a coding agent. It reads your code, writes changes, and runs commands such as your tests. You can use it in your terminal with the CLI, or in December Cloud, where your project runs in a sandbox with a live preview.'
+    'December is a coding agent. It reads your code, writes changes, and runs commands such as your tests. You can use it in your terminal with the CLI, or in December Cloud, where it works on its own cloud computer and you watch it live.'
 
 const KEY_FACTS = [
     'Install the CLI with `curl -fsSL https://trydecember.com/install.sh | bash` (macOS, Linux, WSL), `irm https://trydecember.com/install.ps1 | iex` (Windows PowerShell), or `npm install -g @trydecember/cli` (Node.js 18 or later). Then run `december` in your project folder.',
@@ -32,8 +32,8 @@ const KEY_FACTS = [
     'Connect a model with `/login`. You can link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, Gemini or Amazon Q Developer), sign in with December and use December credits, or use your own API keys.',
     `Your own keys work with ${byokProviders.length} providers, for example Anthropic, OpenAI, Google Gemini, DeepSeek, Groq, Mistral and OpenRouter. Runs on your own keys use no December credits.`,
     'Price: the CLI is free. With your own API keys, you pay only your model provider, with no markup. December Cloud is optional: it uses December credits or your own API keys, and there is no subscription.',
-    'Claude Code and Codex are built around the models of one company. December works with any model, and it runs in your terminal and in cloud sandboxes with live previews.',
-    'December Cloud is at https://app.trydecember.com. Each session runs in a cloud Linux sandbox. Connect a GitHub repository, or describe the app you want to build.',
+    'Claude Code and Codex are built around the models of one company. December works with any model, and it runs in your terminal and on its own cloud computer.',
+    'December Cloud is at https://app.trydecember.com. Each session runs on its own cloud computer: Ubuntu 24.04 with a desktop and Chrome. December tests your app in Chrome, and you watch it live in the Computer tab (watch only). Connect a GitHub repository, or describe the app you want to build.',
     'In a project folder, December saves your files at each turn. Run `/rewind` to undo a change.',
     'December reads the project rules in `AGENTS.md` in every session. Skills, hooks, plugins and MCP servers add more workflows and tools.',
     'The GitHub App starts December from a comment on a GitHub issue or pull request.',

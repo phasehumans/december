@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 
 import { THEME } from '../../theme'
+import { flashOnChange } from '../motion'
 import { drawText } from '../ui'
 
 import { MenuFooterView } from './menu-footer-view'
@@ -314,6 +315,8 @@ function drawRow(
     if (item.type === 'extension') {
         // G6: ✓ for on, ○ for off
         const mark = toggleMark(item.row.enabled)
+        // N1: the mark is white for two frames after the plugin is turned on or off
+        mark.color = flashOnChange(`plugin:${item.row.key}`, mark.char, Date.now(), mark.color)
         drawText(buffer, `${mark.char} `, { x: cx, y, style: { fg: mark.color } })
         cx += 2
     } else if (item.type === 'marketplace') {

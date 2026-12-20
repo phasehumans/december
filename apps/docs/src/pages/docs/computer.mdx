@@ -1,0 +1,58 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Agent computer
+description: In December Cloud, each session runs on its own cloud computer. Watch December use it and test your app.
+currentSlug: 'computer'
+---
+
+## Its own computer
+
+In December Cloud, each session runs on its own computer. The computer is a cloud Linux machine, so the code does not run on your own machine.
+
+- System: Ubuntu 24.04 with a desktop, 2 CPUs and 1 GB of memory.
+- Browser: Chrome. December opens your app in Chrome and uses the mouse and the keyboard to click through it.
+- Shell: December runs your commands, your tests and your dev server on the computer.
+- Apps: December can install more apps with `apt-get`.
+
+December starts the computer when you send the first message of a session. If you connect a GitHub repository, December clones it onto the computer.
+
+## Watch December work
+
+Open the **Computer** tab to see the screen of the computer live.
+
+- Watch only: You cannot click or type on the computer. To tell December what to do, send a message in the chat.
+- Steps: Select **Steps** to see a picture of each step December did on the computer.
+- Errors: When December opens your app in Chrome, the **Computer** tab shows the console errors and the network errors.
+
+## Open your app
+
+When your app starts a dev server, December finds the port. The Computer bar shows a chip such as **Port: 3000**. Select the chip to open your app in your own browser.
+
+- December checks common dev server ports first, for example 5173 (Vite) and 3000 (Next.js).
+- December does not show database ports such as 5432 (PostgreSQL) or 6379 (Redis).
+
+## Sign in to your app
+
+If December must sign in to your app to test it, give it a test account.
+
+1. Open **Settings > Secrets**.
+2. Add a secret and select **Test login**.
+3. Type the email, the password and, if the account uses two-factor sign-in, its setup key.
+
+December reads these values on the computer. It makes the 6-digit sign-in codes from the setup key. December hides secret values in its step names.
+
+To keep the sign-ins that December made, open the **⋯** menu of the Computer tab and select **Keep logins**. New computers for the same repository then start with these sign-ins. Select **Forget logins** to remove them.
+
+## Limits
+
+You can have 10 running computers at a time. If you start one more, December pauses the computer you used least recently.
+
+A paused computer keeps its files. It starts again when you send a message in its session.
+
+## Computer settings
+
+Open **Settings > Computer** to see and control your computers.
+
+- Running now: The list shows each computer that runs, with its session, its repository, when it stops, and its cost so far. Select **Stop** to pause a computer.
+- Stop when idle for: December pauses a computer when nothing happens on it for this time. Pick 10 minutes, 30 minutes, or 1 hour. The default is 10 minutes.
+- Archive after: December archives a session when nothing changes in it for this time. Pick 7 days, 30 days, or Never. Pinned sessions and sessions with a running computer stay.

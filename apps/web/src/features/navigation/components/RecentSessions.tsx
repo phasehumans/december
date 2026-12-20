@@ -21,6 +21,10 @@ import {
 } from '@/features/sessions/components/SessionMenu'
 import { LINK_COPIED_MS, useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
+import {
+    sessionPrefetchAttrs,
+    useSessionPrefetch,
+} from '@/features/sessions/hooks/useSessionPrefetch'
 import { useRunningSessions, useSessions } from '@/features/sessions/hooks/useSessions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
 import { isNewTabClick, sessionPath } from '@/features/sessions/lib/sessionLinks'
@@ -179,6 +183,7 @@ const RecentRow: React.FC<RecentRowProps> = ({
             <a
                 href={sessionPath(session.id)}
                 draggable={false}
+                {...sessionPrefetchAttrs(session.id, session)}
                 onClick={(e) => {
                     // ctrl, cmd, shift and middle click: the browser opens the link itself
                     if (isNewTabClick(e)) return
@@ -297,6 +302,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     const rowMenuRef = React.useRef<HTMLDivElement | null>(null)
 
     const actions = useSessionActions(onLeaveCurrent)
+    const prefetch = useSessionPrefetch()
     const linksFor = useSessionLinks()
     const { data, isLoading, isError, refetch } = useSessions({
         type: 'WEB',
@@ -647,6 +653,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
             <div
                 className="flex flex-col gap-[2px] mt-1 overflow-y-auto no-scrollbar flex-1 min-h-0 pb-2"
                 onScroll={rowMenu ? closeRowMenu : undefined}
+                {...prefetch}
             >
                 {body}
             </div>

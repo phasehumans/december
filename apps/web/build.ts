@@ -187,6 +187,50 @@ const result = await Bun.build({
     ...cliConfig,
 })
 
+// B7: the html names only the entry script; the chunks it imports were found one round trip
+// later (and their imports one more). list every chunk of the first load as a modulepreload, so
+// the browser fetches them all at once
+const addModulePreloads = async (htmlPath: string, entryChunk: string | undefined) => {
+    let html = await Bun.file(htmlPath).text()
+    let entry = html.match(/<script type="module"[^>]*src="([^"]+)"/)?.[1]
+    if (!entry) return
+    // Bun 1.3.14 can write another chunk's name into the html's script (seen when a page that
+    // is a lazy route was also loaded lazily from a second place): the app then never starts
+    if (entryChunk && entry !== entryChunk) {
+        console.warn(
+            `⚠️  index.html named ${entry} as its script; the entry is ${entryChunk}. Fixed.`
+        )
+        html = html.replace(`src="${entry}"`, `src="${entryChunk}"`)
+        entry = entryChunk
+    }
+    const seen = new Set<string>()
+    const queue = [entry]
+    while (queue.length > 0) {
+        const chunk = queue.shift()!
+        if (seen.has(chunk)) continue
+        seen.add(chunk)
+        const file = Bun.file(path.join(outdir, chunk))
+        if (!(await file.exists())) continue
+        const code = await file.text()
+        for (const match of code.matchAll(/(?:from|import)\s*"(\/chunk-[a-z0-9]+\.js)"/g)) {
+            queue.push(match[1]!)
+        }
+    }
+    seen.delete(entry)
+    const links = [...seen]
+        .map((href) => `<link rel="modulepreload" crossorigin href="${href}">`)
+        .join('')
+    await Bun.write(htmlPath, html.replace('</head>', `${links}</head>`))
+}
+
+const entryOutput = result.outputs.find(
+    (output) => output.kind === 'entry-point' && output.path.endsWith('.js')
+)
+const entryChunk = entryOutput ? `/${path.relative(outdir, entryOutput.path)}` : undefined
+for (const output of result.outputs) {
+    if (output.path.endsWith('.html')) await addModulePreloads(output.path, entryChunk)
+}
+
 const assetsDir = path.resolve('assets')
 if (existsSync(assetsDir)) {
     await cp(assetsDir, path.join(outdir, 'assets'), { recursive: true })

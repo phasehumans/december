@@ -89,4 +89,40 @@ describe('the session of a pull request for inbox notices', () => {
         })
         expect(await find({ repoId: '9004', repoName: 'web' })).toBeNull()
     })
+
+    it('an older pull request of the session still finds it (PR tab M3-A)', async () => {
+        // the session opened #7, it was merged, and a later run opened #9 as the newest
+        await prisma.session.create({
+            data: {
+                userId: first.id,
+                githubRepoOwner: owner,
+                githubRepoName: 'web',
+                githubRepoId: '9005',
+                prNumber: 9,
+                pullRequests: {
+                    create: [
+                        { number: 7, repoId: '9005', state: 'merged' },
+                        { number: 9, repoId: '9005', state: 'open' },
+                    ],
+                },
+            },
+        })
+        expect(await find({ repoId: '9005', repoName: 'web' })).toEqual({ userId: first.id })
+        // the row of another repository does not match
+        expect(await find({ repoId: '9006', repoName: 'other' })).toBeNull()
+    })
+
+    it('a number the session never had finds nothing', async () => {
+        await prisma.session.create({
+            data: {
+                userId: first.id,
+                githubRepoOwner: owner,
+                githubRepoName: 'web',
+                githubRepoId: '9007',
+                prNumber: 9,
+                pullRequests: { create: [{ number: 9, repoId: '9007', state: 'open' }] },
+            },
+        })
+        expect(await find({ repoId: '9007', repoName: 'web' })).toBeNull()
+    })
 })

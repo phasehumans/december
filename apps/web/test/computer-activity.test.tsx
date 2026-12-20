@@ -22,7 +22,7 @@ const { WorkspaceScreenMainContent } =
 const { WorkspaceHeaderViewTabs } =
     await import('../src/features/preview/components/WorkspaceHeaderViewTabs')
 const { miniSize } = await import('../src/features/preview/components/ComputerMiniWindow')
-const { ComputerStepsRow, filmMask } =
+const { ComputerStepsRow, filmMask, pictureStateOf } =
     await import('../src/features/chat/components/ComputerStepRows')
 const { buildTurnItems, layoutFinishedTurn } = await import('../src/features/chat/lib/turnItems')
 const { computerStepWords, isComputerTool } = await import('../src/features/chat/lib/computerSteps')
@@ -294,7 +294,7 @@ describe('the chat row of computer steps (DT2-B)', () => {
         })
     })
 
-    test("UC1-D: the words open the Computer tab on the row's first step; the arrow shows the pictures", async () => {
+    test("UC1-D + PO1-A: the words open the Computer tab on the row's first step; the pictures show after the turn, the arrow folds them", async () => {
         // happy-dom never says a tile came into view: this one says so at once
         const realObserver = globalThis.IntersectionObserver
         globalThis.IntersectionObserver = class {
@@ -325,10 +325,6 @@ describe('the chat row of computer steps (DT2-B)', () => {
         expect(screen.getByTestId('computer-steps-open').textContent).toBe(
             'Used the computer · 2 steps'
         )
-        // closed after the turn
-        expect(screen.queryAllByTestId('computer-step-row')).toHaveLength(0)
-
-        expect(screen.queryByTestId('computer-step-film')).toBeNull()
 
         // UC1-B: the first step of the row, with the row's steps marked
         fireEvent.click(screen.getByTestId('computer-steps-open'))
@@ -337,14 +333,17 @@ describe('the chat row of computer steps (DT2-B)', () => {
             stepId: 'row-step-1',
             marked: ['row-step-1', 'row-step-2'],
         })
-        // the words do not open the row in the chat
-        expect(screen.queryByTestId('computer-step-film')).toBeNull()
 
-        // UC1-C: the arrow opens the steps as a row of small pictures, numbered
-        const arrow = screen.getByRole('button', { name: 'Show steps' })
-        expect(arrow.getAttribute('aria-expanded')).toBe('false')
+        // PO1-A: open after the turn too; the arrow folds the row and opens it again
+        const arrow = screen.getByRole('button', { name: 'Hide steps' })
+        expect(arrow.getAttribute('aria-expanded')).toBe('true')
         fireEvent.click(arrow)
-        expect(screen.getByRole('button', { name: 'Hide steps' })).not.toBeNull()
+        expect(
+            screen.getByRole('button', { name: 'Show steps' }).getAttribute('aria-expanded')
+        ).toBe('false')
+        fireEvent.click(screen.getByRole('button', { name: 'Show steps' }))
+
+        // UC1-C: the steps as a row of small pictures, numbered
         const film = screen.getByTestId('computer-step-film')
         const tiles = screen.getAllByTestId('computer-step-row')
         expect(tiles).toHaveLength(2)
@@ -502,6 +501,63 @@ describe('the chat row of computer steps (DT2-B)', () => {
         expect(film.scrollLeft).toBe(120)
     })
 
+    test('WT1-B + WT2-B: a step has a picture unless it waits, says it has none, failed, or the saved list has no step for it', () => {
+        const wait = cmd('w', 'computer', { action: 'wait', seconds: 2 })
+        const click = cmd('k', 'computer', { action: 'left_click', x: 1, y: 2 })
+        const failed = { ...click, status: 'error' as const, output: 'Error: no screen' }
+        const running = cmd('r', 'computer', { action: 'left_click', x: 1, y: 2 }, 'running')
+        expect(pictureStateOf(wait, null, false, true)).toBe('no')
+        expect(pictureStateOf(wait, { hasPicture: true }, false, true)).toBe('no')
+        expect(pictureStateOf(click, { hasPicture: true }, false, false)).toBe('yes')
+        expect(pictureStateOf(click, { hasPicture: false }, true, false)).toBe('no')
+        expect(pictureStateOf(failed, null, true, false)).toBe('no')
+        expect(pictureStateOf(running, null, true, false)).toBe('yes')
+        // a live turn's step event may come a moment late; a finished one reads the list first
+        expect(pictureStateOf(click, null, true, true)).toBe('pending')
+        expect(pictureStateOf(click, null, false, false)).toBe('pending')
+        expect(pictureStateOf(click, null, false, true)).toBe('no')
+    })
+
+    test('WT1-B + WT2-B: the row shows and counts only steps with a picture', async () => {
+        applyActivityEvent(SESSION, computerStep('pic-1', { toolCallId: 'p1' }))
+        applyActivityEvent(SESSION, computerStep('pic-2', { toolCallId: 'p2', hasPicture: false }))
+        applyActivityEvent(SESSION, computerStep('pic-4', { toolCallId: 'p4' }))
+        render(
+            <ComputerStepsRow
+                blocks={[
+                    cmd('p1', 'computer', { action: 'open_app', app: 'chromium' }),
+                    cmd('p2', 'browser_action', { action: 'get_console_errors' }),
+                    cmd('p3', 'computer', { action: 'wait', seconds: 2 }),
+                    cmd('p4', 'computer', { action: 'left_click', x: 1, y: 2 }),
+                    // a finished call the saved list has no step for
+                    cmd('p5', 'computer', { action: 'key', keys: 'Return' }),
+                ]}
+                active={false}
+                sessionId={SESSION}
+            />
+        )
+        await waitFor(() =>
+            expect(screen.getByTestId('computer-steps-open').textContent).toBe(
+                'Used the computer · 2 steps'
+            )
+        )
+        expect(screen.getAllByTestId('computer-step-row').map((tile) => tile.textContent)).toEqual([
+            '1 Opened Chrome',
+            '2 Clicked at 1, 2',
+        ])
+    })
+
+    test('WT1-B: a row of waits alone shows nothing', () => {
+        const { container } = render(
+            <ComputerStepsRow
+                blocks={[cmd('only-wait', 'computer', { action: 'wait', seconds: 3 })]}
+                active={false}
+                sessionId={SESSION}
+            />
+        )
+        expect(container.innerHTML).toBe('')
+    })
+
     test('a live turn says "Using the computer" and shows its steps', () => {
         render(
             <ComputerStepsRow
@@ -641,7 +697,9 @@ describe('the small window on other tabs (DT3-A)', () => {
         expect(mini().style.height).toBe('316px')
         expect(screen.queryByRole('button', { name: 'Bigger' })).toBeNull()
         expect(screen.queryByRole('button', { name: 'Smaller' })).toBeNull()
-        expect(screen.getByRole('button', { name: 'Pop out' })).toBeDefined()
+        // no Pop out on the small window, Fold only
+        expect(screen.queryByRole('button', { name: 'Pop out' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Fold' })).toBeDefined()
         // the screen takes another shape: the window follows it
         act(() => updateComputerScreen(SESSION, { size: { width: 1280, height: 720 } }))
         expect(mini().style.width).toBe('420px')
@@ -661,17 +719,27 @@ describe('the small window on other tabs (DT3-A)', () => {
         expect(miniSize(tall, { width: 1000, height: 300 }).height).toBeLessThanOrEqual(248)
     })
 
-    test('MW4-B: Terminal starts at the top, Editor left of the minimap', () => {
+    test('it starts at the bottom right on every tab, as on Artifacts', () => {
         renderWorkspace()
         emitAgentEvent(computerStep('mini-step-6'))
-        fireEvent.click(tabNamed('Terminal'))
-        const onTerminal = screen.getByTestId('computer-mini-window')
-        expect(onTerminal.style.top).toBe('40px')
-        expect(onTerminal.style.bottom).toBe('')
-        fireEvent.click(tabNamed('Editor'))
-        const onEditor = screen.getByTestId('computer-mini-window')
-        expect(onEditor.style.right).toBe('84px')
-        expect(onEditor.style.bottom).toBe('12px')
+        for (const label of ['Terminal', 'Editor', 'Changes']) {
+            fireEvent.click(tabNamed(label))
+            const mini = screen.getByTestId('computer-mini-window')
+            expect(mini.style.right).toBe('12px')
+            expect(mini.style.bottom).toBe('12px')
+            expect(mini.style.top).toBe('')
+        }
+    })
+
+    test('the folded pill shows a grey screen mark, not a black blot, before any picture', () => {
+        renderWorkspace()
+        emitAgentEvent(computerStep('mini-step-7', { hasPicture: false }))
+        fireEvent.click(screen.getByTestId('computer-mini-fold'))
+        const pill = screen.getByTestId('computer-mini-pill')
+        expect(pill.querySelector('img')).toBeNull()
+        expect(pill.querySelector('[data-testid="computer-mini-pill-mark"]')).not.toBeNull()
+        expect(pill.className).not.toContain('bg-black')
+        expect(pill.innerHTML).not.toContain('bg-black')
     })
 
     test('a click on it goes to Computer', () => {
@@ -684,7 +752,7 @@ describe('the small window on other tabs (DT3-A)', () => {
         expect(screen.queryByTestId('computer-mini-window')).toBeNull()
     })
 
-    test('a drag moves it and keeps the place for the browser tab', () => {
+    test('a drag moves it on every tab and keeps the place for the browser tab', () => {
         const rect = spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
             function (this: HTMLElement) {
                 const isBox = this.getAttribute('data-testid') === 'computer-mini-window'
@@ -714,9 +782,7 @@ describe('the small window on other tabs (DT3-A)', () => {
         fireEvent.pointerUp(mini, { clientX: 400, clientY: 450 })
         expect(mini.style.right).toBe('112px')
         expect(mini.style.bottom).toBe('62px')
-        expect(
-            JSON.parse(window.sessionStorage.getItem('december:computer-mini-place:changes')!)
-        ).toEqual({
+        expect(JSON.parse(window.sessionStorage.getItem('december:computer-mini-place')!)).toEqual({
             right: 112,
             bottom: 62,
         })

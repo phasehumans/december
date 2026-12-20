@@ -1,4 +1,10 @@
-import { AGENT_GIT_EMAIL, AGENT_GIT_NAME, isValidBranchName, toBranchName } from '@december/shared'
+import {
+    AGENT_GIT_EMAIL,
+    AGENT_GIT_NAME,
+    isValidBranchName,
+    toBranchName,
+    workspaceExcludeCommand,
+} from '@december/shared'
 
 import { shellQuote as sh } from './shell-quote'
 
@@ -199,5 +205,6 @@ export const gitCommitCommand = (data: {
     const trailer = coAuthor
         ? ` -m ${sh(`Co-authored-by: ${coAuthor.name} <${coAuthor.email}>`)}`
         : ''
-    return `git add -A && git commit -m ${sh(subject)}${trailer}`
+    // the venv, node_modules and caches are never committed (WORKSPACE_EXCLUDES)
+    return `${workspaceExcludeCommand()}; git add -A && git commit -m ${sh(subject)}${trailer}`
 }

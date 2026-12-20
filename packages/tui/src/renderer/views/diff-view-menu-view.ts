@@ -5,7 +5,7 @@ import { drawText } from '../ui'
 
 import { MenuFooterView } from './menu-footer-view'
 import { formatDiffRow } from './message-line-cache'
-import { drawPanelTitle } from './panel'
+import { drawLoadingText, drawPanelTitle } from './panel'
 
 import type { ScreenBuffer } from '../buffer'
 
@@ -99,11 +99,15 @@ export const DiffViewMenuView = {
                 : scope === 'session'
                   ? 'No changes in this session.'
                   : 'No changed files in workspace.'
-            drawText(buffer, emptyText, {
-                x,
-                y,
-                style: { fg: THEME.colors.muted },
-            })
+            if (props.isLoading) {
+                drawLoadingText(buffer, { x, y, key: 'diff', text: emptyText })
+            } else {
+                drawText(buffer, emptyText, {
+                    x,
+                    y,
+                    style: { fg: THEME.colors.muted },
+                })
+            }
             MenuFooterView.render(buffer, {
                 x: props.x ?? 0,
                 y: footerY,
@@ -310,8 +314,7 @@ export const DiffViewMenuView = {
                 if (isCursor && s === 0) style.fg = THEME.colors.brand
                 // Code stays in text color, context lines too, at today's brightness (M17)
                 if (s === 2) style.fg = THEME.colors.text
-                buffer.write(cx, rowY, segment.text, style)
-                cx += segment.text.length
+                cx = buffer.write(cx, rowY, segment.text, style).x
             })
         }
 

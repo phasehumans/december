@@ -7,6 +7,7 @@ import { menuButtonBadge } from '../lib/mobileBadge'
 import { useAppStore } from '@/app/store'
 import { notificationAPI } from '@/features/notification/api/notification'
 import { useRunningSessions } from '@/features/sessions/hooks/useSessions'
+import { unreadRefetchInterval } from '@/shared/lib/liveSocket'
 import { cn } from '@/shared/lib/utils'
 
 // the one mobile top bar (phones only): menu on the left, title in the middle, one action
@@ -18,7 +19,8 @@ const useMobileBadgeData = () => {
         queryKey: ['notifications-unread-count'],
         queryFn: notificationAPI.getUnreadCount,
         enabled: isAuthenticated,
-        refetchInterval: 30 * 1000,
+        // the socket pushes new items (useNotificationLive); this poll is the fallback
+        refetchInterval: unreadRefetchInterval,
     })
     // the same list as the Sessions nav dot and the Recent Running count (R6)
     const { sessions: runningSessions } = useRunningSessions()
@@ -119,6 +121,8 @@ interface MobileTopBarProps {
     right?: React.ReactNode
     /** set on home, where the bar shows the inbox bell (moves the unread dot there) */
     hasInboxButton?: boolean
+    /** the agent works: a thin green line sweeps under the bar */
+    busy?: boolean
     className?: string
 }
 
@@ -127,6 +131,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
     title,
     right,
     hasInboxButton = false,
+    busy = false,
     className,
 }) => (
     <div
@@ -142,5 +147,14 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             {title}
         </div>
         <div className="flex items-center justify-end min-w-[34px]">{right}</div>
+        {busy && (
+            <span
+                aria-hidden
+                data-testid="mobile-top-bar-busy"
+                className="absolute left-0 right-0 bottom-0 h-px overflow-hidden pointer-events-none"
+            >
+                <span className="absolute inset-y-0 w-[28%] bg-gradient-to-r from-transparent via-[#4ADE80]/70 to-transparent animate-line-sweep" />
+            </span>
+        )}
     </div>
 )

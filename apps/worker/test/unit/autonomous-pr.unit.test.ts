@@ -1,4 +1,5 @@
 import { prisma } from '@december/database'
+import { workspaceExcludeCommand } from '@december/shared'
 import { encryptText } from '@december/shared/crypto'
 import { describe, it, expect, mock, beforeEach, afterEach } from 'bun:test'
 
@@ -13,7 +14,10 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
     const originalFindPrSettings = prisma.pullRequestSettings.findUnique
     const originalFindSettings = prisma.sessionSettings.findUnique
     const originalUpsertSettings = prisma.sessionSettings.upsert
+    const originalUpsertPullRequestRow = prisma.sessionPullRequest.upsert
     let sessionUpdates: any[] = []
+    // the SessionPullRequest rows the worker saved (one for each pull request of a session)
+    let rowWrites: any[] = []
     // the run configs the worker saved (`SessionSettings.config`)
     let configWrites: any[] = []
     // the saved pull request settings row of the user (#637). null: every default
@@ -37,6 +41,11 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             sessionUpdates.push(args)
             return {}
         }) as any
+        rowWrites = []
+        prisma.sessionPullRequest.upsert = mock(async (args: any) => {
+            rowWrites.push(args)
+            return {}
+        }) as any
     })
 
     afterEach(() => {
@@ -48,6 +57,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
         prisma.pullRequestSettings.findUnique = originalFindPrSettings
         prisma.sessionSettings.findUnique = originalFindSettings
         prisma.sessionSettings.upsert = originalUpsertSettings
+        prisma.sessionPullRequest.upsert = originalUpsertPullRequestRow
     })
 
     it('creates dedicated task branch december/<sessionId>, commits with author identity, pushes to origin, and creates GitHub PR', async () => {
@@ -176,6 +186,26 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
                 prDeletions: 4,
             },
         })
+        // and its row in the list of the session's pull requests, with the base branch
+        const rowFields = {
+            url: 'https://github.com/phasehumans/december/pull/42',
+            state: 'open',
+            title: prCreatedBody.title,
+            headRef: `december/${sessionId}`,
+            openedAt: expect.any(Date),
+            hostUpdatedAt: expect.any(Date),
+            additions: 35,
+            deletions: 4,
+            baseRef: 'main',
+            changedFiles: expect.any(Number),
+        }
+        expect(rowWrites).toEqual([
+            {
+                where: { sessionId_number: { sessionId, number: 42 } },
+                create: { sessionId, gitProvider: 'GITHUB', number: 42, ...rowFields },
+                update: rowFields,
+            },
+        ])
     })
 
     it('pushes the branch but opens no pull request when "open pull request" is off', async () => {
@@ -686,7 +716,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
                 `git config user.email '583231+octocat@users.noreply.github.com'`
             )
             expect(executedCommands).toContain(
-                `git add -A && git commit -m 'feat: add search' -m 'Co-authored-by: December Agent <agent@trydecember.com>'`
+                `${workspaceExcludeCommand()}; git add -A && git commit -m 'feat: add search' -m 'Co-authored-by: December Agent <agent@trydecember.com>'`
             )
 
             const opened = openRequests(requests) as any[]

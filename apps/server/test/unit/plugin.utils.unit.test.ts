@@ -336,6 +336,70 @@ describe('names, encoding and the catalog', () => {
         expect(Object.keys(plugin.mcpServers)).toEqual(Object.keys(entry.mcpServers))
     })
 
+    it('installs a hosted entry with its address and headers, ${NAME} left for the run to fill', () => {
+        const github = findCatalogEntry('github')!
+        const plugin = catalogPlugin(github)
+        expect(plugin.mcpServers.github).toEqual({
+            url: 'https://api.githubcopilot.com/mcp/',
+            transport: 'http',
+            headers: { Authorization: 'Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}' },
+        })
+        const mcp = JSON.parse(
+            plugin.files.find((f) => f.path === 'mcp.json')!.data.toString('utf8')
+        )
+        expect(mcp.mcpServers.github.url).toBe('https://api.githubcopilot.com/mcp/')
+    })
+
+    it('installs a command with its cloud arguments: a headless Chromium of the agent computer', () => {
+        const plugin = catalogPlugin(findCatalogEntry('playwright')!)
+        const server = plugin.mcpServers.playwright as { args: string[] }
+        expect(server.args).toContain('--headless')
+        expect(server.args).toContain('/usr/local/bin/chromium')
+        const mcp = JSON.parse(
+            plugin.files.find((f) => f.path === 'mcp.json')!.data.toString('utf8')
+        )
+        // the file is the cloud server too, with no second list of arguments
+        expect(mcp.mcpServers.playwright.args).toEqual(server.args)
+        expect(mcp.mcpServers.playwright.cloudArgs).toBeUndefined()
+    })
+
+    it('passes a generic name a server reads from a vendor-named secret', () => {
+        const plugin = catalogPlugin(findCatalogEntry('square')!)
+        expect((plugin.mcpServers.square as { env: Record<string, string> }).env).toMatchObject({
+            ACCESS_TOKEN: '${SQUARE_ACCESS_TOKEN}',
+        })
+    })
+
+    it('keeps every catalog entry installable: a known command or an https address, secrets named well', () => {
+        const names = new Set<string>()
+        for (const entry of BUILT_IN_MARKETPLACE.plugins) {
+            expect(names.has(entry.name), entry.name).toBe(false)
+            names.add(entry.name)
+            expect(entry.title.length, entry.name).toBeGreaterThan(0)
+            expect(entry.description.length, entry.name).toBeLessThanOrEqual(40)
+            const secrets = (entry.secrets ?? []).map((secret) => secret.name)
+            expect(entry.env).toEqual(
+                (entry.secrets ?? []).filter((s) => !s.optional).map((s) => s.name)
+            )
+            for (const name of secrets) expect(name, entry.name).toMatch(/^[A-Z][A-Z0-9_]*$/)
+            for (const [server, config] of Object.entries(entry.mcpServers)) {
+                const plugin = catalogPlugin(entry).mcpServers[server]
+                expect(plugin, `${entry.name}/${server}`).toBeDefined()
+                const text = JSON.stringify(config)
+                // every ${NAME} the server reads is a secret of the entry
+                for (const [, name] of text.matchAll(/\$\{([A-Z0-9_]+)\}/g)) {
+                    expect(secrets, `${entry.name} reads ${name}`).toContain(name)
+                }
+                if ('command' in config) {
+                    expect(['npx', 'uvx', 'uv'], entry.name).toContain(config.command)
+                } else {
+                    expect(config.url, entry.name).toMatch(/^(https:\/\/|\$\{)/)
+                }
+            }
+        }
+        expect(BUILT_IN_MARKETPLACE.plugins.length).toBeGreaterThanOrEqual(70)
+    })
+
     const record = {
         name: 'github',
         description: 'd',
@@ -386,7 +450,18 @@ describe('names, encoding and the catalog', () => {
     it('lists the catalog with what is installed', () => {
         const listing = toMarketplaceListing([record])
         const github = listing.marketplaces[0]?.plugins.find((p) => p.name === 'github')
-        expect(github).toMatchObject({ installed: true, updateAvailable: true })
+        expect(github).toMatchObject({
+            installed: true,
+            updateAvailable: true,
+            title: 'GitHub',
+            servers: [{ name: 'github', kind: 'hosted', target: 'api.githubcopilot.com' }],
+        })
+        const datadog = listing.marketplaces[0]?.plugins.find((p) => p.name === 'datadog')
+        expect(datadog?.servers[0]?.target).toBe('mcp.${DD_SITE}')
+        expect(datadog?.secrets.find((s) => s.name === 'DD_SITE')).toMatchObject({
+            setting: true,
+            optional: false,
+        })
         expect(
             listing.marketplaces[0]?.plugins.find((p) => p.name === 'playwright')?.installed
         ).toBe(false)

@@ -31,10 +31,23 @@ export function getRedisSubClient() {
     return _redisSubClient
 }
 
+/**
+ * How long redis keeps a job of `agent_jobs` (K1). A finished job is kept an hour, a failed
+ * one a week (the admin page lists the last failed jobs). Jobs carry no secret values, but
+ * a prompt and its attachments are private too, so nothing is kept for good.
+ */
+export const AGENT_JOB_RETENTION = {
+    removeOnComplete: { age: 60 * 60, count: 1000 },
+    removeOnFail: { age: 7 * 24 * 60 * 60, count: 1000 },
+}
+
 let _agentQueue: Queue | null = null
 export function getAgentQueue() {
     if (!_agentQueue) {
-        _agentQueue = new Queue('agent_jobs', { connection: getRedisClient() as any })
+        _agentQueue = new Queue('agent_jobs', {
+            connection: getRedisClient() as any,
+            defaultJobOptions: AGENT_JOB_RETENTION,
+        })
     }
     return _agentQueue
 }

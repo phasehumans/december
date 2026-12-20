@@ -439,6 +439,8 @@ export async function runHeadlessTask(
                 }
                 case 'AgentUsage': {
                     void recordUsage({ ...event, sessionId: agent.sessionId })
+                    // the run's own answers only: subagents and compaction have other contexts
+                    if (event.kind && event.kind !== 'agent') break
                     totalPromptTokens = event.promptTokens
                     totalCompletionTokens = event.completionTokens
                     if (!isRpc && isJson) {

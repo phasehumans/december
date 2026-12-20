@@ -105,6 +105,17 @@ const server = serve({
             })
         },
         '/api/v1/*': proxyBackendApi,
+        // assets/ is served at /assets/... (as dist/assets is in production), e.g. the fonts
+        '/assets/*': async (req: Request) => {
+            const relative = decodeURIComponent(new URL(req.url).pathname).slice('/assets/'.length)
+            const assetsDir = path.join(import.meta.dir, '../assets')
+            const filePath = path.join(assetsDir, relative)
+            const file = Bun.file(filePath)
+            if (!filePath.startsWith(assetsDir + path.sep) || !(await file.exists())) {
+                return new Response('Not found', { status: 404 })
+            }
+            return new Response(file)
+        },
         '/*': index,
     },
 

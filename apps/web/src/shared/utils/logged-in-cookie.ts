@@ -23,6 +23,19 @@ const buildCookieAttributes = (maxAgeSeconds: number, domain?: string): string =
     return parts.join('; ')
 }
 
+/** true when this browser was signed in (the server or the app set the flag) */
+export const hasLoggedInCookie = (): boolean => {
+    if (typeof document === 'undefined') return false
+    try {
+        return document.cookie
+            .split(';')
+            .some((part) => part.trim().startsWith(`${LOGGED_IN_COOKIE_NAME}=1`))
+    } catch {
+        // Intentionally swallowed: cookie reads can throw in sandboxed frames
+        return false
+    }
+}
+
 export const setLoggedInCookie = (): void => {
     if (typeof document === 'undefined' || typeof window === 'undefined') return
     try {

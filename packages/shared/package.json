@@ -14,6 +14,7 @@
         "./attachments": "./src/attachments.ts",
         "./pull-request-settings": "./src/pull-request-settings.ts",
         "./secrets": "./src/secrets.ts",
+        "./secret-scope": "./src/secret-scope.ts",
         "./agent-context": "./src/agent-context.ts",
         "./reasoning": "./src/reasoning.ts",
         "./model-record": "./src/model-record.ts",

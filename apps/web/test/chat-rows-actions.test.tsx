@@ -87,7 +87,6 @@ const renderThread = (props: Partial<React.ComponentProps<typeof ChatThread>> = 
                     onPromptSubmit={() => {}}
                     onBack={() => {}}
                     isGenerating={false}
-                    executionTime={0}
                     editPrompt=""
                     setEditPrompt={() => {}}
                     handleApplyEdit={() => {}}
@@ -234,7 +233,7 @@ describe('the step limit card (LN3-B)', () => {
 
     test('Continue sends "Continue" once per click, after the reply', () => {
         const sent: string[] = []
-        renderTurn([limited], { onSend: (prompt) => sent.push(prompt), last: true })
+        renderTurn([limited], { onSend: (prompt) => sent.push(prompt) })
         const card = screen.getByTestId('step-limit-row')
         expect(within(card).getByText('Step limit reached')).not.toBeNull()
         fireEvent.click(within(card).getByRole('button', { name: 'Continue' }))
@@ -398,63 +397,20 @@ describe('the copy button (MO4)', () => {
     })
 })
 
-describe('the actions under a reply (HV1-B)', () => {
+describe('no actions under a reply', () => {
     const reply = assistant('a1', [
         cmd('b1', 'bash', { command: 'ls' }),
-        { type: 'text', content: 'Checking first.' },
-        cmd('b2', 'bash', { command: 'bun test' }),
-        { type: 'text', content: 'The export works.\n' },
-        { type: 'text', content: 'I tested it with 2,000 rows.' },
+        { type: 'text', content: 'The export works.' },
     ])
 
-    test('Copy takes the reply only: the text after the last step, not the words between steps', async () => {
-        const copied = setClipboard()
+    test('a reply has no Copy and no time under it', () => {
         renderTurn([reply])
-        fireEvent.click(screen.getByRole('button', { name: 'Copy reply' }))
-        await waitFor(() => expect(copied).toHaveLength(1))
-        expect(copied[0]).toBe('The export works.\n\nI tested it with 2,000 rows.')
-    })
-
-    test('no reply text, no row: a turn of steps only, and a live turn', () => {
-        const stepsOnly = renderTurn([assistant('a1', [cmd('b1', 'bash', { command: 'ls' })])])
-        expect(screen.getByTestId('worked-row')).not.toBeNull()
-        expect(screen.queryByTestId('reply-actions')).toBeNull()
-        stepsOnly.unmount()
-
-        const errorOnly = renderTurn([
-            assistant('a1', [{ type: 'error', error: 'The provider stopped the request.' }]),
-        ])
-        expect(screen.queryByTestId('reply-actions')).toBeNull()
-        errorOnly.unmount()
-
-        renderTurn([reply], { live: true })
         expect(screen.getByText('The export works.')).not.toBeNull()
         expect(screen.queryByTestId('reply-actions')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull()
     })
 
-    test('the last reply keeps its row in the flow and shows it on a phone; older ones hang it under the turn', () => {
-        const last = renderTurn([reply], { last: true })
-        let row = screen.getByTestId('reply-actions')
-        expect(row.className).not.toContain('absolute')
-        expect(row.className).toContain('[@media(hover:none)]:opacity-100')
-        expect(row.className).not.toContain('pointer-events-none')
-        last.unmount()
-
-        renderTurn([reply])
-        row = screen.getByTestId('reply-actions')
-        // out of the flow, so the chat does not grow; hidden on a phone
-        expect(row.className).toContain('absolute')
-        expect(row.className).toContain('top-full')
-        expect(row.className).toContain('[@media(hover:none)]:hidden')
-        // hidden, it takes no clicks from the row under it; shown, it does
-        expect(row.className).toContain('pointer-events-none')
-        expect(row.className).toContain('group-hover/msg:pointer-events-auto')
-        expect(row.className).toContain('focus-within:pointer-events-auto')
-        // the turn is what the mouse has to be on
-        expect(row.closest('.group\\/msg')?.getAttribute('data-turn')).toBe('done')
-    })
-
-    test('the row is hidden until the mouse or a key is on the message, with no motion when asked', () => {
+    test("the row of the user's messages is hidden until the mouse or a key is on the message", () => {
         for (const always of [true, false]) {
             const classes = actionsRowClass(always)
             expect(classes).toContain('opacity-0')
@@ -466,7 +422,7 @@ describe('the actions under a reply (HV1-B)', () => {
         }
     })
 
-    test('in the thread only the last turn is "last"', () => {
+    test("in the thread the user's messages keep their row, the replies have none", () => {
         renderThread({
             messages: [
                 user('u1', 'one'),
@@ -475,11 +431,7 @@ describe('the actions under a reply (HV1-B)', () => {
                 assistant('a2', [{ type: 'text', content: 'Second answer.' }]),
             ],
         })
-        const rows = screen.getAllByTestId('reply-actions')
-        expect(rows).toHaveLength(2)
-        expect(rows[0]!.className).toContain('absolute')
-        expect(rows[1]!.className).not.toContain('absolute')
-        // each of the user's messages has its own row, at the right
+        expect(screen.queryAllByTestId('reply-actions')).toHaveLength(0)
         const mine = screen.getAllByTestId('message-actions')
         expect(mine).toHaveLength(2)
         expect(mine[0]!.className).toContain('right-0')

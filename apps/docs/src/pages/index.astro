@@ -46,7 +46,7 @@ const adoptionStats = [
 // Pricing section: the three ways to pay for December. Two of them cost $0. Each line states a
 // fact from the code or the docs (docs/integrations: credits, own keys, spend limits). "$1" is
 // the smallest credit payment (MIN_TOP_UP_USD in the web app). A run on your own keys uses no
-// credits, and there is no charge for sandbox time. Credits run the Claude models only
+// credits, and there is no charge for computer time. Credits run the Claude models only
 // (WALLET_MODELS in packages/shared).
 const pricingPlans = [
   {
@@ -67,7 +67,7 @@ const pricingPlans = [
     caption: 'With your own API keys',
     lines: [
       'Uses no credits',
-      'Sandbox and live preview included',
+      'Own computer and live preview included',
       'Keys stored encrypted',
     ],
   },
@@ -508,7 +508,7 @@ const pricingPlans = [
               <span>Web</span>
             </div>
             <p class="mb-4 sm:mb-5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-              Start a session in your browser. December works in a sandbox and shows a live preview of your app.
+              Start a session in your browser. December works on its own computer, and you watch it live.
             </p>
 
             <!-- Web Illustration -->

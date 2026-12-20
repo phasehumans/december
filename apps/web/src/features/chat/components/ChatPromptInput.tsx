@@ -7,7 +7,7 @@ import type { ChatPromptInputProps } from '@/features/chat/types'
 
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
-import { usePromptConfig } from '@/features/home/promptConfig'
+import { saveSessionSwitches, usePromptConfig } from '@/features/home/promptConfig'
 import { SlashHelpPanel, SlashMenu } from '@/features/home/slash/SlashMenu'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { menuRowClass, sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
@@ -103,10 +103,15 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
     })
     useEffect(() => {
         if (!sessionId || !openSession?.config) return
-        usePromptConfig.getState().loadSessionSwitches(sessionId, {
+        const config = usePromptConfig.getState()
+        // a switch changed while the session loaded is saved over the saved ones (P1-A)
+        const changedWhileLoading =
+            !config.sessionLoaded[sessionId] && Boolean(config.sessionEdits[sessionId]?.length)
+        config.loadSessionSwitches(sessionId, {
             pluginsOff: openSession.config.disabledPlugins ?? [],
             mcpsOff: openSession.config.disabledMcps ?? [],
         })
+        if (changedWhileLoading) void saveSessionSwitches(sessionId)
     }, [sessionId, openSession])
 
     // Auto-focus on mount and when mode changes
@@ -348,6 +353,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     isLoading={!!isApplyingEdit || !!props.isGenerating || !!props.isLoading}
                     sendWhileLoading
                     onStop={props.onStop}
+                    isStopping={props.isStopping}
                     onVoiceTranscript={handleVoiceTranscript}
                     onVoiceStateChange={handleVoiceStateChange}
                     isAuthenticated={isAuthenticated}

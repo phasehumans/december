@@ -113,7 +113,8 @@ describe('MessageLineCache', () => {
         expect(row).toBe('● Exploring · packages/shared/src/env.ts')
         const dotOn = on.find((l) => l[0]?.text === '● ')![0]!.style?.fg
         const dotOff = off.find((l) => l[0]?.text === '● ')![0]!.style?.fg
-        expect(dotOn).toBe(THEME.colors.brand)
+        // C6-A: the running dot blinks white and grey
+        expect(dotOn).toBe(THEME.colors.text)
         expect(dotOff).toBe(THEME.colors.dim)
     })
 

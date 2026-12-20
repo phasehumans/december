@@ -113,10 +113,15 @@ export interface GithubRun {
     headRef?: string
     headSha?: string
     // why December started on its own: an automatic review, a failed check, a review comment
-    trigger?: 'comment' | 'auto_review' | 'failed_checks' | 'review_comment'
+    trigger?: 'comment' | 'auto_review' | 'failed_checks' | 'review_comment' | 'review'
     // the pull request comes from another repository: its code is not trusted, so the run
     // gets no secrets
     fromFork?: boolean
+    // the issue was written by someone outside the repository: its text is not trusted, so
+    // the run gets no secrets
+    noSecrets?: boolean
+    // the branch this session works on, saved by the worker when the workspace is ready
+    workBranch?: string
 }
 
 export const isGithubRun = (value: unknown): value is GithubRun => {

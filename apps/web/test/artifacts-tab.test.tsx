@@ -248,7 +248,14 @@ describe('the Artifacts tab is always there, second', () => {
     test('no plan and no artifact: the tab shows, with no count, and an empty state', async () => {
         renderMain()
         await waitFor(() => expect(artifactsAPI.list).toHaveBeenCalled())
-        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
+        expect(tabLabels()).toEqual([
+            'Changes',
+            'Artifacts',
+            'Computer',
+            'Editor',
+            'Terminal',
+            'Pull requests',
+        ])
         expect(screen.queryByTestId('tab-count-artifacts')).toBeNull()
         fireEvent.click(tabNamed('Artifacts'))
         const title = await screen.findByText('No artifacts yet')
@@ -261,7 +268,14 @@ describe('the Artifacts tab is always there, second', () => {
         useAppStore.setState({ messages: [PLAN] })
         renderMain()
         await waitFor(() => expect(artifactsAPI.list).toHaveBeenCalled())
-        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
+        expect(tabLabels()).toEqual([
+            'Changes',
+            'Artifacts',
+            'Computer',
+            'Editor',
+            'Terminal',
+            'Pull requests',
+        ])
         fireEvent.click(tabNamed('Artifacts'))
         expect(screen.getByTestId('artifacts-plan-row')).toBeTruthy()
         expect(screen.queryByText('No artifacts yet')).toBeNull()
@@ -278,7 +292,7 @@ describe('the Artifacts tab is always there, second', () => {
                 'Computer',
                 'Editor',
                 'Terminal',
-                'PR #7',
+                'Pull requests 1',
             ])
         )
     })

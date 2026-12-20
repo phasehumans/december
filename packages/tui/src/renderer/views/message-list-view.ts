@@ -16,6 +16,8 @@ export interface MessageToolCall {
     output?: string
     durationMs?: number
     startTime?: number
+    /** When the result came in this session; the dot settles from it (S1). Not saved. */
+    endedAt?: number
     /** MCP server and original tool name, when the tool comes from an MCP server (F7) */
     mcpServer?: string
     mcpTool?: string
@@ -26,6 +28,8 @@ export interface MessageItem {
     role: 'user' | 'assistant' | 'error' | 'header' | 'tool' | 'thinking' | string
     type?: string
     timestamp?: number
+    /** When a turn summary was added in this session; it settles from it (S2). Not saved. */
+    shownAt?: number
     content?: string
     text?: string
     cause?: string

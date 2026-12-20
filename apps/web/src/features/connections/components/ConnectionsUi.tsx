@@ -2,7 +2,7 @@ import { Check, ChevronLeft, MoreHorizontal, Search, Trash2, type LucideIcon } f
 import React from 'react'
 import { createPortal } from 'react-dom'
 
-import { BRAND_LOGOS, logoFill, type LogoKey } from '../lib/brandLogos'
+import { LOGOS, logoFill, type LogoKey } from '../lib/brandLogos'
 
 import {
     listBoxClass,
@@ -188,18 +188,19 @@ export const Switch: React.FC<{
 
 export type PillTone = 'ok' | 'warn' | 'err' | 'muted'
 
+/** a status word in its colour, as plain text: no border and no fill (G2-A) */
 export const Pill: React.FC<{ tone?: PillTone; children: React.ReactNode }> = ({
     tone = 'muted',
     children,
 }) => (
     <span
         className={cn(
-            'inline-flex items-center rounded-full px-2 py-px text-[10.5px] font-medium whitespace-nowrap shrink-0',
+            'inline-flex items-center text-[12.5px] whitespace-nowrap shrink-0',
             // one status palette (C3): "Connected" reads as the quiet grey, amber and red only
             // for what needs a look
-            (tone === 'ok' || tone === 'muted') && 'border border-[#383735] text-[#8F8E8D]',
-            tone === 'warn' && 'bg-[#2E2516] text-[#E5B567]',
-            tone === 'err' && 'bg-[#2E1A1A] text-[#F87171]'
+            (tone === 'ok' || tone === 'muted') && 'text-[#8F8E8D]',
+            tone === 'warn' && 'text-[#E5B567]',
+            tone === 'err' && 'text-[#F87171]'
         )}
     >
         {children}
@@ -221,7 +222,7 @@ export const DemoPill: React.FC = () => (
 
 /** an official logo from brandLogos, in its brand colour (or light grey when that is too dark) */
 export const BrandLogo: React.FC<{ logo: LogoKey; className?: string }> = ({ logo, className }) => {
-    const art = BRAND_LOGOS[logo]
+    const art = LOGOS[logo]
     switch (art.kind) {
         case 'path':
             return (

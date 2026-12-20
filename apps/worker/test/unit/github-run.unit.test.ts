@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 
-import { describeTests, parseReviewFile, pickTestCommand } from '../../src/github-run'
+import {
+    describeTests,
+    describeTestsForGithub,
+    parseReviewFile,
+    pickTestCommand,
+    syncWithRemoteBranch,
+} from '../../src/github-run'
 
 describe('github run: the test command (#568)', () => {
     const pkg = (test?: string) => JSON.stringify({ scripts: test ? { test } : {} })
@@ -83,5 +89,75 @@ describe('github run: the review file', () => {
     it('returns null for a broken or empty file', () => {
         expect(parseReviewFile('{not json')).toBeNull()
         expect(parseReviewFile(JSON.stringify({ summary: '', comments: [] }))).toBeNull()
+    })
+})
+
+// a sandbox that answers each command by its start, and records them
+const fakeSandbox = (answers: Record<string, number>) => {
+    const commands: string[] = []
+    return {
+        commands,
+        sandbox: {
+            commands: {
+                run: async (cmd: string) => {
+                    commands.push(cmd)
+                    const key = Object.keys(answers).find((start) => cmd.startsWith(start))
+                    const exitCode = key ? answers[key] : 0
+                    if (exitCode !== 0) throw Object.assign(new Error('failed'), { exitCode })
+                    return { exitCode: 0, stdout: '', stderr: '' }
+                },
+            },
+        },
+    }
+}
+
+describe('github run: the push (B6)', () => {
+    it('a branch that is not on the remote yet is pushed as it is', async () => {
+        const { sandbox, commands } = fakeSandbox({ 'git fetch': 128 })
+        expect(await syncWithRemoteBranch({ sandbox, branch: 'december/issue-1' })).toBe(
+            'new_branch'
+        )
+        expect(commands).toHaveLength(1)
+    })
+
+    it('nothing to do when the work already has the remote branch', async () => {
+        const { sandbox, commands } = fakeSandbox({})
+        expect(await syncWithRemoteBranch({ sandbox, branch: 'feat/a' })).toBe('up_to_date')
+        expect(commands.some((c) => c.startsWith('git rebase'))).toBe(false)
+    })
+
+    it('puts the work on top of a push made while December worked', async () => {
+        const { sandbox, commands } = fakeSandbox({ 'git merge-base': 1 })
+        expect(await syncWithRemoteBranch({ sandbox, branch: 'feat/a' })).toBe('rebased')
+        expect(commands).toContain('git rebase FETCH_HEAD')
+    })
+
+    it('undoes a rebase that conflicts', async () => {
+        const { sandbox, commands } = fakeSandbox({
+            'git merge-base': 1,
+            'git rebase FETCH_HEAD': 1,
+        })
+        expect(await syncWithRemoteBranch({ sandbox, branch: 'feat/a' })).toBe('conflict')
+        expect(commands.at(-1)).toBe('git rebase --abort')
+    })
+})
+
+describe('github run: failing tests (B3)', () => {
+    it('shows the end of the output of failing tests, folded', () => {
+        const text = describeTestsForGithub({
+            status: 'failed',
+            command: 'bun run test',
+            output: 'expected 1\n```\nreceived 2',
+        })
+        expect(text).toContain('**Tests:** failed (`bun run test`)')
+        expect(text).toContain('<details><summary>Test output</summary>')
+        // a fence in the output does not close the block early
+        expect(text).toContain("'''")
+    })
+
+    it('passing tests are one line', () => {
+        expect(
+            describeTestsForGithub({ status: 'passed', command: 'go test ./...', output: 'ok' })
+        ).toBe('**Tests:** passed (`go test ./...`)')
     })
 })

@@ -46,6 +46,8 @@ export const creditsHistoryQuerySchema = z
             .optional(),
         // no value is all events
         billingSource: z.enum(['CREDITS', 'OWN_KEY']).optional(),
+        // 'session': one row for each session (G1-A). no value: one row for each call
+        group: z.enum(['session']).optional(),
         // the time zone of the days and hours, sent by the browser. with no value, or a name the
         // server does not know, the days are in the time zone saved for the user
         timezone: z.string().min(1).max(64).optional(),

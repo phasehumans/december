@@ -109,3 +109,61 @@ export const toSavedPullRequestFields = (data: {
         prDeletions: hasLineCounts ? (pullRequest.deletions ?? null) : null,
     }
 }
+
+/** pull request fields as the Session row names them (all optional: only what changes) */
+export type SessionPullRequestFields = {
+    prNumber?: number | null
+    githubRepoId?: string | null
+    prUrl?: string | null
+    prState?: string | null
+    prTitle?: string | null
+    prBranch?: string | null
+    prOpenedAt?: Date | null
+    prMergedAt?: Date | null
+    prClosedAt?: Date | null
+    prUpdatedAt?: Date | null
+    prAdditions?: number | null
+    prDeletions?: number | null
+}
+
+/** the same pull request fields as the SessionPullRequest row names them */
+export type PullRequestRowFields = {
+    repoId?: string | null
+    url?: string | null
+    state?: string | null
+    title?: string | null
+    headRef?: string | null
+    openedAt?: Date | null
+    mergedAt?: Date | null
+    closedAt?: Date | null
+    hostUpdatedAt?: Date | null
+    additions?: number | null
+    deletions?: number | null
+}
+
+const ROW_FIELD_NAMES: [keyof SessionPullRequestFields, keyof PullRequestRowFields][] = [
+    ['githubRepoId', 'repoId'],
+    ['prUrl', 'url'],
+    ['prState', 'state'],
+    ['prTitle', 'title'],
+    ['prBranch', 'headRef'],
+    ['prOpenedAt', 'openedAt'],
+    ['prMergedAt', 'mergedAt'],
+    ['prClosedAt', 'closedAt'],
+    ['prUpdatedAt', 'hostUpdatedAt'],
+    ['prAdditions', 'additions'],
+    ['prDeletions', 'deletions'],
+]
+
+/**
+ * The SessionPullRequest fields of a write to the pr* fields of a Session, so one write keeps
+ * both. A field left out of the session write is left out here too; the number is the row's
+ * key, not a field.
+ */
+export const toPullRequestRowFields = (fields: SessionPullRequestFields): PullRequestRowFields => {
+    const row: Record<string, unknown> = {}
+    for (const [from, to] of ROW_FIELD_NAMES) {
+        if (fields[from] !== undefined) row[to] = fields[from]
+    }
+    return row as PullRequestRowFields
+}

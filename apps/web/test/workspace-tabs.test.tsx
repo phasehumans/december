@@ -12,6 +12,7 @@ const { render, renderHook, screen, cleanup, fireEvent, act, within } =
     await import('@testing-library/react')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { useAppStore } = await import('../src/app/store')
+const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { ChangesWorkspace } = await import('../src/features/preview/components/ChangesWorkspace')
 const { WorkspaceScreenMainContent } =
     await import('../src/features/preview/components/WorkspaceScreenMainContent')
@@ -88,6 +89,8 @@ beforeEach(() => {
         desktopViewport: null,
     })
     clearWorkspaceTabRequest()
+    // the PR tab's count reads the session's pull requests: none on the server here
+    sessionAPI.getSessionPullRequests = async () => ({ pullRequest: null, pullRequests: [] })
     setPhone(false)
     scrolled.length = 0
     Element.prototype.scrollIntoView = function (this: Element) {
@@ -206,15 +209,16 @@ const labelOf = (tab: HTMLElement) =>
         .map((part) => part?.textContent ?? '')
         .join(' ')
         .trim()
+const ALL_TABS = ['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal', 'Pull requests']
 const tabLabels = () => screen.getAllByRole('tab').map(labelOf)
 const activeTabLabel = () => labelOf(screen.getByRole('tab', { selected: true }))
 const tabNamed = (label: string) =>
     screen.getAllByRole('tab').find((tab) => tab.querySelector('.truncate')?.textContent === label)!
 
 describe('desktop workspace tabs', () => {
-    test('Changes, Artifacts, Computer, Editor, Terminal; no Plan or Tests tab; Changes active; no counts when empty', () => {
+    test('Changes, Artifacts, Computer, Editor, Terminal, Pull requests; no Plan or Tests tab; Changes active; no counts when empty', () => {
         renderMainContent()
-        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
+        expect(tabLabels()).toEqual(ALL_TABS)
         expect(activeTabLabel()).toBe('Changes')
         expect(screen.queryByTestId('tab-count-changes')).toBeNull()
     })
@@ -227,33 +231,21 @@ describe('desktop workspace tabs', () => {
         expect(screen.queryByRole('button', { name: /close/i })).toBeNull()
     })
 
-    test('the PR tab shows only while the session has a pull request', () => {
+    test('T1-A, T2-B: the PR tab is always there as Pull requests, counting its pull requests', () => {
         renderMainContent()
-        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
+        expect(tabLabels()).toEqual(ALL_TABS)
+        expect(screen.queryByTestId('tab-count-pull_requests')).toBeNull()
         act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
-        expect(tabLabels()).toEqual([
-            'Changes',
-            'Artifacts',
-            'Computer',
-            'Editor',
-            'Terminal',
-            'PR #12',
-        ])
+        expect(tabLabels()).toEqual([...ALL_TABS.slice(0, 5), 'Pull requests 1'])
         act(() => useAppStore.setState({ pullRequest: null }))
-        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
+        expect(tabLabels()).toEqual(ALL_TABS)
     })
 
-    test('a pull request with no number is the PR tab', () => {
-        useAppStore.setState({ pullRequest: { state: 'open', title: 'x' } })
+    test('a pushed branch with no pull request counts none', () => {
+        useAppStore.setState({ pullRequest: { state: 'branch', headRef: 'feat/x', title: '' } })
         renderMainContent()
-        expect(tabLabels()).toEqual([
-            'Changes',
-            'Artifacts',
-            'Computer',
-            'Editor',
-            'Terminal',
-            'PR',
-        ])
+        expect(tabLabels()).toEqual(ALL_TABS)
+        expect(screen.queryByTestId('tab-count-pull_requests')).toBeNull()
     })
 
     test('a closed panel opens again on the tab it was on, for that session only', () => {

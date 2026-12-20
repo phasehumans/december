@@ -40,11 +40,17 @@ export const CrewHead: React.FC<{ role: CrewRole; className?: string }> = ({ rol
  * eyes, and wave with their name when the mouse is on them. hands: they rest on the table in front;
  * without hands the person only blinks. with reduced motion it is one still picture
  */
-export const CrewFace: React.FC<{ role: CrewRole; hands?: boolean; className?: string }> = ({
-    role,
-    hands = true,
-    className,
-}) => {
+/** how long a greeting wave lasts, and how far apart two people start theirs */
+const GREET_MS = 1300
+const GREET_STEP_MS = 110
+
+export const CrewFace: React.FC<{
+    role: CrewRole
+    hands?: boolean
+    /** wave once when it comes on screen, without the name (the joined screen, L1-A) */
+    greet?: boolean
+    className?: string
+}> = ({ role, hands = true, greet = false, className }) => {
     const ref = React.useRef<HTMLCanvasElement | null>(null)
     const [waving, setWaving] = React.useState(false)
     React.useEffect(() => {
@@ -58,6 +64,7 @@ export const CrewFace: React.FC<{ role: CrewRole; hands?: boolean; className?: s
             drawFace(ctx, role, tile)
         }
         let stopTick: (() => void) | null = null
+        let greetFrom: number | null = null
         const stopArt = onCrewArt(() => {
             show(hands ? 'rest' : 'no-hands')
             if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
@@ -69,17 +76,19 @@ export const CrewFace: React.FC<{ role: CrewRole; hands?: boolean; className?: s
                     show(blink ? 'no-hands-blink' : 'no-hands')
                     return
                 }
+                greetFrom ??= now + CREW_ROLES.indexOf(role) * GREET_STEP_MS
+                const greeting = greet && now >= greetFrom && now < greetFrom + GREET_MS
                 const mouse = mouseFrom(canvas, now)
                 const hover = mouse?.hover ?? false
                 setWaving(hover)
-                show(faceTile(seconds, hover, mouse?.fresh ? mouse.look : null))
+                show(faceTile(seconds, hover || greeting, mouse?.fresh ? mouse.look : null))
             })
         })
         return () => {
             stopArt()
             stopTick?.()
         }
-    }, [role, hands])
+    }, [role, hands, greet])
     return (
         <span
             aria-hidden="true"

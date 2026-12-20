@@ -222,7 +222,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
                 pullRequest: { prNumber: 3, title: 'Slow one', state: 'open', headRef: 'feat/s' },
             })
         })
-        expect(screen.getByText('Slow one')).not.toBeNull()
+        expect(await screen.findByText('Slow one')).not.toBeNull()
     })
 
     test('a failed read says so and Retry reads again', async () => {
@@ -481,5 +481,151 @@ describe('Create pull request on a pushed branch', () => {
         ).toBe(true)
         expect(screen.getByRole('button', { name: 'Create pull request' })).not.toBeNull()
         expect(useAppStore.getState().pullRequest?.prNumber).toBeUndefined()
+    })
+})
+
+describe('PR tab review round 2: empty states and the list', () => {
+    const DIFF = [
+        'diff --git a/src/a.ts b/src/a.ts',
+        '--- a/src/a.ts',
+        '+++ b/src/a.ts',
+        '@@ -1 +1 @@',
+        '-old',
+        '+new',
+        '',
+    ].join('\n')
+
+    beforeEach(() => {
+        useAppStore.setState({ pullRequest: null, gitDiff: null })
+        pullRequestReviewAPI.getDetail = mock(async () => {
+            throw new ApiError('This session has no GitHub pull request.', 409)
+        })
+    })
+
+    afterEach(() => {
+        cleanup()
+        useAppStore.setState({ gitDiff: null })
+    })
+
+    test('E2-B: a session with no repository shows "No repository" and no button', async () => {
+        sessionAPI.getSessionPullRequests = mock(async () => ({
+            pullRequest: null,
+            pullRequests: [],
+            hasRepository: false,
+        }))
+        render(<PullRequestsWorkspace sessionId="sess-norepo" onSendToChat={async () => true} />)
+        expect(await screen.findByText('No repository')).not.toBeNull()
+        expect(screen.queryByRole('button')).toBeNull()
+    })
+
+    test('E3-B: an asked pull request shows "Opens when this run ends"', async () => {
+        sessionAPI.getSessionPullRequests = mock(async () => ({
+            pullRequest: null,
+            pullRequests: [],
+            hasRepository: true,
+            pullRequestAsked: true,
+        }))
+        render(<PullRequestsWorkspace sessionId="sess-asked" />)
+        expect(await screen.findByText('Opens when this run ends')).not.toBeNull()
+        expect(screen.queryByText(/no pull request yet/i)).toBeNull()
+    })
+
+    test('E1-B: changes and no pushed branch: Create pull request asks in the chat', async () => {
+        useAppStore.setState({ gitDiff: DIFF })
+        sessionAPI.getSessionPullRequests = mock(async () => ({
+            pullRequest: null,
+            pullRequests: [],
+            hasRepository: true,
+        }))
+        const sent: string[] = []
+        render(
+            <PullRequestsWorkspace
+                sessionId="sess-ask"
+                onSendToChat={async (text) => {
+                    sent.push(text)
+                    return true
+                }}
+            />
+        )
+        fireEvent.click(await screen.findByRole('button', { name: 'Create pull request' }))
+        await waitFor(() => expect(sent).toEqual(['Create a pull request']))
+    })
+
+    test('E1-B: no changes and nothing pushed: no button', async () => {
+        sessionAPI.getSessionPullRequests = mock(async () => ({
+            pullRequest: null,
+            pullRequests: [],
+            hasRepository: true,
+        }))
+        render(<PullRequestsWorkspace sessionId="sess-nothing" onSendToChat={async () => true} />)
+        expect(await screen.findByText(/no pull request yet/i)).not.toBeNull()
+        expect(screen.queryByRole('button', { name: 'Create pull request' })).toBeNull()
+    })
+
+    const newest = {
+        prNumber: 482,
+        title: 'Add CSV export to reports',
+        state: 'open',
+        headRef: 'december/csv-export',
+        diffSummary: { additions: 214, deletions: 18 },
+    }
+    const older = {
+        prNumber: 476,
+        title: 'Fix date column in CSV export',
+        state: 'merged',
+        headRef: 'december/csv-dates',
+        diffSummary: { additions: 12, deletions: 5 },
+    }
+
+    test('M1-A: two pull requests show a list; a row opens that one and back returns', async () => {
+        sessionAPI.getSessionPullRequests = mock(async () => ({
+            pullRequest: newest,
+            pullRequests: [newest, older],
+            hasRepository: true,
+        }))
+        const asked: unknown[] = []
+        pullRequestReviewAPI.getDetail = mock(async (target: unknown) => {
+            asked.push(target)
+            throw new ApiError('This session has no GitHub pull request.', 409)
+        })
+        render(<PullRequestsWorkspace sessionId="sess-two" />)
+
+        expect(await screen.findByTestId('pull-request-list')).not.toBeNull()
+        expect(screen.getAllByTestId('pull-request-row')).toHaveLength(2)
+        expect(screen.getByText('Merged')).not.toBeNull()
+
+        fireEvent.click(screen.getByText('Fix date column in CSV export'))
+        expect(await screen.findByTestId('pull-request-view')).not.toBeNull()
+        // the older one is asked for by its number
+        expect(asked).toContainEqual({ sessionId: 'sess-two', number: 476 })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Pull requests' }))
+        expect(await screen.findByTestId('pull-request-list')).not.toBeNull()
+    })
+
+    test('M1-A: one pull request opens straight, with no list', async () => {
+        sessionAPI.getSessionPullRequests = mock(async () => ({
+            pullRequest: newest,
+            pullRequests: [newest],
+            hasRepository: true,
+        }))
+        render(<PullRequestsWorkspace sessionId="sess-one" />)
+        expect(await screen.findByTestId('pull-request-view')).not.toBeNull()
+        expect(screen.queryByTestId('pull-request-list')).toBeNull()
+    })
+
+    test('a run that opens a new pull request adds it to the list from the store', async () => {
+        sessionAPI.getSessionPullRequests = mock(async () => ({
+            pullRequest: older,
+            pullRequests: [older],
+            hasRepository: true,
+        }))
+        render(<PullRequestsWorkspace sessionId="sess-live" />)
+        expect(await screen.findByTestId('pull-request-view')).not.toBeNull()
+        await act(async () => {
+            useAppStore.setState({ pullRequest: newest })
+        })
+        expect(await screen.findByTestId('pull-request-list')).not.toBeNull()
+        expect(screen.getAllByTestId('pull-request-row')).toHaveLength(2)
     })
 })

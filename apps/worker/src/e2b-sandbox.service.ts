@@ -2,6 +2,7 @@ import { runAgentLoop, AgentHarness } from '@december/agent'
 import { prisma } from '@december/database'
 import { modelReadsImages } from '@december/providers'
 import { isGithubRun, sessionStatusChannel } from '@december/shared'
+import { toSessionRepoFullName } from '@december/shared/secret-scope'
 import { AskQuestionTool, CORE_TOOLS, DEFERRED_TOOLS } from '@december/tools'
 import { NotFoundError, Sandbox } from 'e2b'
 import Redis from 'ioredis'
@@ -15,6 +16,7 @@ import {
 import { artifactSharedEvent } from './artifacts'
 import { readJobAttachments, writeTurnAttachments } from './attachments'
 import { restoreBrowserProfile } from './browser-profile'
+import { moveToNewComputer } from './computer-move'
 import {
     COMPUTER_PROMPT_LINE,
     SANDBOX_APPS_PROMPT_LINE,
@@ -75,7 +77,9 @@ import { shellQuote } from './shell-quote'
 import { settleTaskBranch, withSandboxNote } from './task-branch'
 import { TerminalBridgeService } from './terminal-bridge.service'
 import { SILENT_END_MESSAGE, TURN_END_PROMPT_LINE } from './turn-end-reply'
+import { viewImageToolFor } from './view-image-tool'
 
+import type { ComputerMoveDeps } from './computer-move'
 import type {
     ProvisionSandboxInput,
     ProvisionSandboxResult,
@@ -213,6 +217,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
         envs,
         gitToken,
         withoutRun = false,
+        keepsWork = false,
     } = data
     const delays = backoffDelays || [1000, 3000, 7000]
     let lastError: any = null
@@ -225,6 +230,8 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
             (row) => row?.vmId ?? null,
             () => null
         )
+    // the replacement the chat is told about: a move brings the old files back, no row
+    const replacedSandboxId = keepsWork ? null : previousSandboxId
 
     // Construct unified environment variable map
     const envsMap: Record<string, string> = {}
@@ -350,7 +357,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                             sandbox: mockSandbox,
                             sessionId,
                             sandboxId: sId,
-                            previousSandboxId,
+                            previousSandboxId: replacedSandboxId,
                             hasRepo: true,
                             branch: taskBranch,
                             baseBranch: targetBranch || 'main',
@@ -381,7 +388,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                             sandbox: mockSandbox,
                             sessionId,
                             sandboxId: sId,
-                            previousSandboxId,
+                            previousSandboxId: replacedSandboxId,
                             hasRepo: false,
                             branch: taskBranch,
                             baseBranch: 'main',
@@ -581,7 +588,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                                 sandbox,
                                 sessionId,
                                 sandboxId,
-                                previousSandboxId,
+                                previousSandboxId: replacedSandboxId,
                                 hasRepo: true,
                                 branchStepDone: Boolean(githubRun),
                                 branch,
@@ -637,7 +644,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                             sandbox,
                             sessionId,
                             sandboxId,
-                            previousSandboxId,
+                            previousSandboxId: replacedSandboxId,
                             hasRepo: false,
                             branch: taskBranch,
                             baseBranch: 'main',
@@ -890,6 +897,59 @@ const startFirstScreen = async (data: { sessionId: string; sandbox: any }): Prom
     await ScreenService.startFirstScreen({ sessionId, sandbox, tz: owner?.user?.timezone })
 }
 
+/**
+ * The sandbox calls of a move to a new computer (computer-move.ts). The new computer is a
+ * provisionSandbox of its own, with no run rows and no run failure: a failed start keeps
+ * the old computer, and the run goes on there.
+ */
+const computerMoveDeps = (data: {
+    sessionId: string
+    userId?: string
+    secrets?: ResumeSandboxInput['secrets']
+}): ComputerMoveDeps => {
+    const { sessionId, userId, secrets } = data
+    return {
+        startNew: async () => {
+            const started = await provisionSandbox({
+                sessionId,
+                userId,
+                secrets,
+                withoutRun: true,
+                keepsWork: true,
+            })
+            const sandbox = activeSandboxes.get(started.sandboxId)
+            if (!started.isMock && sandbox) return { sandboxId: started.sandboxId, sandbox }
+            // a dev start with no E2B key is not a computer to move to; the resume saves
+            // the old computer on the session again
+            throw new Error(`no handle for the new computer ${started.sandboxId}`)
+        },
+        pointSessionAt: (sandboxId) =>
+            prisma.session.update({ where: { id: sessionId }, data: { vmId: sandboxId } }).then(
+                () => true,
+                (error: unknown) => {
+                    console.warn(
+                        `[E2BSandboxService] could not save the computer of ${sessionId}:`,
+                        error
+                    )
+                    return false
+                }
+            ),
+        stop: async ({ sandboxId, sandbox }) => {
+            for (const [key, value] of activeSandboxes.entries()) {
+                if (value === sandbox) activeSandboxes.delete(key)
+            }
+            const handle = sandbox as { kill?: () => Promise<unknown> }
+            try {
+                if (typeof handle.kill === 'function') await handle.kill()
+                else await Sandbox.kill(sandboxId, { apiKey: process.env.E2B_API_KEY })
+            } catch (error) {
+                console.warn(`[E2BSandboxService] could not stop computer ${sandboxId}:`, error)
+            }
+        },
+        publish: (event) => emitSessionEvent({ sessionId, event }),
+    }
+}
+
 const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandboxResult> => {
     const { sessionId, snapshotId, userId, secrets } = data
     console.log(`[E2BSandboxService] Resuming sandbox for session ${sessionId}`)
@@ -943,6 +1003,22 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
                         (error as Error)?.message || error
                     ),
             })
+            // DB1-B: a computer from before the Ubuntu template moves to a new one with its
+            // files. any failure keeps this computer, and the resume goes on below
+            const moved = await moveToNewComputer({
+                sessionId,
+                oldSandbox: sandbox,
+                oldSandboxId: sandbox.sandboxId,
+                deps: computerMoveDeps({ sessionId, userId, secrets }),
+            }).catch((error: unknown) => {
+                console.warn(`[E2BSandboxService] the computer move of ${sessionId} failed:`, error)
+                return null
+            })
+            if (moved) {
+                remoteSandboxes.delete(sessionId)
+                await ScreenService.clearStartError({ sessionId })
+                return { sandboxId: moved.sandboxId, isMock: false }
+            }
             activeSandboxes.set(sessionId, sandbox)
             activeSandboxes.set(sandbox.sandboxId, sandbox)
             // E #2: a screen start that ran into the pause does not stop the next start
@@ -1483,6 +1559,17 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
           })
         : null
 
+    // an image file of the sandbox shown to the model (U1-A), only for models that read images
+    const viewImageTool = viewImageToolFor({
+        readsImages: modelReadsImages(model),
+        exec: (command) => adapter.bash.exec(command),
+        readBytes: async (path) => {
+            const sandbox = activeSandboxes.get(effectiveSandboxId)
+            if (!sandbox?.files?.read) throw new Error('the sandbox is not connected')
+            return sandbox.files.read(path, { format: 'bytes' })
+        },
+    })
+
     // the screen with the mouse and the keyboard (CU4-B), only for models that read images
     let recordingStarted = false
     const computerTool = sessionId
@@ -1509,7 +1596,17 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     // the real conversation of the session (AgentContext): every save of the agent writes
     // it, and the next run goes on from it. a run with no prompt sequence keeps none
     const contextRow = await prisma.session
-        .findUnique({ where: { id: sessionId }, select: { contextStartSequence: true } })
+        .findUnique({
+            where: { id: sessionId },
+            select: {
+                contextStartSequence: true,
+                // the repository, named in the environment block (R1-a: the message has no url)
+                githubRepoOwner: true,
+                githubRepoName: true,
+                repoUrl: true,
+                githubRepoUrl: true,
+            },
+        })
         .catch(() => null)
     const contextStart = contextRow?.contextStartSequence ?? 0
     const savedConversation = Number.isInteger(userMessageSequence)
@@ -1536,6 +1633,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 signal: data.stop?.signal,
             }),
     })
+    const repository = toSessionRepoFullName(contextRow)
+    if (environment?.isGitRepo && repository) environment.repository = repository
 
     const harness = new AgentHarness({
         llm,
@@ -1545,6 +1644,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             ...(pullRequestTool ? [pullRequestTool] : []),
             ...(shareFileTool ? [shareFileTool] : []),
             ...(computerTool ? [computerTool] : []),
+            ...(viewImageTool ? [viewImageTool] : []),
         ],
         deferredTools: DEFERRED_TOOLS,
         ...(savedConversation ? { sessionRepository: savedConversation } : {}),
@@ -1644,6 +1744,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     planFirst: false,
                     sandbox,
                     attachments,
+                    viewImages: Boolean(viewImageTool),
                     skills: pickTurnSkills({
                         skills: runSkills,
                         names: item.skills ?? [],
@@ -1817,7 +1918,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 )
             })
             // the files sent with this message (#634) go into the sandbox, outside the
-            // repository. the agent takes text only, so an image goes as a path too
+            // repository. an image goes as a path, and a model that reads images looks at
+            // it with view_image (U1-A)
             const turnAttachments =
                 jobAttachments && jobAttachments.length > 0
                     ? await writeTurnAttachments({
@@ -1831,6 +1933,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 planFirst: Boolean(planFirst),
                 sandbox: activeSandbox,
                 attachments: turnAttachments,
+                viewImages: Boolean(viewImageTool),
                 skills: pickTurnSkills({
                     skills: runSkills,
                     names: pickedSkillNames ?? [],

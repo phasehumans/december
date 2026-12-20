@@ -7,15 +7,18 @@ import { enqueueJob } from '@december/shared/queue'
 import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
+import { claimOnce, withClaim } from '../../shared/claim-once'
+import { isRunMarked } from '../../shared/run-mark'
 import { appUrl, billingUrl } from '../../shared/urls'
 import { notificationService } from '../notification/notification.service'
-import { secretsService } from '../secrets/secrets.service'
 import { sessionService } from '../session/session.service'
 
 import { githubAppRepository } from './githubapp.repository'
 import {
+    buildGithubFollowUpPrompt,
     buildGithubRunPrompt,
     canClaimInstallation,
+    canPushWithRole,
     createCommentReaction,
     createIssueComment,
     createReviewCommentReaction,
@@ -23,9 +26,11 @@ import {
     generateAppJwt,
     getInstallationDetails,
     getPullRequest,
+    getRepoPermission,
     isAuthorizedGithubSender,
     isDecemberBotLogin,
     listFailedCheckRuns,
+    listReviewComments,
     minRunStartBalanceInCents,
     parseBotCommand,
     pickRunnableOwnKey,
@@ -33,6 +38,7 @@ import {
     shouldAutoReview,
     toGithubRunTitle,
     toInboxPreview,
+    toLinkOutcome,
 } from './githubapp.utils'
 
 import type {
@@ -46,14 +52,22 @@ import type {
     GetUserInstallationStatus,
     GetUserInstallationToken,
     GithubInstallationRepo,
+    GithubUserInstallation,
+    GithubUserInstallations,
     HandleCheckSuite,
     HandleGithubEventResult,
+    ContinueGithubRun,
     HandleIssueComment,
     HandlePullRequestEvent,
+    HandlePullRequestReview,
     HandleReviewComment,
+    IsTrustedSender,
+    RefuseStranger,
     InstallationAccess,
     InstallationRepoList,
     InstallationStatusResponse,
+    LinkUserInstallations,
+    LinkUserInstallationsResult,
     NotifyGithubActivity,
     ProcessInstallation,
     ProcessUninstallation,
@@ -66,6 +80,7 @@ import type {
     VerifySignature,
 } from './githubapp.types'
 import type { FailedCheckRun, GithubRun, PullRequestInfo } from '@december/shared'
+import type { JobSecretScope } from '@december/shared/secret-scope'
 
 // the profile and /setting/me answers are cached for 5 minutes: without this, a page
 // opened right after the install still says GitHub is not connected
@@ -97,19 +112,13 @@ const GITHUB_API_HEADERS = {
     'User-Agent': 'December-App',
 }
 
-// V1: the code github sends with an install (the app asks the user to authorize it during the
-// install) is swapped for a user token, and github lists the installs that user can see.
-// Only a listed install counts as proof. Any failure is "no proof"
-const verifyInstallationAccess = async (
-    data: VerifyInstallationAccess
-): Promise<InstallationAccess> => {
-    const { code, installationId } = data
-    const none: InstallationAccess = { hasAccess: false, githubId: null }
+// swaps a github user authorization code (from an install with user authorization, or
+// from Connect GitHub's sign-in) for a user token, and asks github for that user's id and
+// the installs of this app the user can see. null on any failure
+const fetchUserInstallations = async (code: string): Promise<GithubUserInstallations> => {
     if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
-        console.warn(
-            '[githubapp] cannot check an install code: GITHUB_CLIENT_ID/SECRET are not set'
-        )
-        return none
+        console.warn('[githubapp] cannot check a github code: GITHUB_CLIENT_ID/SECRET are not set')
+        return null
     }
 
     try {
@@ -125,7 +134,7 @@ const verifyInstallationAccess = async (
         })
         const tokenData = (await tokenResponse.json()) as { access_token?: string }
         const token = tokenData.access_token
-        if (!token) return none
+        if (!token) return null
 
         const auth = { ...GITHUB_API_HEADERS, Authorization: `Bearer ${token}` }
         const userResponse = await fetch('https://api.github.com/user', {
@@ -135,27 +144,96 @@ const verifyInstallationAccess = async (
         const githubUser = userResponse.ok ? ((await userResponse.json()) as { id?: number }) : {}
         const githubId = githubUser.id != null ? String(githubUser.id) : null
 
+        const installations: GithubUserInstallation[] = []
         for (let page = 1; page <= MAX_REPO_LIST_PAGES; page++) {
             const response = await fetch(
                 `https://api.github.com/user/installations?per_page=100&page=${page}`,
                 { headers: auth, signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS) }
             )
             if (!response.ok) break
-            const json = (await response.json()) as { installations?: { id?: number }[] }
-            const installations = json.installations ?? []
-            if (installations.some((item) => String(item.id) === installationId)) {
-                return { hasAccess: true, githubId }
-            }
-            if (installations.length < 100) break
+            const json = (await response.json()) as { installations?: GithubUserInstallation[] }
+            const pageItems = json.installations ?? []
+            installations.push(...pageItems)
+            if (pageItems.length < 100) break
         }
-        return { hasAccess: false, githubId }
+        return { githubId, installations }
     } catch (error) {
         console.error(
-            '[githubapp] install code check failed:',
+            '[githubapp] github code check failed:',
             error instanceof Error ? error.message : error
         )
-        return none
+        return null
     }
+}
+
+// V1: the code github sends with an install (the app asks the user to authorize it during the
+// install). Only an install github lists for that user counts as proof. Any failure is "no proof"
+const verifyInstallationAccess = async (
+    data: VerifyInstallationAccess
+): Promise<InstallationAccess> => {
+    const { code, installationId } = data
+    const seen = await fetchUserInstallations(code)
+    if (!seen) return { hasAccess: false, githubId: null }
+    const hasAccess = seen.installations.some((item) => String(item.id) === installationId)
+    return { hasAccess, githubId: seen.githubId }
+}
+
+// Connect GitHub: after a github sign-in, links every install the user can see on github
+// that no live december account holds. An app that is already installed is linked here,
+// because github's Configure page never sends the user back to us
+const linkUserInstallations = async (
+    data: LinkUserInstallations
+): Promise<LinkUserInstallationsResult> => {
+    const { userId, code } = data
+
+    const user = await githubAppRepository.findUserGithubId(userId)
+    if (!user || user.isDeleted) return { outcome: 'unverified', linkedCount: 0 }
+
+    const seen = await fetchUserInstallations(code)
+    if (!seen) return { outcome: 'unverified', linkedCount: 0 }
+
+    // the proven github id lets the webhook link this user's next installs by itself
+    if (seen.githubId && !user.githubId) {
+        await githubAppRepository.saveUserGithubId({ userId, githubId: seen.githubId })
+    }
+
+    let linked = 0
+    let alreadyOwned = 0
+    let inUse = 0
+    for (const item of seen.installations) {
+        const installationId = String(item.id)
+        const existing = await githubAppRepository.findByInstallationId(installationId)
+        const owner = existing?.userId && existing.userId !== 'system' ? existing.userId : null
+        if (owner === userId) {
+            alreadyOwned++
+            continue
+        }
+        if (owner) {
+            // a deleted account owns nothing: its install is free to link
+            const ownerUser = await githubAppRepository.findUserGithubId(owner)
+            if (ownerUser && !ownerUser.isDeleted) {
+                console.warn(
+                    `[githubapp] connect: installation ${installationId} stays with user ${owner}, not ${userId}`
+                )
+                inUse++
+                continue
+            }
+        }
+
+        await githubAppRepository.upsertInstallation({
+            installationId,
+            userId,
+            ...(item.account?.login ? { accountLogin: item.account.login } : {}),
+            ...(item.account?.type ? { accountType: item.account.type } : {}),
+            ...(item.target_type ? { targetType: item.target_type } : {}),
+            ...(item.permissions ? { permissions: item.permissions } : {}),
+        })
+        linked++
+    }
+
+    if (linked > 0) await clearSettingCache(userId)
+
+    return { outcome: toLinkOutcome({ linked, alreadyOwned, inUse }), linkedCount: linked }
 }
 
 const claimInstallation = async (data: ClaimInstallation): Promise<ClaimInstallationResult> => {
@@ -484,6 +562,94 @@ const replyOnGithub = async (data: { token: string; run: GithubRun; body: string
     }
 }
 
+// the code of a pull request from a fork, or the text of an issue by someone outside the
+// repository, is not trusted: it can tell the agent to print the environment. such a run gets
+// no secrets. otherwise the worker reads the "all repositories" secrets plus the ones of this
+// run's repository (K1-A: the job holds no values)
+const toSecretScope = (run: GithubRun): JobSecretScope =>
+    run.fromFork || run.noSecrets ? { none: true } : { repoFullName: run.repoFullName }
+
+/**
+ * Whether a person may start runs. The role in the webhook first; when it says CONTRIBUTOR
+ * or NONE, GitHub is asked whether they can push, since a private member of an organisation
+ * can show up with no role (R3).
+ */
+const isTrustedSender = async (data: IsTrustedSender): Promise<boolean> => {
+    const { token, repoOwner, repoName, login, association } = data
+    if (isAuthorizedGithubSender(association)) return true
+    if (!login) return false
+    try {
+        const role = await getRepoPermission({
+            token,
+            owner: repoOwner,
+            repo: repoName,
+            username: login,
+        })
+        return canPushWithRole(role)
+    } catch (err) {
+        console.warn('[GitHubApp Service] could not read the role of a GitHub user:', err)
+        return false
+    }
+}
+
+const REFUSAL_SECONDS = 30 * 24 * 60 * 60
+
+/**
+ * A mention by someone outside the repository (R2): one reply on an issue or pull request
+ * says why nothing happens. Later mentions there only get a thumbs down, so nobody can make
+ * December post comment after comment.
+ */
+const refuseStranger = async (data: RefuseStranger) => {
+    const { token, run, login, comment } = data
+    const key = `github-refused:${run.repoFullName.toLowerCase()}#${run.number}`
+    if (await claimOnce(key, REFUSAL_SECONDS)) {
+        await replyOnGithub({
+            token,
+            run,
+            body: `@${login} December only runs tasks that repository collaborators ask for.`,
+        })
+        return
+    }
+    if (!comment) return
+    const reaction = {
+        token,
+        owner: run.repoOwner,
+        repo: run.repoName,
+        commentId: comment.id,
+        reaction: '-1',
+    }
+    try {
+        if (comment.kind === 'review') await createReviewCommentReaction(reaction)
+        else await createCommentReaction(reaction)
+    } catch {
+        // Intentionally swallowed: the reaction is only an answer to a stranger
+    }
+}
+
+/**
+ * Runs the start of a github run. A failure that is not our own message (the database, the
+ * queue) still gets a reply on GitHub, so a person never sees only the eyes reaction (B4).
+ */
+const guardRun = async (
+    data: StartGithubRun,
+    fn: () => Promise<StartGithubRunResult>
+): Promise<StartGithubRunResult> => {
+    const { token, run, announce } = data
+    try {
+        return await fn()
+    } catch (err) {
+        console.error('[GitHubApp Service] could not start a github run:', err)
+        if (announce) {
+            const message =
+                err instanceof AppError
+                    ? err.message
+                    : 'December could not start this run. Try again in a minute.'
+            await replyOnGithub({ token, run, body: message })
+        }
+        return { started: false, reason: 'start_error' }
+    }
+}
+
 /**
  * Starts one github run as a normal cloud session for the installer: the session pays from
  * their wallet (or own key), shows in their recent list, and the worker does the GitHub part
@@ -528,24 +694,20 @@ const startGithubRun = async (data: StartGithubRun): Promise<StartGithubRunResul
 
     await githubAppRepository.setSessionGithubRun(session.id, { ...run })
 
-    let secrets: Array<{ key: string; value: string }> = []
-    // the code of a pull request from a fork is not trusted: it can read the environment,
-    // and its text can tell the agent to print it. such a run gets no secrets
-    if (!run.fromFork) {
-        try {
-            // "all repositories" secrets plus the ones of the repository of this run
-            secrets = await secretsService.getAllDecryptedSecrets({
-                userId,
-                repoFullName: run.repoFullName,
-            })
-        } catch (err) {
-            console.warn('[GitHubApp Service] could not load secrets for a github run:', err)
-        }
-    }
+    const secretScope = toSecretScope(run)
 
     // one run for a session: the run of this new session claims it like any other run
     const runId = await sessionService.claimSessionRun({ sessionId: session.id })
-    if (!runId) return { started: false, reason: 'session_busy', sessionId: session.id }
+    if (!runId) {
+        if (announce) {
+            await replyOnGithub({
+                token,
+                run,
+                body: `December could not start this run. Try again in a minute. [Session](${sessionLink(session.id)})`,
+            })
+        }
+        return { started: false, reason: 'session_busy', sessionId: session.id }
+    }
     try {
         await enqueueJob('run_agent', {
             sessionId: session.id,
@@ -553,7 +715,7 @@ const startGithubRun = async (data: StartGithubRun): Promise<StartGithubRunResul
             userId,
             runId,
             prompt,
-            secrets,
+            secretScope,
             model: choice.model,
             provider: choice.provider,
             billingSource: choice.billingSource,
@@ -574,6 +736,150 @@ const startGithubRun = async (data: StartGithubRun): Promise<StartGithubRunResul
     }
 
     return { started: true, sessionId: session.id }
+}
+
+// a new request continues the session of its issue or pull request for this long
+const CONTINUE_WITHIN_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * The session a new request on an issue or pull request goes on in (B1, B2): the newest one
+ * of the same kind that is not archived. An issue whose pull request was merged or closed
+ * starts again. Reviews never go on: each one reads the code as it is.
+ */
+const findContinuableSession = async (data: { userId: string; run: GithubRun }) => {
+    const { userId, run } = data
+    if (run.mode === 'review') return null
+    const sessions = await githubAppRepository.findGithubRuns({
+        userId,
+        repoFullName: run.repoFullName,
+        number: run.number,
+        since: new Date(Date.now() - CONTINUE_WITHIN_MS),
+    })
+    const latest = sessions.find((s) => {
+        const previous = s.githubRun as GithubRun | null
+        return previous?.mode === run.mode && !s.isArchived
+    })
+    if (!latest) return null
+    const previous = latest.githubRun as unknown as GithubRun
+    if (
+        run.mode === 'issue' &&
+        latest.prNumber &&
+        !['open', 'draft'].includes(latest.prState ?? '')
+    ) {
+        return null
+    }
+    if (
+        run.mode === 'change' &&
+        previous.headRef &&
+        run.headRef &&
+        previous.headRef !== run.headRef
+    ) {
+        return null
+    }
+    return { id: latest.id, githubRun: previous }
+}
+
+/**
+ * A new request in the session of its issue or pull request. A running agent gets it as a
+ * message at its next turn, and pushes it with the rest. A session that waits gets a run of
+ * its own: same branch, same pull request, the conversation so far.
+ */
+const continueGithubRun = async (data: ContinueGithubRun): Promise<StartGithubRunResult> => {
+    const { token, userId, session, run, instruction, context, announce } = data
+
+    const githubRun: GithubRun = {
+        ...session.githubRun,
+        requestedBy: run.requestedBy,
+        ...(run.trigger ? { trigger: run.trigger } : {}),
+        ...(run.headSha ? { headSha: run.headSha } : {}),
+        ...(session.githubRun.noSecrets || run.noSecrets ? { noSecrets: true } : {}),
+    }
+    await githubAppRepository.setSessionGithubRun(session.id, { ...githubRun })
+
+    const prompt = buildGithubFollowUpPrompt({ run: githubRun, instruction, context })
+    const userMessageSequence = await sessionService.recordUserPrompt({
+        userId,
+        sessionId: session.id,
+        prompt,
+    })
+    const delivery = await sessionService.deliverSteering({
+        sessionId: session.id,
+        message: { prompt, ...(userMessageSequence ? { userMessageSequence } : {}) },
+    })
+
+    if (delivery.delivery === 'steered') {
+        if (announce) {
+            await replyOnGithub({
+                token,
+                run: githubRun,
+                body: `Added to the running session: ${sessionLink(session.id)}`,
+            })
+        }
+        return { started: true, reason: 'joined', sessionId: session.id }
+    }
+
+    const runId = delivery.runId
+    const owner = await githubAppRepository.findRunOwner(userId)
+    if (!owner || !runId) {
+        if (runId) await sessionService.releaseRun({ sessionId: session.id, runId })
+        return { started: false, reason: 'no_owner' }
+    }
+    const choice = await resolveRunModel({ userId, creditBalance: owner.creditBalance })
+    if (choice.billingSource === 'CREDITS' && owner.creditBalance < minRunStartBalanceInCents()) {
+        await sessionService.releaseRun({ sessionId: session.id, runId })
+        if (announce) {
+            await replyOnGithub({
+                token,
+                run: githubRun,
+                body: `Insufficient wallet credits. Add credits: ${billingUrl()}`,
+            })
+        }
+        return { started: false, reason: 'session_402', sessionId: session.id }
+    }
+
+    try {
+        await enqueueJob('run_agent', {
+            sessionId: session.id,
+            projectId: session.id,
+            userId,
+            runId,
+            prompt,
+            secretScope: toSecretScope(githubRun),
+            model: choice.model,
+            provider: choice.provider,
+            billingSource: choice.billingSource,
+            ...(userMessageSequence ? { userMessageSequence } : {}),
+        })
+    } catch (err) {
+        await sessionService.releaseRun({ sessionId: session.id, runId })
+        throw err
+    }
+
+    if (announce) {
+        await replyOnGithub({
+            token,
+            run: githubRun,
+            body: `On it. Follow the session: ${sessionLink(session.id)}`,
+        })
+    }
+    return { started: true, sessionId: session.id }
+}
+
+/**
+ * A task on an issue or pull request: one at a time for each (B1). Webhooks for one issue
+ * or pull request wait for each other, so the comments of one review all go into the
+ * session the first one starts.
+ */
+const runGithubTask = async (data: StartGithubRun): Promise<StartGithubRunResult> => {
+    const { userId, run } = data
+    const key = `github-run:${run.repoFullName.toLowerCase()}#${run.number}`
+    return withClaim(key, () =>
+        guardRun(data, async () => {
+            const session = await findContinuableSession({ userId, run })
+            if (session) return continueGithubRun({ ...data, session })
+            return startGithubRun(data)
+        })
+    )
 }
 
 const installationToken = async (installationId: string): Promise<string | null> => {
@@ -604,8 +910,9 @@ const isBotAuthor = (login?: string | null, type?: string | null) =>
     type === 'Bot' || isDecemberBotLogin(login) || Boolean(login?.endsWith('[bot]'))
 
 /**
- * `@trydecember` in an issue or pull request comment. "review" on a pull request reviews it;
- * anything else is a task: a pull request for an issue, or commits on a pull request.
+ * `@trydecember` in an issue or pull request comment. "review" on a pull request reviews it,
+ * and so does the handle alone. A comment that only thanks gets a heart. Anything else is a
+ * task: a pull request for an issue, or commits on a pull request.
  */
 const handleIssueComment = async (data: HandleIssueComment): Promise<HandleGithubEventResult> => {
     const { installationId, repository, issue, comment } = data
@@ -633,11 +940,34 @@ const handleIssueComment = async (data: HandleIssueComment): Promise<HandleGithu
         trigger: 'comment' as const,
     }
 
-    if (!isAuthorizedGithubSender(comment.authorAssociation)) {
-        await replyOnGithub({
+    if (command.intent === 'thanks') {
+        try {
+            await createCommentReaction({
+                token,
+                owner: repository.owner.login,
+                repo: repository.name,
+                commentId: comment.id,
+                reaction: 'heart',
+            })
+        } catch {
+            // Intentionally swallowed: the reaction is only an acknowledgement
+        }
+        return { handled: false, reason: 'thanks' }
+    }
+
+    const trusted = await isTrustedSender({
+        token,
+        repoOwner: repository.owner.login,
+        repoName: repository.name,
+        login: comment.user.login,
+        association: comment.authorAssociation,
+    })
+    if (!trusted) {
+        await refuseStranger({
             token,
             run: { ...base, mode: 'issue', baseRef: '' },
-            body: `@${comment.user.login} December only runs tasks that repository collaborators ask for.`,
+            login: comment.user.login,
+            comment: { id: comment.id, kind: 'issue' },
         })
         return { handled: false, reason: 'unauthorized_sender' }
     }
@@ -657,7 +987,12 @@ const handleIssueComment = async (data: HandleIssueComment): Promise<HandleGithu
     }
 
     const isPullRequest = Boolean(issue.pullRequest)
-    if (command.intent === 'review' && !isPullRequest) {
+    // the handle alone on a pull request asks for a review: nothing is pushed
+    const intent =
+        isPullRequest && command.intent === 'task' && !command.instruction
+            ? 'review'
+            : command.intent
+    if (intent === 'review' && !isPullRequest) {
         await replyOnGithub({
             token,
             run: { ...base, mode: 'issue', baseRef: '' },
@@ -679,10 +1014,27 @@ const handleIssueComment = async (data: HandleIssueComment): Promise<HandleGithu
     }
 
     if (!isPullRequest) {
-        const result = await startGithubRun({
+        // an issue written by someone outside the repository can carry text that tells the
+        // agent to send the secrets somewhere: such a run gets none (R1)
+        const issueTrusted =
+            !issue.authorLogin ||
+            issue.authorLogin.toLowerCase() === comment.user.login.toLowerCase() ||
+            (await isTrustedSender({
+                token,
+                repoOwner: repository.owner.login,
+                repoName: repository.name,
+                login: issue.authorLogin,
+                association: issue.authorAssociation,
+            }))
+        const result = await runGithubTask({
             token,
             userId: owner.userId,
-            run: { ...base, mode: 'issue', baseRef: repository.defaultBranch || 'main' },
+            run: {
+                ...base,
+                mode: 'issue',
+                baseRef: repository.defaultBranch || 'main',
+                ...(issueTrusted ? {} : { noSecrets: true }),
+            },
             body: issue.body || '',
             instruction: command.instruction,
             announce: true,
@@ -700,13 +1052,18 @@ const handleIssueComment = async (data: HandleIssueComment): Promise<HandleGithu
         })
     } catch (err) {
         console.error('[GitHubApp Service] could not read the pull request:', err)
+        await replyOnGithub({
+            token,
+            run: { ...base, mode: 'change', baseRef: '' },
+            body: `@${comment.user.login} December could not read this pull request. Try again in a minute.`,
+        })
         return { handled: false, reason: 'pull_request_error' }
     }
 
     const isFork =
         Boolean(pr.headRepoFullName) &&
         pr.headRepoFullName.toLowerCase() !== repository.fullName.toLowerCase()
-    if (command.intent === 'task' && isFork) {
+    if (intent === 'task' && isFork) {
         await replyOnGithub({
             token,
             run: { ...base, mode: 'change', baseRef: pr.baseRef },
@@ -715,23 +1072,27 @@ const handleIssueComment = async (data: HandleIssueComment): Promise<HandleGithu
         return { handled: false, reason: 'fork' }
     }
 
-    const result = await startGithubRun({
+    const run: GithubRun = {
+        ...base,
+        title: pr.title || issue.title,
+        mode: intent === 'review' ? 'review' : 'change',
+        baseRef: pr.baseRef,
+        headRef: pr.headRef,
+        headSha: pr.headSha,
+        fromFork: isFork,
+    }
+    const request: StartGithubRun = {
         token,
         userId: owner.userId,
-        run: {
-            ...base,
-            title: pr.title || issue.title,
-            mode: command.intent === 'review' ? 'review' : 'change',
-            baseRef: pr.baseRef,
-            headRef: pr.headRef,
-            headSha: pr.headSha,
-            fromFork: isFork,
-        },
+        run,
         body: pr.body,
-        // "@trydecember review" alone has no extra request
-        instruction: command.intent === 'review' ? command.instruction : command.instruction || '',
+        instruction: command.instruction,
         announce: true,
-    })
+    }
+    const result =
+        run.mode === 'review'
+            ? await guardRun(request, () => startGithubRun(request))
+            : await runGithubTask(request)
     return { handled: result.started, reason: result.reason, sessionId: result.sessionId }
 }
 
@@ -760,7 +1121,7 @@ const handlePullRequestEvent = async (
     if (!owner) return { handled: false, reason: 'no_owner' }
 
     const ownerGithubLogin = await githubAppRepository.findUserGithubUsername(owner.userId)
-    const wanted = shouldAutoReview({
+    const review = {
         settings: owner.settings,
         action,
         draft: Boolean(pullRequest.draft),
@@ -768,7 +1129,28 @@ const handlePullRequestEvent = async (
         authorType: pullRequest.user.type,
         authorAssociation: pullRequest.authorAssociation,
         ownerGithubLogin,
-    })
+    }
+    let wanted = shouldAutoReview(review)
+
+    let token: string | null = null
+    // the role in the event can hide a member of the organisation (R3): when only the role
+    // stops the review, GitHub is asked whether the author can push
+    if (
+        !wanted &&
+        !isAuthorizedGithubSender(pullRequest.authorAssociation) &&
+        shouldAutoReview({ ...review, authorAssociation: 'COLLABORATOR' })
+    ) {
+        token = await installationToken(installationId)
+        wanted = Boolean(
+            token &&
+            (await isTrustedSender({
+                token,
+                repoOwner: repository.owner.login,
+                repoName: repository.name,
+                login: pullRequest.user.login,
+            }))
+        )
+    }
     if (!wanted) return { handled: false, reason: 'not_wanted' }
 
     const run: GithubRun = {
@@ -792,24 +1174,48 @@ const handlePullRequestEvent = async (
         return { handled: false, reason: 'already_reviewed' }
     }
 
-    const token = await installationToken(installationId)
+    token = token ?? (await installationToken(installationId))
     if (!token) return { handled: false, reason: 'token_error' }
 
-    const result = await startGithubRun({
+    const request = {
         token,
         userId: owner.userId,
         run,
         body: pullRequest.body || '',
         instruction: '',
         announce: false,
-    })
+    }
+    const result = await guardRun(request, () => startGithubRun(request))
     return { handled: result.started, reason: result.reason, sessionId: result.sessionId }
+}
+
+// whether a line comment or review summary without the handle still gets an answer: on
+// December's own pull requests when the settings say "All"
+const answersWithoutMention = async (data: {
+    installationId: string
+    repository: HandleReviewComment['repository']
+    pullRequest: HandleReviewComment['pullRequest']
+    ownerUserId: string
+    reviewReplies: string
+}): Promise<boolean> => {
+    const { installationId, repository, pullRequest, ownerUserId, reviewReplies } = data
+    if (reviewReplies !== 'all') return false
+    const prOwner = await findPullRequestOwner({
+        installationId,
+        repoId: repository.id,
+        repoOwner: repository.owner.login,
+        repoName: repository.name,
+        prNumber: pullRequest.number,
+        prAuthorLogin: pullRequest.authorLogin,
+    })
+    return prOwner === ownerUserId
 }
 
 /**
  * A comment on a line of a pull request. With "@trydecember" it is a command, on any pull
  * request. Without it, December answers only on its own pull requests when the settings say
- * "All". "Off" answers no line comments at all.
+ * "All". "Off" answers no line comments at all. Several comments of one review go into one
+ * session: the first starts it, the others join it.
  */
 const handleReviewComment = async (data: HandleReviewComment): Promise<HandleGithubEventResult> => {
     const { installationId, repository, pullRequest, comment } = data
@@ -830,31 +1236,46 @@ const handleReviewComment = async (data: HandleReviewComment): Promise<HandleGit
     }
 
     const command = parseBotCommand(comment.body)
-    if (!command.isMentioned) {
-        if (settings.reviewReplies !== 'all') return { handled: false, reason: 'not_mentioned' }
-        const prOwner = await findPullRequestOwner({
+    if (command.intent === 'thanks') return { handled: false, reason: 'thanks' }
+    if (
+        !command.isMentioned &&
+        !(await answersWithoutMention({
             installationId,
-            repoId: repository.id,
-            repoOwner: repository.owner.login,
-            repoName: repository.name,
-            prNumber: pullRequest.number,
-            prAuthorLogin: pullRequest.authorLogin,
-        })
-        if (prOwner !== owner.userId) return { handled: false, reason: 'not_december_pull_request' }
+            repository,
+            pullRequest,
+            ownerUserId: owner.userId,
+            reviewReplies: settings.reviewReplies,
+        }))
+    ) {
+        return {
+            handled: false,
+            reason:
+                settings.reviewReplies === 'all' ? 'not_december_pull_request' : 'not_mentioned',
+        }
     }
+
+    const token = await installationToken(installationId)
+    if (!token) return { handled: false, reason: 'token_error' }
+
     // people must be owners, members or collaborators
-    if (!isAuthorizedGithubSender(comment.authorAssociation)) {
-        return { handled: false, reason: 'unauthorized_sender' }
-    }
+    const trusted = await isTrustedSender({
+        token,
+        repoOwner: repository.owner.login,
+        repoName: repository.name,
+        login: comment.user.login,
+        association: comment.authorAssociation,
+    })
+    if (!trusted) return { handled: false, reason: 'unauthorized_sender' }
 
     const isFork =
         Boolean(pullRequest.head.repoFullName) &&
         pullRequest.head.repoFullName!.toLowerCase() !== repository.fullName.toLowerCase()
-    const mode = command.intent === 'review' ? 'review' : 'change'
+    // the handle alone on a line asks for a review, like on the pull request
+    const mode: GithubRun['mode'] =
+        command.intent === 'review' || (command.isMentioned && !command.instruction)
+            ? 'review'
+            : 'change'
     if (mode === 'change' && isFork) return { handled: false, reason: 'fork' }
-
-    const token = await installationToken(installationId)
-    if (!token) return { handled: false, reason: 'token_error' }
 
     try {
         await createReviewCommentReaction({
@@ -877,7 +1298,7 @@ const handleReviewComment = async (data: HandleReviewComment): Promise<HandleGit
             : []),
     ].join('\n')
 
-    const result = await startGithubRun({
+    const request = {
         token,
         userId: owner.userId,
         run: {
@@ -892,14 +1313,143 @@ const handleReviewComment = async (data: HandleReviewComment): Promise<HandleGit
             baseRef: pullRequest.base.ref,
             headRef: pullRequest.head.ref,
             headSha: pullRequest.head.sha,
-            trigger: 'review_comment',
+            trigger: 'review_comment' as const,
             fromFork: isFork,
         },
         body: pullRequest.body || '',
         instruction: command.isMentioned ? command.instruction : comment.body,
         context,
         announce: true,
+    }
+    const result =
+        mode === 'review'
+            ? await guardRun(request, () => startGithubRun(request))
+            : await runGithubTask(request)
+    return { handled: result.started, reason: result.reason, sessionId: result.sessionId }
+}
+
+/**
+ * The summary of a pull request review (G1): "@trydecember address these" with "Request
+ * changes". The line comments of the review go with it, except the ones that start or join
+ * a run on their own (a mention, or "All" on December's pull request).
+ */
+const handlePullRequestReview = async (
+    data: HandlePullRequestReview
+): Promise<HandleGithubEventResult> => {
+    const { installationId, repository, pullRequest, review } = data
+
+    if (isBotAuthor(review.user.login, review.user.type)) return { handled: false, reason: 'bot' }
+    if (review.state.toLowerCase() === 'approved' && !extractBotMention(review.body).isMentioned) {
+        return { handled: false, reason: 'approved' }
+    }
+
+    const command = parseBotCommand(review.body)
+    if (command.intent === 'thanks') return { handled: false, reason: 'thanks' }
+    // a review with only line comments (or a reply in a thread) has no summary: the line
+    // comments answer for themselves
+    if (!review.body.trim()) return { handled: false, reason: 'no_summary' }
+
+    const owner = await loadInstallationOwner(installationId)
+    if (!owner) return { handled: false, reason: 'no_owner' }
+    const { settings } = owner
+    if (!settings.githubCommentsEnabled || settings.reviewReplies === 'off') {
+        return { handled: false, reason: 'off' }
+    }
+
+    const ownPullRequest = await answersWithoutMention({
+        installationId,
+        repository,
+        pullRequest,
+        ownerUserId: owner.userId,
+        reviewReplies: settings.reviewReplies,
     })
+    if (!command.isMentioned && !ownPullRequest) {
+        return { handled: false, reason: 'not_mentioned' }
+    }
+
+    const token = await installationToken(installationId)
+    if (!token) return { handled: false, reason: 'token_error' }
+
+    const trusted = await isTrustedSender({
+        token,
+        repoOwner: repository.owner.login,
+        repoName: repository.name,
+        login: review.user.login,
+        association: review.authorAssociation,
+    })
+    const run: GithubRun = {
+        mode: 'change',
+        installationId,
+        repoFullName: repository.fullName,
+        repoOwner: repository.owner.login,
+        repoName: repository.name,
+        number: pullRequest.number,
+        title: pullRequest.title,
+        requestedBy: review.user.login,
+        baseRef: pullRequest.base.ref,
+        headRef: pullRequest.head.ref,
+        headSha: pullRequest.head.sha,
+        trigger: 'review',
+    }
+    if (!trusted) {
+        if (command.isMentioned) {
+            await refuseStranger({ token, run, login: review.user.login })
+        }
+        return { handled: false, reason: 'unauthorized_sender' }
+    }
+
+    const isFork =
+        Boolean(pullRequest.head.repoFullName) &&
+        pullRequest.head.repoFullName!.toLowerCase() !== repository.fullName.toLowerCase()
+    const mode: GithubRun['mode'] =
+        command.intent === 'review' || (command.isMentioned && !command.instruction)
+            ? 'review'
+            : 'change'
+    if (mode === 'change' && isFork) {
+        await replyOnGithub({
+            token,
+            run,
+            body: `@${review.user.login} This pull request comes from a fork, so December cannot push to it. December can still review it: \`@trydecember review\`.`,
+        })
+        return { handled: false, reason: 'fork' }
+    }
+
+    let lineComments: { path: string; line: number | null; body: string }[] = []
+    try {
+        lineComments = (
+            await listReviewComments({
+                token,
+                owner: repository.owner.login,
+                repo: repository.name,
+                pullNumber: pullRequest.number,
+                reviewId: review.id,
+            })
+        ).filter((c) => !parseBotCommand(c.body).isMentioned && !ownPullRequest)
+    } catch (err) {
+        console.warn('[GitHubApp Service] could not read the comments of the review:', err)
+    }
+    const context = lineComments.length
+        ? [
+              'The review has these line comments:',
+              ...lineComments.map(
+                  (c) => `- ${c.path}${c.line ? ` line ${c.line}` : ''}: ${c.body.trim()}`
+              ),
+          ].join('\n')
+        : undefined
+
+    const request = {
+        token,
+        userId: owner.userId,
+        run: { ...run, mode, fromFork: isFork },
+        body: pullRequest.body || '',
+        instruction: command.isMentioned ? command.instruction : review.body,
+        context,
+        announce: true,
+    }
+    const result =
+        mode === 'review'
+            ? await guardRun(request, () => startGithubRun(request))
+            : await runGithubTask(request)
     return { handled: result.started, reason: result.reason, sessionId: result.sessionId }
 }
 
@@ -938,6 +1488,12 @@ const handleCheckSuite = async (data: HandleCheckSuite): Promise<HandleGithubEve
         return { handled: false, reason: 'pull_request_error' }
     }
 
+    const opener = await githubAppRepository.findSessionByPullRequest({
+        repoId: repository.id,
+        repoOwner: repository.owner.login,
+        repoName: repository.name,
+        prNumber,
+    })
     const prOwner = await findPullRequestOwner({
         installationId,
         repoId: repository.id,
@@ -961,6 +1517,17 @@ const handleCheckSuite = async (data: HandleCheckSuite): Promise<HandleGithubEve
     }
     if (fixes.length >= MAX_CHECK_FIXES_PER_DAY) return { handled: false, reason: 'limit' }
 
+    // a run still works on this pull request (B1): it pushes again, and the checks run again
+    const working = [
+        ...(opener && 'id' in opener && opener.id ? [String(opener.id)] : []),
+        ...runs
+            .filter((s) => (s.githubRun as GithubRun | null)?.mode !== 'review')
+            .map((s) => s.id),
+    ]
+    for (const sessionId of working) {
+        if (await isRunMarked(sessionId)) return { handled: false, reason: 'busy' }
+    }
+
     let failed: FailedCheckRun[] = []
     try {
         failed = await listFailedCheckRuns({
@@ -981,7 +1548,7 @@ const handleCheckSuite = async (data: HandleCheckSuite): Promise<HandleGithubEve
           ].join('\n')
         : undefined
 
-    const result = await startGithubRun({
+    const result = await runGithubTask({
         token,
         userId: owner.userId,
         run: {
@@ -1174,6 +1741,7 @@ const syncPullRequestState = async (data: PullRequestStateEvent) => {
 export const githubAppService = {
     syncPullRequestState,
     claimInstallation,
+    linkUserInstallations,
     findInstallationOwner,
     processInstallation,
     processUninstallation,
@@ -1186,6 +1754,7 @@ export const githubAppService = {
     handleIssueComment,
     handlePullRequestEvent,
     handleReviewComment,
+    handlePullRequestReview,
     handleCheckSuite,
     startGithubRun,
     notifyGithubActivity,

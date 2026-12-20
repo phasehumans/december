@@ -1,6 +1,10 @@
 import { gzipSync } from 'node:zlib'
 
-import { BUILT_IN_MARKETPLACE, BUILT_IN_MARKETPLACE_NAME } from '@december/shared'
+import {
+    BUILT_IN_MARKETPLACE,
+    BUILT_IN_MARKETPLACE_NAME,
+    catalogServerConfig,
+} from '@december/shared'
 
 import { AppError } from '../../shared/appError'
 
@@ -325,11 +329,20 @@ export const findCatalogEntry = (source: string): BuiltInMarketplaceEntry | null
     )
 }
 
-/** the cli's install of a marketplace entry with inline mcp servers: plugin.json and mcp.json */
+/**
+ * the cli's install of a marketplace entry with inline mcp servers: plugin.json and mcp.json.
+ * a server installed here runs in cloud sessions, so it gets its cloud arguments
+ */
 export const catalogPlugin = (entry: BuiltInMarketplaceEntry): ParsedPlugin => {
     const mcpServers: Record<string, PluginMcpConfig> = {}
-    for (const [name, config] of Object.entries(entry.mcpServers)) {
-        mcpServers[name] = { command: config.command, args: [...config.args], env: {} }
+    const files: Record<string, unknown> = {}
+    for (const [name, server] of Object.entries(entry.mcpServers)) {
+        const config = catalogServerConfig(server, 'cloud')
+        files[name] = config
+        mcpServers[name] =
+            'command' in config
+                ? { command: config.command, args: [...config.args], env: { ...config.env } }
+                : { url: config.url, transport: config.transport, headers: config.headers ?? {} }
     }
     return {
         name: entry.name,
@@ -345,7 +358,7 @@ export const catalogPlugin = (entry: BuiltInMarketplaceEntry): ParsedPlugin => {
                 version: entry.version,
                 author: entry.author,
             }),
-            jsonFile('mcp.json', { mcpServers: entry.mcpServers }),
+            jsonFile('mcp.json', { mcpServers: files }),
         ],
     }
 }
@@ -387,6 +400,7 @@ export const toPublicPlugin = (plugin: PluginRecord) => {
     const entry = plugin.sourceKind === 'marketplace' ? findCatalogEntry(plugin.name) : null
     return {
         name: plugin.name,
+        title: entry?.title ?? plugin.name,
         description: plugin.description,
         version: plugin.version,
         author: plugin.author,
@@ -405,6 +419,16 @@ export const toPublicPlugin = (plugin: PluginRecord) => {
     }
 }
 
+/** where a catalog server runs: the host of a hosted one ("mcp.linear.app", or
+ * "mcp.${DD_SITE}" with its setting), the program of a command ("npx") */
+const serverWhere = (server: BuiltInMarketplaceEntry['mcpServers'][string]) =>
+    'command' in server
+        ? { kind: 'command' as const, target: server.command }
+        : {
+              kind: 'hosted' as const,
+              target: server.url.replace(/^[a-z]+:\/\//, '').split(/[/?#]/)[0] ?? '',
+          }
+
 /** the built-in marketplace, with what the account has installed */
 export const toMarketplaceListing = (installed: PluginRecord[]) => ({
     marketplaces: [
@@ -417,12 +441,25 @@ export const toMarketplaceListing = (installed: PluginRecord[]) => ({
                 )
                 return {
                     name: entry.name,
+                    title: entry.title,
                     description: entry.description,
                     category: entry.category,
                     author: entry.author,
                     version: entry.version,
+                    docs: entry.docs ?? null,
+                    keyUrl: entry.keyUrl ?? null,
                     env: entry.env ?? [],
+                    secrets: (entry.secrets ?? []).map((secret) => ({
+                        name: secret.name,
+                        label: secret.label,
+                        setting: Boolean(secret.setting),
+                        optional: Boolean(secret.optional),
+                    })),
                     mcpServers: Object.keys(entry.mcpServers),
+                    servers: Object.entries(entry.mcpServers).map(([name, server]) => ({
+                        name,
+                        ...serverWhere(server),
+                    })),
                     installed: Boolean(match),
                     updateAvailable: Boolean(match?.version && match.version !== entry.version),
                 }

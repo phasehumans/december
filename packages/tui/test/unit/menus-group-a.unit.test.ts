@@ -72,7 +72,8 @@ describe('menus group A', () => {
                 y: 0,
                 width: 80,
                 query: '',
-                selectedIndex: 0,
+                // /agents is first; /btw (second) has args to check
+                selectedIndex: 1,
                 windowStart: 0,
             })
 

@@ -17,6 +17,7 @@ import {
     type OpenSessionDialog,
 } from '@/features/sessions/hooks/useCopySessionLink'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
+import { sessionPrefetchAttrs } from '@/features/sessions/hooks/useSessionPrefetch'
 import {
     isNewTabClick,
     openSessionInNewTab,
@@ -230,6 +231,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         <>
             {/* phones */}
             <div
+                {...sessionPrefetchAttrs(session.id, session)}
                 className={cn(
                     'md:hidden relative flex flex-col gap-1 py-2.5',
                     listRowClass,
@@ -279,6 +281,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
 
             {/* desktop */}
             <div
+                {...sessionPrefetchAttrs(session.id, session)}
                 className={cn(
                     'hidden md:flex group relative items-center gap-3',
                     listRowClass,

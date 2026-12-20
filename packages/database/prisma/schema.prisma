@@ -177,7 +177,7 @@ model Announcement {
   title         String
   body          String
   actionLabel   String
-  // a path in the app (/settings/models) or an https link
+  // a path in the app (/settings/models), an https link, or "cli-install" (copy the install command)
   actionUrl     String
   // the picture in storage (announcements/<id>/picture), shown 340 x 186 at the top
   pictureKey    String?
@@ -341,6 +341,7 @@ model Session {
   durableSteps    DurableStep[]
   mailboxMessages MailboxMessage[]
   wakeUpTriggers  WakeUpTrigger[]
+  pullRequests    SessionPullRequest[]
 
   @@index([userId])
   @@index([userId, prNumber])
@@ -370,6 +371,38 @@ model Project {
   sessions Session[]
 
   @@index([userId])
+}
+
+// every pull request a session opened over its life (a later run opens a new one after a
+// merge or close). the pr* fields of Session stay: they are the newest of these
+model SessionPullRequest {
+  id            String      @id @default(uuid())
+  sessionId     String
+  gitProvider   GitProvider @default(GITHUB)
+  // the host's id of the repository, like Session.githubRepoId: webhooks match by it
+  repoId        String?
+  number        Int
+  url           String?
+  title         String?
+  // open | draft | merged | closed, like Session.prState
+  state         String?
+  headRef       String?
+  baseRef       String?
+  openedAt      DateTime?
+  mergedAt      DateTime?
+  closedAt      DateTime?
+  // last change of the pull request on the git host
+  hostUpdatedAt DateTime?
+  additions     Int?
+  deletions     Int?
+  changedFiles  Int?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, number])
+  @@index([repoId, number])
 }
 
 model SessionSettings {

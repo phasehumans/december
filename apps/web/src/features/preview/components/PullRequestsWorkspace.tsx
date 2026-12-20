@@ -1,19 +1,29 @@
-import React, { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ChevronLeft } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
 
+import { StateWord, toPrState } from './pullrequest/PullRequestParts'
 import { PullRequestReview, toStoredSummary } from './pullrequest/PullRequestReview'
-import { WorkspaceEmptyState } from './WorkspaceEmptyState'
+import { WorkspaceCoverState, WorkspaceEmptyState } from './WorkspaceEmptyState'
+import { WorkspaceSubBar } from './WorkspaceSubBar'
 
 import { useAppStore } from '@/app/store'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import {
+    PullRequestNumberContext,
     usePullRequestDetail,
     usePullRequestLive,
 } from '@/features/preview/hooks/usePullRequestReview'
+import {
+    pullRequestListOf,
+    sessionPullRequestsKey,
+    useSessionPullRequests,
+} from '@/features/preview/hooks/useSessionPullRequests'
+import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
 import { pushedBranchOf, toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
 import { profileAPI } from '@/features/profile/api/profile'
 import { GIT_HOST_LABELS, webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
-import { sessionAPI } from '@/features/sessions/api/session'
-import { listActionButtonClass } from '@/features/sessions/components/ListParts'
+import { RelativeTime, listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/lib/utils'
 
@@ -25,82 +35,77 @@ export interface PullRequestsWorkspaceProps {
     onSendToChat?: (text: string) => Promise<boolean>
 }
 
-/** the session's pull request read from the server: on the way, read, or failed */
-type ReadState = 'loading' | 'ready' | 'error'
+/** E1-B: what "Create pull request" sends when no branch is pushed yet */
+export const ASK_PULL_REQUEST_TEXT = 'Create a pull request'
 
+/** after the ask is sent, the list is read again once the agent had time to take it (E3) */
+const ASKED_READ_DELAY_MS = 8_000
+
+/**
+ * The PR tab, shown in every session (T1-A): the pull request, the list when the session has
+ * several (M1-A), or one of the empty states (E1-B, E2-B, E3-B).
+ */
 export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
     sessionId,
     branch,
     onSendToChat,
 }) => {
+    const queryClient = useQueryClient()
     const storedPullRequest = useAppStore((state) => state.pullRequest)
     const setPullRequest = useAppStore((state) => state.setPullRequest)
-    // a run that pushed only a branch, or whose pull request was not opened, sends a result
-    // with no number: that is no pull request, so the view shows none
-    const pullRequest = storedPullRequest?.prNumber ? storedPullRequest : null
     // a branch a run pushed with no pull request: "Create pull request" opens one
     const pushedBranch = pushedBranchOf(storedPullRequest)
     const createPullRequest = useCreatePullRequest(sessionId)
-    const [readState, setReadState] = useState<ReadState>('loading')
-    // a press on Try again reads again
-    const [attempt, setAttempt] = useState(0)
+    const query = useSessionPullRequests(sessionId)
+    const { changes } = useWorkspaceCounts()
+    const [isAsking, setIsAsking] = useState(false)
+    const [askError, setAskError] = useState<string | null>(null)
 
-    // read each time the view opens, so a merge or close on the host since the last look
-    // shows. the pull request already on screen stays while the new one is on the way
+    // M1-A: the pull request opened from the list; another session starts on its list
+    const [picked, setPicked] = useState<number | null>(null)
+    const [pickedSession, setPickedSession] = useState(sessionId)
+    if (pickedSession !== sessionId) {
+        setPickedSession(sessionId)
+        setPicked(null)
+    }
+
+    // each read puts the newest pull request (or the pushed branch) in the store, so the
+    // header and the chat show it too. dataUpdatedAt: a read with the same answer still
+    // refills a store that a new message emptied
+    const { data, dataUpdatedAt } = query
     useEffect(() => {
-        if (!sessionId) return
-
-        // the answer of a session the user already left is dropped, so it never shows on
-        // the next session
-        let isCurrent = true
-        setReadState('loading')
-        sessionAPI
-            .getSessionPullRequests(sessionId)
-            .then((res) => {
-                if (!isCurrent) return
-                const next = res ? toStoredPullRequest(res) : null
-                if (next) setPullRequest(next)
-                setReadState('ready')
-            })
-            .catch((error: unknown) => {
-                if (!isCurrent) return
-                console.warn('[PullRequestsWorkspace] could not read the pull request', error)
-                setReadState('error')
-            })
-        return () => {
-            isCurrent = false
-        }
-    }, [sessionId, attempt, setPullRequest])
-
-    // a new message empties the store: the session still has its pull request, so it is
-    // read again instead of showing "No pull request yet"
-    const hadPullRequest = useRef(false)
-    useEffect(() => {
-        if (storedPullRequest) {
-            hadPullRequest.current = true
+        if (!data) return
+        const next = toStoredPullRequest(data)
+        if (!next) return
+        // a pull request a run just opened, that this read does not know yet, is newer
+        const live = useAppStore.getState().pullRequest
+        if (
+            live?.prNumber &&
+            !pullRequestListOf(data, null).some((item) => item.prNumber === live.prNumber)
+        ) {
             return
         }
-        if (hadPullRequest.current) {
-            hadPullRequest.current = false
-            setAttempt((n) => n + 1)
-        }
-    }, [storedPullRequest])
+        setPullRequest(next)
+    }, [data, dataUpdatedAt, setPullRequest])
 
-    if (!pullRequest) {
+    const list = pullRequestListOf(data, storedPullRequest)
+    const pickedItem =
+        picked !== null ? (list.find((item) => item.prNumber === picked) ?? null) : null
+
+    if (list.length === 0) {
         // nothing is shown while the first read is on the way, so "No pull request yet"
         // does not flash before the pull request
-        if (readState === 'loading') {
+        if (!data && !query.isError) {
             return (
                 <div className="flex-1 w-full h-full bg-[var(--ws-bg,#191919)]" aria-busy="true" />
             )
         }
-        // the pull request drawing and one title (review D4-A); the button stays
-        if (readState === 'error') {
+        if (!data) {
             return (
                 <WorkspaceEmptyState art="loadError" title="Could not load the pull request">
                     <button
                         type="button"
-                        onClick={() => setAttempt((n) => n + 1)}
+                        onClick={() => void query.refetch()}
                         className={listActionButtonClass}
                     >
                         Try again
@@ -108,27 +113,55 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
                 </WorkspaceEmptyState>
             )
         }
+        // E2-B: a session on no repository can not have one. an older server says nothing
+        if (data.hasRepository === false) {
+            return <WorkspaceEmptyState art="repositories" title="No repository" />
+        }
+        // E3-B: asked for; it opens when the run ends
+        if (data.pullRequestAsked) {
+            return <WorkspaceCoverState isBusy title="Opens when this run ends" />
+        }
+
+        // E1-B: one button whenever there is something to put in a pull request: a pushed
+        // branch opens it now, changes alone ask the agent in the chat
+        const canAsk = Boolean(onSendToChat) && changes > 0
+        const askInChat = async () => {
+            if (!onSendToChat || !sessionId) return
+            setIsAsking(true)
+            setAskError(null)
+            const sent = await onSendToChat(ASK_PULL_REQUEST_TEXT)
+            setIsAsking(false)
+            if (!sent) {
+                setAskError('Could not send to the chat. Try again.')
+                return
+            }
+            setTimeout(() => {
+                void queryClient.invalidateQueries({ queryKey: sessionPullRequestsKey(sessionId) })
+            }, ASKED_READ_DELAY_MS)
+        }
+        const isBusy = createPullRequest.isPending || isAsking
+        const error = createPullRequest.error ?? askError
         return (
             <WorkspaceEmptyState art="pullRequests" title="No pull request yet">
-                {pushedBranch && (
+                {(pushedBranch || canAsk) && (
                     <>
                         <button
                             type="button"
-                            onClick={() => void createPullRequest.create()}
-                            disabled={createPullRequest.isPending}
-                            aria-busy={createPullRequest.isPending}
+                            onClick={() =>
+                                pushedBranch ? void createPullRequest.create() : void askInChat()
+                            }
+                            disabled={isBusy}
+                            aria-busy={isBusy}
                             className={cn(
                                 listActionButtonClass,
                                 'disabled:opacity-60 disabled:cursor-default'
                             )}
                         >
-                            {createPullRequest.isPending
-                                ? 'Creating pull request…'
-                                : 'Create pull request'}
+                            {isBusy ? 'Creating pull request…' : 'Create pull request'}
                         </button>
-                        {createPullRequest.error && (
+                        {error && (
                             <span role="alert" className="text-[12px] text-[#F87171]">
-                                {createPullRequest.error}
+                                {error}
                             </span>
                         )}
                     </>
@@ -137,11 +170,130 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
         )
     }
 
-    // Q1: GitLab keeps the summary; a GitHub pull request gets the review tab
+    if (list.length === 1) {
+        return (
+            <PullRequestView
+                sessionId={sessionId}
+                pullRequest={list[0]}
+                number={null}
+                branch={branch}
+                onSendToChat={onSendToChat}
+            />
+        )
+    }
+
+    if (!pickedItem) {
+        return <PullRequestList pullRequests={list} onOpen={setPicked} />
+    }
+
+    // M1-A with L1-A: the row an open artifact uses, with the way back, over the pull request
+    return (
+        <div className="flex h-full w-full flex-1 flex-col min-h-0 bg-[var(--ws-bg,#191919)]">
+            <WorkspaceSubBar
+                status={null}
+                label=""
+                leading={
+                    <button
+                        type="button"
+                        onClick={() => setPicked(null)}
+                        className="-ml-1.5 flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-[#D6D5D4] hover:bg-white/[0.06] hover:text-white outline-none cursor-pointer"
+                    >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        Pull requests
+                    </button>
+                }
+            />
+            <div className="flex min-h-0 flex-1 flex-col">
+                <PullRequestNumberContext.Provider value={pickedItem.prNumber}>
+                    <PullRequestView
+                        sessionId={sessionId}
+                        pullRequest={pickedItem}
+                        number={pickedItem.prNumber}
+                        branch={branch}
+                        onSendToChat={onSendToChat}
+                    />
+                </PullRequestNumberContext.Provider>
+            </div>
+        </div>
+    )
+}
+
+const rowClass =
+    'group flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left font-sans transition-colors duration-200 hover:bg-white/[0.04] focus-visible:bg-white/[0.04] cursor-pointer outline-none'
+
+/** M2-A: the title; the state word, number and branch under it; lines and time on the right */
+const PullRequestRow: React.FC<{ pullRequest: any; onOpen: () => void }> = ({
+    pullRequest,
+    onOpen,
+}) => {
+    const { prNumber, title, headRef, diffSummary, updatedAt, createdAt } = pullRequest
+    const hasLineCounts =
+        typeof diffSummary?.additions === 'number' && typeof diffSummary?.deletions === 'number'
+    const time: string | null = updatedAt || createdAt || null
+    return (
+        <button type="button" data-testid="pull-request-row" onClick={onOpen} className={rowClass}>
+            <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[13.5px] text-[#E6E4E3]">
+                    {title || `Pull request #${prNumber}`}
+                </span>
+                <span className="truncate text-[12px] text-[#8E8D8C]">
+                    <StateWord state={toPrState(pullRequest.state)} />
+                    {` · #${prNumber}`}
+                    {headRef ? ` · ${headRef}` : ''}
+                </span>
+            </span>
+            {hasLineCounts && (
+                <span className="shrink-0 font-mono text-[12px]">
+                    <span className="text-[#4ADE80]">+{diffSummary.additions}</span>{' '}
+                    <span className="text-[#F87171]">-{diffSummary.deletions}</span>
+                </span>
+            )}
+            {time && (
+                <span className="shrink-0 text-[12px] text-[#8E8D8C]">
+                    <RelativeTime iso={time} tooltipPortal />
+                </span>
+            )}
+        </button>
+    )
+}
+
+/** M1-A: the session's pull requests, newest first, under one heading like "Shared" */
+const PullRequestList: React.FC<{ pullRequests: any[]; onOpen: (number: number) => void }> = ({
+    pullRequests,
+    onOpen,
+}) => (
+    <div
+        data-testid="pull-request-list"
+        data-soft-edge
+        className="flex flex-1 min-h-0 flex-col overflow-y-auto chat-scrollbar bg-[var(--ws-bg,#191919)] px-2 py-2"
+    >
+        <div className="px-2.5 pb-1 pt-1.5 font-sans text-[13.5px] font-medium text-[#EDEDEF]">
+            Pull requests
+        </div>
+        {pullRequests.map((pullRequest) => (
+            <PullRequestRow
+                key={pullRequest.prNumber}
+                pullRequest={pullRequest}
+                onOpen={() => onOpen(pullRequest.prNumber)}
+            />
+        ))}
+    </div>
+)
+
+/** one pull request: GitHub's four views, or the summary (GitLab, Q1) */
+const PullRequestView: React.FC<{
+    sessionId?: string
+    pullRequest: any
+    /** null: the session's newest */
+    number: number | null
+    branch?: string | null
+    onSendToChat?: (text: string) => Promise<boolean>
+}> = ({ sessionId, pullRequest, number, branch, onSendToChat }) => {
     if (sessionId && pullRequest.gitProvider !== 'GITLAB') {
         return (
             <GithubPullRequest
                 sessionId={sessionId}
+                number={number}
                 pullRequest={pullRequest}
                 branch={branch}
                 onSendToChat={onSendToChat}
@@ -158,11 +310,12 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
  */
 const GithubPullRequest: React.FC<{
     sessionId: string
+    number: number | null
     pullRequest: any
     branch?: string | null
     onSendToChat?: (text: string) => Promise<boolean>
-}> = ({ sessionId, pullRequest, branch, onSendToChat }) => {
-    const detail = usePullRequestDetail(sessionId)
+}> = ({ sessionId, number, pullRequest, branch, onSendToChat }) => {
+    const detail = usePullRequestDetail(number ? { sessionId, number } : sessionId)
     usePullRequestLive(sessionId)
 
     if (detail.error && !detail.data) {
@@ -205,8 +358,8 @@ const GithubPullRequest: React.FC<{
 
     return (
         <PullRequestReview
-            // a new session starts on Conversation with no commit picked
-            key={sessionId}
+            // a new session or pull request starts on Conversation with no commit picked
+            key={`${sessionId}:${number ?? 'newest'}`}
             sessionId={sessionId}
             summary={toStoredSummary(pullRequest, branch)}
             detail={detail.data}

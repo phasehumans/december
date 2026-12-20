@@ -207,6 +207,32 @@ describe('Worker Listener Unit Tests', () => {
             expect(executedCommands.some((c) => c.includes('git status --porcelain'))).toBe(true)
             expect(executedCommands.some((c) => c.includes('git diff'))).toBe(true)
         })
+
+        it('updateSandboxGitDiff reads once more for a burst of calls, not once per call', async () => {
+            let statusReads = 0
+            const mockSandbox = {
+                commands: {
+                    run: mock(async (cmd: string) => {
+                        if (cmd.includes('git status --porcelain')) {
+                            statusReads += 1
+                            await new Promise((resolve) => setTimeout(resolve, 5))
+                            return { stdout: `read ${statusReads}\n` }
+                        }
+                        return { stdout: '' }
+                    }),
+                },
+            }
+
+            const results = await Promise.all(
+                Array.from({ length: 5 }, () =>
+                    updateSandboxGitDiff('sess-git-diff-burst', mockSandbox, 'main')
+                )
+            )
+            expect(statusReads).toBe(2)
+            expect(results[0]?.gitStatus).toBe('read 1\n')
+            // the calls that came during the first read get the read after it
+            expect(results.slice(1).map((r) => r?.gitStatus)).toEqual(Array(4).fill('read 2\n'))
+        })
     })
 })
 

@@ -38,7 +38,7 @@ import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
-const SANDBOX_SETTINGS_KEY = ['sandbox-settings'] as const
+export const SANDBOX_SETTINGS_KEY = ['sandbox-settings'] as const
 const RUNNING_SANDBOXES_KEY = ['sandbox-running'] as const
 
 /** the running list is read again this often while the page is open (and on focus) */
@@ -268,7 +268,7 @@ export const ProfileSandboxSettings: React.FC = () => {
             )
         }
         if (running.length === 0) {
-            return <SettingsEmptyArt art="sandbox" title="No computer runs now" />
+            return <SettingsEmptyArt art="sandbox" title="No computers running" />
         }
         return (
             <>

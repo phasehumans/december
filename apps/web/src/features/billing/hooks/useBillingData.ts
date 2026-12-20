@@ -16,11 +16,16 @@ export const billingQueryKeys = {
     transactions: ['billing-transactions'] as const,
 }
 
-export const useBillingOverview = (enabled: boolean = true) => {
+export const useBillingOverview = (
+    enabled: boolean = true,
+    options?: {
+        /** how old the answer may be for this reader (the sidebar only reads the plan) */ staleTime?: number
+    }
+) => {
     return useQuery({
         queryKey: billingQueryKeys.overview,
         queryFn: billingAPI.getOverview,
-        staleTime: 10 * 1000, // 10 seconds stale time
+        staleTime: options?.staleTime ?? 10 * 1000, // 10 seconds stale time
         enabled,
     })
 }

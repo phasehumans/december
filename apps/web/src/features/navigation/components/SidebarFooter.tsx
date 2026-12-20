@@ -15,6 +15,7 @@ import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { OPEN_INBOX_EVENT } from '@/shared/lib/appEvents'
 import { CLI_INSTALL_COMMAND } from '@/shared/lib/cliInstallCommand'
+import { unreadRefetchInterval } from '@/shared/lib/liveSocket'
 import { cn } from '@/shared/lib/utils'
 
 // the fade of the Super Crew card picture (SuperCrewCard.tsx FADE_MASK)
@@ -71,10 +72,12 @@ export const SidebarFooter: React.FC<
         queryKey: ['notifications-unread-count'],
         queryFn: notificationAPI.getUnreadCount,
         enabled: isAuthenticated,
-        refetchInterval: 30 * 1000,
+        // the socket pushes new items (useNotificationLive); this poll is the fallback
+        refetchInterval: unreadRefetchInterval,
     })
 
-    const { data: overview } = useBillingOverview(isAuthenticated)
+    // only the plan is read here, which rarely changes: no read on every tab return (D10)
+    const { data: overview } = useBillingOverview(isAuthenticated, { staleTime: 5 * 60 * 1000 })
     const isPro = (overview as any)?.plan === 'PRO'
     const hasUnread = (unreadData?.count ?? 0) > 0
     // D10-B: questions and mentions show as a number; other unread items keep the dot

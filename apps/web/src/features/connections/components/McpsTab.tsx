@@ -1,11 +1,11 @@
-import { ArrowUpRight, ChevronDown, Eye, EyeOff, Plus, Store } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff, Plus, Power, Store } from 'lucide-react'
 import React from 'react'
 
 import { connectionErrorMessage, useMcps } from '../hooks/useConnectionsData'
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
 import { usePlugins } from '../hooks/usePlugins'
 import { usePluginSecrets } from '../hooks/usePluginSecrets'
-import { logoForPlugin, logoForUrl, shortUrl, type LogoKey } from '../lib/brandLogos'
+import { logoForPlugin, logoForUrl, type LogoKey } from '../lib/brandLogos'
 import { CONNECTIONS_BASE_PATH } from '../lib/paths'
 
 import {
@@ -34,6 +34,7 @@ import {
     type PillTone,
 } from './ConnectionsUi'
 import { ImportSetupModal } from './ImportSetupModal'
+import { FlatGrid, FlatRow } from './Marketplace'
 
 import type { ApiPlugin } from '../api/plugins'
 import type { ConnectionsMcp, McpAuth, McpTransport } from '../types'
@@ -67,6 +68,8 @@ type PluginServerRow = {
     key: string
     name: string
     pluginName: string
+    /** the brand name of the plugin ("GitHub") */
+    pluginTitle: string
     enabled: boolean
     logo?: LogoKey
     /** the secrets its plugin needs */
@@ -79,6 +82,7 @@ const pluginServerRows = (plugins: ApiPlugin[]): PluginServerRow[] =>
             key: `${plugin.name}/${server.name}`,
             name: server.name,
             pluginName: plugin.name,
+            pluginTitle: plugin.title,
             enabled: plugin.enabled,
             env: plugin.env,
             logo:
@@ -139,7 +143,7 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
     const fromPlugins = pluginServerRows(plugins)
     const filtered = mcps.filter((mcp) => matchesQuery(query, mcp.name, mcp.url))
     const filteredFromPlugins = fromPlugins.filter((row) =>
-        matchesQuery(query, row.name, row.pluginName)
+        matchesQuery(query, row.name, row.pluginName, row.pluginTitle)
     )
     const hasAny = mcps.length > 0 || fromPlugins.length > 0
     // desktop only. beside the search box it is as tall as the box; in the empty list it is
@@ -172,123 +176,97 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
     const yourRows = filtered.map((mcp) => {
         const off = !mcp.enabled
         const isChecking = checking.has(mcp.name)
-        const failed = mcp.status === 'error'
-        // MC2-A: the grey line is the address and the tool count; the status is a word on
-        // the right, red only when the server did not connect
-        const toolCount =
-            mcp.status === 'connected'
-                ? ` · ${mcp.tools.length} ${mcp.tools.length === 1 ? 'tool' : 'tools'}`
-                : ''
-        const statusWord = isChecking
-            ? 'Checking…'
-            : failed
-              ? 'Not connected'
-              : mcp.status === 'unknown'
-                ? 'Not used yet'
-                : 'Connected'
+        const failed = !off && mcp.status === 'error'
+        // G1-A: the line is the status, red only when the server did not connect
+        const toolCount = `${mcp.tools.length} ${mcp.tools.length === 1 ? 'tool' : 'tools'}`
+        const line = off ? (
+            'Off'
+        ) : isChecking ? (
+            'Checking…'
+        ) : failed ? (
+            // the whole error is the hover text and the first row of its page
+            <span title={mcp.lastError}>Not connected</span>
+        ) : mcp.status === 'unknown' ? (
+            'Not used yet'
+        ) : (
+            `Connected · ${toolCount}`
+        )
         return (
-            <ListRow key={mcp.name} onClick={() => toItem('mcps', mcp.name)}>
-                <span className={cn(off && 'opacity-50')}>
-                    <LogoTile logo={logoForUrl(mcp.url)} name={mcp.name} />
-                </span>
-                <span className="flex-1 min-w-0 flex flex-col">
-                    <span className={cn('truncate', off ? 'text-[#7B7A79]' : 'text-[#D6D5C9]')}>
-                        {mcp.name}
-                    </span>
-                    <span className="text-[12px] truncate text-[#7B7A79]">
-                        {shortUrl(mcp.url)}
-                        {toolCount}
-                    </span>
-                </span>
-                {!off && (
-                    <span
-                        className={cn(
-                            'text-[12.5px] whitespace-nowrap shrink-0',
-                            failed && !isChecking ? 'text-[#F87171]' : 'text-[#7B7A79]',
-                            // phones keep the address readable: only a problem gets a word
-                            statusWord === 'Connected' && 'hidden md:inline'
+            <FlatRow
+                key={mcp.name}
+                label={`Open ${mcp.name}`}
+                logo={<LogoTile logo={logoForUrl(mcp.url)} name={mcp.name} large />}
+                title={mcp.name}
+                line={line}
+                tone={off ? 'off' : failed && !isChecking ? 'error' : 'dim'}
+                dimmed={off}
+                onOpen={() => toItem('mcps', mcp.name)}
+                always={failed}
+                trailing={
+                    <>
+                        {failed && (
+                            <button
+                                type="button"
+                                onClick={() => runCheck(mcp.name)}
+                                disabled={isChecking}
+                                className="text-[13px] text-[#87B2F4] hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-default"
+                            >
+                                Retry
+                            </button>
                         )}
-                        title={failed ? mcp.lastError : undefined}
-                    >
-                        {statusWord}
-                    </span>
-                )}
-                {!off && failed && (
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            // the row opens the server's page; Try again does not
-                            e.stopPropagation()
-                            runCheck(mcp.name)
-                        }}
-                        disabled={isChecking}
-                        className={`${outlineButtonClass} hidden md:block disabled:opacity-50 disabled:cursor-default`}
-                    >
-                        Try again
-                    </button>
-                )}
-                <Switch
-                    checked={!off}
-                    label={`Turn ${mcp.name} on or off`}
-                    onChange={(on) => {
-                        setActionError(null)
-                        setMcpEnabled(mcp.name, on).catch((error) =>
-                            setActionError(
-                                connectionErrorMessage(error, 'Could not update the MCP')
-                            )
-                        )
-                    }}
-                />
-                <MoreMenu
-                    label={`${mcp.name} options`}
-                    items={[
-                        {
-                            label: 'Open',
-                            icon: ArrowUpRight,
-                            onClick: () => toItem('mcps', mcp.name),
-                        },
-                        {
-                            label: 'Delete MCP',
-                            danger: true,
-                            onClick: () => setRemoving(mcp.name),
-                        },
-                    ]}
-                />
-            </ListRow>
+                        <MoreMenu
+                            label={`${mcp.name} options`}
+                            items={[
+                                {
+                                    label: off ? 'Turn on' : 'Turn off',
+                                    icon: Power,
+                                    onClick: () => {
+                                        setActionError(null)
+                                        setMcpEnabled(mcp.name, off).catch((error) =>
+                                            setActionError(
+                                                connectionErrorMessage(
+                                                    error,
+                                                    'Could not update the MCP'
+                                                )
+                                            )
+                                        )
+                                    },
+                                },
+                                {
+                                    label: 'Delete MCP',
+                                    danger: true,
+                                    onClick: () => setRemoving(mcp.name),
+                                },
+                            ]}
+                        />
+                    </>
+                }
+            />
         )
     })
 
     const pluginRows = filteredFromPlugins.map((row) => {
         const missing = row.enabled ? missingFor(row.env) : []
+        const status = !row.enabled
+            ? 'Off'
+            : !secretsReady
+              ? ''
+              : missing.length === 0
+                ? 'Ready'
+                : missing.length === 1
+                  ? 'Needs a secret'
+                  : 'Needs secrets'
         return (
-            <ListRow
+            <FlatRow
                 key={row.key}
-                dim={!row.enabled}
-                onClick={() => toItem('plugins', row.pluginName)}
-            >
-                <LogoTile logo={row.logo} name={row.name} />
-                <span className="flex-1 min-w-0 flex flex-col">
-                    <span className="truncate text-[#D6D5C9]">{row.name}</span>
-                    <span className="text-[12px] text-[#7B7A79] truncate">
-                        From the {row.pluginName} plugin
-                    </span>
-                </span>
-                {row.enabled && secretsReady && (
-                    <span
-                        className={cn(
-                            'text-[12.5px] whitespace-nowrap shrink-0',
-                            missing.length > 0 ? 'text-[#E5B567]' : 'text-[#7B7A79]'
-                        )}
-                        title={missing.length > 0 ? missing.join(', ') : undefined}
-                    >
-                        {missing.length === 0
-                            ? 'Ready'
-                            : missing.length === 1
-                              ? 'Needs a secret'
-                              : 'Needs secrets'}
-                    </span>
-                )}
-            </ListRow>
+                label={`Open ${row.pluginTitle}`}
+                logo={<LogoTile logo={row.logo} name={row.name} large />}
+                title={row.name}
+                line={[status, `from ${row.pluginTitle}`].filter(Boolean).join(' · ')}
+                tone={!row.enabled ? 'off' : missing.length > 0 ? 'warn' : 'dim'}
+                dimmed={!row.enabled}
+                onOpen={() => toItem('plugins', row.pluginName)}
+            />
         )
     })
 
@@ -349,13 +327,13 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                                 title="Your MCPs"
                                 description="Servers you added."
                             />
-                            <ListBox>
-                                {filtered.length > 0 ? (
-                                    <ListRows>{yourRows}</ListRows>
-                                ) : (
+                            {filtered.length > 0 ? (
+                                <FlatGrid oneColumn>{yourRows}</FlatGrid>
+                            ) : (
+                                <ListBox>
                                     <EmptyRow>No MCPs yet</EmptyRow>
-                                )}
-                            </ListBox>
+                                </ListBox>
+                            )}
                         </section>
                     ) : null}
                     {filteredFromPlugins.length > 0 && (
@@ -364,9 +342,7 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                                 title="From plugins"
                                 description="Turn them on or off on the plugin."
                             />
-                            <ListBox>
-                                <ListRows>{pluginRows}</ListRows>
-                            </ListBox>
+                            <FlatGrid oneColumn>{pluginRows}</FlatGrid>
                         </section>
                     )}
                 </div>

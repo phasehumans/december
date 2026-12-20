@@ -14,6 +14,7 @@ import {
     connectPluginMcpServers,
     decodePluginFiles,
     fillPluginRoot,
+    fillHeaders,
     fillSecrets,
     installPluginsInSandbox,
     pluginMcpServers,
@@ -287,6 +288,15 @@ describe('helpers', () => {
             '/p/a /p/b'
         )
         expect(fillSecrets('Bearer ${TOKEN} ${MISSING}', { TOKEN: 't' })).toBe('Bearer t ')
+    })
+
+    it('drops a header whose secret is not set, so an optional header is not sent empty', () => {
+        expect(
+            fillHeaders(
+                { Authorization: 'Bearer ${TOKEN}', 'X-Pulumi-Org': '${PULUMI_ORG}', Accept: 'x' },
+                { TOKEN: 't' }
+            )
+        ).toEqual({ Authorization: 'Bearer t', Accept: 'x' })
     })
 
     it('quotes every part of a stdio command, so nothing runs as a second command', () => {

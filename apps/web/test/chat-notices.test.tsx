@@ -127,7 +127,6 @@ describe('notice rows in the chat', () => {
                     onPromptSubmit={() => {}}
                     onBack={() => {}}
                     isGenerating={false}
-                    executionTime={0}
                     editPrompt=""
                     setEditPrompt={() => {}}
                     handleApplyEdit={() => {}}

@@ -50,9 +50,18 @@ const OPEN_LINES_MAX = 300
 // review CaB4w3o48ULcjs1vjC6vMb: no tags after file names (FH1) and unified only (DB1). a
 // binary file or a pure rename says so in its body. no "Load diff" row under a closed big file
 
-/** lockfiles, built files and big diffs start closed (C6-A) */
-const startsClosed = (file: ParsedFileDiff): boolean =>
-    bulkyKindOf(file.filePath) !== null || file.additions + file.deletions > OPEN_LINES_MAX
+/** more files than this, and every file starts closed: the headers come first */
+const MANY_FILES = 50
+
+/** lockfiles, built files, big diffs and what the worker left out (C6-A) */
+const isHeavy = (file: ParsedFileDiff): boolean =>
+    file.omitted !== undefined ||
+    bulkyKindOf(file.filePath) !== null ||
+    file.additions + file.deletions > OPEN_LINES_MAX
+
+/** heavy files start closed, and every file of a long list */
+const startsClosed = (file: ParsedFileDiff, fileCount: number): boolean =>
+    fileCount > MANY_FILES || isHeavy(file)
 
 /** the white dot of a file changed in the turn December works on now (C11-A) */
 const NewEditDot: React.FC = () => (
@@ -154,7 +163,11 @@ export const ChangesWorkspace: React.FC<{
     const setGitDiff = useAppStore((state) => state.setGitDiff)
     const setGitStatus = useAppStore((state) => state.setGitStatus)
     const isGenerating = useAppStore((state) => state.isGenerating)
-    const messages = useAppStore((state) => (state.isGenerating ? state.messages : null))
+    // the live turn's changed paths as one string: equal strings skip the re-render, so the
+    // tab no longer re-renders on every streamed frame (it read all messages before)
+    const turnPathsKey = useAppStore((state) =>
+        state.isGenerating ? turnChangedPaths(state.messages).join('\n') : ''
+    )
     const storedPullRequest = useAppStore((state) => state.pullRequest)
     const isPhone = useIsPhone()
     const sessionId = activeProjectId ?? null
@@ -198,14 +211,14 @@ export const ChangesWorkspace: React.FC<{
 
     // the files the live turn changed get a white dot until it ends
     const turnPaths = useMemo(() => {
-        if (!isGenerating || !messages) return EMPTY_PATHS
+        if (!isGenerating || !turnPathsKey) return EMPTY_PATHS
         const paths = new Set<string>()
-        for (const path of turnChangedPaths(messages)) {
+        for (const path of turnPathsKey.split('\n')) {
             const file = findFileDiff(fileDiffs, path)
             if (file) paths.add(file.filePath)
         }
         return paths
-    }, [isGenerating, messages, fileDiffs])
+    }, [isGenerating, turnPathsKey, fileDiffs])
 
     // what this browser keeps for the session: drafts, viewed files, open and closed files
     const kept = useSessionChanges(sessionId)
@@ -248,7 +261,7 @@ export const ChangesWorkspace: React.FC<{
         kept.viewed[file.filePath] === hashes.get(file.filePath)
     // a user's open or close wins; until then viewed files and big files start closed
     const isExpanded = (file: ParsedFileDiff) =>
-        openMap[file.filePath] ?? (isViewed(file) ? false : !startsClosed(file))
+        openMap[file.filePath] ?? (isViewed(file) ? false : !startsClosed(file, fileDiffs.length))
     const toggleViewed = (file: ParsedFileDiff) => {
         if (!sessionId) return
         setViewedState(
@@ -464,15 +477,14 @@ export const ChangesWorkspace: React.FC<{
     const anyExpanded = fileDiffs.some((file) => isExpanded(file))
     const setAllExpanded = (expanded: boolean) => {
         keepPlace()
-        const lightFiles = fileDiffs.filter((file) => !startsClosed(file))
+        const lightFiles = fileDiffs.filter((file) => !isHeavy(file))
         // Expand all leaves lockfiles, built files and big diffs closed (CL2), unless
         // there is nothing else to open
         const skipHeavy = expanded && lightFiles.length > 0
         setOpen(
             Object.fromEntries(
                 fileDiffs.map(
-                    (file) =>
-                        [file.filePath, skipHeavy && startsClosed(file) ? null : expanded] as const
+                    (file) => [file.filePath, skipHeavy && isHeavy(file) ? null : expanded] as const
                 )
             )
         )

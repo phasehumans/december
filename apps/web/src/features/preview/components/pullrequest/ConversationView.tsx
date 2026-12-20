@@ -23,7 +23,11 @@ import type {
 
 import { useAppStore } from '@/app/store'
 import { ReplyMarkdown } from '@/features/chat/components/ReplyMarkdown'
-import { usePullRequestWrite, writeErrorOf } from '@/features/preview/hooks/usePullRequestReview'
+import {
+    usePullRequestTarget,
+    usePullRequestWrite,
+    writeErrorOf,
+} from '@/features/preview/hooks/usePullRequestReview'
 import { actorName, buildFixPrompt, checkOutcome } from '@/features/preview/lib/pullRequestReview'
 import { pullRequestReviewAPI } from '@/features/pullrequests/api/pullRequestReview'
 import { RelativeTime } from '@/features/sessions/components/ListParts'
@@ -109,11 +113,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const showSkeleton = useDelayedFlag(timelineLoading, 200)
     const [comment, setComment] = React.useState('')
     const queryClient = useQueryClient()
+    const target = usePullRequestTarget(sessionId)
     const commentWrite = usePullRequestWrite(sessionId, (body: string) =>
-        pullRequestReviewAPI.comment(sessionId, { body })
+        pullRequestReviewAPI.comment(target, { body })
     )
     const closeWrite = usePullRequestWrite(sessionId, () =>
-        pullRequestReviewAPI.setState(sessionId, 'closed')
+        pullRequestReviewAPI.setState(target, 'closed')
     )
     const failedChecks = (checks ?? []).filter((check) => checkOutcome(check) === 'failed')
     const isOpen = detail.state === 'open' || detail.state === 'draft'
@@ -324,7 +329,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                                 closeWrite.mutate(undefined, {
                                     onSuccess: () => {
                                         const store = useAppStore.getState()
-                                        if (store.pullRequest?.prNumber) {
+                                        if (store.pullRequest?.prNumber === detail.number) {
                                             store.setPullRequest({
                                                 ...store.pullRequest,
                                                 state: 'closed',

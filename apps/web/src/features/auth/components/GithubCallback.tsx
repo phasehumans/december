@@ -35,6 +35,18 @@ export const GithubCallback = () => {
             return
         }
 
+        // Connect GitHub signs in with GitHub to find an app that is already installed: the
+        // server checks its own signed state and links the install
+        if (urlParams.get('state')?.startsWith('link.')) {
+            const query = new URLSearchParams()
+            for (const key of ['code', 'state', 'error']) {
+                const value = urlParams.get(key)
+                if (value) query.set(key, value)
+            }
+            window.location.replace(`${getApiBaseUrl()}/githubapp/connect/callback?${query}`)
+            return
+        }
+
         const code = urlParams.get('code')
         const error = urlParams.get('error')
         const errorDescription = urlParams.get('error_description')

@@ -3,6 +3,7 @@ import { promisify } from 'node:util'
 
 import { Agent } from '../agent'
 import { runAgentLoop } from '../agent-loop'
+import { forwardSubagentUsage } from '../usage-sink'
 
 import {
     createGitWorktree,
@@ -333,6 +334,9 @@ export async function executeDynamicSubagent(
 
         for await (const event of runAgentLoop(childAgent, task)) {
             onEvent?.(event)
+            if (event.type === 'AgentUsage') {
+                forwardSubagentUsage({ parent: parentAgent, event, kind: 'subagent', subagentId })
+            }
 
             if (event.type === 'TurnEnd') {
                 totalTurns++

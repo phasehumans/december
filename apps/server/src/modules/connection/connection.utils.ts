@@ -308,3 +308,37 @@ export const mapInBatches = async <T, R>(
     }
     return results
 }
+
+// a name a plugin's mcp server can have (the worker's rule in apps/worker/src/plugins.ts)
+const PLUGIN_MCP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/
+
+/**
+ * The mcp servers of the plugins that are on, by the rules of a run (M1-A): a name a saved
+ * server that is on has, or an earlier plugin has, is skipped. Each can be switched off for
+ * a session on its own.
+ */
+export const pluginMcpNames = (data: {
+    plugins: Array<{ name: string; enabled: boolean; mcpServers?: unknown }>
+    servers: Array<{ name: string; enabled: boolean }>
+}) => {
+    const { plugins, servers } = data
+    const taken = new Set(servers.filter((server) => server.enabled).map((server) => server.name))
+    const found: Array<{ name: string; plugin: string }> = []
+    for (const plugin of plugins) {
+        if (!plugin.enabled) continue
+        const map = plugin.mcpServers
+        if (!map || typeof map !== 'object' || Array.isArray(map)) continue
+        for (const [name, raw] of Object.entries(map as Record<string, unknown>)) {
+            if (!PLUGIN_MCP_NAME.test(name) || taken.has(name)) continue
+            if (!raw || typeof raw !== 'object') continue
+            const config = raw as { command?: unknown; url?: unknown }
+            const runs =
+                (typeof config.command === 'string' && config.command) ||
+                typeof config.url === 'string'
+            if (!runs) continue
+            taken.add(name)
+            found.push({ name, plugin: plugin.name })
+        }
+    }
+    return found
+}

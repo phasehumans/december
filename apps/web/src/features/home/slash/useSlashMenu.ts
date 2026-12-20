@@ -171,7 +171,11 @@ export const useSlashMenu = ({
 }: UseSlashMenuArgs) => {
     const queryClient = useQueryClient()
 
-    const connections = usePromptBoxConnections(Boolean(isAuthenticated))
+    // D10: the skills list is read once the person starts writing (a / or any text), not on
+    // every prompt box mount; once read it stays on, so the list does not blink
+    const [wantsSkills, setWantsSkills] = useState(false)
+    if (!wantsSkills && input.length > 0) setWantsSkills(true)
+    const connections = usePromptBoxConnections(Boolean(isAuthenticated) && wantsSkills)
     const pluginsOff = usePromptConfig(selectPluginsOff(sessionId))
     const planFirst = usePromptConfig((s) => s.values.planFirst)
     const setConfigValue = usePromptConfig((s) => s.setValue)

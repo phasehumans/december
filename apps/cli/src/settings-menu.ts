@@ -47,5 +47,11 @@ export function buildSettingsFromConfig(
             value: cfg.browserVisible === false ? 'off' : 'on',
         },
         { id: 'notify', title: 'Notify me', value: normalizeNotifyMode(cfg.notify) },
+        {
+            id: 'prompt_suggestions',
+            title: 'Prompt suggestions',
+            // A6-A: unset means on
+            value: cfg.promptSuggestions === false ? 'off' : 'on',
+        },
     ]
 }

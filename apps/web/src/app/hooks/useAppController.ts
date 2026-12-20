@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 
+import type { PreviewSessionStatus } from '@/features/preview/types'
+
 import { useAppStore } from '@/app/store'
 import {
     getPathForView,
@@ -20,9 +22,36 @@ import { profileAPI } from '@/features/profile/api/profile'
 import { useAccountPreferencesSync } from '@/features/profile/hooks/useAccountPreferencesSync'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { useSessionController } from '@/features/sessions/hooks/useSessionController'
+import { sessionDetailKey } from '@/features/sessions/lib/sessionDetailCache'
 import { ApiError } from '@/shared/api/client'
 import { NEW_SESSION_REQUEST_EVENT, OPEN_SESSION_EVENT } from '@/shared/lib/appEvents'
-import { clearLoggedInCookie, setLoggedInCookie } from '@/shared/utils/logged-in-cookie'
+import { resetUserQueryCache } from '@/shared/lib/query-cache'
+import {
+    clearLoggedInCookie,
+    hasLoggedInCookie,
+    setLoggedInCookie,
+} from '@/shared/utils/logged-in-cookie'
+
+/** true when a polled preview status shows nothing new (the time it was read aside) */
+export const isSamePreviewStatus = (
+    current: PreviewSessionStatus | null,
+    next: PreviewSessionStatus
+): boolean => {
+    if (!current) return false
+    return (
+        current.previewId === next.previewId &&
+        current.projectId === next.projectId &&
+        current.state === next.state &&
+        current.backendStatus === next.backendStatus &&
+        current.currentVersion === next.currentVersion &&
+        current.healthyVersion === next.healthyVersion &&
+        current.previewUrl === next.previewUrl &&
+        JSON.stringify(current.lastError ?? null) === JSON.stringify(next.lastError ?? null)
+    )
+}
+
+/** a session id: the link is read directly; anything else is a title slug */
+const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const useAppController = () => {
     const queryClient = useQueryClient()
@@ -62,19 +91,34 @@ export const useAppController = () => {
     React.useEffect(() => {
         let isMounted = true
 
+        // P3: a browser that was signed in, with this account's saved profile, shows the app
+        // at once from the saved cache; the check below still runs, and a 401 signs it out
+        const isOptimistic =
+            hasLoggedInCookie() && queryClient.getQueryData(['profile']) !== undefined
+        if (isOptimistic) {
+            setIsAuthenticated(true)
+            setIsAuthRestored(true)
+        }
+
         const restoreSession = async () => {
             try {
-                await profileAPI.getQuickInfo()
+                // the answer is the sidebar's ['quickinfo'] too: keep it, so it is not asked again
+                queryClient.setQueryData(['quickinfo'], await profileAPI.getQuickInfo())
                 if (!isMounted) return
 
                 setLoggedInCookie()
                 setIsAuthenticated(true)
-                queryClient.invalidateQueries({ queryKey: ['sessions'] })
-                queryClient.invalidateQueries({ queryKey: ['profile'] })
+                // shown optimistically, the lists and profile are already being read
+                if (!isOptimistic) {
+                    queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                    queryClient.invalidateQueries({ queryKey: ['profile'] })
+                }
             } catch (error: any) {
                 // If 401 Unauthorized, visitor has no session or is unauthenticated
                 if (error instanceof ApiError && error.status === 401) {
                     clearLoggedInCookie()
+                    // the saved copies were the signed-out account's: they go too
+                    if (isOptimistic) resetUserQueryCache(queryClient)
                     if (isMounted) setIsAuthenticated(false)
                     return
                 }
@@ -84,15 +128,19 @@ export const useAppController = () => {
                 try {
                     await new Promise((resolve) => setTimeout(resolve, 1500))
                     if (!isMounted) return
-                    await profileAPI.getQuickInfo()
+                    queryClient.setQueryData(['quickinfo'], await profileAPI.getQuickInfo())
                     if (!isMounted) return
 
                     setLoggedInCookie()
                     setIsAuthenticated(true)
-                    queryClient.invalidateQueries({ queryKey: ['sessions'] })
-                    queryClient.invalidateQueries({ queryKey: ['profile'] })
+                    if (!isOptimistic) {
+                        queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                        queryClient.invalidateQueries({ queryKey: ['profile'] })
+                    }
                 } catch {
-                    if (isMounted) setIsAuthenticated(false)
+                    // still no answer: a browser shown optimistically stays signed in (the
+                    // server may be down), as the next request that needs it will tell
+                    if (isMounted && !isOptimistic) setIsAuthenticated(false)
                 }
             } finally {
                 if (isMounted) {
@@ -428,37 +476,57 @@ export const useAppController = () => {
                     // network or server error keeps today's empty screen
                     let isDefinitelyMissing = true
                     try {
-                        try {
-                            const detail = await sessionAPI.getSessionDetail(slug)
-                            const sessionOrProject = (detail as any).session || detail.project
-                            if (sessionOrProject?.id && isMounted) {
-                                void openProject({
-                                    projectId: sessionOrProject.id,
-                                    originView: 'all-projects',
+                        // an id: read it once into the open cache, so openProject does not
+                        // read it again. a title slug is never an id (the server says 400)
+                        if (SESSION_ID_PATTERN.test(slug)) {
+                            try {
+                                const detail = await queryClient.fetchQuery({
+                                    queryKey: sessionDetailKey(slug),
+                                    queryFn: () => sessionAPI.getSessionDetail(slug),
                                 })
-                                return
+                                const sessionOrProject = (detail as any).session || detail.project
+                                if (sessionOrProject?.id && isMounted) {
+                                    void openProject({
+                                        projectId: sessionOrProject.id,
+                                        originView: 'all-projects',
+                                    })
+                                    return
+                                }
+                            } catch (detailError) {
+                                isDefinitelyMissing =
+                                    detailError instanceof ApiError &&
+                                    [400, 403, 404].includes(detailError.status)
                             }
-                        } catch (detailError) {
-                            // slug may not be an ID, try lookup in getSessions list below
-                            isDefinitelyMissing =
-                                detailError instanceof ApiError &&
-                                [400, 403, 404].includes(detailError.status)
                         }
 
-                        const sessionsRes = await sessionAPI.getSessions()
+                        const matchesSlug = (s: any) =>
+                            s &&
+                            (s.id === slug ||
+                                toProjectSlug(s.title || s.projectName || '') === slug)
+                        const listOf = (res: any): any[] =>
+                            Array.isArray(res)
+                                ? res
+                                : Array.isArray(res?.sessions)
+                                  ? res.sessions
+                                  : []
+                        // the title's words first, so an older session is found too (the
+                        // newest 50 alone missed it), then the newest 50 for a lossy slug
+                        const byTitle = await sessionAPI
+                            .getSessions({
+                                search: slug.replace(/-/g, ' '),
+                                searchIn: 'title',
+                                limit: 50,
+                            })
+                            .catch(() => null)
                         if (!isMounted) return
-                        const sessionList = Array.isArray(sessionsRes)
-                            ? sessionsRes
-                            : Array.isArray(sessionsRes?.sessions)
-                              ? sessionsRes.sessions
-                              : []
-
-                        const found = sessionList.find(
-                            (s: any) =>
-                                s &&
-                                (s.id === slug ||
-                                    toProjectSlug(s.title || s.projectName || '') === slug)
-                        )
+                        // a failed search is no answer: it never makes the page "not found"
+                        if (byTitle === null) isDefinitelyMissing = false
+                        let found = listOf(byTitle).find(matchesSlug)
+                        if (!found) {
+                            const sessionsRes = await sessionAPI.getSessions()
+                            if (!isMounted) return
+                            found = listOf(sessionsRes).find(matchesSlug)
+                        }
                         if (found && isMounted) {
                             void openProject({
                                 projectId: found.id,
@@ -489,6 +557,11 @@ export const useAppController = () => {
         sessionNotFoundPath,
     ])
 
+    // the poll reads the run state when it schedules its next read: a run that starts or
+    // ends does not restart it (a restart asked the server to start the preview again)
+    const isGeneratingRef = React.useRef(isGenerating)
+    isGeneratingRef.current = isGenerating
+
     // poll preview session
     React.useEffect(() => {
         if (!isAuthenticated || !activeProjectId || !activeProjectVersionId) {
@@ -510,9 +583,17 @@ export const useAppController = () => {
             try {
                 const nextStatus = await previewAPI.getPreviewStatus(activeProjectId)
                 if (isCancelled) return
-                setPreviewSession(nextStatus)
-                setPreviewSessionError(null)
-                schedulePoll(nextStatus.backendStatus === 'ready' && !isGenerating ? 4000 : 1500)
+                // the same status again changes nothing: no new object, so no render of
+                // the whole screen every few seconds
+                if (!isSamePreviewStatus(useAppStore.getState().previewSession, nextStatus)) {
+                    setPreviewSession(nextStatus)
+                }
+                if (useAppStore.getState().previewSessionError !== null) {
+                    setPreviewSessionError(null)
+                }
+                schedulePoll(
+                    nextStatus.backendStatus === 'ready' && !isGeneratingRef.current ? 4000 : 1500
+                )
             } catch (error) {
                 if (isCancelled) return
                 setPreviewSessionError(
@@ -549,7 +630,6 @@ export const useAppController = () => {
         activeProjectId,
         activeProjectVersionId,
         isAuthenticated,
-        isGenerating,
         setPreviewSession,
         setPreviewSessionError,
     ])

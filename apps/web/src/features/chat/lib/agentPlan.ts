@@ -45,17 +45,36 @@ type PlanBlock = Extract<MessageBlock, { type: 'command' }>
 const isPlanBlock = (block: MessageBlock): block is PlanBlock =>
     block.type === 'command' && block.toolName === 'update_plan' && block.status !== 'error'
 
-/** the plan of the last update_plan call in one message, or null */
-export const planInMessage = (message: Message): PlanItem[] | null => {
-    const blocks = message.blocks ?? []
-    for (let i = blocks.length - 1; i >= 0; i--) {
-        const block = blocks[i]!
+interface MessagePlans {
+    /** the plan of the last update_plan call in the message */
+    last: PlanItem[] | null
+    /** the plan of the call before that one, in the same message */
+    before: PlanItem[] | null
+}
+
+// per message, parsed once: the chat reads these for every message on every streamed frame,
+// and a message that did not change keeps its object, so only the live one is parsed again
+const messagePlans = new WeakMap<Message, MessagePlans>()
+
+const plansOf = (message: Message): MessagePlans => {
+    const cached = messagePlans.get(message)
+    if (cached) return cached
+    let last: PlanItem[] | null = null
+    let before: PlanItem[] | null = null
+    for (const block of message.blocks ?? []) {
         if (!isPlanBlock(block)) continue
         const items = planItemsFromInput(block.toolInput)
-        if (items) return items
+        if (!items) continue
+        before = last
+        last = items
     }
-    return null
+    const plans = { last, before }
+    messagePlans.set(message, plans)
+    return plans
 }
+
+/** the plan of the last update_plan call in one message, or null */
+export const planInMessage = (message: Message): PlanItem[] | null => plansOf(message).last
 
 /** the session's plan: the last update_plan call in the messages, or null when there is none */
 export const latestPlan = (messages: Message[]): PlanItem[] | null => {
@@ -84,17 +103,9 @@ export const planProgress = (items: PlanItem[] | null): PlanProgress | null => {
 export const finishesPlan = (messages: Message[], index: number): boolean => {
     const message = messages[index]
     if (!message || message.role === 'user') return false
-    const blocks = message.blocks ?? []
-    let last: PlanItem[] | null = null
-    let before: PlanItem[] | null = null
-    for (const block of blocks) {
-        if (!isPlanBlock(block)) continue
-        const items = planItemsFromInput(block.toolInput)
-        if (!items) continue
-        before = last
-        last = items
-    }
+    const { last } = plansOf(message)
+    let { before } = plansOf(message)
     if (!last || !planProgress(last)?.allDone) return false
-    if (!before) before = latestPlan(messages.slice(0, index))
+    for (let i = index - 1; i >= 0 && !before; i--) before = planInMessage(messages[i]!)
     return !before || !planProgress(before)?.allDone
 }

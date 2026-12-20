@@ -12,7 +12,14 @@ export interface PromptBoxConnectionsAnswer {
     skills: Array<{ name: string; description: string; plugin: string | null }>
     /** the installed plugins; one that is off is listed with enabled false */
     plugins: Array<{ name: string; enabled: boolean }>
-    mcps: Array<{ name: string; enabled: boolean; status: string; lastError: string | null }>
+    /** your own servers, then the servers of plugins that are on (with `plugin`) */
+    mcps: Array<{
+        name: string
+        enabled: boolean
+        status: string
+        lastError: string | null
+        plugin?: string | null
+    }>
 }
 
 /** what the prompt box shows: only the items that are turned on */
@@ -20,7 +27,7 @@ export interface PromptBoxConnections {
     skills: Array<{ name: string; description: string; plugin?: string }>
     plugins: Array<{ name: string }>
     /** status: `connected`, `error` or `unknown` (no session has used it yet) */
-    mcps: Array<{ name: string; status: string; lastError?: string }>
+    mcps: Array<{ name: string; status: string; lastError?: string; plugin?: string }>
     isLoading: boolean
 }
 
@@ -51,10 +58,11 @@ export const usePromptBoxConnections = (enabled = true): PromptBoxConnections =>
                 .map(({ name }) => ({ name })),
             mcps: (data?.mcps ?? [])
                 .filter((mcp) => mcp.enabled)
-                .map(({ name, status, lastError }) => ({
+                .map(({ name, status, lastError, plugin }) => ({
                     name,
                     status,
                     lastError: lastError ?? undefined,
+                    plugin: plugin ?? undefined,
                 })),
             isLoading: enabled && isLoading,
         }),

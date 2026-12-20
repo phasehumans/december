@@ -256,6 +256,50 @@ describe('Session configuration and the pull requests list (#632)', () => {
             expect(next.model).toBe('claude-opus-5-5')
         })
 
+        // P2-a: a switch in the + menu of an open session is saved at once
+        it('saves the + menu switches of a session, and a run uses them', async () => {
+            const created = await as(ownerToken).post('/session', { prompt: 'x' })
+            const sessionId = created.body.data.session.id
+
+            const saved = await as(ownerToken).patch(`/session/${sessionId}/switches`, {
+                disabledPlugins: ['release'],
+                disabledMcps: ['linear'],
+            })
+            expect(saved.status).toBe(200)
+            expect(saved.body.data).toEqual({
+                disabledPlugins: ['release'],
+                disabledMcps: ['linear'],
+            })
+
+            // a list left out keeps its saved value
+            const plugins = await as(ownerToken).patch(`/session/${sessionId}/switches`, {
+                disabledPlugins: [],
+            })
+            expect(plugins.body.data).toEqual({ disabledPlugins: [], disabledMcps: ['linear'] })
+
+            const detail = await as(ownerToken).get(`/session/${sessionId}`)
+            expect(detail.body.data.session.config).toMatchObject({
+                disabledPlugins: [],
+                disabledMcps: ['linear'],
+            })
+            const turn = await sessionService.resolveTurnConfig({
+                userId: ownerId,
+                sessionId,
+                billingSource: 'CREDITS',
+            })
+            expect(turn.disabledMcps).toEqual(['linear'])
+
+            // another user's session is not found, and a bad list is refused
+            const other = await as(otherToken).patch(`/session/${sessionId}/switches`, {
+                disabledMcps: [],
+            })
+            expect(other.status).toBe(404)
+            const bad = await as(ownerToken).patch(`/session/${sessionId}/switches`, {
+                disabledMcps: [''],
+            })
+            expect(bad.status).toBe(400)
+        })
+
         it('runs December credits on Claude only and keeps own-key models', async () => {
             const created = await as(ownerToken).post('/session', { prompt: 'x' })
             const sessionId = created.body.data.session.id

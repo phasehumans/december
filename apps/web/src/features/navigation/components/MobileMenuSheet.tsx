@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import {
     ArrowUpRight,
     CheckCheck,
@@ -37,6 +38,7 @@ import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { useSessions } from '@/features/sessions/hooks/useSessions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
+import { prefetchSessionDetail } from '@/features/sessions/lib/sessionDetailCache'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
 import {
     SUPER_CREW_SHEET_CLASS,
@@ -52,6 +54,7 @@ import {
     useBottomSheet,
 } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
+import { unreadRefetchInterval } from '@/shared/lib/liveSocket'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
@@ -94,6 +97,7 @@ const RecentSheetRow: React.FC<{
     const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
     const start = React.useRef<{ x: number; y: number } | null>(null)
     const held = React.useRef(false)
+    const queryClient = useQueryClient()
 
     const cancel = () => {
         if (timer.current) clearTimeout(timer.current)
@@ -108,6 +112,8 @@ const RecentSheetRow: React.FC<{
         <button
             type="button"
             onPointerDown={(e) => {
+                // P1: the press comes about 100 ms before the tap opens the session
+                prefetchSessionDetail(queryClient, session.id, session)
                 held.current = false
                 start.current = { x: e.clientX, y: e.clientY }
                 if (timer.current) clearTimeout(timer.current)
@@ -834,7 +840,8 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
         queryKey: ['notifications-unread-count'],
         queryFn: notificationAPI.getUnreadCount,
         enabled: isAuthenticated,
-        refetchInterval: 30 * 1000,
+        // the socket pushes new items (useNotificationLive); this poll is the fallback
+        refetchInterval: unreadRefetchInterval,
     })
     const unread = (unreadData?.count ?? 0) > 0
 

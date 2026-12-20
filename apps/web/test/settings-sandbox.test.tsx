@@ -273,7 +273,7 @@ describe('sandbox settings page (#637)', () => {
             running = []
             wrap(<ProfileSandboxSettings />)
 
-            const empty = await screen.findByRole('heading', { name: 'No computer runs now' })
+            const empty = await screen.findByRole('heading', { name: 'No computers running' })
             expect(empty.parentElement!.querySelector('svg')).not.toBeNull()
             expect(screen.queryByTestId('section-count')).toBeNull()
             expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull()
@@ -288,7 +288,7 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
 
             expect(screen.getByTestId('running-skeleton')).toBeDefined()
-            expect(screen.queryByText('No computer runs now')).toBeNull()
+            expect(screen.queryByText('No computers running')).toBeNull()
 
             await act(async () => pending.resolve({ items: sampleRunning() }))
             expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)

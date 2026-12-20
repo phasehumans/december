@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { readPluginMcpServersSync } from '../plugins/discovery'
 
-import type { LoadMcpConfigOptions, McpServerConfig } from './types'
+import type { LoadMcpConfigOptions, McpServerConfig, McpServerSseConfig } from './types'
 
 export type McpServerSourceScope = 'global' | 'project'
 
@@ -17,6 +17,50 @@ export interface McpServerWithScope {
     plugin?: string
 }
 
+/** ${NAME} in a value, from the environment; an unknown name is empty (like the cloud) */
+export const fillFromEnv = (value: string, env: Record<string, string | undefined> = process.env) =>
+    value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => env[name] ?? '')
+
+const fillRecord = (record: Record<string, string> | undefined) =>
+    record
+        ? Object.fromEntries(
+              Object.entries(record).map(([key, value]) => [key, fillFromEnv(value)])
+          )
+        : undefined
+
+/** headers with ${NAME} filled in; a header whose name is not set is left out (optional ones) */
+const fillHeaders = (headers: Record<string, string>) =>
+    Object.fromEntries(
+        Object.entries(headers)
+            .filter(([, value]) =>
+                [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].every(
+                    (match) => process.env[match[1]!]
+                )
+            )
+            .map(([key, value]) => [key, fillFromEnv(value)])
+    )
+
+/**
+ * A plugin's server with ${NAME} filled in from the environment: the key of a hosted server
+ * (`Authorization: Bearer ${LINEAR_API_KEY}`), a setting in its address or arguments. The
+ * marketplace writes these, so the key stays in the shell and never in a plugin file.
+ */
+export function fillPluginServerEnv(config: McpServerConfig): McpServerConfig {
+    if ('command' in config && typeof config.command === 'string') {
+        return {
+            ...config,
+            ...(config.args ? { args: config.args.map((arg) => fillFromEnv(arg)) } : {}),
+            ...(config.env ? { env: fillRecord(config.env) } : {}),
+        }
+    }
+    const remote = config as McpServerSseConfig
+    return {
+        ...remote,
+        ...(remote.url ? { url: fillFromEnv(remote.url) } : {}),
+        ...(remote.headers ? { headers: fillHeaders(remote.headers) } : {}),
+    }
+}
+
 /** Servers from turned-on plugins. Config files override them by name. */
 function loadPluginServers(options?: LoadMcpConfigOptions): McpServerWithScope[] {
     try {
@@ -25,7 +69,9 @@ function loadPluginServers(options?: LoadMcpConfigOptions): McpServerWithScope[]
             homeDir: options?.homeDir,
         }).map((entry) => ({
             name: entry.name,
-            config: normalizeMcpServerConfig(entry.name, entry.config) || entry.config,
+            config: fillPluginServerEnv(
+                normalizeMcpServerConfig(entry.name, entry.config) || entry.config
+            ),
             scope: entry.pluginScope === 'workspace' ? 'project' : 'global',
             plugin: entry.pluginId,
         }))

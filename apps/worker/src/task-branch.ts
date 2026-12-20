@@ -1,4 +1,5 @@
 import { prisma } from '@december/database'
+import { workspaceExcludeCommand } from '@december/shared'
 
 import { markSessionStartCommand } from './git-diff'
 import { shellQuote as sh } from './shell-quote'
@@ -247,7 +248,10 @@ export const announceReplacedSandbox = async (data: {
 export const markSessionStart = async (sandbox: SandboxLike | null | undefined) => {
     if (!sandbox?.commands?.run) return
     try {
-        await sandbox.commands.run(markSessionStartCommand(), { cwd: WORKSPACE })
+        // the venv, node_modules and caches the session makes are left out from the start
+        await sandbox.commands.run(`${workspaceExcludeCommand()}; ${markSessionStartCommand()}`, {
+            cwd: WORKSPACE,
+        })
     } catch {
         // Intentionally swallowed: no commit to mark yet, the diff starts from the empty tree
     }

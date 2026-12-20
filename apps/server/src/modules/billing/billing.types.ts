@@ -26,6 +26,57 @@ export type CreditsHistory = {
     billingSource?: UsageBillingSource
     // the time zone of the days and hours. no value is the time zone saved for the user
     timezone?: string
+    /** 'session': the list has one row for each session, not one for each model call */
+    group?: 'session'
+}
+
+/** one page of the usage list grouped by session */
+export type FindSessionRows = {
+    filter: UsageFilter
+    /** the days that rows with no session are grouped by */
+    days: UsageDayLookup
+    offset: number
+    limit: number
+}
+
+/** one kind of call and model inside a usage row: what the open row lists (G3-A) */
+export type UsageGroupPart = {
+    /** agent, subagent, skill, compaction, search, or the type of a daily row */
+    kind: string
+    model: string
+    billingSource: UsageBillingSource
+    totalTokens: number
+    costInCents: number
+    calls: number
+    /** how many subagents made these calls (Q3-a) */
+    subagents: number
+}
+
+/**
+ * One row of the usage list grouped by session: a cloud session, a terminal session, or a
+ * day of calls with no session (AI search, older terminal calls, deleted sessions).
+ */
+export type UsageGroupRow = {
+    key: string
+    sessionId: string | null
+    /** the title the terminal sent, for a terminal session */
+    cliTitle: string | null
+    /** the type of a daily row with no session, such as 'search-filters' */
+    type: string | null
+    /** 'session', 'cli', 'daily', 'terminal' (calls from before terminal sessions) or 'other' */
+    source: string
+    /** the day of the first call in the range, YYYY-MM-DD in the list's time zone */
+    day: string
+    lastAt: Date
+    totalTokens: number
+    /** the cost on December credits. own-key calls are not in it */
+    costInCents: number
+    /** every call was on the user's own key */
+    ownKeyOnly: boolean
+    calls: number
+    /** the calls a daily row counts, such as the searches of an AI search day */
+    dailyCalls: number | null
+    parts: UsageGroupPart[]
 }
 
 /** the usage events that a sum reads */
@@ -53,6 +104,19 @@ export type UsageRange = {
 export type UsageDayBucket = {
     date: string
     startsAt: Date
+}
+
+/**
+ * How the database finds the day of a usage event. It gets instants and dates, and no
+ * time zone name: Postgres does not know every name a browser sends (Asia/Calcutta).
+ */
+export type UsageDayLookup = {
+    /** the instant each day starts, in time order */
+    startsAt: Date[]
+    /** the date (YYYY-MM-DD) of each day, in the same order */
+    dates: string[]
+    /** how many minutes the zone is ahead of UTC at the first day: for events before it */
+    offsetMinutes: number
 }
 
 /** an hour of the day (0 to 23) in a time zone and the instant it starts */

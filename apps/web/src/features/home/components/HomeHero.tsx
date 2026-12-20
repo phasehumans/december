@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 
 import { HomeHeader } from './HomeHeader'
 import { HomeStatusStrip } from './HomeStatusStrip'
@@ -21,6 +22,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
     onOpenProject,
     onResetImportState: _onResetImportState,
 }) => {
+    // one shallow selector: this re-renders when one of these changes, not on every store write
     const {
         isGenerating,
         isAuthenticated,
@@ -28,7 +30,16 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         importState,
         showOutOfCreditsModal,
         setShowOutOfCreditsModal,
-    } = useAppStore()
+    } = useAppStore(
+        useShallow((s) => ({
+            isGenerating: s.isGenerating,
+            isAuthenticated: s.isAuthenticated,
+            activeProjectId: s.activeProjectId,
+            importState: s.importState,
+            showOutOfCreditsModal: s.showOutOfCreditsModal,
+            setShowOutOfCreditsModal: s.setShowOutOfCreditsModal,
+        }))
+    )
     const { data: overview } = useBillingOverview(Boolean(isAuthenticated))
     // a slash command that opened another page leaves the text here for the way back
     const [prompt, setPrompt] = React.useState(() => takeHomeDraft() ?? '')

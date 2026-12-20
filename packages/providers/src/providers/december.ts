@@ -15,6 +15,9 @@ import type { LLMProvider, Message, ProviderStreamChunk, ProviderTool } from '..
 export function decemberCreditsProvider(serverUrl: string, token: string): LLMProvider {
     const proxyUrl = `${serverUrl.replace(/\/+$/, '')}/api/v1/cli`
     const underlying = openaiProvider(proxyUrl, token)
+    // the terminal session of the last call that named one: compaction and subagent calls
+    // name none, and are charged to the same session on the Usage page (R8, G4-A)
+    let session: { id: string; title?: string } | undefined
     return {
         id: 'december',
         async *stream(
@@ -25,11 +28,30 @@ export function decemberCreditsProvider(serverUrl: string, token: string): LLMPr
             signal?: AbortSignal
         ): AsyncGenerator<ProviderStreamChunk, void, unknown> {
             const level = normalizeReasoningLevel(modelOptions?.thinkingLevel)
+            if (typeof modelOptions?.sessionId === 'string' && modelOptions.sessionId) {
+                session = {
+                    id: modelOptions.sessionId,
+                    title:
+                        typeof modelOptions.sessionTitle === 'string'
+                            ? modelOptions.sessionTitle
+                            : session?.id === modelOptions.sessionId
+                              ? session.title
+                              : undefined,
+                }
+            }
             const options = {
                 ...modelOptions,
                 extraBody: {
                     ...modelOptions?.extraBody,
                     ...(level && level !== 'off' ? { thinking_level: level } : {}),
+                    ...(session
+                        ? {
+                              december_session: {
+                                  id: session.id,
+                                  ...(session.title ? { title: session.title } : {}),
+                              },
+                          }
+                        : {}),
                 },
             }
             yield* underlying.stream(messages, tools, systemPrompt, options, signal)

@@ -14,6 +14,7 @@ import { sessionAPI } from '@/features/sessions/api/session'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { useRunningSessions } from '@/features/sessions/hooks/useSessions'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
+import { openSuperCrew } from '@/features/supercrew/lib/open'
 import { getWebUrl } from '@/shared/config/env'
 import { OPEN_INBOX_EVENT, OPEN_SHORTCUTS_EVENT } from '@/shared/lib/appEvents'
 
@@ -344,7 +345,15 @@ export const useSearchActions = (options: SearchActionsOptions) => {
                     'review',
                     'merge',
                 ]),
-                page('nav-super-crew', 'Super Crew', '/super-crew', ['agents', 'bots', 'team'])
+                {
+                    ...page('nav-super-crew', 'Super Crew', '/super-crew', [
+                        'agents',
+                        'bots',
+                        'team',
+                    ]),
+                    // over the page you are on, not a page of its own
+                    run: openSuperCrew,
+                }
             )
         }
         list.push(

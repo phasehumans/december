@@ -173,10 +173,8 @@ describe('PromptFooter & PromptInput: Mention Dropdown & Back Navigation', () =>
         // "Connect GitHub" should be rendered as a link with href, once the GitLab status is in
         const connectLink = await screen.findByRole('link', { name: /Connect GitHub/i })
         expect(connectLink).not.toBeNull()
-        expect(connectLink.getAttribute('href')).toContain(
-            'github.com/apps/trydecember/installations/new'
-        )
-        expect(connectLink.getAttribute('href')).toContain('state=')
+        // the server signs in with GitHub first, then links or opens the install page
+        expect(connectLink.getAttribute('href')).toContain('/githubapp/connect?returnUrl=')
 
         // Suffix text should be visible
         expect(screen.getByText(/to see repositories/i)).not.toBeNull()

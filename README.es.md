@@ -2,8 +2,6 @@
   <img src="./apps/web/assets/logo.svg" alt="december" width="80" height="80" />
 </p>
 
-<h1 align="center">December</h1>
-
 <p align="center">
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <b>Español</b> | <a href="README.ru.md">Русский</a> | <a href="README.mr.md">मराठी</a>
 </p>
@@ -15,7 +13,7 @@ December es un agente de programación mejor. Lee tu código, escribe cambios y 
 </p>
 
 - **Usa cualquier modelo.** Vincula un plan que ya pagas (Claude, ChatGPT, GitHub Copilot, Gemini o Amazon Q Developer) o usa tus propias claves de API de más de 40 proveedores. También puedes comprar créditos de December.
-- **Trabaja en la nube.** Cada sesión se ejecuta en un sandbox con una vista previa en vivo de tu app.
+- **Su propia computadora.** En December Cloud, cada sesión tiene un escritorio Linux con Chrome. December ejecuta tu app y hace clic por ella. Tú lo ves en vivo, en modo solo visualización.
 - **Deshaz cualquier turno.** December guarda tus archivos en cada turno. Ejecuta `/rewind` para volver atrás.
 - **Empieza desde GitHub.** Comenta en un issue o en un pull request y December empieza a trabajar.
 - **Divide las tareas grandes.** Los agentes auxiliares trabajan en subtareas al mismo tiempo.
@@ -47,7 +45,7 @@ December es un agente de programación mejor. Lee tu código, escribe cambios y 
 
 3. Escribe `/login` para conectar un modelo. Después, dile a December qué hacer.
 
-Lee la [documentación](https://trydecember.com/docs/) para saber más: [Inicio rápido](https://trydecember.com/docs/quickstart/), [Referencia de la CLI](https://trydecember.com/docs/cli/), [Proveedores de modelos](https://trydecember.com/docs/integrations/) y [Seguridad](https://trydecember.com/docs/security/).
+Lee la [documentación](https://trydecember.com/docs/) para saber más.
 
 ### Comentarios y errores
 

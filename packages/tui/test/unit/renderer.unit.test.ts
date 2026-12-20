@@ -267,8 +267,9 @@ describe('Differential 2D Screen Buffer Engine', () => {
             back.write(0, 0, '你好')
 
             const delta = computeDiff(front, back)
-            // Emits jump and characters: \x1b[1;1H你好
-            expect(delta).toBe('\x1b[1;1H你好')
+            // Each wide character gets its own cursor position: a terminal that counts its
+            // width in another way cannot shift what follows. The row ends with an erase.
+            expect(delta).toBe('\x1b[1;1H你\x1b[1;3H好\x1b[1;5H\x1b[K')
         })
 
         it('wraps output in synchronized update sequences when requested', () => {

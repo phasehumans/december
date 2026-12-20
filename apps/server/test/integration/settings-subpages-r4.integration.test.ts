@@ -155,7 +155,7 @@ describe('GET /billing/credits/export (AD2)', () => {
         expect(res.headers['cache-control']).toContain('no-store')
         const lines = res.text.trimEnd().split('\r\n')
         expect(lines[0]).toBe(
-            'date,session,model,input_tokens,output_tokens,total_tokens,cost_usd,paid_with'
+            'date,session,kind,model,input_tokens,output_tokens,total_tokens,cost_usd,paid_with'
         )
         expect(lines).toHaveLength(4)
         expect(res.text).not.toContain('claude-opus-4-1')

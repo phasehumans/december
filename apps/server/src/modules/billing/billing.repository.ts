@@ -7,7 +7,9 @@ import type {
     TransactionRow,
     ReferralPayout,
     UsageBucketSum,
+    UsageDayLookup,
     UsageFilter,
+    UsageGroupRow,
     UsageTotals,
 } from './billing.types'
 
@@ -26,6 +28,19 @@ const usageConditions = (filter: UsageFilter) => {
         conditions.push(Prisma.sql`"billingSource" = ${billingSource}::"BillingSource"`)
     }
     return Prisma.join(conditions, ' AND ')
+}
+
+/**
+ * The day (YYYY-MM-DD) of a usage event in the time zone of the list. The day comes from
+ * the starts of the days, worked out on the server: a time zone name in the query fails
+ * for a name Postgres does not know (Chrome sends Asia/Calcutta).
+ */
+const usageDaySql = (days: UsageDayLookup) => {
+    const thresholds = days.startsAt.map((instant) => instant.toISOString())
+    return Prisma.sql`COALESCE(
+        (${days.dates}::text[])[width_bucket("createdAt", ${thresholds}::timestamp[])],
+        to_char("createdAt" + make_interval(mins => ${days.offsetMinutes}::int), 'YYYY-MM-DD')
+    )`
 }
 
 export const billingRepository = {
@@ -254,6 +269,127 @@ export const billingRepository = {
         return rows[0] ?? { costInCents: 0, totalTokens: 0, sessions: 0 }
     },
 
+    /**
+     * The usage list with one row for each session (G1-A): the calls stay one row each in
+     * the table, and are summed here. A call with no session goes to its terminal session,
+     * or to a row for its day (AI search, older terminal calls, deleted sessions). Each row
+     * carries its calls split by kind and model. Newest activity first, one page.
+     */
+    async findUsageGroups(
+        filter: UsageFilter,
+        days: UsageDayLookup,
+        offset: number,
+        limit: number
+    ): Promise<{ rows: UsageGroupRow[]; total: number }> {
+        const rows = await prisma.$queryRaw<Array<UsageGroupRow & { total: number }>>`
+            WITH e AS (
+                SELECT "sessionId", "createdAt", "model", "billingSource",
+                       "totalTokens", "costInCents",
+                       metadata->>'cliSessionTitle' AS "cliTitle",
+                       metadata->>'type' AS "type",
+                       metadata->>'subagentId' AS "subagentId",
+                       CASE WHEN metadata->>'calls' ~ '^[0-9]+$'
+                            THEN (metadata->>'calls')::int END AS "dailyCalls",
+                       COALESCE(
+                           metadata->>'kind',
+                           metadata->>'type',
+                           'agent'
+                       ) AS "kind",
+                       CASE
+                           WHEN "sessionId" IS NOT NULL THEN 'session'
+                           WHEN metadata->>'cliSessionId' IS NOT NULL THEN 'cli'
+                           WHEN metadata->>'type' IS NOT NULL THEN 'daily'
+                           WHEN metadata->>'requestedModel' IS NOT NULL THEN 'terminal'
+                           ELSE 'other'
+                       END AS "source",
+                       ${usageDaySql(days)} AS "day",
+                       metadata->>'cliSessionId' AS "cliSessionId"
+                FROM "UsageEvent"
+                WHERE ${usageConditions(filter)}
+            ),
+            k AS (
+                SELECT *,
+                       CASE "source"
+                           WHEN 'session' THEN 's:' || "sessionId"
+                           WHEN 'cli' THEN 'c:' || "cliSessionId"
+                           WHEN 'daily' THEN 'd:' || "type" || ':' || "day"
+                           ELSE "source" || ':' || "day"
+                       END AS "key"
+                FROM e
+            ),
+            parts AS (
+                SELECT "key", "kind", "model", "billingSource",
+                       SUM("totalTokens")::float8 AS "totalTokens",
+                       SUM("costInCents")::float8 AS "costInCents",
+                       COUNT(*)::int AS "calls",
+                       COUNT(DISTINCT "subagentId")::int AS "subagents"
+                FROM k
+                GROUP BY "key", "kind", "model", "billingSource"
+            ),
+            groups AS (
+                SELECT "key",
+                       MAX("sessionId") AS "sessionId",
+                       (ARRAY_AGG("cliTitle" ORDER BY "createdAt" DESC) FILTER (WHERE "cliTitle" IS NOT NULL))[1] AS "cliTitle",
+                       MAX("type") AS "type",
+                       MAX("source") AS "source",
+                       MIN("day") AS "day",
+                       MAX("createdAt") AS "lastAt",
+                       COALESCE(SUM("totalTokens"), 0)::float8 AS "totalTokens",
+                       COALESCE(SUM("costInCents") FILTER (WHERE "billingSource" = 'CREDITS'), 0)::float8 AS "costInCents",
+                       BOOL_AND("billingSource" = 'OWN_KEY') AS "ownKeyOnly",
+                       COUNT(*)::int AS "calls",
+                       SUM("dailyCalls")::int AS "dailyCalls"
+                FROM k
+                GROUP BY "key"
+            )
+            SELECT g.*,
+                   COUNT(*) OVER ()::int AS "total",
+                   (
+                       SELECT json_agg(json_build_object(
+                           'kind', p."kind",
+                           'model', p."model",
+                           'billingSource', p."billingSource",
+                           'totalTokens', p."totalTokens",
+                           'costInCents', p."costInCents",
+                           'calls', p."calls",
+                           'subagents', p."subagents"
+                       ) ORDER BY p."costInCents" DESC, p."totalTokens" DESC)
+                       FROM parts p
+                       WHERE p."key" = g."key"
+                   ) AS "parts"
+            FROM groups g
+            ORDER BY g."lastAt" DESC, g."key"
+            OFFSET ${offset}
+            LIMIT ${limit}
+        `
+        const total = rows[0]?.total ?? (offset > 0 ? await this.countUsageGroups(filter, days) : 0)
+        return { rows: rows.map(({ total: _total, ...row }) => row), total }
+    },
+
+    /** the number of rows of the grouped list, for a page past its end */
+    async countUsageGroups(filter: UsageFilter, days: UsageDayLookup): Promise<number> {
+        const rows = await prisma.$queryRaw<Array<{ total: number }>>`
+            SELECT COUNT(DISTINCT CASE
+                       WHEN "sessionId" IS NOT NULL THEN 's:' || "sessionId"
+                       WHEN metadata->>'cliSessionId' IS NOT NULL THEN 'c:' || (metadata->>'cliSessionId')
+                       ELSE COALESCE(metadata->>'type', CASE WHEN metadata->>'requestedModel' IS NOT NULL THEN 'terminal' ELSE 'other' END)
+                            || ':' || ${usageDaySql(days)}
+                   END)::int AS "total"
+            FROM "UsageEvent"
+            WHERE ${usageConditions(filter)}
+        `
+        return rows[0]?.total ?? 0
+    },
+
+    /** session titles for the grouped list, by id */
+    async findSessionTitles(sessionIds: string[]) {
+        if (sessionIds.length === 0) return []
+        return prisma.session.findMany({
+            where: { id: { in: sessionIds } },
+            select: { id: true, title: true },
+        })
+    },
+
     /** the events of a csv export, newest first, with no more than `limit` rows */
     async findUsageEventsForExport(where: any, limit: number) {
         return prisma.usageEvent.findMany({
@@ -267,6 +403,7 @@ export const billingRepository = {
                 costInCents: true,
                 billingSource: true,
                 createdAt: true,
+                metadata: true,
                 session: { select: { title: true } },
             },
             take: limit,

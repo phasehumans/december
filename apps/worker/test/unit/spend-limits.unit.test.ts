@@ -264,7 +264,7 @@ describe('spend limits: the charge of a run', () => {
         expect(event!.inputTokens).toBe(3_000_000)
     })
 
-    it('does not charge cache reads twice when the input count already holds them', async () => {
+    it('charges cached tokens inside the prompt once, at the cache price (R5)', async () => {
         // OpenAI counts cached tokens inside the prompt tokens
         const run = await runOf({ creditBalance: 5000 })
         await chargeRunUsage(
@@ -279,7 +279,31 @@ describe('spend limits: the charge of a run', () => {
             'CREDITS',
             run.publish
         )
-        expect(await costOf(run.sessionId)).toBeCloseTo(200, 5)
+        // 500K plain * $2 (100 cents) + 500K cache reads * $0.10 (5 cents)
+        expect(await costOf(run.sessionId)).toBeCloseTo(105, 5)
+    })
+
+    it('sends OutOfCredits when a charge takes the balance to $0 or under (C1)', async () => {
+        const run = await runOf({ creditBalance: 1, lowBalanceAlertCents: null })
+        await chargeRunUsage(run.sessionId, usage, 'CREDITS', run.publish)
+        const cost = await costOf(run.sessionId)
+        expect(cost).toBeGreaterThan(1)
+        // the call that got there stays charged
+        const user = await prisma.user.findUniqueOrThrow({ where: { id: run.userId } })
+        expect(user.creditBalance).toBeCloseTo(1 - cost, 6)
+        expect(run.sent).toContainEqual({
+            type: 'OutOfCredits',
+            balanceInCents: user.creditBalance,
+        })
+    })
+
+    it('sends no OutOfCredits while the balance is over $0, nor on own keys', async () => {
+        const rich = await runOf({ creditBalance: 5000, lowBalanceAlertCents: null })
+        await chargeRunUsage(rich.sessionId, usage, 'CREDITS', rich.publish)
+        expect(rich.sent.some((event) => event.type === 'OutOfCredits')).toBe(false)
+        const own = await runOf({ creditBalance: 0, lowBalanceAlertCents: null })
+        await chargeRunUsage(own.sessionId, usage, 'OWN_KEY', own.publish)
+        expect(own.sent.some((event) => event.type === 'OutOfCredits')).toBe(false)
     })
 
     it('sends no CreditsLow when the user turned the alert off', async () => {

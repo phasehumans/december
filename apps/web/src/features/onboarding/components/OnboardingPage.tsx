@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -139,12 +138,9 @@ export const OnboardingPage: React.FC = () => {
             </div>
 
             <div className="flex-1 flex items-center justify-center p-6 md:p-10">
-                <motion.div
+                <div
                     key={step}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-                    className={`w-full ${isWide ? 'max-w-[880px]' : 'max-w-[340px]'}`}
+                    className={`w-full animate-fade-in ${isWide ? 'max-w-[880px]' : 'max-w-[340px]'}`}
                 >
                     <h1 className="mb-5 text-center font-sans text-[17px] font-medium tracking-[-0.015em] text-white">
                         {STEP_TITLES[step]}
@@ -183,7 +179,7 @@ export const OnboardingPage: React.FC = () => {
                             {finishError}
                         </p>
                     )}
-                </motion.div>
+                </div>
             </div>
         </div>
     )

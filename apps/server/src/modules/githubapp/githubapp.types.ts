@@ -167,6 +167,10 @@ export type HandleIssueComment = {
         title: string
         body?: string | null
         pullRequest?: any
+        // who wrote the issue, and their role in the repository: an issue by someone outside
+        // it is run with no secrets (R1)
+        authorLogin?: string
+        authorAssociation?: string | null
     }
     comment: {
         id: number
@@ -245,6 +249,61 @@ export type HandleReviewComment = {
     }
 }
 
+// pull_request_review submitted: the summary of a review, with its line comments
+export type HandlePullRequestReview = {
+    installationId: string
+    repository: WebhookRepository
+    pullRequest: {
+        number: number
+        title: string
+        body?: string | null
+        authorLogin?: string
+        head: {
+            ref: string
+            sha?: string
+            repoFullName?: string
+        }
+        base: {
+            ref: string
+        }
+    }
+    review: {
+        id: number
+        body: string
+        // approved, changes_requested or commented
+        state: string
+        user: {
+            login: string
+            type?: string
+        }
+        authorAssociation?: string | null
+    }
+}
+
+// whether a person may start runs: owner, member or collaborator, or (behind a private
+// organisation membership) a role that can push, read from GitHub
+export type IsTrustedSender = {
+    token: string
+    repoOwner: string
+    repoName: string
+    login?: string | null
+    association?: string | null
+}
+
+// a mention by someone outside the repository
+export type RefuseStranger = {
+    token: string
+    run: GithubRun
+    login: string
+    // the comment to react to on later mentions; none for a review summary
+    comment?: { id: number; kind: 'issue' | 'review' }
+}
+
+// a new request on an issue or pull request that already has a December session
+export type ContinueGithubRun = StartGithubRun & {
+    session: { id: string; githubRun: GithubRun }
+}
+
 // check_suite completed with a failure on a pull request
 export type HandleCheckSuite = {
     installationId: string
@@ -305,6 +364,13 @@ export type ShouldAutoReview = {
 export type BuildGithubRunPrompt = {
     run: GithubRun
     body: string
+    instruction: string
+    context?: string
+}
+
+// a new request in a session that already worked on the issue or pull request
+export type BuildGithubFollowUpPrompt = {
+    run: GithubRun
     instruction: string
     context?: string
 }
@@ -373,4 +439,67 @@ export type PullRequestStateEvent = {
     closedAt?: string | null
     /** the last change of the pull request on github */
     updatedAt?: string | null
+}
+
+/** an install from github's /user/installations list */
+export type GithubUserInstallation = {
+    id: number | string
+    account?: { login?: string; type?: string } | null
+    target_type?: string
+    permissions?: Record<string, string>
+}
+
+/** what github says the user who signed in can see; null when github could not be asked */
+export type GithubUserInstallations = {
+    githubId: string | null
+    installations: GithubUserInstallation[]
+} | null
+
+export type LinkUserInstallations = {
+    userId: string
+    /** the code from github sign-in with the app's client id */
+    code: string
+}
+
+/**
+ * - linked: one or more installs are now linked to the user
+ * - none: nothing new to link, so the user goes on to the install page
+ * - in_use: the only installs the user can see belong to another december account
+ * - unverified: github could not be asked, or the user is gone
+ */
+export type LinkOutcome = 'linked' | 'none' | 'in_use' | 'unverified'
+
+export type LinkUserInstallationsResult = {
+    outcome: LinkOutcome
+    linkedCount: number
+}
+
+export type ToLinkOutcome = {
+    linked: number
+    alreadyOwned: number
+    inUse: number
+}
+
+export type SignConnectState = {
+    userId: string
+    returnUrl: string
+    now?: number
+    secret?: string
+}
+
+export type ReadConnectState = {
+    state: string | null | undefined
+    now?: number
+    secret?: string
+}
+
+export type ConnectState = {
+    userId: string
+    returnUrl: string
+}
+
+export type ToConnectCallbackUrl = {
+    /** a return url already checked by resolveInstallReturnUrl */
+    returnUrl: string
+    appUrl?: string
 }

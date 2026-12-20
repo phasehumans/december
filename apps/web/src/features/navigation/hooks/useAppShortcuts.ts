@@ -2,11 +2,13 @@ import React from 'react'
 
 import type { ViewState } from '@/app/types'
 
+import { openSuperCrew } from '@/features/supercrew/lib/open'
+
 // the keys that work on every page (desktop). Ctrl K (search) and Ctrl . (sidebar) live with
 // their own parts; this hook adds the rest:
 // - Ctrl Shift O: new session          - Ctrl ,: settings
 // - Ctrl / or ?: the shortcut list     - / : search the list (Sessions, Pull requests)
-// - G then H, S, P or C: go to Home, Sessions, Pull requests or Super Crew
+// - G then H, S, P or C: go to Home, Sessions, Pull requests, or open Super Crew
 // Cmd works in place of Ctrl. letter keys never fire while typing, and the editor and the
 // terminal keep every key while they have the focus (Ctrl / comments a line there, and the
 // shell owns Ctrl keys).
@@ -102,6 +104,8 @@ export const useAppShortcuts = ({
                 if (target) {
                     event.preventDefault()
                     if (target === 'home') actions.onGoHome()
+                    // Super Crew opens over the page you are on
+                    else if (target === 'supercrew') openSuperCrew()
                     else actions.onNavigate(target)
                     return
                 }

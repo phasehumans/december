@@ -29,23 +29,35 @@ let historyCalls: URLSearchParams[] = []
 /** what the server answers for a history request */
 let historyFor: (query: URLSearchParams) => History = () => ({})
 
+/** one session row of the list (group=session) */
 const usageEvent = (id: string, billingSource: 'CREDITS' | 'OWN_KEY' = 'CREDITS') => ({
-    id,
-    userId: 'user-1',
+    key: `s:${id}`,
+    sessionId: `session-${id}`,
+    title: `run ${id}`,
+    type: null,
+    source: 'session',
+    day: '2026-03-11',
+    lastAt: '2026-03-11T10:00:00.000Z',
     model: 'gpt-4o',
-    inputTokens: 60,
-    outputTokens: 40,
+    modelLabel: null,
+    otherModels: 0,
     totalTokens: 100,
-    costInCents: 10,
-    billingSource,
-    projectId: null,
-    chatId: null,
-    externalRequestId: null,
-    periodStart: '2026-03-11T10:00:00.000Z',
-    periodEnd: '2026-03-11T10:00:00.000Z',
-    metadata: null,
-    createdAt: '2026-03-11T10:00:00.000Z',
-    session: { title: `run ${id}` },
+    // the cost on credits: an own-key row has none
+    costInCents: billingSource === 'OWN_KEY' ? 0 : 10,
+    ownKeyOnly: billingSource === 'OWN_KEY',
+    calls: 1,
+    dailyCalls: null,
+    parts: [
+        {
+            kind: 'agent',
+            model: 'gpt-4o',
+            billingSource,
+            totalTokens: 100,
+            costInCents: 10,
+            calls: 1,
+            subagents: 0,
+        },
+    ],
 })
 
 const page = (count: number, prefix = 'e') =>
@@ -88,7 +100,7 @@ beforeEach(() => {
     setConnectionsDemo(false)
     historyCalls = []
     historyFor = () => ({
-        events: [],
+        groups: [],
         total: 0,
         limit: 10,
         offset: 0,
@@ -109,7 +121,7 @@ describe('usage page: totals', () => {
     test('the three numbers and "total spent" are the totals of the range, not the sum of the page', async () => {
         // the page has 10 rows of $0.10. the range has 12 events and other sums
         historyFor = () => ({
-            events: page(10),
+            groups: page(10),
             total: 12,
             limit: 10,
             offset: 0,
@@ -133,7 +145,7 @@ describe('usage page: totals', () => {
 
     test('own-key cost is not in the numbers when the server leaves it out', async () => {
         historyFor = () => ({
-            events: [usageEvent('k1', 'OWN_KEY')],
+            groups: [usageEvent('k1', 'OWN_KEY')],
             total: 1,
             limit: 10,
             offset: 0,
@@ -160,7 +172,7 @@ describe('usage page: chart', () => {
 
     test('draws the analytics chart with a point for each day the server sends', async () => {
         historyFor = () => ({
-            events: page(1),
+            groups: page(1),
             total: 1,
             limit: 10,
             offset: 0,
@@ -200,7 +212,7 @@ describe('usage page: chart', () => {
         historyFor = (query) => {
             const oneDay = Date.now() - Date.parse(query.get('periodStart') ?? '') <= DAY_MS
             return {
-                events: page(1),
+                groups: page(1),
                 total: 1,
                 limit: 10,
                 offset: 0,
@@ -225,7 +237,7 @@ describe('usage page: chart', () => {
 
     test('shows the chart for runs on own keys only, with no credits line', async () => {
         historyFor = () => ({
-            events: [usageEvent('k1', 'OWN_KEY')],
+            groups: [usageEvent('k1', 'OWN_KEY')],
             total: 1,
             limit: 10,
             offset: 0,
@@ -244,7 +256,7 @@ describe('usage page: chart', () => {
 
     test('shows the empty chart with a drawing and a start button when nothing ran', async () => {
         historyFor = () => ({
-            events: [],
+            groups: [],
             total: 0,
             limit: 10,
             offset: 0,
@@ -329,7 +341,7 @@ describe('usage page: pages', () => {
         historyFor = (query) => {
             const offset = Number(query.get('offset'))
             return {
-                events: page(offset === 20 ? 5 : 10, `p${offset}-`),
+                groups: page(offset === 20 ? 5 : 10, `p${offset}-`),
                 total: 25,
                 limit: 10,
                 offset,

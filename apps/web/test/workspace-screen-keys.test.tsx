@@ -407,7 +407,7 @@ const press = (
 }
 
 describe('Alt 1 to 6 open the tabs of the workspace (WK1-B)', () => {
-    test('the tabs in their order; the sixth only with a pull request', () => {
+    test('the tabs in their order; the sixth is always Pull requests (T1-A)', () => {
         renderMainContent()
         expect(activeTab()).toBe('Changes')
         expect(press('Digit3', { altKey: true }).defaultPrevented).toBe(true)
@@ -416,12 +416,9 @@ describe('Alt 1 to 6 open the tabs of the workspace (WK1-B)', () => {
         expect(activeTab()).toBe('Terminal')
         press('Digit2', { altKey: true })
         expect(activeTab()).toBe('Artifacts')
-        // no pull request: no sixth tab, and the key stays with the browser
-        expect(press('Digit6', { altKey: true }).defaultPrevented).toBe(false)
-        expect(activeTab()).toBe('Artifacts')
-        act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
-        press('Digit6', { altKey: true })
-        expect(activeTab()).toBe('PR #12')
+        // no pull request: the sixth tab is still there
+        expect(press('Digit6', { altKey: true }).defaultPrevented).toBe(true)
+        expect(activeTab()).toBe('Pull requests')
         press('Digit1', { altKey: true })
         expect(activeTab()).toBe('Changes')
     })
@@ -633,11 +630,12 @@ describe('Ctrl \\ and the divider on the workspace screen (WK1-B, WK2-B, MO11-B)
         expect(press('Digit5', { altKey: true }).defaultPrevented).toBe(true)
         expect(isPanelShown()).toBe(true)
         expect(activeTab()).toBe('Terminal')
-        // no pull request: Alt 6 opens nothing
+        // no pull request: Alt 6 still opens the Pull requests tab (T1-A)
         press('Backslash', { ctrlKey: true })
         await waitForLeave()
-        expect(press('Digit6', { altKey: true }).defaultPrevented).toBe(false)
-        expect(panel()).toBeNull()
+        expect(press('Digit6', { altKey: true }).defaultPrevented).toBe(true)
+        expect(isPanelShown()).toBe(true)
+        expect(activeTab()).toBe('Pull requests')
     })
 
     test('Alt and a number while the panel still leaves opens a new panel on that tab', () => {

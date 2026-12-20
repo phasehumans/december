@@ -4,7 +4,7 @@ import { AppError } from '../../shared/appError'
 import { usageService } from '../usage/usage.service'
 
 import { cliDispatcher } from './cli.dispatcher'
-import { parseOpenAiChatRequest, readCreditsFailure } from './cli.utils'
+import { parseOpenAiChatRequest, readCliSession, readCreditsFailure } from './cli.utils'
 
 import type { CreditModelList, VerifyWalletBalance, ProxyChatCompletions } from './cli.types'
 
@@ -31,9 +31,14 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
     let hasToolCalls = false
     let usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null =
         null
-    // Anthropic counts the prompt cache apart from the prompt tokens, at its own rates
-    let cacheWriteTokens = 0
-    let cacheReadTokens = 0
+    // every usage chunk is charged: the answer, and web searches with their own model and
+    // fee, which come just before it (one call could hold both)
+    const charges: Array<{
+        model: string
+        kind?: string
+        tokens: ReturnType<typeof readUsageTokens>
+    }> = []
+    const cliSession = readCliSession(body)
 
     const getToolCallIndex = (id: string): number => {
         if (!toolCallIndexMap.has(id)) {
@@ -137,13 +142,20 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
                 res.write(`data: ${JSON.stringify(sse)}\n\n`)
             } else if (chunk.type === 'usage') {
                 const tokens = readUsageTokens(chunk)
-                cacheWriteTokens = tokens.cacheWriteTokens
-                cacheReadTokens = tokens.cacheReadTokens
-                const promptTokens = tokens.inputTokens + cacheWriteTokens + cacheReadTokens
-                usage = {
-                    prompt_tokens: promptTokens,
-                    completion_tokens: chunk.completionTokens,
-                    total_tokens: promptTokens + chunk.completionTokens,
+                charges.push({
+                    model: chunk.model || model || requestedModel,
+                    kind: chunk.kind,
+                    tokens,
+                })
+                // the terminal's usage line is the answer's own: its context size
+                if (chunk.kind !== 'search') {
+                    const promptTokens =
+                        tokens.inputTokens + tokens.cacheWriteTokens + tokens.cacheReadTokens
+                    usage = {
+                        prompt_tokens: promptTokens,
+                        completion_tokens: tokens.outputTokens,
+                        total_tokens: promptTokens + tokens.outputTokens,
+                    }
                 }
             }
         }
@@ -189,24 +201,32 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
             res.end()
         }
 
-        if (usage) {
+        charges.forEach(({ model: chargedModel, kind, tokens }, index) => {
+            const promptTokens =
+                tokens.inputTokens + tokens.cacheWriteTokens + tokens.cacheReadTokens
             usageService
                 .recordUsageEvent({
                     userId,
-                    model: model || requestedModel,
-                    inputTokens: (usage.prompt_tokens || 0) - cacheWriteTokens - cacheReadTokens,
-                    outputTokens: usage.completion_tokens || 0,
-                    totalTokens: usage.total_tokens || 0,
-                    cacheWriteTokens,
-                    cacheReadTokens,
-                    externalRequestId: `proxy-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+                    model: chargedModel,
+                    inputTokens: tokens.inputTokens,
+                    outputTokens: tokens.outputTokens,
+                    totalTokens: promptTokens + tokens.outputTokens,
+                    cacheWriteTokens: tokens.cacheWriteTokens,
+                    cacheReadTokens: tokens.cacheReadTokens,
+                    webSearches: tokens.webSearches,
+                    // one id per usage chunk of this response: never charged twice
+                    externalRequestId: `proxy-${responseId}-${index}`,
                     metadata: {
                         requestedModel,
                         routedModel: model,
+                        ...(kind ? { kind } : {}),
+                        ...(tokens.webSearches ? { webSearches: tokens.webSearches } : {}),
+                        ...(cliSession ? { cliSessionId: cliSession.id } : {}),
+                        ...(cliSession?.title ? { cliSessionTitle: cliSession.title } : {}),
                     },
                 })
                 .catch((e) => console.error('[Proxy Usage Record Error]:', e))
-        }
+        })
     }
 }
 

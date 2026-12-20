@@ -108,7 +108,7 @@ describe('low credits alert from charges on the server', () => {
         expect(await inboxTitles(user.token)).toEqual(['Your credits are low'])
         expect(alertMails(user.email)).toHaveLength(0)
         const alert = await prisma.notification.findFirst({ where: { userId: user.userId } })
-        expect(alert?.message).toContain('Your balance is $0.99.')
+        expect(alert?.message).toBe('$0.99 left. Add credits to keep sessions running.')
 
         // the next charge is under $1 too: it is the same drop
         await search(user.token, `stripe two ${stamp}`)

@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useShallow } from 'zustand/react/shallow'
 
 import { useAppStore } from '@/app/store'
 import { getPathForView, type ViewState } from '@/app/types'
@@ -14,6 +15,8 @@ import { clearLoggedInCookie } from '@/shared/utils/logged-in-cookie'
 export const useNavigationController = () => {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
+    // one shallow selector: this re-renders when one of these changes, not on every store
+    // write (each streamed frame wrote the store and re-rendered the whole app)
     const {
         activeProjectId,
         setActiveProjectId,
@@ -30,7 +33,25 @@ export const useNavigationController = () => {
         setIsAuthRestored,
         setShowAuthModal,
         isAuthenticated,
-    } = useAppStore()
+    } = useAppStore(
+        useShallow((s) => ({
+            activeProjectId: s.activeProjectId,
+            setActiveProjectId: s.setActiveProjectId,
+            setActiveProjectName: s.setActiveProjectName,
+            setActiveProjectVersionId: s.setActiveProjectVersionId,
+            setMessages: s.setMessages,
+            setGeneratedFiles: s.setGeneratedFiles,
+            setCurrentGenerationFilePaths: s.setCurrentGenerationFilePaths,
+            setGenerationPhase: s.setGenerationPhase,
+            setActiveOperation: s.setActiveOperation,
+            setProjectVersions: s.setProjectVersions,
+            setImportState: s.setImportState,
+            setIsAuthenticated: s.setIsAuthenticated,
+            setIsAuthRestored: s.setIsAuthRestored,
+            setShowAuthModal: s.setShowAuthModal,
+            isAuthenticated: s.isAuthenticated,
+        }))
+    )
 
     const clearOpenedProject = React.useCallback(() => {
         setActiveProjectId(null)

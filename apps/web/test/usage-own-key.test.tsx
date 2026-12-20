@@ -14,23 +14,35 @@ if (!globalThis.document) {
 
 const { render, cleanup, waitFor } = await import('@testing-library/react')
 
+/** one session row of the list (group=session) */
 const event = (id: string, billingSource: 'CREDITS' | 'OWN_KEY', costInCents: number) => ({
-    id,
-    userId: 'user-1',
+    key: `s:${id}`,
+    sessionId: `session-${id}`,
+    title: `run ${id}`,
+    type: null,
+    source: 'session',
+    day: '2026-03-11',
+    lastAt: new Date().toISOString(),
     model: 'gpt-4o',
-    inputTokens: 100,
-    outputTokens: 50,
+    modelLabel: null,
+    otherModels: 0,
     totalTokens: 150,
-    costInCents,
-    billingSource,
-    projectId: null,
-    chatId: null,
-    externalRequestId: null,
-    periodStart: new Date().toISOString(),
-    periodEnd: new Date().toISOString(),
-    metadata: null,
-    createdAt: new Date().toISOString(),
-    session: { title: `run ${id}` },
+    // the cost on credits: an own-key row has none
+    costInCents: billingSource === 'OWN_KEY' ? 0 : costInCents,
+    ownKeyOnly: billingSource === 'OWN_KEY',
+    calls: 1,
+    dailyCalls: null,
+    parts: [
+        {
+            kind: 'agent',
+            model: 'gpt-4o',
+            billingSource,
+            totalTokens: 150,
+            costInCents: costInCents,
+            calls: 1,
+            subagents: 0,
+        },
+    ],
 })
 
 const renderUsage = () =>
@@ -65,7 +77,7 @@ describe('usage page and own-key runs', () => {
         // The server leaves the own-key estimate out of the cost and keeps its tokens. The
         // page shows that total: it does not add the costs of the rows
         billingAPI.getCreditsHistory = (async () => ({
-            events: [event('a', 'OWN_KEY', 42), event('b', 'CREDITS', 0)],
+            groups: [event('a', 'OWN_KEY', 42), event('b', 'CREDITS', 0)],
             total: 2,
             limit: 10,
             offset: 0,

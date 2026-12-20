@@ -1,15 +1,11 @@
-import { ArrowUpRight, RefreshCw } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Power, RefreshCw } from 'lucide-react'
 import React from 'react'
 import { useLocation } from 'react-router-dom'
 
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
 import { usePlugins } from '../hooks/usePlugins'
-import {
-    usePluginSecrets,
-    needsSecretsLabel,
-    secretStateLabel,
-    secretStateOf,
-} from '../hooks/usePluginSecrets'
+import { usePluginSecrets, secretStateLabel, secretStateOf } from '../hooks/usePluginSecrets'
 import { logoForPlugin, logoForUrl, shortUrl } from '../lib/brandLogos'
 
 import {
@@ -27,7 +23,6 @@ import {
     LogoTile,
     ModalActions,
     MoreMenu,
-    Pill,
     PrimaryButton,
     SearchInput,
     SecondaryButton,
@@ -38,20 +33,25 @@ import {
     matchesQuery,
 } from './ConnectionsUi'
 import {
+    FlatGrid,
+    FlatRow,
     InstallPluginModal,
     MarketplaceSection,
     PluginDetailsModal,
     RUNS_COMMANDS,
+    byTitle,
+    matchesEntry,
+    type RowTone,
 } from './Marketplace'
 import { PluginSecretModal } from './PluginSecretModal'
 
 import type { ApiMarketplacePlugin, ApiPlugin } from '../api/plugins'
 
+import { SECRETS_KEY, secretsAPI } from '@/features/profile/api/secrets'
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
 import { listEmptyClass, sectionGapClass } from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
 import { apiErrorMessage } from '@/shared/lib/apiErrorMessage'
-import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 // plugins in the cli's format (plugin.json, skills/, mcp.json), from the built-in
@@ -86,18 +86,27 @@ export const PluginsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     )
 }
 
-/** "Drive a real browser... · 1 MCP": the grey line of an installed plugin (G1) */
-const pluginLine = (plugin: ApiPlugin) =>
-    [plugin.description || plugin.source, describeContents(plugin)].filter(Boolean).join(' · ')
+/**
+ * I1-A: the line under an installed plugin is its status. Off is grey; a missing secret and
+ * an update are amber, the secret first since the plugin does not start without it
+ */
+const statusOf = (plugin: ApiPlugin, missing: string[]): { line: string; tone: RowTone } => {
+    if (!plugin.enabled) return { line: 'Off', tone: 'off' }
+    if (missing.length > 0) {
+        return { line: missing.length === 1 ? 'Needs a secret' : 'Needs secrets', tone: 'warn' }
+    }
+    if (plugin.updateAvailable) return { line: 'Update ready', tone: 'warn' }
+    return { line: 'On', tone: 'dim' }
+}
 
-/** the amber words of a row whose plugin misses a secret (IN2) */
+/** the amber words of a server whose plugin misses a secret */
 const needsWords = (missing: string[]) =>
     missing.length === 1 ? 'Needs a secret' : 'Needs secrets'
 
 const PluginsList: React.FC = () => {
     const { toItem, openAdd } = useConnectionsNav()
     const location = useLocation()
-    const isPhone = useIsPhone()
+    const queryClient = useQueryClient()
     const {
         plugins,
         isLoading,
@@ -110,7 +119,7 @@ const PluginsList: React.FC = () => {
         uninstall,
         update,
     } = usePlugins({ withMarketplace: true })
-    const { secrets, missingFor } = usePluginSecrets()
+    const { secrets, ready: secretsReady, missingFor } = usePluginSecrets()
     const [query, setQuery] = React.useState('')
     const [uninstalling, setUninstalling] = React.useState<ApiPlugin | null>(null)
     const [details, setDetails] = React.useState<ApiMarketplacePlugin | null>(null)
@@ -135,17 +144,17 @@ const PluginsList: React.FC = () => {
         }
     }
 
-    const filtered = plugins.filter((plugin) =>
-        matchesQuery(query, plugin.name, plugin.description, plugin.source)
-    )
+    const filtered = plugins
+        .filter((plugin) =>
+            matchesQuery(query, plugin.title, plugin.name, plugin.description, plugin.source)
+        )
+        .sort(byTitle)
     const isInstalled = (entry: ApiMarketplacePlugin) =>
         entry.installed || plugins.some((plugin) => plugin.name === entry.name)
     // an installed plugin is in Installed only, not again in Marketplace (CN4)
     const allEntries = marketplaces.flatMap((market) => market.plugins)
     const notInstalled = allEntries.filter((entry) => !isInstalled(entry))
-    const catalog = notInstalled.filter((entry) =>
-        matchesQuery(query, entry.name, entry.description, entry.category)
-    )
+    const catalog = notInstalled.filter((entry) => matchesEntry(query, entry))
     // MK7-A: the search covers both lists, so it counts both
     const searchCount = plugins.length + notInstalled.length
 
@@ -155,19 +164,67 @@ const PluginsList: React.FC = () => {
         document.getElementById('marketplace')?.scrollIntoView({ block: 'start' })
     }, [location.hash, marketplaceLoading])
 
-    const confirmInstall = (entry: ApiMarketplacePlugin) => {
-        const missing = missingFor(entry.env)
+    /**
+     * K1-A: the keys typed in the install dialog are saved to Secrets first (all or none),
+     * then the plugin is installed. an error keeps the dialog open with the message
+     */
+    const installWithSecrets = async (
+        entry: ApiMarketplacePlugin,
+        values: Record<string, string>
+    ) => {
+        const rows = Object.entries(values).map(([name, value]) => ({ name, value }))
+        if (rows.length > 0) {
+            try {
+                await secretsAPI.createSecrets({ secrets: rows })
+            } catch (error) {
+                throw new Error(apiErrorMessage(error, 'Could not save the secrets'), {
+                    cause: error,
+                })
+            } finally {
+                await queryClient.invalidateQueries({ queryKey: SECRETS_KEY })
+            }
+        }
+        setBusy(entry.name)
+        setActionError(null)
+        try {
+            await install(entry.name)
+        } catch (error) {
+            throw new Error(apiErrorMessage(error, 'Could not install the plugin'), {
+                cause: error,
+            })
+        } finally {
+            setBusy(null)
+        }
         setInstalling(null)
         setDetails(null)
-        void run(entry.name, () => install(entry.name), 'Could not install the plugin').then(
-            (ok) => {
-                if (!ok) return
-                setJustInstalled(entry.name)
-                // MK5-A: "Install, add secrets next" asks for the first missing secret
-                if (missing.length > 0) setAddingSecret(missing[0])
-            }
-        )
+        setJustInstalled(entry.name)
     }
+
+    const pluginMenu = (plugin: ApiPlugin) => [
+        {
+            label: plugin.enabled ? 'Turn off' : 'Turn on',
+            icon: Power,
+            hidden: busy === plugin.name,
+            onClick: () =>
+                void run(
+                    plugin.name,
+                    () => setEnabled(plugin.name, !plugin.enabled),
+                    'Could not update the plugin'
+                ),
+        },
+        {
+            label: 'Update',
+            icon: RefreshCw,
+            hidden: busy === plugin.name,
+            onClick: () =>
+                void run(plugin.name, () => update(plugin.name), 'Could not update the plugin'),
+        },
+        {
+            label: 'Uninstall',
+            danger: true,
+            onClick: () => setUninstalling(plugin),
+        },
+    ]
 
     return (
         <div className="flex flex-col gap-4">
@@ -190,124 +247,57 @@ const PluginsList: React.FC = () => {
                 {(isLoading || loadFailed || plugins.length > 0) && (
                     <section className="flex flex-col" aria-label="Installed">
                         <SettingsSectionHeading title="Installed" />
-                        <ListBox>
-                            {isLoading ? (
+                        {isLoading ? (
+                            <ListBox>
                                 <ListSkeleton />
-                            ) : loadFailed ? (
+                            </ListBox>
+                        ) : loadFailed ? (
+                            <ListBox>
                                 <EmptyRow>Could not load plugins</EmptyRow>
-                            ) : filtered.length === 0 ? (
+                            </ListBox>
+                        ) : filtered.length === 0 ? (
+                            <ListBox>
                                 <div className={listEmptyClass}>No plugins match</div>
-                            ) : (
-                                <ListRows>
-                                    {filtered.map((plugin) => {
-                                        const missing = plugin.enabled ? missingFor(plugin.env) : []
-                                        return (
-                                            <ListRow
-                                                key={plugin.name}
-                                                onClick={() => toItem('plugins', plugin.name)}
-                                            >
-                                                <span
-                                                    className={cn(!plugin.enabled && 'opacity-50')}
-                                                >
-                                                    <LogoTile
-                                                        logo={logoForPlugin(plugin)}
-                                                        name={plugin.name}
-                                                    />
-                                                </span>
-                                                <span className="flex-1 min-w-0 flex flex-col">
-                                                    <span
-                                                        className={cn(
-                                                            'truncate',
-                                                            plugin.enabled
-                                                                ? 'text-[#D6D5C9]'
-                                                                : 'text-[#7B7A79]'
-                                                        )}
-                                                    >
-                                                        {plugin.name}
-                                                    </span>
-                                                    {/* IN2-A: on a phone the line names the secret */}
-                                                    {isPhone && missing.length > 0 ? (
-                                                        <span className="text-[12px] text-[#E5B567] truncate">
-                                                            {needsSecretsLabel(missing)}
-                                                        </span>
-                                                    ) : (
-                                                        <span className="text-[12px] text-[#7B7A79] truncate">
-                                                            {pluginLine(plugin)}
-                                                        </span>
-                                                    )}
-                                                </span>
-                                                <span className="flex items-center justify-end gap-2 shrink-0">
-                                                    {plugin.name === justInstalled &&
-                                                        missing.length === 0 && (
-                                                            <DoneHint>Installed</DoneHint>
-                                                        )}
-                                                    {!isPhone && missing.length > 0 && (
-                                                        <>
-                                                            <span
-                                                                className="text-[12.5px] text-[#E5B567]"
-                                                                title={missing.join(', ')}
-                                                            >
-                                                                {needsWords(missing)}
-                                                            </span>
-                                                            <SecondaryButton
-                                                                small
-                                                                onClick={() =>
-                                                                    setAddingSecret(missing[0])
-                                                                }
-                                                            >
-                                                                Add secret
-                                                            </SecondaryButton>
-                                                        </>
-                                                    )}
-                                                    {plugin.updateAvailable && (
-                                                        <Pill tone="warn">Update</Pill>
-                                                    )}
-                                                    <Switch
-                                                        checked={plugin.enabled}
-                                                        label={`Turn ${plugin.name} on or off`}
-                                                        onChange={(on) =>
-                                                            void run(
-                                                                plugin.name,
-                                                                () => setEnabled(plugin.name, on),
-                                                                'Could not update the plugin'
-                                                            )
-                                                        }
-                                                    />
+                            </ListBox>
+                        ) : (
+                            <FlatGrid>
+                                {filtered.map((plugin) => {
+                                    const missing = plugin.enabled ? missingFor(plugin.env) : []
+                                    const status = statusOf(plugin, missing)
+                                    const done =
+                                        plugin.name === justInstalled && missing.length === 0
+                                    return (
+                                        <FlatRow
+                                            key={plugin.name}
+                                            label={`Open ${plugin.title}`}
+                                            logo={
+                                                <LogoTile
+                                                    logo={logoForPlugin(plugin)}
+                                                    name={plugin.title}
+                                                    large
+                                                />
+                                            }
+                                            title={plugin.title}
+                                            line={done ? 'Installed' : status.line}
+                                            tone={status.tone}
+                                            dimmed={!plugin.enabled}
+                                            onOpen={() => toItem('plugins', plugin.name)}
+                                            always={busy === plugin.name}
+                                            trailing={
+                                                busy === plugin.name ? (
+                                                    <Spinner />
+                                                ) : (
                                                     <MoreMenu
-                                                        label={`${plugin.name} options`}
-                                                        items={[
-                                                            {
-                                                                label: 'Open',
-                                                                icon: ArrowUpRight,
-                                                                onClick: () =>
-                                                                    toItem('plugins', plugin.name),
-                                                            },
-                                                            {
-                                                                label: 'Update',
-                                                                icon: RefreshCw,
-                                                                hidden: busy === plugin.name,
-                                                                onClick: () =>
-                                                                    void run(
-                                                                        plugin.name,
-                                                                        () => update(plugin.name),
-                                                                        'Could not update the plugin'
-                                                                    ),
-                                                            },
-                                                            {
-                                                                label: 'Uninstall',
-                                                                danger: true,
-                                                                onClick: () =>
-                                                                    setUninstalling(plugin),
-                                                            },
-                                                        ]}
+                                                        label={`${plugin.title} options`}
+                                                        items={pluginMenu(plugin)}
                                                     />
-                                                </span>
-                                            </ListRow>
-                                        )
-                                    })}
-                                </ListRows>
-                            )}
-                        </ListBox>
+                                                )
+                                            }
+                                        />
+                                    )
+                                })}
+                            </FlatGrid>
+                        )}
                     </section>
                 )}
 
@@ -331,7 +321,6 @@ const PluginsList: React.FC = () => {
                         query={query}
                         catalogEmpty={allEntries.length === 0}
                         busy={busy}
-                        missingFor={missingFor}
                         onOpen={setDetails}
                         onInstall={setInstalling}
                     />
@@ -351,15 +340,17 @@ const PluginsList: React.FC = () => {
             />
             <InstallPluginModal
                 entry={installing}
-                secrets={secrets}
-                missing={installing ? missingFor(installing.env) : []}
+                // before the list of secrets is in, every key it needs gets a field
+                missing={
+                    installing ? (secretsReady ? missingFor(installing.env) : installing.env) : []
+                }
                 onClose={() => setInstalling(null)}
-                onConfirm={confirmInstall}
+                onSubmit={installWithSecrets}
             />
             <PluginSecretModal name={addingSecret} onClose={() => setAddingSecret(null)} />
             <ConfirmModal
                 isOpen={uninstalling !== null}
-                title={`Uninstall ${uninstalling?.name ?? ''}?`}
+                title={`Uninstall ${uninstalling?.title ?? ''}?`}
                 body={
                     uninstalling && describeContents(uninstalling)
                         ? `Its ${describeContents(uninstalling)} are removed too.`
@@ -485,8 +476,8 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
         <div className="flex flex-col">
             {back}
             <DetailHeader
-                title={plugin.name}
-                logo={<LogoTile logo={logo} name={plugin.name} large />}
+                title={plugin.title}
+                logo={<LogoTile logo={logo} name={plugin.title} large />}
             >
                 <Switch
                     checked={plugin.enabled}
@@ -648,7 +639,7 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
             <PluginSecretModal name={addingSecret} onClose={() => setAddingSecret(null)} />
             <ConfirmModal
                 isOpen={isUninstalling}
-                title={`Uninstall ${plugin.name}?`}
+                title={`Uninstall ${plugin.title}?`}
                 body={
                     describeContents(plugin)
                         ? `Its ${describeContents(plugin)} are removed too.`

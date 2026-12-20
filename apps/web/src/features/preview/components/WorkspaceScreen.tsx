@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal } from 'lucide-react'
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useShallow } from 'zustand/react/shallow'
 
 import { ArtifactsWorkspace } from './ArtifactsWorkspace'
 import { ChangesWorkspace } from './ChangesWorkspace'
@@ -26,6 +27,7 @@ import { OutOfCreditsModal } from '@/features/billing/components/OutOfCreditsMod
 import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
 import { isBlockedByCredits, isLowOnCredits } from '@/features/billing/lib/creditsBlock'
 import { ChatThread as ChatSidebar } from '@/features/chat/components/ChatThread'
+import { useChatDraft } from '@/features/chat/lib/chatDraft'
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { useModelSelection } from '@/features/home/model-selection'
 import { MobileIconButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
@@ -34,12 +36,17 @@ import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useMobileWorkspaceTabs } from '@/features/preview/hooks/useMobileWorkspaceTabs'
 import { useOpenWorkspaceOnRequest } from '@/features/preview/hooks/useOpenWorkspaceOnRequest'
+import { usePrefetchPullRequest } from '@/features/preview/hooks/usePullRequestReview'
 import {
     useArtifactsCount,
     useOpenArtifactFromLink,
 } from '@/features/preview/hooks/useSessionArtifacts'
 import { useSessionMachine } from '@/features/preview/hooks/useSessionMachine'
 import { useSessionMenu } from '@/features/preview/hooks/useSessionMenu'
+import {
+    pullRequestListOf,
+    useSessionPullRequests,
+} from '@/features/preview/hooks/useSessionPullRequests'
 import { useSessionTabTitle } from '@/features/preview/hooks/useSessionTabTitle'
 import { useWorkspaceScreenController } from '@/features/preview/hooks/useWorkspaceScreenController'
 import {
@@ -70,7 +77,7 @@ const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string }> = {
     desktop: { label: 'Computer' },
     editor: { label: 'Editor' },
     shell: { label: 'Terminal' },
-    pull_requests: { label: 'PR' },
+    pull_requests: { label: 'Pull requests' },
 }
 
 /** how long a hidden workspace panel takes to leave (WK2-B); the chat widens in the same time */
@@ -85,6 +92,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     onOpenFile,
 }) => {
     const navigate = useNavigate()
+    // one shallow selector: this re-renders when one of these changes, not on every store write
     const {
         messages,
         generatedFiles,
@@ -105,7 +113,29 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         isAuthenticated,
         showOutOfCreditsModal,
         setShowOutOfCreditsModal,
-    } = useAppStore()
+    } = useAppStore(
+        useShallow((s) => ({
+            messages: s.messages,
+            generatedFiles: s.generatedFiles,
+            currentGenerationFilePaths: s.currentGenerationFilePaths,
+            activeGeneratedFilePath: s.activeGeneratedFilePath,
+            generationPhase: s.generationPhase,
+            activeOperation: s.activeOperation,
+            isGenerating: s.isGenerating,
+            activeProjectName: s.activeProjectName,
+            activeProjectId: s.activeProjectId,
+            projectVersions: s.projectVersions,
+            activeProjectVersionId: s.activeProjectVersionId,
+            isProjectOpening: s.isProjectOpening,
+            previewSession: s.previewSession,
+            previewSessionError: s.previewSessionError,
+            importState: s.importState,
+            projectType: s.projectType,
+            isAuthenticated: s.isAuthenticated,
+            showOutOfCreditsModal: s.showOutOfCreditsModal,
+            setShowOutOfCreditsModal: s.setShowOutOfCreditsModal,
+        }))
+    )
 
     const activeFilesToDisplay = React.useMemo(() => {
         if (!currentGenerationFilePaths || currentGenerationFilePaths.length === 0)
@@ -187,12 +217,10 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const {
         activeTab,
         setActiveTab,
-        editPrompt,
         setEditPrompt,
         isApplyingEdit,
         isChatSidebarCollapsed,
         setIsChatSidebarCollapsed,
-        executionTime,
         iframeRef,
         handleIframeMessage,
         handleApplyEdit,
@@ -286,9 +314,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             const digit = /^Digit([1-6])$/.exec(event.code)
             if (!digit) return
             const index = Number(digit[1]) - 1
-            const tab =
-                BASE_TAB_DEFS[index]?.id ??
-                (useAppStore.getState().pullRequest ? ('pull_requests' as const) : null)
+            // T1-A: the sixth tab is always Pull requests
+            const tab = BASE_TAB_DEFS[index]?.id ?? ('pull_requests' as const)
             if (!tab || !projectId) return
             event.preventDefault()
             rememberSessionTab(projectId, tab)
@@ -385,10 +412,10 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     // the Editor's "Add to chat": the lines go after what is already typed
     const handleAddToChat = React.useCallback(
         (text: string) => {
-            const typed = editPrompt.trimEnd()
+            const typed = useChatDraft.getState().draft.trimEnd()
             setEditPrompt(typed ? `${typed} ${text} ` : `${text} `)
         },
-        [editPrompt, setEditPrompt]
+        [setEditPrompt]
     )
     // the phone's Editor: the lines go in the prompt box, and the phone shows the chat
     const handleMobileAddToChat = React.useCallback(
@@ -466,9 +493,15 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const realPullRequest = realPullRequestOf(storedPullRequest, currentSession)
     const mobilePrUrl = realPullRequest?.url ?? null
     const mobilePrLabel = mobilePrUrl ? `#${realPullRequest?.number}` : null
-    // PH1-B: the PR tab is there while the session has a pull request; else Chat shows
-    const shownMobileTabs = mobileTabs.filter(
-        ({ id }) => id !== 'pull_requests' || Boolean(realPullRequest)
+    // T1-A: the PR tab is always there, "Pull requests" with the count of the session's
+    // pull requests (T2-B)
+    const prListQuery = useSessionPullRequests(projectId || undefined)
+    const pullRequestCount = pullRequestListOf(prListQuery.data, storedPullRequest).length
+    usePrefetchPullRequest(projectId || undefined, pullRequestCount > 0)
+    const shownMobileTabs = mobileTabs.map((tab) =>
+        tab.id === 'pull_requests'
+            ? { ...tab, count: pullRequestCount > 0 ? String(pullRequestCount) : null }
+            : tab
     )
     const shownMobileTab: MobileWorkspaceTab = shownMobileTabs.some(
         ({ id }) => id === mobileActiveTab
@@ -490,28 +523,17 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const mobilePushedBranch = offeredPushedBranch(storedPullRequest, currentSession)
     const createMobilePullRequest = useCreatePullRequest(projectId)
 
-    // the pull request of a session on a repository (or its pushed branch), read when the
-    // session opens, so the pull request tab and "Create pull request" show without a run
-    const hasRepository = Boolean(currentSession?.githubRepoName)
+    // the pull request of the session (or its pushed branch), read when the session opens
+    // (prListQuery above), so the PR chip and "Create pull request" show without a run. a
+    // live update from a run is newer than this read
+    const prListData = prListQuery.data
     React.useEffect(() => {
-        if (!projectId || !hasRepository) return
-        let isCurrent = true
-        sessionAPI
-            .getSessionPullRequests(projectId)
-            .then((res) => {
-                const store = useAppStore.getState()
-                // a live update from a run is newer than this read
-                if (!isCurrent || store.pullRequest) return
-                const next = toStoredPullRequest(res)
-                if (next) store.setPullRequest(next)
-            })
-            .catch((error: unknown) => {
-                console.warn('[WorkspaceScreen] could not read the pull request', error)
-            })
-        return () => {
-            isCurrent = false
-        }
-    }, [projectId, hasRepository])
+        if (!prListData) return
+        const store = useAppStore.getState()
+        if (store.pullRequest) return
+        const next = toStoredPullRequest(prListData)
+        if (next) store.setPullRequest(next)
+    }, [prListData])
 
     const handleSaveMobileTitle = async (nextTitle: string) => {
         const trimmed = nextTitle.trim()
@@ -607,64 +629,298 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const mobileTitle = displayProjectName || 'New session'
     // a pinned session shows a pin after its title in the header; a click unpins (P5-A)
     const onUnpin = mobileMenu.isPinned && mobileMenu.sessionData ? mobileMenu.togglePin : undefined
+    // the phone header says the agent works (green) or waits for an answer (amber), the same
+    // colours as Running and Needs answer in the session lists
+    const mobileRunState: 'running' | 'needs-answer' | null = isGenerating
+        ? 'running'
+        : currentSession?.needsAnswer
+          ? 'needs-answer'
+          : null
+    const mobileRunDot = mobileRunState && (
+        <span
+            data-testid="mobile-run-dot"
+            role="status"
+            aria-label={mobileRunState === 'running' ? 'Running' : 'Needs answer'}
+            className={cn(
+                'w-1.5 h-1.5 rounded-full shrink-0',
+                mobileRunState === 'running'
+                    ? 'bg-[#4ADE80] motion-safe:animate-pulse'
+                    : 'bg-[#E5B567]'
+            )}
+        />
+    )
 
     return (
         <div className="w-full h-full bg-black text-white font-sans overflow-hidden relative">
-            {/* Mobile View */}
-            <div className="md:hidden flex h-full min-h-0 flex-col bg-[#141414]">
-                <MobileTopBar
-                    title={
-                        onUnpin ? (
-                            <span className="inline-flex max-w-full items-center justify-center gap-0.5 align-middle">
-                                <span className="min-w-0 truncate">{mobileTitle}</span>
-                                <HeaderPinButton onUnpin={onUnpin} isPhone />
+            {/* one layout is built: CSS alone hid the other, which still ran its chat, its
+                tabs and a second computer stream */}
+            {isPhone && (
+                <div className="md:hidden flex h-full min-h-0 flex-col bg-[#141414]">
+                    <MobileTopBar
+                        busy={isGenerating}
+                        title={
+                            <span className="inline-flex max-w-full items-center justify-center gap-1.5 align-middle">
+                                {mobileRunDot}
+                                <span className="min-w-0 inline-flex items-center gap-0.5">
+                                    <span className="min-w-0 truncate">{mobileTitle}</span>
+                                    {onUnpin && <HeaderPinButton onUnpin={onUnpin} isPhone />}
+                                </span>
                             </span>
-                        ) : (
-                            mobileTitle
-                        )
-                    }
-                    right={
-                        <MobileIconButton
-                            label="Session actions"
-                            onClick={() => {
-                                mobileMenu.onMenuOpen()
-                                setIsMobileActionsOpen(true)
-                            }}
-                        >
-                            <MoreHorizontal className="w-[18px] h-[18px]" />
-                        </MobileIconButton>
-                    }
-                />
-
-                {/* Mobile Tabs Bar directly below Header: "+" adds Editor or Terminal */}
-                <MobileWorkspaceTabBar
-                    tabs={shownMobileTabs}
-                    activeTab={shownMobileTab}
-                    labelOf={(id) =>
-                        id === 'pull_requests' && realPullRequest?.number
-                            ? `PR #${realPullRequest.number}`
-                            : MOBILE_WORKSPACE_TABS[id].label
-                    }
-                    // AS1-B: a tap on Computer only shows it (a paused computer shows Resume)
-                    onSelect={setMobileActiveTab}
-                    addedTabs={mobileAddedTabs}
-                    addableTabs={mobileAddableTabs}
-                    onAdd={addMobileTab}
-                    onRemove={removeMobileTab}
-                    live={mobileComputerLive ? { desktop: true } : undefined}
-                />
-
-                {/* Mobile Workspace Content Area: the tabs take the chat's background on a phone */}
-                <div className="flex-1 min-h-0 overflow-hidden relative [--ws-bg:#141414]">
-                    {/* Chat Tab */}
-                    <div
-                        className={
-                            shownMobileTab === 'chat' ? 'h-full min-h-0' : 'hidden h-full min-h-0'
                         }
-                    >
+                        right={
+                            <MobileIconButton
+                                label="Session actions"
+                                onClick={() => {
+                                    mobileMenu.onMenuOpen()
+                                    setIsMobileActionsOpen(true)
+                                }}
+                            >
+                                <MoreHorizontal className="w-[18px] h-[18px]" />
+                            </MobileIconButton>
+                        }
+                    />
+
+                    {/* Mobile Tabs Bar directly below Header: "+" adds Editor or Terminal */}
+                    <MobileWorkspaceTabBar
+                        tabs={shownMobileTabs}
+                        activeTab={shownMobileTab}
+                        labelOf={(id) => MOBILE_WORKSPACE_TABS[id].label}
+                        // AS1-B: a tap on Computer only shows it (a paused computer shows Resume)
+                        onSelect={setMobileActiveTab}
+                        addedTabs={mobileAddedTabs}
+                        addableTabs={mobileAddableTabs}
+                        onAdd={addMobileTab}
+                        onRemove={removeMobileTab}
+                        // the Chat tab gets the dot too while the agent works and another tab shows
+                        live={{
+                            desktop: mobileComputerLive,
+                            chat: isGenerating && shownMobileTab !== 'chat',
+                        }}
+                    />
+
+                    {/* Mobile Workspace Content Area: the tabs take the chat's background on a phone */}
+                    <div className="flex-1 min-h-0 overflow-hidden relative [--ws-bg:#141414]">
+                        {/* Chat Tab */}
+                        <div
+                            className={
+                                shownMobileTab === 'chat'
+                                    ? 'h-full min-h-0'
+                                    : 'hidden h-full min-h-0'
+                            }
+                        >
+                            <ChatSidebar
+                                notice={lowCreditsNotice}
+                                mode="mobile"
+                                messages={messages}
+                                onPromptSubmit={(prompt, options) => {
+                                    if (isOutOfCredits) return
+                                    void onPromptSubmit(prompt, options)
+                                }}
+                                onBack={handleTriggerExit}
+                                isGenerating={isGenerating}
+                                handleApplyEdit={() => {
+                                    void handleApplyEdit()
+                                }}
+                                isApplyingEdit={isApplyingEdit}
+                                isCollapsed={false}
+                                onClose={() => {}}
+                                projectName={displayProjectName}
+                                generatedFiles={activeFilesToDisplay}
+                                projectType={projectType}
+                                onOpenFile={handleOpenFileWrapper}
+                                projectId={projectId}
+                                activeVersionId={activeVersionId}
+                                isAuthenticated={isAuthenticated}
+                            />
+                        </div>
+
+                        {/* Changes Tab */}
+                        {shownMobileTab === 'changes' && (
+                            <div className="h-full min-h-0 flex flex-col">
+                                <PanelErrorBoundary resetKey={projectId}>
+                                    <ChangesWorkspace
+                                        key={projectId ?? 'none'}
+                                        focus={mobileChangesFocus}
+                                        onFocusApplied={onMobileChangesFocusApplied}
+                                    />
+                                </PanelErrorBoundary>
+                            </div>
+                        )}
+
+                        {/* Desktop Tab */}
+                        <div
+                            className={
+                                shownMobileTab === 'desktop'
+                                    ? 'h-full min-h-0 flex flex-col'
+                                    : 'hidden h-full min-h-0 flex flex-col'
+                            }
+                        >
+                            <div className="flex-1 min-h-0 relative">
+                                <PanelErrorBoundary resetKey={projectId}>
+                                    <DesktopWorkspace
+                                        key={projectId ?? 'none'}
+                                        sessionId={
+                                            projectId || previewSession?.previewId || undefined
+                                        }
+                                        isGenerating={isGenerating}
+                                        iframeRef={iframeRef}
+                                        previewUrl={previewSession?.previewUrl}
+                                        previewState={previewSession?.state ?? null}
+                                        previewError={previewSession?.lastError ?? null}
+                                        previewSessionError={
+                                            importState.status === 'failed'
+                                                ? importState.message || 'Import failed'
+                                                : previewSessionError
+                                        }
+                                        projectType={projectType}
+                                        projectId={projectId}
+                                        isVisible={shownMobileTab === 'desktop'}
+                                        machineStatus={machine.status}
+                                        onResume={handleResume}
+                                        isResuming={machine.isResuming}
+                                        onAskAgent={handleAskAgent}
+                                    />
+                                </PanelErrorBoundary>
+                            </div>
+                        </div>
+
+                        {shownMobileTab === 'shell' && (
+                            <div className="h-full min-h-0 flex flex-col">
+                                <PanelErrorBoundary resetKey={projectId}>
+                                    <TerminalWorkspace
+                                        key={projectId ?? 'none'}
+                                        previewSessionId={projectId || previewSession?.previewId}
+                                        machineStatus={machine.status}
+                                        onResume={handleResume}
+                                        isResuming={machine.isResuming}
+                                        onAddToChat={handleMobileAddToChat}
+                                    />
+                                </PanelErrorBoundary>
+                            </div>
+                        )}
+
+                        {/* the Editor stays mounted while added, so unsaved text is kept */}
+                        {mobileAddedTabs.includes('editor') && (
+                            <div
+                                className={
+                                    shownMobileTab === 'editor'
+                                        ? 'h-full min-h-0 flex flex-col'
+                                        : 'hidden h-full min-h-0 flex flex-col'
+                                }
+                            >
+                                <PanelErrorBoundary resetKey={projectId}>
+                                    <LazyEditorWorkspace
+                                        key={projectId ?? 'none'}
+                                        sessionId={
+                                            projectId || previewSession?.previewId || undefined
+                                        }
+                                        request={mobileEditorRequest}
+                                        isVisible={shownMobileTab === 'editor'}
+                                        machineStatus={machine.status}
+                                        onResume={handleResume}
+                                        isResuming={machine.isResuming}
+                                        onAddToChat={handleMobileAddToChat}
+                                    />
+                                </PanelErrorBoundary>
+                            </div>
+                        )}
+
+                        {shownMobileTab === 'artifacts' && (
+                            <div className="h-full min-h-0 flex flex-col">
+                                <PanelErrorBoundary resetKey={projectId}>
+                                    <ArtifactsWorkspace
+                                        key={projectId ?? 'none'}
+                                        sessionId={projectId || undefined}
+                                        request={mobileArtifactRequest}
+                                        onRequestApplied={onMobileArtifactRequestApplied}
+                                        onAskAgent={handleAskAgent}
+                                        isWorking={isGenerating || isApplyingEdit}
+                                    />
+                                </PanelErrorBoundary>
+                            </div>
+                        )}
+
+                        {shownMobileTab === 'pull_requests' && (
+                            <div className="h-full min-h-0 flex flex-col">
+                                <PanelErrorBoundary resetKey={projectId}>
+                                    <PullRequestsWorkspace
+                                        key={projectId ?? 'none'}
+                                        sessionId={
+                                            projectId || previewSession?.previewId || undefined
+                                        }
+                                        branch={currentSession?.prBranch}
+                                        onSendToChat={handleSendToChat}
+                                    />
+                                </PanelErrorBoundary>
+                            </div>
+                        )}
+                    </div>
+
+                    <MobileSessionActionsSheet
+                        isOpen={isMobileActionsOpen}
+                        onClose={() => setIsMobileActionsOpen(false)}
+                        title={displayProjectName || 'New session'}
+                        tag={sessionTag || null}
+                        prLabel={mobilePrLabel}
+                        onOpenPullRequest={handleOpenMobilePullRequest}
+                        onCreatePullRequest={
+                            mobilePushedBranch
+                                ? () => void createMobilePullRequest.create()
+                                : undefined
+                        }
+                        isCreatingPullRequest={createMobilePullRequest.isPending}
+                        createPullRequestError={createMobilePullRequest.error}
+                        onRename={(nextTitle) => {
+                            void handleSaveMobileTitle(nextTitle)
+                        }}
+                        onSaveTags={(tags) => {
+                            void handleSaveMobileTag(tags)
+                        }}
+                        isSavingTags={isMobileUpdatingTag}
+                        isArchived={isMobileArchived}
+                        onToggleArchive={() => {
+                            void handleToggleMobileArchive()
+                        }}
+                        isPinned={mobileMenu.isPinned}
+                        onTogglePin={mobileMenu.sessionData ? mobileMenu.togglePin : undefined}
+                        isLinkCopied={mobileMenu.isLinkCopied}
+                        onCopyLink={mobileMenu.copyLink}
+                        onNewInRepo={mobileMenu.onNewInRepo}
+                        onInsights={() => mobileMenu.openDialog('insights')}
+                        onFeedback={() => mobileMenu.openDialog('feedback')}
+                        onReport={() => mobileMenu.openDialog('report')}
+                        onStop={mobileMenu.canStop ? mobileMenu.stopSession : undefined}
+                        stopError={mobileMenu.stopError}
+                        onDelete={mobileMenu.sessionData ? mobileMenu.openDelete : undefined}
+                    />
+                    {mobileMenu.modals}
+                </div>
+            )}
+
+            {!isPhone && (
+                <div className="hidden md:flex flex-col w-full h-full overflow-hidden relative bg-[#141414]">
+                    {/* chat column (title, tag, ⋯ on top) | workspace column (tabs on top) */}
+                    <div className="flex-1 flex w-full min-h-0 overflow-hidden relative">
                         <ChatSidebar
                             notice={lowCreditsNotice}
-                            mode="mobile"
+                            header={
+                                <WorkspaceHeader
+                                    projectName={displayProjectName}
+                                    projectId={projectId}
+                                    versions={versions}
+                                    activeVersionId={activeVersionId}
+                                    isVersionLoading={isVersionLoading}
+                                    onSelectVersion={onSelectVersion}
+                                    isSidebarCollapsed={isChatSidebarCollapsed}
+                                    onToggleSidebar={() =>
+                                        setIsChatSidebarCollapsed(!isChatSidebarCollapsed)
+                                    }
+                                    isPreviewCollapsed={isPreviewPanelCollapsed}
+                                    onTogglePreview={togglePreviewPanel}
+                                    sessionTag={sessionTag}
+                                    onUnpin={onUnpin}
+                                />
+                            }
                             messages={messages}
                             onPromptSubmit={(prompt, options) => {
                                 if (isOutOfCredits) return
@@ -672,313 +928,117 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             }}
                             onBack={handleTriggerExit}
                             isGenerating={isGenerating}
-                            executionTime={executionTime}
-                            editPrompt={editPrompt}
-                            setEditPrompt={setEditPrompt}
                             handleApplyEdit={() => {
                                 void handleApplyEdit()
                             }}
                             isApplyingEdit={isApplyingEdit}
-                            isCollapsed={false}
-                            onClose={() => {}}
+                            isCollapsed={isChatSidebarCollapsed}
+                            onClose={() => setIsChatSidebarCollapsed(true)}
                             projectName={displayProjectName}
                             generatedFiles={activeFilesToDisplay}
                             projectType={projectType}
                             onOpenFile={handleOpenFileWrapper}
                             projectId={projectId}
+                            customWidth={chatWidth}
+                            isDragging={isResizingChat}
+                            isPreviewCollapsed={isPreviewPanelCollapsed}
+                            onTogglePreview={togglePreviewPanel}
                             activeVersionId={activeVersionId}
                             isAuthenticated={isAuthenticated}
                         />
-                    </div>
 
-                    {/* Changes Tab */}
-                    {shownMobileTab === 'changes' && (
-                        <div className="h-full min-h-0 flex flex-col">
-                            <PanelErrorBoundary resetKey={projectId}>
-                                <ChangesWorkspace
-                                    focus={mobileChangesFocus}
-                                    onFocusApplied={onMobileChangesFocusApplied}
-                                />
-                            </PanelErrorBoundary>
-                        </div>
-                    )}
+                        {/* Resizer Handle */}
+                        {!isChatSidebarCollapsed && !isPreviewPanelCollapsed && (
+                            // P1-B: the gap before the workspace panel is the handle. MO11-B: its
+                            // whole line turns light under the mouse, and a double click sets
+                            // the split back to 45%
+                            <div
+                                onMouseDown={handleResizeMouseDown}
+                                onDoubleClick={() => setChatWidth(undefined)}
+                                data-testid="chat-resizer"
+                                className="w-2 cursor-col-resize h-full flex items-stretch justify-center shrink-0 z-30 group select-none"
+                                title="Drag to resize, double-click to reset"
+                            >
+                                <div className="my-3 w-px rounded-full bg-transparent group-hover:w-[2px] group-hover:bg-[#5A5A5E] group-active:w-[2px] group-active:bg-[#8E8D8C] transition-[background-color,width] duration-100" />
+                            </div>
+                        )}
 
-                    {/* Desktop Tab */}
-                    <div
-                        className={
-                            shownMobileTab === 'desktop'
-                                ? 'h-full min-h-0 flex flex-col'
-                                : 'hidden h-full min-h-0 flex flex-col'
-                        }
-                    >
-                        <div className="flex-1 min-h-0 relative">
-                            <PanelErrorBoundary resetKey={projectId}>
-                                <DesktopWorkspace
-                                    sessionId={previewSession?.previewId || projectId || undefined}
-                                    isGenerating={isGenerating}
-                                    iframeRef={iframeRef}
-                                    previewUrl={previewSession?.previewUrl}
-                                    previewState={previewSession?.state ?? null}
-                                    previewError={previewSession?.lastError ?? null}
-                                    previewSessionError={
-                                        importState.status === 'failed'
-                                            ? importState.message || 'Import failed'
-                                            : previewSessionError
-                                    }
-                                    projectType={projectType}
-                                    projectId={projectId}
-                                    isVisible={shownMobileTab === 'desktop'}
-                                    machineStatus={machine.status}
-                                    onResume={handleResume}
-                                    isResuming={machine.isResuming}
-                                    onAskAgent={handleAskAgent}
-                                />
-                            </PanelErrorBoundary>
-                        </div>
-                    </div>
+                        {/* Fullscreen overlay to capture mouse movements smoothly during resizing */}
+                        {isResizingChat && (
+                            <div className="fixed inset-0 z-[9999] cursor-col-resize select-none bg-transparent" />
+                        )}
 
-                    {shownMobileTab === 'shell' && (
-                        <div className="h-full min-h-0 flex flex-col">
-                            <PanelErrorBoundary resetKey={projectId}>
-                                <TerminalWorkspace
-                                    previewSessionId={previewSession?.previewId || projectId}
-                                    machineStatus={machine.status}
-                                    onResume={handleResume}
-                                    isResuming={machine.isResuming}
-                                    onAddToChat={handleMobileAddToChat}
-                                />
-                            </PanelErrorBoundary>
-                        </div>
-                    )}
-
-                    {/* the Editor stays mounted while added, so unsaved text is kept */}
-                    {mobileAddedTabs.includes('editor') && (
-                        <div
-                            className={
-                                shownMobileTab === 'editor'
-                                    ? 'h-full min-h-0 flex flex-col'
-                                    : 'hidden h-full min-h-0 flex flex-col'
-                            }
-                        >
-                            <PanelErrorBoundary resetKey={projectId}>
-                                <LazyEditorWorkspace
-                                    sessionId={previewSession?.previewId || projectId || undefined}
-                                    request={mobileEditorRequest}
-                                    isVisible={shownMobileTab === 'editor'}
-                                    machineStatus={machine.status}
-                                    onResume={handleResume}
-                                    isResuming={machine.isResuming}
-                                    onAddToChat={handleMobileAddToChat}
-                                />
-                            </PanelErrorBoundary>
-                        </div>
-                    )}
-
-                    {shownMobileTab === 'artifacts' && (
-                        <div className="h-full min-h-0 flex flex-col">
-                            <PanelErrorBoundary resetKey={projectId}>
-                                <ArtifactsWorkspace
-                                    sessionId={projectId || undefined}
-                                    request={mobileArtifactRequest}
-                                    onRequestApplied={onMobileArtifactRequestApplied}
-                                    onAskAgent={handleAskAgent}
-                                    isWorking={isGenerating || isApplyingEdit}
-                                />
-                            </PanelErrorBoundary>
-                        </div>
-                    )}
-
-                    {shownMobileTab === 'pull_requests' && (
-                        <div className="h-full min-h-0 flex flex-col">
-                            <PanelErrorBoundary resetKey={projectId}>
-                                <PullRequestsWorkspace
-                                    sessionId={previewSession?.previewId || projectId || undefined}
-                                    branch={currentSession?.prBranch}
-                                    onSendToChat={handleSendToChat}
-                                />
-                            </PanelErrorBoundary>
-                        </div>
-                    )}
-                </div>
-
-                <MobileSessionActionsSheet
-                    isOpen={isMobileActionsOpen}
-                    onClose={() => setIsMobileActionsOpen(false)}
-                    title={displayProjectName || 'New session'}
-                    tag={sessionTag || null}
-                    prLabel={mobilePrLabel}
-                    onOpenPullRequest={handleOpenMobilePullRequest}
-                    onCreatePullRequest={
-                        mobilePushedBranch ? () => void createMobilePullRequest.create() : undefined
-                    }
-                    isCreatingPullRequest={createMobilePullRequest.isPending}
-                    createPullRequestError={createMobilePullRequest.error}
-                    onRename={(nextTitle) => {
-                        void handleSaveMobileTitle(nextTitle)
-                    }}
-                    onSaveTags={(tags) => {
-                        void handleSaveMobileTag(tags)
-                    }}
-                    isSavingTags={isMobileUpdatingTag}
-                    isArchived={isMobileArchived}
-                    onToggleArchive={() => {
-                        void handleToggleMobileArchive()
-                    }}
-                    isPinned={mobileMenu.isPinned}
-                    onTogglePin={mobileMenu.sessionData ? mobileMenu.togglePin : undefined}
-                    isLinkCopied={mobileMenu.isLinkCopied}
-                    onCopyLink={mobileMenu.copyLink}
-                    onNewInRepo={mobileMenu.onNewInRepo}
-                    onInsights={() => mobileMenu.openDialog('insights')}
-                    onFeedback={() => mobileMenu.openDialog('feedback')}
-                    onReport={() => mobileMenu.openDialog('report')}
-                    onStop={mobileMenu.canStop ? mobileMenu.stopSession : undefined}
-                    stopError={mobileMenu.stopError}
-                    onDelete={mobileMenu.sessionData ? mobileMenu.openDelete : undefined}
-                />
-                {mobileMenu.modals}
-            </div>
-
-            <div className="hidden md:flex flex-col w-full h-full overflow-hidden relative bg-[#141414]">
-                {/* chat column (title, tag, ⋯ on top) | workspace column (tabs on top) */}
-                <div className="flex-1 flex w-full min-h-0 overflow-hidden relative">
-                    <ChatSidebar
-                        notice={lowCreditsNotice}
-                        header={
-                            <WorkspaceHeader
-                                projectName={displayProjectName}
-                                projectId={projectId}
-                                versions={versions}
-                                activeVersionId={activeVersionId}
-                                isVersionLoading={isVersionLoading}
-                                onSelectVersion={onSelectVersion}
-                                isSidebarCollapsed={isChatSidebarCollapsed}
-                                onToggleSidebar={() =>
-                                    setIsChatSidebarCollapsed(!isChatSidebarCollapsed)
+                        {(!isPreviewPanelCollapsed || leavingPanelWidth !== null) && (
+                            // WK2-B: the panel fades and moves 14 px in the 200 ms the chat
+                            // takes to change its width
+                            <div
+                                key={panelKey}
+                                ref={panelRef}
+                                data-testid="workspace-panel-frame"
+                                data-leaving={isPreviewPanelCollapsed ? 'true' : undefined}
+                                className={cn(
+                                    'flex min-w-0 min-h-0',
+                                    isPreviewPanelCollapsed
+                                        ? 'absolute inset-y-0 right-0 z-[25] pointer-events-none animate-workspace-panel-out'
+                                        : 'flex-1 animate-workspace-panel-in'
+                                )}
+                                style={
+                                    isPreviewPanelCollapsed && leavingPanelWidth !== null
+                                        ? { width: leavingPanelWidth }
+                                        : undefined
                                 }
-                                isPreviewCollapsed={isPreviewPanelCollapsed}
-                                onTogglePreview={togglePreviewPanel}
-                                sessionTag={sessionTag}
-                                onUnpin={onUnpin}
-                            />
-                        }
-                        messages={messages}
-                        onPromptSubmit={(prompt, options) => {
-                            if (isOutOfCredits) return
-                            void onPromptSubmit(prompt, options)
-                        }}
-                        onBack={handleTriggerExit}
-                        isGenerating={isGenerating}
-                        executionTime={executionTime}
-                        editPrompt={editPrompt}
-                        setEditPrompt={setEditPrompt}
-                        handleApplyEdit={() => {
-                            void handleApplyEdit()
-                        }}
-                        isApplyingEdit={isApplyingEdit}
-                        isCollapsed={isChatSidebarCollapsed}
-                        onClose={() => setIsChatSidebarCollapsed(true)}
-                        projectName={displayProjectName}
-                        generatedFiles={activeFilesToDisplay}
-                        projectType={projectType}
-                        onOpenFile={handleOpenFileWrapper}
-                        projectId={projectId}
-                        customWidth={chatWidth}
-                        isDragging={isResizingChat}
-                        isPreviewCollapsed={isPreviewPanelCollapsed}
-                        onTogglePreview={togglePreviewPanel}
-                        activeVersionId={activeVersionId}
-                        isAuthenticated={isAuthenticated}
-                    />
-
-                    {/* Resizer Handle */}
-                    {!isChatSidebarCollapsed && !isPreviewPanelCollapsed && (
-                        // P1-B: the gap before the workspace panel is the handle. MO11-B: its
-                        // whole line turns light under the mouse, and a double click sets
-                        // the split back to 45%
-                        <div
-                            onMouseDown={handleResizeMouseDown}
-                            onDoubleClick={() => setChatWidth(undefined)}
-                            data-testid="chat-resizer"
-                            className="w-2 cursor-col-resize h-full flex items-stretch justify-center shrink-0 z-30 group select-none"
-                            title="Drag to resize, double-click to reset"
-                        >
-                            <div className="my-3 w-px rounded-full bg-transparent group-hover:w-[2px] group-hover:bg-[#5A5A5E] group-active:w-[2px] group-active:bg-[#8E8D8C] transition-[background-color,width] duration-100" />
-                        </div>
-                    )}
-
-                    {/* Fullscreen overlay to capture mouse movements smoothly during resizing */}
-                    {isResizingChat && (
-                        <div className="fixed inset-0 z-[9999] cursor-col-resize select-none bg-transparent" />
-                    )}
-
-                    {(!isPreviewPanelCollapsed || leavingPanelWidth !== null) && (
-                        // WK2-B: the panel fades and moves 14 px in the 200 ms the chat
-                        // takes to change its width
-                        <div
-                            key={panelKey}
-                            ref={panelRef}
-                            data-testid="workspace-panel-frame"
-                            data-leaving={isPreviewPanelCollapsed ? 'true' : undefined}
-                            className={cn(
-                                'flex min-w-0 min-h-0',
-                                isPreviewPanelCollapsed
-                                    ? 'absolute inset-y-0 right-0 z-[25] pointer-events-none animate-workspace-panel-out'
-                                    : 'flex-1 animate-workspace-panel-in'
-                            )}
-                            style={
-                                isPreviewPanelCollapsed && leavingPanelWidth !== null
-                                    ? { width: leavingPanelWidth }
-                                    : undefined
-                            }
-                        >
-                            <PanelErrorBoundary resetKey={projectId} className="flex-1 min-w-0">
-                                <WorkspaceScreenMainContent
-                                    activeTab={activeTab}
-                                    setActiveTab={setActiveTab}
-                                    headerActions={
-                                        <WorkspaceHeaderActions
-                                            projectId={projectId}
-                                            isPreviewCollapsed={isPreviewPanelCollapsed}
-                                            onTogglePreview={togglePreviewPanel}
-                                            part="status"
-                                        />
-                                    }
-                                    isPreviewCollapsed={isPreviewPanelCollapsed}
-                                    onTogglePreview={togglePreviewPanel}
-                                    onOpenInNewTab={handleOpenInNewTab}
-                                    onBack={handleTriggerExit}
-                                    generatedFiles={activeFilesToDisplay}
-                                    activeGeneratedFilePath={activeGeneratedFilePath}
-                                    isGenerating={isGenerating}
-                                    iframeRef={iframeRef}
-                                    onIframeMessage={handleIframeMessage}
-                                    showStructureOnly={showStructureOnly}
-                                    projectName={projectName}
-                                    projectId={projectId}
-                                    sessionBranch={currentSession?.prBranch}
-                                    versions={versions}
-                                    activeVersionId={activeVersionId}
-                                    isVersionLoading={isVersionLoading}
-                                    onSelectVersion={onSelectVersion}
-                                    previewSession={previewSession}
-                                    previewSessionError={
-                                        importState.status === 'failed'
-                                            ? importState.message || 'Import failed'
-                                            : previewSessionError
-                                    }
-                                    projectType={projectType}
-                                    onRefresh={handleRefreshPreview}
-                                    onAskAgent={handleAskAgent}
-                                    onAddToChat={handleAddToChat}
-                                    onSendToChat={handleSendToChat}
-                                    isChatCollapsed={isChatSidebarCollapsed}
-                                />
-                            </PanelErrorBoundary>
-                        </div>
-                    )}
+                            >
+                                <PanelErrorBoundary resetKey={projectId} className="flex-1 min-w-0">
+                                    {/* built again for each session: no tab keeps the state of the
+                                    session open before */}
+                                    <WorkspaceScreenMainContent
+                                        key={projectId ?? 'none'}
+                                        activeTab={activeTab}
+                                        setActiveTab={setActiveTab}
+                                        headerActions={
+                                            <WorkspaceHeaderActions
+                                                projectId={projectId}
+                                                isPreviewCollapsed={isPreviewPanelCollapsed}
+                                                onTogglePreview={togglePreviewPanel}
+                                                part="status"
+                                            />
+                                        }
+                                        isPreviewCollapsed={isPreviewPanelCollapsed}
+                                        onTogglePreview={togglePreviewPanel}
+                                        onOpenInNewTab={handleOpenInNewTab}
+                                        onBack={handleTriggerExit}
+                                        generatedFiles={activeFilesToDisplay}
+                                        activeGeneratedFilePath={activeGeneratedFilePath}
+                                        isGenerating={isGenerating}
+                                        iframeRef={iframeRef}
+                                        onIframeMessage={handleIframeMessage}
+                                        showStructureOnly={showStructureOnly}
+                                        projectName={projectName}
+                                        projectId={projectId}
+                                        sessionBranch={currentSession?.prBranch}
+                                        versions={versions}
+                                        activeVersionId={activeVersionId}
+                                        isVersionLoading={isVersionLoading}
+                                        onSelectVersion={onSelectVersion}
+                                        previewSession={previewSession}
+                                        previewSessionError={
+                                            importState.status === 'failed'
+                                                ? importState.message || 'Import failed'
+                                                : previewSessionError
+                                        }
+                                        projectType={projectType}
+                                        onRefresh={handleRefreshPreview}
+                                        onAskAgent={handleAskAgent}
+                                        onAddToChat={handleAddToChat}
+                                        onSendToChat={handleSendToChat}
+                                        isChatCollapsed={isChatSidebarCollapsed}
+                                    />
+                                </PanelErrorBoundary>
+                            </div>
+                        )}
+                    </div>
                 </div>
-            </div>
+            )}
 
             {/* Report on an error card in the chat opens this, with the error attached */}
             <ReportSessionDialog />

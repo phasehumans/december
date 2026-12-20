@@ -283,7 +283,7 @@ export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLM
             if (totalPromptTokens > 0 || totalCompletionTokens > 0) {
                 // first, so the answer's own chunk stays the last one: it is the context size
                 const searched = searchUsage.take()
-                if (searched) yield { type: 'usage', ...searched }
+                if (searched) yield { type: 'usage', ...searched, kind: 'search' }
                 yield {
                     type: 'usage',
                     promptTokens: totalPromptTokens,

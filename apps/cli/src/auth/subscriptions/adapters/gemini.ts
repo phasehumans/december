@@ -120,6 +120,32 @@ const DEFAULT_CLIENT_SECRET = String.fromCharCode(
     102
 )
 
+/** The email inside a Google id_token (a JWT), read without checking the signature */
+function emailFromIdToken(idToken: unknown): string | undefined {
+    if (typeof idToken !== 'string') return undefined
+    const payloadPart = idToken.split('.')[1]
+    if (!payloadPart) return undefined
+    try {
+        const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf-8'))
+        return typeof payload.email === 'string' ? payload.email : undefined
+    } catch {
+        // Intentionally swallowed: a token we cannot read has no email for the header
+        return undefined
+    }
+}
+
+/** The signed-in account the Gemini CLI keeps in ~/.gemini/google_accounts.json */
+async function readActiveGoogleAccount(home: string): Promise<string | undefined> {
+    try {
+        const raw = await fs.readFile(path.join(home, '.gemini', 'google_accounts.json'), 'utf-8')
+        const active = JSON.parse(raw)?.active
+        return typeof active === 'string' && active.includes('@') ? active : undefined
+    } catch {
+        // Intentionally swallowed: no Gemini CLI account file means no email to show
+        return undefined
+    }
+}
+
 function getGcloudToken(): string | null {
     try {
         const redirect = process.platform === 'win32' ? '2>NUL' : '2>/dev/null'
@@ -252,7 +278,13 @@ export const geminiAdapter: SubscriptionAdapter = {
                         accessToken: accessToken || '',
                         refreshToken,
                         expiresAt,
-                        email: parsed.account || parsed.email || parsed.client_email,
+                        email:
+                            parsed.account ||
+                            parsed.email ||
+                            parsed.id_token_email ||
+                            emailFromIdToken(tokenObj.id_token || parsed.id_token) ||
+                            parsed.client_email ||
+                            (await readActiveGoogleAccount(home)),
                         subscriptionType: 'gemini_advanced',
                         source: 'local_import',
                         updatedAt: Date.now(),
@@ -339,6 +371,8 @@ export const geminiAdapter: SubscriptionAdapter = {
                     accessToken: newAccessToken,
                     expiresAt: Date.now() + expiresIn * 1000,
                     updatedAt: Date.now(),
+                    // sign-ins saved before the email was read get it from the refreshed id_token
+                    email: bundle.email || emailFromIdToken(data.id_token),
                 }
             }
         } catch {
@@ -455,21 +489,7 @@ export const geminiAdapter: SubscriptionAdapter = {
             const refreshToken = tokenData.refresh_token || tokenData.refreshToken
             const expiresIn = tokenData.expires_in || 3600
 
-            let email: string | undefined
-            if (tokenData.id_token) {
-                try {
-                    const parts = tokenData.id_token.split('.')
-                    const payloadPart = parts[1]
-                    if (parts.length >= 2 && payloadPart) {
-                        const payload = JSON.parse(
-                            Buffer.from(payloadPart, 'base64url').toString('utf-8')
-                        )
-                        email = payload.email
-                    }
-                } catch {
-                    // Intentionally swallowed: fallback to undefined email
-                }
-            }
+            const email = emailFromIdToken(tokenData.id_token)
 
             return {
                 provider: 'gemini',

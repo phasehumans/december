@@ -31,6 +31,7 @@ import {
     type CodeSearchGroupItem,
     type CodeSearchResultItem,
 } from '../utils/code-search'
+import { captureConsole } from '../utils/console-capture'
 import {
     fetchGitStatusFiles,
     type DiffFileEntry,
@@ -42,6 +43,7 @@ import { getFileQueryMatch, scoreAndSortFiles, type ScoredFile } from '../utils/
 import { expandPastes, storePaste } from '../utils/paste-manager'
 import { toRelativePath } from '../utils/terminal-link'
 
+import { AgentsController, type AgentAnswer, type AgentsSource } from './agents-controller'
 import {
     AttentionNotifier,
     nextNotifyMode,
@@ -52,6 +54,7 @@ import {
 } from './attention-notifier'
 import { sliceToWidth } from './cell'
 import { splitInputSequences } from './input-lexer'
+import { MOTION_FRAME_MS, beginMotionFrame, takeMotionRequest } from './motion'
 import { DifferentialScreen } from './screen'
 import { TerminalController } from './terminal'
 import { ActivityTracker, planStepsFromText } from './views/activity-line-view'
@@ -85,7 +88,13 @@ import { FileAutocompleteMenuView, FILE_WINDOW_SIZE } from './views/file-autocom
 import { FileViewMenuView } from './views/file-view-menu-view'
 import { HeaderView, type HeaderViewProps } from './views/header-view'
 import { HelpMenuView, type HelpTab, resolveShortcuts } from './views/help-menu-view'
-import { InputBarView, wrapInputText, getWrappedCursorPosition } from './views/input-bar-view'
+import {
+    EXIT_CONFIRM_SECONDS,
+    InputBarView,
+    contextBand,
+    getWrappedCursorPosition,
+    wrapInputText,
+} from './views/input-bar-view'
 import { LoginMenuView, LOGIN_OPTIONS } from './views/login-menu-view'
 import { McpMenuView, type McpServerMenuItem, type McpViewMode } from './views/mcp-menu-view'
 import { MemoryViewMenuView, type AgentsFileViewItem } from './views/memory-view-menu-view'
@@ -150,7 +159,11 @@ import {
     type TaskItem,
     type TasksConfirmStop,
 } from './views/tasks-mode-menu-view'
-import { ToolPermissionMenuView, getPermissionOptions } from './views/tool-permission-menu-view'
+import {
+    ToolPermissionMenuView,
+    getPermissionOptions,
+    isCommandPermission,
+} from './views/tool-permission-menu-view'
 import {
     UsageSelectMenuView,
     type UsageOverview,
@@ -187,6 +200,7 @@ export type OverlayType =
     | 'mcp'
     | 'plugin'
     | 'report'
+    | 'agents'
 
 /** State of the shared full-screen report overlay (/check, /skills, /hooks, /permissions, /github) */
 export interface ReportState {
@@ -261,6 +275,11 @@ export interface DifferentialAppState {
     updateStatus?: { message: string; startedAt: number }
     /** A new version is installed; the running session still uses the old one */
     pendingRestart?: { version: string; dismissed: boolean }
+    /**
+     * A1: a grey guess of the next prompt, shown in the empty prompt box. Tab or → puts it
+     * in the box (A3-A); typing anything else drops it.
+     */
+    promptSuggestion?: string
     activeTip?: string | null
     activeModel?: string
     modelLabel?: string
@@ -648,6 +667,8 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
     /** #617: December waits on the user, or a long turn finished (runs the Notification hook) */
     onAttention?: (event: AttentionEvent) => void
     onKillTask?: (taskId: string) => boolean | void
+    /** /agents: every December session on this machine and in the cloud */
+    agentsSource?: AgentsSource
     /** removes finished tasks from the task manager (not only from the view) */
     onClearCompletedTasks?: () => void
     /** moves the commands running in the foreground to the background; returns how many */
@@ -672,6 +693,11 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
     onLoadHooks?: () => Promise<HooksData>
     /** ~/.december/keybindings.json; without it the default keys are used */
     keybindingsPath?: string
+    /**
+     * File that console.* output and Node warnings go to while the TUI owns the screen.
+     * Printed straight to the terminal they would land inside the drawn frame.
+     */
+    consoleLogPath?: string
 }
 
 export interface HooksData {
@@ -813,6 +839,7 @@ export const DEFAULT_SETTINGS: SettingItem[] = [
     { id: 'steering_mode', title: 'Steering', value: 'all' },
     { id: 'browser_visible', title: 'Browser window', value: 'on' },
     { id: 'notify', title: 'Notify me', value: 'off' },
+    { id: 'prompt_suggestions', title: 'Prompt suggestions', value: 'on' },
 ]
 
 export class DifferentialApp {
@@ -836,15 +863,31 @@ export class DifferentialApp {
     /** Set once the terminal is handed to another process; no more painting after that */
     private isDetached = false
     private spinnerTimer: any = null
+    /** Draws the next frame of a one-shot motion; not set when nothing settles */
+    private motionTimer: ReturnType<typeof setTimeout> | null = null
+    /** When the last turn ended, for the cue on the prompt mark (P1) */
+    private turnEndedCueAt: number | undefined
+    private exitConfirmAt: number | undefined
+    private contextBandSeen: number | undefined
+    private contextBandSession: string | undefined
+    private contextCrossAt: number | undefined
     private streamStartTime = 0
     /** #617: bell, desktop notification and Notification hook when December needs the user */
     private readonly attention: AttentionNotifier
+    /** /agents (V0): the list of sessions, or undefined when the CLI gave no source */
+    private agentsController?: AgentsController
+    /** bumped with each new approval, question or plan prompt, so a remote answer finds its prompt */
+    private promptSeq = 0
+    /** V8-A: other sessions waiting on the user, for the status row */
+    private agentsWaiting = 0
     /** start and end of the last finished turn, for a plan approval that opens after it */
     private lastTurnStartedAt = 0
     private lastTurnEndedAt = 0
     /** the window title without the waiting marker, and whether the marker shows */
     private windowTitle = 'december'
     private waitingTitleShown = false
+    /** the last title written, so the 3 s waiting count does not rewrite it */
+    private shownWindowTitle = ''
     /** Activity line (L0): phase latch and timing for the current turn */
     private readonly activityTracker = new ActivityTracker()
     private lastStreamActivityAt = 0
@@ -980,6 +1023,11 @@ export class DifferentialApp {
     private lastToolRenderTime = 0
     private static readonly TOOL_THROTTLE_MS = 33 // ~30fps max for tool output updates
     private renderScheduled = false
+    /** Puts console.* back; set while its output goes to the log file */
+    private restoreConsole: (() => void) | null = null
+    /** The message list and session of the last painted frame, to see a whole new screen */
+    private paintedMessages: MessageItem[] | null = null
+    private paintedSessionId: string | undefined
     private readonly scheduleFrame: ((callback: () => void) => void) | null
     /** Lay out only the newest turns while following the bottom (off under synchronous tests) */
     private readonly virtualizeHistory: boolean
@@ -1079,6 +1127,13 @@ export class DifferentialApp {
         })
         this.attention.mode = normalizeNotifyMode(options?.notifyMode)
         this.onKillTaskCallback = options?.onKillTask
+        if (options?.agentsSource) {
+            this.agentsController = new AgentsController(options.agentsSource, {
+                render: () => this.render(),
+                toast: (message, variant) => this.showToast(message, variant ?? 'info'),
+                close: () => this.closeAgentsView(),
+            })
+        }
         this.onClearCompletedTasksCallback = options?.onClearCompletedTasks
         this.onBackgroundForegroundCallback = options?.onBackgroundForeground
         this.onClearContextCallback = options?.onClearContext
@@ -1114,6 +1169,7 @@ export class DifferentialApp {
             statusMessage: undefined,
             updateStatus: undefined,
             pendingRestart: undefined,
+            promptSuggestion: undefined,
             activeTip: null,
             cliVersion: options?.cliVersion || '0.4.15',
             latestVersion: options?.latestVersion,
@@ -1329,12 +1385,18 @@ export class DifferentialApp {
             this.lineCache.clear()
             this.render()
         })
+        // The terminal answered the width probe: text takes other columns than first laid out
+        this.screen.onWidthProfileChange(() => {
+            this.lineCache.clear()
+            this.render()
+        })
     }
 
     start(): void {
         if (this.isRunning) return
         this.isRunning = true
 
+        this.captureConsoleOutput()
         this.screen.start()
         this.unsubscribeDrain = this.terminal.onDrain(() => {
             if (!this.paintOnDrain) return
@@ -1343,7 +1405,9 @@ export class DifferentialApp {
         })
 
         this.stdinListener = (data) => {
-            let str = data.toString()
+            // Cursor reports that answer the width probe are not keys
+            let str = this.screen.takeProbeReplies(data.toString())
+            if (!str) return
             if (this.pasteBuffer !== null) {
                 this.pasteBuffer += str
                 const pasteEnd = this.pasteBuffer.indexOf('\x1b[201~')
@@ -1417,6 +1481,7 @@ export class DifferentialApp {
         this.isRunning = false
         this.unsubscribeDrain?.()
         this.unsubscribeDrain = undefined
+        this.releaseConsoleOutput()
 
         this.stopSpinner()
         if (this.btwLoaderTimer) {
@@ -1427,10 +1492,15 @@ export class DifferentialApp {
             clearInterval(this.tasksTicker)
             this.tasksTicker = null
         }
+        this.agentsController?.close()
 
         if (this.exitTimer) {
             clearTimeout(this.exitTimer)
             this.exitTimer = null
+        }
+        if (this.motionTimer) {
+            clearTimeout(this.motionTimer)
+            this.motionTimer = null
         }
         if (this.toastTimer) {
             clearTimeout(this.toastTimer)
@@ -1466,6 +1536,40 @@ export class DifferentialApp {
     }
 
     /**
+     * A1: offers a next prompt in grey. It is kept only while the box is empty and no turn
+     * runs; pass undefined to drop the one shown.
+     */
+    setPromptSuggestion(text?: string): void {
+        const next = text?.trim() || undefined
+        if (next && (this.state.input || this.state.isStreaming)) return
+        if (this.state.promptSuggestion === next) return
+        this.state.promptSuggestion = next
+        this.render()
+    }
+
+    /** The suggestion to draw now, or undefined when something else owns the prompt box */
+    private visiblePromptSuggestion(): string | undefined {
+        const suggestion = this.state.promptSuggestion
+        if (!suggestion) return undefined
+        // once the user types, the suggestion is gone for good, not back after a delete
+        if (this.state.input) {
+            this.state.promptSuggestion = undefined
+            return undefined
+        }
+        if (
+            this.state.isStreaming ||
+            this.state.activeOverlay !== 'none' ||
+            this.state.btwState ||
+            this.state.pendingModelFallback ||
+            (this.state.pendingRestart && !this.state.pendingRestart.dismissed) ||
+            this.state.showExitConfirm
+        ) {
+            return undefined
+        }
+        return suggestion
+    }
+
+    /**
      * sets the display title of the active session and mirrors it to the
      * terminal window title. pass undefined for an untitled session.
      */
@@ -1474,9 +1578,19 @@ export class DifferentialApp {
         const active = this.state.sessions.find((s) => s.id === this.state.sessionId)
         if (active && title) active.title = title
         this.windowTitle = title ? `december · ${title}` : 'december'
-        this.terminal.setWindowTitle?.(
-            this.waitingTitleShown ? `● ${this.windowTitle}` : this.windowTitle
-        )
+        this.applyWindowTitle()
+    }
+
+    /**
+     * The terminal tab title: "● " while this session waits (#617), and O6-A "2 need you · "
+     * while sessions in other terminals wait.
+     */
+    private applyWindowTitle(): void {
+        const others = this.agentsWaiting > 0 ? `${this.agentsWaiting} need you · ` : ''
+        const title = `${this.waitingTitleShown ? '● ' : ''}${others}${this.windowTitle}`
+        if (title === this.shownWindowTitle) return
+        this.shownWindowTitle = title
+        this.terminal.setWindowTitle?.(title)
     }
 
     /** #617: sets how December tells the user it needs them (the "Notify me" setting) */
@@ -1496,7 +1610,7 @@ export class DifferentialApp {
         else if (this.lastTurnEndedAt && now - this.lastTurnEndedAt < 5_000) {
             elapsedMs = this.lastTurnEndedAt - this.lastTurnStartedAt
         }
-        this.attention.notify(reason, elapsedMs)
+        this.attention.notify(reason, elapsedMs, this.state.sessionTitle)
     }
 
     /** #617: "● " in front of the window title while an approval prompt waits */
@@ -1504,7 +1618,7 @@ export class DifferentialApp {
         const waiting = DifferentialApp.APPROVAL_OVERLAYS.has(this.state.activeOverlay)
         if (waiting === this.waitingTitleShown) return
         this.waitingTitleShown = waiting
-        this.terminal.setWindowTitle?.(waiting ? `● ${this.windowTitle}` : this.windowTitle)
+        this.applyWindowTitle()
     }
 
     showToast(message: string, variant: 'success' | 'error' | 'info' = 'info'): void {
@@ -2661,6 +2775,26 @@ export class DifferentialApp {
         return result
     }
 
+    private captureConsoleOutput(): void {
+        const logPath = this.options?.consoleLogPath
+        if (!logPath || this.restoreConsole) return
+        this.restoreConsole = captureConsole(logPath)
+    }
+
+    private releaseConsoleOutput(): void {
+        this.restoreConsole?.()
+        this.restoreConsole = null
+    }
+
+    /**
+     * Erases the terminal and draws the whole screen again. Repairs a screen that shows
+     * something December did not draw.
+     */
+    redrawScreen(): void {
+        this.screen.invalidate()
+        this.render()
+    }
+
     /** Temporarily suspends raw-mode TUI to run an interactive terminal command (e.g. install / pull) */
     async runSuspended<T>(fn: () => Promise<T>): Promise<T> {
         const hadListener =
@@ -2671,9 +2805,11 @@ export class DifferentialApp {
             this.terminal.stdin.removeListener('data', this.stdinListener)
         }
         this.screen.suspend()
+        this.releaseConsoleOutput()
         try {
             return await fn()
         } finally {
+            this.captureConsoleOutput()
             this.screen.resume()
             if (
                 hadListener &&
@@ -3197,7 +3333,8 @@ export class DifferentialApp {
             this.state.questionCustomText = null
             this.pendingQuestionAnswers = {}
             this.pendingQuestionResolver = resolve
-            this.state.activeOverlay = 'ask_question'
+            this.promptSeq += 1
+            this.state.activeOverlay = this.keepAgentsOr('ask_question')
             this.render()
             this.notifyAttention('ask_question')
         })
@@ -3221,7 +3358,8 @@ export class DifferentialApp {
             }
             this.state.toolPermissionSelectedIndex = 0
             this.pendingToolPermissionResolver = resolve
-            this.state.activeOverlay = 'tool_permission'
+            this.promptSeq += 1
+            this.state.activeOverlay = this.keepAgentsOr('tool_permission')
             this.render()
             this.notifyAttention('tool_permission')
         })
@@ -3409,10 +3547,146 @@ export class DifferentialApp {
             }
             this.state.planApproveSelectedIndex = 0
             this.pendingPlanApprovalResolver = resolve
-            this.state.activeOverlay = 'plan_approve'
+            this.promptSeq += 1
+            this.state.activeOverlay = this.keepAgentsOr('plan_approve')
             this.render()
             this.notifyAttention('plan_approve')
         })
+    }
+
+    /** /agents: the list of sessions, full screen */
+    openAgentsView(options?: { needsYou?: boolean }): void {
+        if (!this.agentsController) {
+            this.showToast('Agents are not available here.', 'info')
+            return
+        }
+        this.state.activeOverlay = 'agents'
+        this.agentsController.open(options)
+        this.render()
+    }
+
+    /** back to the chat, and to a prompt of this session that opened while the list showed */
+    closeAgentsView(): void {
+        this.agentsController?.close()
+        this.state.activeOverlay = this.pendingPromptOverlay() ?? 'none'
+        this.render()
+    }
+
+    private pendingPromptOverlay(): OverlayType | null {
+        if (this.state.pendingToolCall) return 'tool_permission'
+        if (this.state.pendingPlan) return 'plan_approve'
+        if (this.state.pendingQuestions) return 'ask_question'
+        return null
+    }
+
+    /** a prompt of this session leaves the agents list open: it shows there under Needs you */
+    private keepAgentsOr(overlay: OverlayType): OverlayType {
+        return this.state.activeOverlay === 'agents' ? 'agents' : overlay
+    }
+
+    /** V8-A: how many other sessions wait on the user */
+    setAgentsWaiting(count: number): void {
+        if (count === this.agentsWaiting) return
+        this.agentsWaiting = count
+        this.applyWindowTitle()
+        this.render()
+    }
+
+    /**
+     * The prompt this session waits on, for /agents in this or another terminal: its key,
+     * kind, words and options in menu order. null while nothing waits.
+     */
+    getPendingPrompt(): {
+        key: string
+        kind: 'approval' | 'question' | 'plan'
+        title: string
+        detail?: string
+        options: string[]
+        allowText?: boolean
+    } | null {
+        const call = this.state.pendingToolCall
+        if (call) {
+            const isCommand = isCommandPermission(call.toolName)
+            return {
+                key: `${this.promptSeq}`,
+                kind: 'approval',
+                title: isCommand ? 'Run this command?' : `Allow ${call.toolName}?`,
+                detail: call.commandOrTarget,
+                options: getPermissionOptions(call.toolName, call.commandOrTarget).map(
+                    (o) => o.label
+                ),
+            }
+        }
+        const plan = this.state.pendingPlan
+        if (plan) {
+            return {
+                key: `${this.promptSeq}`,
+                kind: 'plan',
+                title: 'Approve this plan?',
+                detail: plan.summary,
+                options: PLAN_APPROVE_OPTIONS.filter((o) => o.value !== 'view').map((o) => o.label),
+            }
+        }
+        const questions = this.state.pendingQuestions
+        const q = questions?.[this.state.currentQuestionIndex]
+        if (q) {
+            return {
+                key: `${this.promptSeq}:${this.state.currentQuestionIndex}`,
+                kind: 'question',
+                title: q.question,
+                options: q.options,
+                allowText: true,
+            }
+        }
+        return null
+    }
+
+    /**
+     * Answers the waiting prompt from /agents. Returns an error sentence when the prompt is
+     * gone or changed (another terminal answered first), or nothing when it worked.
+     */
+    answerPendingPrompt(key: string, answer: AgentAnswer): string | void {
+        const pending = this.getPendingPrompt()
+        if (!pending || pending.key !== key) return 'That prompt was already answered.'
+        if (pending.kind === 'approval') {
+            const call = this.state.pendingToolCall!
+            const opts = getPermissionOptions(call.toolName, call.commandOrTarget)
+            if (!('index' in answer)) return 'Pick one of the options.'
+            const opt = opts[answer.index]
+            if (!opt) return 'There is no such option.'
+            this.resolveToolPermission(opt.value)
+            return
+        }
+        if (pending.kind === 'plan') {
+            const opts = PLAN_APPROVE_OPTIONS.filter((o) => o.value !== 'view')
+            if (!('index' in answer)) return 'Pick one of the options.'
+            const opt = opts[answer.index]
+            if (!opt) return 'There is no such option.'
+            this.resolvePlanApproval(opt.value)
+            return
+        }
+        if ('text' in answer) {
+            this.submitCurrentQuestionAnswer(answer.text)
+            return
+        }
+        const opt = pending.options[answer.index]
+        if (opt === undefined) return 'There is no such option.'
+        this.submitCurrentQuestionAnswer(opt)
+    }
+
+    /** /agents `d`: stops this session's turn, as Esc does, and declines a waiting prompt */
+    interruptTurn(): string | void {
+        if (this.state.pendingToolCall) this.resolveToolPermission('deny')
+        if (this.state.pendingPlan) this.resolvePlanApproval('reject')
+        if (this.state.pendingQuestions) {
+            const res = this.pendingQuestionResolver
+            this.pendingQuestionResolver = undefined
+            this.state.pendingQuestions = null
+            if (this.state.activeOverlay === 'ask_question') this.state.activeOverlay = 'none'
+            res?.({})
+        }
+        if (!this.state.isStreaming) return
+        this.handleAbortStream()
     }
 
     private submitCurrentQuestionAnswer(answer: string | string[]): void {
@@ -3431,7 +3705,7 @@ export class DifferentialApp {
             this.render()
         } else {
             const answers = { ...this.pendingQuestionAnswers }
-            this.state.activeOverlay = 'none'
+            this.state.activeOverlay = this.keepAgentsOr('none')
             this.state.pendingQuestions = null
             const res = this.pendingQuestionResolver
             this.pendingQuestionResolver = undefined
@@ -3444,7 +3718,7 @@ export class DifferentialApp {
         const res = this.pendingToolPermissionResolver || this.state.pendingToolCall?.resolve
         this.pendingToolPermissionResolver = undefined
         this.state.pendingToolCall = null
-        this.state.activeOverlay = 'none'
+        this.state.activeOverlay = this.keepAgentsOr('none')
         this.render()
         res?.(decision)
     }
@@ -3471,7 +3745,7 @@ export class DifferentialApp {
         const res = this.pendingPlanApprovalResolver || this.state.pendingPlan?.resolve
         this.pendingPlanApprovalResolver = undefined
         this.state.pendingPlan = null
-        this.state.activeOverlay = 'none'
+        this.state.activeOverlay = this.keepAgentsOr('none')
         this.render()
         res?.(decision)
     }
@@ -3507,6 +3781,10 @@ export class DifferentialApp {
     handlePaste(text: string): void {
         const cleaned = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
         if (!cleaned) return
+        if (this.state.activeOverlay === 'agents') {
+            this.agentsController?.handlePaste(cleaned)
+            return
+        }
 
         if (this.state.activeOverlay !== 'none') {
             const overlay = this.state.activeOverlay
@@ -3616,6 +3894,12 @@ export class DifferentialApp {
             }
         }
 
+        // Ctrl+R: erase the terminal and draw the whole screen again
+        if (key === '\x12') {
+            this.redrawScreen()
+            return
+        }
+
         // Ctrl+C
         if (key === '\x03') {
             if (this.state.isStreaming) {
@@ -3648,11 +3932,29 @@ export class DifferentialApp {
             }
 
             this.state.showExitConfirm = true
+            this.exitConfirmAt = Date.now()
             this.render()
+            // P3: one dot of the hint goes each second
+            const exitTick = setInterval(() => {
+                if (!this.state.showExitConfirm || !this.isRunning) clearInterval(exitTick)
+                else this.render()
+            }, 1000)
             this.exitTimer = setTimeout(() => {
+                clearInterval(exitTick)
                 this.state.showExitConfirm = false
                 this.render()
-            }, 3000)
+            }, EXIT_CONFIRM_SECONDS * 1000)
+            return
+        }
+
+        if (this.state.activeOverlay === 'agents' && this.agentsController?.isOpen) {
+            this.agentsController.handleKey(key)
+            return
+        }
+
+        // L9-A Ctrl+O: /agents at the first session that waits on the user
+        if (key === '\x0f' && this.agentsController) {
+            this.openAgentsView({ needsYou: true })
             return
         }
 
@@ -3740,6 +4042,12 @@ export class DifferentialApp {
                 return
             }
 
+            if (this.visiblePromptSuggestion()) {
+                this.state.promptSuggestion = undefined
+                this.render()
+                return
+            }
+
             if (this.state.isStreaming) {
                 if (this.state.isReadingMode || this.state.scrollOffset !== undefined) {
                     this.scrollToBottom()
@@ -3790,6 +4098,17 @@ export class DifferentialApp {
         // Handle Active Overlay Key Events
         if (this.state.activeOverlay !== 'none') {
             this.handleOverlayKey(key)
+            return
+        }
+
+        // A3-A: Tab or → puts the grey suggestion in the box to edit or send; Enter alone
+        // never sends it
+        if ((key === '\t' || key === '\x1b[C') && this.visiblePromptSuggestion()) {
+            const suggestion = this.state.promptSuggestion!
+            this.state.promptSuggestion = undefined
+            this.state.input = suggestion
+            this.state.cursorPos = suggestion.length
+            this.render()
             return
         }
 
@@ -4896,6 +5215,11 @@ export class DifferentialApp {
             this.state.diffCursorLineIndex = 0
             this.loadDiffFiles()
             this.render()
+            return
+        }
+
+        if (cmd === 'agents') {
+            this.openAgentsView()
             return
         }
 
@@ -8531,6 +8855,28 @@ export class DifferentialApp {
         }
     }
 
+    /**
+     * A message sent to this session from /agents in another terminal (U4-A). Queued during
+     * a turn like a typed prompt; the draft in this terminal's prompt box stays as it is.
+     */
+    sendPromptFromElsewhere(text: string): string | void {
+        const outgoing = text.trim()
+        if (!outgoing) return 'The message is empty.'
+        if (outgoing.startsWith('/') || outgoing.startsWith('!')) {
+            return 'Commands run only in their own terminal.'
+        }
+        if (this.updateInProgress) return 'That terminal is updating December.'
+        if (this.state.isStreaming) {
+            this.state.promptQueue.push(outgoing)
+            this.render()
+            return
+        }
+        this.state.messages.push({ role: 'user', content: outgoing })
+        this.state.scrollOffset = undefined
+        this.render()
+        this.onSubmitCallback?.(outgoing)
+    }
+
     submitPrompt(overridePrompt?: string): void {
         const raw = (overridePrompt ?? this.state.input).trim()
         if (!raw) return
@@ -9656,6 +10002,7 @@ export class DifferentialApp {
         if (durationMs <= 10_000 && files.size === 0) return
         messages.push({
             role: 'turn_summary',
+            shownAt: Date.now(),
             summary: {
                 durationMs,
                 outputTokens: outputTokens || undefined,
@@ -9673,7 +10020,11 @@ export class DifferentialApp {
             this.lastTurnEndedAt = now
             // #617: a queued prompt starts the next turn at once, so the user is not needed yet
             if (this.turnEndedNormally() && this.state.promptQueue.length === 0) {
-                this.attention.notify('turn_finished', now - this.streamStartTime)
+                this.attention.notify(
+                    'turn_finished',
+                    now - this.streamStartTime,
+                    this.state.sessionTitle
+                )
             }
         }
         // The seeded checklist lasts until the turn that carries out the plan ends (F2)
@@ -9683,6 +10034,7 @@ export class DifferentialApp {
         this.clearStatusMessage()
         this.stopSpinner()
         this.state.isStreaming = false
+        this.turnEndedCueAt = Date.now()
         this.flushTaskNotices()
         this.streamStartTime = 0
         this.resetActivityTiming()
@@ -9700,6 +10052,7 @@ export class DifferentialApp {
         this.flushStream()
         this.stopSpinner()
         this.state.isStreaming = false
+        this.turnEndedCueAt = Date.now()
         this.flushTaskNotices()
         this.streamStartTime = 0
         this.resetActivityTiming()
@@ -9874,6 +10227,7 @@ export class DifferentialApp {
         const msg = this.findToolMessage(toolCallId)
         if (msg && msg.toolCall) {
             msg.toolCall.status = result.isError ? 'error' : 'success'
+            msg.toolCall.endedAt = Date.now()
             if (result.output) {
                 msg.toolCall.output = result.output
             }
@@ -10050,6 +10404,30 @@ export class DifferentialApp {
     }
 
     /** Sends the back buffer to the terminal, with the performance overlay when enabled */
+    /**
+     * P8: the time the token count last went over 70% or 90% of the context window in this
+     * session. A session that opens over a limit does not blink.
+     */
+    private contextCrossedAt(): number | undefined {
+        const band = contextBand(this.getEffectiveContextTokens(), this.state.maxContextTokens)
+        const sameSession = this.contextBandSession === this.state.sessionId
+        if (sameSession && this.contextBandSeen !== undefined && band > this.contextBandSeen) {
+            this.contextCrossAt = Date.now()
+        }
+        this.contextBandSession = this.state.sessionId
+        this.contextBandSeen = band
+        return this.contextCrossAt
+    }
+
+    /** A view drew a color that settles: draw the next frame of it, then stop (motion.ts) */
+    private continueMotion(): void {
+        if (!takeMotionRequest() || this.motionTimer) return
+        this.motionTimer = setTimeout(() => {
+            this.motionTimer = null
+            this.render()
+        }, MOTION_FRAME_MS)
+    }
+
     private flushFrame(): void {
         if (this.perfHud) {
             const s = this.perfStats
@@ -10064,6 +10442,7 @@ export class DifferentialApp {
             })
         }
         this.screen.render()
+        this.continueMotion()
     }
 
     private paceNextFrame(): void {
@@ -10083,11 +10462,30 @@ export class DifferentialApp {
             if (task) this.state.fileViewPath = getTaskLogTitle(task, this.isTaskLogFollowing())
         }
 
+        // Another message list or session is a whole new screen: erase the terminal first, so
+        // nothing of the old one can stay behind (/clear, /new, resume, rewind)
+        if (
+            this.paintedMessages !== null &&
+            (this.paintedMessages !== this.state.messages ||
+                this.paintedSessionId !== this.state.sessionId)
+        ) {
+            this.screen.invalidate()
+        }
+        this.paintedMessages = this.state.messages
+        this.paintedSessionId = this.state.sessionId
+
         this.screen.backBuffer.clear()
+        beginMotionFrame()
         // A panel asks for the real cursor while it draws (G11); start each frame with none
         takePanelCursor()
 
         const overlay = this.state.activeOverlay
+        if (overlay === 'agents' && this.agentsController?.isOpen) {
+            this.screen.setCursor(0, 0, false)
+            this.agentsController.render(this.screen.backBuffer, width, height)
+            this.flushFrame()
+            return
+        }
         const isPagerMode =
             overlay === 'fileview' ||
             overlay === 'memory' ||
@@ -10376,7 +10774,7 @@ export class DifferentialApp {
                 // L21: the Esc hint lives here during a turn, not in the activity line
                 placeholder: this.state.isStreaming
                     ? 'Type to queue a message · esc to interrupt'
-                    : undefined,
+                    : this.visiblePromptSuggestion(),
                 activeModel: this.state.activeModel,
                 modelLabel: this.state.modelLabel,
                 isAuthenticated: this.state.isAuthenticated,
@@ -10390,8 +10788,12 @@ export class DifferentialApp {
                 tasksCount: this.state.tasks.length,
                 runningTasksCount: this.state.tasks.filter((t) => t.status === 'running').length,
                 queuedPromptsCount: this.state.promptQueue.length,
+                agentsWaitingCount: this.agentsWaiting,
                 backgroundStatus: this.getUpdateStatusText(),
                 showExitConfirm: this.state.showExitConfirm,
+                exitConfirmAt: this.exitConfirmAt,
+                turnEndedAt: this.turnEndedCueAt,
+                contextCrossedAt: this.contextCrossedAt(),
                 toast: this.state.toast,
                 pendingModelFallback: this.state.pendingModelFallback,
                 restartNotice:

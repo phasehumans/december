@@ -5,6 +5,7 @@ import path from 'node:path'
 
 import { normalizeReasoningLevel } from '@december/shared'
 
+import { formatSubscriptionIdentity } from './auth/subscriptions/formatters'
 import {
     ensureValidModelForProvider,
     getDefaultModelForProvider,
@@ -210,6 +211,8 @@ export interface DecemberConfig {
     browserVisible?: boolean
     /** #617: bell or desktop notification when December needs the user */
     notify?: 'off' | 'bell' | 'desktop'
+    /** A6-A: grey next-prompt suggestions in the prompt box; unset means on */
+    promptSuggestions?: boolean
     mcpServers?: Record<string, any>
     customBaseUrl?: string
     providerBaseUrls?: Record<string, string>
@@ -685,6 +688,22 @@ export interface ConfiguredProviderItem {
     isActive: boolean
     account?: string
     tag?: string
+}
+
+/**
+ * The account behind the model in use, for the line under "December" in the chat header:
+ * a subscription shows its own email (or GitHub handle), anything else shows the December email.
+ */
+export function getHeaderAccount(
+    config: Pick<DecemberConfig, 'decemberToken' | 'email'>,
+    providerConfig?: Pick<ProviderConfig, 'authMethod' | 'subscription'>
+): string | undefined {
+    if (providerConfig?.authMethod === 'subscription') {
+        return providerConfig.subscription
+            ? formatSubscriptionIdentity(providerConfig.subscription)
+            : undefined
+    }
+    return config.decemberToken ? config.email || undefined : undefined
 }
 
 export function formatProviderName(provider: string): string {

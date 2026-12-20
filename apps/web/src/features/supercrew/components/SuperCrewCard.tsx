@@ -5,8 +5,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { useSuperCrewWaitlist } from '../hooks/useSuperCrewWaitlist'
 import { SUPER_CREW_LINE } from '../lib/copy'
-
-import { OfficeCanvas } from './OfficeCanvas'
+import { openSuperCrew } from '../lib/open'
 
 import { useAppStore } from '@/app/store'
 import { useCornerCardHeight } from '@/features/announcements/hooks/useCornerCardHeight'
@@ -16,6 +15,11 @@ import { Icons } from '@/shared/components/ui/Icons'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
+
+// the office engine is the biggest part of Super Crew: it loads when the card first shows
+const OfficeCanvas = React.lazy(() =>
+    import('./OfficeCanvas').then((m) => ({ default: m.OfficeCanvas }))
+)
 
 // fade the office into the card instead of framing it
 const FADE_MASK = 'radial-gradient(125% 105% at 50% 38%, #000 58%, transparent 99%)'
@@ -82,15 +86,13 @@ export const SuperCrewCard: React.FC = () => {
             </div>
         )
     } else {
-        // E2-A: the card leads to the Super Crew page, where the intro ends on Join waitlist
+        // E2-A: the card leads to Super Crew, where the intro ends on Join waitlist
         button = (
             <button
                 type="button"
                 onClick={() => {
-                    setIsOpen(false)
-                    // phones: the Super Crew sheet (R1-A); desktop: the page
-                    if (isPhone) useAppStore.getState().openMobileSheet('supercrew')
-                    else navigate('/super-crew')
+                    // phones: the Super Crew sheet (R1-A); desktop: the modal
+                    openSuperCrew()
                 }}
                 className={cn(primaryButtonClass, 'w-full h-[28px] text-[12.5px] outline-none')}
             >
@@ -111,11 +113,15 @@ export const SuperCrewCard: React.FC = () => {
                 aria-label="Super Crew"
                 className="fixed z-[160] inset-x-0 bottom-0 rounded-t-2xl md:inset-x-auto md:bottom-4 md:right-4 md:w-[286px] md:rounded-2xl bg-[#1E1E1E] border border-[#2A2928] shadow-lg shadow-black/40 overflow-hidden flex flex-col font-sans animate-sheet-in md:animate-popover-in"
             >
-                <OfficeCanvas
-                    scale={1.5}
-                    className="w-full aspect-[9/5] md:aspect-auto md:h-[158px]"
-                    style={{ WebkitMaskImage: FADE_MASK, maskImage: FADE_MASK }}
-                />
+                <React.Suspense
+                    fallback={<div className="w-full aspect-[9/5] md:aspect-auto md:h-[158px]" />}
+                >
+                    <OfficeCanvas
+                        scale={1.5}
+                        className="w-full aspect-[9/5] md:aspect-auto md:h-[158px]"
+                        style={{ WebkitMaskImage: FADE_MASK, maskImage: FADE_MASK }}
+                    />
+                </React.Suspense>
                 <div className="flex flex-col gap-[7px] px-2.5 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] md:pb-2.5">
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-[7px] min-w-0">

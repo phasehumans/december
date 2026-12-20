@@ -54,7 +54,7 @@ describe('F2: checklist from an approved plan', () => {
     it('shows the seeded plan until the agent sends update_plan', () => {
         const seededPlan = planStepsFromText('1. Move TTL to env\n2. Update tests')
         const seeded = new ActivityTracker().getLines(input({ seededPlan }), 100).map(text)
-        expect(seeded.slice(1)).toEqual(['    ▸ Move TTL to env', '    ○ Update tests'])
+        expect(seeded.slice(1)).toEqual(['    ◐ Move TTL to env', '    ○ Update tests'])
 
         const own: MessageItem[] = [
             { role: 'user', content: 'go' },
@@ -73,7 +73,7 @@ describe('F2: checklist from an approved plan', () => {
                 .getLines(input({ messages: own, seededPlan }), 100)
                 .map(text)
                 .slice(1)
-        ).toEqual(['    ▸ Agent step'])
+        ).toEqual(['    ◐ Agent step'])
     })
 })
 

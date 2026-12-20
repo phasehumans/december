@@ -22,8 +22,10 @@ export const buildTurnPrompt = async (data: {
     skills?: Array<Pick<SkillRow, 'name' | 'description' | 'body'>>
     /** the files sent with this message and their paths in the sandbox (#634) */
     attachments?: TurnAttachment[]
+    /** the run has view_image: an attached image says to look at it (U1-A) */
+    viewImages?: boolean
 }): Promise<string> => {
-    const { prompt, planFirst, sandbox, skills = [], attachments = [] } = data
+    const { prompt, planFirst, sandbox, skills = [], attachments = [], viewImages } = data
     const learn = prompt.trim().match(/^\/learn(?:\s+([\s\S]*))?$/)
     if (learn) {
         const target = await findLearnTarget(sandbox)
@@ -36,7 +38,9 @@ export const buildTurnPrompt = async (data: {
             existingSkillNames: target.skillNames,
         })
     }
-    const withSkills = withAttachments(withPickedSkills(prompt, skills), attachments)
+    const withSkills = withAttachments(withPickedSkills(prompt, skills), attachments, {
+        viewImages,
+    })
     return planFirst ? withPlanFirst(withSkills) : withSkills
 }
 

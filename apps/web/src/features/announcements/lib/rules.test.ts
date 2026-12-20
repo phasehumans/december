@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { isInAppLink, shouldOpenAnnouncement } from './rules'
+import { isCliInstallAction, isInAppLink, shouldOpenAnnouncement } from './rules'
 
 const base = {
     isAuthenticated: true,
@@ -34,5 +34,16 @@ describe('isInAppLink', () => {
         expect(isInAppLink('/settings/models')).toBe(true)
         expect(isInAppLink('//evil.example.com')).toBe(false)
         expect(isInAppLink('https://github.com/apps/trydecember')).toBe(false)
+    })
+})
+
+describe('isCliInstallAction', () => {
+    test('only "cli-install" shows the install command in the card', () => {
+        expect(isCliInstallAction('cli-install')).toBe(true)
+        expect(isCliInstallAction(' cli-install ')).toBe(true)
+        expect(isCliInstallAction('/cli-install')).toBe(false)
+        expect(isCliInstallAction('https://www.npmjs.com/package/@trydecember/cli')).toBe(false)
+        // not a page in the app and not a new tab
+        expect(isInAppLink('cli-install')).toBe(false)
     })
 })

@@ -11,12 +11,14 @@ if (rawArgs.length === 1 && (rawArgs[0] === '-v' || rawArgs[0] === '--version'))
 import nodeModule from 'node:module'
 import path from 'node:path'
 
+import { SessionUsage } from './agents/session-usage'
 import { parseCliArgs, getHelpText } from './args'
 import { AUTH_REQUIRED_NOTICE } from './constants/messages'
 import releaseHighlights from './constants/release-highlights.json' with { type: 'json' }
 import { purgeProjectEnvApiKeys } from './utils/env-sanitizer'
 import { isStandaloneBinary } from './utils/standalone'
 
+import type { LiveSessionHost } from './agents/types'
 import type { DecemberConfig } from './config'
 import type { DifferentialApp, TaskItem } from '@december/tui'
 
@@ -171,6 +173,17 @@ async function main() {
         const { handleUpdateCommand } = await import('./commands')
         await handleUpdateCommand({ force: parsedArgs.force, check: parsedArgs.check })
         process.exit(process.exitCode || 0)
+    }
+
+    // O8-A: `december agents ls | send | read` runs without the TUI
+    if (parsedArgs.command === 'agents' && parsedArgs.positionals[1]) {
+        const { handleAgentsCommand } = await import('./commands/agents')
+        const code = await handleAgentsCommand({
+            action: parsedArgs.positionals[1],
+            args: parsedArgs.positionals.slice(2),
+            json: parsedArgs.json,
+        })
+        process.exit(code)
     }
 
     if (parsedArgs.command === 'doctor') {
@@ -452,6 +465,7 @@ async function main() {
             getAuthStatus,
             getConfiguredProviders,
             getConfigDir,
+            getHeaderAccount,
         },
         { suppressConsole },
         { localOperations, setActiveScopeDir },
@@ -582,6 +596,14 @@ async function main() {
     }
     const sessionId = targetSessionId || `session-${Date.now()}`
     const config = await loadConfig()
+    // A6-A: grey next-prompt suggestions, on unless turned off in /settings
+    let promptSuggestionsOn = config.promptSuggestions !== false
+    let suggestionAbort: AbortController | null = null
+    const dropPromptSuggestion = () => {
+        suggestionAbort?.abort()
+        suggestionAbort = null
+        differentialApp?.setPromptSuggestion(undefined)
+    }
     const activeProvider = providerConfig?.provider || config.activeProvider || 'gemini'
     // December credits run the Claude model the user picked (--model, or the last pick)
     const initialModel =
@@ -690,9 +712,7 @@ async function main() {
         }
     }
 
-    const userEmail = config.decemberToken
-        ? config.email
-        : providerConfig?.subscription?.email || config.email || undefined
+    const userEmail = getHeaderAccount(config, providerConfig)
 
     let differentialApp: DifferentialApp
 
@@ -763,6 +783,9 @@ async function main() {
     // set once the app runs: tells the agent when a background task ends (T2)
     let taskNotifier: import('./task-notifications').TaskNotifier | undefined
 
+    /** O7-A: tokens and cost of each session while this terminal has it open (/agents) */
+    const sessionUsage = new SessionUsage()
+
     const runAgentExecution = async (promptText: string): Promise<string> => {
         let streamedResponse = ''
         // a turn that the end of a background task started: its input is the task note, not
@@ -770,6 +793,9 @@ async function main() {
         const isTaskTurn = promptText.startsWith('<task-notification>')
         // the user sent something: tasks may start turns again (after Esc or a failed turn)
         if (!isTaskTurn) taskNotifier?.release()
+        dropPromptSuggestion()
+        // A2-A: a turn that failed or was stopped gets no suggestion
+        let suggestAfterTurn = true
         differentialApp.state.isStreaming = true
         differentialApp.startSpinner()
         differentialApp.render()
@@ -845,6 +871,7 @@ async function main() {
                         differentialApp.clearStatusMessage()
                     }
                 } else if (event.type === 'AgentError') {
+                    suggestAfterTurn = false
                     // a failed turn needs the user: no task starts the next one
                     taskNotifier?.hold()
                     differentialApp.clearStatusMessage()
@@ -913,6 +940,7 @@ async function main() {
                     differentialApp.state.isReadingMode = false
                     differentialApp.render()
                 } else if (event.type === 'AgentInterrupt') {
+                    suggestAfterTurn = false
                     differentialApp.clearStatusMessage()
                     if (differentialApp.state.isStreaming) {
                         differentialApp.appendStreamDelta(
@@ -942,14 +970,20 @@ async function main() {
                         isError: Boolean(event.result.error),
                     })
                 } else if (event.type === 'AgentUsage') {
-                    // some providers (anthropic) count cached prompt tokens apart
-                    const cachedTokens = event.promptTokensExcludeCache
-                        ? (event.cacheReadInputTokens || 0) + (event.cacheCreationInputTokens || 0)
-                        : 0
-                    differentialApp.state.contextTokens =
-                        event.promptTokens + cachedTokens + event.completionTokens
-                    differentialApp.addTurnOutputTokens(event.completionTokens)
+                    // subagents, compaction and searches have their own context: only the
+                    // session's own answers move the context meter
+                    if (!event.kind || event.kind === 'agent') {
+                        // some providers (anthropic) count cached prompt tokens apart
+                        const cachedTokens = event.promptTokensExcludeCache
+                            ? (event.cacheReadInputTokens || 0) +
+                              (event.cacheCreationInputTokens || 0)
+                            : 0
+                        differentialApp.state.contextTokens =
+                            event.promptTokens + cachedTokens + event.completionTokens
+                        differentialApp.addTurnOutputTokens(event.completionTokens)
+                    }
                     void recordUsage({ ...event, sessionId: agent.sessionId })
+                    sessionUsage.add(agent.sessionId, event)
                     differentialApp.render()
                 } else if (event.type === 'ContextCompacted') {
                     // a provider error may have told us a smaller window for this model
@@ -961,6 +995,7 @@ async function main() {
                 }
             }
         } catch (err: any) {
+            suggestAfterTurn = false
             taskNotifier?.hold()
             differentialApp.clearStatusMessage()
             differentialApp.state.messages.push({
@@ -986,6 +1021,30 @@ async function main() {
                 .catch(() => {
                     // Intentionally swallowed: the session keeps its prompt title
                 })
+            // A1-A: a grey guess of the next prompt, only when the turn ends with a clear
+            // next step (the agent decides) and nothing is queued to run next
+            if (
+                suggestAfterTurn &&
+                promptSuggestionsOn &&
+                differentialApp.state.promptQueue.length === 0
+            ) {
+                const controller = new AbortController()
+                suggestionAbort = controller
+                const turnSessionId = agent.sessionId
+                agent
+                    .generatePromptSuggestion(controller.signal)
+                    .then((text) => {
+                        if (controller.signal.aborted || !text) return
+                        if (differentialApp.state.sessionId !== turnSessionId) return
+                        differentialApp.setPromptSuggestion(text)
+                    })
+                    .catch(() => {
+                        // Intentionally swallowed: no suggestion is shown
+                    })
+                    .finally(() => {
+                        if (suggestionAbort === controller) suggestionAbort = null
+                    })
+            }
             setTimeout(() => {
                 differentialApp.drainPromptQueue()
             }, 0)
@@ -1074,7 +1133,73 @@ async function main() {
     }
     setCallFacts(providerConfig)
 
+    /** /resume and /agents: loads a saved session into this terminal */
+    const selectSession = async (selectedSessionId: string): Promise<string | void> => {
+        dropPromptSuggestion()
+        try {
+            await agent.loadContext(selectedSessionId)
+            differentialApp.state.messages = convertAgentMessagesToDifferentialMessages(
+                agent.messages || []
+            )
+            differentialApp.state.sessionId = selectedSessionId
+            differentialApp.setSessionTitle(agent.sessionTitle)
+            differentialApp.state.scrollOffset = undefined
+            differentialApp.render()
+        } catch (err: any) {
+            return `Failed to resume session: ${err.message}`
+        }
+    }
+
+    // /agents (B1-B3c): this session, published for other terminals, and the list of all
+    const { createAgentsSource, startWaitingCount } = await import('./agents/agents-source')
+    const agentsHost: LiveSessionHost = {
+        sessionId: () => differentialApp?.state.sessionId || agent.sessionId,
+        title: () => differentialApp?.state.sessionTitle,
+        messages: () => differentialApp?.state.messages ?? [],
+        isStreaming: () => Boolean(differentialApp?.state.isStreaming),
+        pendingPrompt: () => differentialApp?.getPendingPrompt() ?? null,
+        answer: (key, answer) =>
+            differentialApp ? differentialApp.answerPendingPrompt(key, answer) : 'Not ready.',
+        interrupt: () => differentialApp?.interruptTurn(),
+        reply: (text) =>
+            differentialApp ? differentialApp.sendPromptFromElsewhere(text) : 'Not ready.',
+        model: () => differentialApp?.state.modelLabel,
+        usage: () =>
+            sessionUsage.get(
+                differentialApp?.state.sessionId || agent.sessionId,
+                differentialApp?.state.authMethod !== 'subscription'
+            ),
+        changes: async () => {
+            const { trimChanges } = await import('./agents/session-facts')
+            const changes = await agent.getSessionChanges()
+            if (!changes) return null
+            // the paths read from the repo top, as on the web's Changes tab
+            const workspaceDir = agent.workspaceDir || process.cwd()
+            return trimChanges(
+                changes.map((c) => ({
+                    ...c,
+                    path: path.relative(workspaceDir, path.resolve(workspaceDir, c.path)),
+                }))
+            )
+        },
+    }
+    const agentsSource = createAgentsSource({
+        host: agentsHost,
+        sessionRepository,
+        resume: async (selectedSessionId) => {
+            if (differentialApp.state.isStreaming) {
+                return 'This terminal is working. Wait for its turn to end, then resume.'
+            }
+            return selectSession(selectedSessionId)
+        },
+        openUrl: async (url) => {
+            const { openUrl } = await import('./utils/open')
+            await openUrl(url)
+        },
+    })
+
     differentialApp = new DifferentialApp({
+        agentsSource,
         settings: buildSettingsFromConfig(config, activeProvider, initialModel),
         notifyMode: config.notify,
         // #617: the hooks load after the app, so read userHooks when the event fires
@@ -1121,18 +1246,8 @@ async function main() {
         })),
         sessionRepository,
         onSessionSelect: async (selectedSessionId: string) => {
-            try {
-                await agent.loadContext(selectedSessionId)
-                differentialApp.state.messages = convertAgentMessagesToDifferentialMessages(
-                    agent.messages || []
-                )
-                differentialApp.state.sessionId = selectedSessionId
-                differentialApp.setSessionTitle(agent.sessionTitle)
-                differentialApp.state.scrollOffset = undefined
-                differentialApp.render()
-            } catch (err: any) {
-                differentialApp.showToast(`Failed to resume session: ${err.message}`, 'error')
-            }
+            const error = await selectSession(selectedSessionId)
+            if (error) differentialApp.showToast(error, 'error')
         },
         onSessionDelete: async (deletedSessionId: string) => {
             try {
@@ -1201,6 +1316,8 @@ async function main() {
                 cfg.browserVisible = newValue === 'on'
             } else if (settingId === 'notify') {
                 cfg.notify = newValue as 'off' | 'bell' | 'desktop'
+            } else if (settingId === 'prompt_suggestions') {
+                cfg.promptSuggestions = newValue === 'on'
             }
             await saveConfig(cfg)
 
@@ -1210,6 +1327,9 @@ async function main() {
                 agent.steeringQueue.mode = newValue as 'all' | 'one-at-a-time'
             } else if (settingId === 'notify') {
                 differentialApp.setNotifyMode(newValue)
+            } else if (settingId === 'prompt_suggestions') {
+                promptSuggestionsOn = newValue === 'on'
+                if (!promptSuggestionsOn) dropPromptSuggestion()
             }
         },
         onModelMenuOpen: () => {
@@ -1350,6 +1470,7 @@ async function main() {
                 })
                 differentialApp.state.selectedProvider = 'december'
                 differentialApp.state.authMethod = 'december'
+                differentialApp.state.userEmail = result.email || undefined
                 differentialApp.state.activeModel = creditsModel
                 differentialApp.state.modelLabel = getModelLabel(creditsModel, 'december')
                 differentialApp.state.maxContextTokens = getModelContextWindow(
@@ -1394,6 +1515,10 @@ async function main() {
                 await saveConfig(cfg)
                 differentialApp.state.selectedProvider = targetProvider
                 differentialApp.state.authMethod = 'subscription'
+                differentialApp.state.userEmail = getHeaderAccount(cfg, {
+                    authMethod: 'subscription',
+                    subscription: bundle,
+                })
                 differentialApp.state.activeModel = targetModel
                 differentialApp.state.modelLabel = getModelLabel(targetModel, targetProvider)
                 differentialApp.state.switchItems = getConfiguredProviders(cfg)
@@ -1454,6 +1579,7 @@ async function main() {
                 await saveConfig(cfg)
                 differentialApp.state.selectedProvider = provider
                 differentialApp.state.authMethod = 'byok'
+                differentialApp.state.userEmail = getHeaderAccount(cfg, { authMethod: 'byok' })
                 differentialApp.state.activeModel = targetModel
                 differentialApp.state.modelLabel = getModelLabel(targetModel, provider)
                 differentialApp.state.maxContextTokens = getModelContextWindow(
@@ -1616,6 +1742,7 @@ async function main() {
             await saveConfig(cfg)
             differentialApp.state.selectedProvider = 'ollama'
             differentialApp.state.authMethod = 'byok'
+            differentialApp.state.userEmail = getHeaderAccount(cfg, { authMethod: 'byok' })
             differentialApp.state.activeModel = targetModel
             differentialApp.state.modelLabel = getModelLabel(targetModel)
             differentialApp.state.maxContextTokens = getModelContextWindow(targetModel, 'ollama')
@@ -1665,6 +1792,7 @@ async function main() {
             differentialApp.state.modelLabel = getModelLabel(model, target.provider)
             differentialApp.state.selectedProvider = target.provider
             differentialApp.state.authMethod = target.authPriority
+            differentialApp.state.userEmail = getHeaderAccount(updatedConfig, providerConfig)
             differentialApp.state.switchItems = getConfiguredProviders(updatedConfig)
             differentialApp.refreshModelsForProvider(target.provider)
             differentialApp.render()
@@ -1688,6 +1816,14 @@ async function main() {
             }
             await saveConfig(cfg)
             differentialApp.state.switchItems = getConfiguredProviders(cfg)
+            try {
+                differentialApp.state.userEmail = getHeaderAccount(
+                    cfg,
+                    await getProviderConfig(cfg)
+                )
+            } catch {
+                // Intentionally swallowed: the header keeps the last account until the next switch
+            }
             differentialApp.render()
         },
         onCodeSearch: async (query: string) => {
@@ -1839,6 +1975,7 @@ async function main() {
             }))
         },
         onClearContext: async () => {
+            dropPromptSuggestion()
             if (agent) {
                 await agent.clearContext()
                 differentialApp.state.messages = []
@@ -1847,6 +1984,7 @@ async function main() {
             }
         },
         onNewContext: async () => {
+            dropPromptSuggestion()
             if (agent) {
                 await agent.newContext()
                 differentialApp.state.messages = []
@@ -2292,6 +2430,8 @@ async function main() {
             return gh.getGithubAppStatus({ ...local, token: cfg.decemberToken })
         },
         keybindingsPath: path.join(getConfigDir(), 'keybindings.json'),
+        // console.* output and Node warnings would print over the drawn screen
+        consoleLogPath: path.join(getConfigDir(), 'logs', 'tui.log'),
         onLoadHooks: async () => {
             const { parseUserHooksFile } = await import('@december/shared')
             const { getUserHookPaths } = await import('./utils/user-hooks-setup')
@@ -2578,6 +2718,33 @@ async function main() {
     )
 
     differentialApp.start()
+
+    // B1: other terminals see this session in /agents; V8-A: theirs that wait on you
+    const { startLiveStatus } = await import('./agents/live-status')
+    startLiveStatus({ host: agentsHost, cwd: targetWorkspaceDir })
+    startWaitingCount((count) => differentialApp.setAgentsWaiting(count))
+    if (parsedArgs.command === 'agents') {
+        differentialApp.openAgentsView({ needsYou: parsedArgs.needsYou })
+    }
+
+    // A0.4: some new sessions open with a grey starter prompt (Q2-a: about uncommitted work)
+    if (promptSuggestionsOn && !isResumeFlag && !isExplicitResumeCmd && !parsedArgs.prompt) {
+        const roll = Math.random()
+        const { STARTER_CHANCE, hasUncommittedChanges, pickStarterPrompt } =
+            await import('./utils/prompt-starters')
+        if (roll < STARTER_CHANCE) {
+            void hasUncommittedChanges(process.cwd()).then((dirty) => {
+                const starter = pickStarterPrompt({
+                    hasUncommittedChanges: dirty,
+                    roll,
+                    pick: Math.random(),
+                })
+                if (starter && differentialApp.state.messages.length === 0) {
+                    differentialApp.setPromptSuggestion(starter)
+                }
+            })
+        }
+    }
 
     // G1: a stale model list is read again in the background while the user types
     void refreshActiveModels()

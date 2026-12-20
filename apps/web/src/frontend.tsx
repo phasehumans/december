@@ -8,7 +8,6 @@ if (typeof window !== 'undefined') {
     ;(window as any).process = (window as any).process || { env: {} }
 }
 
-import { GoogleOAuthProvider } from '@react-oauth/google'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
@@ -18,11 +17,17 @@ import { DeviceActivate } from './features/auth/components/DeviceActivate'
 import { GithubCallback } from './features/auth/components/GithubCallback'
 import { ReferralLanding } from './features/auth/components/ReferralLanding'
 import { AppErrorBoundary } from './features/errors/components/AppErrorBoundary'
-import { ComputerPage } from './features/preview/components/ComputerPage'
 import { InviteAccept } from './features/profile/components/InviteAccept'
 import { isTeamsEnabled } from './features/profile/lib/teams'
-import { getGoogleClientId, getWebUrl } from './shared/config/env'
+import { getWebUrl } from './shared/config/env'
 import { QueryProvider } from './shared/providers/query-provider'
+
+// the pop-out computer page carries the whole computer screen; most visits never open it
+const ComputerPage = React.lazy(() =>
+    import('./features/preview/components/ComputerPage').then((m) => ({
+        default: m.ComputerPage,
+    }))
+)
 
 const DocsRedirect: React.FC = () => {
     React.useEffect(() => {
@@ -53,38 +58,35 @@ const app = (
     <AppErrorBoundary>
         <BrowserRouter>
             <QueryProvider>
-                <GoogleOAuthProvider clientId={getGoogleClientId()}>
-                    <Routes>
-                        <Route path="/activate" element={<DeviceActivate />} />
-                        <Route path="/device/activate" element={<DeviceActivateRedirect />} />
-                        {isTeamsEnabled() && (
-                            <Route path="/invite/:token" element={<InviteAccept />} />
-                        )}
-                        <Route path="/github/callback" element={<GithubCallback />} />
-                        <Route path="/r/:code" element={<ReferralLanding />} />
-                        <Route path="/sessions/:id/computer" element={<ComputerPage />} />
-                        <Route
-                            path="/pricing"
-                            element={<Navigate to="/settings/billing" replace />}
-                        />
-                        <Route
-                            path="/privacy"
-                            element={<ExternalRedirect targetPath="/privacy" />}
-                        />
-                        <Route path="/terms" element={<ExternalRedirect targetPath="/terms" />} />
-                        <Route
-                            path="/settings/privacy"
-                            element={<ExternalRedirect targetPath="/privacy" />}
-                        />
-                        <Route
-                            path="/settings/terms"
-                            element={<ExternalRedirect targetPath="/terms" />}
-                        />
-                        <Route path="/docs" element={<DocsRedirect />} />
-                        <Route path="/docs/*" element={<DocsRedirect />} />
-                        <Route path="*" element={<App />} />
-                    </Routes>
-                </GoogleOAuthProvider>
+                <Routes>
+                    <Route path="/activate" element={<DeviceActivate />} />
+                    <Route path="/device/activate" element={<DeviceActivateRedirect />} />
+                    {isTeamsEnabled() && <Route path="/invite/:token" element={<InviteAccept />} />}
+                    <Route path="/github/callback" element={<GithubCallback />} />
+                    <Route path="/r/:code" element={<ReferralLanding />} />
+                    <Route
+                        path="/sessions/:id/computer"
+                        element={
+                            <React.Suspense fallback={null}>
+                                <ComputerPage />
+                            </React.Suspense>
+                        }
+                    />
+                    <Route path="/pricing" element={<Navigate to="/settings/billing" replace />} />
+                    <Route path="/privacy" element={<ExternalRedirect targetPath="/privacy" />} />
+                    <Route path="/terms" element={<ExternalRedirect targetPath="/terms" />} />
+                    <Route
+                        path="/settings/privacy"
+                        element={<ExternalRedirect targetPath="/privacy" />}
+                    />
+                    <Route
+                        path="/settings/terms"
+                        element={<ExternalRedirect targetPath="/terms" />}
+                    />
+                    <Route path="/docs" element={<DocsRedirect />} />
+                    <Route path="/docs/*" element={<DocsRedirect />} />
+                    <Route path="*" element={<App />} />
+                </Routes>
             </QueryProvider>
         </BrowserRouter>
     </AppErrorBoundary>

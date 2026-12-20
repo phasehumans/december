@@ -6,6 +6,7 @@
  */
 
 import { AGENT_GIT_EMAIL, AGENT_GIT_NAME } from './constants'
+import { WORKSPACE_EXCLUDES, WORKSPACE_EXCLUDES_MARKER } from './workspace-excludes'
 
 export const CHECKPOINT_WORKSPACE = '/workspace'
 
@@ -13,11 +14,17 @@ const GIT = `git -c user.name="${AGENT_GIT_NAME}" -c user.email="${AGENT_GIT_EMA
 
 const turnRef = (sequence: number) => `refs/december/turns/${Math.trunc(sequence)}`
 
+// the snapshots leave out what the session's tools make (a venv was copied on every turn)
+const CHECKPOINT_EXCLUDES = [WORKSPACE_EXCLUDES_MARKER, ...WORKSPACE_EXCLUDES, 'dist/']
+    .map((line) => `'${line}'`)
+    .join(' ')
+
 /** prints CHECKPOINT when the snapshot was saved */
 export const buildCheckpointCommand = (sequence: number): string =>
     [
         'D="$HOME/.december/checkpoints"',
-        'if [ ! -d "$D" ]; then mkdir -p "$D" && git init -q --bare "$D" && mkdir -p "$D/info" && printf "node_modules/\\n.next/\\ndist/\\n" > "$D/info/exclude"; fi',
+        'if [ ! -d "$D" ]; then mkdir -p "$D" && git init -q --bare "$D"; fi',
+        `mkdir -p "$D/info" && { grep -qxF '${WORKSPACE_EXCLUDES_MARKER}' "$D/info/exclude" 2>/dev/null || printf '%s\\n' ${CHECKPOINT_EXCLUDES} >> "$D/info/exclude"; }`,
         `${GIT} add -A . >/dev/null 2>&1`,
         `T=$(${GIT} write-tree)`,
         `C=$(${GIT} commit-tree "$T" -m "turn ${Math.trunc(sequence)}")`,

@@ -1,15 +1,19 @@
+import { checkSecretValue } from '@december/shared/secrets'
 import React from 'react'
 
-import { secretStateLabel, secretStateOf, needsSecretsLabel } from '../hooks/usePluginSecrets'
+import { secretStateLabel, secretStateOf } from '../hooks/usePluginSecrets'
 import { logoForCatalogName } from '../lib/brandLogos'
 
 import {
+    FormError,
     ListBox,
     LogoTile,
     ModalActions,
     PrimaryButton,
     SecondaryButton,
     Spinner,
+    fieldLabelClass,
+    inputClass,
 } from './ConnectionsUi'
 
 import type { ApiMarketplacePlugin } from '../api/plugins'
@@ -18,184 +22,50 @@ import type { SecretSummary } from '@/features/profile/api/secrets'
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
 import { listEmptyClass } from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
-import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-// the marketplace of the Plugins tab in the Devin style (review 6kGvm2hmo9Br5hFBCNhAxa):
-// cards in two columns (MK1), category chips on desktop (MK2), what a plugin needs on the
-// card (MK3), a details dialog or a phone sheet (MK4), the install dialog with its
-// contents and secrets (MK5)
+// the marketplace of the Plugins tab (review HGBwnW5mucPUui2mjTvhir): flat rows in two
+// columns like Devin's (L1-A), every entry on the page (L2-A), A to Z by brand name (C2, C3),
+// Install on hover only (P3-A), search only (P1-B), a details dialog that says where each
+// server runs (D1-A), and an install dialog that asks for the keys (K1-A)
 
 export const RUNS_COMMANDS = 'Plugins can run commands in your sessions.'
 
-/** cards before "Show all": 6 on a phone; desktop shows the whole list up to 16 (MK6) */
-const FIRST = { phone: 6, desktop: 16 }
+/** the catalog file in the public repository (H1-A) */
+export const CATALOG_URL =
+    'https://github.com/phasehumans/december/blob/main/packages/shared/src/plugin-catalog.ts'
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+/** the colour of the line under a row's name */
+export type RowTone = 'dim' | 'warn' | 'off' | 'error'
 
-/** "Microsoft · 1 MCP" */
-const factsLine = (entry: ApiMarketplacePlugin) =>
-    [
-        entry.author,
-        entry.mcpServers.length > 0 ? plural(entry.mcpServers.length, 'MCP', 'MCPs') : '',
-    ]
-        .filter(Boolean)
-        .join(' · ')
-
-/** the categories with something left to install, in the order of the catalog */
-const categoriesOf = (entries: ApiMarketplacePlugin[]) => [
-    ...new Set(entries.map((entry) => entry.category).filter(Boolean)),
-]
-
-const chipClass = (on: boolean) =>
-    cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[12.5px] whitespace-nowrap transition-colors cursor-pointer',
-        on
-            ? 'bg-[#282828] border-[#383736] text-[#D6D5C9]'
-            : 'border-[#2A2A2A] text-[#9A9998] hover:text-[#D6D5C9]'
-    )
-
-export const MarketplaceSection: React.FC<{
-    /** what is not installed yet */
-    entries: ApiMarketplacePlugin[]
-    query: string
-    /** the whole catalog is empty (not only installed) */
-    catalogEmpty: boolean
-    busy: string | null
-    missingFor: (env: string[]) => string[]
-    onOpen: (entry: ApiMarketplacePlugin) => void
-    onInstall: (entry: ApiMarketplacePlugin) => void
-}> = ({ entries, query, catalogEmpty, busy, missingFor, onOpen, onInstall }) => {
-    const isPhone = useIsPhone()
-    const [category, setCategory] = React.useState<string | null>(null)
-    const [showAll, setShowAll] = React.useState(false)
-
-    const categories = categoriesOf(entries)
-    // a category that has nothing left (its last plugin was installed) falls back to All
-    const picked = !isPhone && category && categories.includes(category) ? category : null
-    const searching = query.trim().length > 0
-    const list = entries.filter((entry) => !picked || entry.category === picked)
-    const first = isPhone ? FIRST.phone : FIRST.desktop
-    // a search or a category shows every match
-    const isCut = !showAll && !searching && !picked && list.length > first
-    const shown = isCut ? list.slice(0, first) : list
-
-    let body: React.ReactNode
-    if (list.length === 0) {
-        body = (
-            <ListBox>
-                <div className={listEmptyClass}>
-                    {searching
-                        ? 'No plugins match'
-                        : catalogEmpty
-                          ? 'The marketplace is empty'
-                          : 'Nothing left to install'}
-                </div>
-            </ListBox>
-        )
-    } else {
-        body = (
-            <>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 md:gap-2.5">
-                    {shown.map((entry) => (
-                        <MarketplaceCard
-                            key={entry.name}
-                            entry={entry}
-                            missing={missingFor(entry.env)}
-                            busy={busy}
-                            onOpen={() => onOpen(entry)}
-                            onInstall={() => onInstall(entry)}
-                        />
-                    ))}
-                </div>
-                {isCut && (
-                    <button
-                        type="button"
-                        onClick={() => setShowAll(true)}
-                        className="mt-2 w-full rounded-xl border border-[#2A2A2A] bg-[#1F1F1F] px-3.5 py-3 text-center text-[13px] text-[#9A9998] hover:text-[#D6D5C9] hover:bg-[#242424] transition-colors cursor-pointer"
-                    >
-                        Show all {list.length}
-                    </button>
-                )}
-            </>
-        )
-    }
-
-    return (
-        <section id="marketplace" className="flex flex-col scroll-mt-4" aria-label="Marketplace">
-            <SettingsSectionHeading title="Marketplace" description="Picked by December." />
-            {/* MK2-A: desktop only, and only when there is more than one category */}
-            {!isPhone && !searching && categories.length > 1 && (
-                <div
-                    className="flex flex-wrap gap-1.5 mb-2.5"
-                    role="radiogroup"
-                    aria-label="Category"
-                >
-                    <button
-                        type="button"
-                        role="radio"
-                        aria-checked={picked === null}
-                        onClick={() => setCategory(null)}
-                        className={chipClass(picked === null)}
-                    >
-                        All<span className="text-[#7B7A79]">{entries.length}</span>
-                    </button>
-                    {categories.map((name) => (
-                        <button
-                            key={name}
-                            type="button"
-                            role="radio"
-                            aria-checked={picked === name}
-                            onClick={() => setCategory(name)}
-                            className={chipClass(picked === name)}
-                        >
-                            {name}
-                            <span className="text-[#7B7A79]">
-                                {entries.filter((entry) => entry.category === name).length}
-                            </span>
-                        </button>
-                    ))}
-                </div>
-            )}
-            {body}
-        </section>
-    )
+const toneClass: Record<RowTone, string> = {
+    dim: 'text-[#9A9998]',
+    warn: 'text-[#E5B567]',
+    off: 'text-[#7B7A79]',
+    error: 'text-[#F87171]',
 }
 
-const InstallButton: React.FC<{ name: string; busy: string | null; onClick: () => void }> = ({
-    name,
-    busy,
-    onClick,
-}) => (
-    <SecondaryButton
-        small
-        disabled={busy !== null}
-        onClick={() => {
-            onClick()
-        }}
-    >
-        {busy === name ? (
-            <>
-                <Spinner />
-                Installing
-            </>
-        ) : (
-            'Install'
-        )}
-    </SecondaryButton>
-)
-
-const MarketplaceCard: React.FC<{
-    entry: ApiMarketplacePlugin
-    missing: string[]
-    busy: string | null
+/**
+ * one flat row: a 36px logo tile, the name and one short line (L1-A, I1-A, G1-A). the row
+ * opens its item; `trailing` shows on hover or keyboard focus on desktop, and stays while a
+ * menu of it is open. phones have no hover: `trailing` shows there only when `always`
+ */
+export const FlatRow: React.FC<{
+    logo: React.ReactNode
+    title: string
+    line?: React.ReactNode
+    tone?: RowTone
+    label: string
     onOpen: () => void
-    onInstall: () => void
-}> = ({ entry, missing, busy, onOpen, onInstall }) => (
+    trailing?: React.ReactNode
+    /** trailing on every width, also when not hovered (a running install, a Retry) */
+    always?: boolean
+    dimmed?: boolean
+}> = ({ logo, title, line, tone = 'dim', label, onOpen, trailing, always, dimmed }) => (
     <div
         role="button"
         tabIndex={0}
-        aria-label={`${entry.name} details`}
+        aria-label={label}
         onClick={onOpen}
         onKeyDown={(e) => {
             if (e.target !== e.currentTarget) return
@@ -204,36 +74,139 @@ const MarketplaceCard: React.FC<{
                 onOpen()
             }
         }}
-        className="flex flex-col gap-2 rounded-xl border border-[#2A2A2A] bg-[#1F1F1F] px-3.5 py-3 text-[13px] cursor-pointer outline-none transition-colors hover:bg-[#242424] focus-visible:bg-[#242424] min-w-0"
+        className="group flex items-center gap-3 -mx-2.5 px-2.5 py-2 rounded-[10px] cursor-pointer outline-none transition-colors hover:bg-[#1D1D1D] focus-visible:bg-[#1D1D1D] min-w-0"
     >
-        <div className="flex items-center gap-2.5 min-w-0">
-            <LogoTile logo={logoForCatalogName(entry.name)} name={entry.name} />
-            <span className="flex-1 min-w-0 flex flex-col">
-                <span className="truncate font-medium text-[#D6D5C9]">{entry.name}</span>
-                {entry.category && (
-                    <span className="hidden md:block text-[12px] text-[#7B7A79] truncate">
-                        {entry.category}
-                    </span>
+        <span className={cn('shrink-0', dimmed && 'opacity-50')}>{logo}</span>
+        <span className="flex-1 min-w-0 flex flex-col">
+            <span
+                className={cn(
+                    'truncate text-[13.5px] font-medium',
+                    dimmed ? 'text-[#9A9998]' : 'text-[#EDEDED]'
                 )}
+            >
+                {title}
             </span>
-        </div>
-        <p className="text-[12.5px] leading-[18px] text-[#9A9998] line-clamp-1 md:line-clamp-2 md:min-h-[36px]">
-            {entry.description}
-        </p>
-        <div className="mt-auto flex items-center gap-2 min-w-0">
-            <span className="flex-1 min-w-0 flex flex-col text-[12px]">
-                <span className="truncate text-[#7B7A79]">{factsLine(entry)}</span>
-                {/* R5: the secret it needs on its own line, never cut */}
-                {missing.length > 0 && (
-                    <span className="text-[#E5B567] break-words">{needsSecretsLabel(missing)}</span>
+            {line && <span className={cn('truncate text-[12.5px]', toneClass[tone])}>{line}</span>}
+        </span>
+        {trailing && (
+            <span
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                className={cn(
+                    'shrink-0 items-center gap-3',
+                    always
+                        ? 'flex'
+                        : 'hidden md:flex md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:[&:has([aria-expanded=true])]:opacity-100'
                 )}
+            >
+                {trailing}
             </span>
-            <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                <InstallButton name={entry.name} busy={busy} onClick={onInstall} />
-            </span>
-        </div>
+        )}
     </div>
 )
+
+/** the two columns of flat rows (one on phones) */
+export const FlatGrid: React.FC<{ children: React.ReactNode; oneColumn?: boolean }> = ({
+    children,
+    oneColumn,
+}) => (
+    <div className={cn('grid grid-cols-1 gap-y-0.5', !oneColumn && 'md:grid-cols-2 md:gap-x-6')}>
+        {children}
+    </div>
+)
+
+/** what a search matches: the brand name, the install name, the line and the category (P1-B) */
+export const matchesEntry = (query: string, entry: ApiMarketplacePlugin) => {
+    const q = query.trim().toLowerCase()
+    if (!q) return true
+    return [entry.title, entry.name, entry.description, entry.category].some((value) =>
+        value.toLowerCase().includes(q)
+    )
+}
+
+/** A to Z by the name people see (C3-A) */
+export const byTitle = (a: { title: string }, b: { title: string }) =>
+    a.title.localeCompare(b.title, 'en', { sensitivity: 'base' })
+
+export const MarketplaceSection: React.FC<{
+    /** what is not installed yet, already matched to the search */
+    entries: ApiMarketplacePlugin[]
+    query: string
+    /** the whole catalog is empty (not only installed) */
+    catalogEmpty: boolean
+    busy: string | null
+    onOpen: (entry: ApiMarketplacePlugin) => void
+    onInstall: (entry: ApiMarketplacePlugin) => void
+}> = ({ entries, query, catalogEmpty, busy, onOpen, onInstall }) => {
+    const searching = query.trim().length > 0
+    const sorted = [...entries].sort(byTitle)
+
+    return (
+        <section id="marketplace" className="flex flex-col scroll-mt-4" aria-label="Marketplace">
+            <SettingsSectionHeading
+                title="Marketplace"
+                description="Picked by December."
+                action={
+                    <a
+                        href={CATALOG_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[13px] text-[#87B2F4] hover:underline whitespace-nowrap"
+                    >
+                        View on GitHub ↗
+                    </a>
+                }
+            />
+            {sorted.length === 0 ? (
+                <ListBox>
+                    <div className={listEmptyClass}>
+                        {searching
+                            ? 'No plugins match'
+                            : catalogEmpty
+                              ? 'The marketplace is empty'
+                              : 'Nothing left to install'}
+                    </div>
+                </ListBox>
+            ) : (
+                <FlatGrid>
+                    {sorted.map((entry) => (
+                        <FlatRow
+                            key={entry.name}
+                            label={`${entry.title} details`}
+                            logo={
+                                <LogoTile
+                                    logo={logoForCatalogName(entry.name)}
+                                    name={entry.title}
+                                    large
+                                />
+                            }
+                            title={entry.title}
+                            line={entry.description}
+                            onOpen={() => onOpen(entry)}
+                            always={busy === entry.name}
+                            trailing={
+                                <SecondaryButton
+                                    small
+                                    disabled={busy !== null}
+                                    onClick={() => onInstall(entry)}
+                                >
+                                    {busy === entry.name ? (
+                                        <>
+                                            <Spinner />
+                                            Installing
+                                        </>
+                                    ) : (
+                                        'Install'
+                                    )}
+                                </SecondaryButton>
+                            }
+                        />
+                    ))}
+                </FlatGrid>
+            )}
+        </section>
+    )
+}
 
 /** a box of name rows with a value on the right: what a plugin adds, its secrets */
 const NameRows: React.FC<{
@@ -255,7 +228,7 @@ const NameRows: React.FC<{
                 >
                     {row.name}
                 </span>
-                <span className="shrink-0 flex items-center gap-2.5 text-[#7B7A79]">
+                <span className="shrink-0 flex items-center gap-2.5 text-[#7B7A79] min-w-0">
                     {row.right}
                 </span>
             </div>
@@ -267,29 +240,38 @@ const SubHeading: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     <p className="text-[13px] font-medium text-[#D6D5C9] mb-1.5">{children}</p>
 )
 
-/** what an entry adds: its MCP servers */
+/** "Hosted · mcp.linear.app" or "Runs npx on the computer" (D1-A) */
+export const serverWhere = (server: ApiMarketplacePlugin['servers'][number]) =>
+    server.kind === 'hosted' ? `Hosted · ${server.target}` : `Runs ${server.target}`
+
+/** what an entry adds: its MCP servers and where each one runs */
 const contentsRows = (entry: ApiMarketplacePlugin) =>
-    entry.mcpServers.map((server) => ({ key: `mcp-${server}`, name: server, right: 'MCP server' }))
+    entry.servers.map((server) => ({
+        key: `mcp-${server.name}`,
+        name: server.name,
+        right: <span className="truncate">{serverWhere(server)}</span>,
+    }))
 
 const secretRows = (
     entry: ApiMarketplacePlugin,
     secrets: SecretSummary[],
     onAddSecret?: (name: string) => void
 ) =>
-    entry.env.map((name) => {
-        const state = secretStateOf(name, secrets)
+    entry.secrets.map((secret) => {
+        const state = secretStateOf(secret.name, secrets)
+        const missing = state.kind === 'missing'
         return {
-            key: `env-${name}`,
-            name,
+            key: `env-${secret.name}`,
+            name: secret.name,
             right: (
                 <>
-                    <span className={cn(state.kind === 'missing' && 'text-[#E5B567]')}>
-                        {secretStateLabel(state)}
+                    <span className={cn(missing && !secret.optional && 'text-[#E5B567]')}>
+                        {missing && secret.optional ? 'Optional' : secretStateLabel(state)}
                     </span>
-                    {state.kind === 'missing' && onAddSecret && (
+                    {missing && onAddSecret && (
                         <button
                             type="button"
-                            onClick={() => onAddSecret(name)}
+                            onClick={() => onAddSecret(secret.name)}
                             className="text-[#87B2F4] hover:underline cursor-pointer"
                         >
                             Add
@@ -299,6 +281,9 @@ const secretRows = (
             ),
         }
     })
+
+/** "docs.sentry.io/product/sentry-mcp" */
+const shortLink = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
 
 /** MK4-A: a dialog on desktop, a bottom sheet on phones. nothing is installed from here
  * without the install dialog */
@@ -318,7 +303,7 @@ export const PluginDetailsModal: React.FC<{
         <Modal
             isOpen={entry !== null}
             onClose={onClose}
-            title={shown?.name ?? ''}
+            title={shown?.title ?? ''}
             description={shown ? [shown.author, shown.version].filter(Boolean).join(' · ') : ''}
             variant="premium"
             showLogo={false}
@@ -328,7 +313,7 @@ export const PluginDetailsModal: React.FC<{
             {shown && (
                 <div className="flex flex-col gap-4">
                     <div className="flex items-start gap-3">
-                        <LogoTile logo={logoForCatalogName(shown.name)} name={shown.name} large />
+                        <LogoTile logo={logoForCatalogName(shown.name)} name={shown.title} large />
                         <p className="text-[13px] leading-[19px] text-[#9A9998]">
                             {shown.description}
                         </p>
@@ -340,13 +325,13 @@ export const PluginDetailsModal: React.FC<{
                     >
                         {busy === shown.name ? 'Installing' : 'Install'}
                     </PrimaryButton>
-                    {shown.mcpServers.length > 0 && (
+                    {shown.servers.length > 0 && (
                         <div>
                             <SubHeading>What it adds</SubHeading>
                             <NameRows rows={contentsRows(shown)} />
                         </div>
                     )}
-                    {shown.env.length > 0 && (
+                    {shown.secrets.length > 0 && (
                         <div>
                             <SubHeading>Needs secrets</SubHeading>
                             <NameRows rows={secretRows(shown, secrets, onAddSecret)} />
@@ -362,6 +347,24 @@ export const PluginDetailsModal: React.FC<{
                                     : []),
                                 { key: 'author', name: 'Author', right: shown.author || '-' },
                                 { key: 'version', name: 'Version', right: shown.version || '-' },
+                                ...(shown.docs
+                                    ? [
+                                          {
+                                              key: 'docs',
+                                              name: 'Docs',
+                                              right: (
+                                                  <a
+                                                      href={shown.docs}
+                                                      target="_blank"
+                                                      rel="noopener noreferrer"
+                                                      className="truncate text-[#87B2F4] hover:underline"
+                                                  >
+                                                      {shortLink(shown.docs)} ↗
+                                                  </a>
+                                              ),
+                                          },
+                                      ]
+                                    : []),
                             ]}
                         />
                     </div>
@@ -371,47 +374,125 @@ export const PluginDetailsModal: React.FC<{
     )
 }
 
-/** MK5-A: the install dialog lists what the plugin adds and the secrets it needs */
+/**
+ * K1-A: the install dialog lists the servers and asks for each secret that is not set yet.
+ * Install saves the values to Secrets under their names (all repositories), then installs
+ */
 export const InstallPluginModal: React.FC<{
     entry: ApiMarketplacePlugin | null
-    secrets: SecretSummary[]
+    /** the names it needs to start that have no secret yet */
     missing: string[]
     onClose: () => void
-    onConfirm: (entry: ApiMarketplacePlugin) => void
-}> = ({ entry, secrets, missing, onClose, onConfirm }) => {
+    /** saves the values (name to value), then installs; throws with a message to show */
+    onSubmit: (entry: ApiMarketplacePlugin, values: Record<string, string>) => Promise<void>
+}> = ({ entry, missing, onClose, onSubmit }) => {
     const last = React.useRef(entry)
     if (entry) last.current = entry
     const shown = entry ?? last.current
-    const rows = shown ? [...contentsRows(shown), ...secretRows(shown, secrets)] : []
+    const [values, setValues] = React.useState<Record<string, string>>({})
+    const [error, setError] = React.useState<string | null>(null)
+    const [isPending, setIsPending] = React.useState(false)
+
+    // a new entry starts with empty fields
+    const shownName = shown?.name
+    React.useEffect(() => {
+        setValues({})
+        setError(null)
+    }, [shownName])
+
+    const fields = (shown?.secrets ?? []).filter((secret) => missing.includes(secret.name))
+    const filled = fields.every((field) => (values[field.name] ?? '').trim().length > 0)
+
+    const submit = async () => {
+        if (!shown || isPending) return
+        for (const field of fields) {
+            const problem = checkSecretValue(values[field.name] ?? '')
+            if (problem) {
+                setError(`${field.name}: ${problem}`)
+                return
+            }
+        }
+        setError(null)
+        setIsPending(true)
+        try {
+            const out: Record<string, string> = {}
+            for (const field of fields) out[field.name] = (values[field.name] ?? '').trim()
+            await onSubmit(shown, out)
+        } catch (failure) {
+            setError(failure instanceof Error ? failure.message : 'Could not install the plugin')
+        } finally {
+            setIsPending(false)
+        }
+    }
+
     return (
         <Modal
             isOpen={entry !== null}
             onClose={onClose}
-            title={`Install ${shown?.name ?? ''}?`}
+            title={`Install ${shown?.title ?? ''}?`}
             description={RUNS_COMMANDS}
             variant="premium"
             showLogo={false}
-            maxWidth="max-w-[420px]"
+            maxWidth="max-w-[440px]"
             sheetOnPhone
         >
             <form
                 onSubmit={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
-                    if (shown) onConfirm(shown)
+                    void submit()
                 }}
                 className="flex flex-col gap-4"
             >
-                {rows.length > 0 && <NameRows rows={rows} />}
-                {missing.length > 0 && (
-                    <p className="-mt-1 text-[12.5px] text-[#9A9998]">
-                        Add {missing.length === 1 ? 'it' : 'them'} on the Secrets page before a
-                        session uses {shown?.name}.
+                {shown && shown.servers.length > 0 && <NameRows rows={contentsRows(shown)} />}
+                {fields.map((field, index) => (
+                    <div key={field.name} className="flex flex-col gap-1.5">
+                        <div className="flex items-baseline justify-between gap-3">
+                            <label
+                                htmlFor={`plugin-secret-${field.name}`}
+                                className={cn(fieldLabelClass, 'font-mono text-[12px]')}
+                            >
+                                {field.name}
+                            </label>
+                            {index === 0 && shown?.keyUrl && (
+                                <a
+                                    href={shown.keyUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[12.5px] text-[#87B2F4] hover:underline whitespace-nowrap"
+                                >
+                                    Get a key ↗
+                                </a>
+                            )}
+                        </div>
+                        <input
+                            id={`plugin-secret-${field.name}`}
+                            type={field.setting ? 'text' : 'password'}
+                            autoComplete="off"
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            autoFocus={index === 0}
+                            placeholder={field.label}
+                            value={values[field.name] ?? ''}
+                            onChange={(e) =>
+                                setValues((old) => ({ ...old, [field.name]: e.target.value }))
+                            }
+                            className={cn(inputClass, 'font-mono')}
+                        />
+                    </div>
+                ))}
+                {fields.length > 0 && (
+                    <p className="-mt-2 text-[12.5px] text-[#9A9998]">
+                        Saved to Secrets under {fields.length === 1 ? 'this name' : 'these names'}.
                     </p>
                 )}
+                <FormError>{error}</FormError>
                 <ModalActions
                     onCancel={onClose}
-                    submitLabel={missing.length > 0 ? 'Install, add secrets next' : 'Install'}
+                    submitLabel="Install"
+                    submitDisabled={!filled}
+                    isPending={isPending}
                 />
             </form>
         </Modal>

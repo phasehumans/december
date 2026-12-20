@@ -10,6 +10,7 @@ import type { SidebarProps } from '@/features/navigation/types'
 import { useAppStore } from '@/app/store'
 import { getViewForPath } from '@/app/types'
 import { useRunningSessions } from '@/features/sessions/hooks/useSessions'
+import { openSuperCrew } from '@/features/supercrew/lib/open'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -97,7 +98,7 @@ const Sidebar: React.FC<
         path.startsWith('/all-projects') ||
         path.startsWith('/sessions')
     const isPullRequestsActive = getViewForPath(path) === 'pullrequests'
-    const isSuperCrewActive = getViewForPath(path) === 'supercrew'
+    const isSuperCrewActive = useAppStore((s) => s.isSuperCrewModalOpen)
     // connections is a page of settings, so its urls count as settings too
     const isSettingsActive = getViewForPath(path) === 'profile'
 
@@ -168,10 +169,9 @@ const Sidebar: React.FC<
             id: 'supercrew',
             label: 'Super Crew',
             icon: <Icons.CrewDots className="w-[17px] h-[17px]" />,
-            // E1-B: the row opens the Super Crew page; the corner card only pops by itself
+            // the row opens Super Crew over the page you are on; the corner card only pops by itself
             onClick: () => {
-                setIsSuperCrewOpen(false)
-                if (isAuthenticated) navigate('/super-crew')
+                if (isAuthenticated) openSuperCrew()
                 else if (onOpenAuth) onOpenAuth()
             },
         },

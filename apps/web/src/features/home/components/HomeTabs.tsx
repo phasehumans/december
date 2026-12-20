@@ -15,18 +15,24 @@ import {
 import { sessionAPI } from '@/features/sessions/api/session'
 import { RunStatus } from '@/features/sessions/components/ListParts'
 import {
+    sessionPrefetchAttrs,
+    useSessionPrefetch,
+} from '@/features/sessions/hooks/useSessionPrefetch'
+import {
     RUNNING_SESSIONS_FILTERS,
     useSessionCounts,
     useSessions,
 } from '@/features/sessions/hooks/useSessions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
 import { CrewBench } from '@/features/supercrew/components/intro/CrewTable'
+import { useSuperCrewWaitlist } from '@/features/supercrew/hooks/useSuperCrewWaitlist'
 import { SUPER_CREW_LINE } from '@/features/supercrew/lib/copy'
+import { openSuperCrew } from '@/features/supercrew/lib/open'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
-import { useIsPhone } from '@/shared/lib/useIsPhone'
+import { readIsPhone, useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 // the tabs under the Home prompt box: Recent, Pull requests, Super Crew.
@@ -69,7 +75,9 @@ const OPEN_PULL_REQUESTS = {
     limit: ROW_LIMIT,
 } as const
 
+// phones always open on Super Crew; other widths open on the tab picked last
 const readSavedTab = (): HomeTab => {
+    if (readIsPhone()) return 'super-crew'
     try {
         const saved = window.localStorage.getItem(STORAGE_KEY)
         return TABS.some((tab) => tab.id === saved) ? (saved as HomeTab) : 'recent'
@@ -128,6 +136,32 @@ const LoadingRows: React.FC = () => (
     </div>
 )
 
+/** phones: a small Join waitlist on the Super Crew card. it sits above the card's link */
+const PhoneWaitlistButton: React.FC = () => {
+    const { state, isLoading, join } = useSuperCrewWaitlist(true)
+    if (isLoading) return null
+    if (state?.joined)
+        return (
+            <span
+                data-testid="home-supercrew-joined"
+                className="relative z-10 ml-auto shrink-0 border border-transparent py-0.5 text-[11.5px] text-[#8F8E8D]"
+            >
+                On the list
+            </span>
+        )
+    return (
+        <button
+            type="button"
+            data-testid="home-supercrew-join"
+            onClick={() => join.mutate(undefined)}
+            disabled={join.isPending}
+            className="relative z-10 ml-auto shrink-0 rounded-[7px] border border-[#383735] px-2 py-0.5 text-[11.5px] font-medium text-[#D6D5C9] hover:bg-[#262626] transition-colors outline-none cursor-pointer disabled:opacity-60 focus-visible:bg-[#262626]"
+        >
+            {join.isError ? 'Try again' : 'Join waitlist'}
+        </button>
+    )
+}
+
 const LoadError: React.FC<{ what: string; onRetry: () => void }> = ({ what, onRetry }) => (
     <div className="flex items-center gap-2.5 px-1.5 py-3 text-[12.5px] text-[#8F8E8D]">
         <span>Could not load {what}</span>
@@ -146,6 +180,8 @@ interface HomeTabsProps {
 }
 
 export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
+    // P1: a hovered, focused or pressed row reads its session before the click
+    const prefetch = useSessionPrefetch()
     const navigate = useNavigate()
     const isAuthenticated = useAppStore((state) => state.isAuthenticated)
     const [tab, setTab] = React.useState<HomeTab>(readSavedTab)
@@ -282,7 +318,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                 )}
             </div>
 
-            <div role="tabpanel">
+            <div role="tabpanel" {...prefetch}>
                 {tab === 'recent' &&
                     (isRecentLoading ? (
                         <LoadingRows />
@@ -295,6 +331,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                             <button
                                 key={session.id}
                                 type="button"
+                                {...sessionPrefetchAttrs(session.id, session)}
                                 onClick={() => onOpenProject?.(session.id)}
                                 className={rowClass}
                             >
@@ -342,6 +379,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                             <button
                                 key={row.sessionId}
                                 type="button"
+                                {...sessionPrefetchAttrs(row.sessionId)}
                                 onClick={() => {
                                     // the session opens on its pull request view
                                     requestWorkspaceTab('pull_requests')
@@ -392,11 +430,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                 {/* E3-A: the page (phones: the sheet, R1-A). after: it covers the card */}
                                 <button
                                     type="button"
-                                    onClick={() =>
-                                        isPhone
-                                            ? useAppStore.getState().openMobileSheet('supercrew')
-                                            : navigate('/super-crew')
-                                    }
+                                    onClick={openSuperCrew}
                                     className="flex items-center gap-[7px] min-w-0 rounded-[6px] text-[#EDEDED] cursor-pointer outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-[#87b2f4]"
                                 >
                                     <span className="text-[12.5px] font-medium truncate">
@@ -404,6 +438,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                     </span>
                                 </button>
                                 <SoonTag />
+                                {isPhone && isAuthenticated && <PhoneWaitlistButton />}
                             </div>
                             <p className="text-[12px] leading-[1.45] text-[#8F8E8D]">
                                 {SUPER_CREW_LINE}

@@ -22,7 +22,7 @@ describe('apps/docs static build verification', () => {
             'docs/architecture/index.html',
             'docs/agent-loop/index.html',
             'docs/checkpoints/index.html',
-            'docs/previews/index.html',
+            'docs/computer/index.html',
             'docs/slash-commands/index.html',
             'docs/prompting/index.html',
             'docs/integrations/index.html',

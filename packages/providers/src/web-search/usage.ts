@@ -4,6 +4,10 @@ export interface SearchUsage {
     completionTokens: number
     cacheCreationInputTokens?: number
     cacheReadInputTokens?: number
+    /** the model that searched: it can be smaller than the session's model */
+    model?: string
+    /** searches the provider ran: Anthropic charges each one on top of the tokens */
+    webSearches?: number
 }
 
 /**
@@ -18,7 +22,12 @@ export const createSearchUsageLedger = () => {
 
     return {
         add(usage?: SearchUsage | null) {
-            if (!usage || (usage.promptTokens <= 0 && usage.completionTokens <= 0)) return
+            if (
+                !usage ||
+                (usage.promptTokens <= 0 && usage.completionTokens <= 0 && !usage.webSearches)
+            ) {
+                return
+            }
             pending = {
                 promptTokens: (pending?.promptTokens ?? 0) + usage.promptTokens,
                 completionTokens: (pending?.completionTokens ?? 0) + usage.completionTokens,
@@ -28,6 +37,12 @@ export const createSearchUsageLedger = () => {
                 cacheReadInputTokens:
                     (pending?.cacheReadInputTokens ?? 0) + (usage.cacheReadInputTokens ?? 0) ||
                     undefined,
+                ...((usage.model ?? pending?.model)
+                    ? { model: usage.model ?? pending?.model }
+                    : {}),
+                ...((pending?.webSearches ?? 0) + (usage.webSearches ?? 0)
+                    ? { webSearches: (pending?.webSearches ?? 0) + (usage.webSearches ?? 0) }
+                    : {}),
             }
         },
         /** the tokens to report now, or null: the ledger is empty after this */

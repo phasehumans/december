@@ -62,6 +62,7 @@ export const SHORTCUTS: ShortcutItem[] = [
     { key: 'pageup / pagedown', desc: 'Scroll chat by page' },
     { key: 'home / end', desc: 'Jump to top / bottom of chat' },
     { key: 'ctrl+t', desc: 'Toggle background tasks', actions: ['toggleTasks'] },
+    { key: 'ctrl+o', desc: 'Open the agents list', actions: ['openAgents'] },
     {
         key: 'ctrl+b',
         desc: 'Move the running command to the background',
@@ -69,6 +70,7 @@ export const SHORTCUTS: ShortcutItem[] = [
     },
     { key: 'ctrl+h', desc: 'Session history menu' },
     { key: 'ctrl+l', desc: 'Toggle slash command menu', actions: ['commandMenu'] },
+    { key: 'ctrl+r', desc: 'Redraw the screen', actions: ['redraw'] },
     { key: 'ctrl+c', desc: 'Exit / Graceful interrupt' },
 ]
 

@@ -1,12 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
-import { io } from 'socket.io-client'
 
 import { notificationAPI, type Notification } from '../api/notification'
 
 import { sessionIdFromPath } from './useMarkSessionRead'
 
-import { getWebSocketUrl } from '@/shared/config/env'
+import { acquireLiveSocket, releaseLiveSocket } from '@/shared/lib/liveSocket'
 
 type LiveNotificationEvent = {
     notification?: Notification
@@ -23,14 +22,7 @@ export const useNotificationLive = (isAuthenticated: boolean) => {
     React.useEffect(() => {
         if (!isAuthenticated) return
 
-        const socket = io(getWebSocketUrl(), {
-            path: '/socket.io/',
-            withCredentials: true,
-            reconnection: true,
-            reconnectionAttempts: 10,
-            reconnectionDelay: 2000,
-            transports: ['websocket', 'polling'],
-        })
+        const socket = acquireLiveSocket()
 
         const onNotification = (event: LiveNotificationEvent) => {
             queryClient.invalidateQueries({ queryKey: ['notifications'] })
@@ -61,7 +53,7 @@ export const useNotificationLive = (isAuthenticated: boolean) => {
         socket.on('notification', onNotification)
         return () => {
             socket.off('notification', onNotification)
-            socket.disconnect()
+            releaseLiveSocket()
         }
     }, [isAuthenticated, queryClient])
 

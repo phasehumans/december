@@ -347,46 +347,106 @@ describe('Session Service - Unit Tests', () => {
 
     describe('getSession', () => {
         it('should throw AppError 404 if session not found', async () => {
-            const originalFind = sessionRepository.findSessionById
-            sessionRepository.findSessionById = mock(async (sessionId: string, userId: string) => {
-                if (sessionId === 'nonexistent') return null
-                return originalFind(sessionId, userId)
-            }) as any
+            const originalFind = sessionRepository.findSessionWithMessages
+            sessionRepository.findSessionWithMessages = mock(async () => null) as any
 
             try {
                 await expect(
                     sessionService.getSession({ userId: testUserId, sessionId: 'nonexistent' })
                 ).rejects.toThrow(new AppError('Session not found', 404))
             } finally {
+                sessionRepository.findSessionWithMessages = originalFind
+            }
+        })
+
+        it('the light read (messageLimit 0) loads no chat', async () => {
+            const uniqueSessionId = `unit-test-light-${Date.now()}`
+            const originalFind = sessionRepository.findSessionById
+            const originalWithMessages = sessionRepository.findSessionWithMessages
+            const withMessages = mock(async () => null)
+            sessionRepository.findSessionWithMessages = withMessages as any
+            sessionRepository.findSessionById = mock(async (sessionId: string, userId: string) => {
+                if (sessionId === uniqueSessionId) {
+                    return { id: uniqueSessionId, userId: testUserId, title: 'Light' }
+                }
+                return originalFind(sessionId, userId)
+            }) as any
+
+            try {
+                const result = await sessionService.getSession({
+                    userId: testUserId,
+                    sessionId: uniqueSessionId,
+                    messageLimit: 0,
+                })
+                expect(result.session.id).toBe(uniqueSessionId)
+                expect(result.chatMessages).toEqual([])
+                expect(withMessages).not.toHaveBeenCalled()
+            } finally {
                 sessionRepository.findSessionById = originalFind
+                sessionRepository.findSessionWithMessages = originalWithMessages
+            }
+        })
+
+        it('a message limit keeps the newest messages and says older ones exist', async () => {
+            const uniqueSessionId = `unit-test-limit-${Date.now()}`
+            const originalWithMessages = sessionRepository.findSessionWithMessages
+            const row = (sequence: number) => ({
+                id: `msg-${sequence}`,
+                role: 'USER',
+                content: `m${sequence}`,
+                status: 'done',
+                sequence,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            // the repository gives the limit + 1 newest, oldest first
+            sessionRepository.findSessionWithMessages = mock(async () => ({
+                id: uniqueSessionId,
+                userId: testUserId,
+                title: 'Limited',
+                messages: [row(3), row(4), row(5)],
+            })) as any
+
+            try {
+                const result = await sessionService.getSession({
+                    userId: testUserId,
+                    sessionId: uniqueSessionId,
+                    messageLimit: 2,
+                })
+                expect(result.hasOlderMessages).toBe(true)
+                expect(result.chatMessages.map((message) => message.id)).toEqual(['msg-4', 'msg-5'])
+            } finally {
+                sessionRepository.findSessionWithMessages = originalWithMessages
             }
         })
 
         it('should return session with formatted chatMessages', async () => {
             const uniqueSessionId = `unit-test-session-${Date.now()}`
-            const originalFind = sessionRepository.findSessionById
-            sessionRepository.findSessionById = mock(async (sessionId: string, userId: string) => {
-                if (sessionId === uniqueSessionId) {
-                    return {
-                        id: uniqueSessionId,
-                        userId: testUserId,
-                        title: 'Existing Session',
-                        messages: [
-                            {
-                                id: 'msg-1',
-                                role: 'USER',
-                                content: 'test',
-                                status: 'done',
-                                sequence: 1,
-                                blocks: { foo: 'bar' },
-                                createdAt: new Date(),
-                                updatedAt: new Date(),
-                            },
-                        ],
+            const originalFind = sessionRepository.findSessionWithMessages
+            sessionRepository.findSessionWithMessages = mock(
+                async (sessionId: string, userId: string) => {
+                    if (sessionId === uniqueSessionId) {
+                        return {
+                            id: uniqueSessionId,
+                            userId: testUserId,
+                            title: 'Existing Session',
+                            messages: [
+                                {
+                                    id: 'msg-1',
+                                    role: 'USER',
+                                    content: 'test',
+                                    status: 'done',
+                                    sequence: 1,
+                                    blocks: { foo: 'bar' },
+                                    createdAt: new Date(),
+                                    updatedAt: new Date(),
+                                },
+                            ],
+                        }
                     }
+                    return originalFind(sessionId, userId)
                 }
-                return originalFind(sessionId, userId)
-            }) as any
+            ) as any
 
             try {
                 const result = await sessionService.getSession({
@@ -397,8 +457,11 @@ describe('Session Service - Unit Tests', () => {
                 expect(result.session.id).toBe(uniqueSessionId)
                 expect(result.chatMessages).toHaveLength(1)
                 expect(result.chatMessages[0]?.blocks).toEqual({ foo: 'bar' })
+                // the chat goes out once
+                expect('messages' in result.session).toBe(false)
+                expect(result.hasOlderMessages).toBe(false)
             } finally {
-                sessionRepository.findSessionById = originalFind
+                sessionRepository.findSessionWithMessages = originalFind
             }
         })
     })
@@ -753,6 +816,15 @@ describe('Session Service - Unit Tests', () => {
     })
 
     describe('getSessionPullRequests', () => {
+        // the sessions here are not in the database: their pull request rows are mocked
+        const originalFindRows = sessionRepository.findSessionPullRequestRows
+        beforeEach(() => {
+            sessionRepository.findSessionPullRequestRows = mock(async () => []) as any
+        })
+        afterEach(() => {
+            sessionRepository.findSessionPullRequestRows = originalFindRows
+        })
+
         it('should throw AppError 404 if session is not found', async () => {
             sessionRepository.findSessionForPullRequest = mock(async () => null) as any
             await expect(
@@ -773,7 +845,13 @@ describe('Session Service - Unit Tests', () => {
                 userId: testUserId,
                 sessionId: testSessionId,
             })
-            expect(res).toEqual({ pullRequest: null, pushedBranch: null })
+            expect(res).toEqual({
+                pullRequest: null,
+                pullRequests: [],
+                pushedBranch: null,
+                pullRequestAsked: false,
+                hasRepository: false,
+            })
         })
 
         it('names the branch a run pushed when there is no pull request', async () => {
@@ -787,7 +865,13 @@ describe('Session Service - Unit Tests', () => {
                 userId: testUserId,
                 sessionId: testSessionId,
             })
-            expect(res).toEqual({ pullRequest: null, pushedBranch: 'feat/cart' })
+            expect(res).toEqual({
+                pullRequest: null,
+                pullRequests: [],
+                pushedBranch: 'feat/cart',
+                pullRequestAsked: false,
+                hasRepository: false,
+            })
         })
     })
 })

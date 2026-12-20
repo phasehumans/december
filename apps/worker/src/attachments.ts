@@ -88,12 +88,21 @@ export const buildAttachmentPaths = (data: {
     })
 }
 
-/** the prompt with the attached files and their paths after what the user typed */
-export const withAttachments = (prompt: string, attachments: TurnAttachment[]): string => {
+/**
+ * The prompt with the attached files and their paths after what the user typed. With
+ * `viewImages` (a model that reads images, U1-A), an image says to look at it with
+ * view_image.
+ */
+export const withAttachments = (
+    prompt: string,
+    attachments: TurnAttachment[],
+    options: { viewImages?: boolean } = {}
+): string => {
     if (attachments.length === 0) return prompt
+    const imageNote = options.viewImages ? ' (image: look at it with view_image)' : ' (image)'
     const lines = attachments.map((file) =>
         file.path
-            ? `- ${file.name}${file.isImage ? ' (image)' : ''}: ${file.path}`
+            ? `- ${file.name}${file.isImage ? imageNote : ''}: ${file.path}`
             : `- ${file.name}: could not be loaded`
     )
     return `${prompt}

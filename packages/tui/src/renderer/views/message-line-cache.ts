@@ -22,7 +22,18 @@ import {
     webQuery,
     type ToolKind,
 } from '../../utils/tool-kind'
-import { stringWidth } from '../cell'
+import { sanitizeText, sliceToWidth, stringWidth } from '../cell'
+import {
+    FLASH,
+    MOTION_FRAME_MS,
+    SETTLE_TO_DIM,
+    TEXT_TO_DIM,
+    isMotionReduced,
+    isSettling,
+    requestMotion,
+    settle,
+    softEdge,
+} from '../motion'
 
 import {
     createStreamingMarkdownCache,
@@ -95,7 +106,8 @@ function isHidden(m: MessageItem): boolean {
 
 function truncate(text: string, max: number): string {
     if (max <= 1) return ''
-    return text.length > max ? `${text.slice(0, max - 1)}…` : text
+    const clean = sanitizeText(text)
+    return stringWidth(clean) > max ? `${sliceToWidth(clean, max - 1)}…` : clean
 }
 
 function lastNonEmptyLine(text: string): string {
@@ -144,7 +156,7 @@ export function formatUserPromptRows(text: string, width: number): FormattedLine
     const textWidth = rowWidth - glyph.length
 
     const rows: string[] = []
-    for (const paragraph of text.split(/\r?\n/)) {
+    for (const paragraph of sanitizeText(text).split(/\r?\n/)) {
         if (!paragraph.trim()) {
             rows.push('')
             continue
@@ -192,13 +204,14 @@ export function formatDiffRow(
     const textColor = type === 'context' || type === 'hunk' ? THEME.colors.muted : THEME.colors.text
     const prefixLen = num.length + 1 + sign.length
     const maxText = Math.max(0, width - prefixLen - 1)
-    const text = content.length > maxText ? content.slice(0, maxText) : content
+    // Code lines hold tabs; widths are terminal columns, so wide text is cut where it is drawn
+    const text = sliceToWidth(sanitizeText(content), maxText)
     const tokens: FormattedLine = [
         { text: `${num} `, style: { fg: THEME.colors.dim, bg } },
         { text: sign, style: { fg: signColor, bg } },
         { text, style: { fg: textColor, bg } },
     ]
-    const pad = bg ? Math.max(0, width - 1 - prefixLen - text.length) : 0
+    const pad = bg ? Math.max(0, width - 1 - prefixLen - stringWidth(text)) : 0
     if (pad > 0) tokens.push({ text: ' '.repeat(pad), style: { bg } })
     return tokens
 }
@@ -223,13 +236,38 @@ function diffRowLines(rows: EditDiffRow[], width: number, max = MAX_DIFF_ROWS): 
 interface RowContext {
     width: number
     blinkOn: boolean
+    now: number
 }
 
 function glyphColor(tc: MessageToolCall | undefined, ctx: RowContext): string {
-    if (isFailed(tc)) return THEME.colors.error
-    if (tc?.status === 'running') return ctx.blinkOn ? THEME.colors.brand : THEME.colors.dim
-    return THEME.colors.dim
+    // S1: a step that just ended is white first, then settles to red or grey
+    if (isFailed(tc)) return settle(tc?.endedAt, ctx.now, FLASH, THEME.colors.error)
+    // C6-A: the running dot blinks white and grey, not brand blue
+    if (tc?.status === 'running') return ctx.blinkOn ? THEME.colors.text : THEME.colors.dim
+    return settle(tc?.endedAt, ctx.now, SETTLE_TO_DIM, THEME.colors.dim)
 }
+
+/** The step of the group that ended last: its end is the one the group's dot shows (S1) */
+function newestEnded(group: MessageItem[]): MessageToolCall | undefined {
+    let newest: MessageToolCall | undefined
+    for (const m of group) {
+        const tc = m.toolCall
+        if (tc?.endedAt !== undefined && (!newest || tc.endedAt > newest.endedAt!)) newest = tc
+    }
+    return newest ?? group[0]?.toolCall
+}
+
+/** True while a step or the summary of these messages still settles (S1, S2) */
+function isTurnSettling(messages: MessageItem[], start: number, now: number): boolean {
+    for (let i = messages.length - 1; i >= start; i--) {
+        const m = messages[i]!
+        if (isSettling(m.toolCall?.endedAt, now) || isSettling(m.shownAt, now)) return true
+    }
+    return false
+}
+
+/** Characters of the soft edge on a reply that streams (S4) */
+const EDGE_CHARS = 4
 
 /** The step an open approval prompt asks about: a static yellow dot and the plain action (L10) */
 function pendingRow(m: MessageItem, width: number): FormattedLine[] {
@@ -301,8 +339,8 @@ function exploreRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
     const failed = group.filter((m) => isFailed(m.toolCall))
     const color =
         failed.length > 0
-            ? THEME.colors.error
-            : glyphColor(running?.toolCall ?? group[0]!.toolCall, ctx)
+            ? glyphColor(newestEnded(failed), ctx)
+            : glyphColor(running?.toolCall ?? newestEnded(group), ctx)
     const maxTarget = Math.max(10, ctx.width - 16)
     const lines: FormattedLine[] = []
 
@@ -542,7 +580,8 @@ function commandRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
     if (isFailed(tc) || /^Command failed with exit code/m.test(output)) {
         const code = exitCode(output)
         lines.push(
-            stepRow(THEME.colors.error, [
+            // S1: white first, then red
+            stepRow(settle(tc.endedAt, ctx.now, FLASH, THEME.colors.error), [
                 { text: 'Ran', style: { fg: THEME.colors.text } },
                 { text: ` ${shownCmd}`, style: { fg: THEME.colors.muted } },
                 ...(code ? [{ text: `  exit ${code}`, style: { fg: THEME.colors.error } }] : []),
@@ -1036,21 +1075,21 @@ function formatTokens(n: number): string {
 }
 
 /** "✱ Worked for 1m 12s · 8.4k tokens · 2 files changed +4 -1 · /diff" (L16, S5) */
-function turnSummaryLines(msg: MessageItem): FormattedLine[] {
+function turnSummaryLines(msg: MessageItem, now: number): FormattedLine[] {
     const s = msg.summary
     if (!s) return []
     const facts: string[] = [`Worked for ${formatElapsed(s.durationMs)}`]
     if (s.outputTokens) facts.push(`${formatTokens(s.outputTokens)} tokens`)
     if (s.files.length > 0) facts.push(`${plural(s.files.length, 'file', 'files')} changed`)
-    const parts: TextSegment[] = [
-        { text: `✱ ${facts.join(' · ')}`, style: { fg: THEME.colors.dim } },
-    ]
+    // S2: the line starts in text color when the turn ends, then settles to grey
+    const fg = settle(msg.shownAt, now, TEXT_TO_DIM, THEME.colors.dim)
+    const parts: TextSegment[] = [{ text: `✱ ${facts.join(' · ')}`, style: { fg } }]
     if (s.files.length > 0) {
         const added = s.files.reduce((n, f) => n + f.added, 0)
         const removed = s.files.reduce((n, f) => n + f.removed, 0)
         if (added > 0) parts.push({ text: ` +${added}`, style: { fg: THEME.colors.success } })
         if (removed > 0) parts.push({ text: ` -${removed}`, style: { fg: THEME.colors.error } })
-        parts.push({ text: ' · /diff', style: { fg: THEME.colors.dim } })
+        parts.push({ text: ' · /diff', style: { fg } })
     }
     return [parts, blank()]
 }
@@ -1163,6 +1202,8 @@ interface Block {
 export class MessageLineCache {
     private messageCache = new WeakMap<MessageItem, CacheEntry>()
     private streamMarkdownCaches = new WeakMap<MessageItem, StreamingMarkdownCache>()
+    /** Length of a streaming reply and when it last grew (S4) */
+    private streamEdges = new WeakMap<MessageItem, { length: number; at: number }>()
     /** Settled turns, keyed by the first message of the turn */
     private turnCache = new WeakMap<MessageItem, TurnEntry>()
     /** Set when the last pass skipped older turns; layoutPending() finishes them */
@@ -1192,9 +1233,17 @@ export class MessageLineCache {
     }
 
     /** Lines of a user, assistant, error, notice or summary message, cached per message */
-    private textMessageLines(msg: MessageItem, width: number): FormattedLine[] {
+    private textMessageLines(
+        msg: MessageItem,
+        width: number,
+        now: number = Date.now()
+    ): FormattedLine[] {
         const text = msg.content || msg.text || ''
-        const key = `${msg.role}|${text}|${Boolean(msg.isStreaming)}|${msg.tone ?? ''}|${JSON.stringify(msg.summary ?? '')}`
+        // A summary that still settles has one entry per frame (S2)
+        const frame = isSettling(msg.shownAt, now)
+            ? Math.floor((now - msg.shownAt!) / MOTION_FRAME_MS)
+            : -1
+        const key = `${msg.role}|${text}|${Boolean(msg.isStreaming)}|${msg.tone ?? ''}|${JSON.stringify(msg.summary ?? '')}|${frame}`
         const cached = this.messageCache.get(msg)
         if (cached && cached.width === width && cached.contentKey === key && !msg.isStreaming) {
             return cached.lines
@@ -1227,6 +1276,7 @@ export class MessageLineCache {
                     }
                 }
                 lines = [...formatMarkdownToLines(text, width - 2, streamCache), blank()]
+                if (msg.isStreaming) lines = this.withStreamEdge(msg, text, lines, now)
             }
         } else if (msg.role === 'compaction' || (msg as any).type === 'compaction') {
             lines = compactionLines(msg)
@@ -1235,11 +1285,42 @@ export class MessageLineCache {
         } else if (msg.role === 'error') {
             lines = errorLines(msg, width)
         } else if (msg.role === 'turn_summary') {
-            lines = turnSummaryLines(msg)
+            lines = turnSummaryLines(msg, now)
         }
 
         this.messageCache.set(msg, { contentKey: key, width, lines })
         return lines
+    }
+
+    /**
+     * S4: the newest letters of a reply that streams are grey, the ones before them muted.
+     * The edge goes away two frames after the last letter came. The given lines can belong
+     * to the stream cache, so the last text line is replaced, never changed.
+     */
+    private withStreamEdge(
+        msg: MessageItem,
+        text: string,
+        lines: FormattedLine[],
+        now: number
+    ): FormattedLine[] {
+        if (isMotionReduced()) return lines
+        let edge = this.streamEdges.get(msg)
+        if (!edge || edge.length !== text.length) {
+            edge = { length: text.length, at: now }
+            this.streamEdges.set(msg, edge)
+        }
+        const frame = Math.floor((now - edge.at) / MOTION_FRAME_MS)
+        if (frame < 0 || frame > 1) return lines
+        let last = lines.length - 1
+        while (last >= 0 && lines[last]!.every((seg) => seg.text.trim() === '')) last--
+        if (last < 0) return lines
+        requestMotion()
+        const out = lines.slice()
+        out[last] =
+            frame === 0
+                ? softEdge(lines[last]!, EDGE_CHARS, THEME.colors.dim, THEME.colors.muted)
+                : softEdge(lines[last]!, EDGE_CHARS, THEME.colors.muted)
+        return out
     }
 
     /** Groups one turn's messages into blocks: explore runs, same-file edit runs, single steps, text */
@@ -1250,10 +1331,8 @@ export class MessageLineCache {
         options: LayoutOptions
     ): Block[] {
         const visible = msgs.filter((m) => !isHidden(m))
-        const ctx: RowContext = {
-            width,
-            blinkOn: Math.floor((options.now ?? Date.now()) / 500) % 2 === 0,
-        }
+        const now = options.now ?? Date.now()
+        const ctx: RowContext = { width, blinkOn: Math.floor(now / 500) % 2 === 0, now }
 
         // The open diff (S4): the newest edit of the live turn, until another tool starts
         let openIndex = -1
@@ -1293,7 +1372,10 @@ export class MessageLineCache {
                 continue
             }
             if (!isToolMessage(m)) {
-                blocks.push({ lines: this.textMessageLines(m, width), isStep: isAttachedNotice(m) })
+                blocks.push({
+                    lines: this.textMessageLines(m, width, now),
+                    isStep: isAttachedNotice(m),
+                })
                 i++
                 continue
             }
@@ -1513,11 +1595,15 @@ export class MessageLineCache {
         options: SegmentOptions = {}
     ): FormattedLine[][] {
         const live = Boolean(options.liveTurn) || messages.some(isLiveMessage)
+        // S1, S2: a turn that just ended still settles for some frames. It is laid out as a
+        // finished turn, but fresh each frame and outside the cache, like the live turn.
+        let lastStart = Math.max(0, messages.length - 1)
+        while (lastStart > 0 && !isTurnStart(messages[lastStart])) lastStart--
+        const fresh = live || isTurnSettling(messages, lastStart, options.now ?? Date.now())
 
         // Fast path: only the live turn changed since the last complete pass
-        if (live) {
-            let liveStart = messages.length - 1
-            while (liveStart > 0 && !isTurnStart(messages[liveStart])) liveStart--
+        if (fresh) {
+            const liveStart = lastStart
             const last = this.lastSettled
             if (
                 last &&
@@ -1531,7 +1617,7 @@ export class MessageLineCache {
                     liveStart,
                     messages.length,
                     width,
-                    true,
+                    live,
                     options
                 )
                 return [...last.segments, liveLines]
@@ -1542,9 +1628,9 @@ export class MessageLineCache {
         let settledCount = turns.length
 
         let liveLines: FormattedLine[] | null = null
-        if (live && turns.length > 0) {
+        if (fresh && turns.length > 0) {
             const [start, end] = turns[turns.length - 1]!
-            liveLines = this.layoutTurn(messages, start, end, width, true, options)
+            liveLines = this.layoutTurn(messages, start, end, width, live, options)
             settledCount--
         }
 

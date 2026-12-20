@@ -13,7 +13,18 @@ export const threadParamsSchema = z.object({
 
 const commitShaSchema = z.string().regex(COMMIT_SHA_PATTERN, 'Invalid commit')
 
-export const pullRequestFilesQuerySchema = z.object({
+// ?number=N picks one of the session's pull requests; with none, the newest
+const pullRequestNumberSchema = z.coerce
+    .number({ message: 'Invalid pull request number' })
+    .int('Invalid pull request number')
+    .positive('Invalid pull request number')
+    .max(2_147_483_647, 'Invalid pull request number')
+
+export const pullRequestQuerySchema = z.object({
+    number: pullRequestNumberSchema.optional(),
+})
+
+export const pullRequestFilesQuerySchema = pullRequestQuerySchema.extend({
     sha: commitShaSchema.optional(),
 })
 

@@ -603,9 +603,27 @@ describe('Connections: skills and mcp servers (#632)', () => {
                 ],
                 plugins: [],
                 mcps: [
-                    { name: 'figma', enabled: false, status: 'unknown', lastError: null },
-                    { name: 'linear', enabled: true, status: 'connected', lastError: null },
-                    { name: 'sentry', enabled: true, status: 'error', lastError: 'HTTP 401' },
+                    {
+                        name: 'figma',
+                        enabled: false,
+                        status: 'unknown',
+                        lastError: null,
+                        plugin: null,
+                    },
+                    {
+                        name: 'linear',
+                        enabled: true,
+                        status: 'connected',
+                        lastError: null,
+                        plugin: null,
+                    },
+                    {
+                        name: 'sentry',
+                        enabled: true,
+                        status: 'error',
+                        lastError: 'HTTP 401',
+                        plugin: null,
+                    },
                 ],
             })
         })

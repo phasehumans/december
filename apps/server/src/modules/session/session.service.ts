@@ -64,7 +64,6 @@ import { notificationService } from '../notification/notification.service'
 import { platformService } from '../platform/platform.service'
 import { executeSandboxCommand, writeSandboxFile } from '../platform/platform.utils'
 import { runtimeService } from '../runtime/runtime.service'
-import { secretsService } from '../secrets/secrets.service'
 import { usageService } from '../usage/usage.service'
 
 import { sessionRepository } from './session.repository'
@@ -76,6 +75,9 @@ import {
     isLimitQuestionId,
     isWorkingVmStatus,
     MAX_SESSION_MENTIONS,
+    MENTION_CHANGED_FILES,
+    MENTION_RECENT_REPLIES,
+    toChangedFiles,
     readMessageWhileWorking,
     toHeldRunParts,
     toWalletTurnModel,
@@ -85,6 +87,8 @@ import {
     PULL_REQUEST_REFRESH_TIMING,
     pickSessionPullRequest,
     toSavedPullRequest,
+    mergeSessionPullRequests,
+    isPullRequestAsked,
     toTagsCacheKey,
     toLimitQuestionPrompt,
     toListTitle,
@@ -134,6 +138,7 @@ import type {
     UnarchiveSession,
     PinSession,
     UnpinSession,
+    SaveSessionSwitches,
     ArchiveMergedSessions,
     UnarchiveSessions,
     GetSessionCounts,
@@ -169,6 +174,7 @@ import type {
     FormattedWorkspaceFile,
     GetSessionPullRequests,
     SessionPullRequest,
+    SessionPullRequests,
     CreateSessionPullRequest,
     CreatedSessionPullRequest,
     ReadSessionPullRequest,
@@ -269,6 +275,16 @@ const WORKING_LIST_CACHE_SECONDS = 4
 const isLiveSandboxStatus = (status: string | null | undefined) =>
     status === 'STARTING' || status === 'RUNNING'
 
+/** list rows carry a one-line preview of the last message, not the whole reply */
+const LAST_MESSAGE_PREVIEW_CHARS = 160
+const previewOf = (content: string | null | undefined): string | null => {
+    const text = content?.replace(/\s+/g, ' ').trim()
+    if (!text) return null
+    return text.length > LAST_MESSAGE_PREVIEW_CHARS
+        ? `${text.slice(0, LAST_MESSAGE_PREVIEW_CHARS - 1)}…`
+        : text
+}
+
 const getUserSessions = async (data: GetUserSessions) => {
     const { userId, filters } = data
 
@@ -288,7 +304,7 @@ const getUserSessions = async (data: GetUserSessions) => {
                 tags: session.tags,
                 createdAt: session.createdAt,
                 updatedAt: session.updatedAt,
-                lastMessage: session.messages?.[0]?.content || null,
+                lastMessage: previewOf(session.messages?.[0]?.content),
                 createdBy: session.user?.githubUsername
                     ? `@${session.user.githubUsername.toLowerCase()}`
                     : session.user?.email
@@ -681,15 +697,23 @@ const describeMentionedSessions = async (
     const { userId, sessionId, mentionIds } = data
     const ids = [...new Set(mentionIds)].slice(0, MAX_SESSION_MENTIONS)
     if (!userId || ids.length === 0) return []
-    const rows = await sessionRepository.findMentionedSessions(ids, userId, sessionId)
+    const rows = await sessionRepository.findMentionedSessions(
+        ids,
+        userId,
+        sessionId,
+        MENTION_RECENT_REPLIES
+    )
     const byId = new Map(rows.map((row) => [row.id, row]))
-    return ids.flatMap((id) => {
+    // the files each session changed, from the diff its last run left in redis (S1-A)
+    const diffs = await Promise.all(ids.map((id) => readCachedGitDiff(id)))
+    return ids.flatMap((id, index) => {
         const row = byId.get(id)
         if (!row) return []
         const repo =
             joinRepoFullName(row.githubRepoOwner, row.githubRepoName) ??
             row.githubRepoName ??
             row.repoUrl
+        const files = toChangedFiles(diffs[index] ?? '')
         return [
             {
                 title: row.title,
@@ -698,9 +722,27 @@ const describeMentionedSessions = async (
                 prUrl: row.prUrl,
                 firstPrompt: row.messages[0]?.content ?? null,
                 lastReply: row.lastReply,
+                summary:
+                    row.summary?.replace(/^Summary of the conversation so far:\s*/, '') ?? null,
+                recentReplies: row.recentReplies,
+                changedFiles: files.slice(0, MENTION_CHANGED_FILES),
+                moreChangedFiles: Math.max(0, files.length - MENTION_CHANGED_FILES),
             },
         ]
     })
+}
+
+/** the diff the last run of a session left in redis, or '' (no run, or redis is down) */
+const readCachedGitDiff = async (sessionId: string): Promise<string> => {
+    try {
+        const cached = await getSessionRedis()?.get(`session_git_diff:${sessionId}`)
+        if (!cached) return ''
+        const parsed = JSON.parse(cached) as { gitDiff?: unknown }
+        return typeof parsed.gitDiff === 'string' ? parsed.gitDiff : ''
+    } catch {
+        // Intentionally swallowed: a session with no diff to read is described without files
+        return ''
+    }
 }
 
 /**
@@ -867,9 +909,22 @@ const markRunAccepted = async (data: MarkRunAccepted) => {
 }
 
 const getSession = async (data: GetSession) => {
-    const { userId, sessionId } = data
-    const session = await sessionRepository.findSessionById(sessionId, userId)
-    if (!session) throw new AppError('Session not found', 404)
+    const { userId, sessionId, messageLimit } = data
+    const found =
+        messageLimit === 0
+            ? await sessionRepository.findSessionById(sessionId, userId)
+            : await sessionRepository.findSessionWithMessages(sessionId, userId, messageLimit)
+    if (!found) throw new AppError('Session not found', 404)
+    // the chat goes out once, as chatMessages (it was also sent inside session)
+    type SessionWithMessages = NonNullable<
+        Awaited<ReturnType<typeof sessionRepository.findSessionWithMessages>>
+    >
+    const loaded: SessionWithMessages['messages'] =
+        'messages' in found ? (found as SessionWithMessages).messages : []
+    const session = { ...found } as typeof found & { messages?: unknown }
+    delete session.messages
+    const hasOlderMessages = messageLimit !== undefined && loaded.length > messageLimit
+    const messages = hasOlderMessages ? loaded.slice(1) : loaded
 
     const generatedFiles = {} // Deprecated: Monolithic full-repo JSON payload deprecated
 
@@ -879,8 +934,9 @@ const getSession = async (data: GetSession) => {
         // the + menu switches of this session: the web shows them in the Plugins and MCPs lists
         ...readSessionSwitches(saved?.config),
     }
-    // the files sent with each prompt (#634)
-    const filesByMessage = await attachmentService.getSessionAttachments({ sessionId })
+    // the files sent with each prompt (#634); the light read has no chat to put them on
+    const filesByMessage =
+        messageLimit === 0 ? {} : await attachmentService.getSessionAttachments({ sessionId })
 
     // the run mark (R5): a run that is queued or works, also before the worker saved a status
     const isRunActive = await isRunMarked(sessionId)
@@ -893,7 +949,8 @@ const getSession = async (data: GetSession) => {
             pushedBranch: readPushedBranch(saved?.config),
             isRunActive,
         },
-        chatMessages: (session.messages || []).map((message) => ({
+        hasOlderMessages,
+        chatMessages: messages.map((message) => ({
             id: message.id,
             role: message.role,
             content: message.content,
@@ -968,6 +1025,23 @@ const pinSession = async (data: PinSession) => {
     }
     await invalidateUserRecentSessions(userId)
     return updated
+}
+
+/**
+ * The + menu switches of an open session, saved as soon as one changes (P2-a): the next run
+ * uses them even when no message is sent from that box, and they hold after a reload.
+ */
+const saveSessionSwitches = async (data: SaveSessionSwitches) => {
+    const { userId, sessionId, disabledPlugins, disabledMcps } = data
+    const saved = await sessionRepository.findSessionRunConfig(sessionId, userId)
+    if (!saved) throw new AppError('Session not found', 404)
+    const current = readSessionSwitches(saved.config)
+    const switches = {
+        disabledPlugins: disabledPlugins ?? current.disabledPlugins,
+        disabledMcps: disabledMcps ?? current.disabledMcps,
+    }
+    await sessionRepository.saveSessionRunConfig(sessionId, switches, saved.config)
+    return switches
 }
 
 const unpinSession = async (data: UnpinSession) => {
@@ -1107,6 +1181,12 @@ const refreshStalePullRequests = async (data: RefreshStalePullRequests) => {
                 }
             )
             if (pr) changed = true
+            // the row of this pull request follows the session
+            if (written.length > 0) {
+                await sessionRepository.saveNewestPullRequestRow(session.id).catch((error) => {
+                    console.error('[Session] could not save the pull request row', error)
+                })
+            }
             // the webhook was missed: the merge is found here, so the archive happens here
             if (pr?.status === 'merged') {
                 await sessionRepository.archiveSessionsOnMerge([session.id])
@@ -1267,9 +1347,39 @@ const applyPullRequestEvent = async (data: ApplyPullRequestEvent) => {
         }
     )
 
+    // the rows of the pull request: the newest pull request of a session follows its session,
+    // an older one (a later run opened a new one) is matched the same way and written here
+    await Promise.all(
+        sessions.map((session) =>
+            sessionRepository.saveNewestPullRequestRow(session.id).catch((error) => {
+                console.error('[Session] could not save the pull request row', error)
+            })
+        )
+    )
+    const olderRows = await sessionRepository.updatePullRequestRows(
+        {
+            gitProvider,
+            number,
+            sessionId: { notIn: sessions.map((session) => session.id) },
+            ...(repoId
+                ? { OR: [{ repoId }, { repoId: null, session: byName }] }
+                : { repoId: null, session: byName }),
+        },
+        {
+            state,
+            ...(title ? { title } : {}),
+            ...(additions !== undefined ? { additions } : {}),
+            ...(deletions !== undefined ? { deletions } : {}),
+            ...(openedAt ? { openedAt: new Date(openedAt) } : {}),
+            hostUpdatedAt: updatedAt ? new Date(updatedAt) : new Date(),
+            ...(mergedAt !== undefined ? { mergedAt: toDateOrNull(mergedAt) } : {}),
+            ...(closedAt !== undefined ? { closedAt: toDateOrNull(closedAt) } : {}),
+        }
+    )
+
     // "archive the session when the pull request merges" (#637): only when the state changes
     // to merged, so a later event of the same pull request leaves a session the user took
-    // out of the archive
+    // out of the archive. only the newest pull request of a session archives it
     if (state === 'merged') {
         await sessionRepository.archiveSessionsOnMerge(
             sessions
@@ -1281,8 +1391,16 @@ const applyPullRequestEvent = async (data: ApplyPullRequestEvent) => {
     const userIds = [...new Set(sessions.map((session) => session.userId))]
     await Promise.all(userIds.map((userId) => invalidateUserRecentSessions(userId)))
 
-    await notifyPullRequestEnded({ sessions, state, number, repoOwner, repoName, title })
-    return { updated: sessions.length }
+    // an older pull request of a session that merged or closed gets its notice too
+    await notifyPullRequestEnded({
+        sessions: [...sessions, ...olderRows],
+        state,
+        number,
+        repoOwner,
+        repoName,
+        title,
+    })
+    return { updated: sessions.length + olderRows.length }
 }
 
 // under the recent list key, so every write that clears the list clears the counts too
@@ -1767,7 +1885,7 @@ const streamSearchResponse = async (data: StreamSearchResponse) => {
                 totalTokens: usageInfo.totalTokens,
                 cacheWriteTokens: usageInfo.cacheWriteTokens,
                 cacheReadTokens: usageInfo.cacheReadTokens,
-                externalRequestId: `search-${sessionId}-${assistantMessageSequence}-${Date.now()}`,
+                externalRequestId: `search-${sessionId}-${assistantMessageSequence}`,
                 metadata: {
                     type: 'search',
                     sessionId,
@@ -2166,17 +2284,38 @@ const formatSessionFile = async (data: FormatSessionFile): Promise<FormattedWork
 
 const getSessionPullRequests = async (
     data: GetSessionPullRequests
-): Promise<{ pullRequest: SessionPullRequest | null; pushedBranch: string | null }> => {
+): Promise<SessionPullRequests> => {
     const { userId, sessionId } = data
     const session = await sessionRepository.findSessionForPullRequest(sessionId, userId)
     if (!session) {
         throw new AppError('Session not found', 404)
     }
 
-    const pullRequest = await readSessionPullRequest({ session })
+    const [pullRequest, rows] = await Promise.all([
+        readSessionPullRequest({ session }),
+        sessionRepository.findSessionPullRequestRows(sessionId),
+    ])
+    // every pull request the session opened, the newest (the one above) first
+    const pullRequests = mergeSessionPullRequests({
+        rows,
+        newest: pullRequest,
+        sessionTitle: session.title,
+    })
     // a branch a run pushed with no pull request yet: the web shows "Create pull request"
     const pushedBranch = pullRequest ? null : readPushedBranch(session.settings?.config)
-    return { pullRequest, pushedBranch }
+    const hasRepository = Boolean(session.githubRepoOwner && session.githubRepoName)
+    return {
+        pullRequest,
+        pullRequests,
+        pushedBranch,
+        pullRequestAsked: isPullRequestAsked({
+            config: session.settings?.config,
+            hasRepository,
+            vmStatus: session.vmStatus,
+            pullRequests,
+        }),
+        hasRepository,
+    }
 }
 
 /** the pull request of the session: the worker's cache of the last run, or the saved one */
@@ -2307,6 +2446,11 @@ const createSessionPullRequest = async (
         }),
         session.settings?.config
     )
+    // the row of this pull request in the list of the session's pull requests
+    await sessionRepository.saveNewestPullRequestRow(sessionId, {
+        baseRef: base,
+        changedFiles: opened.pullRequest.changedFiles ?? null,
+    })
     await invalidateUserRecentSessions(userId)
 
     const pullRequest = toSavedPullRequest(saved)
@@ -2569,6 +2713,18 @@ const handleRunEvent = async (data: HandleRunEvent) => {
             await pauseAtLimit({ sessionId })
             return
         }
+        case 'OutOfCredits': {
+            // C1: a charge took the balance to $0. every node gets it, and each later charge
+            // of the run sends it again: one stop is enough
+            if (!(await claimOnce(`stop:credits:${sessionId}`, 60))) return
+            const owner = await sessionRepository.findSessionOwner(sessionId)
+            if (!owner) return
+            // a top-up that came in between keeps the run going
+            const balance = await sessionRepository.findUserCreditBalance(owner.userId)
+            if (balance !== null && balance > 0) return
+            await requestRunStop({ sessionId, userId: owner.userId, reason: 'credits' })
+            return
+        }
         case 'CreditsLow': {
             const owner = await sessionRepository.findSessionOwner(sessionId)
             if (!owner) return
@@ -2688,16 +2844,10 @@ const continueAtLimit = async (data: ContinueAtLimit) => {
     try {
         await usageService.continuePastLimit({ userId, sessionId, kind })
 
-        // secrets are never saved with a held run: they are read again here
-        const secrets = await secretsService
-            .getAllDecryptedSecrets({ userId, sessionId })
-            .catch((error: unknown) => {
-                console.warn('[Session] could not read the secrets for a continued run:', error)
-                return []
-            })
-
+        // secrets are never saved with a held run, nor put in the job: the worker reads them
+        // when the run starts (K1-A)
         if (heldRun) {
-            await enqueueJob('run_agent', { ...heldRun, sessionId, userId, secrets, runId })
+            await enqueueJob('run_agent', { ...heldRun, sessionId, userId, runId })
             return
         }
 
@@ -2713,7 +2863,6 @@ const continueAtLimit = async (data: ContinueAtLimit) => {
             userId,
             runId,
             prompt: SPEND_LIMIT_CONTINUE,
-            secrets,
             model: turn.model,
             provider: turn.provider,
             billingSource: 'CREDITS',
@@ -2845,6 +2994,34 @@ const requestRunStop = async (data: RequestRunStop) => {
 const WORKING_VM_STATUSES = new Set(['PROVISIONING', 'RUNNING'])
 
 /**
+ * The run part of Stop, for the chat's Stop and the ⋯ menu's: asks the worker to stop the
+ * run, and ends a run whose worker is gone. No run holds the session then, but the saved
+ * status still shows one, and nothing else ends it: without this the session showed
+ * Running for good, and the chat's Stop did nothing.
+ */
+const stopRun = async (data: StopSession) => {
+    const { userId, sessionId } = data
+    const session = await sessionRepository.findSessionRunState(sessionId, userId)
+    if (!session) throw new AppError('Session not found', 404)
+
+    // always sent, because the saved status can be late: the worker knows if a run is active
+    const { stoppedRunId } = await requestRunStop({ sessionId, userId, reason: 'user' })
+    if (stoppedRunId === null && WORKING_VM_STATUSES.has(session.vmStatus) && runMarksShared()) {
+        if (await sessionRepository.markLeftoverRunStopped(sessionId, userId)) {
+            await announceSessionStatus({ sessionId })
+            // no worker sends the end of this run: an open chat gets it here, so it stops
+            // showing the run
+            await publishEvent(`session_events:${sessionId}`, {
+                type: 'AgentEnd',
+                stopped: true,
+                reason: 'user',
+            })
+        }
+    }
+    return { session, stoppedRunId }
+}
+
+/**
  * Stop (#637): ends the agent run, then pauses the sandbox. The session, its files and the
  * paused sandbox stay, and the next prompt resumes the sandbox.
  */
@@ -2857,19 +3034,7 @@ const stopSession = async (data: StopSession): Promise<StopSessionResult> => {
     // the agent, and the idle sweep of the worker pauses the sandbox
     const pausesSandbox = Boolean(session.vmId) && session.sandboxStatus === 'RUNNING'
     try {
-        // always sent, because the saved status can be late: the worker knows if a run is active
-        const { stoppedRunId } = await requestRunStop({ sessionId, userId, reason: 'user' })
-        // no run holds the session, but the saved status still shows one: its worker is gone
-        // and nothing else ends it. without this the session shows Running for good
-        if (
-            stoppedRunId === null &&
-            WORKING_VM_STATUSES.has(session.vmStatus) &&
-            runMarksShared()
-        ) {
-            if (await sessionRepository.markLeftoverRunStopped(sessionId, userId)) {
-                await announceSessionStatus({ sessionId })
-            }
-        }
+        const { stoppedRunId } = await stopRun({ userId, sessionId })
         if (pausesSandbox) {
             // pause, not stop: the worker that owns the sandbox, or any worker through the
             // E2B api, keeps the files and the memory. the worker leaves the sandbox as it
@@ -3217,6 +3382,7 @@ export const sessionService = {
     unarchiveSession,
     pinSession,
     unpinSession,
+    saveSessionSwitches,
     archiveMergedSessions,
     unarchiveSessions,
     getSessionCounts,
@@ -3266,6 +3432,7 @@ export const sessionService = {
     answerLimitQuestion,
     promptAtLimit,
     stopSession,
+    stopRun,
     getRunningSandboxes,
     getSessionDesktopViewport,
     resumeSession,

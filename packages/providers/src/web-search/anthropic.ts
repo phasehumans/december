@@ -187,8 +187,13 @@ const runSearch = async (
             { signal, timeout: SEARCH_TIMEOUT_MS, maxRetries: 1 }
         )
         blocks.push(...(Array.isArray(message.content) ? message.content : []))
-        onUsage?.(anthropicSearchUsage(message.usage))
-        searches += message.usage?.server_tool_use?.web_search_requests ?? 0
+        const searchedNow = message.usage?.server_tool_use?.web_search_requests ?? 0
+        onUsage?.({
+            ...anthropicSearchUsage(message.usage),
+            model,
+            ...(searchedNow > 0 ? { webSearches: searchedNow } : {}),
+        })
+        searches += searchedNow
 
         if (message.stop_reason === 'refusal') throw new Error('Claude declined this search.')
         if (message.stop_reason !== 'pause_turn') break

@@ -1,5 +1,6 @@
-import { isValidBranchName } from '@december/shared'
+import { isValidBranchName, workspaceExcludeCommand } from '@december/shared'
 
+import { capDiffText, fileStub, fitsLimits, folderStub, planDiff, toEntries } from './diff-limits'
 import { shellQuote } from './shell-quote'
 
 /**
@@ -151,8 +152,9 @@ export const readBranchDiff = async (data: {
     baseBranch: string
 }): Promise<string> => {
     const { sandbox, sessionId, baseBranch } = data
-    // intent-to-add so untracked new files appear in git diff
-    await run(sandbox, 'git add -N .')
+    // the venv, node_modules and caches the session's tools make are no change to review:
+    // they go to .git/info/exclude first. Then intent-to-add, so new files appear in git diff
+    await run(sandbox, `${workspaceExcludeCommand()}; git add -N .`)
 
     const origin = await hasOrigin(sandbox)
     const bases = [
@@ -163,10 +165,47 @@ export const readBranchDiff = async (data: {
     for (const readBase of bases) {
         const base = await readBase()
         if (!base) continue
-        const diff = await run(sandbox, `git diff ${base}`)
+        const diff = await readLimitedDiff(sandbox, base)
         if (diff !== null) return diff
     }
-    const headDiff = await run(sandbox, 'git diff HEAD')
+    const headDiff = await readLimitedDiff(sandbox, 'HEAD')
     if (headDiff !== null) return headDiff
-    return (await run(sandbox, 'git diff')) ?? ''
+    return (await readLimitedDiff(sandbox, null)) ?? ''
+}
+
+// the paths of one `git diff -- <paths>` call, so the command stays short
+const PATHS_PER_CALL = 100
+
+/**
+ * `git diff <rev>`, within DIFF_LIMITS: the counts of each file are read first, and a diff
+ * over the limits is read only for the files that fit; the rest are stubs. Null when git
+ * failed (the caller tries the next base).
+ */
+const readLimitedDiff = async (
+    sandbox: SandboxLike,
+    rev: string | null
+): Promise<string | null> => {
+    const revArg = rev ? ` ${rev}` : ''
+    const numstat = await run(sandbox, `git diff --numstat -z --no-renames${revArg}`)
+    if (numstat === null) return null
+    if (fitsLimits(toEntries(numstat, ''))) {
+        const diff = await run(sandbox, `git diff${revArg}`)
+        return diff === null ? null : capDiffText(diff)
+    }
+
+    // new, changed or deleted: read only for a diff over the limits
+    const nameStatus = (await run(sandbox, `git diff --name-status -z --no-renames${revArg}`)) ?? ''
+    const plan = planDiff(toEntries(numstat, nameStatus))
+    const parts: string[] = []
+    for (let i = 0; i < plan.full.length; i += PATHS_PER_CALL) {
+        const paths = plan.full
+            .slice(i, i + PATHS_PER_CALL)
+            .map(shellQuote)
+            .join(' ')
+        const diff = await run(sandbox, `git diff --no-renames${revArg} -- ${paths}`)
+        if (diff === null) return null
+        parts.push(diff)
+    }
+    parts.push(...plan.stubs.map(fileStub), ...plan.folders.map(folderStub))
+    return capDiffText(parts.join(''))
 }

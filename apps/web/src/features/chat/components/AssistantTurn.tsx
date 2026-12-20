@@ -1,7 +1,6 @@
 import { CONTINUE_PROMPT } from '@december/shared/run-waiting'
 import React from 'react'
 
-import { actionsRowClass, clockTime, CopyButton, fullTime } from './ChatActions'
 import { ComputerStepsRow } from './ComputerStepRows'
 import { ErrorCard } from './ErrorCard'
 import { formatQuestionAnswer, InteractiveQuestionCard } from './InteractiveQuestionCard'
@@ -29,6 +28,7 @@ import { setupStepsFolded } from '@/features/chat/lib/setupSteps'
 import { parseToolInput, summarizeFileChanges } from '@/features/chat/lib/toolSteps'
 import {
     buildTurnItems,
+    keepUnchangedBlocks,
     layoutFinishedTurn,
     turnDurationMs,
     workSummary,
@@ -58,8 +58,6 @@ interface AssistantTurnProps {
     sessionId?: string | null
     /** sends the last message of the user again; only the last turn has it */
     onRetry?: () => void
-    /** the last turn of the chat: its Copy row shows on a phone too (HV1-B) */
-    last?: boolean
     /**
      * sends a message the way the prompt box does: Continue at the step limit (ST1-B) and the
      * answer of a parked question (ST6-B). Only the last turn has it, while no run works
@@ -487,36 +485,6 @@ const WorkedRow: React.FC<{
     )
 }
 
-/**
- * HV1-B: Copy and the time under a reply, shown while the mouse is on the turn. The last
- * turn keeps its row in the flow (and shows it on a phone); the turns before it hang the
- * row in the gap under them, so the chat does not grow.
- */
-const ReplyActions: React.FC<{ text: string; at?: string; last: boolean }> = ({
-    text,
-    at,
-    last,
-}) => {
-    const time = clockTime(at)
-    return (
-        <div
-            data-testid="reply-actions"
-            className={cn(
-                actionsRowClass(last, !last),
-                '-ml-1',
-                !last && 'absolute left-0 top-full z-[1]'
-            )}
-        >
-            <CopyButton getText={() => text} label="Copy reply" />
-            {time && (
-                <span className="ml-1" title={fullTime(at)}>
-                    {time}
-                </span>
-            )}
-        </div>
-    )
-}
-
 const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
     messages,
     live,
@@ -526,12 +494,18 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
     sessionId,
     onRetry,
     onSend,
-    last = false,
 }) => {
-    const items = React.useMemo(
-        () => buildTurnItems(messages, planOpenBefore),
-        [messages, planOpenBefore]
-    )
+    // a live turn builds its rows again on every frame; a grouped row whose steps did not
+    // change keeps its blocks array, so its memoized row skips the re-render
+    const previousItemsRef = React.useRef<TurnItem[]>([])
+    const items = React.useMemo(() => {
+        const next = keepUnchangedBlocks(
+            buildTurnItems(messages, planOpenBefore),
+            previousItemsRef.current
+        )
+        previousItemsRef.current = next
+        return next
+    }, [messages, planOpenBefore])
     // the turn ended while this tab watched it: its steps fold shut with motion, and the
     // reply (already on screen while it streamed) stays where it is
     const [wasLive, setWasLive] = React.useState(live)
@@ -564,15 +538,10 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
     }
 
     const layout = layoutFinishedTurn(items)
-    const replyText = layout.reply
-        .map((item) => (item.kind === 'text' ? item.content.trim() : ''))
-        .filter(Boolean)
-        .join('\n\n')
-    const lastMessage = messages[messages.length - 1]
     return (
         <div
             data-turn="done"
-            className="group/msg relative flex w-full min-w-0 flex-col gap-1 pl-1 font-sans"
+            className="relative flex w-full min-w-0 flex-col gap-1 pl-1 font-sans"
         >
             {setupRows}
             {layout.stepCount > 0 ? (
@@ -607,13 +576,6 @@ const AssistantTurnComponent: React.FC<AssistantTurnProps> = ({
                 onRetry={onRetry}
                 onSend={onSend}
             />
-            {replyText && (
-                <ReplyActions
-                    text={replyText}
-                    at={lastMessage?.updatedAt ?? lastMessage?.createdAt}
-                    last={last}
-                />
-            )}
         </div>
     )
 }
@@ -632,6 +594,5 @@ export const AssistantTurn = React.memo(
         prev.finishesPlan === next.finishesPlan &&
         prev.sessionId === next.sessionId &&
         prev.onRetry === next.onRetry &&
-        prev.onSend === next.onSend &&
-        prev.last === next.last
+        prev.onSend === next.onSend
 )

@@ -115,10 +115,10 @@ export interface ChatSidebarProps {
     onPromptSubmit: (prompt: string, options?: PromptInputSubmitOptions) => void
     onBack: () => void
     isGenerating: boolean
-    executionTime: number
-    editPrompt: string
-    setEditPrompt: (value: string) => void
-    handleApplyEdit: () => void
+    /** the box text when a parent holds it (tests); left out, the box uses useChatDraft */
+    editPrompt?: string
+    setEditPrompt?: (value: string) => void
+    handleApplyEdit?: () => void
     isApplyingEdit: boolean
     isCollapsed: boolean
     onClose?: () => void
