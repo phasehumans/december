@@ -10,8 +10,10 @@ import type { PreviewRuntimeError } from '@/features/preview/types'
 import { useAppStore } from '@/app/store'
 import { billingAPI, type BillingOverview } from '@/features/billing/api/billing'
 import { billingQueryKeys } from '@/features/billing/hooks/useBillingData'
+import { newSessionGate } from '@/features/billing/lib/creditsBlock'
 import { onPromptSendRequest } from '@/features/chat/lib/promptRequest'
 import { formatReviewPrompt, onReviewSendRequest } from '@/features/chat/lib/review'
+import { lastStreamSeq } from '@/features/chat/lib/runReplay'
 import { setupStepOf } from '@/features/chat/lib/setupSteps'
 import { decideRunEnd, decideSubmit, useMessageQueue } from '@/features/chat/messageQueue'
 import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
@@ -21,8 +23,10 @@ import {
     type AppliedProjectChangeResult,
     type GenerationStreamEvent,
 } from '@/features/generation/api/generation'
+import { restoreHomePrompt } from '@/features/home/draft'
 import { usePreferences } from '@/features/profile/lib/preferences'
-import { FOLLOW_RUN_EVENT } from '@/shared/lib/appEvents'
+import { ApiError } from '@/shared/api/client'
+import { FOLLOW_RUN_EVENT, type FollowRunDetail } from '@/shared/lib/appEvents'
 
 /** a message this tab sent, until its run takes it (#637) */
 interface SentMessage {
@@ -533,6 +537,7 @@ export const useChatController = (
                                                     ? event.data.result
                                                     : ''),
                                             error: event.data.error || event.data.result?.error,
+                                            resultText: event.data.resultText,
                                         })
                                     }
                                     return
@@ -826,14 +831,41 @@ export const useChatController = (
                     }
                 }
 
-                // own-key runs are paid by the user's provider, so an empty wallet is fine
-                if (
-                    options?.billingSource !== 'OWN_KEY' &&
-                    overview !== undefined &&
-                    (overview.creditBalance ?? 0) <= 0
-                ) {
+                // own-key runs are paid by the user's provider, so an empty wallet is fine.
+                // B1: a new session needs the start minimum. A follow-up in an open session
+                // goes through the session's own check
+                const gate = options?.session
+                    ? 'run'
+                    : newSessionGate({ source: options?.billingSource, overview })
+                if (gate === 'blocked') {
                     setShowOutOfCreditsModal(true)
+                    restoreHomePrompt(normalizedPrompt)
                     return
+                }
+                // the free plan (review SgKC2kAqZKfZZg95nYvCFi): the session is made first, so a
+                // refusal (not a task, a limit) shows the card on Home with the prompt kept
+                if (gate === 'free_plan') {
+                    try {
+                        const session = await generationAPI.createPromptSession({
+                            prompt: normalizedPrompt,
+                            ...options,
+                        })
+                        options = { ...options, session }
+                    } catch (error) {
+                        if (error instanceof ApiError && error.status === 402) {
+                            void queryClient.invalidateQueries({
+                                queryKey: billingQueryKeys.overview,
+                            })
+                            setShowOutOfCreditsModal(true)
+                            restoreHomePrompt(normalizedPrompt)
+                            return
+                        }
+                        // another failure: the normal path below tries again and shows it
+                        console.warn('[Chat] the free plan session was not made', error)
+                    } finally {
+                        // the free plan is used now, or was refused: the next send asks again
+                        void queryClient.invalidateQueries({ queryKey: billingQueryKeys.overview })
+                    }
                 }
 
                 outputOriginViewRef.current = view
@@ -892,9 +924,18 @@ export const useChatController = (
             billingSource,
             runConfig,
             attachments,
+            sessionId: followSessionId,
+            replayAfter,
         }: {
             // `follow` shows a run that the server started (#637): no prompt goes out
             kind: 'edit' | 'fix' | 'follow'
+            /**
+             * the session to follow: a session that just opened is named here, since this
+             * callback may still hold the one open before
+             */
+            sessionId?: string
+            /** S2-A: the kept events after this number show first (follow only) */
+            replayAfter?: number
             prompt?: string
             errorMessage?: string
             stack?: string | null
@@ -907,7 +948,8 @@ export const useChatController = (
             /** the stored files sent with this prompt (#634) */
             attachments?: PromptInputSubmitOptions['attachments']
         }) => {
-            if (!activeProjectId) {
+            const sessionId = followSessionId ?? activeProjectId
+            if (!sessionId) {
                 return
             }
 
@@ -920,7 +962,7 @@ export const useChatController = (
             if (kind === 'edit' && prompt) {
                 // the server can give the prompt back when a run still works (#637)
                 sentMessagesRef.current.set(baseId, {
-                    sessionId: activeProjectId,
+                    sessionId,
                     text: prompt,
                     options: { model, provider, billingSource, runConfig, attachments },
                     steering: false,
@@ -1118,6 +1160,7 @@ export const useChatController = (
                                                 ? event.data.result
                                                 : ''),
                                         error: event.data.error || event.data.result?.error,
+                                        resultText: event.data.resultText,
                                     })
                                 }
                                 return
@@ -1300,13 +1343,15 @@ export const useChatController = (
                     const result =
                         kind === 'follow'
                             ? await generationAPI.listenToSessionStream(
-                                  activeProjectId,
+                                  sessionId,
                                   handleStreamEvent,
-                                  abortController.signal
+                                  abortController.signal,
+                                  // S2-A: the turn in progress, after the newest saved reply
+                                  replayAfter ?? lastStreamSeq(useAppStore.getState().messages)
                               )
                             : kind === 'edit'
                               ? await generationAPI.applyProjectEdit({
-                                    projectId: activeProjectId,
+                                    projectId: sessionId,
                                     versionId: activeProjectVersionId,
                                     prompt: prompt ?? '',
                                     model,
@@ -1319,7 +1364,7 @@ export const useChatController = (
                                     onEvent: handleStreamEvent,
                                 })
                               : await generationAPI.applyProjectFix({
-                                    projectId: activeProjectId,
+                                    projectId: sessionId,
                                     versionId: activeProjectVersionId,
                                     errorMessage: errorMessage ?? '',
                                     ...(stack ? { stack } : {}),
@@ -1515,11 +1560,19 @@ export const useChatController = (
     // the chat shows it live, the way it shows a run for a message the agent did not read
     React.useEffect(() => {
         const onFollowRun = (event: Event) => {
-            const sessionId = (event as CustomEvent<{ sessionId?: string }>).detail?.sessionId
+            const detail = (event as CustomEvent<FollowRunDetail>).detail
+            const sessionId = detail?.sessionId
             if (!sessionId || sessionId !== useAppStore.getState().activeProjectId) return
             // tells the sender that this chat follows the run
             event.preventDefault()
-            applyProjectChange({ kind: 'follow', visibleUserMessage: '' })
+            applyProjectChange({
+                kind: 'follow',
+                visibleUserMessage: '',
+                sessionId,
+                ...(typeof detail.replayAfter === 'number'
+                    ? { replayAfter: detail.replayAfter }
+                    : {}),
+            })
         }
         window.addEventListener(FOLLOW_RUN_EVENT, onFollowRun)
         return () => window.removeEventListener(FOLLOW_RUN_EVENT, onFollowRun)

@@ -284,7 +284,7 @@ export const billingRepository = {
         const rows = await prisma.$queryRaw<Array<UsageGroupRow & { total: number }>>`
             WITH e AS (
                 SELECT "sessionId", "createdAt", "model", "billingSource",
-                       "totalTokens", "costInCents",
+                       "inputTokens", "outputTokens", "totalTokens", "costInCents",
                        -- a deleted session keeps its name on its calls (U3)
                        COALESCE(metadata->>'cliSessionTitle', metadata->>'sessionTitle') AS "cliTitle",
                        metadata->>'deletedSessionId' AS "deletedId",
@@ -323,6 +323,8 @@ export const billingRepository = {
             ),
             parts AS (
                 SELECT "key", "kind", "model", "billingSource",
+                       SUM("inputTokens")::float8 AS "inputTokens",
+                       SUM("outputTokens")::float8 AS "outputTokens",
                        SUM("totalTokens")::float8 AS "totalTokens",
                        SUM("costInCents")::float8 AS "costInCents",
                        COUNT(*)::int AS "calls",
@@ -353,6 +355,8 @@ export const billingRepository = {
                            'kind', p."kind",
                            'model', p."model",
                            'billingSource', p."billingSource",
+                           'inputTokens', p."inputTokens",
+                           'outputTokens', p."outputTokens",
                            'totalTokens', p."totalTokens",
                            'costInCents', p."costInCents",
                            'calls', p."calls",
@@ -389,12 +393,10 @@ export const billingRepository = {
     /** session titles for the grouped list, by id */
     async findSessionTitles(sessionIds: string[]) {
         if (sessionIds.length === 0) return []
-        // U2: a session with no message opens empty, so its row has no link
-        const rows = await prisma.session.findMany({
+        return prisma.session.findMany({
             where: { id: { in: sessionIds } },
-            select: { id: true, title: true, messages: { select: { id: true }, take: 1 } },
+            select: { id: true, title: true },
         })
-        return rows.map(({ messages, ...row }) => ({ ...row, canOpen: messages.length > 0 }))
     },
 
     /** the events of a csv export, newest first, with no more than `limit` rows */

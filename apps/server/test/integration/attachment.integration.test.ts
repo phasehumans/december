@@ -532,7 +532,7 @@ describe('prompt attachments', () => {
             expect(await getBinaryFile(kept.key)).not.toBeNull()
         })
 
-        it('the daily sweep deletes old sessions with all their files, and keeps recent ones', async () => {
+        it('the daily sweep deletes sessions archived 30 days ago with all their files, and keeps recent ones', async () => {
             const oldDate = new Date('2026-01-01T00:00:00.000Z')
             const old = await sessionWithFile(owner.token, owner.userId, oldDate)
             const recent = await sessionWithFile(owner.token, owner.userId)
@@ -544,7 +544,10 @@ describe('prompt attachments', () => {
             const recentWorkspace = sessionWorkspaceKey(recent.id, 'src/app.ts')
             await putTextFile({ key: recentWorkspace, content: 'export {}' })
             // the upload may touch the row: put the old date back
-            await prisma.session.update({ where: { id: old.id }, data: { updatedAt: oldDate } })
+            await prisma.session.update({
+                where: { id: old.id },
+                data: { updatedAt: oldDate, isArchived: true, archivedAt: oldDate },
+            })
 
             const result = await sessionService.purgeExpiredSessions({
                 before: new Date('2026-02-01T00:00:00.000Z'),
@@ -566,7 +569,13 @@ describe('prompt attachments', () => {
             const ids: string[] = []
             for (let i = 0; i < 5; i += 1) {
                 const session = await prisma.session.create({
-                    data: { userId: owner.userId, title: `old ${i}`, updatedAt: oldDate },
+                    data: {
+                        userId: owner.userId,
+                        title: `old ${i}`,
+                        updatedAt: oldDate,
+                        isArchived: true,
+                        archivedAt: oldDate,
+                    },
                 })
                 ids.push(session.id)
             }

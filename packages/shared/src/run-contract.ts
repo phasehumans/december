@@ -46,7 +46,7 @@ export const toIdleStopMinutes = (value: unknown): IdleStopMinutes =>
 export const STALE_SANDBOX_START_MS = 15 * 60 * 1000
 /** a paused computer with no activity for this many days is deleted (its work is pushed first) */
 export const IDLE_COMPUTER_DELETE_DAYS = 7
-/** sessions not changed for this many days are deleted, with their computer and files */
+/** archived sessions are deleted this many days after the archive, with their computer and files */
 export const SESSION_DELETE_DAYS = 30
 
 /**

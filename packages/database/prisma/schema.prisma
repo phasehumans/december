@@ -83,6 +83,7 @@ model User {
   announcementViews   AnnouncementView[]
   browserProfiles     BrowserProfile[]
   creditRequests      CreditRequest[]
+  freePlans           FreePlan[]
   pullRequestSettings PullRequestSettings?
   skills              UserSkill[]
   mcpServers          UserMcpServer[]
@@ -266,6 +267,8 @@ model Session {
   vmId                 String?
   vmStatus             VmStatus       @default(STOPPED)
   isArchived           Boolean        @default(false)
+  // when the session was archived; the daily sweep deletes it SESSION_DELETE_DAYS later
+  archivedAt           DateTime?
   tags                 String[]
   githubLastSyncedAt   DateTime?
   githubRepoName       String?
@@ -350,6 +353,7 @@ model Session {
   @@index([projectId])
   @@index([userId, sandboxStatus])
   @@index([sandboxStatus, vmLastActivityAt])
+  @@index([isArchived, archivedAt])
 }
 
 model Project {
@@ -520,6 +524,9 @@ model AgentContext {
   /// the sequence of the last prompt it holds. a /rewind that removes that prompt
   /// makes it unused
   throughSequence      Int
+  /// the <environment> block (git status, file tree) the first run of this context read.
+  /// later runs use it again, so the system prompt and its prompt cache stay the same
+  environment          Json?
   updatedAt            DateTime @updatedAt
 }
 
@@ -530,6 +537,9 @@ model Message {
   status    String?
   sequence  Int
   blocks    Json?
+  // S2-A: the number of the last run event this message holds; a chat that opens mid-run
+  // asks for the events after it (packages/shared/src/run-replay.ts)
+  streamSeq Float?
   sessionId String
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
@@ -688,6 +698,39 @@ model CreditRequest {
   @@index([status, createdAt])
   @@index([userId])
   @@index([ipAddress])
+}
+
+enum FreePlanState {
+  CLAIMED
+  RUNNING
+  DONE
+  FAILED
+}
+
+// the one free plan run a person at $0 gets (first taste review SgKC2kAqZKfZZg95nYvCFi).
+// never in User.creditBalance: only the free plan run spends it, up to capInCents
+model FreePlan {
+  id              String        @id @default(uuid())
+  normalizedEmail String        @unique
+  userId          String?
+  githubId        String?       @unique
+  ipAddress       String?
+  sessionId       String?       @unique
+  state           FreePlanState @default(CLAIMED)
+  capInCents      Int
+  spentInCents    Float         @default(0)
+  // a run that failed on our side before the plan gives the claim back once (G12)
+  retried         Boolean       @default(false)
+  startedAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([ipAddress, createdAt])
+  @@index([createdAt])
 }
 
 // one row for every admin action. adminUserId is not a relation so the log outlives accounts.

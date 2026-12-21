@@ -5,11 +5,13 @@ import { useShallow } from 'zustand/react/shallow'
 
 import { useAppStore } from '@/app/store'
 import { getViewForPath, toProjectSlug, type ViewState } from '@/app/types'
+import { lastStreamSeq } from '@/features/chat/lib/runReplay'
 import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
 import { generationAPI, getSharedSocket } from '@/features/generation/api/generation'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { isSessionWorking } from '@/features/sessions/lib/runState'
 import { takeSessionDetail } from '@/features/sessions/lib/sessionDetailCache'
+import { FOLLOW_RUN_EVENT, type FollowRunDetail } from '@/shared/lib/appEvents'
 
 export const useSessionController = (
     view: ViewState,
@@ -193,36 +195,47 @@ export const useSessionController = (
                 setIsGenerating(true)
                 setGenerationPhase('building')
                 setActiveOperation('build')
-                const followRun = new AbortController()
-                followRunAbortRef.current = followRun
-                // the run state in the store is the one of the session on screen
-                const isOnScreen = () => useAppStore.getState().activeProjectId === projectId
-                void generationAPI
-                    .listenToSessionStream(
-                        projectId,
-                        (event) => {
-                            if (event.type === 'AgentEnd') {
-                                void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-                                void queryClient.invalidateQueries({
-                                    queryKey: ['session', projectId],
-                                })
-                                if (!isOnScreen()) return
-                                setIsGenerating(false)
-                                setGenerationPhase('done')
-                                setActiveOperation(null)
-                            } else if (event.type === 'AgentError') {
-                                void queryClient.invalidateQueries({ queryKey: ['sessions'] })
-                                if (!isOnScreen()) return
-                                setIsGenerating(false)
-                                setGenerationPhase(null)
-                                setActiveOperation(null)
-                            }
-                        },
-                        followRun.signal
-                    )
-                    .catch(() => {
-                        // Intentionally swallowed: background stream listener fallback
+                // S1-A: the chat follows the run the way it shows a run it started: every
+                // step, line and plan change, starting with the turn in progress (S2-A)
+                const followed = !window.dispatchEvent(
+                    new CustomEvent<FollowRunDetail>(FOLLOW_RUN_EVENT, {
+                        detail: { sessionId: projectId, replayAfter: lastStreamSeq(uiMessages) },
+                        cancelable: true,
                     })
+                )
+                // no chat on screen to follow it: only the end of the run is watched
+                if (!followed) {
+                    const followRun = new AbortController()
+                    followRunAbortRef.current = followRun
+                    // the run state in the store is the one of the session on screen
+                    const isOnScreen = () => useAppStore.getState().activeProjectId === projectId
+                    void generationAPI
+                        .listenToSessionStream(
+                            projectId,
+                            (event) => {
+                                if (event.type === 'AgentEnd') {
+                                    void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                                    void queryClient.invalidateQueries({
+                                        queryKey: ['session', projectId],
+                                    })
+                                    if (!isOnScreen()) return
+                                    setIsGenerating(false)
+                                    setGenerationPhase('done')
+                                    setActiveOperation(null)
+                                } else if (event.type === 'AgentError') {
+                                    void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+                                    if (!isOnScreen()) return
+                                    setIsGenerating(false)
+                                    setGenerationPhase(null)
+                                    setActiveOperation(null)
+                                }
+                            },
+                            followRun.signal
+                        )
+                        .catch(() => {
+                            // Intentionally swallowed: background stream listener fallback
+                        })
+                }
             } else {
                 setGenerationPhase(null)
                 setIsGenerating(false)

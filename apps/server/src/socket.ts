@@ -1,4 +1,10 @@
-import { readSessionEffort, SESSION_STATUS_PREFIX } from '@december/shared'
+import {
+    DEFAULT_WALLET_MODEL,
+    eventsAfter,
+    readSessionEffort,
+    runReplayKey,
+    SESSION_STATUS_PREFIX,
+} from '@december/shared'
 import { AGENT_JOB_RETENTION } from '@december/shared/queue'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { Queue } from 'bullmq'
@@ -10,6 +16,7 @@ import { env } from './env'
 import { checkSignedInSession } from './middleware/auth.middleware'
 import { attachmentService } from './modules/attachment/attachment.service'
 import { getTokenIssuedAtMs } from './modules/auth/auth.utils'
+import { freeplanService } from './modules/freeplan/freeplan.service'
 import { SOCKET_IO_UPGRADE_OPTIONS } from './modules/screen/screen.proxy'
 import { withEventSessionId } from './modules/screen/screen.utils'
 import { sessionService } from './modules/session/session.service'
@@ -29,6 +36,7 @@ import { createSocketRateLimiter } from './shared/socket-rate-limit'
 import { allowedOrigins, billingUrl, isLocalOrigin } from './shared/urls'
 
 import type { TokenPayload } from './modules/auth/auth.types'
+import type { RunReplay } from '@december/shared'
 
 const pubClient = new Redis(env.REDIS_URL || 'redis://localhost:6379', {
     maxRetriesPerRequest: null,
@@ -47,6 +55,26 @@ const redisSubClient = pubClient.duplicate({ enableReadyCheck: false })
 redisSubClient.on('error', (err) => {
     console.error('[Socket Redis EventSubClient Error]', err?.message || err)
 })
+
+/**
+ * S2-A: the kept events of the run that works in a session, after the number a tab asks for.
+ * No list: no run works now (or it has not started its agent yet)
+ */
+const readRunReplay = async (data: { sessionId: string; after: number }): Promise<RunReplay> => {
+    const { sessionId, after } = data
+    try {
+        const raw = await pubClient.lrange(runReplayKey(sessionId), 0, -1)
+        return {
+            live: raw.length > 0,
+            events: eventsAfter(raw, after).map(
+                (event) => withEventSessionId(event, sessionId) as Record<string, unknown>
+            ),
+        }
+    } catch (error) {
+        console.error(`[Socket] could not read the run events of ${sessionId}`, error)
+        return { live: false, events: [] }
+    }
+}
 
 const agentJobsQueue = new Queue('agent_jobs', {
     connection: pubClient as any,
@@ -227,12 +255,26 @@ export function initSocket(httpServer: any) {
             return true
         }
 
-        socket.on('join_session', async (sessionId: string) => {
-            if (!(await canUseSession(socket, sessionId))) return
-            console.log(`[Socket] User ${socket.data.userId} joined session ${sessionId}`)
-            socket.data.activeSessionId = sessionId
-            socket.join(`session:${sessionId}`)
-        })
+        // `{ sessionId, after }` with an answer callback (S2-A): the socket joins first, then
+        // reads the kept events of the run, so nothing falls between the list and the room
+        socket.on(
+            'join_session',
+            async (
+                data: string | { sessionId?: unknown; after?: unknown },
+                answer?: (replay: RunReplay) => void
+            ) => {
+                const sessionId = typeof data === 'string' ? data : data?.sessionId
+                if (typeof sessionId !== 'string' || !(await canUseSession(socket, sessionId))) {
+                    return
+                }
+                console.log(`[Socket] User ${socket.data.userId} joined session ${sessionId}`)
+                socket.data.activeSessionId = sessionId
+                socket.join(`session:${sessionId}`)
+                const after = typeof data === 'string' ? null : data?.after
+                if (typeof answer !== 'function' || typeof after !== 'number') return
+                answer(await readRunReplay({ sessionId, after }))
+            }
+        )
 
         socket.on('leave_session', (sessionId: string) => {
             socket.leave(`session:${sessionId}`)
@@ -521,6 +563,8 @@ export function initSocket(httpServer: any) {
                 let route: 'run' | 'steer' | 'queued' | null = null
                 // the run this prompt claimed: the owner of the session's run mark
                 let runId: string | null = null
+                // the free plan run of the session (G2): the server's decision, never the web's
+                let isFreeRun = false
                 const clientMessageId =
                     typeof data.clientMessageId === 'string'
                         ? data.clientMessageId.slice(0, 64)
@@ -584,7 +628,15 @@ export function initSocket(httpServer: any) {
                             userId,
                             minBalanceInCents: 1,
                         })
+                        // the first message of a free-plan session runs as the free plan,
+                        // once; every other message at $0 stops here as before (G8)
                         if (!hasBalance) {
+                            isFreeRun = await freeplanService.takeFreeRun({
+                                userId,
+                                sessionId: targetSessionId,
+                            })
+                        }
+                        if (!hasBalance && !isFreeRun) {
                             socket.emit('agent_event', {
                                 type: 'AgentError',
                                 message: `Insufficient wallet credits. Please add credits at ${billingUrl()} to continue.`,
@@ -604,6 +656,11 @@ export function initSocket(httpServer: any) {
                     })
                     route = routed.route
                     runId = routed.runId
+                    // a free run starts only as a new run; queued, it is taken again later
+                    if (isFreeRun && route !== 'run') {
+                        await freeplanService.releaseFreeRun({ sessionId: targetSessionId })
+                        isFreeRun = false
+                    }
                     if (route === 'queued') {
                         socket.emit('prompt_queued', {
                             sessionId: targetSessionId,
@@ -723,20 +780,36 @@ export function initSocket(httpServer: any) {
                         userId: socket.data.userId,
                         // the owner of the session's run mark: the worker runs only this job
                         ...(runId ? { runId } : {}),
-                        prompt: agentPrompt,
-                        // no secret values in redis: the worker reads them when the run starts
-                        model: turn.model,
-                        provider: turn.provider,
-                        billingSource,
-                        planFirst: turn.planFirst,
-                        effort: turn.effort,
-                        skills: runParts.skills,
-                        disabledMcps: turn.disabledMcps,
-                        disabledPlugins: turn.disabledPlugins,
+                        // G5: a free run gets the prompt as typed, with no mentioned sessions,
+                        // files or skills, on the default model at medium effort
+                        ...(isFreeRun
+                            ? {
+                                  prompt: data.prompt,
+                                  model: DEFAULT_WALLET_MODEL,
+                                  provider: undefined,
+                                  billingSource: 'CREDITS',
+                                  planFirst: false,
+                                  effort: 'medium',
+                                  skills: [],
+                                  freePlan: true,
+                              }
+                            : {
+                                  prompt: agentPrompt,
+                                  // no secret values in redis: the worker reads them when the
+                                  // run starts
+                                  model: turn.model,
+                                  provider: turn.provider,
+                                  billingSource,
+                                  planFirst: turn.planFirst,
+                                  effort: turn.effort,
+                                  skills: runParts.skills,
+                                  disabledMcps: turn.disabledMcps,
+                                  disabledPlugins: turn.disabledPlugins,
+                                  ...(runParts.attachments.length > 0
+                                      ? { attachments: runParts.attachments }
+                                      : {}),
+                              }),
                         ...(userMessageSequence ? { userMessageSequence } : {}),
-                        ...(runParts.attachments.length > 0
-                            ? { attachments: runParts.attachments }
-                            : {}),
                     })
 
                     console.log(
@@ -757,6 +830,17 @@ export function initSocket(httpServer: any) {
                     // the run this prompt marked was not queued: the session is free again
                     if (route === 'run' && runId) {
                         await sessionService.releaseRun({ sessionId: targetSessionId, runId })
+                    }
+                    // a free run that never started gives its claim back
+                    if (isFreeRun) {
+                        await freeplanService
+                            .releaseFreeRun({ sessionId: targetSessionId })
+                            .catch((releaseError: unknown) => {
+                                console.error(
+                                    '[SERVER CORE] could not give the free plan back',
+                                    releaseError
+                                )
+                            })
                     }
                     socket.emit('error', { message: 'Failed to start agent: ' + err.message })
                 }

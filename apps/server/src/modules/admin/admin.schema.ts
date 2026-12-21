@@ -8,6 +8,11 @@ export const rejectCreditRequestSchema = z
     })
     .strict()
 
+// the free plans list (G14, review SgKC2kAqZKfZZg95nYvCFi)
+export const listFreePlansQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(500).default(100),
+})
+
 export const listUsersQuerySchema = z.object({
     q: z.string().trim().max(200).optional(),
     page: z.coerce.number().int().min(1).max(10000).default(1),

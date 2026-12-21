@@ -46,6 +46,8 @@ export interface ChatSlice {
             toolCallId?: string
             status?: 'success' | 'error'
             output?: string
+            /** the short words the tool answered with: the output when nothing else is */
+            resultText?: string
             error?: string
             diff?: string
             filePath?: string
@@ -276,7 +278,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
                     blocks[i] = {
                         ...b,
                         status: result.status || (result.error ? 'error' : 'success'),
-                        output: result.output || result.error || b.output,
+                        output: result.output || result.error || b.output || result.resultText,
                     }
                     found = true
                     break
@@ -398,6 +400,12 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
         // the text stays as the worker sent it: the card words it from the code (runError.ts)
         const userFacingMessage = errorMessage
         get().updateAssistantMessage(messageId, (message) => {
+            // one card per turn: the worker's AgentError ends the run, and the same error
+            // then rejects the run's promise, whose catch reports it again. the first card
+            // has the error code (Add credits for "Out of credits"), so it stays
+            if (message.status === 'error' && message.blocks?.at(-1)?.type === 'error') {
+                return message
+            }
             const blocks = message.blocks ? [...closeThinking(message.blocks)] : []
             blocks.push({ type: 'error', error: userFacingMessage, ...errorFactsOf(options) })
             return {

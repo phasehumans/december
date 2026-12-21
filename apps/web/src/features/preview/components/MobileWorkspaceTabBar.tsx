@@ -68,9 +68,20 @@ export const MobileWorkspaceTabBar: React.FC<{
     live?: Partial<Record<MobileWorkspaceTab, boolean>>
 }> = ({ tabs, activeTab, labelOf, onSelect, addedTabs, addableTabs, onAdd, onRemove, live }) => {
     const [isAddOpen, setIsAddOpen] = React.useState(false)
+    const rowRef = React.useRef<HTMLDivElement | null>(null)
+    // P1-A: "Pull requests" can push the row past a phone's width: the open tab stays in view
+    React.useEffect(() => {
+        const tab = rowRef.current?.querySelector<HTMLElement>(
+            `[data-testid="mobile-tab-${activeTab}"]`
+        )
+        tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }, [activeTab])
     return (
         <div className="shrink-0 bg-[#141414] px-3 py-1.5 z-30">
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar justify-start">
+            <div
+                ref={rowRef}
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar justify-start"
+            >
                 {tabs.map(({ id, count }) => {
                     const isActive = activeTab === id
                     const label = labelOf(id)

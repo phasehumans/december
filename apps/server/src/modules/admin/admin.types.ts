@@ -51,3 +51,7 @@ export type WriteAuditLog = AdminContext & {
 export type ListProductEmailUsers = {
     adminUserId: string
 }
+
+export type ListAdminFreePlans = {
+    limit: number
+}

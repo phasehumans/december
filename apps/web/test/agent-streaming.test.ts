@@ -104,6 +104,26 @@ describe('Native Agent Streaming & Chat Slice', () => {
         expect(state.messages[0].content.length).toBeGreaterThan(0)
     })
 
+    it('one error card per turn: the run promise rejecting after the AgentError adds none', () => {
+        const assistantMsgId = 'test-msg-credits'
+        useAppStore
+            .getState()
+            .setMessages([
+                { id: assistantMsgId, role: 'assistant', content: '', status: 'thinking' },
+            ])
+        // the worker's event, with its code
+        useAppStore.getState().setAssistantError(assistantMsgId, 'Insufficient wallet credits', {
+            code: 'INSUFFICIENT_CREDITS',
+        })
+        // the same error again from the catch of the rejected run
+        useAppStore.getState().setAssistantError(assistantMsgId, 'Insufficient wallet credits')
+
+        const blocks = useAppStore.getState().messages[0].blocks ?? []
+        const errors = blocks.filter((block) => block.type === 'error')
+        expect(errors).toHaveLength(1)
+        expect((errors[0] as { code?: string }).code).toBe('INSUFFICIENT_CREDITS')
+    })
+
     it('manages interactive ToolCall lifecycle (start, stdout stream, and result update)', () => {
         const assistantMsgId = 'test-msg-6'
         const initialMsg: Message = {

@@ -18,6 +18,7 @@ import {
 } from '@/features/sessions/hooks/useCopySessionLink'
 import { useSessionLinks } from '@/features/sessions/hooks/useSessionLinks'
 import { sessionPrefetchAttrs } from '@/features/sessions/hooks/useSessionPrefetch'
+import { archivedTooltip } from '@/features/sessions/lib/archiveDelete'
 import {
     isNewTabClick,
     openSessionInNewTab,
@@ -191,7 +192,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         dimArchived && session.isArchived && !isMenuOpen ? 'opacity-60 hover:opacity-100' : ''
 
     const archivedIcon = session.isArchived && (
-        <Tooltip position="top" content="This session is archived">
+        <Tooltip position="top" content={archivedTooltip(session)}>
             <span className="flex items-center justify-center rounded bg-[#242323] p-1 shrink-0">
                 <Icons.Archive className="h-3 w-3 text-[#7B7A79]" />
             </span>

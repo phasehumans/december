@@ -34,6 +34,9 @@ const addEvent = (data: {
             userId,
             sessionId: data.sessionId,
             model,
+            // four fifths in, one fifth out
+            inputTokens: (totalTokens * 4) / 5,
+            outputTokens: totalTokens / 5,
             totalTokens,
             costInCents,
             billingSource: data.billingSource,
@@ -154,6 +157,9 @@ describe('GET /billing/credits/history?group=session', () => {
         expect(row.ownKeyOnly).toBe(false)
         const kinds = Object.fromEntries(row.parts.map((p: any) => [p.kind, p]))
         expect(kinds.agent).toMatchObject({ calls: 3, costInCents: 30 })
+        // each part carries its input and output tokens
+        expect(kinds.agent.inputTokens).toBe((kinds.agent.totalTokens * 4) / 5)
+        expect(kinds.agent.outputTokens).toBe(kinds.agent.totalTokens / 5)
         expect(kinds.subagent).toMatchObject({ calls: 2, subagents: 2, costInCents: 8 })
         expect(kinds.compaction).toMatchObject({ calls: 1, costInCents: 6 })
         expect(kinds.search).toMatchObject({ calls: 1, model: 'claude-haiku-5-5' })

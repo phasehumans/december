@@ -12,9 +12,14 @@ import { cn } from '@/shared/lib/utils'
  * look of the strip under the Home box, and its bottom edge tucks behind the box. A click opens the steps
  * above the row, a second click closes them.
  */
-export const PlanStrip: React.FC<{ progress: PlanProgress }> = ({ progress }) => {
+export const PlanStrip: React.FC<{
+    progress: PlanProgress
+    /** R1-A: a plan no run works on yet (a free plan): "Plan 4 steps", no step marked */
+    ready?: boolean
+}> = ({ progress, ready = false }) => {
     const [open, setOpen] = React.useState(false)
-    const currentIndex = progress.current ? progress.items.indexOf(progress.current) : -1
+    const shown = ready ? { ...progress, current: null } : progress
+    const currentIndex = shown.current ? shown.items.indexOf(shown.current) : -1
     return (
         <div
             data-plan-strip
@@ -22,8 +27,8 @@ export const PlanStrip: React.FC<{ progress: PlanProgress }> = ({ progress }) =>
         >
             {open && (
                 <PlanChecklist
-                    progress={progress}
-                    live
+                    progress={shown}
+                    live={!ready}
                     className="max-h-[40vh] overflow-y-auto chat-scrollbar px-5 pt-2.5 pb-1"
                 />
             )}
@@ -49,12 +54,18 @@ export const PlanStrip: React.FC<{ progress: PlanProgress }> = ({ progress }) =>
                     ))}
                 </span>
                 <span className="shrink-0 whitespace-nowrap">
-                    Plan {progress.done} of {progress.total}
+                    {ready ? 'Plan' : `Plan ${progress.done} of ${progress.total}`}
                 </span>
-                {progress.current && (
+                {ready ? (
                     <span className="min-w-0 truncate font-medium text-[#D6D5D4]">
-                        {progress.current.text}
+                        {progress.total} steps
                     </span>
+                ) : (
+                    progress.current && (
+                        <span className="min-w-0 truncate font-medium text-[#D6D5D4]">
+                            {progress.current.text}
+                        </span>
+                    )
                 )}
             </button>
         </div>

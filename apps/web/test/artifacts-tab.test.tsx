@@ -404,7 +404,7 @@ describe('phone "+" tabs: Editor, Terminal and Pull requests', () => {
             desktop: 'Computer',
             editor: 'Editor',
             shell: 'Terminal',
-            pull_requests: 'PR',
+            pull_requests: 'Pull requests',
         }
         const bar = (activeTab: string, addedTabs: Array<'editor' | 'shell' | 'pull_requests'>) => (
             <MobileWorkspaceTabBar

@@ -28,10 +28,13 @@ import { cn } from '@/shared/lib/utils'
  * on every tab, as on Artifacts, and a drag moves it on all tabs.
  * MW5-B: Fold makes it a small pill; a click on the pill opens it again. MW6-B: while the
  * stream is not live the picture goes grey with a small doodle and one word.
- * Desktop only. RN2-B: it shows the session's one stream, the same one as the Computer tab.
+ * RN2-B: it shows the session's one stream, the same one as the Computer tab.
+ * C1-A (2026-12-21): phones get it too, 132 px wide over the tabs below the phone tab row, with
+ * Fold always shown (no hover on a phone) and a drag place of its own.
  */
 
 const WIDTH = 420
+const PHONE_WIDTH = 132
 const BORDER = 1
 const MARGIN = 12
 // the workspace tab bar (h-8) and a gap: the window never goes over the tabs
@@ -40,6 +43,7 @@ const TOP_MIN = 32 + 8
 const DRAG_START_PX = 4
 
 const PLACE_KEY = 'december:computer-mini-place'
+const PHONE_PLACE_KEY = 'december:computer-mini-place:phone'
 const foldedKey = (sessionId: string) => `december:computer-mini-folded:${sessionId}`
 
 /** right, and either top or bottom: where the window hangs from in the pane */
@@ -70,8 +74,8 @@ const writeStorage = (key: string, value: string | null) => {
 /** where it starts on every tab: the bottom right, as on Artifacts */
 export const START_PLACE: MiniPlace = { right: MARGIN, bottom: MARGIN }
 
-const readPlace = (): MiniPlace => {
-    const raw = readStorage(PLACE_KEY)
+const readPlace = (key: string): MiniPlace => {
+    const raw = readStorage(key)
     if (raw) {
         try {
             const place = JSON.parse(raw)
@@ -92,20 +96,21 @@ const readPlace = (): MiniPlace => {
 const clampPlace = (
     place: MiniPlace,
     pane: { width: number; height: number },
-    size: { width: number; height: number }
+    size: { width: number; height: number },
+    topMin: number = TOP_MIN
 ): MiniPlace => {
     const right = Math.max(MARGIN, Math.min(place.right, pane.width - size.width - MARGIN))
     if (place.top !== undefined) {
         return {
             right,
-            top: Math.max(TOP_MIN, Math.min(place.top, pane.height - size.height - MARGIN)),
+            top: Math.max(topMin, Math.min(place.top, pane.height - size.height - MARGIN)),
         }
     }
     return {
         right,
         bottom: Math.max(
             MARGIN,
-            Math.min(place.bottom ?? MARGIN, pane.height - size.height - TOP_MIN)
+            Math.min(place.bottom ?? MARGIN, pane.height - size.height - topMin)
         ),
     }
 }
@@ -117,11 +122,14 @@ const clampPlace = (
  */
 export const miniSize = (
     screenSize: { width: number; height: number },
-    pane: { width: number; height: number } | null
+    pane: { width: number; height: number } | null,
+    isPhone: boolean = false
 ): { width: number; height: number } => {
     const shape = screenSize.width / screenSize.height
-    const maxWidth = pane ? Math.min(WIDTH, Math.max(1, pane.width - 2 * MARGIN)) : WIDTH
-    const maxHeight = pane ? Math.max(1, pane.height - TOP_MIN - MARGIN) : Infinity
+    const width = isPhone ? PHONE_WIDTH : WIDTH
+    const topMin = isPhone ? MARGIN : TOP_MIN
+    const maxWidth = pane ? Math.min(width, Math.max(1, pane.width - 2 * MARGIN)) : width
+    const maxHeight = pane ? Math.max(1, pane.height - topMin - MARGIN) : Infinity
     const border = 2 * BORDER
     const inner = Math.max(1, Math.min(maxWidth - border, (maxHeight - border) * shape))
     return {
@@ -149,8 +157,6 @@ interface ComputerMiniWindowProps {
 
 export const ComputerMiniWindow: React.FC<ComputerMiniWindowProps> = (props) => {
     const { sessionId, machineStatus } = props
-    const isPhone = useIsPhone()
-    if (isPhone) return null
     return (
         <WithComputerStream sessionId={sessionId} machineStatus={machineStatus}>
             <MiniWindow {...props} />
@@ -216,6 +222,10 @@ const MiniButton: React.FC<{
 )
 
 const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, onOpen }) => {
+    const isPhone = useIsPhone()
+    const placeKey = isPhone ? PHONE_PLACE_KEY : PLACE_KEY
+    // the phone's window sits under the phone tab row, which is outside its pane
+    const topMin = isPhone ? MARGIN : TOP_MIN
     const boxRef = React.useRef<HTMLElement | null>(null)
     const setBox = React.useCallback((element: HTMLElement | null) => {
         boxRef.current = element
@@ -225,7 +235,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
     React.useEffect(() => {
         setIsFolded(readStorage(foldedKey(sessionId)) === '1')
     }, [sessionId])
-    const [place, setPlace] = React.useState<MiniPlace>(readPlace)
+    const [place, setPlace] = React.useState<MiniPlace>(() => readPlace(placeKey))
     const dragRef = React.useRef<{
         x: number
         y: number
@@ -251,7 +261,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
     const isStarting = !picture && screen.status === 'starting'
     const isSea = isStarting || firstStart.isConnecting || firstStart.isLeaving
 
-    const { width, height } = miniSize(computer.screenSize, pane)
+    const { width, height } = miniSize(computer.screenSize, pane, isPhone)
 
     const paneSize = () => {
         const pane = boxRef.current?.parentElement
@@ -288,7 +298,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
             drag.start.top !== undefined
                 ? { right: drag.start.right - dx, top: drag.start.top + dy }
                 : { right: drag.start.right - dx, bottom: (drag.start.bottom ?? MARGIN) - dy }
-        drag.last = clampPlace(moved, paneSize(), boxSize())
+        drag.last = clampPlace(moved, paneSize(), boxSize(), topMin)
         setPlace(drag.last)
     }
 
@@ -298,7 +308,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
         event.currentTarget.releasePointerCapture?.(event.pointerId)
         if (!drag) return
         if (drag.moved) {
-            writeStorage(PLACE_KEY, JSON.stringify(drag.last))
+            writeStorage(placeKey, JSON.stringify(drag.last))
             return
         }
         onOpen()
@@ -320,7 +330,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
             )
             const rect = cssRect(box)
             setPlace((current) => {
-                const next = clampPlace(current, paneRect, rect)
+                const next = clampPlace(current, paneRect, rect, topMin)
                 return samePlace(next, current) ? current : next
             })
         }
@@ -329,7 +339,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
         observer.observe(pane)
         observer.observe(box)
         return () => observer.disconnect()
-    }, [isFolded])
+    }, [isFolded, topMin])
 
     const fold = (next: boolean) => {
         writeStorage(foldedKey(sessionId), next ? '1' : null)
@@ -451,7 +461,15 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
                     <span className="min-w-0 truncate">{words}</span>
                 </div>
             )}
-            <div className="absolute right-1.5 top-1.5 z-[13] flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+            {/* no hover on a phone: Fold is always there */}
+            <div
+                className={cn(
+                    'absolute right-1.5 top-1.5 z-[13] flex gap-1 transition-opacity',
+                    isPhone
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                )}
+            >
                 <MiniButton label="Fold" testId="computer-mini-fold" onClick={() => fold(true)}>
                     <Minus className="h-3 w-3" strokeWidth={2.5} />
                 </MiniButton>

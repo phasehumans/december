@@ -120,7 +120,7 @@ const sweepWorker = new Worker(
                 .catch((err) => {
                     console.error('[Background] Failed to sweep stray computers:', err)
                 })
-            // sessions not changed for 30 days go, with their computer and stored files
+            // sessions archived 30 days ago go, with their computer and stored files
             await sessionService
                 .purgeExpiredSessions({
                     before: new Date(Date.now() - SESSION_DELETE_DAYS * DAY_MS),

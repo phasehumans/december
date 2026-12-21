@@ -41,6 +41,8 @@ export type RunErrorAction =
     | 'start_without_repo'
     | 'reconnect_github'
     | 'retry_push'
+    | 'own_key'
+    | 'request_free'
 
 export interface RunErrorCopy {
     title: string
@@ -125,6 +127,13 @@ export const describeRunError = (error: string, facts: RunErrorFacts = {}): RunE
                 title: 'Out of credits',
                 detail: 'Add credits to keep this session going.',
                 actions: ['add_credits', 'retry'],
+            }
+        // R2-B: the free plan wrote its plan; the card says the free credits are used
+        case 'FREE_PLAN_USED':
+            return {
+                title: 'Out of credits',
+                detail: 'Your free credits are used. Add credits, use your own key, or request $5 free.',
+                actions: ['add_credits', 'own_key', 'request_free'],
             }
         case 'WALLET_UNAVAILABLE':
             return {

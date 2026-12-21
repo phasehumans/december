@@ -75,20 +75,25 @@ export function onCrewArt(callback: () => void): () => void {
         return () => undefined
     }
     waiting.add(callback)
-    if (!atlas) {
-        atlas = new Image()
-        atlas.onload = () => {
-            ready = true
-            waiting.forEach((done) => done())
-            waiting.clear()
-        }
-        // without the picture the rest of the page still works. the next caller tries again
-        atlas.onerror = () => {
-            atlas = null
-        }
-        atlas.src = atlasUrl
-    }
+    loadCrewArt()
     return () => waiting.delete(callback)
+}
+
+/** starts loading the picture early, before any face is on screen. safe to call many times */
+export function loadCrewArt(): void {
+    if (ready || atlas || typeof Image === 'undefined') return
+    atlas = new Image()
+    atlas.fetchPriority = 'high'
+    atlas.onload = () => {
+        ready = true
+        waiting.forEach((done) => done())
+        waiting.clear()
+    }
+    // without the picture the rest of the page still works. the next caller tries again
+    atlas.onerror = () => {
+        atlas = null
+    }
+    atlas.src = atlasUrl
 }
 
 const cut = (

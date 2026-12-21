@@ -95,9 +95,15 @@ const fakeServer = () => {
     const stops: any[] = []
     const socket = getSharedSocket()
     Object.defineProperty(socket, 'connected', { get: () => true, configurable: true })
-    socket.emit = mock((event: string, data: any) => {
+    const joins: any[] = []
+    socket.emit = mock((event: string, data: any, answer?: (replay: unknown) => void) => {
         if (event === 'send_prompt') prompts.push(data)
         if (event === 'stop_session') stops.push(data)
+        // S2-A: a join that asks for the kept events gets them (none here), as the server does
+        if (event === 'join_session') {
+            joins.push(data)
+            if (typeof answer === 'function') answer({ live: true, events: [] })
+        }
     }) as any
     const fire = (name: string, event: unknown) =>
         act(() => {
@@ -106,6 +112,7 @@ const fakeServer = () => {
     return {
         prompts,
         stops,
+        joins,
         agent: (event: Record<string, unknown>) => fire('agent_event', event),
         promptQueued: (event: Record<string, unknown>) => fire('prompt_queued', event),
         /** the run ends, and the worker is done with it: the session is free */
@@ -460,6 +467,8 @@ describe('a run continued at a spend limit', () => {
         await waitFor(() => expect(useAppStore.getState().isGenerating).toBe(true))
         // the server started the run: no prompt goes out from this tab
         expect(server.prompts).toHaveLength(0)
+        // S2-A: the chat asks for the events of the run after the newest saved reply
+        expect(server.joins).toContainEqual({ sessionId: SESSION, after: 0 })
         // the run has its own answer in the chat, under the messages that were there
         await waitFor(() =>
             expect(useAppStore.getState().messages.map((message) => message.role)).toEqual([

@@ -26,6 +26,8 @@ interface ModalProps {
     sheetOnPhone?: boolean
     /** the back button or back swipe closed the centered dialog. default: onClose */
     onBackPress?: () => void
+    /** extra classes of the full-screen layer, e.g. to center beside a sidebar */
+    overlayClassName?: string
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -38,6 +40,7 @@ export const Modal: React.FC<ModalProps> = ({
     showLogo = false,
     banner,
     sheetOnPhone = false,
+    overlayClassName,
     onBackPress,
 }) => {
     const isPhone = useIsPhone()
@@ -108,7 +111,9 @@ export const Modal: React.FC<ModalProps> = ({
     // one dialog look for every caller (M5). the default width reads as the 360px dialog
     const dialogMaxWidth = maxWidth === 'max-w-[480px]' ? 'max-w-[360px]' : maxWidth
     return createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-auto">
+        <div
+            className={`fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-auto ${overlayClassName ?? ''}`}
+        >
             <div className="absolute inset-0 bg-black/40" onClick={onClose} />
             <div
                 role="dialog"

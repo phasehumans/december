@@ -27,3 +27,12 @@ export const OPEN_SESSION_EVENT = 'december:open-session'
  * and cancels the event, so the sender knows that the run is followed.
  */
 export const FOLLOW_RUN_EVENT = 'december:follow-run'
+
+export interface FollowRunDetail {
+    sessionId?: string
+    /**
+     * S2-A: the kept events of the run after this number show first. Left out, the chat
+     * starts from the newest saved reply it has
+     */
+    replayAfter?: number
+}

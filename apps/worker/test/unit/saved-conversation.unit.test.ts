@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import {
     loadSavedConversation,
+    loadSavedEnvironment,
     savedConversationRepository,
     type SavedConversationStore,
 } from '../../src/saved-conversation'
@@ -151,5 +152,28 @@ describe('the saved conversation of a cloud session', () => {
             content: 'The user took over the computer for 2 min, then gave it back.',
         })
         expect(loaded?.length).toBe(conversation.length)
+    })
+
+    it('keeps the environment block of the first run for the next runs', async () => {
+        const { store } = memoryStore([1])
+        const environment = { shell: 'bash', isGitRepo: true, gitStatus: '', tree: ['src/'] }
+        await savedConversationRepository({
+            store,
+            sessionId: 's1',
+            contextStartSequence: 0,
+            throughSequence: 1,
+            environment,
+        }).saveContext('s1', conversation)
+
+        expect(
+            await loadSavedEnvironment({ store, sessionId: 's1', contextStartSequence: 0 })
+        ).toEqual(environment)
+        // /clear or /compact moved the start: the next run reads the sandbox again
+        expect(
+            await loadSavedEnvironment({ store, sessionId: 's1', contextStartSequence: 5 })
+        ).toBeNull()
+        expect(
+            await loadSavedEnvironment({ store, sessionId: 'other', contextStartSequence: 0 })
+        ).toBeNull()
     })
 })

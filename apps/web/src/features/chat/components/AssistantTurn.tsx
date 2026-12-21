@@ -4,6 +4,7 @@ import React from 'react'
 import { ComputerStepsRow } from './ComputerStepRows'
 import { ErrorCard } from './ErrorCard'
 import { formatQuestionAnswer, InteractiveQuestionCard } from './InteractiveQuestionCard'
+import { PullRequestNoticeCard } from './PullRequestNoticeCard'
 import { ReplyMarkdown } from './ReplyMarkdown'
 import { SetupStepRows } from './SetupStepRows'
 import {
@@ -331,7 +332,14 @@ const itemRow = (
         case 'file':
             return <FileStepRow block={item.block} change={item.change} />
         case 'plan':
-            return <PlanStepRow block={item.block} items={item.items} first={item.first} />
+            return (
+                <PlanStepRow
+                    block={item.block}
+                    items={item.items}
+                    first={item.first}
+                    ended={!live && item.last === true}
+                />
+            )
         case 'question': {
             const questions = parseToolInput(item.block.toolInput).questions
             if (!Array.isArray(questions) || questions.length === 0) {
@@ -386,6 +394,8 @@ const itemRow = (
                     <ErrorCard error={item.error} facts={item.facts} onRetry={onRetry} />
                 </div>
             )
+        case 'pr_notice':
+            return <PullRequestNoticeCard notice={item.notice} sessionId={sessionId} />
         default:
             return null
     }

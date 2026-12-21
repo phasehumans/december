@@ -305,6 +305,8 @@ export type AgentLoopInput =
 
 export interface AgentLoopOptions {
     readOnly?: boolean
+    /** fewer turns than MAX_TURNS_PER_RUN for this run (a free plan run) */
+    maxTurns?: number
 }
 
 export const READ_ONLY_TOOLS = new Set([
@@ -393,6 +395,7 @@ export async function* runAgentLoop(
             eventQueue.push({ type: 'AgentStart' })
             await runOuterLoop(agent, eventQueue, abortController.signal as any, {
                 readOnly: isReadOnly,
+                ...(options?.maxTurns ? { maxTurns: options.maxTurns } : {}),
             })
 
             try {
@@ -445,7 +448,7 @@ async function runOuterLoop(
     agent: Agent,
     eventQueue: AsyncQueue<AgentEvent>,
     signal: AbortSignal,
-    options?: { readOnly?: boolean }
+    options?: { readOnly?: boolean; maxTurns?: number }
 ) {
     while (!signal.aborted) {
         // run inner loop for turns
@@ -471,13 +474,16 @@ async function runInnerLoop(
     agent: Agent,
     eventQueue: AsyncQueue<AgentEvent>,
     signal: AbortSignal,
-    options?: { readOnly?: boolean }
+    options?: { readOnly?: boolean; maxTurns?: number }
 ): Promise<'turn_limit' | undefined> {
+    const maxTurns = Math.min(options?.maxTurns ?? MAX_TURNS_PER_RUN, MAX_TURNS_PER_RUN)
     let isDone = false
     let turnCount = 0
     // a failed model call ends the turn as an error, not at the turn limit
     let failed = false
-    // the silent-end message goes once a turn: a second silent end stays silent
+    // R1-A (chat sync review): the silent-end message goes once per stretch of work. A
+    // second silent end right after it stays silent (no loop), but once the agent works
+    // again (a nudge sent it back to the plan), its next silent end is asked again
     let askedForReply = false
     // One thinking level for every model call of this user turn: a level change between
     // calls in the tool loop invalidates the provider's prompt cache
@@ -488,7 +494,7 @@ async function runInnerLoop(
         statedReasoningLevels(agent)
     )
 
-    while (!isDone && turnCount < MAX_TURNS_PER_RUN && !signal.aborted) {
+    while (!isDone && turnCount < maxTurns && !signal.aborted) {
         turnCount++
 
         try {
@@ -543,7 +549,9 @@ async function runInnerLoop(
             }
             isDone = true
             const silentEndMessage = agent.hooks?.silentEndMessage
-            if (silentEndMessage && isSilent && turnCount > 1 && !askedForReply) {
+            // a first answer that only thought is a silent end too
+            const workedBefore = turnCount > 1 || Boolean(thinking)
+            if (silentEndMessage && isSilent && workedBefore && !askedForReply) {
                 // the turn used tools and ends with no words: one more answer, for the user
                 askedForReply = true
                 agent.addMessage({ role: 'user', content: silentEndMessage })
@@ -567,6 +575,8 @@ async function runInnerLoop(
                 ...(providerBlocks ? { providerBlocks } : {}),
             })
 
+            // the agent works again: its next silent end gets the ask again (R1-A)
+            askedForReply = false
             // execute tools
             await executeToolCalls(agent, toolCalls, eventQueue, signal, options)
             eventQueue.push({ type: 'AgentStatus', message: 'Working...' })
@@ -596,11 +606,34 @@ async function runInnerLoop(
 
     // ST1-B: the turns ran out before the task was done. Not a normal finish: the event
     // lets the caller offer Continue (a new run) instead of treating the work as done
-    if (!isDone && !failed && !signal.aborted && turnCount >= MAX_TURNS_PER_RUN) {
-        eventQueue.push({ type: 'TurnLimitReached', limit: MAX_TURNS_PER_RUN })
+    if (!isDone && !failed && !signal.aborted && turnCount >= maxTurns) {
+        eventQueue.push({ type: 'TurnLimitReached', limit: maxTurns })
         return 'turn_limit'
     }
     return undefined
+}
+
+/**
+ * S4-A (chat sync review): the file a tool call names, read from its input while the model
+ * still writes it, or null until the whole path is there
+ */
+export function partialToolTarget(input: string): string | null {
+    const match = /"(?:file_path|filePath|path|file|TargetFile)"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(
+        input
+    )
+    if (!match?.[1]) return null
+    try {
+        return JSON.parse(`"${match[1]}"`) as string
+    } catch {
+        // a path with a broken escape is not shown; the status stays without it
+        return null
+    }
+}
+
+/** the status while the model writes a tool call: "Writing... src/app.tsx" once the file is known */
+function toolInputStatus(toolName: string, target: string | null): string {
+    const status = getToolStatusMessage(toolName)
+    return target && status !== 'Working...' ? `${status} ${target}` : status
 }
 
 function getToolStatusMessage(toolName: string): string {
@@ -891,7 +924,14 @@ async function streamAssistantResponse(
 
                 const activeToolCalls = new Map<
                     string,
-                    { id: string; name: string; input: string; thoughtSignature?: string }
+                    {
+                        id: string
+                        name: string
+                        input: string
+                        thoughtSignature?: string
+                        /** S4-A: the file the input names, once it is there */
+                        target?: string | null
+                    }
                 >()
                 let lastInputPulseAt = Date.now()
 
@@ -937,15 +977,26 @@ async function streamAssistantResponse(
                         if (chunk.inputDelta) {
                             tc.input += chunk.inputDelta
                             streamedChars += chunk.inputDelta.length
+                            const now = Date.now()
+                            // S4-A: the status names the file as soon as its path is written
+                            if (tc.name && !tc.target) {
+                                tc.target = partialToolTarget(tc.input)
+                                if (tc.target) {
+                                    lastInputPulseAt = now
+                                    eventQueue.push({
+                                        type: 'AgentStatus',
+                                        message: toolInputStatus(tc.name, tc.target),
+                                    })
+                                }
+                            }
                             // a long tool input (a big file) streams with nothing else to show:
                             // the same status again every 2 s tells the web the model still
                             // writes, so it does not say "Still waiting on the provider"
-                            const now = Date.now()
                             if (tc.name && now - lastInputPulseAt >= TOOL_INPUT_PULSE_MS) {
                                 lastInputPulseAt = now
                                 eventQueue.push({
                                     type: 'AgentStatus',
-                                    message: getToolStatusMessage(tc.name),
+                                    message: toolInputStatus(tc.name, tc.target ?? null),
                                 })
                             }
                         }

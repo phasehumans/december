@@ -106,7 +106,7 @@ afterEach(() => {
 })
 
 describe('Changes tab', () => {
-    test('a totals row over the diff: files, lines, and one Collapse all switch', () => {
+    test('a totals row over the diff: files, lines, and one Expand / Collapse all switch', () => {
         useAppStore.setState({ gitDiff: GIT_DIFF })
         render(<ChangesWorkspace />)
 
@@ -115,10 +115,8 @@ describe('Changes tab', () => {
         expect(within(totals).getByText('+5')).not.toBeNull()
         expect(within(totals).getByText('-1')).not.toBeNull()
 
+        // X1-A: every file starts closed
         const routes = screen.getByTestId('diff-file-apps/server/src/modules/auth/auth.routes.ts')
-        expect(routes.getAttribute('data-expanded')).toBe('true')
-
-        fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
         expect(routes.getAttribute('data-expanded')).toBe('false')
         expect(screen.queryAllByTestId('diff-hunk')).toHaveLength(0)
 
@@ -130,6 +128,7 @@ describe('Changes tab', () => {
     test('the hunk row shows only the name git gives, no @@ numbers (DB2-B)', () => {
         useAppStore.setState({ gitDiff: GIT_DIFF })
         render(<ChangesWorkspace />)
+        fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
         const hunks = screen.getAllByTestId('diff-hunk').map((row) => row.textContent)
         expect(hunks).toContain('import x')
         expect(hunks.join(' ')).not.toContain('@@')
@@ -138,7 +137,6 @@ describe('Changes tab', () => {
     test('a request with a path opens that file, marks it in the tree and scrolls to it', () => {
         useAppStore.setState({ gitDiff: GIT_DIFF })
         const { rerender } = render(<ChangesWorkspace />)
-        fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
 
         rerender(
             <ChangesWorkspace focus={{ path: '/workspace/apps/server/test/auth.test.ts', id: 1 }} />

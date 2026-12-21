@@ -91,8 +91,8 @@ describe('tool results with images in the agent loop', () => {
         expect(toolMessages(agent.messages)[0]!.images).toEqual([shot(1)])
     })
 
-    it('keeps only the newest 3 screenshots in the context', async () => {
-        const { llm, seen } = scriptedLlm('computer', 5)
+    it('keeps up to 8 screenshots, so the prompt cache is not written again on each one', async () => {
+        const { llm, seen } = scriptedLlm('computer', 8)
         const agent = new Agent({
             llm,
             tools: [screenshotTool()],
@@ -101,13 +101,40 @@ describe('tool results with images in the agent loop', () => {
         })
         await run(agent, 'click around')
 
-        const last = toolMessages(seen[5]!)
+        const last = toolMessages(seen[8]!)
         expect(last.map((m) => m.images?.[0]?.data ?? null)).toEqual([
-            null,
-            null,
+            'IMG1',
+            'IMG2',
             'IMG3',
             'IMG4',
             'IMG5',
+            'IMG6',
+            'IMG7',
+            'IMG8',
+        ])
+    })
+
+    it('cuts to the newest 3 screenshots in one batch past 8', async () => {
+        const { llm, seen } = scriptedLlm('computer', 9)
+        const agent = new Agent({
+            llm,
+            tools: [screenshotTool()],
+            operations: {} as any,
+            modelOptions: { model: 'claude-opus-4-6' },
+        })
+        await run(agent, 'click around')
+
+        const last = toolMessages(seen[9]!)
+        expect(last.map((m) => m.images?.[0]?.data ?? null)).toEqual([
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            'IMG7',
+            'IMG8',
+            'IMG9',
         ])
         expect(last[0]!.content).toBe(`Took screenshot 1\n${TOOL_IMAGE_MARKER}`)
         expect(toolMessages(agent.messages).filter((m) => m.images)).toHaveLength(3)

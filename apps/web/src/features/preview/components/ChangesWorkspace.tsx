@@ -50,18 +50,11 @@ const OPEN_LINES_MAX = 300
 // review CaB4w3o48ULcjs1vjC6vMb: no tags after file names (FH1) and unified only (DB1). a
 // binary file or a pure rename says so in its body. no "Load diff" row under a closed big file
 
-/** more files than this, and every file starts closed: the headers come first */
-const MANY_FILES = 50
-
 /** lockfiles, built files, big diffs and what the worker left out (C6-A) */
 const isHeavy = (file: ParsedFileDiff): boolean =>
     file.omitted !== undefined ||
     bulkyKindOf(file.filePath) !== null ||
     file.additions + file.deletions > OPEN_LINES_MAX
-
-/** heavy files start closed, and every file of a long list */
-const startsClosed = (file: ParsedFileDiff, fileCount: number): boolean =>
-    fileCount > MANY_FILES || isHeavy(file)
 
 /** the white dot of a file changed in the turn December works on now (C11-A) */
 const NewEditDot: React.FC = () => (
@@ -259,9 +252,8 @@ export const ChangesWorkspace: React.FC<{
     const isViewed = (file: ParsedFileDiff) =>
         Boolean(kept.viewed[file.filePath]) &&
         kept.viewed[file.filePath] === hashes.get(file.filePath)
-    // a user's open or close wins; until then viewed files and big files start closed
-    const isExpanded = (file: ParsedFileDiff) =>
-        openMap[file.filePath] ?? (isViewed(file) ? false : !startsClosed(file, fileDiffs.length))
+    // X1-A: every file starts closed; a user's open or close wins and is kept for the session
+    const isExpanded = (file: ParsedFileDiff) => openMap[file.filePath] ?? false
     const toggleViewed = (file: ParsedFileDiff) => {
         if (!sessionId) return
         setViewedState(
@@ -270,7 +262,7 @@ export const ChangesWorkspace: React.FC<{
             isViewed(file) ? null : (hashes.get(file.filePath) ?? null)
         )
         // the file follows its tick: closed when viewed, open again when not
-        setOpen({ [file.filePath]: null })
+        setOpen({ [file.filePath]: isViewed(file) })
     }
 
     const fileRefs = useRef<Record<string, HTMLDivElement | null>>({})

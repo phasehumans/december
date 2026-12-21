@@ -31,9 +31,8 @@ import { cn } from '@/shared/lib/utils'
 
 export const RUNS_COMMANDS = 'Plugins can run commands in your sessions.'
 
-/** the catalog file in the public repository (H1-A) */
-export const CATALOG_URL =
-    'https://github.com/phasehumans/december/blob/main/packages/shared/src/plugin-catalog.ts'
+/** the public skills repository */
+export const CATALOG_URL = 'https://github.com/phasehumans/skills'
 
 /** the colour of the line under a row's name */
 export type RowTone = 'dim' | 'warn' | 'off' | 'error'

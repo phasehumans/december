@@ -42,8 +42,15 @@ export const planItemsFromInput = (input: unknown): PlanItem[] | null => {
 
 type PlanBlock = Extract<MessageBlock, { type: 'command' }>
 
+/** P2-A: the plan tool answers a plan it refused with "Error: ..." as plain text */
+export const isRefusedPlanOutput = (output: unknown): boolean =>
+    typeof output === 'string' && /^(error|tool execution failed)/i.test(output.trim())
+
 const isPlanBlock = (block: MessageBlock): block is PlanBlock =>
-    block.type === 'command' && block.toolName === 'update_plan' && block.status !== 'error'
+    block.type === 'command' &&
+    block.toolName === 'update_plan' &&
+    block.status !== 'error' &&
+    !isRefusedPlanOutput(block.output)
 
 interface MessagePlans {
     /** the plan of the last update_plan call in the message */

@@ -8,7 +8,7 @@ if (!globalThis.document) {
 }
 
 // load react-dom and the app only after the dom exists, or react skips its input events
-const { render, cleanup, waitFor, fireEvent } = await import('@testing-library/react')
+const { render, cleanup, waitFor, fireEvent, within } = await import('@testing-library/react')
 const { MemoryRouter } = await import('react-router-dom')
 const { ProfileUsageSettings } =
     await import('../src/features/profile/components/ProfileUsageSettings')
@@ -38,7 +38,6 @@ const event = (id: string, overrides: Record<string, unknown> = {}) => {
         title: `run ${id}`,
         type: null,
         source: 'session',
-        canOpen: true,
         day: '2026-03-11',
         lastAt: '2026-03-11T10:00:00.000Z',
         model,
@@ -55,6 +54,8 @@ const event = (id: string, overrides: Record<string, unknown> = {}) => {
                 model,
                 modelLabel: overrides.modelLabel ?? null,
                 billingSource,
+                inputTokens: 1200,
+                outputTokens: 300,
                 totalTokens: 1500,
                 costInCents: 12.345,
                 calls: 1,
@@ -292,6 +293,10 @@ describe('usage page: one row for each session (G1-A)', () => {
                 model: 'claude-opus-5-5',
                 modelLabel: 'Claude Opus 5.5',
                 billingSource: 'CREDITS',
+                inputTokens: 240,
+
+                outputTokens: 60,
+
                 totalTokens: 300,
                 costInCents: 30,
                 calls: 3,
@@ -302,6 +307,10 @@ describe('usage page: one row for each session (G1-A)', () => {
                 model: 'claude-sonnet-5-5',
                 modelLabel: 'Claude Sonnet 5.5',
                 billingSource: 'CREDITS',
+                inputTokens: 160,
+
+                outputTokens: 40,
+
                 totalTokens: 200,
                 costInCents: 8,
                 calls: 2,
@@ -312,6 +321,10 @@ describe('usage page: one row for each session (G1-A)', () => {
                 model: 'claude-opus-5-5',
                 modelLabel: 'Claude Opus 5.5',
                 billingSource: 'CREDITS',
+                inputTokens: 80,
+
+                outputTokens: 20,
+
                 totalTokens: 100,
                 costInCents: 6,
                 calls: 1,
@@ -322,6 +335,10 @@ describe('usage page: one row for each session (G1-A)', () => {
                 model: 'claude-haiku-5-5',
                 modelLabel: 'Claude Haiku 5.5',
                 billingSource: 'CREDITS',
+                inputTokens: 80,
+
+                outputTokens: 20,
+
                 totalTokens: 100,
                 costInCents: 2,
                 calls: 1,
@@ -335,37 +352,48 @@ describe('usage page: one row for each session (G1-A)', () => {
         const view = renderUsage()
         await waitFor(() => expect(view.getAllByText('Claude Opus 5.5 +2').length).toBe(2))
         expect(view.getAllByText('$0.46').length).toBe(2)
-        // the title goes to the session
-        const link = view.getAllByText('Fix the login')[0]!.closest('a')
-        expect(link?.getAttribute('href')).toBe('/sessions/session-big')
+        // the title does not go to the session: the row opens its token split
+        expect(view.getAllByText('Fix the login')[0]!.closest('a')).toBeNull()
     })
 
-    test('a click opens the split by kind, and a second click closes it', async () => {
+    test('a click opens the usage of the row in a dialog, split by kind', async () => {
         historyReply = rangeOf(1, () => session)
         const view = renderUsage()
         await view.findAllByText('Claude Opus 5.5 +2')
-        expect(view.queryByText('Subagents (2)')).toBeNull()
+        expect(view.queryByRole('dialog')).toBeNull()
         const row = view
-            .getAllByRole('button', { expanded: false })
-            .find((el) => el.textContent?.includes('Fix the login'))!
+            .getAllByRole('button')
+            .find(
+                (el) =>
+                    el.getAttribute('aria-haspopup') === 'dialog' &&
+                    el.textContent?.includes('Fix the login')
+            )!
         fireEvent.click(row)
-        await waitFor(() => expect(view.getAllByText('Subagents (2)').length).toBeGreaterThan(0))
-        expect(view.getAllByText('Agent').length).toBeGreaterThan(0)
-        expect(view.getAllByText('Compaction').length).toBeGreaterThan(0)
-        expect(view.getAllByText('Web search').length).toBeGreaterThan(0)
-        expect(view.getAllByText('$0.08').length).toBeGreaterThan(0)
-        fireEvent.click(row)
-        await waitFor(() => expect(view.queryByText('Subagents (2)')).toBeNull())
+        const dialog = await view.findByRole('dialog')
+        const inDialog = within(dialog)
+        expect(inDialog.getByText('Subagents (2)')).toBeTruthy()
+        expect(inDialog.getByText('Agent')).toBeTruthy()
+        expect(inDialog.getByText('Compaction')).toBeTruthy()
+        expect(inDialog.getByText('Web search')).toBeTruthy()
+        expect(inDialog.getAllByText('$0.08').length).toBeGreaterThan(0)
+        expect(inDialog.getByText('240 in · 60 out · 3 calls')).toBeTruthy()
+        // the list itself does not open
+        expect(row.getAttribute('aria-expanded')).toBeNull()
     })
 
-    test('a row with one kind of call does not open', async () => {
+    test('a row with one kind of call opens the dialog too', async () => {
         const view = renderUsage()
         await view.findAllByText('run e1')
-        expect(
-            view
-                .queryAllByRole('button', { expanded: false })
-                .some((el) => el.textContent?.includes('run e1'))
-        ).toBe(false)
+        const row = view
+            .getAllByRole('button')
+            .find(
+                (el) =>
+                    el.getAttribute('aria-haspopup') === 'dialog' &&
+                    el.textContent?.includes('run e1')
+            )!
+        fireEvent.click(row)
+        const dialog = await view.findByRole('dialog')
+        expect(within(dialog).getByText('1,200 in · 300 out · 1 call')).toBeTruthy()
     })
 
     test('rows with no session say what they are', async () => {
@@ -386,12 +414,12 @@ describe('usage page: one row for each session (G1-A)', () => {
         expect(view.getAllByText('Write tests')[0]!.closest('a')).toBeNull()
     })
 
-    test('a session with no message has no link, and a deleted one keeps its name (U2, U3)', async () => {
+    test('no row links to a session, and a deleted one keeps its name (U3)', async () => {
         historyReply = rangeOf(
             3,
             (i) =>
                 [
-                    event('e', { title: 'Empty one', canOpen: false }),
+                    event('e', { title: 'Empty one' }),
                     event('d', { sessionId: null, title: 'Old work', source: 'deleted' }),
                     event('x', { sessionId: null, title: null, source: 'deleted' }),
                 ][i]!

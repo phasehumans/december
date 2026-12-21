@@ -14,6 +14,7 @@ import {
 } from '../api/admin'
 
 import { BarChart, CHART_COLORS, NoData, StatusDot } from './AdminCharts'
+import { AdminFreePlans } from './AdminFreePlans'
 import { AdminSandboxes } from './AdminSandboxes'
 import {
     AdminList,
@@ -715,6 +716,7 @@ export const AdminSystem: React.FC = () => {
 
                     <FailedJobs />
                     <AdminSandboxes counts={health.sandboxes} />
+                    <AdminFreePlans />
                 </>
             )}
         </>

@@ -60,6 +60,7 @@ import { artifactService } from '../artifact/artifact.service'
 import { attachmentService } from '../attachment/attachment.service'
 import { byokService } from '../byok/byok.service'
 import { cliDispatcher } from '../cli/cli.dispatcher'
+import { freeplanService } from '../freeplan/freeplan.service'
 import { machineService } from '../machine/machine.service'
 import { notificationService } from '../notification/notification.service'
 import { platformService } from '../platform/platform.service'
@@ -126,6 +127,7 @@ import {
     readGithubRepo,
     readGithubBranch,
     toSessionStatusEvent,
+    isFreePlanConfig,
 } from './session.utils'
 
 import type {
@@ -307,6 +309,8 @@ const getUserSessions = async (data: GetUserSessions) => {
                 title: toListTitle(session.title, result.firstPrompts[session.id]),
                 type: session.type,
                 isArchived: session.isArchived,
+                // the archived row says when the daily sweep deletes it
+                archivedAt: session.archivedAt ?? null,
                 isPinned: Boolean(session.pinnedAt),
                 pinnedAt: session.pinnedAt ?? null,
                 needsAnswer: Boolean(session.pendingQuestionAt),
@@ -425,7 +429,13 @@ const createSession = async (data: CreateSession) => {
         disabledPlugins,
         disabledMcps,
         checkRepo,
+        allowFreePlan,
+        ipAddress,
     } = data
+
+    // the free plan claimed for this session: a new web session at $0 (review
+    // SgKC2kAqZKfZZg95nYvCFi). only the server decides it, after the normal check fails
+    let freePlanId: string | null = null
 
     // a cloud session on the user's own key needs that key, not credits. search
     // always runs on december keys, so it always needs credits. on credits a picked model
@@ -442,10 +452,14 @@ const createSession = async (data: CreateSession) => {
             minBalanceInCents: minBalance,
         })
 
-        if (!hasBalance) {
+        if (!hasBalance && allowFreePlan && type !== 'SEARCH' && prompt?.trim()) {
+            freePlanId = await freeplanService.startFreePlan({ userId, prompt, ipAddress })
+        }
+        if (!hasBalance && !freePlanId) {
             throw new AppError(
                 `Insufficient balance. A minimum balance of $${(minBalance / 100).toFixed(2)} is required to start a session.`,
-                402
+                402,
+                'no_credits'
             )
         }
     }
@@ -532,13 +546,22 @@ const createSession = async (data: CreateSession) => {
             ...ownKeyModel,
             ...(disabledPlugins ? { disabledPlugins } : {}),
             ...(disabledMcps ? { disabledMcps } : {}),
+            // the web keeps the plan strip after the free run (R1-A)
+            ...(freePlanId ? { freePlan: true } : {}),
         },
         null
     )
+    if (freePlanId) {
+        await freeplanService.linkFreePlanSession({ planId: freePlanId, sessionId: session.id })
+    }
 
     await invalidateUserRecentSessions(userId)
 
-    return { ...session, config: { ...config, ...ownKeyModel } }
+    return {
+        ...session,
+        config: { ...config, ...ownKeyModel },
+        ...(freePlanId ? { freePlan: true } : {}),
+    }
 }
 
 /**
@@ -956,6 +979,8 @@ const getSession = async (data: GetSession) => {
             ...session,
             config,
             pushedBranch: readPushedBranch(saved?.config),
+            // a free-plan session (R1-A): the web keeps its plan strip after the run
+            freePlan: isFreePlanConfig(saved?.config),
             isRunActive,
         },
         hasOlderMessages,
@@ -996,6 +1021,7 @@ const archiveSession = async (data: ArchiveSession) => {
     // an archived session leaves the recent list, so it loses its pin
     const updated = await sessionRepository.updateSession(sessionId, userId, {
         isArchived: true,
+        archivedAt: new Date(),
         pinnedAt: null,
         updatedAt: existing.updatedAt,
     })
@@ -1012,6 +1038,7 @@ const unarchiveSession = async (data: UnarchiveSession) => {
     if (!existing) throw new AppError('Session not found', 404)
     const updated = await sessionRepository.updateSession(sessionId, userId, {
         isArchived: false,
+        archivedAt: null,
         updatedAt: existing.updatedAt,
     })
     await invalidateUserRecentSessions(userId)
@@ -1298,6 +1325,7 @@ const getPullRequests = async (data: GetPullRequests) => {
             needsAnswer: Boolean(row.pendingQuestionAt),
             sandboxStatus: row.sandboxStatus ?? null,
             isArchived: row.isArchived,
+            archivedAt: row.archivedAt ?? null,
             pinnedAt: row.pinnedAt ?? null,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
@@ -1628,8 +1656,8 @@ const stopAllSessions = async (data: StopAllSessions) => {
 }
 
 /**
- * The daily sweep: sessions not changed for 30 days go, with every file they keep in
- * storage (the workspace, the assets and the files sent with prompts are all under
+ * The daily sweep: sessions archived before the date go (see findSessionsArchivedBefore
+ * for the ones that stay), with every file they keep in storage (the workspace, the assets and the files sent with prompts are all under
  * sessions/<id>/). A session whose files cannot be removed stays for the next day.
  */
 const purgeExpiredSessions = async (data: PurgeExpiredSessions) => {
@@ -1640,7 +1668,7 @@ const purgeExpiredSessions = async (data: PurgeExpiredSessions) => {
     const failed = new Set<string>()
     for (;;) {
         const sessions = (
-            await sessionRepository.findSessionsUpdatedBefore(before, batchSize + failed.size)
+            await sessionRepository.findSessionsArchivedBefore(before, batchSize + failed.size)
         ).filter((session) => !failed.has(session.id))
         if (sessions.length === 0) break
 
@@ -1658,7 +1686,7 @@ const purgeExpiredSessions = async (data: PurgeExpiredSessions) => {
             }
         }
         if (removed.length === 0) break
-        const { count } = await sessionRepository.deleteSessionsUpdatedBefore({
+        const { count } = await sessionRepository.deleteSessionsArchivedBefore({
             sessionIds: removed,
             before,
         })

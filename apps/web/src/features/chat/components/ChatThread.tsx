@@ -77,6 +77,7 @@ const DraftPromptInput: React.FC<React.ComponentProps<typeof ChatPromptInput>> =
 
 export const ChatThread: React.FC<ChatSidebarProps> = ({
     notice,
+    keepPlan = false,
     messages,
     onPromptSubmit,
     isGenerating,
@@ -332,7 +333,9 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
 
     const isWorking = isGenerating || isApplyingEdit
     const plan = React.useMemo(() => planProgress(latestPlan(messages)), [messages])
-    const showPlanStrip = Boolean(isWorking && plan && !plan.allDone)
+    // R1-A: a free plan's steps wait for a paid run, so its strip stays after the run
+    const isPlanReady = Boolean(keepPlan && !isWorking && plan && plan.done === 0)
+    const showPlanStrip = Boolean(isWorking && plan && !plan.allDone) || isPlanReady
     const showSkeleton = isOpening && !isGenerating
 
     // a message sent from this tab rises from the box once. Rows are counted by their place
@@ -461,8 +464,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
             )}
             {/* a notice and the plan sit on the box like the strip under the Home box: their
                 bottom edge tucks behind its top */}
-            {notice}
-            {showPlanStrip && plan && <PlanStrip progress={plan} />}
+            {!isPlanReady && notice}
+            {showPlanStrip && plan && <PlanStrip progress={plan} ready={isPlanReady} />}
             <div>
                 <DraftPromptInput
                     value={editPrompt}

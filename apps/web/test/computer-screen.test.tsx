@@ -2490,7 +2490,9 @@ describe('LH1-B: the port chips in the bar', () => {
     it('one app: "Port: 3000" and an arrow, no green dot; a click opens it in a new browser tab', async () => {
         const open = await withPorts([3000])
         const chip = await screen.findByTestId('computer-port-3000')
-        expect(chip.textContent).toBe('Port: 3000 ↗')
+        expect(chip.textContent).toBe('Port: 3000')
+        // R1-A: the arrow is an icon, not a text character
+        expect(chip.querySelector('svg')).not.toBeNull()
         expect(chip.innerHTML).not.toContain('4ADE80')
         expect(chip.querySelector('i')).toBeNull()
         fireEvent.click(chip)
@@ -2507,8 +2509,8 @@ describe('LH1-B: the port chips in the bar', () => {
     it('two apps are two chips', async () => {
         const open = await withPorts([3000, 5173])
         await screen.findByTestId('computer-port-5173')
-        expect(screen.getByTestId('computer-port-3000').textContent).toBe('Port: 3000 ↗')
-        expect(screen.getByTestId('computer-port-5173').textContent).toBe('Port: 5173 ↗')
+        expect(screen.getByTestId('computer-port-3000').textContent).toBe('Port: 3000')
+        expect(screen.getByTestId('computer-port-5173').textContent).toBe('Port: 5173')
         expect(screen.queryByTestId('computer-ports')).toBeNull()
         fireEvent.click(screen.getByTestId('computer-port-5173'))
         expect(open.mock.calls[0]![0]).toBe('https://5173-sbx1.e2b.dev/')
@@ -2525,7 +2527,7 @@ describe('LH1-B: the port chips in the bar', () => {
             within(list)
                 .getAllByRole('menuitem')
                 .map((row) => row.textContent)
-        ).toEqual(['Port: 3000↗', 'Port: 5173↗', 'Port: 8080↗'])
+        ).toEqual(['Port: 3000', 'Port: 5173', 'Port: 8080'])
         // flat: rows only, no headings and no lines
         expect([...list.children].every((child) => child.getAttribute('role') === 'menuitem')).toBe(
             true

@@ -6,6 +6,7 @@ import { admintotpService } from '../admintotp/admintotp.service'
 import { describeUserAgent } from '../auth/auth.utils'
 import { FREE_CREDITS_IN_CENTS } from '../billing/billing.utils'
 import { emailService } from '../email/email.service'
+import { freeplanService } from '../freeplan/freeplan.service'
 import { notificationService } from '../notification/notification.service'
 
 import { adminRepository } from './admin.repository'
@@ -22,6 +23,7 @@ import type {
     AdjustCredits,
     GetAdminMe,
     GetUser,
+    ListAdminFreePlans,
     ListCreditLedger,
     ListProductEmailUsers,
     ListUsers,
@@ -565,7 +567,14 @@ const listProductEmailUsers = async (data: ListProductEmailUsers) => {
     return { count: users.length, text: lines.join('\n') }
 }
 
+/** the free plans: who, what each spent, and today's total (G14) */
+const listFreePlans = async (data: ListAdminFreePlans) => {
+    const { limit } = data
+    return freeplanService.listFreePlans({ limit })
+}
+
 export const adminService = {
+    listFreePlans,
     listProductEmailUsers,
     getMe,
     approveCreditRequest,

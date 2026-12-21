@@ -34,6 +34,7 @@ const { clearWorkspaceTabRequest, requestWorkspaceChanges } =
 const { workspaceAPI } = await import('../src/features/preview/api/workspace')
 const { screenAPI } = await import('../src/features/preview/api/screen')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
+const { useModelSelection } = await import('../src/features/home/model-selection')
 
 const LAYOUT_KEY = 'december.workspace.layout'
 const TABS_KEY = 'december.workspace.tabs'
@@ -675,5 +676,50 @@ describe('Ctrl \\ and the divider on the workspace screen (WK1-B, WK2-B, MO11-B)
             window.dispatchEvent(new MouseEvent('mouseup'))
         })
         expect(storedLayout().chatWidth).toBe(260)
+    })
+})
+
+describe('a session at $0 on December credits (W1-A, M2-A)', () => {
+    const renderBroke = (onBack: () => void) => {
+        const client = new QueryClient({
+            defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        })
+        client.setQueryData(['byok'], { providers: [], credentials: [] })
+        client.setQueryData(['connections', 'prompt-box'], { skills: [], plugins: [], mcps: [] })
+        client.setQueryData(['billing-overview'], { creditBalance: 0, freeCreditsInCents: 500 })
+        client.setQueryData(['free-credit-request'], null)
+        return render(
+            <QueryClientProvider client={client}>
+                <MemoryRouter>
+                    <WorkspaceScreen onPromptSubmit={() => {}} onBack={onBack} />
+                </MemoryRouter>
+            </QueryClientProvider>
+        )
+    }
+
+    beforeEach(() => {
+        useAppStore.setState({ isAuthenticated: true, showOutOfCreditsModal: false })
+        useModelSelection.getState().select({ model: '', provider: '', source: 'CREDITS' })
+    })
+    afterEach(() => {
+        useAppStore.setState({ isAuthenticated: false, showOutOfCreditsModal: false })
+    })
+
+    test('the session opens with the grey line and no card', () => {
+        renderBroke(() => {})
+        expect(screen.getByTestId('low-credits-line').textContent).toContain('Out of credits')
+        expect(screen.queryByText('Use your own key')).toBeNull()
+    })
+
+    test('the card opens from the flag, and closing it keeps the session', () => {
+        let left = false
+        renderBroke(() => (left = true))
+        act(() => useAppStore.getState().setShowOutOfCreditsModal(true))
+        expect(screen.getByText('Use your own key')).not.toBeNull()
+        expect(screen.getByText('Request $5 free')).not.toBeNull()
+        fireEvent.click(screen.getByLabelText('Close'))
+        expect(screen.queryByText('Use your own key')).toBeNull()
+        expect(useAppStore.getState().showOutOfCreditsModal).toBe(false)
+        expect(left).toBe(false)
     })
 })

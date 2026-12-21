@@ -56,11 +56,12 @@ export const useFreeCreditsAmount = (): string => {
     return formatCredit(data?.freeCreditsInCents ?? 500)
 }
 
-export const useFreeCreditRequest = () => {
+export const useFreeCreditRequest = (enabled = true) => {
     return useQuery({
         queryKey: billingQueryKeys.freeCredits,
         queryFn: () => billingAPI.getFreeCreditRequest(),
         staleTime: 60 * 1000,
+        enabled,
     })
 }
 

@@ -14,7 +14,8 @@ describe('normalizeEmail', () => {
         expect(normalizeEmail(' A.B+promo+2@GoogleMail.com ')).toBe('ab@gmail.com')
     })
 
-    it('keeps dots and +tags for other providers', () => {
-        expect(normalizeEmail('a.b+x@outlook.com')).toBe('a.b+x@outlook.com')
+    // B2: a +tag makes a new address on most providers, so one person could claim twice
+    it('drops +tags on every provider, and keeps dots off gmail', () => {
+        expect(normalizeEmail('a.b+x@outlook.com')).toBe('a.b@outlook.com')
     })
 })

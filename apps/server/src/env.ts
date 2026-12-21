@@ -143,6 +143,13 @@ const envSchema = z
         // product limits. each default is the value the code had before it moved here
         // the one-time free credits a user can request (#624 part 2), in cents
         FREE_CREDITS_IN_CENTS: intOrDefault(500),
+        // the free plan run of a person at $0 (review SgKC2kAqZKfZZg95nYvCFi). off unless
+        // 'true' (K9); the cap is the most December pays for one person, in cents (G4)
+        FREE_PLAN_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()),
+        FREE_PLAN_CAP_IN_CENTS: intOrDefault(100, 1),
+        // all free plans of one UTC day together (G9) and free plans from one IP a day (G10)
+        FREE_PLAN_DAILY_BUDGET_IN_CENTS: intOrDefault(2000),
+        FREE_PLAN_PER_IP_PER_DAY: intOrDefault(3, 1),
         // how long a sign-in or sign-up code works
         LOGIN_CODE_TTL_MINUTES: intOrDefault(10, 1),
         // a deleted account is purged for good this long after the delete

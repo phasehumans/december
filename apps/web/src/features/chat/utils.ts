@@ -8,6 +8,7 @@ export const mapBackendMessageToUIMessage = (message: BackendMessage): Message =
         ...mapBackendMessage(message),
         createdAt: message.createdAt,
         updatedAt: message.updatedAt,
+        ...(typeof message.streamSeq === 'number' ? { streamSeq: message.streamSeq } : {}),
     }
     // a review from the Changes tab: the user message shows it as a card, not as steps
     const review = message.role === 'USER' ? reviewOfBlocks(message.blocks) : null

@@ -44,7 +44,7 @@ const COPIED_MS = 2000
 /** the most pages of 100 messages read for a session that is not open */
 const MAX_MESSAGE_PAGES = 30
 
-interface Row {
+export interface Row {
     key: string
     label: string
     value: React.ReactNode
@@ -103,7 +103,7 @@ const loadAllMessages = async (sessionId: string): Promise<Message[]> => {
     return pages.flat().map(mapBackendMessageToUIMessage)
 }
 
-const SubHeading: React.FC<{ first?: boolean; children: React.ReactNode }> = ({
+export const SubHeading: React.FC<{ first?: boolean; children: React.ReactNode }> = ({
     first,
     children,
 }) => (
@@ -113,7 +113,7 @@ const SubHeading: React.FC<{ first?: boolean; children: React.ReactNode }> = ({
 )
 
 /** the rows of one part: label on the left, value on the right, on the dialog itself (no box) */
-const Rows: React.FC<{ label: string; rows: Row[] }> = ({ label, rows }) => (
+export const Rows: React.FC<{ label: string; rows: Row[] }> = ({ label, rows }) => (
     <div role="list" aria-label={label} className="flex flex-col">
         {rows.map((row) => (
             <div key={row.key} role="listitem" className="flex items-start gap-3 py-[7px]">

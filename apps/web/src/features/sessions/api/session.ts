@@ -16,6 +16,8 @@ export type BackendSession = {
     githubRepoName?: string | null
     githubRepoUrl?: string | null
     /** GET /session/:id only: the task branch once a run pushed it (R1) */
+    /** a free-plan session (R1-A): its plan strip stays over the box after the run */
+    freePlan?: boolean
     pushedBranch?: string | null
     /** the git host of the repository; old cached rows may not have it */
     gitProvider?: 'GITHUB' | 'GITLAB'
@@ -24,6 +26,8 @@ export type BackendSession = {
     issueNumber?: number | null
     lastMessage: string | null
     isArchived?: boolean
+    /** when it was archived: the daily sweep deletes it SESSION_DELETE_DAYS later */
+    archivedAt?: string | null
     /** pinned sessions come first in the Recent list */
     isPinned?: boolean
     /** when it was pinned. an undo of an archive sends it back to keep the pin order */
@@ -78,6 +82,8 @@ export type BackendMessage = {
     blocks?: import('@/features/chat/types').MessageBlock[] | null
     status?: 'thinking' | 'building' | 'done' | 'error' | null
     sequence: number
+    /** S2-A: the number of the last run event a saved reply holds */
+    streamSeq?: number | null
     createdAt: string
     updatedAt: string
     /** the files sent with a user message (#634) */
@@ -229,6 +235,7 @@ export interface BackendPullRequest {
     sandboxStatus?: string | null
     /** archived on merge or by hand. merged and closed rows stay listed when archived */
     isArchived?: boolean
+    archivedAt?: string | null
     /** when the session was pinned; an archive takes the pin off, its undo puts it back */
     pinnedAt?: string | null
     createdAt: string

@@ -106,6 +106,9 @@ describe('Billing Integration Tests', () => {
             'createdAt',
             'creditBalance',
             'freeCreditsInCents',
+            // the free plan (review SgKC2kAqZKfZZg95nYvCFi) and the start minimum (B1)
+            'freePlanAvailable',
+            'minSessionStartInCents',
             'usdToInrRate',
         ])
     })

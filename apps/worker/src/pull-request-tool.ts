@@ -6,10 +6,18 @@
  * in the sandbox, and the CLI does not have it (a local user runs git).
  */
 import { prisma } from '@december/database'
-import { isGithubRun, readSessionRunConfig } from '@december/shared'
+import {
+    isGithubRun,
+    NO_REPO_PR_RESULT,
+    noAccessPrResult,
+    readSessionRunConfig,
+} from '@december/shared'
+
+import { resolveGitToken } from './git-remote'
 
 import type { Prisma } from '@december/database'
 import type { Tool } from '@december/shared'
+import type { GitProviderName } from '@december/shared/git'
 
 export const OPEN_PULL_REQUEST_TOOL_NAME = 'open_pull_request'
 
@@ -18,6 +26,8 @@ export interface PullRequestToolSession {
     prUrl: string | null
     prState: string | null
     hasRepository: boolean
+    /** the git host of the repository (the github* columns hold a repo on any host) */
+    gitProvider: GitProviderName
     config: unknown
 }
 
@@ -25,6 +35,8 @@ export interface PullRequestToolStore {
     findSession: (sessionId: string) => Promise<PullRequestToolSession | null>
     /** saves `openPullRequest: true` in the run config, keeping the other saved keys */
     askForPullRequest: (sessionId: string) => Promise<void>
+    /** G1-A: December can push to the session's repository now (a token for it) */
+    canPush: (sessionId: string) => Promise<boolean>
 }
 
 /**
@@ -62,6 +74,7 @@ const prismaPullRequestToolStore: PullRequestToolStore = {
                 prState: true,
                 githubRepoOwner: true,
                 githubRepoName: true,
+                gitProvider: true,
                 settings: { select: { config: true } },
             },
         })
@@ -71,10 +84,29 @@ const prismaPullRequestToolStore: PullRequestToolStore = {
             prUrl: row.prUrl,
             prState: row.prState,
             hasRepository: Boolean(row.githubRepoOwner && row.githubRepoName),
+            gitProvider: row.gitProvider ?? 'GITHUB',
             config: row.settings?.config ?? null,
         }
     },
     askForPullRequest: (sessionId) => mergeSessionConfig(sessionId, { openPullRequest: true }),
+    canPush: async (sessionId) => {
+        const row = await prisma.session.findUnique({
+            where: { id: sessionId },
+            select: {
+                userId: true,
+                gitProvider: true,
+                githubRepoOwner: true,
+                githubRepoName: true,
+            },
+        })
+        if (!row?.githubRepoOwner || !row.githubRepoName) return false
+        const token = await resolveGitToken({
+            userId: row.userId,
+            provider: row.gitProvider ?? 'GITHUB',
+            repoPath: `${row.githubRepoOwner}/${row.githubRepoName}`,
+        })
+        return Boolean(token)
+    },
 }
 
 const OPEN_PULL_REQUEST_SCHEMA = {
@@ -114,12 +146,18 @@ export const createOpenPullRequestTool = (data: {
             }
             const session = await store.findSession(sessionId)
             if (!session) return 'Error: December could not find this session.'
-            if (!session.hasRepository) {
-                return 'Error: this session has no GitHub or GitLab repository, so December cannot open a pull request. Tell the user to start a session on a repository.'
-            }
+            // G2-C: the chat shows a "This session has no repo" card for these words
+            if (!session.hasRepository) return NO_REPO_PR_RESULT
 
             if (!readSessionRunConfig(session.config).openPullRequest) {
                 await store.askForPullRequest(sessionId)
+            }
+
+            // G1-A: no access to push: the chat shows a Connect card for these words. The ask
+            // is saved first, so the pull request opens once the user connects
+            const canPush = await store.canPush(sessionId).catch(() => true)
+            if (!canPush) {
+                return noAccessPrResult(session.gitProvider === 'GITLAB' ? 'GitLab' : 'GitHub')
             }
 
             if (session.prNumber && isLivePullRequest(session.prState)) {

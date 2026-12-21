@@ -40,6 +40,9 @@ describe('Billing Service - Unit Tests', () => {
                     createdAt: mockCreatedAt,
                     usdToInrRate: 95.26,
                     freeCreditsInCents: 500,
+                    minSessionStartInCents: 50,
+                    // the free plan is off in the test env
+                    freePlanAvailable: false,
                 })
             } finally {
                 billingRepository.findUserForOverview = originalFindUser

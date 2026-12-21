@@ -502,6 +502,27 @@ type AnnouncementResult = { announcement: AdminAnnouncement }
 const post = <T>(path: string, body: object = {}) =>
     apiRequest<T>(path, { method: 'POST', body: JSON.stringify(body) })
 
+/** the free plans of people at $0 (G14, review SgKC2kAqZKfZZg95nYvCFi) */
+export interface AdminFreePlan {
+    id: string
+    email: string
+    userId: string | null
+    sessionId: string | null
+    state: 'CLAIMED' | 'RUNNING' | 'DONE' | 'FAILED'
+    capInCents: number
+    spentInCents: number
+    createdAt: string
+    endedAt: string | null
+}
+
+export interface AdminFreePlans {
+    enabled: boolean
+    capInCents: number
+    dailyBudgetInCents: number
+    today: { spentInCents: number; count: number }
+    plans: AdminFreePlan[]
+}
+
 export const adminAPI = {
     getMe: () => apiRequest<AdminMe>('/admin/me'),
     // A5: "name, email, turn-off link" per person with product emails on, for announce.py
@@ -538,6 +559,7 @@ export const adminAPI = {
     rejectCreditRequest: (id: string, reason: string) =>
         post(`/admin/credit-requests/${id}/reject`, { reason }),
     getCreditLedger: () => apiRequest<AdminCreditLedger>('/admin/credit-ledger'),
+    getFreePlans: () => apiRequest<AdminFreePlans>('/admin/free-plans'),
 
     listUsers: (q: string, page = 1, filter: AdminUserFilter = 'all') =>
         apiRequest<AdminUserPage>(

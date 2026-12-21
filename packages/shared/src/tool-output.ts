@@ -9,6 +9,22 @@ export const TOOL_IMAGE_NOT_SHOWN = '(screenshot not shown: this model does not 
 /** the newest screenshots of a run that stay in the live context */
 export const MAX_LIVE_TOOL_IMAGES = 3
 
+/**
+ * Old screenshots are cut only when the context holds more than this many, then down to
+ * MAX_LIVE_TOOL_IMAGES. Each cut changes old messages, so the provider's prompt cache is
+ * written again; cutting in a batch does that once for every few screenshots, not each time.
+ */
+export const TOOL_IMAGE_PRUNE_AT = 8
+
+/** how many images the messages hold */
+export function countToolImages(messages: Pick<Message, 'images'>[]): number {
+    let count = 0
+    for (const message of messages) {
+        if (hasToolImages(message)) count += message.images!.length
+    }
+    return count
+}
+
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg'])
 
 /** a tool result with images (`{ text, images }`), not a plain string */

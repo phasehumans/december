@@ -9,6 +9,7 @@ import {
     readPushedBranch,
     readSessionRunConfig,
     readUsageTokens,
+    shortResultText,
     startOfUtcMonth,
     startOfNextUtcMonth,
 } from '@december/shared'
@@ -25,6 +26,7 @@ import Redis from 'ioredis'
 
 import { detectSandboxListeningPorts, pickWebPreviewPort } from './dynamic-port-detector'
 import { E2BSandboxService } from './e2b-sandbox.service'
+import { FREE_PLAN_USED_CODE } from './free-plan'
 import { readBranchDiff } from './git-diff'
 import {
     gitAuthEnv,
@@ -52,6 +54,7 @@ import {
 } from './pr-opening'
 import { mergeSessionConfig } from './pull-request-tool'
 import { publishWhenReady, subscribeWhenReady } from './redis-subscriber'
+import { createRunReplay, createSaveQueue } from './run-replay'
 import { moveMessagesToEnd } from './run-steering'
 import { closeStoppedTurn, createInterruptHub } from './run-stop'
 import { rememberSeenPorts } from './seen-ports'
@@ -873,6 +876,8 @@ export async function processGrpcStream(
     options?: {
         kernel?: DurableStepKernel
         billingSource?: BillingSource
+        /** the free plan run (G1): its usage is the FreePlan row's, never the wallet's */
+        freePlan?: boolean
         /** the stop watch of this run (#637). it ends here, with the run */
         stop?: RunStop
         /** the messages sent while this run works (#637). it ends here, with the run */
@@ -914,6 +919,15 @@ export async function processGrpcStream(
     // the base branch of the changes tab diff, read once per run
     let diffBase: Promise<string> | null = null
     const readDiffBase = () => (diffBase ??= readSessionBaseBranch(sessionId))
+
+    // S2-A: each event of the run gets a number and is kept while the run works
+    const replay = createRunReplay({ redis: redisPub, sessionId })
+    await replay.clear()
+    // S3-A: saves run behind the stream, in order, so an event never waits for the database
+    const saves = createSaveQueue({
+        sessionId,
+        isFence: (error) => error instanceof StaleEpochError,
+    })
 
     // the agent's last words: the summary for a pull request, a reply or a review
     let lastAssistantText = ''
@@ -971,20 +985,33 @@ export async function processGrpcStream(
 
     // waitForDiff: only the run's last save waits for the git diff. Mid-run the diff is read
     // in the background, so the next turn's text is not held behind `git status` in the sandbox
-    const persistTurnMessage = async (waitForDiff = false) => {
-        if (currentTurn.content.trim()) {
-            lastAssistantText = currentTurn.content
+    // S3-A: the turn is taken at once (the next turn starts empty) and saved behind the stream
+    const persistTurnMessage = (waitForDiff = false): Promise<void> => {
+        const turn = currentTurn
+        const streamSeq = replay.lastSeq()
+        currentTurn = {
+            thoughts: '',
+            content: '',
+            blocks: [],
+            modifiedFiles: new Set(),
+            hasError: false,
         }
-        try {
-            if (
-                !currentTurn.content &&
-                !currentTurn.thoughts &&
-                currentTurn.blocks.length === 0 &&
-                !currentTurn.hasError
-            ) {
-                return
-            }
+        if (turn.content.trim()) {
+            lastAssistantText = turn.content
+        }
+        if (!turn.content && !turn.thoughts && turn.blocks.length === 0 && !turn.hasError) {
+            return saves.drain()
+        }
+        return saves.enqueue(() => saveTurnMessage({ turn, streamSeq, waitForDiff }))
+    }
 
+    const saveTurnMessage = async (data: {
+        turn: AccumulatedTurn
+        streamSeq: number | null
+        waitForDiff: boolean
+    }) => {
+        const { turn: currentTurn, streamSeq, waitForDiff } = data
+        try {
             console.log(
                 `[WORKER LISTENER] Persisting turn message for session '${sessionId}' with ${currentTurn.blocks.length} blocks...`
             )
@@ -1012,6 +1039,7 @@ export async function processGrpcStream(
                     status: currentTurn.hasError ? 'error' : 'done',
                     sequence: nextSequence,
                     blocks: currentTurn.blocks.length > 0 ? (currentTurn.blocks as any) : undefined,
+                    ...(streamSeq === null ? {} : { streamSeq }),
                 },
             })
 
@@ -1036,7 +1064,6 @@ export async function processGrpcStream(
                             `[WORKER LISTENER] Fencing detected for session '${sessionId}': StaleEpochError on MODEL_INFERENCE commit`
                         )
                         hasError = true
-                        throw stepErr
                     }
                 }
             }
@@ -1061,19 +1088,13 @@ export async function processGrpcStream(
                 `[WORKER LISTENER] Failed to persist message for session ${sessionId}:`,
                 err
             )
-        } finally {
-            currentTurn = {
-                thoughts: '',
-                content: '',
-                blocks: [],
-                modifiedFiles: new Set(),
-                hasError: false,
-            }
         }
     }
 
     try {
         for await (const event of stream) {
+            // a save found the run taken by another worker: this one stops here
+            if (saves.fenced()) throw saves.fenced()
             const parsedEvent = JSON.parse(event.data)
             console.log(
                 `[WORKER LISTENER -> REDIS] Session '${sessionId}' -> Publishing event '${parsedEvent.type || 'unknown'}'`
@@ -1083,17 +1104,20 @@ export async function processGrpcStream(
             // the end of a run that failed says so: the server sends no "finished" for it
             // the end of a run that failed says so: the server sends no "finished" for it.
             // nor for a run that waits for the user or goes on on another worker
-            const published =
-                eventType === 'AgentEnd' && hasError && !parsedEvent.stopped
-                    ? JSON.stringify({ ...parsedEvent, failed: true })
-                    : eventType === 'AgentEnd' && handedOff()
-                      ? JSON.stringify({ ...parsedEvent, handedOff: true })
-                      : eventType === 'AgentEnd' && runWaiting && !parsedEvent.stopped
-                        ? JSON.stringify({ ...parsedEvent, waiting: runWaiting })
-                        : event.data
-
             // the agent stopped for the hand-off: the chat shows no "Stopped" (ST5-B)
             if (eventType === 'AgentInterrupt' && handedOff()) continue
+
+            // S2-A: numbered and kept before it is sent, so a tab that joins mid-run gets it
+            const published = replay.stamp(
+                eventType === 'AgentEnd' && hasError && !parsedEvent.stopped
+                    ? { ...parsedEvent, failed: true }
+                    : eventType === 'AgentEnd' && handedOff()
+                      ? { ...parsedEvent, handedOff: true }
+                      : eventType === 'AgentEnd' && runWaiting && !parsedEvent.stopped
+                        ? { ...parsedEvent, waiting: runWaiting }
+                        : parsedEvent
+            )
+            replay.keep(published)
 
             // publish to socket rooms if redis is connected
             if (redisPub.status === 'ready') {
@@ -1172,7 +1196,13 @@ export async function processGrpcStream(
                 )
                 if (block) {
                     block.status = result.error ? 'error' : 'success'
-                    block.output = result.output || result.content || result.error || block.output
+                    block.output =
+                        result.output ||
+                        result.content ||
+                        result.error ||
+                        block.output ||
+                        shortResultText(result) ||
+                        ''
                     // the answer of a question is its result: the card shows it after a reload
                     if (block.toolName === 'ask_question' && typeof result.result === 'string') {
                         block.output = result.result
@@ -1207,47 +1237,52 @@ export async function processGrpcStream(
                     }
                 }
 
-                // Atomically commit completed TOOL_EXECUTION step to DurableStep in PostgreSQL
+                // Atomically commit completed TOOL_EXECUTION step to DurableStep in PostgreSQL,
+                // behind the stream (S3-A): a stale lease stops the loop at its next event
                 if (kernel.getCurrentEpoch(sessionId)) {
-                    try {
-                        await kernel.commitStep({
-                            sessionId,
-                            stepType: 'TOOL_EXECUTION',
-                            opId: toolCallId,
-                            input: block?.toolInput,
-                            output: {
-                                exitCode: result.exitCode ?? (result.error ? 1 : 0),
-                                output: result.output || result.content || result.error || '',
-                            },
-                        })
-                    } catch (stepErr: any) {
-                        if (stepErr instanceof StaleEpochError) {
-                            console.warn(
-                                `[WORKER LISTENER] Fencing detected for session '${sessionId}': StaleEpochError on TOOL_EXECUTION commit`
-                            )
-                            hasError = true
-                            throw stepErr
-                        }
+                    const step = {
+                        sessionId,
+                        stepType: 'TOOL_EXECUTION' as const,
+                        opId: toolCallId,
+                        input: block?.toolInput,
+                        output: {
+                            exitCode: result.exitCode ?? (result.error ? 1 : 0),
+                            output: result.output || result.content || result.error || '',
+                        },
                     }
+                    void saves.enqueue(async () => {
+                        try {
+                            await kernel.commitStep(step)
+                        } catch (stepErr: any) {
+                            if (stepErr instanceof StaleEpochError) {
+                                console.warn(
+                                    `[WORKER LISTENER] Fencing detected for session '${sessionId}': StaleEpochError on TOOL_EXECUTION commit`
+                                )
+                                hasError = true
+                                throw stepErr
+                            }
+                        }
+                    })
                 }
             } else if (eventType === 'TurnEnd') {
-                await persistTurnMessage()
+                void persistTurnMessage()
             } else if (eventType === 'SteeringDelivered') {
                 // the agent now reads these messages (#637): they go after the turn that
                 // ran while they waited, so the saved order is the order the agent saw
-                await persistTurnMessage()
-                await moveMessagesToEnd({
-                    db: prisma,
-                    sessionId,
-                    sequences: (Array.isArray(parsedEvent.messages) ? parsedEvent.messages : [])
-                        .map((message: any) => message?.sequence)
-                        .filter((sequence: unknown) => Number.isInteger(sequence)),
-                }).catch((error: unknown) => {
-                    console.warn(
-                        `[WORKER LISTENER] could not order the steering messages of ${sessionId}:`,
-                        error
+                void persistTurnMessage()
+                const sequences = (Array.isArray(parsedEvent.messages) ? parsedEvent.messages : [])
+                    .map((message: any) => message?.sequence)
+                    .filter((sequence: unknown) => Number.isInteger(sequence))
+                void saves.enqueue(() =>
+                    moveMessagesToEnd({ db: prisma, sessionId, sequences }).catch(
+                        (error: unknown) => {
+                            console.warn(
+                                `[WORKER LISTENER] could not order the steering messages of ${sessionId}:`,
+                                error
+                            )
+                        }
                     )
-                })
+                )
             } else if (eventType === 'TurnLimitReached') {
                 // ST1-B: the chat shows "Step limit reached" with Continue
                 runWaiting = 'step_limit'
@@ -1270,21 +1305,26 @@ export async function processGrpcStream(
                 await persistTurnMessage()
                 await finishRun(hasError)
             } else if (eventType === 'AgentUsage') {
-                await updateCredits(sessionId, parsedEvent, billingSource)
+                await updateCredits(sessionId, parsedEvent, billingSource, options?.freePlan)
             } else if (eventType === 'AgentError') {
-                hasError = true
-                currentTurn.hasError = true
-                currentTurn.errorMessage = parsedEvent.error || parsedEvent.message
+                // the card after a free plan (R2-B) is not a failure: the run wrote its plan
+                const isFreePlanEnd = parsedEvent.code === FREE_PLAN_USED_CODE
+                const errorText = parsedEvent.error || parsedEvent.message
+                if (!isFreePlanEnd) {
+                    hasError = true
+                    currentTurn.hasError = true
+                    currentTurn.errorMessage = errorText
+                }
                 // the code and provider let the web word the card the same after a reload
                 currentTurn.blocks.push({
                     type: 'error',
-                    error: currentTurn.errorMessage || 'Agent Execution Error',
+                    error: errorText || 'Agent Execution Error',
                     ...pickErrorFacts(parsedEvent),
                 })
-                await persistTurnMessage()
+                void persistTurnMessage()
                 console.error(
                     `[WORKER LISTENER] Session '${sessionId}' AgentError received:`,
-                    currentTurn.errorMessage
+                    errorText
                 )
             }
         }
@@ -1293,6 +1333,8 @@ export async function processGrpcStream(
         console.error(`[WORKER LISTENER] Stream ended for ${sessionId}: ${e?.message || e}`)
     } finally {
         await persistTurnMessage(true)
+        // S2-A: the run is over and saved: its kept events go
+        await replay.clear()
         await finishRun(hasError)
         // ST5-B: the run that goes on is queued with the messages that nobody took
         if (handedOff()) {
@@ -1344,8 +1386,13 @@ export const publishRunEvent: PublishRunEvent = async (sessionId, event) => {
 
 // records token usage. CREDITS runs are charged to the wallet; OWN_KEY runs are paid
 // by the user's provider, so they are recorded for display only.
-async function updateCredits(sessionId: string, event: any, billingSource: BillingSource) {
-    await chargeRunUsage(sessionId, event, billingSource, publishRunEvent)
+async function updateCredits(
+    sessionId: string,
+    event: any,
+    billingSource: BillingSource,
+    freePlan?: boolean
+) {
+    await chargeRunUsage(sessionId, event, billingSource, publishRunEvent, { freePlan })
 }
 
 /**
@@ -1357,8 +1404,10 @@ export async function chargeRunUsage(
     sessionId: string,
     event: any,
     billingSource: BillingSource,
-    publish: PublishRunEvent
+    publish: PublishRunEvent,
+    options?: { freePlan?: boolean }
 ) {
+    const freePlan = options?.freePlan === true
     try {
         const session = await prisma.session.findUnique({
             where: { id: sessionId },
@@ -1409,7 +1458,13 @@ export async function chargeRunUsage(
         let creditsLow = false
         const charge = () =>
             prisma.$transaction(async (tx) => {
-                if (session.userId && billingSource === 'CREDITS') {
+                // G1: a free run is paid from the FreePlan row; the wallet is not touched
+                if (freePlan) {
+                    await tx.freePlan.updateMany({
+                        where: { sessionId },
+                        data: { spentInCents: { increment: calculatedCost } },
+                    })
+                } else if (session.userId && billingSource === 'CREDITS') {
                     const updated = await tx.user.update({
                         where: { id: session.userId },
                         data: {
@@ -1444,8 +1499,19 @@ export async function chargeRunUsage(
                         inputTokens,
                         outputTokens: completionTokens,
                         totalTokens,
-                        costInCents: calculatedCost,
-                        ...(metadata ? { metadata } : {}),
+                        // the user sees "Free plan $0.00"; December's cost is in the metadata
+                        costInCents: freePlan ? 0 : calculatedCost,
+                        ...(freePlan
+                            ? {
+                                  metadata: {
+                                      ...(metadata ?? {}),
+                                      freePlan: true,
+                                      freeCostInCents: calculatedCost,
+                                  },
+                              }
+                            : metadata
+                              ? { metadata }
+                              : {}),
                         ...(externalRequestId ? { externalRequestId } : {}),
                         billingSource,
                         periodStart,
@@ -1455,6 +1521,8 @@ export async function chargeRunUsage(
             })
         const charged = await chargeOnce(charge)
         if (!charged) return
+        // a free run has no wallet alerts and no spend limits: its cap is G4
+        if (freePlan) return
 
         // this charge took the balance under the alert amount: the server tells the user
         // once (#636). it is not sent again until a top-up takes the balance back over

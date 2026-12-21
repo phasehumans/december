@@ -5,6 +5,7 @@ import {
     getModelStreamTimeouts,
     getModelStreamTimeoutMs,
     hideUnansweredUserMessage,
+    partialToolTarget,
     runAgentLoop,
 } from '../../src/agent-loop'
 
@@ -119,6 +120,90 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
         expect(agent.messages[agent.messages.length - 1]!.content).toBe(
             'Ran echo. Nothing is left.'
         )
+    })
+
+    it('R1-A: after the agent works again, its next silent end is asked again', async () => {
+        let call = 0
+        const llm: LLMProvider = {
+            id: 'mock',
+            stream: async function* () {
+                call++
+                // tools, silent, (ask) tools again, silent, (ask) words
+                if (call === 1 || call === 3) {
+                    yield {
+                        type: 'tool_call',
+                        toolCall: { id: `t${call}`, name: 'echo', input: '{}' },
+                    } as any
+                    return
+                }
+                if (call === 2 || call === 4) return
+                yield { type: 'text', text: 'Done twice.' }
+            } as any,
+        }
+        const agent = new Agent({
+            systemPrompt: 'You are an agent',
+            llm,
+            tools: [
+                {
+                    name: 'echo',
+                    description: 'echo',
+                    inputSchema: { type: 'object', properties: {} },
+                    execute: async () => 'ok',
+                },
+            ],
+            operations: {} as any,
+        })
+        agent.hooks = { silentEndMessage: 'Write a short reply.' }
+
+        for await (const _event of runAgentLoop(agent, 'go')) {
+            // drained
+        }
+
+        expect(call).toBe(5)
+        const asks = agent.messages.filter((m) => m.content === 'Write a short reply.')
+        expect(asks).toHaveLength(2)
+        expect(agent.messages[agent.messages.length - 1]!.content).toBe('Done twice.')
+    })
+
+    it('R1-A: a second silent end right after the ask stays silent (no loop)', async () => {
+        let call = 0
+        const llm: LLMProvider = {
+            id: 'mock',
+            stream: async function* () {
+                call++
+                if (call === 1) {
+                    yield {
+                        type: 'tool_call',
+                        toolCall: { id: 't1', name: 'echo', input: '{}' },
+                    } as any
+                }
+            } as any,
+        }
+        const agent = new Agent({
+            systemPrompt: 'You are an agent',
+            llm,
+            tools: [
+                {
+                    name: 'echo',
+                    description: 'echo',
+                    inputSchema: { type: 'object', properties: {} },
+                    execute: async () => 'ok',
+                },
+            ],
+            operations: {} as any,
+        })
+        agent.hooks = { silentEndMessage: 'Write a short reply.' }
+        for await (const _event of runAgentLoop(agent, 'go')) {
+            // drained
+        }
+        expect(call).toBe(3)
+    })
+
+    it('S4-A: the file a tool call names is read while its input streams', () => {
+        expect(partialToolTarget('{"path": "src/app.ts", "content": "ab')).toBe('src/app.ts')
+        expect(partialToolTarget('{"file_path":"a\\\\b.ts"')).toBe('a\\b.ts')
+        expect(partialToolTarget('{"path": "src/ap')).toBeNull()
+        expect(partialToolTarget('{"content": "x"}')).toBeNull()
     })
 
     it('heartbeats keep a slow first answer alive and never reach the chat', async () => {

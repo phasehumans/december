@@ -65,6 +65,8 @@ export interface Message {
     setupSteps?: SetupStep[]
     /** an answer this tab made for a run it streams (not read from the server) */
     local?: boolean
+    /** S2-A: the number of the last run event a saved reply holds */
+    streamSeq?: number
     tokensUsed?: number
     creditsUsed?: number
     modelName?: string
@@ -111,6 +113,11 @@ export interface ChatPromptInputProps {
 export interface ChatSidebarProps {
     /** one grey line over the prompt box (low credits) */
     notice?: ReactNode
+    /**
+     * R1-A: the plan stays over the box after the run when no step is done yet (a free
+     * plan session), in place of the notice
+     */
+    keepPlan?: boolean
     messages: Message[]
     onPromptSubmit: (prompt: string, options?: PromptInputSubmitOptions) => void
     onBack: () => void

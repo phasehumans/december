@@ -63,14 +63,22 @@ const setPhone = (isPhone: boolean) => {
     })) as unknown as typeof window.matchMedia
 }
 
-const renderTab = (session?: Record<string, unknown>) => {
+/** X1-A: files start closed; these tests read the diffs, so they open them as a user would */
+const expandAll = () => {
+    const button = screen.queryByRole('button', { name: 'Expand all' })
+    if (button) fireEvent.click(button)
+}
+
+const renderTab = (session?: Record<string, unknown>, opts: { open?: boolean } = {}) => {
     const client = new QueryClient()
     if (session) client.setQueryData(['session', SESSION], session)
-    return render(
+    const result = render(
         <QueryClientProvider client={client}>
             <ChangesWorkspace />
         </QueryClientProvider>
     )
+    if (opts.open !== false) expandAll()
+    return result
 }
 
 const fileOf = (path: string) => screen.getByTestId(`diff-file-${path}`)
@@ -586,7 +594,7 @@ describe('comment section round 2 (5NgPzDaVfpEkD9d2u9jx98)', () => {
 })
 
 describe('viewed and collapse', () => {
-    test('Viewed closes the file and counts it; a new edit clears the tick and opens it', () => {
+    test('Viewed closes the file and counts it; a new edit clears the tick, the file stays closed (X1-A)', () => {
         renderTab()
         const page = fileOf('src/page.tsx')
         fireEvent.click(page.querySelector('[role="checkbox"]')!)
@@ -598,7 +606,20 @@ describe('viewed and collapse', () => {
         })
         const changed = fileOf('src/page.tsx')
         expect(changed.getAttribute('data-viewed')).toBe('false')
-        expect(changed.getAttribute('data-expanded')).toBe('true')
+        expect(changed.getAttribute('data-expanded')).toBe('false')
+    })
+
+    test('X1-A: every file starts closed and the switch says Expand all', () => {
+        renderTab(undefined, { open: false })
+        expect(fileOf('src/auth.ts').getAttribute('data-expanded')).toBe('false')
+        expect(fileOf('src/page.tsx').getAttribute('data-expanded')).toBe('false')
+        expect(screen.getByRole('button', { name: 'Expand all' })).not.toBeNull()
+        // a file the user opens stays open for the session
+        fireEvent.click(fileOf('src/auth.ts').querySelector('button[aria-expanded]')!)
+        cleanup()
+        renderTab(undefined, { open: false })
+        expect(fileOf('src/auth.ts').getAttribute('data-expanded')).toBe('true')
+        expect(fileOf('src/page.tsx').getAttribute('data-expanded')).toBe('false')
     })
 
     test('the icon button closes and opens all files; Alt+click on a chevron does too', () => {

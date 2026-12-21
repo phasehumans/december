@@ -262,17 +262,23 @@ interface DetectedPhase {
 }
 
 /** the status the agent sends while the model writes a tool call's input */
+// S4-A: a file status names its file after the dots ("Writing... src/app.tsx")
 const TOOL_STATUS_PHASES: Array<[RegExp, ActivityPhase]> = [
-    [/^(?:Writing|Modifying)\.\.\.$/, 'editing'],
+    [/^(?:Writing|Modifying)\.\.\.(?: (.+))?$/, 'editing'],
     [/^Executing\.\.\.$/, 'running'],
     [/^Searching web\.\.\.$/, 'searching web'],
-    [/^(?:Reading|Listing directory|Searching codebase)\.\.\.$/, 'exploring'],
+    [/^(?:Reading|Listing directory|Searching codebase)\.\.\.(?: (.+))?$/, 'exploring'],
 ]
 
-const toolStatusPhase = (message?: string): ActivityPhase | null => {
+const toolStatusPhase = (message?: string): { phase: ActivityPhase; detail?: string } | null => {
     const text = message?.trim()
     if (!text) return null
-    return TOOL_STATUS_PHASES.find(([pattern]) => pattern.test(text))?.[1] ?? null
+    for (const [pattern, phase] of TOOL_STATUS_PHASES) {
+        const match = pattern.exec(text)
+        if (!match) continue
+        return match[1] ? { phase, detail: shortTarget(match[1]) } : { phase }
+    }
+    return null
 }
 
 /** the phase and its detail from the live answer */
@@ -330,7 +336,7 @@ const detectPhase = (input: ActivityInput): DetectedPhase => {
     // the model writes the input of a tool call (a whole file can take a while): the agent
     // names the tool in its status before the call starts
     const toolPhase = toolStatusPhase(input.statusMessage)
-    if (toolPhase) return { phase: toolPhase }
+    if (toolPhase) return toolPhase
 
     const last = blocks[blocks.length - 1]
     if (last?.type === 'thinking' && last.isStreaming) {

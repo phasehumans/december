@@ -120,9 +120,9 @@ export const FREE_CREDITS_IN_CENTS = env.FREE_CREDITS_IN_CENTS
 const GMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com'])
 
 /**
- * The address a free credit request is counted under. Lowercase for every provider;
- * for gmail the dots and the +tag are removed and googlemail counts as gmail, because
- * gmail delivers all of those to the same inbox.
+ * The address a free credit request and a free plan are counted under. Lowercase, with
+ * the +tag removed on every host (B2); for gmail the dots are removed too and googlemail
+ * counts as gmail, because gmail delivers all of those to the same inbox.
  */
 export const normalizeEmail = (email: string): string => {
     const lower = email.trim().toLowerCase()
@@ -131,10 +131,11 @@ export const normalizeEmail = (email: string): string => {
 
     const local = lower.slice(0, at)
     const domain = lower.slice(at + 1)
-    if (!GMAIL_DOMAINS.has(domain)) return lower
+    // B2: a +tag reaches the same mailbox on almost every host, so it is never a new person
+    const base = local.split('+')[0]!
+    if (!GMAIL_DOMAINS.has(domain)) return `${base}@${domain}`
 
-    const base = local.split('+')[0]!.replace(/\./g, '')
-    return `${base}@gmail.com`
+    return `${base.replace(/\./g, '')}@gmail.com`
 }
 
 /**

@@ -1,4 +1,12 @@
-import { Camera, Check, ChevronLeft, ChevronRight, MoreHorizontal, Scan } from 'lucide-react'
+import {
+    ArrowUpRight,
+    Camera,
+    Check,
+    ChevronLeft,
+    ChevronRight,
+    MoreHorizontal,
+    Scan,
+} from 'lucide-react'
 import React from 'react'
 
 import type { ScreenDownload } from '@/features/preview/api/screen'
@@ -384,9 +392,13 @@ export const ComputerPortChips: React.FC<{
                         data-testid={`computer-port-${port}`}
                         aria-label={`Open the app on port ${port} in your browser`}
                         onClick={() => onOpen(port)}
-                        className={portChipClass}
+                        className={cn(portChipClass, 'group')}
                     >
-                        Port: {port} <span aria-hidden>↗</span>
+                        Port: {port}
+                        <ArrowUpRight
+                            aria-hidden
+                            className="h-3 w-3 shrink-0 text-[#8E8D8C] group-hover:text-[#EDEDEF] group-focus-visible:text-[#EDEDEF] transition-colors"
+                        />
                     </button>
                 ))}
             </>
@@ -425,9 +437,10 @@ export const ComputerPortChips: React.FC<{
                             className={menuRowClass}
                         >
                             <span className="truncate">Port: {port}</span>
-                            <span aria-hidden className="ml-auto text-[#8E8D8C]">
-                                ↗
-                            </span>
+                            <ArrowUpRight
+                                aria-hidden
+                                className="ml-auto h-3 w-3 shrink-0 text-[#8E8D8C]"
+                            />
                         </button>
                     ))}
                 </div>

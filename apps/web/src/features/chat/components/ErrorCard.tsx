@@ -7,6 +7,9 @@ import { Collapse, TrailingChevron } from './StepRows'
 import type { ReportedError } from '@/features/chat/lib/reportIssue'
 
 import { useAppStore } from '@/app/store'
+import { FreeCreditsModal } from '@/features/billing/components/FreeCreditsModal'
+import { useFreeCreditRequest, useFreeCreditsAmount } from '@/features/billing/hooks/useBillingData'
+import { moveToOwnKey } from '@/features/billing/lib/ownKey'
 import {
     describeRunError,
     providerNameOf,
@@ -15,6 +18,7 @@ import {
 } from '@/features/chat/lib/runError'
 import { useModelSelection } from '@/features/home/model-selection'
 import { profileAPI } from '@/features/profile/api/profile'
+import { useByokList } from '@/features/profile/hooks/useByokData'
 import { useAddKeyDialog } from '@/features/profile/lib/addKeyDialog'
 import { useReportDialog } from '@/features/profile/lib/reportDialog'
 import { sessionAPI } from '@/features/sessions/api/session'
@@ -38,6 +42,8 @@ const LABELS: Record<RunErrorAction, string> = {
     start_without_repo: 'Start without repo',
     reconnect_github: 'Reconnect GitHub',
     retry_push: 'Push again',
+    own_key: 'Use your own key',
+    request_free: 'Request $5 free',
 }
 
 const PATHS: Partial<Record<RunErrorAction, string>> = {
@@ -90,6 +96,15 @@ interface ErrorCardProps {
     onRetry?: () => void
 }
 
+/** the end of a free plan (R2-B): its own words and buttons, read from billing */
+interface FreePlanEnd {
+    detail: string
+    canRequestFree: boolean
+    freeAmount: string
+    onOwnKey: () => void
+    onRequestFree: () => void
+}
+
 /** the provider's id when it is one that takes a key, else null (the dialog starts at the list) */
 const keyProviderOf = (facts: RunErrorFacts): string | null => {
     const id = facts.provider?.trim()
@@ -102,8 +117,60 @@ const keyProviderOf = (facts: RunErrorFacts): string | null => {
  * folds away once the new run starts. Report opens the Report session dialog with this
  * error attached (E-B).
  */
-export const ErrorCard: React.FC<ErrorCardProps> = ({ error, facts, onRetry }) => {
-    const copy = React.useMemo(() => describeRunError(error, facts), [error, facts])
+export const ErrorCard: React.FC<ErrorCardProps> = (props) =>
+    props.facts?.code === 'FREE_PLAN_USED' ? (
+        <FreePlanEndCard {...props} />
+    ) : (
+        <ErrorCardView {...props} />
+    )
+
+/** R2-B: the card after a free plan. Request $5 free shows only while not asked */
+const FreePlanEndCard: React.FC<ErrorCardProps> = (props) => {
+    const { data: freeRequest, isSuccess: freeRequestLoaded } = useFreeCreditRequest(true)
+    const freeAmount = useFreeCreditsAmount()
+    const { data: byok } = useByokList(true)
+    const [showFreeCredits, setShowFreeCredits] = React.useState(false)
+    const canRequestFree = freeRequestLoaded && !freeRequest
+    return (
+        <>
+            <ErrorCardView
+                {...props}
+                freePlan={{
+                    detail: canRequestFree
+                        ? `Your free credits are used. Add credits, use your own key, or request ${freeAmount} free.`
+                        : 'Your free credits are used. Add credits or use your own key.',
+                    canRequestFree,
+                    freeAmount,
+                    onOwnKey: () => moveToOwnKey(byok?.credentials ?? []),
+                    onRequestFree: () => setShowFreeCredits(true),
+                }}
+            />
+            {showFreeCredits && <FreeCreditsModal onClose={() => setShowFreeCredits(false)} />}
+        </>
+    )
+}
+
+const ErrorCardView: React.FC<ErrorCardProps & { freePlan?: FreePlanEnd }> = ({
+    error,
+    facts,
+    onRetry,
+    freePlan,
+}) => {
+    const baseCopy = React.useMemo(() => describeRunError(error, facts), [error, facts])
+    const isFreePlanEnd = Boolean(freePlan)
+    const copy = React.useMemo(
+        () =>
+            freePlan
+                ? {
+                      ...baseCopy,
+                      detail: freePlan.detail,
+                      actions: baseCopy.actions.filter(
+                          (action) => action !== 'request_free' || freePlan.canRequestFree
+                      ),
+                  }
+                : baseCopy,
+        [baseCopy, freePlan]
+    )
     const sessionId = useAppStore((state) => state.activeProjectId)
     const [switched, setSwitched] = React.useState(false)
     const [details, setDetails] = React.useState(false)
@@ -208,6 +275,10 @@ export const ErrorCard: React.FC<ErrorCardProps> = ({ error, facts, onRetry }) =
                 return window.location.assign(profileAPI.getGithubConnectUrl())
             case 'retry_push':
                 return void retryPush()
+            case 'own_key':
+                return freePlan?.onOwnKey()
+            case 'request_free':
+                return freePlan?.onRequestFree()
             default:
                 return window.location.reload()
         }
@@ -249,6 +320,8 @@ export const ErrorCard: React.FC<ErrorCardProps> = ({ error, facts, onRetry }) =
                         <Spinner />
                         Trying again…
                     </>
+                ) : action === 'request_free' ? (
+                    `Request ${freePlan?.freeAmount ?? '$5'} free`
                 ) : (
                     LABELS[action]
                 )}
@@ -283,7 +356,7 @@ export const ErrorCard: React.FC<ErrorCardProps> = ({ error, facts, onRetry }) =
                             </span>
                         )}
                         {note && <span className="text-[12.5px] text-[#8E8D8C]">{note}</span>}
-                        {sessionId && (
+                        {sessionId && !isFreePlanEnd && (
                             <button type="button" onClick={report} className={SECONDARY}>
                                 Report
                             </button>

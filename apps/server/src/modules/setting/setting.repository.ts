@@ -167,8 +167,8 @@ async function updateSandboxSettings(
  * pinned and have no sandbox that runs or starts. Returns the archived sessions.
  */
 async function archiveInactiveSessions(now: Date) {
-    // raw SQL, like the other archive paths: updatedAt stays, so the list order and the
-    // 30 day delete of the daily sweep do not change
+    // raw SQL, like the other archive paths: updatedAt stays, so the list order does not
+    // change. archivedAt starts the 30 days before the daily sweep deletes the session
     return prisma.$queryRaw<
         Array<{
             id: string
@@ -179,7 +179,7 @@ async function archiveInactiveSessions(now: Date) {
         }>
     >`
         UPDATE "Session" s
-        SET "isArchived" = true
+        SET "isArchived" = true, "archivedAt" = NOW()
         FROM "User" u
         WHERE s."userId" = u."id"
             AND s."isArchived" = false

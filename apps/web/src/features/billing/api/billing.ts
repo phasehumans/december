@@ -8,6 +8,10 @@ export interface BillingOverview {
     usdToInrRate?: number
     // the one-time free credits a user can request, in cents
     freeCreditsInCents?: number
+    // B1: what a new session on December credits needs before it starts, in cents
+    minSessionStartInCents?: number
+    // a new session at $0 can still get the free plan (review SgKC2kAqZKfZZg95nYvCFi)
+    freePlanAvailable?: boolean
 }
 
 /** one row of the payments list on Billing. pending checkouts are not in it */
@@ -121,6 +125,9 @@ export interface UsageGroupPart {
     model: string
     modelLabel?: string | null
     billingSource: UsageBillingSource
+    /** every input token: plain, cache writes and cache reads */
+    inputTokens: number
+    outputTokens: number
     totalTokens: number
     costInCents: number
     calls: number
@@ -137,8 +144,6 @@ export interface UsageGroup {
     type: string | null
     /** 'session', 'deleted', 'cli', 'daily', 'terminal' or 'other' */
     source: string
-    /** the session is there and has a message: its title links to it (U2) */
-    canOpen?: boolean
     day: string
     lastAt: string
     model: string | null

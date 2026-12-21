@@ -1,4 +1,10 @@
-import { hasToolImages, MAX_LIVE_TOOL_IMAGES, pruneToolImages } from '@december/shared'
+import {
+    countToolImages,
+    hasToolImages,
+    MAX_LIVE_TOOL_IMAGES,
+    pruneToolImages,
+    TOOL_IMAGE_PRUNE_AT,
+} from '@december/shared'
 import { v4 as uuidv4 } from 'uuid'
 
 import {
@@ -238,8 +244,12 @@ export class ConversationManager {
         }
         msg.timestamp = msg.timestamp || Date.now()
         this._messages.push(msg)
-        // only the newest screenshots stay in the context; older ones become a marker
-        if (hasToolImages(msg)) pruneToolImages(this._messages, MAX_LIVE_TOOL_IMAGES)
+        // only the newest screenshots stay in the context; older ones become a marker. The
+        // cut waits for a batch: each cut changes old messages and the prompt cache is
+        // written again (a session paid that on every screenshot)
+        if (hasToolImages(msg) && countToolImages(this._messages) > TOOL_IMAGE_PRUNE_AT) {
+            pruneToolImages(this._messages, MAX_LIVE_TOOL_IMAGES)
+        }
     }
 
     /** Removes the message with the given id and every message after it. */

@@ -138,6 +138,9 @@ export const createSession = asyncHandler(async (req: Request, res: Response) =>
         disabledMcps,
         // the web's new session: GitHub must show the repo and the branch first (S2)
         checkRepo: true,
+        // a new session at $0 may get the free plan (the server decides, G2)
+        allowFreePlan: true,
+        ipAddress: req.ip,
     })
     return sendSuccess(res, 'session created successfully', { session }, 201)
 })

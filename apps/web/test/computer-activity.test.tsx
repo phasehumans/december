@@ -21,7 +21,8 @@ const { WorkspaceScreenMainContent } =
     await import('../src/features/preview/components/WorkspaceScreenMainContent')
 const { WorkspaceHeaderViewTabs } =
     await import('../src/features/preview/components/WorkspaceHeaderViewTabs')
-const { miniSize } = await import('../src/features/preview/components/ComputerMiniWindow')
+const { ComputerMiniWindow, miniSize } =
+    await import('../src/features/preview/components/ComputerMiniWindow')
 const { ComputerStepsRow, filmMask, pictureStateOf } =
     await import('../src/features/chat/components/ComputerStepRows')
 const { buildTurnItems, layoutFinishedTurn } = await import('../src/features/chat/lib/turnItems')
@@ -717,6 +718,48 @@ describe('the small window on other tabs (DT3-A)', () => {
         expect(miniSize(wide, { width: 400, height: 800 }).width).toBe(376)
         // a low workspace keeps it under the tab bar
         expect(miniSize(tall, { width: 1000, height: 300 }).height).toBeLessThanOrEqual(248)
+    })
+
+    test('C1-A: phones get it 132 wide with Fold always shown; a tap opens Computer', () => {
+        expect(miniSize({ width: 1280, height: 720 }, { width: 390, height: 600 }, true)).toEqual({
+            width: 132,
+            height: 75,
+        })
+        const realMatchMedia = window.matchMedia
+        window.matchMedia = ((query: string) => ({
+            matches: query.includes('max-width'),
+            media: query,
+            onchange: null,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            addListener: () => {},
+            removeListener: () => {},
+            dispatchEvent: () => false,
+        })) as unknown as typeof window.matchMedia
+        try {
+            let opened = 0
+            render(
+                <ComputerMiniWindow
+                    sessionId={SESSION}
+                    machineStatus="ready"
+                    lastStep={null}
+                    onOpen={() => {
+                        opened += 1
+                    }}
+                />
+            )
+            const mini = screen.getByTestId('computer-mini-window')
+            expect(mini.style.width).toBe('132px')
+            // no hover on a phone: the Fold row is not hidden
+            const foldRow = screen.getByTestId('computer-mini-fold').closest('div.absolute')!
+            expect(foldRow.className).toContain('opacity-100')
+            expect(foldRow.className).not.toContain('opacity-0')
+            fireEvent.pointerDown(mini, { button: 0, clientX: 10, clientY: 10 })
+            fireEvent.pointerUp(mini, { clientX: 10, clientY: 10 })
+            expect(opened).toBe(1)
+        } finally {
+            window.matchMedia = realMatchMedia
+        }
     })
 
     test('it starts at the bottom right on every tab, as on Artifacts', () => {

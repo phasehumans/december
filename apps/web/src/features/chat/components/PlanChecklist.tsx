@@ -9,7 +9,7 @@ import { cn } from '@/shared/lib/utils'
  * December works on it the current ring turns (PU2-C, review CaB4w3o48ULcjs1vjC6vMb); with
  * reduced motion it stays a still white ring
  */
-const StepMark: React.FC<{ state: 'done' | 'current' | 'pending'; live?: boolean }> = ({
+const StepMark: React.FC<{ state: 'done' | 'current' | 'pending' | 'left'; live?: boolean }> = ({
     state,
     live = false,
 }) => (
@@ -23,7 +23,8 @@ const StepMark: React.FC<{ state: 'done' | 'current' | 'pending'; live?: boolean
                 (live
                     ? 'border-[#4A4948] border-t-[#EDEDEF] motion-safe:animate-spin motion-reduce:border-[#EDEDEF]'
                     : 'border-[#EDEDEF]'),
-            state === 'pending' && 'border-[#4A4948]'
+            state === 'pending' && 'border-[#4A4948]',
+            state === 'left' && 'border-dashed border-[#4A4948]'
         )}
     >
         {state === 'done' && (
@@ -49,11 +50,22 @@ export const PlanChecklist: React.FC<{
     className?: string
     /** December is working on the current step now: its ring turns */
     live?: boolean
-}> = ({ progress, className, live = false }) => (
+    /**
+     * P1-C (chat sync review): the run ended with this plan. Steps not done were left: a
+     * dashed ring and a line through, not a step that still waits
+     */
+    ended?: boolean
+}> = ({ progress, className, live = false, ended = false }) => (
     <ol data-plan-checklist className={cn('flex flex-col gap-[3px] font-sans', className)}>
         {progress.items.map((item, index) => {
             const state =
-                item.status === 'done' ? 'done' : item === progress.current ? 'current' : 'pending'
+                item.status === 'done'
+                    ? 'done'
+                    : ended
+                      ? 'left'
+                      : item === progress.current
+                        ? 'current'
+                        : 'pending'
             return (
                 <li
                     key={`${index}-${item.text}`}
@@ -62,7 +74,8 @@ export const PlanChecklist: React.FC<{
                         'flex items-center gap-2 text-[13px] leading-[1.6]',
                         state === 'done' && 'text-[#8E8D8C]',
                         state === 'current' && 'text-[#EDEDEF]',
-                        state === 'pending' && 'text-[#B7B6B5]'
+                        state === 'pending' && 'text-[#B7B6B5]',
+                        state === 'left' && 'text-[#6B6A69] line-through decoration-[#4A4948]'
                     )}
                 >
                     <StepMark state={state} live={live} />

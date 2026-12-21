@@ -89,6 +89,11 @@ export interface RunAgentSessionInput {
     disabledPlugins?: string[]
     /** the files sent with this message (#634): copied into the sandbox before the turn */
     attachments?: JobAttachment[]
+    /**
+     * the free plan run (review SgKC2kAqZKfZZg95nYvCFi): read only, a short run, no
+     * connections; `exceeded` is true once the cap stopped a call (G4, G5)
+     */
+    freePlan?: { exceeded: () => boolean }
     /** the stop watch of this run (#637): a stop aborts the agent and ends the run */
     stop?: RunStop
     /** the messages sent while this run works (#637): the agent reads them at its next turn */

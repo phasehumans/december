@@ -3,7 +3,16 @@ import { prisma } from '@december/database'
 import { modelReadsImages } from '@december/providers'
 import { e2bEnvTag, isGithubRun, sessionStatusChannel } from '@december/shared'
 import { toSessionRepoFullName } from '@december/shared/secret-scope'
-import { AskQuestionTool, CORE_TOOLS, DEFERRED_TOOLS } from '@december/tools'
+import {
+    AskQuestionTool,
+    CORE_TOOLS,
+    DEFERRED_TOOLS,
+    FindFilesTool,
+    GrepSearchTool,
+    LsTool,
+    ReadFileTool,
+    UpdatePlanTool,
+} from '@december/tools'
 import { NotFoundError, Sandbox } from 'e2b'
 import Redis from 'ioredis'
 
@@ -32,6 +41,14 @@ import {
     pickTurnSkills,
 } from './connections'
 import { envInt } from './env-number'
+import {
+    finishFreeRun,
+    FREE_PLAN_MAX_MS,
+    FREE_PLAN_MAX_TURNS,
+    FREE_PLAN_TOOLS,
+    freePlanUsedEvent,
+    withFreePlan,
+} from './free-plan'
 import {
     gitAuthEnv,
     resolveGitToken,
@@ -77,6 +94,7 @@ import { applySecretsToSandbox, secretEnvsOf, toSecretEnvs } from './sandbox-sec
 import { ensureNewWorkspace, ensureWorkspaceDir } from './sandbox-workspace'
 import {
     loadSavedConversation,
+    loadSavedEnvironment,
     prismaSavedConversationStore,
     savedConversationRepository,
 } from './saved-conversation'
@@ -1573,6 +1591,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         disabledMcps,
         disabledPlugins,
         attachments: jobAttachments,
+        freePlan,
     } = data
     console.log(`[E2BSandboxService] Starting in-sandbox agent runner session for ${sessionId}`)
 
@@ -1650,7 +1669,10 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     // the same tools as the terminal agent (read, write, edit, bash, plan, tool search;
     // browser, web search, tasks and diff edits load when needed), plus the questions the
     // web answers. find, grep and ls run through bash, as in the cli
-    const tools = [...CORE_TOOLS, AskQuestionTool]
+    // a free plan run only reads and writes the plan (G5)
+    const tools = freePlan
+        ? [ReadFileTool, LsTool, FindFilesTool, GrepSearchTool, UpdatePlanTool]
+        : [...CORE_TOOLS, AskQuestionTool]
 
     const secretKeys = Array.isArray(secrets) ? secrets.map((s) => s.key).filter(Boolean) : []
 
@@ -1764,44 +1786,63 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         })
         .catch(() => null)
     const contextStart = contextRow?.contextStartSequence ?? 0
+
+    // P3: the machine and the repository the agent works on, read from the sandbox with
+    // one command. A probe that fails gives nothing: the run goes on without the facts.
+    // A later run of the same context uses the block the first run read: a new probe
+    // (git status, file tree) changes the system prompt, and the whole prompt cache was
+    // written again at the start of each run
+    const savedEnvironment = Number.isInteger(userMessageSequence)
+        ? await loadSavedEnvironment({
+              store: prismaSavedConversationStore,
+              sessionId,
+              contextStartSequence: contextStart,
+          }).catch((error: unknown) => {
+              console.warn(`[AGENT EXECUTION] saved environment unread for '${sessionId}':`, error)
+              return null
+          })
+        : null
+    const environment =
+        savedEnvironment ??
+        (await probeSandboxEnvironment({
+            workspaceDir: runWorkspaceDir,
+            exec: (command) =>
+                executeCommand({
+                    sandboxId: effectiveSandboxId,
+                    sessionId,
+                    command,
+                    label: '(environment probe)',
+                    cwd: '/',
+                    timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
+                    signal: data.stop?.signal,
+                }),
+        }))
+    const repository = toSessionRepoFullName(contextRow)
+    if (environment?.isGitRepo && repository) environment.repository = repository
+
     const savedConversation = Number.isInteger(userMessageSequence)
         ? savedConversationRepository({
               store: prismaSavedConversationStore,
               sessionId,
               contextStartSequence: contextStart,
               throughSequence: userMessageSequence as number,
+              environment,
           })
         : null
 
-    // P3: the machine and the repository the agent works on, read from the sandbox with
-    // one command. A probe that fails gives nothing: the run goes on without the facts
-    const environment = await probeSandboxEnvironment({
-        workspaceDir: runWorkspaceDir,
-        exec: (command) =>
-            executeCommand({
-                sandboxId: effectiveSandboxId,
-                sessionId,
-                command,
-                label: '(environment probe)',
-                cwd: '/',
-                timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
-                signal: data.stop?.signal,
-            }),
-    })
-    const repository = toSessionRepoFullName(contextRow)
-    if (environment?.isGitRepo && repository) environment.repository = repository
-
     const harness = new AgentHarness({
         llm,
-        tools: [
-            ...tools,
-            ...(memoryTool ? [memoryTool] : []),
-            ...(pullRequestTool ? [pullRequestTool] : []),
-            ...(shareFileTool ? [shareFileTool] : []),
-            ...(computerTool ? [computerTool] : []),
-            ...(viewImageTool ? [viewImageTool] : []),
-        ],
-        deferredTools: DEFERRED_TOOLS,
+        tools: freePlan
+            ? tools
+            : [
+                  ...tools,
+                  ...(memoryTool ? [memoryTool] : []),
+                  ...(pullRequestTool ? [pullRequestTool] : []),
+                  ...(shareFileTool ? [shareFileTool] : []),
+                  ...(computerTool ? [computerTool] : []),
+                  ...(viewImageTool ? [viewImageTool] : []),
+              ],
+        deferredTools: freePlan ? [] : DEFERRED_TOOLS,
         ...(savedConversation ? { sessionRepository: savedConversation } : {}),
         operations: adapter,
         workspaceDir: runWorkspaceDir,
@@ -1857,9 +1898,23 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     const ownStopAfterTurn = agent.hooks?.shouldStopAfterTurn
     agent.hooks = {
         ...agent.hooks,
-        beforeStop: async () => (await cloudBeforeStop()) || undefined,
+        // a free run ends with its plan: no "items are still open" nudge back to work
+        beforeStop: freePlan
+            ? async () => undefined
+            : async () => (await cloudBeforeStop()) || undefined,
         shouldStopAfterTurn: async () =>
             adapter.getParkedQuestionId() !== null || (await ownStopAfterTurn?.()) === true,
+    }
+    // G5: a free run calls no tool outside its list, whatever the harness added
+    if (freePlan) {
+        const ownBeforeTool = agent.hooks?.beforeToolCall
+        agent.hooks = {
+            ...agent.hooks,
+            beforeToolCall: async (toolCall) =>
+                FREE_PLAN_TOOLS.has(toolCall.name)
+                    ? ownBeforeTool?.(toolCall)
+                    : { block: true, reason: 'Only reading the code is allowed in a free plan.' },
+        }
     }
 
     // /permissions (#632): tool calls that match the user's deny rules are blocked
@@ -2027,6 +2082,30 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         }
     }
 
+    // the free plan run (review SgKC2kAqZKfZZg95nYvCFi): what it did, for its end
+    let freeTimer: ReturnType<typeof setTimeout> | null = null
+    let freeWrotePlan = false
+    let freeFailed = false
+    let freeEnded = false
+    /** marks the FreePlan row and gives the events that close the run (once) */
+    const endFreeRun = async (): Promise<Array<Record<string, unknown>>> => {
+        if (!freePlan || freeEnded) return []
+        freeEnded = true
+        const outcome = await finishFreeRun({
+            sessionId,
+            failed: freeFailed,
+            wrotePlan: freeWrotePlan,
+        }).catch((error: unknown) => {
+            console.error(
+                `[AGENT EXECUTION] could not close the free plan of '${sessionId}'`,
+                error
+            )
+            return 'used' as const
+        })
+        // G12: our failure gave the claim back, so the normal error card stays alone
+        return outcome === 'refunded' ? [] : [freePlanUsedEvent()]
+    }
+
     const streamGenerator = (async function* () {
         try {
             console.log(
@@ -2038,7 +2117,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             await createTurnCheckpoint({ sandbox: activeSandbox, sequence: userMessageSequence })
             // installed plugins (connections page): their files go into the sandbox first, so
             // their skills and mcp servers find them. a plugin that fails is skipped
-            if (activeSandbox && userId) {
+            if (activeSandbox && userId && !freePlan) {
                 await installPluginsInSandbox({
                     sandbox: activeSandbox,
                     plugins: runPlugins,
@@ -2047,20 +2126,23 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     console.warn(`[AGENT EXECUTION] plugins skipped for '${sessionId}':`, error)
                 })
             }
-            // the user's mcp servers (#632): a server that fails never fails the run
-            await connectAgentMcpServers({
-                agent,
-                servers: connections.mcpServers,
-                disabledMcps: disabledMcps ?? [],
-            }).catch((error: unknown) => {
-                console.warn(`[AGENT EXECUTION] mcp servers skipped for '${sessionId}':`, error)
-            })
+            // the user's mcp servers (#632): a server that fails never fails the run. a free
+            // run connects none (G5)
+            if (!freePlan) {
+                await connectAgentMcpServers({
+                    agent,
+                    servers: connections.mcpServers,
+                    disabledMcps: disabledMcps ?? [],
+                }).catch((error: unknown) => {
+                    console.warn(`[AGENT EXECUTION] mcp servers skipped for '${sessionId}':`, error)
+                })
+            }
             // the mcp servers of the plugins: a command server runs in the sandbox
             await connectPluginMcpServers({
                 agent,
                 sandbox: activeSandbox,
                 servers: pluginMcpServers({
-                    plugins: runPlugins,
+                    plugins: freePlan ? [] : runPlugins,
                     takenNames: connections.mcpServers.map((server) => server.name),
                     disabledMcps: disabledMcps ?? [],
                 }),
@@ -2099,12 +2181,35 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             // a sandbox that replaced another: the agent learns that the old files are gone
             // a question an earlier run parked (ST6-B) is answered by this run's prompt
             await clearPendingQuestion(sessionId, getRedisPub())
-            const agentLoop = runAgentLoop(agent, withSandboxNote(turnPrompt, data.sandboxNote))
+            const runPrompt = freePlan ? withFreePlan(turnPrompt) : turnPrompt
+            // G5: read only and at most FREE_PLAN_MAX_TURNS turns and FREE_PLAN_MAX_MS long
+            if (freePlan) freeTimer = setTimeout(() => agent.abort(), FREE_PLAN_MAX_MS)
+            const agentLoop = runAgentLoop(
+                agent,
+                withSandboxNote(runPrompt, data.sandboxNote),
+                freePlan ? { readOnly: true, maxTurns: FREE_PLAN_MAX_TURNS } : undefined
+            )
             const runEvents = data.stop
                 ? stoppableRun({ events: agentLoop, stop: data.stop, abort: () => agent.abort() })
                 : agentLoop
             let sentFilesSignature = ''
             for await (const event of runEvents) {
+                if (freePlan) {
+                    if (event.type === 'ToolCallStart' && event.toolCall?.name === 'update_plan') {
+                        freeWrotePlan = true
+                    }
+                    // the cap stopped a call: the card below says it, not a model error
+                    if (event.type === 'AgentError') {
+                        if (freePlan.exceeded()) continue
+                        freeFailed = true
+                    }
+                    // R2-B: the card that the free credits are used, before the run ends
+                    if (event.type === 'AgentEnd') {
+                        for (const closing of await endFreeRun()) {
+                            yield { data: JSON.stringify(closing) }
+                        }
+                    }
+                }
                 // the messages the agent reads at this turn (#637), before the turn starts
                 for (const delivered of steering?.eventsBefore(event) ?? []) {
                     yield { data: JSON.stringify(delivered) }
@@ -2164,9 +2269,27 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     error: err?.message || String(err),
                 }),
             }
+            if (freePlan) {
+                freeFailed = true
+                for (const closing of await endFreeRun()) {
+                    yield { data: JSON.stringify(closing) }
+                }
+            }
             yield { data: JSON.stringify({ type: 'AgentEnd' }) }
         } finally {
             activeAdapters.delete(adapter)
+            if (freeTimer) clearTimeout(freeTimer)
+            // G6: a free run's computer pauses as soon as the plan is written
+            if (freePlan) {
+                await pauseSandbox({ sessionId, sandboxId: effectiveSandboxId }).catch(
+                    (error: unknown) => {
+                        console.warn(
+                            `[AGENT EXECUTION] could not pause the free run's computer '${sessionId}'`,
+                            error
+                        )
+                    }
+                )
+            }
             // the mcp connections belong to this run: the next run connects again
             await disconnectAgentMcpServers(agent)
             // a run that ends (or is stopped) no longer waits for an answer. a parked

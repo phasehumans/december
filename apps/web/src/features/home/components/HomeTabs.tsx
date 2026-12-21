@@ -25,8 +25,9 @@ import {
 import { sessionRunState } from '@/features/sessions/lib/runState'
 import { CrewBench } from '@/features/supercrew/components/intro/CrewTable'
 import { JoinWaitlistButton, WaitlistTag } from '@/features/supercrew/components/WaitlistParts'
-import { SUPER_CREW_LINE } from '@/features/supercrew/lib/copy'
+import { SUPER_CREW_LINE, SUPER_CREW_LINE_SHORT } from '@/features/supercrew/lib/copy'
 import { openSuperCrew } from '@/features/supercrew/lib/open'
+import { loadCrewArt } from '@/features/supercrew/office/crewArt'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
@@ -47,6 +48,9 @@ const TABS: { id: HomeTab; label: string }[] = [
     { id: 'super-crew', label: 'Super Crew' },
 ]
 const ROW_LIMIT = 5
+
+// the crew picture starts loading with the page, not when the Super Crew card first draws
+loadCrewArt()
 const STORAGE_KEY = 'december:home-tab'
 
 // the same filters as the default sidebar Recent list and its running list, so on desktop
@@ -413,8 +417,13 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                 {/* W-C: the card joins in one tap, on all sizes */}
                                 {isAuthenticated ? <JoinWaitlistButton /> : <WaitlistTag />}
                             </div>
-                            <p className="text-[12px] leading-[1.45] text-[#8F8E8D]">
-                                {SUPER_CREW_LINE}
+                            <p
+                                className={cn(
+                                    'text-[12px] leading-[1.45] text-[#8F8E8D]',
+                                    isPhone && 'truncate'
+                                )}
+                            >
+                                {isPhone ? SUPER_CREW_LINE_SHORT : SUPER_CREW_LINE}
                             </p>
                         </div>
                         <CrewBench

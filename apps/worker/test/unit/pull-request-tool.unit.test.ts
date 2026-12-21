@@ -1,4 +1,5 @@
 import { prisma } from '@december/database'
+import { NO_REPO_PR_RESULT, pullRequestNoticeOf } from '@december/shared'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 
 import {
@@ -11,7 +12,7 @@ import {
 import type { PullRequestToolSession, PullRequestToolStore } from '../../src/pull-request-tool'
 
 /** a store in memory: the session row and the asks the tool saved */
-const fakeStore = (session: Partial<PullRequestToolSession> | null) => {
+const fakeStore = (session: Partial<PullRequestToolSession> | null, canPush = true) => {
     const asked: string[] = []
     const store: PullRequestToolStore = {
         findSession: async () =>
@@ -21,6 +22,7 @@ const fakeStore = (session: Partial<PullRequestToolSession> | null) => {
                       prUrl: null,
                       prState: null,
                       hasRepository: true,
+                      gitProvider: 'GITHUB' as const,
                       config: { planFirst: false, effort: 'fast', openPullRequest: false },
                       ...session,
                   }
@@ -28,6 +30,7 @@ const fakeStore = (session: Partial<PullRequestToolSession> | null) => {
         askForPullRequest: async (sessionId) => {
             asked.push(sessionId)
         },
+        canPush: async () => canPush,
     }
     return { store, asked }
 }
@@ -91,12 +94,31 @@ describe('open_pull_request tool', () => {
         expect(asked).toEqual([])
     })
 
-    it('refuses a session with no repository', async () => {
+    it('a session with no repository gets the no-repo words the chat shows as a card', async () => {
         const { store, asked } = fakeStore({ hasRepository: false })
-        expect(await run(store, { user_request: 'open a PR' })).toStartWith(
-            'Error: this session has no GitHub or GitLab repository'
-        )
+        const result = await run(store, { user_request: 'open a PR' })
+        expect(result).toBe(NO_REPO_PR_RESULT)
+        expect(pullRequestNoticeOf(OPEN_PULL_REQUEST_TOOL_NAME, result)).toEqual({
+            kind: 'no_repo',
+        })
         expect(asked).toEqual([])
+    })
+
+    it('with no access to push, saves the ask and gives the Connect card words (G1-A)', async () => {
+        const { store, asked } = fakeStore({}, false)
+        const result = await run(store, { user_request: 'open a PR' })
+        expect(asked).toEqual(['sess-tool'])
+        expect(pullRequestNoticeOf(OPEN_PULL_REQUEST_TOOL_NAME, result)).toEqual({
+            kind: 'no_access',
+            host: 'GitHub',
+        })
+
+        const gitlab = fakeStore({ gitProvider: 'GITLAB' }, false)
+        const gitlabResult = await run(gitlab.store, { user_request: 'open an MR' })
+        expect(pullRequestNoticeOf(OPEN_PULL_REQUEST_TOOL_NAME, gitlabResult)).toEqual({
+            kind: 'no_access',
+            host: 'GitLab',
+        })
     })
 
     it('says so when the session is gone', async () => {

@@ -134,6 +134,10 @@ export type CreateSession = {
     disabledMcps?: string[]
     /** the web's new session: ask GitHub if December can see the repo and branch first */
     checkRepo?: boolean
+    /** the web's new session at $0 may get the free plan; never GitHub, reviews or the CLI */
+    allowFreePlan?: boolean
+    /** the IP of the request, for the free plan limit per IP */
+    ipAddress?: string
 }
 
 export type ResolveTurnConfig = {
@@ -489,7 +493,7 @@ export type SweepStrayComputers = {
 }
 
 export type PurgeExpiredSessions = {
-    // sessions last changed before this date go
+    // sessions archived before this date go
     before: Date
     // how many sessions one batch takes
     batchSize?: number

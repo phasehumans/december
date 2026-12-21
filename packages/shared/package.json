@@ -21,6 +21,9 @@
         "./failure": "./src/failure.ts",
         "./provider-logos": "./src/provider-logos.ts",
         "./provider-registry": "./src/provider-registry.ts",
+        "./run-contract": "./src/run-contract.ts",
+        "./run-replay": "./src/run-replay.ts",
+        "./pull-request-notice": "./src/pull-request-notice.ts",
         "./run-waiting": "./src/run-waiting.ts"
     },
     "private": true,

@@ -11,7 +11,8 @@ import type { HomeHeroProps } from '@/features/home/types'
 import { useAppStore } from '@/app/store'
 import { OutOfCreditsModal } from '@/features/billing/components/OutOfCreditsModal'
 import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
-import { takeHomeDraft } from '@/features/home/draft'
+import { newSessionGate } from '@/features/billing/lib/creditsBlock'
+import { RESTORE_HOME_PROMPT_EVENT, takeHomeDraft } from '@/features/home/draft'
 import { MobileInboxButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { useSwipeUpToOpenMenu } from '@/features/navigation/hooks/useSwipeUpToOpenMenu'
 import { Icons } from '@/shared/components/ui/Icons'
@@ -64,6 +65,16 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         return () => window.removeEventListener('december:new-session', handleNewSession)
     }, [])
 
+    // R3-A: a prompt that got the out of credits card stays in the box
+    useEffect(() => {
+        const handleRestore = (event: Event) => {
+            const text = (event as CustomEvent<string>).detail
+            if (typeof text === 'string' && text) setPrompt(text)
+        }
+        window.addEventListener(RESTORE_HOME_PROMPT_EVENT, handleRestore)
+        return () => window.removeEventListener(RESTORE_HOME_PROMPT_EVENT, handleRestore)
+    }, [])
+
     return (
         <main
             ref={mainRef}
@@ -112,14 +123,17 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                             value={prompt}
                             onChange={setPrompt}
                             onSubmit={(submittedPrompt, options) => {
-                                // own-key runs are paid by the user's provider, so an empty wallet is fine
+                                // own-key runs are paid by the user's provider, so an empty
+                                // wallet is fine. B1: a new session needs the start minimum;
+                                // under it, a free plan may still run (the server decides)
                                 if (
                                     isAuthenticated &&
-                                    options?.billingSource !== 'OWN_KEY' &&
-                                    overview !== undefined &&
-                                    (overview.creditBalance ?? 0) <= 0
+                                    newSessionGate({ source: options?.billingSource, overview }) ===
+                                        'blocked'
                                 ) {
                                     setShowOutOfCreditsModal(true)
+                                    // the box empties after a send: the text comes back (R3-A)
+                                    setTimeout(() => setPrompt(submittedPrompt), 0)
                                     return
                                 }
                                 onPromptSubmit(submittedPrompt, options)

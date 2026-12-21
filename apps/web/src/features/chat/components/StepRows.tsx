@@ -492,37 +492,48 @@ ExploreStepRow.displayName = 'ExploreStepRow'
  * update_plan: "Planned · 3 steps", later "Updated plan · 2 of 3 · <the step it moved to>"
  * (PU5-B, review CaB4w3o48ULcjs1vjC6vMb); a click opens its steps
  */
-export const PlanStepRow: React.FC<{ block: CommandBlock; items: PlanItem[]; first: boolean }> =
-    React.memo(({ block, items, first }) => {
-        const railClass = useRailClass()
-        const [open, setOpen] = React.useState(false)
-        const progress = planProgress(items)
-        const total = progress?.total ?? items.length
-        return (
-            <div className="min-w-0">
-                <StepRow
-                    state={stateOf(block)}
-                    verb={first ? 'Planned' : 'Updated plan'}
-                    target={
-                        first
-                            ? `· ${plural(total, 'step', 'steps')}`
-                            : `· ${progress?.done ?? 0} of ${total}${
-                                  progress?.current && !progress.allDone
-                                      ? ` · ${progress.current.text}`
-                                      : ''
-                              }`
-                    }
-                    onClick={progress ? () => setOpen((value) => !value) : undefined}
-                    expanded={open}
-                />
-                {progress && (
-                    <Collapse open={open}>
-                        <PlanChecklist progress={progress} className={cn('my-[2px]', railClass)} />
-                    </Collapse>
-                )}
-            </div>
-        )
-    })
+export const PlanStepRow: React.FC<{
+    block: CommandBlock
+    items: PlanItem[]
+    first: boolean
+    /** P1-C: the turn ended with this plan; its open steps were left */
+    ended?: boolean
+}> = React.memo(({ block, items, first, ended = false }) => {
+    const railClass = useRailClass()
+    const [open, setOpen] = React.useState(false)
+    const progress = planProgress(items)
+    const total = progress?.total ?? items.length
+    return (
+        <div className="min-w-0">
+            <StepRow
+                state={stateOf(block)}
+                verb={first ? 'Planned' : 'Updated plan'}
+                target={
+                    ended && progress && !progress.allDone
+                        ? `· ${progress.done} of ${total} · ${total - progress.done} not done`
+                        : first
+                          ? `· ${plural(total, 'step', 'steps')}`
+                          : `· ${progress?.done ?? 0} of ${total}${
+                                progress?.current && !progress.allDone
+                                    ? ` · ${progress.current.text}`
+                                    : ''
+                            }`
+                }
+                onClick={progress ? () => setOpen((value) => !value) : undefined}
+                expanded={open}
+            />
+            {progress && (
+                <Collapse open={open}>
+                    <PlanChecklist
+                        progress={progress}
+                        ended={ended}
+                        className={cn('my-[2px]', railClass)}
+                    />
+                </Collapse>
+            )}
+        </div>
+    )
+})
 PlanStepRow.displayName = 'PlanStepRow'
 
 /** a closed thought: "Thought for 6s" when timed live here, else "Thought"; opens its text */

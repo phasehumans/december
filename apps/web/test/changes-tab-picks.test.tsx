@@ -16,6 +16,14 @@ const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { clearWorkspaceTabRequest, peekWorkspaceFileLine, peekWorkspaceFilePath } =
     await import('../src/features/preview/lib/workspaceTabRequest')
 
+/** X1-A: files start closed; these tests read the diffs, so they open them as a user would */
+const renderOpen = () => {
+    const result = render(<ChangesWorkspace />)
+    const button = screen.queryByRole('button', { name: 'Expand all' })
+    if (button) fireEvent.click(button)
+    return result
+}
+
 const BINARY = `diff --git a/public/logo.png b/public/logo.png
 index 3f2a91c..9c1d0e4 100644
 Binary files a/public/logo.png and b/public/logo.png differ
@@ -140,7 +148,7 @@ describe('the diff parser', () => {
 
 describe('the Changes tab', () => {
     test('no edits yet: the drawing and "No changes yet"', () => {
-        render(<ChangesWorkspace />)
+        renderOpen()
         expect(screen.getByTestId('workspace-empty-state')).not.toBeNull()
         expect(screen.getByText('No changes yet')).not.toBeNull()
         expect(screen.queryByText('Nothing to compare')).toBeNull()
@@ -152,7 +160,7 @@ describe('the Changes tab', () => {
             () => new Promise<{ gitDiff: string; gitStatus: string }>((r) => (answer = r))
         )
         useAppStore.setState({ activeProjectId: 'sess-1' })
-        render(<ChangesWorkspace />)
+        renderOpen()
         expect(screen.getByTestId('changes-skeleton')).not.toBeNull()
         await act(async () => answer({ gitDiff: NEW_FILE, gitStatus: '' }))
         expect(
@@ -168,7 +176,7 @@ describe('the Changes tab', () => {
             return { gitDiff: NEW_FILE, gitStatus: '' }
         })
         useAppStore.setState({ activeProjectId: 'sess-2' })
-        render(<ChangesWorkspace />)
+        renderOpen()
         expect(await screen.findByText('Could not read the changes')).not.toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
         await waitFor(() => expect(calls).toBe(2))
@@ -177,7 +185,7 @@ describe('the Changes tab', () => {
 
     test('a lockfile and a big file start closed, with no Load diff row; small files open', () => {
         useAppStore.setState({ gitDiff: `${LOCK}${BIG}${NEW_FILE}` })
-        render(<ChangesWorkspace />)
+        renderOpen()
         const lock = screen.getByTestId('diff-file-bun.lock')
         expect(lock.getAttribute('data-expanded')).toBe('false')
         // no tags after names (FH1) and no "Load diff" row under a closed file
@@ -199,7 +207,7 @@ describe('the Changes tab', () => {
 
     test('Collapse all while any file is open; Expand all leaves big files closed (CL1, CL2)', () => {
         useAppStore.setState({ gitDiff: `${LOCK}${BIG}${NEW_FILE}` })
-        render(<ChangesWorkspace />)
+        renderOpen()
         const lock = screen.getByTestId('diff-file-bun.lock')
         const small = screen.getByTestId('diff-file-apps/server/src/lib/rate-limit.ts')
         // the lockfile and the big file are closed, one small file is open: Collapse all
@@ -223,14 +231,14 @@ describe('the Changes tab', () => {
 
     test('unified only: no Unified / Split switch (DB1)', () => {
         useAppStore.setState({ gitDiff: NEW_FILE })
-        render(<ChangesWorkspace />)
+        renderOpen()
         expect(screen.queryByRole('radiogroup', { name: 'Diff view' })).toBeNull()
         expect(screen.queryByRole('radio', { name: 'Split' })).toBeNull()
     })
 
     test('no tags (FH1); a binary or renamed file says so in its body, no git header lines', () => {
         useAppStore.setState({ gitDiff: `${NEW_FILE}${BINARY}${RENAME}` })
-        render(<ChangesWorkspace />)
+        renderOpen()
         expect(
             within(screen.getByTestId('diff-file-apps/server/src/lib/rate-limit.ts')).queryByText(
                 'New'
@@ -249,7 +257,7 @@ describe('the Changes tab', () => {
 
     test('old and new line numbers in two columns', () => {
         useAppStore.setState({ gitDiff: EDIT })
-        render(<ChangesWorkspace />)
+        renderOpen()
         const rows = Array.from(
             screen
                 .getByTestId('diff-file-apps/server/src/lib/auth.ts')
@@ -272,7 +280,7 @@ describe('the Changes tab', () => {
 
     test('Open in Editor asks the Editor tab for that file at its first changed line', () => {
         useAppStore.setState({ gitDiff: NEW_FILE })
-        render(<ChangesWorkspace />)
+        renderOpen()
         // Open in Editor is a row of the file's ⋯ menu (OP-A)
         fireEvent.click(screen.getByRole('button', { name: 'More for rate-limit.ts' }))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Editor' }))
@@ -317,7 +325,7 @@ describe('the Changes tab', () => {
     test('on a phone the directory shows under the name', () => {
         setPhone(true)
         useAppStore.setState({ gitDiff: NEW_FILE })
-        render(<ChangesWorkspace />)
+        renderOpen()
         expect(screen.queryByTestId('tree-file-apps/server/src/lib/rate-limit.ts')).toBeNull()
         expect(screen.queryByRole('button', { name: 'Files' })).toBeNull()
         expect(screen.getByText('apps/server/src/lib')).not.toBeNull()
@@ -325,7 +333,7 @@ describe('the Changes tab', () => {
 
     test('there is no file tree, side panel or Files button', () => {
         useAppStore.setState({ gitDiff: NEW_FILE })
-        render(<ChangesWorkspace />)
+        renderOpen()
         expect(screen.queryByTestId('tree-file-apps/server/src/lib/rate-limit.ts')).toBeNull()
         expect(screen.queryByRole('button', { name: 'Files' })).toBeNull()
     })

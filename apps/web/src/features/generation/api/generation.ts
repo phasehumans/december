@@ -1,4 +1,6 @@
+import { shortResultText } from '@december/shared/pull-request-notice'
 import { resolveWalletModel } from '@december/shared/reasoning'
+import { eventSeqOf } from '@december/shared/run-replay'
 import { io } from 'socket.io-client'
 
 import type { BillingSource, ReasoningLevel } from '@/features/home/model-selection'
@@ -100,6 +102,7 @@ export type GenerationStreamEvent =
               result: any
               toolCallId?: string
               output?: string
+              resultText?: string
               error?: string
           }
       }
@@ -415,6 +418,8 @@ export function normalizeAgentStreamEvent(raw: any): GenerationStreamEvent {
                     result: res,
                     toolCallId,
                     output,
+                    // the short words a tool answered with, for a step with no other output
+                    resultText: shortResultText(res),
                     error: error ? String(error) : undefined,
                 },
             }
@@ -800,6 +805,11 @@ const runOverSocket = async (
         attachmentIds?: string[]
         /** the id of this message in the chat (#637) */
         clientMessageId?: string
+        /**
+         * S2-A: a chat that follows a run asks for the kept events after this number (the
+         * newest one its saved replies hold), so the turn in progress shows at once
+         */
+        replayAfter?: number
     }
 ): Promise<any> => {
     const selection = resolvePromptSelection(options)
@@ -810,8 +820,16 @@ const runOverSocket = async (
         let hasResolved = false
         let hasSentPrompt = Boolean(options?.attachOnly)
         let resultData: any = null
+        // S2-A: the number of the last event shown, and the events that came while the
+        // kept ones were read (they show after them, in order)
+        let lastSeq: number | null = null
+        let catchingUp = false
+        let catchUpTimer: ReturnType<typeof setTimeout> | null = null
+        const held: unknown[] = []
 
         const cleanup = () => {
+            if (catchUpTimer !== null) clearTimeout(catchUpTimer)
+            catchUpTimer = null
             socket.off('connect', handleConnect)
             socket.off('connect_error', handleConnectError)
             socket.off('agent_event', handleAgentEvent)
@@ -821,10 +839,54 @@ const runOverSocket = async (
             socket.io.off('reconnect_failed', handleReconnectFailed)
         }
 
+        const endCatchUp = () => {
+            catchingUp = false
+            if (catchUpTimer !== null) clearTimeout(catchUpTimer)
+            catchUpTimer = null
+            for (const event of held.splice(0)) {
+                if (hasResolved) return
+                handleAgentEvent(event)
+            }
+        }
+
+        /**
+         * S2-A: joins the room of the session. With a number to start from, the server
+         * answers with the kept events after it; live events wait until those are shown
+         */
+        const joinSession = (reconnecting: boolean) => {
+            const after = lastSeq ?? options?.replayAfter ?? null
+            if (after === null) {
+                socket.emit('join_session', sessionId)
+                return
+            }
+            catchingUp = true
+            const sawEvents = lastSeq !== null
+            // a server from before S2-A gives no answer: the live events go on after a while
+            catchUpTimer = setTimeout(endCatchUp, 5_000)
+            socket.emit(
+                'join_session',
+                { sessionId, after },
+                (replay: { live?: boolean; events?: unknown[] } | undefined) => {
+                    if (hasResolved || !catchingUp) return
+                    for (const event of replay?.events ?? []) {
+                        if (hasResolved) return
+                        handleAgentEvent(event, true)
+                    }
+                    // the run ended while this tab was away: its end is not kept, so the
+                    // stream ends here (the reconnect loads the saved chat)
+                    if (reconnecting && sawEvents && replay?.live === false && !hasResolved) {
+                        handleAgentEvent({ type: 'AgentEnd', sessionId, caughtUp: true }, true)
+                        return
+                    }
+                    endCatchUp()
+                }
+            )
+        }
+
         const handleConnect = () => {
             onEvent({ type: 'connected', data: { ok: true } })
 
-            socket.emit('join_session', sessionId)
+            joinSession(false)
 
             if (!hasSentPrompt && prompt) {
                 hasSentPrompt = true
@@ -843,7 +905,7 @@ const runOverSocket = async (
         }
 
         const handleReconnect = () => {
-            socket.emit('join_session', sessionId)
+            joinSession(true)
         }
 
         const handleReconnectFailed = () => {
@@ -881,18 +943,30 @@ const runOverSocket = async (
             }
         }
 
-        const handleAgentEvent = (rawEvent: any) => {
+        function handleAgentEvent(rawEvent: any, fromReplay = false) {
             // the socket stays in the room of every session opened before: the server names
             // the session of each event, and this stream drops the events of other sessions
             // (the end of another run must not end this one)
             const eventSession = eventSessionIdOf(rawEvent)
-            let streamEvent = normalizeAgentStreamEvent(rawEvent)
             if (eventSession !== null && eventSession !== sessionId) {
                 // a pull request is opened after its run ended (and its stream closed): it
                 // is put on the session it names when that one is on screen
-                if (streamEvent.type === 'PullRequestUpdate') applyPullRequestUpdate(streamEvent)
+                const other = normalizeAgentStreamEvent(rawEvent)
+                if (other.type === 'PullRequestUpdate') applyPullRequestUpdate(other)
                 return
             }
+            // S2-A: live events wait while the kept ones are read; an event already shown
+            // (in the kept list and live both) shows once
+            if (catchingUp && !fromReplay) {
+                held.push(rawEvent)
+                return
+            }
+            const seq = eventSeqOf(rawEvent)
+            if (seq !== null) {
+                if (lastSeq !== null && seq <= lastSeq) return
+                lastSeq = seq
+            }
+            let streamEvent = normalizeAgentStreamEvent(rawEvent)
             // a worker from before FilesUpdated sent the written files as `result` after each
             // tool call: it is not the end of the run, so it must not end the chat's stream
             if (streamEvent.type === 'result') {
@@ -1162,9 +1236,14 @@ const applyProjectFix = async (data: ApplyProjectFixInput) => {
 const listenToSessionStream = async (
     sessionId: string,
     onEvent: (event: GenerationStreamEvent) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** S2-A: the kept events after this number are shown first */
+    replayAfter?: number
 ): Promise<any> => {
-    return await runOverSocket(sessionId, '', onEvent, signal, { attachOnly: true })
+    return await runOverSocket(sessionId, '', onEvent, signal, {
+        attachOnly: true,
+        ...(replayAfter === undefined ? {} : { replayAfter }),
+    })
 }
 
 /**

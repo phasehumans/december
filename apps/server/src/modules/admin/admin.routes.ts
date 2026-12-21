@@ -33,6 +33,8 @@ adminRouter.use(adminannouncementRouter)
 adminRouter.post('/credit-requests/:id/approve', adminController.approveCreditRequest)
 adminRouter.post('/credit-requests/:id/reject', adminController.rejectCreditRequest)
 adminRouter.get('/credit-ledger', adminController.listCreditLedger)
+// the free plans of people at $0 (G14): who, what each spent, today's total
+adminRouter.get('/free-plans', adminController.listFreePlans)
 
 // users
 adminRouter.get('/users', adminController.listUsers)

@@ -138,6 +138,7 @@ export const useSessionListMutations = ({
                     ? {
                           ...session,
                           isArchived,
+                          archivedAt: isArchived ? new Date().toISOString() : null,
                           isPinned: isArchived ? false : Boolean(restorePinnedAt),
                           pinnedAt: isArchived ? null : (restorePinnedAt ?? null),
                       }

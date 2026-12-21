@@ -255,11 +255,28 @@ export async function findUserCreditBalance(userId: string) {
 
 // every session of a user, with what is needed to stop its sandbox first (#636)
 /** a batch of the sessions last changed before the date, the oldest first */
-export async function findSessionsUpdatedBefore(before: Date, take: number) {
+/**
+ * what the daily sweep deletes: sessions archived before the date. a session whose pull
+ * request is still open or draft stays (a new mention on it goes on in the session), and
+ * so does a pinned one or one whose computer runs
+ */
+const expiredArchiveWhere = (before: Date): Prisma.SessionWhereInput => ({
+    isArchived: true,
+    archivedAt: { lt: before },
+    pinnedAt: null,
+    vmStatus: { notIn: ['PROVISIONING', 'RUNNING'] },
+    // the empty values are written out: NOT IN alone would leave out the null rows
+    AND: [
+        { OR: [{ prState: null }, { prState: { notIn: ['open', 'draft'] } }] },
+        { OR: [{ sandboxStatus: null }, { sandboxStatus: { notIn: ['RUNNING', 'STARTING'] } }] },
+    ],
+})
+
+export async function findSessionsArchivedBefore(before: Date, take: number) {
     return prisma.session.findMany({
-        where: { updatedAt: { lt: before } },
+        where: expiredArchiveWhere(before),
         select: { id: true, vmId: true, sandboxStatus: true },
-        orderBy: { updatedAt: 'asc' },
+        orderBy: { archivedAt: 'asc' },
         take,
     })
 }
@@ -301,11 +318,12 @@ export async function findSessionsWithIdleComputer(before: Date, take: number) {
 }
 
 /** these sessions, when they are still not changed since the date (a new message keeps one) */
-export async function deleteSessionsUpdatedBefore(data: { sessionIds: string[]; before: Date }) {
+/** deletes the given sessions if the sweep rule still holds (an unarchive in between keeps one) */
+export async function deleteSessionsArchivedBefore(data: { sessionIds: string[]; before: Date }) {
     const { sessionIds, before } = data
     await keepUsageNames(sessionIds)
     return prisma.session.deleteMany({
-        where: { id: { in: sessionIds }, updatedAt: { lt: before } },
+        where: { id: { in: sessionIds }, ...expiredArchiveWhere(before) },
     })
 }
 
@@ -499,7 +517,7 @@ export async function archiveMergedSessions(userId: string) {
         if (sessionIds.length > 0) {
             // raw SQL, because updateMany sets updatedAt and the list order would change.
             // archive drops the pin
-            await tx.$executeRaw`UPDATE "Session" SET "isArchived" = true, "pinnedAt" = NULL WHERE "userId" = ${userId} AND "id" = ANY(${sessionIds})`
+            await tx.$executeRaw`UPDATE "Session" SET "isArchived" = true, "archivedAt" = NOW(), "pinnedAt" = NULL WHERE "userId" = ${userId} AND "id" = ANY(${sessionIds})`
         }
         return { sessionIds, pins }
     })
@@ -524,7 +542,7 @@ export async function unarchiveSessions(
         if (changed.length === 0) return changed
 
         // raw SQL keeps updatedAt, so undo puts the sessions back where they were
-        await tx.$executeRaw`UPDATE "Session" SET "isArchived" = false WHERE "userId" = ${userId} AND "id" = ANY(${changed})`
+        await tx.$executeRaw`UPDATE "Session" SET "isArchived" = false, "archivedAt" = NULL WHERE "userId" = ${userId} AND "id" = ANY(${changed})`
 
         const restore = pins.filter((pin) => changed.includes(pin.sessionId))
         if (restore.length > 0) {
@@ -812,6 +830,7 @@ const PULL_REQUEST_SELECT = {
     // Needs answer wins over Running on the row (R1)
     pendingQuestionAt: true,
     isArchived: true,
+    archivedAt: true,
     // an archive takes the pin off: the undo of the page puts this one back
     pinnedAt: true,
     createdAt: true,
@@ -1066,7 +1085,7 @@ export async function archiveSessionsOnMerge(sessionIds: string[]) {
         const ids = rows.map((row) => row.id)
         if (ids.length > 0) {
             // raw SQL keeps updatedAt, so the list order does not change. archive drops the pin
-            await tx.$executeRaw`UPDATE "Session" SET "isArchived" = true, "pinnedAt" = NULL WHERE "id" = ANY(${ids})`
+            await tx.$executeRaw`UPDATE "Session" SET "isArchived" = true, "archivedAt" = NOW(), "pinnedAt" = NULL WHERE "id" = ANY(${ids})`
         }
         return ids
     })
@@ -1525,10 +1544,10 @@ export const sessionRepository = {
     setPromptTitle,
     findUserPreferences,
     findSessionsForDeleteAll,
-    findSessionsUpdatedBefore,
+    findSessionsArchivedBefore,
     findSessionsWithIdleComputer,
     findOwnedVmIds,
-    deleteSessionsUpdatedBefore,
+    deleteSessionsArchivedBefore,
     deleteSessionsByIds,
     findPullRequests,
     countOpenPullRequests,

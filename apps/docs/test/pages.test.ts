@@ -69,8 +69,8 @@ describe('apps/docs page content & layout tests', () => {
             expect(popup).toContain('hidden')
             // Phones get the card too
             expect(popup).not.toContain('max-lg:hidden')
-            expect(popup).toContain('Watch December work')
-            expect(popup).toContain('On its own computer.')
+            expect(popup).toContain('Try December Cloud')
+            expect(popup).toContain('Send a task, get a pull request.')
             expect(popup).toMatch(/<button[^>]*data-cloud-agent-close[^>]*aria-label="Close"/)
             expect(popup).not.toContain('Not now')
             expect(popup).toMatch(/<a[^>]*href="[^"]*\/signup"[^>]*data-cloud-agent-signup/)

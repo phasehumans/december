@@ -120,17 +120,86 @@ describe('computer cleanup - integration', () => {
         })
     })
 
-    describe('purgeExpiredSessions (E2)', () => {
-        it('queues the computer delete before the session goes', async () => {
-            const session = await seed({ vmId: `vm-purge-${stamp}`, sandboxStatus: 'PAUSED' }, 31)
+    describe('purgeExpiredSessions (E2, deleted 30 days after the archive)', () => {
+        const archivedDaysAgo = (days: number) => ({
+            isArchived: true,
+            archivedAt: new Date(Date.now() - days * DAY),
+        })
+        const purge = () =>
+            sessionService.purgeExpiredSessions({ before: new Date(Date.now() - 30 * DAY) })
+        const exists = async (id: string) =>
+            (await prisma.session.findUnique({ where: { id } })) !== null
 
-            const result = await sessionService.purgeExpiredSessions({
-                before: new Date(Date.now() - 30 * DAY),
-            })
+        it('queues the computer delete before the session goes', async () => {
+            const session = await seed(
+                { vmId: `vm-purge-${stamp}`, sandboxStatus: 'PAUSED', ...archivedDaysAgo(31) },
+                40
+            )
+
+            const result = await purge()
 
             expect(result.deleted).toBeGreaterThanOrEqual(1)
             expect(stops()).toContainEqual({ sandboxId: `vm-purge-${stamp}`, backup: false })
-            expect(await prisma.session.findUnique({ where: { id: session.id } })).toBeNull()
+            expect(await exists(session.id)).toBe(false)
+        })
+
+        it('keeps sessions that are not archived, however old', async () => {
+            const old = await seed({}, 90)
+
+            await purge()
+
+            expect(await exists(old.id)).toBe(true)
+        })
+
+        it('keeps sessions archived less than 30 days ago, even when changed long ago', async () => {
+            const recent = await seed(archivedDaysAgo(29), 60)
+
+            await purge()
+
+            expect(await exists(recent.id)).toBe(true)
+        })
+
+        it('keeps an archived session whose pull request is open or draft', async () => {
+            const open = await seed({ prNumber: 1, prState: 'open', ...archivedDaysAgo(40) }, 40)
+            const draft = await seed({ prNumber: 2, prState: 'draft', ...archivedDaysAgo(40) }, 40)
+            const merged = await seed(
+                { prNumber: 3, prState: 'merged', ...archivedDaysAgo(40) },
+                40
+            )
+
+            await purge()
+
+            expect(await exists(open.id)).toBe(true)
+            expect(await exists(draft.id)).toBe(true)
+            expect(await exists(merged.id)).toBe(false)
+        })
+
+        it('keeps pinned sessions and sessions whose computer runs', async () => {
+            const pinned = await seed({ pinnedAt: new Date(), ...archivedDaysAgo(40) }, 40)
+            const running = await seed(
+                { vmId: `vm-busy-${stamp}`, sandboxStatus: 'RUNNING', ...archivedDaysAgo(40) },
+                40
+            )
+
+            await purge()
+
+            expect(await exists(pinned.id)).toBe(true)
+            expect(await exists(running.id)).toBe(true)
+        })
+
+        it('archive sets the date and unarchive clears it, so the session is kept', async () => {
+            const session = await seed({}, 10)
+
+            const archived = await as(owner.token).patch(`/session/${session.id}/archive`)
+            expect(archived.status).toBe(200)
+            const row = await prisma.session.findUnique({ where: { id: session.id } })
+            expect(row?.archivedAt).toBeInstanceOf(Date)
+
+            const back = await as(owner.token).patch(`/session/${session.id}/unarchive`)
+            expect(back.status).toBe(200)
+            const after = await prisma.session.findUnique({ where: { id: session.id } })
+            expect(after?.isArchived).toBe(false)
+            expect(after?.archivedAt).toBeNull()
         })
     })
 

@@ -1,5 +1,6 @@
 import { prisma } from '@december/database'
 
+import type { EnvironmentInfo } from '@december/agent'
 import type { AgentMessage } from '@december/shared'
 
 /**
@@ -13,6 +14,12 @@ export interface SavedConversationRow {
     messages: AgentMessage[]
     contextStartSequence: number
     throughSequence: number
+    /**
+     * the <environment> block of the system prompt as the first run read it. Later runs use
+     * it again: a new probe (git status, file tree) would change the system prompt and the
+     * whole prompt cache would be written again at the start of every run
+     */
+    environment?: EnvironmentInfo | null
 }
 
 export interface SavedConversationStore {
@@ -49,6 +56,7 @@ export const prismaSavedConversationStore: SavedConversationStore = {
             messages: row.messages as unknown as AgentMessage[],
             contextStartSequence: row.contextStartSequence,
             throughSequence: row.throughSequence,
+            environment: (row.environment as EnvironmentInfo | null) ?? null,
         }
     },
     hasUserMessage: async (sessionId, sequence) => {
@@ -75,6 +83,7 @@ export const prismaSavedConversationStore: SavedConversationStore = {
             messages: row.messages as any,
             contextStartSequence: row.contextStartSequence,
             throughSequence: row.throughSequence,
+            ...(row.environment ? { environment: row.environment as any } : {}),
         }
         await prisma.agentContext.upsert({
             where: { sessionId: row.sessionId },
@@ -123,6 +132,21 @@ export const loadSavedConversation = async (data: {
 }
 
 /**
+ * The environment block the first run of this context read, or null: nothing saved, an
+ * older row without one, or /clear and /compact moved the start of the context.
+ */
+export const loadSavedEnvironment = async (data: {
+    store: SavedConversationStore
+    sessionId: string
+    contextStartSequence: number
+}): Promise<EnvironmentInfo | null> => {
+    const { store, sessionId, contextStartSequence } = data
+    const row = await store.find(sessionId)
+    if (!row || row.contextStartSequence !== contextStartSequence) return null
+    return row.environment ?? null
+}
+
+/**
  * The agent's session repository for one run: every save of the agent writes the
  * conversation to the session. `markThrough` records a message the agent read mid-run.
  */
@@ -132,8 +156,10 @@ export const savedConversationRepository = (data: {
     contextStartSequence: number
     /** the prompt of this run */
     throughSequence: number
+    /** the environment block of this run's system prompt, kept for the next runs */
+    environment?: EnvironmentInfo | null
 }) => {
-    const { store, sessionId, contextStartSequence } = data
+    const { store, sessionId, contextStartSequence, environment } = data
     let throughSequence = data.throughSequence
     return {
         markThrough: (sequence: number) => {
@@ -145,6 +171,7 @@ export const savedConversationRepository = (data: {
                 messages: withoutSystemPrompt(messages),
                 contextStartSequence,
                 throughSequence,
+                environment: environment ?? null,
             })
         },
         // the run loads the conversation itself, before the agent starts

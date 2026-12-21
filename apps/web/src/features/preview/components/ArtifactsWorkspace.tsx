@@ -192,7 +192,9 @@ const PlanBlock: React.FC<{ plan: PlanProgress; isWorking: boolean }> = ({ plan,
                 <span className="ml-auto flex shrink-0 items-center gap-1 text-[12px] text-[#8E8D8C] transition-colors hover:text-[#D6D5D4]">
                     {plan.allDone
                         ? `Done · ${plan.total} ${plan.total === 1 ? 'step' : 'steps'}`
-                        : `${plan.done} of ${plan.total}`}
+                        : isWorking
+                          ? `${plan.done} of ${plan.total}`
+                          : `${plan.done} of ${plan.total} · ${plan.total - plan.done} not done`}
                     {plan.allDone && (
                         <ChevronRight
                             aria-hidden="true"
@@ -211,6 +213,7 @@ const PlanBlock: React.FC<{ plan: PlanProgress; isWorking: boolean }> = ({ plan,
                 <PlanChecklist
                     progress={plan}
                     live={isWorking && !plan.allDone}
+                    ended={!isWorking}
                     className="pt-2.5"
                 />
             </Collapse>

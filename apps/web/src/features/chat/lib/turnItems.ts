@@ -1,6 +1,13 @@
+import { pullRequestNoticeOf, type PullRequestNotice } from '@december/shared/pull-request-notice'
+
 import type { Message, MessageBlock } from '@/features/chat/types'
 
-import { planItemsFromInput, planProgress, type PlanItem } from '@/features/chat/lib/agentPlan'
+import {
+    isRefusedPlanOutput,
+    planItemsFromInput,
+    planProgress,
+    type PlanItem,
+} from '@/features/chat/lib/agentPlan'
 import { isComputerTool } from '@/features/chat/lib/computerSteps'
 import { errorFactsOf, type RunErrorFacts } from '@/features/chat/lib/runError'
 import {
@@ -108,6 +115,8 @@ export type TurnItem =
           items: PlanItem[]
           /** the first call of a plan ("Planned"), not an update of an open one */
           first: boolean
+          /** P1-C: the last plan call of the turn; once the turn ended its open steps were left */
+          last?: boolean
       }
     | { kind: 'question'; key: string; block: CommandBlock }
     | { kind: 'text'; key: string; content: string }
@@ -116,6 +125,8 @@ export type TurnItem =
     /** ST1-B: the run used all its steps; the row offers Continue */
     | { kind: 'step_limit'; key: string; limit?: number }
     | { kind: 'error'; key: string; error: string; facts: RunErrorFacts }
+    /** G1-A, G2-C: the pull request tool could not open one: a card says why */
+    | { kind: 'pr_notice'; key: string; notice: PullRequestNotice }
 
 const isStep = (item: TurnItem) =>
     item.kind === 'explore' ||
@@ -257,6 +268,15 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
                     return
                 }
                 case 'command': {
+                    const notice =
+                        block.status === 'running'
+                            ? null
+                            : pullRequestNoticeOf(block.toolName, block.output)
+                    if (notice) {
+                        endExplore()
+                        items.push({ kind: 'pr_notice', key, notice })
+                        return
+                    }
                     if (isComputerTool(block.toolName)) {
                         endExplore()
                         if (computer) {
@@ -279,6 +299,8 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
                         return
                     }
                     if (kind === 'plan') {
+                        // P2-A: a plan the tool refused is no plan, and no step either
+                        if (isRefusedPlanOutput(block.output)) return
                         const plan = planItemsFromInput(block.toolInput)
                         if (plan && block.status !== 'error') {
                             items.push({ kind: 'plan', key, block, items: plan, first: !planOpen })
@@ -334,6 +356,21 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
         })
     })
     endExplore()
+    // G1-A: the Connect card says it already: the push error at the end of the run is not shown twice
+    if (items.some((item) => item.kind === 'pr_notice' && item.notice.kind === 'no_access')) {
+        for (let index = items.length - 1; index >= 0; index--) {
+            const item = items[index]!
+            if (item.kind === 'error' && item.facts.code === 'GIT_ACCESS_LOST')
+                items.splice(index, 1)
+        }
+    }
+    // P1-C: the plan the turn ended with
+    for (let index = items.length - 1; index >= 0; index--) {
+        const item = items[index]!
+        if (item.kind !== 'plan') continue
+        items[index] = { ...item, last: true }
+        break
+    }
     return items
 }
 
@@ -385,7 +422,10 @@ export const workSummary = (steps: TurnItem[]): string | null => {
 
 /** the rows after the reply: what went wrong, the stop notice and the step limit */
 const isTailItem = (item: TurnItem) =>
-    item.kind === 'error' || item.kind === 'interrupt' || item.kind === 'step_limit'
+    item.kind === 'error' ||
+    item.kind === 'interrupt' ||
+    item.kind === 'step_limit' ||
+    item.kind === 'pr_notice'
 
 /** a finished turn: its steps fold away, the reply and what went wrong stay in view */
 export const layoutFinishedTurn = (items: TurnItem[]): FinishedTurnLayout => {

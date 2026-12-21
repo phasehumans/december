@@ -6,6 +6,7 @@ import {
     adjustCreditsSchema,
     creditLedgerQuerySchema,
     idParamSchema,
+    listFreePlansQuerySchema,
     listUsersQuerySchema,
     rejectCreditRequestSchema,
     sandboxActionParamsSchema,
@@ -53,6 +54,12 @@ const listUsers = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'users fetched', result)
 })
 
+const listFreePlans = asyncHandler(async (req: Request, res: Response) => {
+    const { limit } = listFreePlansQuerySchema.parse(req.query)
+    const result = await adminService.listFreePlans({ limit })
+    return sendSuccess(res, 'free plans fetched', result)
+})
+
 const getUser = asyncHandler(async (req: Request, res: Response) => {
     const { id } = idParamSchema.parse(req.params)
     const result = await adminService.getUser({ userId: id })
@@ -97,6 +104,7 @@ const listCreditLedger = asyncHandler(async (req: Request, res: Response) => {
 })
 
 export const adminController = {
+    listFreePlans,
     listProductEmailUsers,
     getMe,
     approveCreditRequest,

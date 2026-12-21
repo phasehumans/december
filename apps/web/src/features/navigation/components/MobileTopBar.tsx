@@ -121,8 +121,6 @@ interface MobileTopBarProps {
     right?: React.ReactNode
     /** set on home, where the bar shows the inbox bell (moves the unread dot there) */
     hasInboxButton?: boolean
-    /** the agent works: a thin green line sweeps under the bar */
-    busy?: boolean
     className?: string
 }
 
@@ -131,7 +129,6 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
     title,
     right,
     hasInboxButton = false,
-    busy = false,
     className,
 }) => (
     <div
@@ -147,14 +144,5 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             {title}
         </div>
         <div className="flex items-center justify-end min-w-[34px]">{right}</div>
-        {busy && (
-            <span
-                aria-hidden
-                data-testid="mobile-top-bar-busy"
-                className="absolute left-0 right-0 bottom-0 h-px overflow-hidden pointer-events-none"
-            >
-                <span className="absolute inset-y-0 w-[28%] bg-gradient-to-r from-transparent via-[#4ADE80]/70 to-transparent animate-line-sweep" />
-            </span>
-        )}
     </div>
 )

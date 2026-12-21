@@ -45,6 +45,9 @@ export type UsageGroupPart = {
     kind: string
     model: string
     billingSource: UsageBillingSource
+    /** every input token: plain, cache writes and cache reads */
+    inputTokens: number
+    outputTokens: number
     totalTokens: number
     costInCents: number
     calls: number

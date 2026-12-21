@@ -63,7 +63,7 @@ export const openPlanMessage = (items: string[]): string =>
     [
         NUDGE_START,
         ...items.map((item) => `- ${item}`),
-        'Work on them until the task is done. If an item is no longer needed, update the plan and say why.',
+        'Work on them until the task is done. If an item is no longer needed, update the plan and say why. Send update_plan with the finished steps marked done before your last message.',
     ].join('\n')
 
 const isNudge = (message: AgentMessage) =>

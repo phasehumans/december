@@ -1223,3 +1223,9 @@ export const readGithubBranch = async (data: ReadGithubBranch): Promise<GithubBr
     )
     return answer.state === 'found' ? { state: 'found' } : answer
 }
+
+/** the saved session config marks a free-plan session (review SgKC2kAqZKfZZg95nYvCFi) */
+export const isFreePlanConfig = (config: unknown): boolean =>
+    Boolean(config) &&
+    typeof config === 'object' &&
+    (config as { freePlan?: unknown }).freePlan === true

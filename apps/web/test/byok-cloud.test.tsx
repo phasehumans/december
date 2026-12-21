@@ -208,6 +208,10 @@ describe('own-key errors in the chat', () => {
             provider: 'groq',
         })
 
+        // a turn keeps one error card, so the credits error is a turn of its own
+        useAppStore.setState({
+            messages: [{ id: messageId, role: 'assistant', content: '', blocks: [] }] as any,
+        } as any)
         useAppStore.getState().setAssistantError(messageId, 'Insufficient wallet credits')
         const credits = useAppStore.getState().messages.find((m: any) => m.id === messageId) as any
         expect(credits.blocks.at(-1)).toEqual({

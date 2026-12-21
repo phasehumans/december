@@ -103,22 +103,23 @@ const pricingPlans = [
       
       <!-- Phones: the hero and the video fill at least the first screen (screen less the 3rem
            navbar), so the "From a task to a merged pull request" heading starts below the fold on
-           every phone height. The extra space goes under the video. sm and up are not changed. -->
-      <div class="max-sm:min-h-[calc(100svh-3rem)]">
+           every phone height. The headline grows with the screen and the extra space is shared evenly
+           inside the hero, so the video ends just above the bottom edge. sm and up are not changed. -->
+      <div class="max-sm:min-h-[calc(100svh-3rem)] max-sm:flex max-sm:flex-col">
       <!-- Hero Section -->
       <!-- overflow-x-clip keeps the dither inside the side rails -->
-      <section class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12">
+      <section class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12 max-sm:flex-1 max-sm:flex max-sm:flex-col">
         <HeroDither />
         <!-- First screen: from lg up the hero is the viewport height less two navbar heights (2 x 3rem).
              The navbar takes one at the top, and the divider under the hero sits one navbar height above
              the bottom edge. So the hero reads as a framed box (navbar line, side rails, divider) between
-             two bands of the same height, and the demo below starts after the fold. On phones and tablets the hero
-             keeps its natural height, so there is no empty space around it. -->
-        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-8 pb-6 sm:pt-10 sm:pb-8 lg:pb-24">
+             two bands of the same height, and the demo below starts after the fold. On tablets the hero keeps its
+             natural height. On phones it grows to fill the first screen (see the wrapper above). -->
+        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center max-sm:flex-1 max-sm:justify-evenly py-6 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
         <!-- Headline -->
-        <h1 data-dither-hole="text" class="text-[38px] sm:text-4xl md:text-5xl lg:text-[64px] font-medium tracking-[-0.035em] text-[#090a0f] leading-[1.12] sm:leading-[1.08] text-center select-none">
+        <h1 data-dither-hole="text" class="text-[length:clamp(38px,min(13vw,6.4svh),56px)] sm:text-4xl md:text-5xl lg:text-[64px] font-medium tracking-[-0.035em] text-[#090a0f] leading-[1.08] text-center select-none">
           <span class="block">
             <span class="block sm:inline">a coding agent</span>
           </span>
@@ -130,7 +131,7 @@ const pricingPlans = [
 
         <!-- Super Crew in one line, above Get Started. From sm up: name, the seven faces close together,
              a short line. Phones: the name, all seven faces (smaller, closer) and "team of agents" -->
-        <div data-dither-hole="box" class="mt-4 sm:mt-5 flex items-center justify-center gap-1 sm:gap-3 font-mono text-[11px] sm:text-[14px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:18px] sm:[--face:26px]">
+        <div data-dither-hole="box" class="mt-[clamp(16px,2.4svh,24px)] sm:mt-4 flex items-center justify-center gap-1 sm:gap-2.5 font-mono text-[12px] sm:text-[15px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:20px] sm:[--face:30px]">
           <span>Super Crew</span>
           <span class="inline-flex items-center" role="img" aria-label="The agents of the Super Crew">
             {[0, 1, 2, 3, 4, 5, 6].map((i) => (
@@ -147,7 +148,7 @@ const pricingPlans = [
         </div>
 
         <!-- Quick Install Command Bar -->
-        <div class="mt-7 sm:mt-8 w-full max-w-[400px] sm:max-w-[540px] mx-auto">
+        <div class="mt-[clamp(28px,4svh,40px)] sm:mt-7 w-full max-w-[400px] sm:max-w-[540px] mx-auto">
           <!-- Mobile-only Cloud Sandbox Primary CTA (above the script bar) -->
           <div class="sm:hidden mb-3">
             <a
@@ -304,7 +305,7 @@ const pricingPlans = [
     <SectionDivider hideOnMobile />
 
     <!-- Demo Section (below the fold, seen on scroll) -->
-    <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 pt-0 pb-8 sm:pt-8 lg:py-12">
+    <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 pt-0 pb-5 sm:pb-8 sm:pt-8 lg:py-12">
       <div class="hidden sm:block w-full mb-8">
         <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
           See December ship a real change.

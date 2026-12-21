@@ -17,6 +17,7 @@ import jwt from 'jsonwebtoken'
 import { readJobAttachments } from './attachments'
 import { checkSavedMcpServer, readNameList } from './connections'
 import { E2BSandboxService, SandboxWaitStoppedError } from './e2b-sandbox.service'
+import { createBudgetedLlm, findFreeRun } from './free-plan'
 import { startWorkerHeartbeat } from './heartbeat'
 import {
     backUpRunWork,
@@ -517,7 +518,23 @@ export const worker = new Worker(
                 }
             }
 
-            if (userId && billingSource === 'CREDITS') {
+            // the free plan run (review SgKC2kAqZKfZZg95nYvCFi): only when the server took
+            // the session's free plan for this message (G2). Its model client stops before
+            // a call that could pass the person's cap (G4)
+            const freeRun =
+                job.data.freePlan === true ? await findFreeRun({ sessionId, userId }) : null
+            let freeBudget: ReturnType<typeof createBudgetedLlm> | null = null
+            if (freeRun && runLlm) {
+                freeBudget = createBudgetedLlm({
+                    llm: runLlm,
+                    model: runModel,
+                    capInCents: freeRun.capInCents,
+                    spentInCents: freeRun.spentInCents,
+                })
+                runLlm = freeBudget.llm
+            }
+
+            if (userId && billingSource === 'CREDITS' && !freeRun) {
                 const user = await prisma.user.findUnique({
                     where: { id: userId },
                     select: { creditBalance: true },
@@ -551,7 +568,7 @@ export const worker = new Worker(
             // spend limits (#638): a run on credits that would start at or over the session
             // limit or the day limit is asked first. it waits on the session row (with no
             // secrets) until the user answers "Continue"; the server then queues it again
-            if (sessionId) {
+            if (sessionId && !freeRun) {
                 const reached = await checkRunSpend({
                     userId,
                     sessionId,
@@ -620,7 +637,8 @@ export const worker = new Worker(
                 `[WORKER ENGINE] Acquiring the sandbox for session '${sessionId}' (userId: '${userId || 'anonymous'}')...`
             )
             // the job holds no secret values (K1-A): they are read and opened here
-            const secrets = await loadRunSecrets(job.data)
+            // a free run gets none of the user's secrets (G6)
+            const secrets = freeRun ? [] : await loadRunSecrets(job.data)
             const runStop = stop
             let provisionResult: Awaited<ReturnType<typeof E2BSandboxService.acquireSessionSandbox>>
             try {
@@ -684,6 +702,9 @@ export const worker = new Worker(
                 stop,
                 steering,
                 handOffSignal: handOff.signal,
+                ...(freeRun
+                    ? { freePlan: { exceeded: freeBudget?.exceeded ?? (() => false) } }
+                    : {}),
             })
 
             console.log(
@@ -699,6 +720,7 @@ export const worker = new Worker(
             const runSteering = steering
             const done = processGrpcStream(sessionId, eventStream, undefined, {
                 billingSource,
+                freePlan: Boolean(freeRun),
                 stop,
                 steering,
                 // ST5-B: a shutdown hands the run to another worker with a "Continue"

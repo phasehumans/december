@@ -1,10 +1,12 @@
 import { findMetadataModelName } from '@december/providers'
 
 import { razorpay } from '../../config/razorpay'
+import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { buildPdf } from '../../shared/pdf'
 import { getAdminPath } from '../admin/admin.utils'
 import { auditService } from '../audit/audit.service'
+import { freeplanService } from '../freeplan/freeplan.service'
 import { notificationService } from '../notification/notification.service'
 
 import { billingRepository } from './billing.repository'
@@ -83,6 +85,10 @@ const getOverview = async (data: GetOverview) => {
         usdToInrRate: usdToInrRate(),
         // the one-time free credits a user can request (FREE_CREDITS_IN_CENTS)
         freeCreditsInCents: FREE_CREDITS_IN_CENTS,
+        // B1: what a new session on credits needs, so the web shows the card in time
+        minSessionStartInCents: env.MIN_SESSION_START_BALANCE_IN_CENTS,
+        // the free plan a new session at $0 can still get (review SgKC2kAqZKfZZg95nYvCFi)
+        freePlanAvailable: (await freeplanService.getFreePlanStatus({ userId })).available,
     }
 }
 
@@ -350,7 +356,6 @@ const findSessionRows = async (data: FindSessionRows) => {
     const sessionIds = rows.map((row) => row.sessionId).filter((id): id is string => Boolean(id))
     const sessions = await billingRepository.findSessionTitles(sessionIds)
     const titles = new Map(sessions.map((s) => [s.id, s.title]))
-    const openable = new Set(sessions.filter((s) => s.canOpen).map((s) => s.id))
     const groups = rows.map((row) => {
         const parts = (row.parts ?? []).map((part) => ({
             ...part,
@@ -361,7 +366,6 @@ const findSessionRows = async (data: FindSessionRows) => {
         return {
             ...row,
             title: (row.sessionId && titles.get(row.sessionId)) || row.cliTitle || null,
-            canOpen: Boolean(row.sessionId && openable.has(row.sessionId)),
             model: top?.model ?? null,
             modelLabel: top?.modelLabel ?? null,
             otherModels: Math.max(0, models.length - 1),

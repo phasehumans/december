@@ -3,6 +3,7 @@ import React, { useState } from 'react'
 
 import { HeaderPinButton } from './HeaderPinButton'
 import { WorkspaceHeaderActions } from './WorkspaceHeaderActions'
+import { WorkspaceRepoChip } from './WorkspaceRepoChip'
 
 import type { WorkspaceHeaderProps } from '@/features/preview/types'
 
@@ -166,6 +167,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                         </button>
                     </Tooltip>
                 )}
+
+                {!isEditingTitle && <WorkspaceRepoChip sessionId={projectId ?? null} />}
             </div>
 
             <WorkspaceHeaderActions

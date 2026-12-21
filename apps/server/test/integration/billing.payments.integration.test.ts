@@ -140,6 +140,9 @@ describe('GET /billing/overview', () => {
             'createdAt',
             'creditBalance',
             'freeCreditsInCents',
+            // the free plan (review SgKC2kAqZKfZZg95nYvCFi) and the start minimum (B1)
+            'freePlanAvailable',
+            'minSessionStartInCents',
             'usdToInrRate',
         ])
         expect(res.body.data.creditBalance).toBe(1234.5)

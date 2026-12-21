@@ -38,7 +38,9 @@ export const UpdatePlanTool: Tool<UpdatePlanInput> = {
     name: 'update_plan',
     description:
         'Show the user a short checklist of your plan for a multi-step task, and keep it current as you work. ' +
-        'Call it when a task has 3 or more steps, and again each time a step starts or finishes. ' +
+        'Call it when a task has 3 or more steps, and again each time a step starts or finishes: ' +
+        'mark a step done in the same response where you start the next one. ' +
+        'Before your last message, send the final plan with every finished step done. ' +
         'Send the full list every time. Exactly one item is in_progress while you work on it. ' +
         'When the user approved a plan with /plan, start by calling this tool with the steps of that plan. ' +
         'Do not use it for single-step tasks.',
