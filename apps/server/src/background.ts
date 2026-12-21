@@ -1,4 +1,5 @@
 import { watchModelDetails } from '@december/providers'
+import { IDLE_COMPUTER_DELETE_DAYS, SESSION_DELETE_DAYS } from '@december/shared'
 import { Worker, Queue } from 'bullmq'
 import Redis from 'ioredis'
 
@@ -22,6 +23,8 @@ fetchLiveModelRates().catch((err) => {
 // the daily model details (names, release days, tools, reasoning levels): read now and
 // every 6 hours, so the model menu knows a model that came out today
 if (process.env.NODE_ENV !== 'test') watchModelDetails()
+
+const DAY_MS = 24 * 60 * 60 * 1000
 
 const redisConnection = new Redis(env.REDIS_URL || 'redis://localhost:6379', {
     maxRetriesPerRequest: null,
@@ -92,9 +95,36 @@ const sweepWorker = new Worker(
                 .catch((err) => {
                     console.error('[Background] Failed to archive old sessions:', err)
                 })
-            // sessions not changed for 30 days go, with all their stored files
+            // a paused computer with no activity for 7 days is deleted after its work is
+            // pushed; the session stays and the next prompt starts a new computer
             await sessionService
-                .purgeExpiredSessions({ before: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) })
+                .deleteIdleComputers({
+                    before: new Date(Date.now() - IDLE_COMPUTER_DELETE_DAYS * DAY_MS),
+                })
+                .then((result) => {
+                    if (result.queued > 0) {
+                        console.log(`[Background] Deleting ${result.queued} idle computers`)
+                    }
+                })
+                .catch((err) => {
+                    console.error('[Background] Failed to delete idle computers:', err)
+                })
+            // E3: computers on E2B whose session is gone (tagged with this env only)
+            await sessionService
+                .sweepStrayComputers({})
+                .then((result) => {
+                    if (result.deleted > 0) {
+                        console.log(`[Background] Deleted ${result.deleted} stray computers`)
+                    }
+                })
+                .catch((err) => {
+                    console.error('[Background] Failed to sweep stray computers:', err)
+                })
+            // sessions not changed for 30 days go, with their computer and stored files
+            await sessionService
+                .purgeExpiredSessions({
+                    before: new Date(Date.now() - SESSION_DELETE_DAYS * DAY_MS),
+                })
                 .then((result) => {
                     if (result.deleted > 0) {
                         console.log(`[Background] Deleted ${result.deleted} old sessions`)

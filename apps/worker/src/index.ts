@@ -16,7 +16,7 @@ import jwt from 'jsonwebtoken'
 
 import { readJobAttachments } from './attachments'
 import { checkSavedMcpServer, readNameList } from './connections'
-import { E2BSandboxService } from './e2b-sandbox.service'
+import { E2BSandboxService, SandboxWaitStoppedError } from './e2b-sandbox.service'
 import { startWorkerHeartbeat } from './heartbeat'
 import {
     backUpRunWork,
@@ -621,11 +621,23 @@ export const worker = new Worker(
             )
             // the job holds no secret values (K1-A): they are read and opened here
             const secrets = await loadRunSecrets(job.data)
-            const provisionResult = await E2BSandboxService.acquireSessionSandbox({
-                sessionId,
-                userId,
-                secrets,
-            })
+            const runStop = stop
+            let provisionResult: Awaited<ReturnType<typeof E2BSandboxService.acquireSessionSandbox>>
+            try {
+                provisionResult = await E2BSandboxService.acquireSessionSandbox({
+                    sessionId,
+                    userId,
+                    secrets,
+                    // a stop while the run waits for a free computer (L1-B) ends the wait
+                    isStopped: () => Boolean(runStop.stoppedBy()),
+                })
+            } catch (error) {
+                const stoppedWhileWaiting = runStop.stoppedBy()
+                if (error instanceof SandboxWaitStoppedError && stoppedWhileWaiting) {
+                    return await endStoppedBeforeStart(stoppedWhileWaiting)
+                }
+                throw error
+            }
             console.log(
                 `[WORKER ENGINE] E2B Sandbox container '${provisionResult.sandboxId}' is RUNNING (isMock: ${provisionResult.isMock}). Initializing agent session...`
             )

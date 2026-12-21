@@ -46,6 +46,7 @@ import type {
     ClaimInstallation,
     ClaimInstallationResult,
     FindInstallationOwner,
+    ListUserInstalls,
     FindPullRequestOwner,
     GetInstallationAccessToken,
     GetUserInstallationRepos,
@@ -292,6 +293,17 @@ const claimInstallation = async (data: ClaimInstallation): Promise<ClaimInstalla
 
 // Webhook installs: find the December user by github id only. Usernames can be
 // renamed and taken by someone else, so they never decide who owns access.
+/** the GitHub App installs linked to a user, newest first */
+const listUserInstalls = async (data: ListUserInstalls) => {
+    const { userId } = data
+    const rows = await githubAppRepository.findAllByUserId(userId)
+    return rows.map((row) => ({
+        installationId: row.installationId,
+        accountType: row.accountType,
+        accountLogin: row.accountLogin,
+    }))
+}
+
 const findInstallationOwner = async (data: FindInstallationOwner): Promise<string | null> => {
     const { accountId, accountType, senderId } = data
 
@@ -1742,6 +1754,7 @@ export const githubAppService = {
     syncPullRequestState,
     claimInstallation,
     linkUserInstallations,
+    listUserInstalls,
     findInstallationOwner,
     processInstallation,
     processUninstallation,

@@ -73,6 +73,10 @@ export type CanClaimInstallation = {
     userHasAccess?: boolean
 }
 
+export type ListUserInstalls = {
+    userId: string
+}
+
 export type FindInstallationOwner = {
     accountId?: string
     accountType?: string

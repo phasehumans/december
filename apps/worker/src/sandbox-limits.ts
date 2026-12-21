@@ -2,6 +2,9 @@ import { prisma } from '@december/database'
 import { IDLE_STOP_MINUTES, STALE_SANDBOX_START_MS, toIdleStopMinutes } from '@december/shared'
 
 import { envInt } from './env-number'
+import { isE2bFull, SandboxBusyError } from './sandbox-busy'
+
+export { isE2bFull, SandboxBusyError }
 
 // #624 part 4: running sandboxes are counted per user in the database (Session.sandboxStatus),
 // so the limit holds with any number of workers. paused sandboxes do not count. the limit is
@@ -31,24 +34,99 @@ const AGENT_WORKING: Array<'PROVISIONING' | 'RUNNING'> = ['PROVISIONING', 'RUNNI
 
 export type SandboxToPause = { sessionId: string; vmId: string | null }
 
+// L1: the computers that may run at once on the whole E2B account (E2B_MAX_RUNNING, the cap of
+// the E2B plan). 0 or empty: no count here, and only a refusal from E2B says the account is full
+export const maxRunningOnAccount = (): number => envInt('E2B_MAX_RUNNING', 0)
+// L1-B: a run waits this long for a free computer, trying again every BUSY_RETRY_MS
+export const BUSY_WAIT_MS = envInt('E2B_BUSY_WAIT_SECONDS', 600) * 1000
+export const BUSY_RETRY_MS = 15 * 1000
+
+const IDLE_OTHERS_WHERE = (now: number, excludeIds: string[]) => ({
+    id: { notIn: excludeIds },
+    sandboxStatus: 'RUNNING' as const,
+    vmStatus: { notIn: AGENT_WORKING },
+    vmLastActivityAt: { lt: new Date(now - ACTIVE_WINDOW_MS) },
+})
+
+/**
+ * L1-C: marks up to `count` computers of any user PAUSED (running, agent idle, no activity
+ * for 2 minutes, oldest first) and returns them: the caller pauses them in E2B, so a new
+ * computer fits on the account
+ */
+export const takeIdleComputers = async (data: {
+    count: number
+    excludeSessionId: string
+}): Promise<SandboxToPause[]> => {
+    const { count, excludeSessionId } = data
+    if (count <= 0) return []
+    return prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sandbox-slot:account'))`
+        const rows = await tx.session.findMany({
+            where: IDLE_OTHERS_WHERE(Date.now(), [excludeSessionId]),
+            select: { id: true, vmId: true },
+            orderBy: [{ vmLastActivityAt: 'asc' }],
+            take: count,
+        })
+        if (rows.length > 0) {
+            await tx.session.updateMany({
+                where: { id: { in: rows.map((row) => row.id) }, sandboxStatus: 'RUNNING' },
+                data: { sandboxStatus: 'PAUSED' },
+            })
+        }
+        return rows.map((row) => ({ sessionId: row.id, vmId: row.vmId }))
+    })
+}
+
+/**
+ * A start that waits for a free computer gives its claim back, so it is not counted while
+ * it waits: the sandbox status goes back to what it was
+ */
+export const releaseSandboxSlot = async (data: {
+    sessionId: string
+    sandboxStatus: 'RUNNING' | 'PAUSED' | 'STOPPED' | 'STARTING' | null
+}): Promise<void> => {
+    const { sessionId, sandboxStatus } = data
+    await prisma.session
+        .updateMany({
+            where: { id: sessionId, sandboxStatus: 'STARTING' },
+            data: { sandboxStatus: sandboxStatus === 'STARTING' ? null : sandboxStatus },
+        })
+        .catch((err: any) => {
+            console.warn('[SandboxLimits] could not give back the slot:', err?.message || err)
+        })
+}
+
 type ReserveSandboxSlotInput = {
     userId: string
     sessionId: string
     maxRunning?: number
+    // the cap of the whole E2B account (L1), E2B_MAX_RUNNING by default; 0: no cap
+    maxOnAccount?: number
 }
 
 /**
  * Claim a running slot for this session's sandbox. When the user already has the
  * maximum running, the least recently used ones are marked PAUSED here (so another
  * worker does not count them) and returned: the caller pauses them in E2B. Sandboxes
- * whose agent is idle go first.
+ * whose agent is idle go first. With an account cap (L1) and the account full, the idle
+ * computers of other users go too (L1-C); when none is idle it throws SandboxBusyError and
+ * claims nothing.
  */
 export const reserveSandboxSlot = async (
     data: ReserveSandboxSlotInput
 ): Promise<{ toPause: SandboxToPause[] }> => {
-    const { userId, sessionId, maxRunning = maxRunningSandboxesPerUser() } = data
+    const {
+        userId,
+        sessionId,
+        maxRunning = maxRunningSandboxesPerUser(),
+        maxOnAccount = maxRunningOnAccount(),
+    } = data
 
     return prisma.$transaction(async (tx) => {
+        // the account cap counts every user: one start at a time across workers
+        if (maxOnAccount > 0) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sandbox-slot:account'))`
+        }
         // serializes reservations for one user across workers until the transaction ends
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sandbox-slot:${userId}`}))`
 
@@ -76,6 +154,35 @@ export const reserveSandboxSlot = async (
             ...running.filter((s) => AGENT_WORKING.includes(s.vmStatus as 'RUNNING')),
         ]
         const victims = overBy > 0 ? candidates.slice(0, overBy) : []
+
+        if (maxOnAccount > 0) {
+            const onAccount = await tx.session.count({
+                where: {
+                    id: { not: sessionId },
+                    OR: [
+                        { sandboxStatus: 'RUNNING' },
+                        {
+                            sandboxStatus: 'STARTING',
+                            updatedAt: { gt: new Date(Date.now() - STALE_SANDBOX_START_MS) },
+                        },
+                    ],
+                },
+            })
+            const need = onAccount - victims.length - maxOnAccount + 1
+            if (need > 0) {
+                const others = await tx.session.findMany({
+                    where: IDLE_OTHERS_WHERE(Date.now(), [
+                        sessionId,
+                        ...victims.map((victim) => victim.id),
+                    ]),
+                    select: { id: true, vmId: true, vmStatus: true, sandboxStatus: true },
+                    orderBy: [{ vmLastActivityAt: 'asc' }],
+                    take: need,
+                })
+                if (others.length < need) throw new SandboxBusyError(undefined, true)
+                victims.push(...others)
+            }
+        }
 
         if (victims.length > 0) {
             await tx.session.updateMany({

@@ -38,6 +38,7 @@ const event = (id: string, overrides: Record<string, unknown> = {}) => {
         title: `run ${id}`,
         type: null,
         source: 'session',
+        canOpen: true,
         day: '2026-03-11',
         lastAt: '2026-03-11T10:00:00.000Z',
         model,
@@ -383,5 +384,22 @@ describe('usage page: one row for each session (G1-A)', () => {
         expect(view.getAllByText('Deleted sessions').length).toBe(2)
         // no link for a row that has no cloud session
         expect(view.getAllByText('Write tests')[0]!.closest('a')).toBeNull()
+    })
+
+    test('a session with no message has no link, and a deleted one keeps its name (U2, U3)', async () => {
+        historyReply = rangeOf(
+            3,
+            (i) =>
+                [
+                    event('e', { title: 'Empty one', canOpen: false }),
+                    event('d', { sessionId: null, title: 'Old work', source: 'deleted' }),
+                    event('x', { sessionId: null, title: null, source: 'deleted' }),
+                ][i]!
+        )
+        const view = renderUsage()
+        await waitFor(() => expect(view.getAllByText('Empty one').length).toBe(2))
+        expect(view.getAllByText('Empty one')[0]!.closest('a')).toBeNull()
+        expect(view.getAllByText('Old work')[0]!.closest('a')).toBeNull()
+        expect(view.getAllByText('Deleted session').length).toBe(2)
     })
 })

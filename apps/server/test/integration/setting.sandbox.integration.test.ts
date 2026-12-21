@@ -38,7 +38,7 @@ describe('sandbox settings (#637)', () => {
         const ids = [owner.userId, stranger.userId]
         await prisma.user.updateMany({
             where: { id: { in: ids } },
-            data: { idleStopMinutes: 10, archiveAfterDays: null },
+            data: { idleStopMinutes: 10, archiveAfterDays: 7 },
         })
     })
 
@@ -49,11 +49,11 @@ describe('sandbox settings (#637)', () => {
     })
 
     describe('GET /setting/sandbox', () => {
-        it('starts on 10 minutes idle and no archive', async () => {
+        it('starts on 10 minutes idle and archive after 7 days', async () => {
             const res = await as(owner.token).get('/setting/sandbox')
 
             expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({ idleStopMinutes: 10, archiveAfterDays: null })
+            expect(res.body.data).toEqual({ idleStopMinutes: 10, archiveAfterDays: 7 })
         })
 
         it('needs a signed in user', async () => {
@@ -79,20 +79,20 @@ describe('sandbox settings (#637)', () => {
             const res = await as(owner.token).get('/setting/sandbox')
 
             expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({ idleStopMinutes: 10, archiveAfterDays: null })
+            expect(res.body.data).toEqual({ idleStopMinutes: 10, archiveAfterDays: 7 })
         })
 
         it('each user reads only their own settings', async () => {
             await prisma.user.update({
                 where: { id: stranger.userId },
-                data: { idleStopMinutes: 60, archiveAfterDays: 30 },
+                data: { idleStopMinutes: 60, archiveAfterDays: 15 },
             })
 
             const mine = await as(owner.token).get('/setting/sandbox')
             const theirs = await as(stranger.token).get('/setting/sandbox')
 
-            expect(mine.body.data).toEqual({ idleStopMinutes: 10, archiveAfterDays: null })
-            expect(theirs.body.data).toEqual({ idleStopMinutes: 60, archiveAfterDays: 30 })
+            expect(mine.body.data).toEqual({ idleStopMinutes: 10, archiveAfterDays: 7 })
+            expect(theirs.body.data).toEqual({ idleStopMinutes: 60, archiveAfterDays: 15 })
         })
     })
 
@@ -103,7 +103,7 @@ describe('sandbox settings (#637)', () => {
                 .send({ idleStopMinutes: 30 })
 
             expect(saved.status).toBe(200)
-            expect(saved.body.data).toEqual({ idleStopMinutes: 30, archiveAfterDays: null })
+            expect(saved.body.data).toEqual({ idleStopMinutes: 30, archiveAfterDays: 7 })
 
             const read = await as(owner.token).get('/setting/sandbox')
             expect(read.body.data.idleStopMinutes).toBe(30)
@@ -122,23 +122,32 @@ describe('sandbox settings (#637)', () => {
             expect(saved.body.data).toMatchObject({ idleStopMinutes: 60, archiveAfterDays: 7 })
         })
 
-        it('turns the archive off with null', async () => {
-            await as(owner.token).patch('/setting/sandbox').send({ archiveAfterDays: 30 })
-            const saved = await as(owner.token)
+        it('has no Never any more: null is refused and the saved value stays (A1-D)', async () => {
+            await as(owner.token).patch('/setting/sandbox').send({ archiveAfterDays: 15 })
+            const refused = await as(owner.token)
                 .patch('/setting/sandbox')
                 .send({ archiveAfterDays: null })
 
+            expect(refused.status).toBe(400)
+            const read = await as(owner.token).get('/setting/sandbox')
+            expect(read.body.data.archiveAfterDays).toBe(15)
+        })
+
+        it('saves archive after 1 day', async () => {
+            const saved = await as(owner.token)
+                .patch('/setting/sandbox')
+                .send({ archiveAfterDays: 1 })
             expect(saved.status).toBe(200)
-            expect(saved.body.data.archiveAfterDays).toBeNull()
+            expect(saved.body.data.archiveAfterDays).toBe(1)
         })
 
         it('saves both fields in one call', async () => {
             const saved = await as(owner.token)
                 .patch('/setting/sandbox')
-                .send({ idleStopMinutes: 60, archiveAfterDays: 30 })
+                .send({ idleStopMinutes: 60, archiveAfterDays: 15 })
 
             expect(saved.status).toBe(200)
-            expect(saved.body.data).toEqual({ idleStopMinutes: 60, archiveAfterDays: 30 })
+            expect(saved.body.data).toEqual({ idleStopMinutes: 60, archiveAfterDays: 15 })
         })
 
         it('needs a signed in user, and saves nothing without one', async () => {
@@ -183,6 +192,8 @@ describe('sandbox settings (#637)', () => {
                 { idleStopMinutes: true },
                 { idleStopMinutes: [10] },
                 { archiveAfterDays: 14 },
+                { archiveAfterDays: 30 },
+                { archiveAfterDays: null },
                 { archiveAfterDays: 0 },
                 { archiveAfterDays: '7' },
                 { archiveAfterDays: 'never' },
@@ -198,7 +209,7 @@ describe('sandbox settings (#637)', () => {
             }
 
             const read = await as(owner.token).get('/setting/sandbox')
-            expect(read.body.data).toMatchObject({ idleStopMinutes: 10, archiveAfterDays: null })
+            expect(read.body.data).toMatchObject({ idleStopMinutes: 10, archiveAfterDays: 7 })
         })
     })
 
@@ -224,11 +235,11 @@ describe('sandbox settings (#637)', () => {
 
             expect(await settingRepository.findSandboxSettings(owner.userId)).toEqual({
                 idleStopMinutes: 60,
-                archiveAfterDays: null,
+                archiveAfterDays: 7,
             })
             expect(await settingRepository.findSandboxSettings(stranger.userId)).toEqual({
                 idleStopMinutes: 10,
-                archiveAfterDays: null,
+                archiveAfterDays: 7,
             })
             expect(
                 await settingRepository.findSandboxSettings('00000000-0000-4000-8000-000000000000')
@@ -317,8 +328,12 @@ describe('sandbox settings (#637)', () => {
             await oldSession(owner.userId, 'running', 8, { sandboxStatus: 'RUNNING' })
             await oldSession(owner.userId, 'starting', 8, { sandboxStatus: 'STARTING' })
             await oldSession(owner.userId, 'paused', 8, { sandboxStatus: 'PAUSED' })
-            // this user did not turn the archive on
-            await oldSession(stranger.userId, 'not mine', 20)
+            // this user chose 15 days
+            await prisma.user.update({
+                where: { id: stranger.userId },
+                data: { archiveAfterDays: 15 },
+            })
+            await oldSession(stranger.userId, 'not mine', 10)
 
             const result = await settingService.archiveInactiveSessions({ now })
 
@@ -331,14 +346,14 @@ describe('sandbox settings (#637)', () => {
             expect(old?.updatedAt.toISOString()).toBe('2026-11-18T00:00:00.000Z')
         })
 
-        it('uses 30 days for a user who chose 30', async () => {
-            await as(owner.token).patch('/setting/sandbox').send({ archiveAfterDays: 30 })
-            await oldSession(owner.userId, 'day 29', 29)
-            await oldSession(owner.userId, 'day 31', 31)
+        it('uses 15 days for a user who chose 15', async () => {
+            await as(owner.token).patch('/setting/sandbox').send({ archiveAfterDays: 15 })
+            await oldSession(owner.userId, 'day 14', 14)
+            await oldSession(owner.userId, 'day 16', 16)
 
             await settingService.archiveInactiveSessions({ now })
 
-            expect(await archivedTitles(owner.userId)).toEqual(['day 31'])
+            expect(await archivedTitles(owner.userId)).toEqual(['day 16'])
         })
     })
 })

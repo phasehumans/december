@@ -188,12 +188,9 @@ export const updateSandboxSettingsSchema = z
         idleStopMinutes: z.union([z.literal(10), z.literal(30), z.literal(60)], {
             message: 'idleStopMinutes must be 10, 30 or 60',
         }),
-        // null: never archive
-        archiveAfterDays: z
-            .union([z.literal(7), z.literal(30)], {
-                message: 'archiveAfterDays must be 7, 30 or null',
-            })
-            .nullable(),
+        archiveAfterDays: z.union([z.literal(1), z.literal(7), z.literal(15)], {
+            message: 'archiveAfterDays must be 1, 7 or 15',
+        }),
     })
     .partial()
     .strict()

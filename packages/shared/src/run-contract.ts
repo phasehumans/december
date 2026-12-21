@@ -44,6 +44,22 @@ export const toIdleStopMinutes = (value: unknown): IdleStopMinutes =>
     IDLE_STOP_MINUTES.find((choice) => choice === Number(value)) ?? DEFAULT_IDLE_STOP_MINUTES
 /** a sandbox that has been starting this long is left over from a crashed worker */
 export const STALE_SANDBOX_START_MS = 15 * 60 * 1000
+/** a paused computer with no activity for this many days is deleted (its work is pushed first) */
+export const IDLE_COMPUTER_DELETE_DAYS = 7
+/** sessions not changed for this many days are deleted, with their computer and files */
+export const SESSION_DELETE_DAYS = 30
+
+/**
+ * The tag on every E2B computer: which December it belongs to (prod, dev, test), so the
+ * stray sweep of one never deletes the computers of another that shares the E2B key.
+ * E2B_SANDBOX_ENV, else prod in production and dev elsewhere
+ */
+export const e2bEnvTag = (): string => {
+    const set = process.env.E2B_SANDBOX_ENV?.trim()
+    if (set) return set
+    if (process.env.NODE_ENV === 'test') return 'test'
+    return process.env.NODE_ENV === 'production' ? 'prod' : 'dev'
+}
 
 export const runMarkKey = (sessionId: string) => `${RUN_MARK_PREFIX}${sessionId}`
 export const steeringListKey = (sessionId: string) => `${STEERING_LIST_PREFIX}${sessionId}`

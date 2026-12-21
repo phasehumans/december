@@ -255,19 +255,55 @@ export async function findUserCreditBalance(userId: string) {
 
 // every session of a user, with what is needed to stop its sandbox first (#636)
 /** a batch of the sessions last changed before the date, the oldest first */
-export async function findSessionIdsUpdatedBefore(before: Date, take: number) {
-    const rows = await prisma.session.findMany({
+export async function findSessionsUpdatedBefore(before: Date, take: number) {
+    return prisma.session.findMany({
         where: { updatedAt: { lt: before } },
-        select: { id: true },
+        select: { id: true, vmId: true, sandboxStatus: true },
         orderBy: { updatedAt: 'asc' },
         take,
     })
-    return rows.map((row) => row.id)
+}
+
+/** which of these computer ids belong to a session today */
+export async function findOwnedVmIds(vmIds: string[]) {
+    if (vmIds.length === 0) return []
+    const rows = await prisma.session.findMany({
+        where: { vmId: { in: vmIds } },
+        select: { vmId: true },
+    })
+    return rows.flatMap((row) => (row.vmId ? [row.vmId] : []))
+}
+
+/**
+ * Sessions whose paused computer had no activity since the date: their computer is deleted.
+ * A row without a sandbox status is from before that column. A session whose agent works
+ * is never one of them
+ */
+export async function findSessionsWithIdleComputer(before: Date, take: number) {
+    return prisma.session.findMany({
+        where: {
+            vmId: { not: null },
+            OR: [{ sandboxStatus: 'PAUSED' }, { sandboxStatus: null }],
+            vmStatus: { notIn: [...ACTIVE_VM_STATUSES] },
+            AND: [
+                {
+                    OR: [
+                        { vmLastActivityAt: { lt: before } },
+                        { vmLastActivityAt: null, updatedAt: { lt: before } },
+                    ],
+                },
+            ],
+        },
+        select: { id: true, vmId: true, sandboxStatus: true, vmStatus: true },
+        orderBy: { updatedAt: 'asc' },
+        take,
+    })
 }
 
 /** these sessions, when they are still not changed since the date (a new message keeps one) */
 export async function deleteSessionsUpdatedBefore(data: { sessionIds: string[]; before: Date }) {
     const { sessionIds, before } = data
+    await keepUsageNames(sessionIds)
     return prisma.session.deleteMany({
         where: { id: { in: sessionIds }, updatedAt: { lt: before } },
     })
@@ -282,12 +318,28 @@ export async function findSessionsForDeleteAll(userId: string) {
 
 export async function deleteSessionsByIds(data: { userId: string; sessionIds: string[] }) {
     const { userId, sessionIds } = data
+    await keepUsageNames(sessionIds)
     return prisma.session.deleteMany({
         where: { userId, id: { in: sessionIds } },
     })
 }
 
+/**
+ * U3: before sessions go, their usage rows keep the session's id and name in metadata, so
+ * the Usage page still shows one named row for each (the sessionId column is cleared)
+ */
+async function keepUsageNames(sessionIds: string[]) {
+    if (sessionIds.length === 0) return
+    await prisma.$executeRaw`
+        UPDATE "UsageEvent" u
+        SET metadata = COALESCE(u.metadata, '{}'::jsonb)
+            || jsonb_build_object('deletedSessionId', s."id", 'sessionTitle', s."title")
+        FROM "Session" s
+        WHERE u."sessionId" = s."id" AND s."id" = ANY(${sessionIds})`
+}
+
 export async function deleteSession(sessionId: string) {
+    await keepUsageNames([sessionId])
     return prisma.session.delete({
         where: { id: sessionId },
     })
@@ -1473,7 +1525,9 @@ export const sessionRepository = {
     setPromptTitle,
     findUserPreferences,
     findSessionsForDeleteAll,
-    findSessionIdsUpdatedBefore,
+    findSessionsUpdatedBefore,
+    findSessionsWithIdleComputer,
+    findOwnedVmIds,
     deleteSessionsUpdatedBefore,
     deleteSessionsByIds,
     findPullRequests,

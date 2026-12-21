@@ -7,7 +7,7 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { render, screen, cleanup, fireEvent } = await import('@testing-library/react')
+const { render, screen, cleanup, fireEvent, act, waitFor } = await import('@testing-library/react')
 const { MemoryRouter, useLocation } = await import('react-router-dom')
 
 const { profileAPI } = await import('../src/features/profile/api/profile')
@@ -243,6 +243,34 @@ describe('repositories settings page', () => {
         renderPage({ isGithubConnected: true })
         expect(await screen.findByText('No repositories yet')).toBeDefined()
         expect(screen.getAllByRole('button', { name: 'Add from GitHub' }).length).toBe(2)
+    })
+
+    test('Add from GitHub opens the install page in a new tab and reloads the list on return (G1-A)', async () => {
+        const reads = spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () =>
+            list([repo({})])
+        )
+        const opened: string[] = []
+        const originalOpen = window.open
+        window.open = ((url: string) => {
+            opened.push(url)
+            return {} as Window
+        }) as typeof window.open
+        try {
+            const { onConnectGithub } = renderPage({ isGithubConnected: true })
+            fireEvent.click(await screen.findByRole('button', { name: 'Add from GitHub' }))
+            expect(opened.length).toBe(1)
+            expect(opened[0]).toContain('/githubapp/connect?')
+            expect(opened[0]).toContain('mode=add')
+            expect(onConnectGithub).not.toHaveBeenCalled()
+
+            const before = reads.mock.calls.length
+            await act(async () => {
+                window.dispatchEvent(new Event('focus'))
+            })
+            await waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(before))
+        } finally {
+            window.open = originalOpen
+        }
     })
 
     test('an old cached plain array still reads as a list', async () => {

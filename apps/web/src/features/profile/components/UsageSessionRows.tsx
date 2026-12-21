@@ -17,6 +17,7 @@ export const usageGroupTitle = (
 ): string => {
     if (group.title) return group.title
     if (group.source === 'session') return 'Untitled session'
+    if (group.source === 'deleted') return 'Deleted session'
     if (group.source === 'cli') return 'Terminal session'
     if (group.source === 'daily' && group.type === 'search-filters') {
         const searches = group.dailyCalls ?? 0
@@ -84,17 +85,18 @@ const UsageSessionRow: React.FC<{ group: UsageGroup }> = ({ group }) => {
         }
     }
     // a cloud session's title goes to the session; the row around it opens
-    const titleText = group.sessionId ? (
-        <Link
-            to={`/sessions/${group.sessionId}`}
-            onClick={(event) => event.stopPropagation()}
-            className="hover:underline underline-offset-2"
-        >
-            {title}
-        </Link>
-    ) : (
-        title
-    )
+    const titleText =
+        group.sessionId && group.canOpen ? (
+            <Link
+                to={`/sessions/${group.sessionId}`}
+                onClick={(event) => event.stopPropagation()}
+                className="hover:underline underline-offset-2"
+            >
+                {title}
+            </Link>
+        ) : (
+            title
+        )
 
     return (
         <div className="flex flex-col">

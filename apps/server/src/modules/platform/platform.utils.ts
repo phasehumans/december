@@ -181,3 +181,68 @@ export const streamSandboxFile = async (
     const sandbox = await Sandbox.connect(sandboxId, { apiKey })
     return sandbox.files.read(path, { format: 'stream', user: 'user' })
 }
+
+export type E2bComputer = {
+    sandboxId: string
+    state: string
+    startedAt: Date
+    metadata: Record<string, string>
+}
+
+let mockComputerList: (() => Promise<E2bComputer[]>) | null = null
+let mockComputerKill: ((sandboxId: string) => Promise<void>) | null = null
+
+/** tests: the computers the E2B list gives, and what a delete does */
+export const setMockComputers = (
+    list: (() => Promise<E2bComputer[]>) | null,
+    kill: ((sandboxId: string) => Promise<void>) | null = null
+) => {
+    mockComputerList = list
+    mockComputerKill = kill
+}
+
+/**
+ * The running and paused computers on the E2B account. With `tag`, only those whose
+ * metadata `env` is that tag; with `tag` null, every computer. Empty with no E2B key.
+ */
+export const listE2bComputers = async (data: {
+    tag: string | null
+    max?: number
+}): Promise<E2bComputer[]> => {
+    const { tag, max = 5000 } = data
+    if (mockComputerList) {
+        const all = await mockComputerList()
+        return tag === null ? all : all.filter((item) => item.metadata?.env === tag)
+    }
+    const apiKey = env.E2B_API_KEY
+    if (!apiKey || process.env.NODE_ENV === 'test') return []
+
+    const pages = Sandbox.list({
+        apiKey,
+        limit: 100,
+        query: {
+            state: ['running', 'paused'],
+            ...(tag === null ? {} : { metadata: { env: tag } }),
+        },
+    })
+    const found: E2bComputer[] = []
+    while (pages.hasNext && found.length < max) {
+        for (const item of await pages.nextItems()) {
+            found.push({
+                sandboxId: item.sandboxId,
+                state: item.state,
+                startedAt: new Date(item.startedAt),
+                metadata: (item.metadata ?? {}) as Record<string, string>,
+            })
+        }
+    }
+    return found
+}
+
+/** deletes one computer on E2B. A computer that is already gone is not an error */
+export const killE2bComputer = async (sandboxId: string): Promise<void> => {
+    if (mockComputerKill) return mockComputerKill(sandboxId)
+    const apiKey = env.E2B_API_KEY
+    if (!apiKey || sandboxId.startsWith('mock-') || process.env.NODE_ENV === 'test') return
+    await Sandbox.kill(sandboxId, { apiKey })
+}

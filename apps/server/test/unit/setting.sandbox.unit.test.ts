@@ -21,7 +21,7 @@ describe('sandbox settings - unit', () => {
                     idleStopMinutes,
                 })
             }
-            for (const archiveAfterDays of [7, 30, null]) {
+            for (const archiveAfterDays of [1, 7, 15]) {
                 expect(updateSandboxSettingsSchema.parse({ archiveAfterDays })).toEqual({
                     archiveAfterDays,
                 })
@@ -46,8 +46,9 @@ describe('sandbox settings - unit', () => {
                 { idleStopMinutes: '10' },
                 { idleStopMinutes: null },
                 { idleStopMinutes: 10.0001 },
-                { archiveAfterDays: 1 },
-                { archiveAfterDays: '30' },
+                { archiveAfterDays: 30 },
+                { archiveAfterDays: null },
+                { archiveAfterDays: '7' },
                 { archiveAfterDays: false },
                 { setupCommands: [] },
                 { idleStopMinutes: 10, userId: 'someone' },
@@ -75,26 +76,27 @@ describe('sandbox settings - unit', () => {
                 idleStopMinutes: 60,
                 archiveAfterDays: 7,
             })
-            expect(toSandboxSettings({ idleStopMinutes: 30, archiveAfterDays: null })).toEqual({
+            expect(toSandboxSettings({ idleStopMinutes: 30, archiveAfterDays: 15 })).toEqual({
                 idleStopMinutes: 30,
-                archiveAfterDays: null,
+                archiveAfterDays: 15,
             })
         })
 
         it('reads a value that is not a choice as the default', () => {
+            // 7 days is the default (A1-D), also for an old empty (Never) value
             expect(toSandboxSettings({ idleStopMinutes: 45, archiveAfterDays: 14 })).toEqual({
                 idleStopMinutes: DEFAULT_IDLE_STOP_MINUTES,
-                archiveAfterDays: null,
+                archiveAfterDays: 7,
             })
-            expect(toSandboxSettings({ idleStopMinutes: 0, archiveAfterDays: 0 })).toEqual({
+            expect(toSandboxSettings({ idleStopMinutes: 0, archiveAfterDays: null })).toEqual({
                 idleStopMinutes: DEFAULT_IDLE_STOP_MINUTES,
-                archiveAfterDays: null,
+                archiveAfterDays: 7,
             })
         })
 
         it('has no setup commands any more', () => {
             expect(
-                Object.keys(toSandboxSettings({ idleStopMinutes: 10, archiveAfterDays: null }))
+                Object.keys(toSandboxSettings({ idleStopMinutes: 10, archiveAfterDays: 7 }))
             ).toEqual(['idleStopMinutes', 'archiveAfterDays'])
         })
     })
@@ -104,12 +106,14 @@ describe('sandbox settings - unit', () => {
         const originalUpdate = settingRepository.updateSandboxSettings
         const originalArchive = settingRepository.archiveInactiveSessions
         const originalInvalidate = sessionService.invalidateRecentSessions
+        const originalDeleteComputers = sessionService.deleteSessionComputers
 
         afterEach(() => {
             settingRepository.findSandboxSettings = originalFind
             settingRepository.updateSandboxSettings = originalUpdate
             settingRepository.archiveInactiveSessions = originalArchive
             sessionService.invalidateRecentSessions = originalInvalidate
+            sessionService.deleteSessionComputers = originalDeleteComputers
         })
 
         it('getSandboxSettings: 404 for a user that is gone', async () => {
@@ -124,12 +128,12 @@ describe('sandbox settings - unit', () => {
             const asked: string[] = []
             settingRepository.findSandboxSettings = (async (userId: string) => {
                 asked.push(userId)
-                return { idleStopMinutes: 30, archiveAfterDays: 30 }
+                return { idleStopMinutes: 30, archiveAfterDays: 15 }
             }) as any
 
             expect(await settingService.getSandboxSettings({ userId: 'u1' })).toEqual({
                 idleStopMinutes: 30,
-                archiveAfterDays: 30,
+                archiveAfterDays: 15,
             })
             expect(asked).toEqual(['u1'])
         })
@@ -142,35 +146,62 @@ describe('sandbox settings - unit', () => {
             }) as any
             settingRepository.findSandboxSettings = (async () => ({
                 idleStopMinutes: 10,
-                archiveAfterDays: null,
+                archiveAfterDays: 1,
             })) as any
 
             const result = await settingService.updateSandboxSettings({
                 userId: 'u1',
-                settings: { archiveAfterDays: null },
+                settings: { archiveAfterDays: 1 },
             })
 
-            expect(writes).toEqual([{ userId: 'u1', settings: { archiveAfterDays: null } }])
-            expect(result).toEqual({ idleStopMinutes: 10, archiveAfterDays: null })
+            expect(writes).toEqual([{ userId: 'u1', settings: { archiveAfterDays: 1 } }])
+            expect(result).toEqual({ idleStopMinutes: 10, archiveAfterDays: 1 })
         })
 
-        it('archiveInactiveSessions: clears the recent list of each changed user', async () => {
+        it('archiveInactiveSessions: clears the recent list of each changed user and deletes the computers (E1-A)', async () => {
             const now = new Date('2026-11-28T00:00:00.000Z')
             let askedAt: Date | null = null
+            const archived = [
+                {
+                    id: 's1',
+                    userId: 'u1',
+                    vmId: 'vm1',
+                    sandboxStatus: 'PAUSED',
+                    vmStatus: 'STOPPED',
+                },
+                { id: 's2', userId: 'u1', vmId: null, sandboxStatus: null, vmStatus: 'STOPPED' },
+                {
+                    id: 's3',
+                    userId: 'u2',
+                    vmId: 'vm3',
+                    sandboxStatus: 'STOPPED',
+                    vmStatus: 'STOPPED',
+                },
+            ]
             settingRepository.archiveInactiveSessions = (async (at: Date) => {
                 askedAt = at
-                return ['u1', 'u2']
+                return archived
             }) as any
             const cleared: string[] = []
             sessionService.invalidateRecentSessions = (async ({ userId }: { userId: string }) => {
                 cleared.push(userId)
+            }) as any
+            let handed: unknown = null
+            sessionService.deleteSessionComputers = (async ({
+                sessions,
+            }: {
+                sessions: unknown
+            }) => {
+                handed = sessions
+                return { queued: 1 }
             }) as any
 
             const result = await settingService.archiveInactiveSessions({ now })
 
             expect(askedAt as Date | null).toEqual(now)
             expect(cleared.sort()).toEqual(['u1', 'u2'])
-            expect(result).toEqual({ users: 2 })
+            expect(handed).toEqual(archived)
+            expect(result).toEqual({ users: 2, sessions: 3, computers: 1 })
         })
 
         it('has no setup commands function any more', () => {

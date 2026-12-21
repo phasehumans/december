@@ -121,7 +121,7 @@ describe('sandbox settings page (#637)', () => {
         cleanup()
         resetPreviewValues()
         setConnectionsDemo(false)
-        settings = { idleStopMinutes: 10, archiveAfterDays: null }
+        settings = { idleStopMinutes: 10, archiveAfterDays: 7 }
         running = sampleRunning()
         patches = []
         stops = []
@@ -645,13 +645,15 @@ describe('sandbox settings page (#637)', () => {
                 'true'
             )
 
-            fireEvent.click(screen.getByRole('radio', { name: 'Never' }))
-            await waitFor(() => expect(patches[1]).toEqual({ archiveAfterDays: null }))
+            // three choices, no Never (A1-D)
+            expect(screen.queryByRole('radio', { name: 'Never' })).toBeNull()
+            fireEvent.click(screen.getByRole('radio', { name: '1 day' }))
+            await waitFor(() => expect(patches[1]).toEqual({ archiveAfterDays: 1 }))
 
-            fireEvent.click(screen.getByRole('radio', { name: '30 days' }))
-            await waitFor(() => expect(patches[2]).toEqual({ archiveAfterDays: 30 }))
+            fireEvent.click(screen.getByRole('radio', { name: '15 days' }))
+            await waitFor(() => expect(patches[2]).toEqual({ archiveAfterDays: 15 }))
             expect(
-                screen.getByRole('radio', { name: '30 days' }).getAttribute('aria-checked')
+                screen.getByRole('radio', { name: '15 days' }).getAttribute('aria-checked')
             ).toBe('true')
         })
 
@@ -659,7 +661,7 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
 
             fireEvent.click(await screen.findByRole('radio', { name: '10 min' }))
-            fireEvent.click(screen.getByRole('radio', { name: 'Never' }))
+            fireEvent.click(screen.getByRole('radio', { name: '7 days' }))
 
             await new Promise((resolve) => setTimeout(resolve, 20))
             expect(patches).toEqual([])
@@ -697,7 +699,7 @@ describe('sandbox settings page (#637)', () => {
             expect(screen.getByText('Computer')).toBeDefined()
             expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
 
-            await act(async () => pending.resolve({ idleStopMinutes: 60, archiveAfterDays: 30 }))
+            await act(async () => pending.resolve({ idleStopMinutes: 60, archiveAfterDays: 15 }))
             await waitFor(() =>
                 expect(
                     screen.getByRole('radio', { name: '1 hour' }).getAttribute('aria-checked')
@@ -892,11 +894,11 @@ describe('sandbox api', () => {
 
     test('reads and saves the settings on /setting/sandbox', async () => {
         await sandboxAPI.getSettings()
-        await sandboxAPI.updateSettings({ archiveAfterDays: null })
+        await sandboxAPI.updateSettings({ archiveAfterDays: 15 })
 
         expect(calls).toEqual([
             { path: '/setting/sandbox', method: 'GET', body: undefined },
-            { path: '/setting/sandbox', method: 'PATCH', body: { archiveAfterDays: null } },
+            { path: '/setting/sandbox', method: 'PATCH', body: { archiveAfterDays: 15 } },
         ])
     })
 

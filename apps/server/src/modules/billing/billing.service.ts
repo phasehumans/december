@@ -348,9 +348,9 @@ const findSessionRows = async (data: FindSessionRows) => {
     const { filter, days, offset, limit } = data
     const { rows, total } = await billingRepository.findUsageGroups(filter, days, offset, limit)
     const sessionIds = rows.map((row) => row.sessionId).filter((id): id is string => Boolean(id))
-    const titles = new Map(
-        (await billingRepository.findSessionTitles(sessionIds)).map((s) => [s.id, s.title])
-    )
+    const sessions = await billingRepository.findSessionTitles(sessionIds)
+    const titles = new Map(sessions.map((s) => [s.id, s.title]))
+    const openable = new Set(sessions.filter((s) => s.canOpen).map((s) => s.id))
     const groups = rows.map((row) => {
         const parts = (row.parts ?? []).map((part) => ({
             ...part,
@@ -361,6 +361,7 @@ const findSessionRows = async (data: FindSessionRows) => {
         return {
             ...row,
             title: (row.sessionId && titles.get(row.sessionId)) || row.cliTitle || null,
+            canOpen: Boolean(row.sessionId && openable.has(row.sessionId)),
             model: top?.model ?? null,
             modelLabel: top?.modelLabel ?? null,
             otherModels: Math.max(0, models.length - 1),

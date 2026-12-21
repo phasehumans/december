@@ -135,8 +135,10 @@ export interface UsageGroup {
     title: string | null
     /** the type of a daily row with no session, such as 'search-filters' */
     type: string | null
-    /** 'session', 'cli', 'daily', 'terminal' or 'other' */
+    /** 'session', 'deleted', 'cli', 'daily', 'terminal' or 'other' */
     source: string
+    /** the session is there and has a message: its title links to it (U2) */
+    canOpen?: boolean
     day: string
     lastAt: string
     model: string | null

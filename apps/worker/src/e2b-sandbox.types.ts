@@ -144,6 +144,11 @@ export interface AcquireSessionSandboxInput {
     sessionId: string
     userId?: string
     secrets?: Array<{ key: string; value: string }>
+    /** true once the user stopped the run: a wait for a free computer ends */
+    isStopped?: () => boolean
+    /** tests: the clock and the wait between tries for a free computer */
+    now?: () => number
+    sleep?: (ms: number, isStopped: () => boolean) => Promise<void>
 }
 
 /** the Resume button: wakes a paused sandbox without a prompt */

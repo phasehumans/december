@@ -5,8 +5,11 @@ import { E2BSandboxService } from '../../src/e2b-sandbox.service'
 import {
     IdleSandboxSweeper,
     maxRunningSandboxesPerUser,
+    isE2bFull,
     reserveSandboxSlot,
     SANDBOX_IDLE_PAUSE_MS,
+    SandboxBusyError,
+    takeIdleComputers,
     touchSandboxActivity,
 } from '../../src/sandbox-limits'
 
@@ -82,6 +85,74 @@ describe('sandbox limits (#624 part 4)', () => {
             // Intentionally swallowed: test cleanup fallback
         })
         await fresh.$disconnect()
+    })
+
+    describe('the whole E2B account (L1)', () => {
+        const liveOnAccount = () =>
+            prisma.session.count({ where: { sandboxStatus: { in: ['RUNNING', 'STARTING'] } } })
+
+        it('a full account pauses the idle computer used longest ago (L1-C)', async () => {
+            await clearSessions()
+            const idle = await createRunning(new Date('2000-01-01T00:00:00Z'), 'acct-idle')
+            const next = await prisma.session.create({ data: { userId, title: 'acct-next' } })
+
+            const { toPause } = await reserveSandboxSlot({
+                userId,
+                sessionId: next.id,
+                maxOnAccount: await liveOnAccount(),
+            })
+
+            expect(toPause).toEqual([{ sessionId: idle.id, vmId: idle.vmId }])
+            expect(await sandboxOf(idle.id)).toBe('PAUSED')
+            expect(await sandboxOf(next.id)).toBe('STARTING')
+        })
+
+        it('with every computer working it throws SANDBOX_BUSY and claims nothing (L1-B)', async () => {
+            await clearSessions()
+            const working = await createRunning(minutesAgo(1), 'acct-working', 'RUNNING')
+            const next = await prisma.session.create({ data: { userId, title: 'acct-wait' } })
+
+            const error = await reserveSandboxSlot({
+                userId,
+                sessionId: next.id,
+                maxOnAccount: 1,
+            }).catch((e: unknown) => e)
+
+            expect(error).toBeInstanceOf(SandboxBusyError)
+            expect((error as SandboxBusyError).fromCount).toBe(true)
+            expect(isE2bFull(error)).toBe(true)
+            expect(await sandboxOf(working.id)).toBe('RUNNING')
+            expect(await sandboxOf(next.id)).toBeNull()
+        })
+
+        it('no cap set: the account is not counted', async () => {
+            await clearSessions()
+            const next = await prisma.session.create({ data: { userId, title: 'acct-free' } })
+            const { toPause } = await reserveSandboxSlot({
+                userId,
+                sessionId: next.id,
+                maxOnAccount: 0,
+            })
+            expect(toPause).toEqual([])
+            expect(await sandboxOf(next.id)).toBe('STARTING')
+        })
+
+        it('takeIdleComputers marks the oldest idle computer paused for a refusal from E2B', async () => {
+            await clearSessions()
+            const idle = await createRunning(new Date('2000-01-02T00:00:00Z'), 'take-idle')
+            await createRunning(minutesAgo(1), 'take-busy', 'RUNNING')
+            const taken = await takeIdleComputers({ count: 1, excludeSessionId: 'none' })
+            expect(taken).toEqual([{ sessionId: idle.id, vmId: idle.vmId }])
+            expect(await sandboxOf(idle.id)).toBe('PAUSED')
+        })
+
+        it('reads a RateLimitError from E2B as a full account', () => {
+            const e2bError = Object.assign(new Error('Rate limit exceeded'), {
+                name: 'RateLimitError',
+            })
+            expect(isE2bFull(e2bError)).toBe(true)
+            expect(isE2bFull(new Error('boom'))).toBe(false)
+        })
     })
 
     it('allows 10 running sandboxes per user', () => {

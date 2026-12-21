@@ -414,16 +414,19 @@ const updateSandboxSettings = async (data: UpdateSandboxSettings) => {
 }
 
 /**
- * The daily archive job (#637): archives the sessions of users with archiveAfterDays set
- * that were not updated for that many days. Pinned sessions and sessions with a running
- * sandbox stay. Nothing is deleted.
+ * The daily archive job (#637): archives the sessions not updated for archiveAfterDays of
+ * their user (1, 7 or 15 days). Pinned sessions and sessions with a running sandbox stay.
+ * The computer of an archived session is deleted after its work is pushed (E1-A); the
+ * session and its chat stay.
  */
 const archiveInactiveSessions = async (data: ArchiveInactiveSessions) => {
     const { now = new Date() } = data
-    const userIds = await settingRepository.archiveInactiveSessions(now)
+    const sessions = await settingRepository.archiveInactiveSessions(now)
+    const userIds = Array.from(new Set(sessions.map((session) => session.userId)))
     // an archived session leaves the recent list
     await Promise.all(userIds.map((userId) => sessionService.invalidateRecentSessions({ userId })))
-    return { users: userIds.length }
+    const { queued } = await sessionService.deleteSessionComputers({ sessions })
+    return { users: userIds.length, sessions: sessions.length, computers: queued }
 }
 
 export const settingService = {

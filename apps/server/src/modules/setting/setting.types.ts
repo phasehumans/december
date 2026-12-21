@@ -131,8 +131,7 @@ export type UpdatePreferences = {
 /** the sandbox settings of a user (#637) */
 export type SandboxSettings = {
     idleStopMinutes: 10 | 30 | 60
-    // null: never archive
-    archiveAfterDays: 7 | 30 | null
+    archiveAfterDays: 1 | 7 | 15
 }
 
 export type GetSandboxSettings = {
@@ -143,7 +142,7 @@ export type UpdateSandboxSettings = {
     userId: string
     settings: {
         idleStopMinutes?: 10 | 30 | 60
-        archiveAfterDays?: 7 | 30 | null
+        archiveAfterDays?: 1 | 7 | 15
     }
 }
 

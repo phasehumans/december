@@ -282,7 +282,8 @@ const getGitlabConnectUrl = (returnPath?: string) => {
     return `${getApiBaseUrl()}/integrations/gitlab/start?redirect=${encodeURIComponent(path)}`
 }
 
-const getGithubConnectUrl = () => {
+/** `add`: a connected user picks more repositories on GitHub (G1-A) */
+const getGithubConnectUrl = (mode?: 'add') => {
     const origin =
         typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
             ? window.location.origin
@@ -294,7 +295,8 @@ const getGithubConnectUrl = () => {
     const redirectPath = origin ? `${origin}${currentPath}` : currentPath
     // the server signs in with GitHub first: an app that is already installed is linked at
     // once, and the install page opens only when there is nothing to link
-    return `${getApiBaseUrl()}/githubapp/connect?returnUrl=${encodeURIComponent(redirectPath)}`
+    const add = mode === 'add' ? '&mode=add' : ''
+    return `${getApiBaseUrl()}/githubapp/connect?returnUrl=${encodeURIComponent(redirectPath)}${add}`
 }
 
 const submitFeedback = (data: {

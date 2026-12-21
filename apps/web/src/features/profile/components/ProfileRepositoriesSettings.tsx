@@ -1,5 +1,5 @@
 import { RotateCw } from 'lucide-react'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { ProfileRepositoriesSkeleton } from './ProfileSettingsSkeleton'
@@ -12,7 +12,7 @@ import {
 } from './settingsStyles'
 
 import { SearchInput } from '@/features/connections/components/ConnectionsUi'
-import { type GithubRepo } from '@/features/profile/api/profile'
+import { profileAPI, type GithubRepo } from '@/features/profile/api/profile'
 import {
     repoKey,
     useConnectedRepos,
@@ -151,6 +151,26 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
         setSearchParams(next, { replace: true })
     }, [searchParams, setSearchParams])
 
+    // Add from GitHub (G1-A): the install's page on GitHub opens in a new tab, and the list
+    // loads again when the user comes back to this one
+    const wentToGithub = useRef(false)
+    const refetchRepos = reposQuery.refetch
+    useEffect(() => {
+        const onFocus = () => {
+            if (!wentToGithub.current) return
+            wentToGithub.current = false
+            void refetchRepos()
+        }
+        window.addEventListener('focus', onFocus)
+        return () => window.removeEventListener('focus', onFocus)
+    }, [refetchRepos])
+    const addFromGithub = () => {
+        wentToGithub.current = true
+        const opened = window.open(profileAPI.getGithubConnectUrl('add'), '_blank', 'noopener')
+        // a blocked new tab: go in this one
+        if (!opened) window.location.href = profileAPI.getGithubConnectUrl('add')
+    }
+
     const anyConnected = isGithubConnected
     const query = searchQuery.trim().toLowerCase()
     const shownRepos = reposQuery.repos.filter((repo) => matchesSearch(repo, query))
@@ -190,7 +210,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                 <RepoNoteLine
                     key={`unavailable-${account}`}
                     text={`Repositories of ${account} could not load.`}
-                    action={{ label: 'Add from GitHub', onClick: onConnectGithub }}
+                    action={{ label: 'Add from GitHub', onClick: addFromGithub }}
                 />
             )
         }
@@ -252,7 +272,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                     {isGithubConnected && (
                         <button
                             type="button"
-                            onClick={onConnectGithub}
+                            onClick={addFromGithub}
                             className={outlineButtonClass}
                         >
                             Add from GitHub
@@ -316,7 +336,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                                 {isGithubConnected && (
                                     <button
                                         type="button"
-                                        onClick={onConnectGithub}
+                                        onClick={addFromGithub}
                                         className={`${toolbarOutlineButtonClass} flex-1 md:flex-initial`}
                                     >
                                         Add from GitHub

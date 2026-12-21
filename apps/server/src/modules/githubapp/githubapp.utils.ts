@@ -232,6 +232,28 @@ export const toInstallUrl = (returnUrl: string): string => {
     return `https://github.com/apps/${appName}/installations/new?state=${encodeURIComponent(returnUrl)}`
 }
 
+/**
+ * Add from GitHub (G1-A): the GitHub page where the user picks the repositories of their
+ * install. Several installs: the install page, which lists every account with Configure
+ */
+export const toInstallSettingsUrl = (data: {
+    installs: Array<{
+        installationId: string
+        accountType: string | null
+        accountLogin: string | null
+    }>
+    returnUrl: string
+}): string => {
+    const { installs, returnUrl } = data
+    const only = installs.length === 1 ? installs[0] : null
+    if (!only) return toInstallUrl(returnUrl)
+    const id = encodeURIComponent(only.installationId)
+    if (only.accountType === 'Organization' && only.accountLogin) {
+        return `https://github.com/organizations/${encodeURIComponent(only.accountLogin)}/settings/installations/${id}`
+    }
+    return `https://github.com/settings/installations/${id}`
+}
+
 // what Connect GitHub does after the sign-in: back to the page when an install got linked,
 // the install page when there is nothing new to link
 export const toLinkOutcome = (data: ToLinkOutcome): LinkOutcome => {

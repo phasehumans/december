@@ -12,6 +12,7 @@ import {
     resolveInstallReturnUrl,
     signConnectState,
     toConnectCallbackUrl,
+    toInstallSettingsUrl,
     toInstallUrl,
     toGithubActivity,
     toInstallProblem,
@@ -96,6 +97,14 @@ const startConnect = asyncHandler(async (req: Request, res: Response) => {
     const userId: string | undefined = (req as any).user?.userId
     const requested = typeof req.query.returnUrl === 'string' ? req.query.returnUrl : ''
     const returnUrl = resolveInstallReturnUrl({ returnUrl: requested || '/settings/repositories' })
+
+    // Add from GitHub (G1-A): a user with an install picks repositories on GitHub at once
+    if (userId && req.query.mode === 'add') {
+        const installs = await githubAppService.listUserInstalls({ userId })
+        if (installs.length > 0) {
+            return res.redirect(toInstallSettingsUrl({ installs, returnUrl }))
+        }
+    }
 
     if (!userId || !env.GITHUB_CLIENT_ID) {
         return res.redirect(toInstallUrl(returnUrl))

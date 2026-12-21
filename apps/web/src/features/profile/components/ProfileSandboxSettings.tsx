@@ -55,7 +55,7 @@ export const STOPPED_HIDE_MS = 2 * 60 * 1000
 const pick = <T extends string>(...pairs: [T, string][]) =>
     pairs.map(([value, label]) => ({ value, label }))
 const IDLE = pick(['10', '10 min'], ['30', '30 min'], ['60', '1 hour'])
-const ARCHIVE = pick(['7', '7 days'], ['30', '30 days'], ['never', 'Never'])
+const ARCHIVE = pick(['1', '1 day'], ['7', '7 days'], ['15', '15 days'])
 const SIZE = pick(['standard', 'Standard'], ['large', 'Large'])
 
 type IdleChoice = (typeof IDLE)[number]['value']
@@ -377,10 +377,7 @@ export const ProfileSandboxSettings: React.FC = () => {
                 </div>
             )
         }
-        const archiveValue: ArchiveChoice =
-            settings.archiveAfterDays === null
-                ? 'never'
-                : (String(settings.archiveAfterDays) as ArchiveChoice)
+        const archiveValue = String(settings.archiveAfterDays) as ArchiveChoice
         return (
             <div className={sectionBoxClass}>
                 <SettingsRow label="Stop when idle for" hint={errorFor('idleStopMinutes')}>
@@ -403,10 +400,7 @@ export const ProfileSandboxSettings: React.FC = () => {
                         value={archiveValue}
                         onChange={(value) => {
                             if (value === archiveValue) return
-                            save.mutate({
-                                archiveAfterDays:
-                                    value === 'never' ? null : (Number(value) as ArchiveAfterDays),
-                            })
+                            save.mutate({ archiveAfterDays: Number(value) as ArchiveAfterDays })
                         }}
                     />
                 </SettingsRow>

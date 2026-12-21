@@ -1,8 +1,7 @@
 import { apiRequest } from '@/shared/api/client'
 
 export type IdleStopMinutes = 10 | 30 | 60
-/** null: never archive */
-export type ArchiveAfterDays = 7 | 30 | null
+export type ArchiveAfterDays = 1 | 7 | 15
 
 export type SandboxSettings = {
     idleStopMinutes: IdleStopMinutes

@@ -55,7 +55,9 @@ export const toPreferences = (value: unknown): Partial<Preferences> | null => {
     return Object.keys(saved).length > 0 ? saved : null
 }
 
-const ARCHIVE_AFTER_DAYS = [7, 30] as const
+const ARCHIVE_AFTER_DAYS = [1, 7, 15] as const
+// the archive time of a user who did not choose one
+export const DEFAULT_ARCHIVE_AFTER_DAYS = 7
 
 /** the saved sandbox settings of a user; a value that is not a choice becomes the default */
 export const toSandboxSettings = (data: {
@@ -66,5 +68,7 @@ export const toSandboxSettings = (data: {
     idleStopMinutes:
         IDLE_STOP_MINUTES.find((value) => value === data.idleStopMinutes) ??
         toIdleStopMinutes(env.SANDBOX_IDLE_STOP_MINUTES),
-    archiveAfterDays: ARCHIVE_AFTER_DAYS.find((value) => value === data.archiveAfterDays) ?? null,
+    archiveAfterDays:
+        ARCHIVE_AFTER_DAYS.find((value) => value === data.archiveAfterDays) ??
+        DEFAULT_ARCHIVE_AFTER_DAYS,
 })

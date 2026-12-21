@@ -60,10 +60,10 @@ model User {
   // the code of this user's invite link (#638). empty until the user first reads the link
   referralCode           String?       @unique
   // sandbox settings (#637): the sandbox is paused after this many minutes with no activity
-  // (10, 30 or 60), and sessions not updated for archiveAfterDays (7 or 30) are archived.
-  // null means never archive
+  // (10, 30 or 60), and sessions not updated for archiveAfterDays (1, 7 or 15) are archived,
+  // and their computer is deleted (the work is pushed to the task branch first)
   idleStopMinutes        Int           @default(10)
-  archiveAfterDays       Int?
+  archiveAfterDays       Int           @default(7)
 
   notifications       Notification[]
   authSessions        AuthSession[]

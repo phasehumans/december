@@ -145,6 +145,12 @@ export const describeRunError = (error: string, facts: RunErrorFacts = {}): RunE
                 actions: ['retry'],
                 raw,
             }
+        case 'SANDBOX_BUSY':
+            return {
+                title: 'All computers are busy',
+                detail: 'December is at capacity. Your prompt is saved.',
+                actions: ['retry'],
+            }
         case 'OVERLOADED':
             return {
                 title: 'The model provider is busy',

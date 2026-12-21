@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { prisma } from '@december/database'
 import {
+    e2bEnvTag,
     createRepoInstallationToken,
     DEFAULT_SESSION_RUN_CONFIG,
     deriveTitleFromPrompt,
@@ -62,7 +63,12 @@ import { cliDispatcher } from '../cli/cli.dispatcher'
 import { machineService } from '../machine/machine.service'
 import { notificationService } from '../notification/notification.service'
 import { platformService } from '../platform/platform.service'
-import { executeSandboxCommand, writeSandboxFile } from '../platform/platform.utils'
+import {
+    executeSandboxCommand,
+    killE2bComputer,
+    listE2bComputers,
+    writeSandboxFile,
+} from '../platform/platform.utils'
 import { runtimeService } from '../runtime/runtime.service'
 import { usageService } from '../usage/usage.service'
 
@@ -151,6 +157,9 @@ import type {
     DeleteAllSessions,
     StopAllSessions,
     PurgeExpiredSessions,
+    DeleteSessionComputers,
+    DeleteIdleComputers,
+    SweepStrayComputers,
     QueueSandboxStops,
     EndSessionRuns,
     DisconnectSession,
@@ -990,6 +999,9 @@ const archiveSession = async (data: ArchiveSession) => {
         pinnedAt: null,
         updatedAt: existing.updatedAt,
     })
+    // E1-A: its computer goes too, after the work is pushed (not on a merge: a new PR in the
+    // same session keeps it)
+    await deleteSessionComputers({ sessions: [existing] })
     await invalidateUserRecentSessions(userId)
     return updated
 }
@@ -1498,6 +1510,78 @@ const endSessionRuns = async (data: EndSessionRuns) => {
 
 const LIVE_SANDBOX_STATUSES = new Set(['STARTING', 'RUNNING', 'PAUSED'])
 
+/**
+ * Deletes the computers of these sessions and keeps the sessions (E1-A): the worker pushes
+ * the work to the task branch first, and the next prompt starts a new computer with it.
+ * A computer whose agent works, or that starts, is left alone. Never throws: a stop that
+ * cannot be queued is tried again by the next daily sweep
+ */
+const deleteSessionComputers = async (data: DeleteSessionComputers) => {
+    const { sessions } = data
+    let queued = 0
+    for (const session of sessions) {
+        if (!session.vmId) continue
+        if (
+            session.sandboxStatus !== null &&
+            !['PAUSED', 'RUNNING'].includes(session.sandboxStatus)
+        )
+            continue
+        if (session.vmStatus && WORKING_VM_STATUSES.has(session.vmStatus)) continue
+        try {
+            await enqueueJob('sandbox_control', {
+                taskType: 'sandbox_control',
+                action: 'stop',
+                sessionId: session.id,
+                sandboxId: session.vmId,
+                backup: true,
+            })
+            queued++
+        } catch (error) {
+            console.warn(`[Session] could not queue the computer delete of ${session.id}:`, error)
+        }
+    }
+    return { queued }
+}
+
+// a computer this new may not be saved on its session yet
+const STRAY_GRACE_MS = 60 * 60 * 1000
+
+/**
+ * E3, the daily sweep: deletes computers on E2B with this env's tag that no session holds
+ * (the session was deleted, or a newer computer took its place). Computers of another env
+ * on the same E2B key, and untagged ones, are never touched here
+ */
+const sweepStrayComputers = async (data: SweepStrayComputers) => {
+    const { now = new Date(), tag = e2bEnvTag() } = data
+    const computers = (await listE2bComputers({ tag })).filter(
+        (computer) => now.getTime() - computer.startedAt.getTime() > STRAY_GRACE_MS
+    )
+    const owned = new Set(
+        await sessionRepository.findOwnedVmIds(computers.map((computer) => computer.sandboxId))
+    )
+    let deleted = 0
+    for (const computer of computers) {
+        if (owned.has(computer.sandboxId)) continue
+        try {
+            await killE2bComputer(computer.sandboxId)
+            deleted++
+        } catch (error) {
+            console.warn(`[Session] could not delete stray computer ${computer.sandboxId}:`, error)
+        }
+    }
+    return { checked: computers.length, deleted }
+}
+
+/**
+ * The daily sweep: a paused computer with no activity for IDLE_COMPUTER_DELETE_DAYS is
+ * deleted, archived, pinned or merged alike. Its session stays
+ */
+const deleteIdleComputers = async (data: DeleteIdleComputers) => {
+    const { before, limit = 500 } = data
+    const sessions = await sessionRepository.findSessionsWithIdleComputer(before, limit)
+    return deleteSessionComputers({ sessions })
+}
+
 // every session of the user (#636): stop the sandboxes first, then delete
 // queues a stop for each live sandbox of these sessions. throws when a stop cannot be queued
 const queueSandboxStops = async (data: QueueSandboxStops) => {
@@ -1555,14 +1639,17 @@ const purgeExpiredSessions = async (data: PurgeExpiredSessions) => {
     // ids that failed this run: the next batch skips them, so the loop ends
     const failed = new Set<string>()
     for (;;) {
-        const ids = (
-            await sessionRepository.findSessionIdsUpdatedBefore(before, batchSize + failed.size)
-        ).filter((id) => !failed.has(id))
-        if (ids.length === 0) break
+        const sessions = (
+            await sessionRepository.findSessionsUpdatedBefore(before, batchSize + failed.size)
+        ).filter((session) => !failed.has(session.id))
+        if (sessions.length === 0) break
 
         const removed: string[] = []
-        for (const sessionId of ids) {
+        for (const session of sessions) {
+            const sessionId = session.id
             try {
+                // E2: the computer goes first, or it stays on E2B with nothing to find it by
+                await queueSandboxStops({ sessions: [session] })
                 await deletePrefix(sessionPrefix(sessionId))
                 removed.push(sessionId)
             } catch (error) {
@@ -3404,6 +3491,9 @@ export const sessionService = {
     deleteAllSessions,
     stopAllSessions,
     purgeExpiredSessions,
+    deleteSessionComputers,
+    deleteIdleComputers,
+    sweepStrayComputers,
     disconnectSession,
     proxyPreview,
     streamSearchResponse,

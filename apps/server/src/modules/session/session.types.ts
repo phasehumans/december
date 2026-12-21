@@ -464,6 +464,30 @@ export type StopAllSessions = {
     userId: string
 }
 
+export type SessionComputer = {
+    id: string
+    vmId: string | null
+    sandboxStatus: string | null
+    vmStatus?: string | null
+}
+
+export type DeleteSessionComputers = {
+    sessions: SessionComputer[]
+}
+
+export type DeleteIdleComputers = {
+    // computers with no activity since this date go
+    before: Date
+    // how many one sweep queues
+    limit?: number
+}
+
+export type SweepStrayComputers = {
+    now?: Date
+    // the env tag to sweep; this server's own by default
+    tag?: string
+}
+
 export type PurgeExpiredSessions = {
     // sessions last changed before this date go
     before: Date

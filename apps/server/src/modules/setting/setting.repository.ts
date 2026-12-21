@@ -153,7 +153,7 @@ async function findSandboxSettings(userId: string) {
 
 async function updateSandboxSettings(
     userId: string,
-    settings: { idleStopMinutes?: number; archiveAfterDays?: number | null }
+    settings: { idleStopMinutes?: number; archiveAfterDays?: number }
 ) {
     return prisma.user.update({
         where: { id: userId },
@@ -163,25 +163,31 @@ async function updateSandboxSettings(
 }
 
 /**
- * Archives the sessions of users with archiveAfterDays set that were not updated for that
- * many days, are not pinned and have no sandbox that runs or starts. Returns the ids of
- * the users with a changed session.
+ * Archives the sessions that were not updated for archiveAfterDays of their user, are not
+ * pinned and have no sandbox that runs or starts. Returns the archived sessions.
  */
-async function archiveInactiveSessions(now: Date): Promise<string[]> {
+async function archiveInactiveSessions(now: Date) {
     // raw SQL, like the other archive paths: updatedAt stays, so the list order and the
     // 30 day delete of the daily sweep do not change
-    const rows = await prisma.$queryRaw<Array<{ userId: string }>>`
+    return prisma.$queryRaw<
+        Array<{
+            id: string
+            userId: string
+            vmId: string | null
+            sandboxStatus: string | null
+            vmStatus: string | null
+        }>
+    >`
         UPDATE "Session" s
         SET "isArchived" = true
         FROM "User" u
         WHERE s."userId" = u."id"
-            AND u."archiveAfterDays" IS NOT NULL
             AND s."isArchived" = false
             AND s."pinnedAt" IS NULL
             AND (s."sandboxStatus" IS NULL OR s."sandboxStatus" NOT IN ('RUNNING', 'STARTING'))
             AND s."updatedAt" < ${now}::timestamp - (u."archiveAfterDays" * INTERVAL '1 day')
-        RETURNING s."userId"`
-    return Array.from(new Set(rows.map((row) => row.userId)))
+        RETURNING s."id", s."userId", s."vmId", s."sandboxStatus"::text AS "sandboxStatus",
+            s."vmStatus"::text AS "vmStatus"`
 }
 
 async function findOnboardingSource(id: string) {

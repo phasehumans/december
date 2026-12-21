@@ -285,7 +285,9 @@ export const billingRepository = {
             WITH e AS (
                 SELECT "sessionId", "createdAt", "model", "billingSource",
                        "totalTokens", "costInCents",
-                       metadata->>'cliSessionTitle' AS "cliTitle",
+                       -- a deleted session keeps its name on its calls (U3)
+                       COALESCE(metadata->>'cliSessionTitle', metadata->>'sessionTitle') AS "cliTitle",
+                       metadata->>'deletedSessionId' AS "deletedId",
                        metadata->>'type' AS "type",
                        metadata->>'subagentId' AS "subagentId",
                        CASE WHEN metadata->>'calls' ~ '^[0-9]+$'
@@ -297,6 +299,7 @@ export const billingRepository = {
                        ) AS "kind",
                        CASE
                            WHEN "sessionId" IS NOT NULL THEN 'session'
+                           WHEN metadata->>'deletedSessionId' IS NOT NULL THEN 'deleted'
                            WHEN metadata->>'cliSessionId' IS NOT NULL THEN 'cli'
                            WHEN metadata->>'type' IS NOT NULL THEN 'daily'
                            WHEN metadata->>'requestedModel' IS NOT NULL THEN 'terminal'
@@ -311,6 +314,7 @@ export const billingRepository = {
                 SELECT *,
                        CASE "source"
                            WHEN 'session' THEN 's:' || "sessionId"
+                           WHEN 'deleted' THEN 'x:' || "deletedId"
                            WHEN 'cli' THEN 'c:' || "cliSessionId"
                            WHEN 'daily' THEN 'd:' || "type" || ':' || "day"
                            ELSE "source" || ':' || "day"
@@ -371,6 +375,7 @@ export const billingRepository = {
         const rows = await prisma.$queryRaw<Array<{ total: number }>>`
             SELECT COUNT(DISTINCT CASE
                        WHEN "sessionId" IS NOT NULL THEN 's:' || "sessionId"
+                       WHEN metadata->>'deletedSessionId' IS NOT NULL THEN 'x:' || (metadata->>'deletedSessionId')
                        WHEN metadata->>'cliSessionId' IS NOT NULL THEN 'c:' || (metadata->>'cliSessionId')
                        ELSE COALESCE(metadata->>'type', CASE WHEN metadata->>'requestedModel' IS NOT NULL THEN 'terminal' ELSE 'other' END)
                             || ':' || ${usageDaySql(days)}
@@ -384,10 +389,12 @@ export const billingRepository = {
     /** session titles for the grouped list, by id */
     async findSessionTitles(sessionIds: string[]) {
         if (sessionIds.length === 0) return []
-        return prisma.session.findMany({
+        // U2: a session with no message opens empty, so its row has no link
+        const rows = await prisma.session.findMany({
             where: { id: { in: sessionIds } },
-            select: { id: true, title: true },
+            select: { id: true, title: true, messages: { select: { id: true }, take: 1 } },
         })
+        return rows.map(({ messages, ...row }) => ({ ...row, canOpen: messages.length > 0 }))
     },
 
     /** the events of a csv export, newest first, with no more than `limit` rows */
