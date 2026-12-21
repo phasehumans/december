@@ -41,10 +41,10 @@ const StepDot: React.FC<{ state: StepState }> = ({ state }) => (
     <span
         aria-hidden="true"
         data-step-state={state}
-        // MO1: a live dot has a soft ring, and fades to its end colour in 300 ms
+        // a live dot is plain blue (no ring, no pulse), and fades to its end colour in 300 ms
         className={cn(
             'h-[6px] w-[6px] shrink-0 rounded-full transition-colors duration-300 motion-reduce:transition-none',
-            state === 'live' && 'bg-[#87B2F4] step-dot-live',
+            state === 'live' && 'bg-[#87B2F4]',
             state === 'failed' && 'bg-[#F87171]',
             state === 'done' && 'bg-[#5E5D5C]'
         )}

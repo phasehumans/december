@@ -317,7 +317,8 @@ describe('runs of the same command in the chat (CP2-B)', () => {
         )
         const dot = screen.getByTestId('repeat-step-row').querySelector('[data-step-state]')!
         expect(dot.getAttribute('data-step-state')).toBe('live')
-        expect(dot.className).toContain('step-dot-live')
+        expect(dot.className).toContain('bg-[#87B2F4]')
+        expect(dot.className).not.toContain('animate')
         expect(screen.getByTestId('repeat-step-row').textContent).toContain('Running')
     })
 })

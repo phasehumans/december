@@ -20,6 +20,7 @@ import { AppErrorBoundary } from './features/errors/components/AppErrorBoundary'
 import { InviteAccept } from './features/profile/components/InviteAccept'
 import { isTeamsEnabled } from './features/profile/lib/teams'
 import { getWebUrl } from './shared/config/env'
+import { seedParentEntry } from './shared/lib/seedParentEntry'
 import { QueryProvider } from './shared/providers/query-provider'
 
 // the pop-out computer page carries the whole computer screen; most visits never open it
@@ -52,6 +53,9 @@ const DeviceActivateRedirect: React.FC = () => {
     const { search } = useLocation()
     return <Navigate to={`/activate${search}`} replace />
 }
+
+// phones: a session or settings link opened on its own gets its list behind it (B3-A)
+seedParentEntry()
 
 const elem = document.getElementById('root')!
 const app = (

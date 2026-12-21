@@ -10,6 +10,7 @@ import type { SidebarProps } from '@/features/navigation/types'
 import { useAppStore } from '@/app/store'
 import { getViewForPath } from '@/app/types'
 import { useRunningSessions } from '@/features/sessions/hooks/useSessions'
+import { WaitlistTag } from '@/features/supercrew/components/WaitlistParts'
 import { openSuperCrew } from '@/features/supercrew/lib/open'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
@@ -340,11 +341,7 @@ const Sidebar: React.FC<
                                             {item.label}
                                         </span>
                                     </div>
-                                    {item.id === 'supercrew' && (
-                                        <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
-                                            Soon
-                                        </span>
-                                    )}
+                                    {item.id === 'supercrew' && <WaitlistTag />}
                                 </button>
                             )
                             if (item.id !== 'new') return row

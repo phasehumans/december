@@ -7,6 +7,8 @@ import { useSuperCrewWaitlist } from '../hooks/useSuperCrewWaitlist'
 import { SUPER_CREW_LINE } from '../lib/copy'
 import { openSuperCrew } from '../lib/open'
 
+import { JoinWaitlistButton } from './WaitlistParts'
+
 import { useAppStore } from '@/app/store'
 import { useCornerCardHeight } from '@/features/announcements/hooks/useCornerCardHeight'
 import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
@@ -129,10 +131,11 @@ export const SuperCrewCard: React.FC = () => {
                             <span className="text-[12.5px] font-medium text-[#EDEDED] truncate">
                                 Super Crew
                             </span>
-                            <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4 shrink-0">
-                                Soon
-                            </span>
                         </div>
+                        {/* W-C: one tap joins; once joined the button below says so */}
+                        {isAuthenticated && !joined && (
+                            <JoinWaitlistButton testId="supercrew-card" className="-my-[3px]" />
+                        )}
                         <CloseButton
                             onClick={() => setIsOpen(false)}
                             className="-my-[3px] -mr-1 outline-none"

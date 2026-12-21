@@ -260,11 +260,11 @@ describe('with the preview flag on, each part on sample values shows the Demo pi
         expect(shows('Demo')).toBe(false)
     })
 
-    test('home: Super Crew has no sample data, so it keeps "Soon" and gets no Demo pill', async () => {
+    test('home: Super Crew has no sample data, so it says "Join waitlist" and gets no Demo pill', async () => {
         page(<HomeTabs />)
 
         const crew = await screen.findByRole('tab', { name: /Super Crew/ })
-        expect(within(crew).queryByText('Soon') !== null).toBe(true)
+        expect(await within(crew).findByText('Join waitlist')).toBeTruthy()
         expect(shows('Demo')).toBe(false)
     })
 })
@@ -366,11 +366,11 @@ describe('with the preview flag off, the same parts show nothing or "Soon"', () 
         expect(shows('Demo')).toBe(false)
     })
 
-    test('home: Super Crew says "Soon"', async () => {
+    test('home: Super Crew says "Join waitlist"', async () => {
         page(<HomeTabs />)
 
         const crew = await screen.findByRole('tab', { name: /Super Crew/ })
-        expect(within(crew).queryByText('Soon') !== null).toBe(true)
+        expect(await within(crew).findByText('Join waitlist')).toBeTruthy()
         expect(shows('Demo')).toBe(false)
     })
 })

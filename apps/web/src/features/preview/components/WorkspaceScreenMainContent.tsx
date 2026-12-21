@@ -226,13 +226,12 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     }, [])
 
     // a pull request row, a chat row or the /diff command asked for a tab. on a phone the
-    // phone tabs show Changes, Artifacts, the Editor and the Terminal, so they take those
-    // requests
+    // phone tabs show every view (P-A: Pull requests too), so they take all requests
     React.useEffect(() => {
         const applyRequest = () => {
             const requested = peekWorkspaceTabRequest()
             if (!requested) return
-            if (requested !== 'pull_requests' && readIsPhone()) return
+            if (readIsPhone()) return
             // the Chat tab is a phone tab: on a desktop the chat is always beside
             if (requested === 'chat') {
                 clearWorkspaceTabRequest()

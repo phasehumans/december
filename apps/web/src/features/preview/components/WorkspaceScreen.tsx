@@ -77,7 +77,8 @@ const MOBILE_WORKSPACE_TABS: Record<MobileWorkspaceTab, { label: string }> = {
     desktop: { label: 'Computer' },
     editor: { label: 'Editor' },
     shell: { label: 'Terminal' },
-    pull_requests: { label: 'Pull requests' },
+    // P-A2: short, so the row fits a phone
+    pull_requests: { label: 'PR' },
 }
 
 /** how long a hidden workspace panel takes to leave (WK2-B); the chat widens in the same time */
@@ -493,12 +494,21 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const realPullRequest = realPullRequestOf(storedPullRequest, currentSession)
     const mobilePrUrl = realPullRequest?.url ?? null
     const mobilePrLabel = mobilePrUrl ? `#${realPullRequest?.number}` : null
-    // T1-A: the PR tab is always there, "Pull requests" with the count of the session's
-    // pull requests (T2-B)
+    // P-A: the PR tab is added from "+", and shows by itself once the session has a pull
+    // request, with their count (T2-B)
     const prListQuery = useSessionPullRequests(projectId || undefined)
     const pullRequestCount = pullRequestListOf(prListQuery.data, storedPullRequest).length
     usePrefetchPullRequest(projectId || undefined, pullRequestCount > 0)
-    const shownMobileTabs = mobileTabs.map((tab) =>
+    const hasPullRequestTab = mobileTabs.some(({ id }) => id === 'pull_requests')
+    const autoPullRequestTab = pullRequestCount > 0 && !hasPullRequestTab
+    const shownAddableTabs = autoPullRequestTab
+        ? mobileAddableTabs.filter((id) => id !== 'pull_requests')
+        : mobileAddableTabs
+    const shownMobileTabs = (
+        autoPullRequestTab
+            ? [...mobileTabs, { id: 'pull_requests' as const, count: null }]
+            : mobileTabs
+    ).map((tab) =>
         tab.id === 'pull_requests'
             ? { ...tab, count: pullRequestCount > 0 ? String(pullRequestCount) : null }
             : tab
@@ -688,7 +698,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                         // AS1-B: a tap on Computer only shows it (a paused computer shows Resume)
                         onSelect={setMobileActiveTab}
                         addedTabs={mobileAddedTabs}
-                        addableTabs={mobileAddableTabs}
+                        addableTabs={shownAddableTabs}
                         onAdd={addMobileTab}
                         onRemove={removeMobileTab}
                         // the Chat tab gets the dot too while the agent works and another tab shows

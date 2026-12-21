@@ -58,20 +58,6 @@
     }
 }
 
-/* MO1: the dot of a step at work has a soft ring */
-@keyframes stepDotRing {
-    0% {
-        box-shadow: 0 0 0 0 rgba(135, 178, 244, 0.55);
-    }
-    70%,
-    100% {
-        box-shadow: 0 0 0 5px rgba(135, 178, 244, 0);
-    }
-}
-.step-dot-live {
-    animation: stepDotRing 1.6s ease-out infinite;
-}
-
 /* MO5: a button of the chat gives under a press */
 .btn-press {
     transition:
@@ -596,7 +582,6 @@ body,
     .animate-count-in,
     .animate-card-rise,
     .animate-step-picture-in,
-    .step-dot-live,
     .land-tint,
     [data-reply][data-streaming] > * {
         animation: none;

@@ -101,6 +101,10 @@ const pricingPlans = [
     <!-- Center Chassis (1152px wide, framed with clean line borders) -->
     <div class="relative z-10 mx-auto max-w-[1152px] border-x border-transparent lg:border-[#cbd5e1] bg-white">
       
+      <!-- Phones: the hero and the video fill at least the first screen (screen less the 3rem
+           navbar), so the "From a task to a merged pull request" heading starts below the fold on
+           every phone height. The extra space goes under the video. sm and up are not changed. -->
+      <div class="max-sm:min-h-[calc(100svh-3rem)]">
       <!-- Hero Section -->
       <!-- overflow-x-clip keeps the dither inside the side rails -->
       <section class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12">
@@ -124,9 +128,9 @@ const pricingPlans = [
           </span>
         </h1>
 
-        <!-- Super Crew in one line. From sm up: name, the seven faces close together, a short line, Soon.
-             Phones have less room: the name, five faces, "team of agents" and Soon -->
-        <div data-dither-hole="box" class="mt-4 sm:mt-5 flex items-center justify-center gap-1.5 sm:gap-3 font-mono text-[11.5px] sm:text-[14px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:20px] sm:[--face:26px]">
+        <!-- Super Crew in one line, above Get Started. From sm up: name, the seven faces close together,
+             a short line. Phones: the name, all seven faces (smaller, closer) and "team of agents" -->
+        <div data-dither-hole="box" class="mt-4 sm:mt-5 flex items-center justify-center gap-1 sm:gap-3 font-mono text-[11px] sm:text-[14px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:18px] sm:[--face:26px]">
           <span>Super Crew</span>
           <span class="inline-flex items-center" role="img" aria-label="The agents of the Super Crew">
             {[0, 1, 2, 3, 4, 5, 6].map((i) => (
@@ -134,14 +138,12 @@ const pricingPlans = [
                 class:list={[
                   'inline-block h-[var(--face)] w-[var(--face)] shrink-0 [image-rendering:pixelated]',
                   i > 0 && '-ml-1 sm:-ml-[5px]',
-                  i > 4 && 'max-sm:hidden',
                 ]}
                 style={`background: url(/illustrations/crew-faces.webp) calc(var(--face) * ${-i}) 0 / calc(var(--face) * 7) var(--face);`}
               />
             ))}
           </span>
           <span><span class="hidden sm:inline">your own </span>team of agents</span>
-          <span class="text-[9px] sm:text-[11px] font-normal leading-none text-[#0b63f6] lowercase">Soon</span>
         </div>
 
         <!-- Quick Install Command Bar -->
@@ -346,6 +348,7 @@ const pricingPlans = [
         </button>
       </div>
     </section>
+    </div>
 
     <SectionDivider hideOnMobile />
 

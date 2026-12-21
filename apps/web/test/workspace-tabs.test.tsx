@@ -332,14 +332,13 @@ describe('desktop workspace tabs', () => {
 })
 
 describe('phone tabs', () => {
-    test('Chat, Changes, Artifacts, Computer, PR, with the Changes count; no More, no Plan tab', () => {
+    test('Chat, Changes, Artifacts, Computer, with the Changes count; no PR until added, no Plan tab', () => {
         const { result, rerender } = renderHook(() => useMobileWorkspaceTabs())
         expect(result.current.tabs).toEqual([
             { id: 'chat', count: null },
             { id: 'changes', count: null },
             { id: 'artifacts', count: null },
             { id: 'desktop', count: null },
-            { id: 'pull_requests', count: null },
         ])
 
         act(() => {
@@ -360,7 +359,6 @@ describe('phone tabs', () => {
             { id: 'changes', count: '2' },
             { id: 'artifacts', count: null },
             { id: 'desktop', count: null },
-            { id: 'pull_requests', count: null },
         ])
     })
 
@@ -385,12 +383,13 @@ describe('phone tabs', () => {
         expect(peekWorkspaceTabRequest()).toBe('changes')
     })
 
-    test('a pull request request is not the phone tabs', () => {
+    test('P-A: on a phone a pull request request adds the PR tab and opens it', () => {
         setPhone(true)
         const { result } = renderHook(() => useMobileWorkspaceTabs())
         act(() => requestWorkspaceTab('pull_requests'))
-        expect(result.current.activeTab).toBe('chat')
-        expect(peekWorkspaceTabRequest()).toBe('pull_requests')
+        expect(result.current.activeTab).toBe('pull_requests')
+        expect(result.current.addedTabs).toEqual(['pull_requests'])
+        expect(peekWorkspaceTabRequest()).toBeNull()
     })
 })
 

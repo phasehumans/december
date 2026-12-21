@@ -46,6 +46,7 @@ import {
     SuperCrewSheetHeader,
     superCrewBack,
 } from '@/features/supercrew/components/SuperCrewSheetLevel'
+import { WaitlistTag } from '@/features/supercrew/components/WaitlistParts'
 import { useSuperCrewIntro } from '@/features/supercrew/hooks/useSuperCrewIntro'
 import {
     BottomSheet,
@@ -313,11 +314,7 @@ const MenuLevel: React.FC<
             <SheetRow
                 icon={<Icons.CrewDots className="w-[17px] h-[17px]" />}
                 label="Super Crew"
-                trailing={
-                    <span className="text-[10px] font-medium text-[#8F8E8D] border border-[#383735] rounded-full px-1.5 leading-4">
-                        Soon
-                    </span>
-                }
+                trailing={<WaitlistTag />}
                 active={isSuperCrewActive}
                 // E1-A: Super Crew is a level of this sheet, like Settings
                 onClick={() =>

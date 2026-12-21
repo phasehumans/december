@@ -5,7 +5,6 @@ import { useNavigate } from 'react-router-dom'
 import type { BackendSession } from '@/features/sessions/api/session'
 
 import { useAppStore } from '@/app/store'
-import { SoonTag } from '@/features/home/components/PromptMenus'
 import { requestWorkspaceTab } from '@/features/preview/lib/workspaceTabRequest'
 import {
     PULL_REQUEST_STATE_CLASS,
@@ -25,7 +24,7 @@ import {
 } from '@/features/sessions/hooks/useSessions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
 import { CrewBench } from '@/features/supercrew/components/intro/CrewTable'
-import { useSuperCrewWaitlist } from '@/features/supercrew/hooks/useSuperCrewWaitlist'
+import { JoinWaitlistButton, WaitlistTag } from '@/features/supercrew/components/WaitlistParts'
 import { SUPER_CREW_LINE } from '@/features/supercrew/lib/copy'
 import { openSuperCrew } from '@/features/supercrew/lib/open'
 import { Icons } from '@/shared/components/ui/Icons'
@@ -135,32 +134,6 @@ const LoadingRows: React.FC = () => (
         ))}
     </div>
 )
-
-/** phones: a small Join waitlist on the Super Crew card. it sits above the card's link */
-const PhoneWaitlistButton: React.FC = () => {
-    const { state, isLoading, join } = useSuperCrewWaitlist(true)
-    if (isLoading) return null
-    if (state?.joined)
-        return (
-            <span
-                data-testid="home-supercrew-joined"
-                className="relative z-10 ml-auto shrink-0 border border-transparent py-0.5 text-[11.5px] text-[#8F8E8D]"
-            >
-                On the list
-            </span>
-        )
-    return (
-        <button
-            type="button"
-            data-testid="home-supercrew-join"
-            onClick={() => join.mutate(undefined)}
-            disabled={join.isPending}
-            className="relative z-10 ml-auto shrink-0 rounded-[7px] border border-[#383735] px-2 py-0.5 text-[11.5px] font-medium text-[#D6D5C9] hover:bg-[#262626] transition-colors outline-none cursor-pointer disabled:opacity-60 focus-visible:bg-[#262626]"
-        >
-            {join.isError ? 'Try again' : 'Join waitlist'}
-        </button>
-    )
-}
 
 const LoadError: React.FC<{ what: string; onRetry: () => void }> = ({ what, onRetry }) => (
     <div className="flex items-center gap-2.5 px-1.5 py-3 text-[12.5px] text-[#8F8E8D]">
@@ -302,7 +275,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                         {count}
                                     </span>
                                 )}
-                                {item.id === 'super-crew' && <SoonTag />}
+                                {item.id === 'super-crew' && <WaitlistTag />}
                             </button>
                         )
                     })}
@@ -437,8 +410,8 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                         Super Crew
                                     </span>
                                 </button>
-                                <SoonTag />
-                                {isPhone && isAuthenticated && <PhoneWaitlistButton />}
+                                {/* W-C: the card joins in one tap, on all sizes */}
+                                {isAuthenticated ? <JoinWaitlistButton /> : <WaitlistTag />}
                             </div>
                             <p className="text-[12px] leading-[1.45] text-[#8F8E8D]">
                                 {SUPER_CREW_LINE}

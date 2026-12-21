@@ -40,7 +40,7 @@ const Dot: React.FC<{ state: StepState }> = ({ state }) => (
         data-step-state={state}
         className={cn(
             'h-[6px] w-[6px] shrink-0 rounded-full transition-colors duration-300 motion-reduce:transition-none',
-            state === 'live' && 'bg-[#87B2F4] step-dot-live',
+            state === 'live' && 'bg-[#87B2F4]',
             state === 'failed' && 'bg-[#F87171]',
             state === 'done' && 'bg-[#5E5D5C]'
         )}
