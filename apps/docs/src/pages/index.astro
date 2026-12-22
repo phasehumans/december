@@ -96,27 +96,47 @@ const pricingPlans = [
   hideHeader={false}
   hideFooter={false}
 >
+  <!-- Signed in (the app's december_logged_in cookie, set for all of trydecember.com): the home
+       page goes straight to the app, before it draws (asked for on 22 Dec 2026). Only this page:
+       the docs, blog and legal pages do not move. /?home shows the page anyway, for the rest of
+       the tab's visit. Search engines have no cookie and see the page. The app clears the
+       cookie when it finds the session gone, so the two never send each other back and forth.
+       The old redirect (removed in #626) sent a visitor whose cookie outlived the session to
+       /signup: ?from=site tells the app to send such a visitor back here instead.
+       data-astro-rerun: it runs again when the site's own links lead back here -->
+  <script slot="head" is:inline data-astro-rerun define:vars={{ appUrl }}>
+    try {
+      if (new URLSearchParams(location.search).has('home')) {
+        sessionStorage.setItem('december-show-home', '1');
+      } else if (
+        !sessionStorage.getItem('december-show-home') &&
+        document.cookie.split(';').some((part) => part.trim() === 'december_logged_in=1')
+      ) {
+        location.replace(`${appUrl}/?from=site`);
+      }
+    } catch (error) {
+      // Intentionally ignored: with storage or cookies blocked, the page shows as usual
+    }
+  </script>
   <!-- Page Blueprint Chassis: 1152px wide column with side rails on desktop -->
   <div class="relative w-full overflow-x-clip">
     <!-- Center Chassis (1152px wide, framed with clean line borders) -->
     <div class="relative z-10 mx-auto max-w-[1152px] border-x border-transparent lg:border-[#cbd5e1] bg-white">
       
-      <!-- Phones: the hero and the video fill at least the first screen (screen less the 3rem
-           navbar), so the "From a task to a merged pull request" heading starts below the fold on
-           every phone height. The headline grows with the screen and the extra space is shared evenly
-           inside the hero, so the video ends just above the bottom edge. sm and up are not changed. -->
-      <div class="max-sm:min-h-[calc(100svh-3rem)] max-sm:flex max-sm:flex-col">
+      <!-- Phones: the hero and the video have fixed gaps and the page flows on, so the "From a task to
+           a merged pull request" heading may show on the first screen (decided 22 Dec 2026, R2-B: good
+           spacing first, no full-screen hero). 44 px under the navbar, 20 px to the crew row, 28 px to
+           Get Started, 24 px to the logos, 36 px to the video. sm and up are not changed. -->
       <!-- Hero Section -->
       <!-- overflow-x-clip keeps the dither inside the side rails -->
-      <section class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12 max-sm:flex-1 max-sm:flex max-sm:flex-col">
+      <section class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12">
         <HeroDither />
         <!-- First screen: from lg up the hero is the viewport height less two navbar heights (2 x 3rem).
              The navbar takes one at the top, and the divider under the hero sits one navbar height above
              the bottom edge. So the hero reads as a framed box (navbar line, side rails, divider) between
              two bands of the same height, and the demo below starts after the fold. On tablets the hero keeps its
-             natural height. On phones it grows to fill the first screen (see the wrapper above), and the
-             spare room sits above the headline and under the logos row, not between the install bar and the logos. -->
-        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center max-sm:flex-1 max-sm:justify-center py-6 sm:pt-10 sm:pb-8 lg:pb-24">
+             natural height, and so do phones (see the note above). -->
+        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-11 pb-0 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
         <!-- Headline -->
@@ -132,7 +152,7 @@ const pricingPlans = [
 
         <!-- Super Crew in one line, above Get Started. From sm up: name, the seven faces close together,
              a short line. Phones: the name, all seven faces (smaller, closer) and "team of agents" -->
-        <div data-dither-hole="box" class="mt-[clamp(16px,2.4svh,24px)] sm:mt-4 flex items-center justify-center gap-1 sm:gap-2.5 font-mono text-[12px] sm:text-[15px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:20px] sm:[--face:30px]">
+        <div data-dither-hole="box" class="mt-5 sm:mt-4 flex items-center justify-center gap-1 sm:gap-2.5 font-mono text-[12px] sm:text-[15px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:20px] sm:[--face:30px]">
           <span>Super Crew</span>
           <span class="inline-flex items-center" role="img" aria-label="The agents of the Super Crew">
             {[0, 1, 2, 3, 4, 5, 6].map((i) => (
@@ -149,7 +169,7 @@ const pricingPlans = [
         </div>
 
         <!-- Quick Install Command Bar -->
-        <div class="mt-[clamp(28px,4svh,40px)] sm:mt-7 w-full max-w-[400px] sm:max-w-[540px] mx-auto">
+        <div class="mt-7 w-full max-w-[400px] sm:max-w-[540px] mx-auto">
           <!-- Mobile-only Cloud Sandbox Primary CTA (above the script bar) -->
           <div class="sm:hidden mb-3">
             <a
@@ -306,7 +326,7 @@ const pricingPlans = [
     <SectionDivider hideOnMobile />
 
     <!-- Demo Section (below the fold, seen on scroll) -->
-    <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 pt-0 pb-5 sm:pb-8 sm:pt-8 lg:py-12">
+    <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 pt-9 pb-5 sm:pb-8 sm:pt-8 lg:py-12">
       <div class="hidden sm:block w-full mb-8">
         <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
           See December ship a real change.
@@ -350,7 +370,6 @@ const pricingPlans = [
         </button>
       </div>
     </section>
-    </div>
 
     <SectionDivider hideOnMobile />
 

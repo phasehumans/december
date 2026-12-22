@@ -1,6 +1,6 @@
 ---
-// Hero "Use models from" strip on phones (below sm): every provider that takes your own key
-// (lib/byok-providers.ts, the list of the pricing tiles) in one row that moves to the left
+// Hero "Use models from" strip on phones (below sm): the providers that take your own key, one per logo
+// (landingProviders in lib/byok-providers.ts, the list of the pricing tiles) in one row that moves to the left
 // and loops for ever. From sm up the strip shows its static logos and this row is hidden.
 //
 // The loop: the track holds the list two times, and moves from 0 to -50% of its width, so the
@@ -14,7 +14,7 @@
 //
 // Screen readers get the names one time: the first copy has the name of each provider, the
 // second copy is aria-hidden.
-import { byokProviders } from '../lib/byok-providers';
+import { landingProviders } from '../lib/byok-providers';
 import ProviderMark from './ProviderMark.astro';
 ---
 
@@ -25,7 +25,7 @@ import ProviderMark from './ProviderMark.astro';
         class="provider-marquee-copy flex shrink-0 items-center gap-4 pr-4"
         aria-hidden={copy === 1 ? 'true' : undefined}
       >
-        {byokProviders.map((provider) => (
+        {landingProviders.map((provider) => (
           <li title={provider.name} class="inline-flex items-center shrink-0 text-[#090a0f]">
             {provider.logo ? (
               <ProviderMark logo={provider.logo} class="w-4 h-4 shrink-0" idSuffix={`marquee-${copy}`} />

@@ -24,6 +24,7 @@ import { sessionAPI } from '@/features/sessions/api/session'
 import { useSessionController } from '@/features/sessions/hooks/useSessionController'
 import { sessionDetailKey } from '@/features/sessions/lib/sessionDetailCache'
 import { ApiError } from '@/shared/api/client'
+import { getWebUrl } from '@/shared/config/env'
 import { NEW_SESSION_REQUEST_EVENT, OPEN_SESSION_EVENT } from '@/shared/lib/appEvents'
 import { resetUserQueryCache } from '@/shared/lib/query-cache'
 import {
@@ -31,6 +32,7 @@ import {
     hasLoggedInCookie,
     setLoggedInCookie,
 } from '@/shared/utils/logged-in-cookie'
+import { cameFromSiteRedirect } from '@/shared/utils/site-redirect'
 
 /** true when a polled preview status shows nothing new (the time it was read aside) */
 export const isSamePreviewStatus = (
@@ -117,6 +119,12 @@ export const useAppController = () => {
                 // If 401 Unauthorized, visitor has no session or is unauthenticated
                 if (error instanceof ApiError && error.status === 401) {
                     clearLoggedInCookie()
+                    // the site sent this visitor here on a cookie that outlived the session:
+                    // back to the site, which now shows its page (not /signup)
+                    if (cameFromSiteRedirect()) {
+                        window.location.replace(getWebUrl())
+                        return
+                    }
                     // the saved copies were the signed-out account's: they go too
                     if (isOptimistic) resetUserQueryCache(queryClient)
                     if (isMounted) setIsAuthenticated(false)

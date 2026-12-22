@@ -58,6 +58,8 @@ const canonical = canonicalUrl ?? `https://trydecember.com${Astro.url.pathname.r
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Scripts a page needs before anything draws, e.g. the home page's signed-in redirect -->
+    <slot name="head" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/favicon.png" />

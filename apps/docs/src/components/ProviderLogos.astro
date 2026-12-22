@@ -1,6 +1,6 @@
 ---
-// Pricing section: one tile with the logo of each provider that takes your own key
-// (lib/byok-providers.ts), under the price cards. Tiles only, by the owner's choice
+// Pricing section: one tile with the logo of each provider that takes your own key, one tile per
+// logo (landingProviders in lib/byok-providers.ts), under the price cards. Tiles only, by the owner's choice
 // (10 Dec 2026): no box around them, no label, no text and no names. Each logo is in its brand
 // colours (decided 12 Dec 2026), drawn by ProviderMark. A mark that is black in the brand takes
 // the dark text colour of the tile.
@@ -16,18 +16,19 @@
 // style of the Plugins and MCP servers links under the tools (asked for on 13 Dec 2026).
 // Each copy of a logo gives its gradients their own ids (idSuffix), so no id is on the page two
 // times.
-import { byokProviders, type ByokProvider } from '../lib/byok-providers';
+import { landingProviders, type ByokProvider } from '../lib/byok-providers';
 import LogoTooltip from './LogoTooltip.astro';
 import ProviderMark from './ProviderMark.astro';
 
 const detailOf = (provider: ByokProvider) =>
   provider.id === 'anthropic' ? 'Your own key or credits' : 'Your own key';
 
-const half = Math.ceil(byokProviders.length / 2);
+const half = Math.ceil(landingProviders.length / 2);
 // wide screens show whole rows of 20 only: the tiles after the last full row are hidden there
-// (asked for on 12 Dec 2026: "remove that extra 2 providers icon"); tablets and phones show all
-const wideRowsEnd = Math.floor(byokProviders.length / 20) * 20;
-const phoneRows = [byokProviders.slice(0, half), byokProviders.slice(half)];
+// (asked for on 12 Dec 2026: "remove that extra 2 providers icon"); tablets and phones show all.
+// 22 Dec 2026: four rows were tried and the user kept three rows
+const wideRowsEnd = Math.floor(landingProviders.length / 20) * 20;
+const phoneRows = [landingProviders.slice(0, half), landingProviders.slice(half)];
 ---
 
 <ul
@@ -35,7 +36,7 @@ const phoneRows = [byokProviders.slice(0, half), byokProviders.slice(half)];
   class="mt-3.5 sm:mt-4 hidden sm:grid grid-cols-14 lg:grid-cols-20 gap-2 text-[#090a0f]"
   data-logo-grid
 >
-  {byokProviders.map((provider, index) => (
+  {landingProviders.map((provider, index) => (
     <li
       data-tip-name={provider.name}
       data-tip-detail={detailOf(provider)}

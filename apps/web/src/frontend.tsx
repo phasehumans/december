@@ -22,6 +22,7 @@ import { isTeamsEnabled } from './features/profile/lib/teams'
 import { getWebUrl } from './shared/config/env'
 import { seedParentEntry } from './shared/lib/seedParentEntry'
 import { QueryProvider } from './shared/providers/query-provider'
+import { takeSiteRedirectMark } from './shared/utils/site-redirect'
 
 // the pop-out computer page carries the whole computer screen; most visits never open it
 const ComputerPage = React.lazy(() =>
@@ -95,6 +96,9 @@ const app = (
         </BrowserRouter>
     </AppErrorBoundary>
 )
+
+// a visit sent from the site's home page: the mark leaves the address before the router reads it
+takeSiteRedirectMark()
 
 if (import.meta.hot) {
     // with hot module reloading, `import.meta.hot.data` is persisted.

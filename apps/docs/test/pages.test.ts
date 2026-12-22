@@ -9,7 +9,7 @@ import { PROVIDER_LOGOS } from '../../../packages/shared/src/provider-logos'
 import { PROVIDER_MENU_ITEMS } from '../../../packages/tui/src/constants/providers'
 import toolLogos from '../../web/src/features/connections/lib/toolLogos.json'
 import { POPULAR_PROVIDER_IDS } from '../../web/src/features/onboarding/providerKeys'
-import { byokProviders } from '../src/lib/byok-providers'
+import { byokProviders, landingProviders } from '../src/lib/byok-providers'
 import {
     headlinesFor,
     recentHeadlines,
@@ -98,13 +98,6 @@ describe('apps/docs page content & layout tests', () => {
             expect(getLandingHtml()).toMatch(
                 /<span data-install-phone-text class="sm:hidden[^"]*">npm install -g @trydecember\/cli<\/span>/
             )
-        })
-
-        it('shows the landing page to everyone, with no redirect to the app', () => {
-            const html = getLandingHtml()
-
-            expect(html).not.toContain('december_logged_in')
-            expect(html).not.toContain('window.location.replace')
         })
 
         it('renders full footer with legal and contact links', () => {
@@ -325,13 +318,13 @@ describe('apps/docs page content & layout tests', () => {
             for (const copy of copies) {
                 // every provider of the pricing tiles, in the same order, each one a logo
                 const names = [...copy.matchAll(/<li title="([^"]*)"/g)].map((match) => match[1])
-                expect(names).toEqual(byokProviders.map((provider) => asPageText(provider.name)))
+                expect(names).toEqual(landingProviders.map((provider) => asPageText(provider.name)))
                 expect(copy.match(/<li title="[^"]*"[^>]*>\s*<svg/g)?.length).toBe(
-                    byokProviders.length
+                    landingProviders.length
                 )
             }
             // screen readers get each name one time, not two
-            for (const provider of byokProviders) {
+            for (const provider of landingProviders) {
                 const name = asPageText(provider.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
                 const srName = new RegExp(`<span class="sr-only"[^>]*>${name}</span>`)
                 expect(copies[0]).toMatch(srName)
@@ -341,7 +334,7 @@ describe('apps/docs page content & layout tests', () => {
             // the logos are in their brand colours, like the pricing tiles: each copy has every
             // colour and gradient of the data
             for (const copy of copies) {
-                for (const provider of byokProviders) {
+                for (const provider of landingProviders) {
                     for (const path of provider.logo?.paths ?? []) {
                         if (path.fill && !path.fill.startsWith('url(')) {
                             expect(copy).toContain(`fill="${path.fill}"`)
@@ -354,7 +347,7 @@ describe('apps/docs page content & layout tests', () => {
             const ids = [...html.matchAll(/<(?:linear|radial)Gradient[^>]* id="([^"]+)"/g)].map(
                 (match) => match[1]
             )
-            const gradientCount = byokProviders.reduce(
+            const gradientCount = landingProviders.reduce(
                 (count, provider) => count + (provider.logo?.gradients?.length ?? 0),
                 0
             )
@@ -540,15 +533,15 @@ describe('apps/docs page content & layout tests', () => {
             const gridHtml = sectionHtml.slice(gridStart, sectionHtml.indexOf('</ul>', gridStart))
             expect(gridHtml).not.toContain(' title="')
             expect(sectionHtml).toContain('data-logo-tip')
-            expect(gridHtml.match(/<li data-tip-name="/g)?.length).toBe(byokProviders.length)
+            expect(gridHtml.match(/<li data-tip-name="/g)?.length).toBe(landingProviders.length)
             // wide screens show whole rows of 20 only: the tiles after the last full row are hidden there
             const tiles = gridHtml.split('<li data-tip-name="').slice(1)
-            const wideRowsEnd = Math.floor(byokProviders.length / 20) * 20
+            const wideRowsEnd = Math.floor(landingProviders.length / 20) * 20
             tiles.forEach((tile, index) => {
                 const head = tile.slice(0, tile.indexOf('>'))
                 expect(head.includes('lg:hidden')).toBe(index >= wideRowsEnd)
             })
-            for (const provider of byokProviders) {
+            for (const provider of landingProviders) {
                 const detail =
                     provider.id === 'anthropic' ? 'Your own key or credits' : 'Your own key'
                 expect(gridHtml).toContain(
@@ -570,7 +563,7 @@ describe('apps/docs page content & layout tests', () => {
                 byokProviders.filter((provider) => !provider.logo).map((provider) => provider.id)
             ).toEqual([])
             expect(gridHtml.match(/<li data-tip-name="[^"]*"[^>]*>\s*<svg/g)?.length).toBe(
-                byokProviders.length
+                landingProviders.length
             )
         })
 
@@ -590,7 +583,11 @@ describe('apps/docs page content & layout tests', () => {
             expect(copies.length).toBe(4)
             for (const [index, copy] of copies.entries()) {
                 expect(copy[1].includes('aria-hidden="true"')).toBe(index % 2 === 1)
-                expect(copy[2].match(/<li /g)?.length).toBe(byokProviders.length / 2)
+                // the first row has the extra logo when the count is odd
+                const half = Math.ceil(landingProviders.length / 2)
+                expect(copy[2].match(/<li /g)?.length).toBe(
+                    index < 2 ? half : landingProviders.length - half
+                )
             }
             const names = copies
                 .filter((copy) => !copy[1].includes('aria-hidden'))
@@ -599,13 +596,35 @@ describe('apps/docs page content & layout tests', () => {
                         (m) => m[1]
                     )
                 )
-            expect(names).toEqual(byokProviders.map((provider) => asPageText(provider.name)))
+            expect(names).toEqual(landingProviders.map((provider) => asPageText(provider.name)))
             expect(marqueeHtml.match(/logo-marquee-track [^"]*logo-marquee-reverse/g)?.length).toBe(
                 1
             )
             // no gradient id is on the page two times
             const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
             expect(ids.length).toBe(new Set(ids).size)
+        })
+
+        it('shows each provider logo one time on the landing page: plans and regions of one company share it', () => {
+            const marks = landingProviders.map((provider) =>
+                JSON.stringify(provider.logo?.paths.map((path) => path.d))
+            )
+            expect(new Set(marks).size).toBe(marks.length)
+            // the first provider of each logo stays, in the order of the full list
+            expect(landingProviders.map((provider) => provider.id)).toEqual(
+                byokProviders
+                    .filter((provider) => landingProviders.includes(provider))
+                    .map((provider) => provider.id)
+            )
+            for (const id of [
+                'moonshot-cn',
+                'minimax-cn',
+                'bigmodel-coding-plan',
+                'xiaomi-token-plan',
+            ]) {
+                expect(landingProviders.some((provider) => provider.id === id)).toBe(false)
+            }
+            expect(landingProviders.some((provider) => provider.id === 'moonshot')).toBe(true)
         })
 
         it('keeps a provider logo only for a provider of the list, as brand colours and plain path data', () => {
@@ -971,7 +990,52 @@ describe('apps/docs page content & layout tests', () => {
             ])
         })
 
-        it('answers five questions in the FAQ, the last one about training on your code, and gives the same list to search engines', () => {
+        it('sends a signed-in visitor from the home page to the app, unless ?home asks for the page', () => {
+            const html = getLandingHtml()
+            const script = html.match(/<script data-astro-rerun>([\s\S]*?)<\/script>/)?.[1] ?? ''
+            // in the head, so it runs before the page draws
+            expect(html.indexOf('december_logged_in')).toBeGreaterThan(0)
+            expect(html.indexOf('december_logged_in')).toBeLessThan(html.indexOf('</head>'))
+
+            const run = (cookie: string, search: string, stored: Record<string, string> = {}) => {
+                const replaced: string[] = []
+                const storage = {
+                    getItem: (key: string) => stored[key] ?? null,
+                    setItem: (key: string, value: string) => {
+                        stored[key] = value
+                    },
+                }
+                new Function('location', 'document', 'sessionStorage', script)(
+                    { search, replace: (url: string) => replaced.push(url) },
+                    { cookie },
+                    storage
+                )
+                return { replaced, stored }
+            }
+
+            // ?from=site: with a cookie that outlived the session, the app sends the visitor back
+            expect(run('a=1; december_logged_in=1', '').replaced).toEqual([
+                'https://app.trydecember.com/?from=site',
+            ])
+            expect(run('', '').replaced).toEqual([])
+            expect(run('december_logged_in=0', '').replaced).toEqual([])
+            // ?home shows the page, and the rest of the tab's visit stays on the site
+            const withHome = run('december_logged_in=1', '?home')
+            expect(withHome.replaced).toEqual([])
+            expect(withHome.stored['december-show-home']).toBe('1')
+            expect(run('december_logged_in=1', '', { 'december-show-home': '1' }).replaced).toEqual(
+                []
+            )
+
+            // only the home page moves: the docs, blog and legal pages do not
+            for (const page of ['docs/index.html', 'blog/index.html', 'privacy/index.html']) {
+                expect(readFileSync(join(distDir, page), 'utf-8')).not.toContain(
+                    'december_logged_in'
+                )
+            }
+        })
+
+        it('answers five questions in the FAQ, the last one about privacy and training, and gives the same list to search engines', () => {
             const html = getLandingHtml()
             const faqHtml = html.slice(
                 html.indexOf('id="faq"'),
@@ -983,13 +1047,14 @@ describe('apps/docs page content & layout tests', () => {
                 (node) => node['@type'] === 'FAQPage'
             )
 
-            // 20 Dec 2026: "What is December's computer?" added as the second question
-            expect(landingFaq.length).toBe(6)
-            expect(landingFaq.at(-1)?.question).toBe('Does December train on my code?')
+            // 22 Dec 2026: five questions; the training answer is part of the privacy one
+            expect(landingFaq.length).toBe(5)
+            expect(landingFaq.at(-1)?.question).toBe('Does my code leave my machine?')
             for (const entry of landingFaq) {
                 expect(faqHtml).toContain(asPageText(entry.question))
             }
-            expect(faqHtml).toContain('>06<')
+            expect(faqHtml).toContain('>05<')
+            expect(faqHtml).not.toContain('>06<')
             expect(faqHtml).toContain(
                 'December does not use your code, your prompts, or your repositories to train models.'
             )

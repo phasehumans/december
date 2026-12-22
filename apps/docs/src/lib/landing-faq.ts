@@ -1,4 +1,4 @@
-// Landing page FAQ. The visible FAQ and the FAQPage structured data both read this list,
+// Landing page FAQ: five questions (22 Dec 2026). The visible FAQ and the FAQPage structured data both read this list,
 // so Google always sees exactly the questions that are on the page.
 // In answers, `backticks` mark inline code.
 
@@ -47,15 +47,8 @@ export const landingFaq: FaqEntry[] = [
         answer: [
             'Only to the model provider you pick. December runs on your machine, and with your own keys, requests go straight from your machine to your provider.',
             "Nothing goes through December's servers unless you sign in with December Cloud.",
-        ],
-    },
-    {
-        // the privacy page says the same: "We Do Not Train On Your Code"
-        label: 'Training',
-        question: 'Does December train on my code?',
-        answer: [
-            'No. December does not use your code, your prompts, or your repositories to train models.',
-            'With your own keys or your own plan, the terms of your model provider apply to the requests.',
+            // the privacy page says the same: "We Do Not Train On Your Code"
+            'December does not use your code, your prompts, or your repositories to train models.',
         ],
     },
 ]

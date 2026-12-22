@@ -36,3 +36,19 @@ export interface ByokProvider {
 export const byokProviders: ByokProvider[] = sortProviders(
     PROVIDER_MENU_ITEMS.map((item) => ({ id: item.value, name: item.label }))
 ).map((provider) => ({ ...provider, logo: PROVIDER_LOGOS[provider.id] ?? null }))
+
+/**
+ * The providers on the landing page (hero strip and pricing tiles): one per logo. Plans and
+ * regions of one company (Moonshot AI China, Zhipu AI Coding Plan, ...) have the same mark, so
+ * only the first of them in the list shows there (asked for on 22 Dec 2026). The docs keep
+ * the full list.
+ */
+const logoKey = (logo: ProviderLogo) => JSON.stringify(logo.paths.map((path) => path.d))
+
+export const landingProviders: ByokProvider[] = byokProviders.filter((provider, index) => {
+    if (!provider.logo) return true
+    const key = logoKey(provider.logo)
+    return !byokProviders
+        .slice(0, index)
+        .some((earlier) => earlier.logo && logoKey(earlier.logo) === key)
+})

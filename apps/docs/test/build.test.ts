@@ -50,8 +50,10 @@ describe('apps/docs static build verification', () => {
         expect(indexHtml).toContain('https://app.trydecember.com')
         expect(indexHtml).toContain('https://app.trydecember.com/signup')
 
-        // no sign-in redirect: a stale december_logged_in cookie sent visitors to /signup
-        expect(indexHtml).not.toContain('december_logged_in')
+        // signed in, the home page goes to the app (22 Dec 2026). The old redirect (#626) sent a
+        // stale december_logged_in cookie to /signup: ?from=site lets the app send it back here
+        expect(indexHtml).toContain('december_logged_in=1')
+        expect(indexHtml).toContain('/?from=site')
     })
 
     it('docs overview page contains documentation layout and links to subsections', () => {
