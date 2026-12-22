@@ -285,12 +285,15 @@ describe('anthropicWebSearch', () => {
         expect(body.tool_choice).toBeUndefined()
         expect(body.thinking).toBeUndefined()
         expect(options.signal).toBe(controller.signal)
+        // the model and the search count go with the tokens, for the usage row
         expect(usage).toEqual([
             {
                 promptTokens: 9000,
                 completionTokens: 300,
                 cacheCreationInputTokens: undefined,
                 cacheReadInputTokens: undefined,
+                model: 'claude-sonnet-5-5',
+                webSearches: 1,
             },
         ])
     })
@@ -589,6 +592,9 @@ describe('anthropicProvider.webSearch', () => {
                 cacheCreationInputTokens: undefined,
                 cacheReadInputTokens: undefined,
                 promptTokensExcludeCache: true,
+                kind: 'search',
+                model: 'claude-sonnet-5-5',
+                webSearches: 1,
             },
             {
                 type: 'usage',
@@ -835,7 +841,12 @@ describe('geminiWebSearch', () => {
         expect(typeof calls[0].config.systemInstruction).toBe('string')
         // the pages the search read are input tokens, the thoughts are output tokens
         expect(usage).toEqual([
-            { promptTokens: 5040, completionTokens: 180, cacheReadInputTokens: undefined },
+            {
+                promptTokens: 5040,
+                completionTokens: 180,
+                cacheReadInputTokens: undefined,
+                model: 'gemini-3.8-flash',
+            },
         ])
     })
 
@@ -861,7 +872,12 @@ describe('geminiWebSearch', () => {
             })
         ).rejects.toThrow('Gemini answered without a Google search.')
         expect(usage).toEqual([
-            { promptTokens: 30, completionTokens: 4, cacheReadInputTokens: undefined },
+            {
+                promptTokens: 30,
+                completionTokens: 4,
+                cacheReadInputTokens: undefined,
+                model: 'gemini-3.8-flash',
+            },
         ])
     })
 
@@ -982,7 +998,10 @@ describe('geminiProvider.webSearch', () => {
                 type: 'usage',
                 promptTokens: 5040,
                 completionTokens: 180,
+                cacheCreationInputTokens: undefined,
                 cacheReadInputTokens: undefined,
+                kind: 'search',
+                model: 'gemini-3.8-flash',
             },
             { type: 'usage', promptTokens: 700, completionTokens: 30 },
         ])
