@@ -70,8 +70,9 @@ describe('getModelDetails (bundled models.dev data)', () => {
         expect(getModelDetails('anthropic', 'CLAUDE-OPUS-5')).toEqual(details)
     })
 
-    it('marks the groq models groq no longer serves as deprecated', () => {
-        expect(getModelDetails('groq', 'llama-3.3-70b-versatile')?.deprecated).toBe(true)
+    it('marks the models models.dev lists as deprecated', () => {
+        expect(getModelDetails('mistral', 'mistral-large-2512')?.deprecated).toBe(true)
+        expect(getModelDetails('mistral', 'mistral-small-latest')?.deprecated).toBe(false)
     })
 
     it('returns nothing for unknown models and providers', () => {

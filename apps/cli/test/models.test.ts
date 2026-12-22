@@ -647,26 +647,27 @@ describe('models utils', () => {
             (async () => new Response(JSON.stringify({ data: items }))) as any
 
         it('names models the catalog does not know, keeping names the provider sent', async () => {
+            // mistral-large-2512 is marked deprecated in the bundled models.dev data
             clearProviderModelsCache()
             await fetchLiveProviderModels(
-                'groq',
+                'mistral',
                 'k',
                 undefined,
-                list([{ id: 'openai/gpt-oss-120b' }, { id: 'llama-3.3-70b-versatile' }])
+                list([{ id: 'mistral-small-latest' }, { id: 'mistral-large-2512' }])
             )
-            const models = getProviderModels('groq')
-            const deprecated = models.find((m) => m.value === 'llama-3.3-70b-versatile')
-            expect(deprecated?.label).not.toBe('Llama 3.3 70b Versatile')
+            const models = getProviderModels('mistral')
+            const deprecated = models.find((m) => m.value === 'mistral-large-2512')
+            expect(deprecated?.label).not.toBe('Mistral Large 2512')
             expect(deprecated?.deprecated).toBe(true)
 
             clearProviderModelsCache()
             await fetchLiveProviderModels(
-                'groq',
+                'mistral',
                 'k',
                 undefined,
-                list([{ id: 'llama-3.3-70b-versatile', display_name: 'Groq Llama Name' }])
+                list([{ id: 'mistral-large-2512', display_name: 'Mistral Own Name' }])
             )
-            expect(getProviderModels('groq')[0].label).toBe('Groq Llama Name')
+            expect(getProviderModels('mistral')[0].label).toBe('Mistral Own Name')
         })
 
         it('marks models released within the last 30 days as new', async () => {
