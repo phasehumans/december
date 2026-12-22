@@ -2,7 +2,6 @@ import { screenKeys } from '@december/shared'
 import { describe, expect, it, mock } from 'bun:test'
 
 import {
-    READ_SIZE_COMMAND,
     RECORDINGS_DIR,
     STOP_RECORDING_COMMAND,
     agentShownKey,
@@ -14,6 +13,8 @@ import {
     startRecordingCommand,
 } from '../../src/computer-tool'
 import { readScreenNow } from '../../src/screen-sleep'
+
+import { fakeScreen, isScreenScript } from './computer-fake-screen'
 
 import type { ArtifactStore, NewArtifactRow } from '../../src/artifacts'
 
@@ -80,7 +81,8 @@ const setup = (
     } = {}
 ) => {
     const redis = options.redis ?? fakeRedis()
-    const commands: string[] = []
+    const screen = fakeScreen({ size: () => options.size ?? '' })
+    const { commands } = screen
     const events: Array<Record<string, unknown>> = []
     const reads: string[] = []
     const ensureScreen = mock(async () => undefined)
@@ -88,9 +90,7 @@ const setup = (
     const tool = createComputerTool({
         sessionId: SESSION,
         exec: async (command) => {
-            if (command === READ_SIZE_COMMAND) {
-                return { exitCode: 0, output: options.size ?? '' }
-            }
+            if (isScreenScript(command)) return screen.exec(command)
             commands.push(command)
             return { exitCode: 0, output: options.answer?.(command) ?? '' }
         },
@@ -109,8 +109,11 @@ const setup = (
         newRecordingId: () => RECORDING_ID,
         now: () => new Date('2026-12-13T14:05:02Z'),
     })
-    const run = (input: Record<string, unknown>) =>
-        tool.execute(input as any, { toolCallId: 'call-1' } as any) as any
+    const run = async (input: Record<string, unknown>) => {
+        const result = (await tool.execute(input as any, { toolCallId: 'call-1' } as any)) as any
+        await tool.drainSteps()
+        return result
+    }
     return { run, redis, commands, events, reads, ensureScreen, rows, puts }
 }
 

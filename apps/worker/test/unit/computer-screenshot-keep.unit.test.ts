@@ -1,6 +1,8 @@
 import { describe, expect, it, mock } from 'bun:test'
 
-import { createComputerTool, READ_SIZE_COMMAND } from '../../src/computer-tool'
+import { createComputerTool } from '../../src/computer-tool'
+
+import { fakeScreen } from './computer-fake-screen'
 
 import type { ArtifactStore, NewArtifactRow } from '../../src/artifacts'
 
@@ -56,10 +58,7 @@ const setup = (count = 0) => {
     const { store, rows } = fakeStore(count)
     const tool = createComputerTool({
         sessionId: SESSION,
-        exec: async (command) =>
-            command === READ_SIZE_COMMAND
-                ? { exitCode: 0, output: '' }
-                : { exitCode: 0, output: '' },
+        exec: fakeScreen({ shot: SHOT_BYTES }).exec,
         readBytes: async () => SHOT_BYTES,
         ensureScreen: async () => undefined,
         publish: async (event) => {

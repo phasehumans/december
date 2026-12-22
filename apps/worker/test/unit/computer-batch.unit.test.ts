@@ -1,0 +1,292 @@
+import { screenKeys } from '@december/shared'
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+
+import { COMPUTER_PROMPT_LINE, createComputerTool } from '../../src/computer-tool'
+import { createStepQueue } from '../../src/step-queue'
+
+import { fakeScreen } from './computer-fake-screen'
+
+import type { ComputerToolDeps } from '../../src/computer-tool'
+
+const SESSION = 'sess-batch-1'
+const SHOT = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9])
+
+const setup = (
+    options: Parameters<typeof fakeScreen>[0] = {},
+    deps: Partial<ComputerToolDeps> = {}
+) => {
+    const screen = fakeScreen({ shot: SHOT, ...options })
+    const events: Array<Record<string, unknown>> = []
+    const reads: string[] = []
+    const tool = createComputerTool({
+        sessionId: SESSION,
+        exec: screen.exec,
+        readBytes: async (path) => {
+            reads.push(path)
+            return new Uint8Array([1, 2])
+        },
+        ensureScreen: async () => undefined,
+        publish: async (event) => {
+            events.push(event)
+        },
+        ...deps,
+    })
+    const run = (input: unknown) =>
+        tool.execute(input as any, { toolCallId: 'call-9' } as any) as any
+    return { ...screen, tool, run, events, reads }
+}
+
+afterEach(() => {
+    mock.restore()
+})
+
+const FORM = [
+    { action: 'left_click', x: 10, y: 20 },
+    { action: 'type', text: 'hello' },
+    { action: 'key', keys: 'Return' },
+]
+
+describe('actions: several in one call', () => {
+    it('one command, one screenshot, one step for each action with the picture on the last', async () => {
+        const { run, tool, scripts, commands, events } = setup()
+        const result = await run({ actions: FORM })
+        await tool.drainSteps()
+        expect(scripts).toHaveLength(1)
+        expect(commands).toHaveLength(4)
+        expect(result.text).toBe(
+            "Ran 3 of 3 actions: Clicked at 10, 20. Typed 'hello'. Pressed Return."
+        )
+        expect(result.images).toHaveLength(1)
+        expect(events.map((event) => [event.action, event.hasPicture, event.x])).toEqual([
+            ['left_click', false, 10],
+            ['type', false, undefined],
+            ['key', true, undefined],
+        ])
+        expect(events.every((event) => event.toolCallId === 'call-9')).toBe(true)
+        const times = events.map((event) => event.at as number)
+        expect(times).toEqual([...times].sort((a, b) => a - b))
+        expect(new Set(times).size).toBe(3)
+    })
+
+    it('stops at a failure and says what ran', async () => {
+        const { run, tool, events } = setup({ failOn: 'type' })
+        const result = await run({ actions: FORM })
+        await tool.drainSteps()
+        expect(result.text).toBe(
+            "Ran 1 of 3 actions: Clicked at 10, 20. Stopped at action 2 of 3 (Typed 'hello'): it failed: xdotool: no display. 1 action after it did not run."
+        )
+        expect(result.images).toHaveLength(1)
+        expect(events.map((event) => [event.action, event.hasPicture])).toEqual([
+            ['left_click', true],
+        ])
+    })
+
+    it('stops at a check that does not hold', async () => {
+        const { run } = setup({ failCheckAt: 0 })
+        const result = await run({
+            actions: [{ ...FORM[0], check: { title_contains: 'Open' } }, FORM[1], FORM[2]],
+        })
+        expect(result.text).toBe(
+            'Ran 1 of 3 actions: Clicked at 10, 20. Stopped after action 1 of 3: its check failed: the title of the active window is "Untitled 1", without "Open". 2 actions after it did not run.'
+        )
+    })
+
+    it('stops when the size changes, and the picture is of the new size', async () => {
+        const { run, scripts, commands } = setup({
+            resizeAfter: { index: 0, size: '1600 1000' },
+        })
+        const result = await run({ actions: FORM })
+        expect(scripts).toHaveLength(2)
+        expect(commands.at(-1)).toContain('-resize 1280x800!')
+        expect(commands.some((command) => command.includes('type'))).toBe(false)
+        expect(result.text).toBe(
+            'Ran 1 of 3 actions: Clicked at 10, 20. Stopped after action 1 of 3: the screen changed size. 2 actions after it did not run. The screen is 1280x800.'
+        )
+    })
+
+    it('a bad item stops the call before anything runs', async () => {
+        const { run, scripts } = setup()
+        expect(await run({ actions: [FORM[0]] })).toContain('2 to 8 items')
+        expect(await run({ actions: Array(9).fill(FORM[0]) })).toContain('2 to 8 items')
+        expect(await run({ actions: 'click' })).toContain('2 to 8 items')
+        expect(await run({ actions: [FORM[0], { action: 'left_click' }] })).toStartWith(
+            'Error: action 2: give "x" and "y"'
+        )
+        expect(await run({ actions: [FORM[0], null] })).toStartWith('Error: action 2: "action" is')
+        expect(await run({ actions: [{ action: 'screenshot' }, FORM[0]] })).toContain('at the end')
+        expect(await run({ actions: [FORM[0], { action: 'stop_recording' }] })).toContain(
+            'Call it alone'
+        )
+        expect(await run({ actions: [{ ...FORM[0], check: {} }, FORM[1]] })).toContain('"check"')
+        expect(
+            await run({ actions: [{ ...FORM[0], check: { screen: 'blue' } }, FORM[1]] })
+        ).toContain('"check"')
+        expect(await run({ action: 'screenshot', actions: FORM })).toContain('not both')
+        expect(scripts).toHaveLength(0)
+        // a model that fills every field
+        expect((await run({ action: 'screenshot', actions: [] })).text).toBe('Took a screenshot.')
+    })
+
+    it('a secret goes by its $NAME, and its value is in no text', async () => {
+        const lines: string[] = []
+        spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+            lines.push(args.join(' '))
+        })
+        const { run, commands } = setup({}, { secretEnvs: { TEST_PW: 'hunter22!' } })
+        const result = await run({
+            actions: [
+                { action: 'type', text: '$TEST_PW' },
+                { action: 'type', text: 'hunter22!' },
+                { action: 'wait', seconds: 1 },
+            ],
+        })
+        expect(commands[0]).toContain('xdotool type --delay 12 -- "$TEST_PW"')
+        expect(commands[2]).toBe('sleep 1')
+        expect(result.text).toBe(
+            "Ran 3 of 3 actions: Typed $TEST_PW. Typed '$TEST_PW'. Waited 1 s."
+        )
+        expect(lines.join('\n')).not.toContain('hunter22!')
+        expect(lines.join('\n')).not.toContain('TEST_PW')
+    })
+
+    it('the prompt tells the agent when to use it', () => {
+        expect(COMPUTER_PROMPT_LINE).toContain('in one computer call with actions')
+        expect(COMPUTER_PROMPT_LINE).toContain('Send one action when you must look first.')
+    })
+})
+
+describe('the picture', () => {
+    it('is read from its file when the printed one is not whole', async () => {
+        const { run, reads } = setup({ shotLine: 'shot 20 5000 /9j/4AAA' })
+        const result = await run({ action: 'screenshot' })
+        expect(reads).toEqual(['/tmp/december-computer-shot.jpg'])
+        expect(result.images[0].data).toBe(Buffer.from([1, 2]).toString('base64'))
+    })
+
+    it('a lost sandbox: a screenshot says so, an action throws', async () => {
+        const { run } = setup(
+            {},
+            {
+                exec: async () => {
+                    throw new Error('the sandbox is not connected')
+                },
+            }
+        )
+        expect(await run({ action: 'screenshot' })).toBe(
+            'Took a screenshot. The screenshot failed: the sandbox is not connected'
+        )
+        expect(run({ action: 'left_click', x: 1, y: 1 })).rejects.toThrow('not connected')
+    })
+
+    it('a command that ended early is a failed action, not a done one', async () => {
+        const { run } = setup({}, { exec: async () => ({ exitCode: 137, output: '' }) })
+        expect(await run({ action: 'left_click', x: 1, y: 1 })).toBe(
+            'Error: Clicked at 1, 1 failed: the command ended early (exit code 137)'
+        )
+        expect((await run({ actions: FORM })) as string).toContain('Ran 0 of 3 actions. Stopped')
+    })
+})
+
+describe('one command for a step', () => {
+    it('a second one only when the screen has another size than the saved one', async () => {
+        const values: Record<string, string> = {}
+        const redis = {
+            get: async (key: string) => values[key] ?? null,
+            set: async (key: string, value: string) => {
+                values[key] = value
+            },
+        }
+        const { run, scripts } = setup({ size: () => '1600 1000\n1600x1000 tab 1' }, { redis })
+        await run({ action: 'type', text: 'a' })
+        expect(scripts).toHaveLength(2)
+        expect(values[screenKeys.size(SESSION)]).toContain('1600')
+        await run({ action: 'left_click', x: 5, y: 5 })
+        expect(scripts).toHaveLength(3)
+    })
+
+    it('logs the times of the parts', async () => {
+        const lines: unknown[][] = []
+        spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+            lines.push(args)
+        })
+        const { run } = setup()
+        await run({ action: 'left_click', x: 1, y: 1 })
+        expect(lines[0]![0]).toBe('[ComputerTool] step')
+        expect(JSON.parse(lines[0]![1] as string)).toEqual({
+            sessionId: SESSION,
+            action: 'left_click',
+            actionMs: 5,
+            settleMs: 80,
+            captureMs: 20,
+            totalMs: expect.any(Number),
+            commands: 1,
+        })
+    })
+})
+
+describe('steps are reported in the background', () => {
+    it('the result does not wait; the order stays; drain waits for the last one', async () => {
+        const seen: unknown[] = []
+        let release = () => {}
+        const gate = new Promise<void>((resolve) => {
+            release = resolve
+        })
+        const { run, tool } = setup(
+            {},
+            {
+                publish: async (event) => {
+                    if (seen.length === 0) await gate
+                    seen.push(event.label)
+                },
+            }
+        )
+        await run({ action: 'type', text: 'one' })
+        await run({ action: 'type', text: 'two' })
+        expect(seen).toEqual([])
+        let isDrained = false
+        const drained = tool.drainSteps().then(() => {
+            isDrained = true
+        })
+        await Bun.sleep(5)
+        expect(isDrained).toBe(false)
+        release()
+        await drained
+        expect(seen).toEqual(["Typed 'one'", "Typed 'two'"])
+    })
+
+    it('a report that fails is logged, and the action and the next report go on', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => {})
+        let calls = 0
+        const { run, tool } = setup(
+            {},
+            {
+                publish: async () => {
+                    calls += 1
+                    if (calls === 1) throw new Error('redis is away')
+                },
+            }
+        )
+        expect((await run({ action: 'type', text: 'one' })).text).toBe("Typed 'one'.")
+        await run({ action: 'type', text: 'two' })
+        await tool.drainSteps()
+        expect(calls).toBe(2)
+        expect(warn.mock.calls.some((call) => call.includes('redis is away'))).toBe(true)
+    })
+
+    it('the queue goes on after a task that throws, and drain has a limit', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => {})
+        const queue = createStepQueue('Test')
+        const done: number[] = []
+        queue.add(async () => {
+            throw new Error('no')
+        })
+        queue.add(async () => {
+            done.push(2)
+        })
+        await queue.drain()
+        expect(done).toEqual([2])
+        queue.add(() => new Promise(() => {}))
+        await queue.drain(20)
+        expect(warn.mock.calls.at(-1)?.[0]).toContain('did not end in time')
+    })
+})

@@ -1,6 +1,8 @@
 import { enqueueJob, publishEvent } from '@december/shared/queue'
 
+import { env } from '../../env'
 import { AppError } from '../../shared/appError'
+import { byokService } from '../byok/byok.service'
 import { usageService } from '../usage/usage.service'
 
 import { machineRepository } from './machine.repository'
@@ -11,6 +13,7 @@ import {
     START_FAILED_MESSAGE,
     WORKING_VM_STATUSES,
     hasSandboxSlot,
+    machineWarmKey,
     maxRunningSandboxes,
     noCreditsRefusal,
     refuse,
@@ -20,13 +23,24 @@ import {
 
 import type {
     AssertCanRunMachine,
+    AssertSandboxSlot,
     MachineSessionRef,
     PauseMachineResult,
     PublishSandboxStatus,
     QueueMachineStart,
     QueueResume,
     StartMachineResult,
+    WarmMachine,
+    WarmMachineResult,
 } from './machine.types'
+
+/** at the limit of running computers there must be an idle one to pause */
+const assertSandboxSlot = async (data: AssertSandboxSlot): Promise<void> => {
+    const { userId, sessionId } = data
+    const maxRunning = maxRunningSandboxes()
+    const others = await machineRepository.findOtherLiveSandboxes(userId, sessionId)
+    if (!hasSandboxSlot({ others, maxRunning })) refuse(sandboxLimitRefusal(maxRunning))
+}
 
 /**
  * AS4-A: a computer starts or wakes only when the user can run it. On December credits the
@@ -39,9 +53,7 @@ const assertCanRunMachine = async (data: AssertCanRunMachine): Promise<void> => 
         const hasBalance = await usageService.hasMinimumBalance({ userId, minBalanceInCents: 1 })
         if (!hasBalance) refuse(noCreditsRefusal())
     }
-    const maxRunning = maxRunningSandboxes()
-    const others = await machineRepository.findOtherLiveSandboxes(userId, sessionId)
-    if (!hasSandboxSlot({ others, maxRunning })) refuse(sandboxLimitRefusal(maxRunning))
+    await assertSandboxSlot({ userId, sessionId })
 }
 
 /** the computer events go to every open tab of the session (relayed as `agent_event`) */
@@ -168,10 +180,57 @@ const pauseMachine = async (data: MachineSessionRef): Promise<PauseMachineResult
     return { sessionId, cancelled: true }
 }
 
+/** the checks a new session makes before it starts, for a prompt that is not sent yet */
+const assertCanWarm = async (data: WarmMachine): Promise<void> => {
+    const { userId, billingSource, keyProvider } = data
+    if (billingSource === 'OWN_KEY') {
+        await byokService.assertOwnKeyUsable({ userId, provider: keyProvider })
+    } else {
+        const hasBalance = await usageService.hasMinimumBalance({
+            userId,
+            minBalanceInCents: env.MIN_SESSION_START_BALANCE_IN_CENTS,
+        })
+        if (!hasBalance) refuse(noCreditsRefusal())
+    }
+    await assertSandboxSlot({ userId })
+}
+
+/**
+ * Asks the worker to make a computer ready with the repository while its prompt is typed.
+ * It is a guess that saves time, so nothing that goes wrong here is an error to the user.
+ */
+const warmMachine = async (data: WarmMachine): Promise<WarmMachineResult> => {
+    const { userId, repoUrl, provider, branch } = data
+    if (env.WARM_COMPUTERS === 'off') return { queued: false }
+
+    const key = machineWarmKey(data)
+    let claimed = false
+    try {
+        await assertCanWarm(data)
+        claimed = await machineRepository.claimWarm(key)
+        if (!claimed) return { queued: false }
+        await enqueueJob('sandbox_control', {
+            taskType: 'sandbox_control',
+            action: 'warm',
+            userId,
+            repoUrl,
+            gitProvider: provider,
+            branch,
+        })
+        return { queued: true }
+    } catch (error) {
+        // a refusal (no credits, no key, no free computer) is a plain no
+        if (!(error instanceof AppError)) console.warn('[machine] could not warm:', error)
+        if (claimed) await machineRepository.forgetWarm(key)
+        return { queued: false }
+    }
+}
+
 export const machineService = {
     assertCanRunMachine,
     queueMachineStart,
     queueResume,
     startMachine,
     pauseMachine,
+    warmMachine,
 }

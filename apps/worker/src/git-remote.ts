@@ -184,7 +184,7 @@ export const resolveSessionGit = async (data: {
     userId?: string | null
     provider: GitProviderName
     isGithubRun?: boolean
-}): Promise<{ taskBranch: string; author: CommitIdentity }> => {
+}): Promise<{ taskBranch: string; author: CommitIdentity; branchIsNew?: boolean }> => {
     const { sessionId, userId, provider, isGithubRun } = data
     if (isGithubRun) return githubRunGit(sessionId)
 
@@ -217,6 +217,8 @@ export const resolveSessionGit = async (data: {
         : null
     return {
         taskBranch,
+        // read before the save above: no earlier start of this session had a branch
+        branchIsNew: saved !== null && !saved.prBranch,
         author: pickCommitAuthor({ commitAuthor: settings.commitAuthor, user }).author,
     }
 }

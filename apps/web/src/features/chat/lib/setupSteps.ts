@@ -1,12 +1,12 @@
 import type { MessageBlock } from '@/features/chat/types'
 
 /**
- * The start of a cloud run as the worker tells it (S3): the computer, the clone and the task
- * branch. The worker writes the labels ("Cloned acme/web on main"); the chat shows them as
+ * The start of a cloud run as the worker tells it (S3): the computer, the clone, the task
+ * branch and the setup commands. The worker writes the labels ("Cloned acme/web on main"); the chat shows them as
  * they are. Live only: nothing saves these steps.
  */
 
-export type SetupStepName = 'computer' | 'clone' | 'branch'
+export type SetupStepName = 'computer' | 'clone' | 'branch' | 'install'
 
 export interface SetupStep {
     step: SetupStepName
@@ -15,17 +15,17 @@ export interface SetupStep {
     ms?: number
 }
 
-const STEP_ORDER: SetupStepName[] = ['computer', 'clone', 'branch']
+const STEP_ORDER: SetupStepName[] = ['computer', 'clone', 'branch', 'install']
 
 /** the step from a SetupStep event, or null when the event is not one */
 export const setupStepOf = (data: unknown): SetupStep | null => {
     if (!data || typeof data !== 'object') return null
     const { step, state, label, ms } = data as Record<string, unknown>
-    if (step !== 'computer' && step !== 'clone' && step !== 'branch') return null
+    if (!STEP_ORDER.includes(step as SetupStepName)) return null
     if (state !== 'running' && state !== 'done' && state !== 'failed') return null
     if (typeof label !== 'string' || !label.trim()) return null
     return {
-        step,
+        step: step as SetupStepName,
         state,
         label: label.trim(),
         ...(typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? { ms } : {}),

@@ -1,10 +1,22 @@
+import { getGitProvider } from '@december/shared/git'
+
 import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 
-import type { CheckSandboxSlot, MachineRefusal } from './machine.types'
+import type { CheckSandboxSlot, MachineRefusal, WarmMachine } from './machine.types'
 
 /** an agent is working in the session (Session.vmStatus) */
 export const WORKING_VM_STATUSES = new Set(['PROVISIONING', 'RUNNING'])
+
+/** one computer is made ready for a user, repository and branch in this time */
+export const WARM_TTL_SECONDS = 4 * 60
+
+/** git hosts compare repository names without case, branches with it */
+export const machineWarmKey = (data: WarmMachine): string => {
+    const { userId, repoUrl, provider, branch } = data
+    const path = getGitProvider(provider).parseRepoUrl(repoUrl)?.path ?? repoUrl
+    return `machine_warm:${userId}:${provider}:${path.toLowerCase()}:${branch ?? ''}`
+}
 
 export const SEARCH_HAS_NO_COMPUTER = 'A search session has no computer.'
 export const START_FAILED_MESSAGE = 'Could not start the computer. Try again.'

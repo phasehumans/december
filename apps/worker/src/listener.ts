@@ -57,6 +57,7 @@ import { publishWhenReady, subscribeWhenReady } from './redis-subscriber'
 import { createRunReplay, createSaveQueue } from './run-replay'
 import { moveMessagesToEnd } from './run-steering'
 import { closeStoppedTurn, createInterruptHub } from './run-stop'
+import { runTiming } from './run-timing'
 import { rememberSeenPorts } from './seen-ports'
 import { saveSessionPullRequestRow } from './session-pull-request'
 import { shellQuote as sh } from './shell-quote'
@@ -931,6 +932,8 @@ export async function processGrpcStream(
 
     // the agent's last words: the summary for a pull request, a reply or a review
     let lastAssistantText = ''
+    // F0: the time of the model and of the tools
+    const watchTiming = runTiming.watch(sessionId)
     let runFinished = false
     // the run ended with a stop (#637): no pull request, its work is only backed up
     let runStopped = false
@@ -1096,6 +1099,7 @@ export async function processGrpcStream(
             // a save found the run taken by another worker: this one stops here
             if (saves.fenced()) throw saves.fenced()
             const parsedEvent = JSON.parse(event.data)
+            watchTiming(parsedEvent)
             console.log(
                 `[WORKER LISTENER -> REDIS] Session '${sessionId}' -> Publishing event '${parsedEvent.type || 'unknown'}'`
             )
@@ -1244,6 +1248,8 @@ export async function processGrpcStream(
                         sessionId,
                         stepType: 'TOOL_EXECUTION' as const,
                         opId: toolCallId,
+                        durationMs:
+                            typeof result.durationMs === 'number' ? result.durationMs : null,
                         input: block?.toolInput,
                         output: {
                             exitCode: result.exitCode ?? (result.error ? 1 : 0),
@@ -1332,6 +1338,7 @@ export async function processGrpcStream(
         hasError = true
         console.error(`[WORKER LISTENER] Stream ended for ${sessionId}: ${e?.message || e}`)
     } finally {
+        void runTiming.finish({ sessionId, redis: redisPub })
         await persistTurnMessage(true)
         // S2-A: the run is over and saved: its kept events go
         await replay.clear()

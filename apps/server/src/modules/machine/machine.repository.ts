@@ -10,6 +10,8 @@ import {
 import { redisClient } from '../../config/redis'
 import { AppError } from '../../shared/appError'
 
+import { WARM_TTL_SECONDS } from './machine.utils'
+
 import type {
     LiveSandbox,
     MachineSession,
@@ -47,11 +49,11 @@ async function findMachineSession(
 }
 
 /** the user's other sessions whose computer runs, or started a short while ago */
-async function findOtherLiveSandboxes(userId: string, sessionId: string): Promise<LiveSandbox[]> {
+async function findOtherLiveSandboxes(userId: string, sessionId?: string): Promise<LiveSandbox[]> {
     return prisma.session.findMany({
         where: {
             userId,
-            id: { not: sessionId },
+            ...(sessionId ? { id: { not: sessionId } } : {}),
             OR: [
                 { sandboxStatus: 'RUNNING' },
                 {
@@ -127,6 +129,20 @@ async function requestCancel(sessionId: string): Promise<void> {
     await redis().set(machineCancelKey(sessionId), '1', 'EX', MACHINE_CANCEL_TTL_SECONDS)
 }
 
+/** true for the first warm of this key in the time; false while Redis is away */
+async function claimWarm(key: string): Promise<boolean> {
+    if (!redisReady()) return false
+    return (await redisClient!.set(key, '1', 'EX', WARM_TTL_SECONDS, 'NX')) === 'OK'
+}
+
+/** a warm that could not be queued may be asked for again */
+async function forgetWarm(key: string): Promise<void> {
+    if (!redisReady()) return
+    await redisClient!.del(key).catch((error: unknown) => {
+        console.warn('[machine] could not forget the warm:', error)
+    })
+}
+
 export const machineRepository = {
     findMachineSession,
     findOtherLiveSandboxes,
@@ -136,4 +152,6 @@ export const machineRepository = {
     forgetStartQueued,
     isStartQueued,
     requestCancel,
+    claimWarm,
+    forgetWarm,
 }

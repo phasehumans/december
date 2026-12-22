@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { ProfileRepositoriesSkeleton } from './ProfileSettingsSkeleton'
+import { RepositorySetupModal } from './RepositorySetupModal'
 import { SettingsPageHeader } from './SettingsPageHeader'
 import {
     boxSurfaceClass,
@@ -11,7 +12,7 @@ import {
     toolbarOutlineButtonClass,
 } from './settingsStyles'
 
-import { SearchInput } from '@/features/connections/components/ConnectionsUi'
+import { MoreMenu, SearchInput } from '@/features/connections/components/ConnectionsUi'
 import { profileAPI, type GithubRepo } from '@/features/profile/api/profile'
 import {
     repoKey,
@@ -49,14 +50,18 @@ const matchesSearch = (repo: GithubRepo, query: string) => {
 }
 
 /** one repository card (L1-B): a link to the repository, with no icons and no language */
-const RepoCard: React.FC<{ repo: GithubRepo }> = ({ repo }) => {
+const RepoCard: React.FC<{ repo: GithubRepo; onSetup: (repo: GithubRepo) => void }> = ({
+    repo,
+    onSetup,
+}) => {
     // a gitlab owner can hold subgroups (a/b), so read the fields
     const name = repo.name || repo.fullName
     const owner = repo.owner?.login || repo.fullName
     const href = safeRepoUrl(repo.htmlUrl)
     const body = (
         <>
-            <div className="flex items-start justify-between gap-2">
+            {/* the space on the right is for the menu, which lies over the card */}
+            <div className="flex items-start justify-between gap-2 pr-7">
                 <div className="flex flex-col min-w-0">
                     <span className="text-[13px] font-medium text-white truncate">{name}</span>
                     <span className="text-[11.5px] text-[#8F8E8D] truncate">
@@ -82,19 +87,31 @@ const RepoCard: React.FC<{ repo: GithubRepo }> = ({ repo }) => {
             </div>
         </>
     )
-    const cardClass = `group relative ${boxSurfaceClass} p-3.5 transition-colors duration-200 flex flex-col justify-between min-h-[96px] min-w-0 outline-none`
+    const cardClass = `group relative ${boxSurfaceClass} p-3.5 transition-colors duration-200 flex flex-col justify-between h-full min-h-[96px] min-w-0 outline-none`
 
-    if (!href) return <div className={cardClass}>{body}</div>
     return (
-        <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`${repo.fullName} on ${hostName(repo)}`}
-            className={`${cardClass} hover:bg-[#242424] focus-visible:bg-[#242424] focus-visible:border-[#5A5A5A] cursor-pointer`}
-        >
-            {body}
-        </a>
+        <div className="relative min-w-0">
+            {href ? (
+                <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${repo.fullName} on ${hostName(repo)}`}
+                    className={`${cardClass} hover:bg-[#242424] focus-visible:bg-[#242424] focus-visible:border-[#5A5A5A] cursor-pointer`}
+                >
+                    {body}
+                </a>
+            ) : (
+                <div className={cardClass}>{body}</div>
+            )}
+            {/* outside the link: a button in a link is not valid */}
+            <div className="absolute right-2.5 top-2.5 flex">
+                <MoreMenu
+                    label={`Options for ${repo.fullName}`}
+                    items={[{ label: 'Setup', onClick: () => onSetup(repo) }]}
+                />
+            </div>
+        </div>
     )
 }
 
@@ -135,6 +152,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
     onConnectGithub,
 }) => {
     const [searchQuery, setSearchQuery] = useState('')
+    const [setupRepo, setSetupRepo] = useState<GithubRepo | null>(null)
 
     // GitHub only (RP3): GitLab has no connect, reconnect or repositories on this page
     const reposQuery = useConnectedRepos({ enabled: true, isGithubConnected })
@@ -289,7 +307,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
         return (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {shownRepos.map((repo) => (
-                    <RepoCard key={repoKey(repo)} repo={repo} />
+                    <RepoCard key={repoKey(repo)} repo={repo} onSetup={setSetupRepo} />
                 ))}
             </div>
         )
@@ -362,6 +380,10 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                     )}
                 </div>
             </section>
+
+            {setupRepo && (
+                <RepositorySetupModal repo={setupRepo} onClose={() => setSetupRepo(null)} />
+            )}
         </div>
     )
 }

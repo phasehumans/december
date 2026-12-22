@@ -25,6 +25,8 @@ export interface EnvironmentInfo {
     tree?: string[]
     /** command line tools found on the machine, by name */
     tools?: string[]
+    /** the commands the user saved for the repository, by what they do: setup, test, lint */
+    commands?: Record<string, string>
 }
 
 export const ENVIRONMENT_TREE_MAX_ENTRIES = 200
@@ -107,6 +109,12 @@ export function formatEnvironmentBlock(workspaceDir: string, info?: EnvironmentI
         } else if (search) {
             lines.push(`Search: rg is not installed. Use ${search}.`)
         }
+    }
+    const commands = Object.entries(info?.commands ?? {})
+    if (commands.length > 0) {
+        lines.push(
+            `Commands of this project, saved by the user:\n${commands.map(([name, command]) => `${name}: ${command}`).join('\n')}`
+        )
     }
     if (info?.isGitRepo && info.gitStatus !== undefined) {
         // not trim(): the first column of the first line is part of the status code

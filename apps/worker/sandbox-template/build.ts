@@ -12,8 +12,8 @@ import { Template, defaultBuildLogger } from 'e2b'
 
 import { decemberDevTemplate } from './template'
 
-/** memory of every sandbox made from the template: the desktop and Chromium need this much */
-const DEFAULT_MEMORY_MB = 1024
+/** memory of every sandbox made from the template: the desktop, Chromium and an install (F5) */
+const DEFAULT_MEMORY_MB = 2048
 
 const args = process.argv.slice(2)
 const memoryFlag = args.indexOf('--memory')

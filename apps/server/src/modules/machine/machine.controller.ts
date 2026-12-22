@@ -2,7 +2,7 @@ import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
 
-import { machineParamsSchema } from './machine.schema'
+import { machineParamsSchema, warmMachineSchema } from './machine.schema'
 import { machineService } from './machine.service'
 
 import type { Request, Response } from 'express'
@@ -27,7 +27,15 @@ const pauseMachine = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, 'computer pausing', result)
 })
 
+const warmMachine = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUserId(req)
+    const body = warmMachineSchema.parse(req.body)
+    const result = await machineService.warmMachine({ userId, ...body })
+    return sendSuccess(res, 'warm start answered', result)
+})
+
 export const machineController = {
     startMachine,
     pauseMachine,
+    warmMachine,
 }

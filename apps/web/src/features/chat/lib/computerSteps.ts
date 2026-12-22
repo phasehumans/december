@@ -62,6 +62,10 @@ export const computerStepWords = (block: CommandBlock): { verb: string; target: 
                 return { verb: 'Browser', target: action }
         }
     }
+    // several steps in one call
+    if (!action && Array.isArray(input.actions) && input.actions.length > 0) {
+        return { verb: 'Did', target: `${input.actions.length} steps` }
+    }
     switch (action) {
         case 'screenshot':
             return { verb: 'Took a screenshot', target: '' }

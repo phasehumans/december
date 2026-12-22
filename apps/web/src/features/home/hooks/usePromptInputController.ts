@@ -16,6 +16,7 @@ import type { PromptInputSubmitOptions, UploadedAttachment } from '@/features/ho
 import { onAddToPromptRequest } from '@/features/chat/lib/promptRequest'
 import { attachmentAPI } from '@/features/generation/api/attachments'
 import { generationAPI } from '@/features/generation/api/generation'
+import { useWarmComputer } from '@/features/home/hooks/useWarmComputer'
 import {
     gitlabRepoIn,
     parsePromptRefs,
@@ -655,7 +656,8 @@ export const usePromptInputController = ({
     )
 
     // S6: a full issue link shows as a chip. with a repo picked, only an issue of that repo
-    const typedIssue = parsePromptRefs(input || '').issue
+    const typedRefs = parsePromptRefs(input || '')
+    const typedIssue = typedRefs.issue
     const pickedRepo = selectedRepos[0]
     const issueOfPickedRepo =
         !pickedRepo ||
@@ -673,6 +675,22 @@ export const usePromptInputController = ({
     const dismissIssue = () => {
         if (typedIssue) setDismissedIssueUrl(typedIssue.url)
     }
+
+    // a new session with a repo: its computer is made ready while the prompt is typed
+    const warmRepoUrl: string | undefined = pickedRepo?.htmlUrl || pickedRepo?.cloneUrl
+    useWarmComputer({
+        enabled: mode !== 'chat' && !!isAuthenticated,
+        prompt: input || '',
+        target: warmRepoUrl
+            ? {
+                  repoUrl: warmRepoUrl,
+                  provider: pickedRepo.provider ?? 'GITHUB',
+                  branch: typedRefs.branch || selectedBranch.trim() || undefined,
+                  billingSource: selectedSource,
+                  ...(selectedSource === 'OWN_KEY' ? { keyProvider: selectedProvider } : {}),
+              }
+            : null,
+    })
 
     // S7: the web picks GitHub repos only. a GitLab link is not read as the repo
     const gitlabNote = gitlabRepoIn(input || '') ? 'GitLab repos work from the CLI.' : null

@@ -293,6 +293,16 @@ describe('the chat row of computer steps (DT2-B)', () => {
             verb: 'Pressed',
             target: 'ctrl+l',
         })
+        const batch = {
+            actions: [
+                { action: 'key', keys: 'Tab' },
+                { action: 'key', keys: 'Return' },
+            ],
+        }
+        expect(computerStepWords(cmd('d', 'computer', batch))).toEqual({
+            verb: 'Did',
+            target: '2 steps',
+        })
     })
 
     test("UC1-D + PO1-A: the words open the Computer tab on the row's first step; the pictures show after the turn, the arrow folds them", async () => {

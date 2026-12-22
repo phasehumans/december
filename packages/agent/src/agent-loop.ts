@@ -27,6 +27,7 @@ import pRetry, { AbortError } from 'p-retry'
 import { Agent, TOOL_NOT_RUN_TEXT } from './agent'
 import { NoopTracer } from './telemetry/noop-tracer'
 import { estimateStoppedUsage, toUsageEvent, type UsageChunk } from './usage-sink'
+import { isReadOnlyBashCall } from './utils/read-only-command'
 import { trimToolSchema } from './utils/schema-trimmer'
 import { toolImagesForModel } from './utils/tool-images'
 
@@ -1390,6 +1391,10 @@ async function executeToolCalls(
 
     const isSequentialTool = (tc: ToolCall) => {
         const tool = getToolInstance(tc.name)
+        // F6: a bash command that only reads (rg, ls, git log) runs with its neighbours
+        if (tc.name === 'bash' && agent.parallelReads && isReadOnlyBashCall(tc.input)) {
+            return false
+        }
         return (
             tool?.executionMode === 'sequential' ||
             ['bash', 'write_file', 'write', 'edit_file', 'edit', 'edit_diff'].includes(tc.name)
@@ -1398,7 +1403,7 @@ async function executeToolCalls(
 
     // The calls run in the order the model sent them, and their results are saved in that
     // order. Calls that only read run together when they are next to each other; a call
-    // that can change something (bash, an edit, a write) runs alone, in its place. So
+    // that can change something (an edit, a write, most of bash) runs alone, in its place. So
     // "edit a.ts, then read a.ts" reads the edited file.
     let readBatch: ToolCall[] = []
     const runReadBatch = async () => {

@@ -217,6 +217,11 @@ const envSchema = z
                 .refine((n) => [10, 30, 60].includes(n), 'must be 10, 30 or 60')
                 .default(10)
         ),
+        // the worker reads these two: starts at once on one worker, and kept images per repository
+        WORKER_CONCURRENCY: z.coerce.number().int().positive().default(20),
+        REPO_SNAPSHOTS: z.preprocess(emptyToUndefined, z.enum(['on', 'off']).default('on')),
+        // 'on': a computer is made ready while a prompt with a repository is typed
+        WARM_COMPUTERS: z.preprocess(emptyToUndefined, z.enum(['on', 'off']).default('on')),
         // E2B pauses a sandbox this long after its timeout was last set
         E2B_SANDBOX_TIMEOUT_MINUTES: intOrDefault(30, 1),
         // the E2B template a new sandbox starts from
