@@ -205,34 +205,19 @@ describe('with the preview flag on, each part on sample values shows the Demo pi
         expect(shows('Soon')).toBe(false)
     })
 
-    test('prompt box: the slash menu and /check list the real skills and servers, with no pill', async () => {
+    test('prompt box: the slash menu lists the real skills, with no pill', async () => {
         answers['/connections/prompt-box'] = {
             skills: [{ name: 'write-tests', description: 'Write unit tests' }],
             plugins: [],
             mcps: [],
         }
-        answers['/session/check'] = {
-            github: { connected: true, appInstalled: true, accounts: ['acme'] },
-            gitlab: { connected: false, username: null },
-            credits: { balanceInCents: 1250, enoughToStart: true },
-            keys: [],
-            machine: null,
-            mcpServers: [{ name: 'linear', enabled: true, status: 'connected', toolCount: 12 }],
-        }
         try {
             page(<SessionBox />)
-            const el = typeInBox('/')
+            typeInBox('/')
             await screen.findByText(/write-tests/)
-            expect(shows('Demo')).toBe(false)
-
-            typeInBox('/check')
-            fireEvent.keyDown(el, { key: 'Enter' })
-            await screen.findByText('MCP: linear')
-            expect(shows('MCP: sentry')).toBe(false)
             expect(shows('Demo')).toBe(false)
         } finally {
             answers['/connections/prompt-box'] = { skills: [], plugins: [], mcps: [] }
-            delete answers['/session/check']
         }
     })
 
@@ -308,33 +293,19 @@ describe('with the preview flag off, the same parts show nothing or "Soon"', () 
         }
     })
 
-    test('prompt box: the slash menu and /check have no pill', async () => {
+    test('prompt box: the slash menu has no pill', async () => {
         answers['/connections/prompt-box'] = {
             skills: [{ name: 'write-tests', description: 'Write unit tests' }],
             plugins: [],
             mcps: [],
         }
-        answers['/session/check'] = {
-            github: { connected: true, appInstalled: true, accounts: ['acme'] },
-            gitlab: { connected: false, username: null },
-            credits: { balanceInCents: 1250, enoughToStart: true },
-            keys: [],
-            machine: null,
-            mcpServers: [{ name: 'linear', enabled: true, status: 'connected', toolCount: 12 }],
-        }
         try {
             page(<SessionBox />)
-            const el = typeInBox('/')
+            typeInBox('/')
             await screen.findByText(/write-tests/)
-            expect(shows('Demo')).toBe(false)
-
-            typeInBox('/check')
-            fireEvent.keyDown(el, { key: 'Enter' })
-            await screen.findByText('MCP: linear')
             expect(shows('Demo')).toBe(false)
         } finally {
             answers['/connections/prompt-box'] = { skills: [], plugins: [], mcps: [] }
-            delete answers['/session/check']
         }
     })
 

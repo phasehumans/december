@@ -17,7 +17,9 @@ import { githubAppRepository } from './githubapp.repository'
 import {
     buildGithubFollowUpPrompt,
     buildGithubRunPrompt,
+    MAX_AUTHORITY_PAGES,
     canClaimInstallation,
+    canPushToAll,
     canPushWithRole,
     createCommentReaction,
     createIssueComment,
@@ -46,6 +48,11 @@ import type {
     ClaimInstallation,
     ClaimInstallationResult,
     FindInstallationOwner,
+    GetInstallHolder,
+    HasInstallAuthority,
+    InstallHolder,
+    IsInstallationGone,
+    RenameInstallationAccount,
     ListUserInstalls,
     FindPullRequestOwner,
     GetInstallationAccessToken,
@@ -157,7 +164,7 @@ const fetchUserInstallations = async (code: string): Promise<GithubUserInstallat
             installations.push(...pageItems)
             if (pageItems.length < 100) break
         }
-        return { githubId, installations }
+        return { githubId, installations, token }
     } catch (error) {
         console.error(
             '[githubapp] github code check failed:',
@@ -167,19 +174,99 @@ const fetchUserInstallations = async (code: string): Promise<GithubUserInstallat
     }
 }
 
+// one GitHub call with the user token of a sign-in; null when GitHub does not answer with 200
+const githubUserGet = async <T>(token: string, path: string): Promise<T | null> => {
+    const response = await fetch(`https://api.github.com${path}`, {
+        headers: { ...GITHUB_API_HEADERS, Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS),
+    })
+    return response.ok ? ((await response.json()) as T) : null
+}
+
+/**
+ * S3: github lists an install for every user who can reach one repository of it (a member
+ * of the organisation, an outside collaborator). A link gives December every repository of
+ * the install, so the user must hold it:
+ * - the install is on the user's own github account, or
+ * - the user is an owner of the organisation, or
+ * - the user can push to each repository of the install.
+ * Any failure is "no".
+ */
+const hasInstallAuthority = async (data: HasInstallAuthority): Promise<boolean> => {
+    const { token, githubId, installation } = data
+    const installationId = String(installation.id)
+    const account = installation.account
+    const accountType = account?.type || installation.target_type
+
+    try {
+        if (accountType === 'User' && githubId && account?.id != null) {
+            if (String(account.id) === githubId) return true
+        }
+
+        if (accountType === 'Organization' && account?.login) {
+            const membership = await githubUserGet<{ role?: string; state?: string }>(
+                token,
+                `/user/memberships/orgs/${encodeURIComponent(account.login)}`
+            )
+            if (membership?.role === 'admin' && membership.state === 'active') return true
+        }
+
+        // the repositories of the install the user can reach, with the user's own rights
+        const repositories: Array<{ permissions?: { push?: boolean } | null }> = []
+        let userTotal: number | null = null
+        for (let page = 1; page <= MAX_AUTHORITY_PAGES; page++) {
+            const json = await githubUserGet<{
+                total_count?: number
+                repositories?: Array<{ permissions?: { push?: boolean } | null }>
+            }>(
+                token,
+                `/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=100&page=${page}`
+            )
+            if (!json) return false
+            userTotal = typeof json.total_count === 'number' ? json.total_count : null
+            const pageItems = json.repositories ?? []
+            repositories.push(...pageItems)
+            if (pageItems.length < 100) break
+        }
+
+        // what the install itself holds
+        const { token: installToken } = await getInstallationAccessToken({ installationId })
+        const own = await githubUserGet<{ total_count?: number }>(
+            installToken,
+            '/installation/repositories?per_page=1'
+        )
+        const installTotal = typeof own?.total_count === 'number' ? own.total_count : null
+
+        return canPushToAll({ userTotal, installTotal, repositories })
+    } catch (error) {
+        console.error(
+            `[githubapp] could not check who holds installation ${installationId}:`,
+            error instanceof Error ? error.message : error
+        )
+        return false
+    }
+}
+
 // V1: the code github sends with an install (the app asks the user to authorize it during the
-// install). Only an install github lists for that user counts as proof. Any failure is "no proof"
+// install). Only an install github lists for that user, and that the user holds (S3), counts
+// as proof. Any failure is "no proof"
 const verifyInstallationAccess = async (
     data: VerifyInstallationAccess
 ): Promise<InstallationAccess> => {
     const { code, installationId } = data
     const seen = await fetchUserInstallations(code)
-    if (!seen) return { hasAccess: false, githubId: null }
-    const hasAccess = seen.installations.some((item) => String(item.id) === installationId)
-    return { hasAccess, githubId: seen.githubId }
+    if (!seen) return { hasAccess: false, isListed: false, githubId: null }
+    const installation = seen.installations.find((item) => String(item.id) === installationId)
+    if (!installation) return { hasAccess: false, isListed: false, githubId: seen.githubId }
+    const hasAccess = await hasInstallAuthority({
+        token: seen.token,
+        githubId: seen.githubId,
+        installation,
+    })
+    return { hasAccess, isListed: true, githubId: seen.githubId }
 }
 
-// Connect GitHub: after a github sign-in, links every install the user can see on github
+// Connect GitHub: after a github sign-in, links every install the user holds on github (S3)
 // that no live december account holds. An app that is already installed is linked here,
 // because github's Configure page never sends the user back to us
 const linkUserInstallations = async (
@@ -188,10 +275,12 @@ const linkUserInstallations = async (
     const { userId, code } = data
 
     const user = await githubAppRepository.findUserGithubId(userId)
-    if (!user || user.isDeleted) return { outcome: 'unverified', linkedCount: 0 }
+    if (!user || user.isDeleted) {
+        return { outcome: 'unverified', linkedCount: 0, noAuthorityIds: [] }
+    }
 
     const seen = await fetchUserInstallations(code)
-    if (!seen) return { outcome: 'unverified', linkedCount: 0 }
+    if (!seen) return { outcome: 'unverified', linkedCount: 0, noAuthorityIds: [] }
 
     // the proven github id lets the webhook link this user's next installs by itself
     if (seen.githubId && !user.githubId) {
@@ -201,6 +290,7 @@ const linkUserInstallations = async (
     let linked = 0
     let alreadyOwned = 0
     let inUse = 0
+    const noAuthorityIds: string[] = []
     for (const item of seen.installations) {
         const installationId = String(item.id)
         const existing = await githubAppRepository.findByInstallationId(installationId)
@@ -221,6 +311,20 @@ const linkUserInstallations = async (
             }
         }
 
+        // listed is not enough: the user must hold the install (S3)
+        const holdsIt = await hasInstallAuthority({
+            token: seen.token,
+            githubId: seen.githubId,
+            installation: item,
+        })
+        if (!holdsIt) {
+            console.warn(
+                `[githubapp] connect: user ${userId} does not hold installation ${installationId}`
+            )
+            noAuthorityIds.push(installationId)
+            continue
+        }
+
         await githubAppRepository.upsertInstallation({
             installationId,
             userId,
@@ -234,7 +338,22 @@ const linkUserInstallations = async (
 
     if (linked > 0) await clearSettingCache(userId)
 
-    return { outcome: toLinkOutcome({ linked, alreadyOwned, inUse }), linkedCount: linked }
+    return {
+        outcome: toLinkOutcome({ linked, alreadyOwned, inUse }),
+        linkedCount: linked,
+        noAuthorityIds,
+    }
+}
+
+/** who holds an install now. A deleted account holds nothing */
+const getInstallHolder = async (data: GetInstallHolder): Promise<InstallHolder> => {
+    const { userId, installationId } = data
+    const row = await githubAppRepository.findByInstallationId(installationId)
+    const owner = row?.userId && row.userId !== 'system' ? row.userId : null
+    if (!owner) return 'none'
+    if (owner === userId) return 'mine'
+    const ownerUser = await githubAppRepository.findUserGithubId(owner)
+    return ownerUser && !ownerUser.isDeleted ? 'other' : 'none'
 }
 
 const claimInstallation = async (data: ClaimInstallation): Promise<ClaimInstallationResult> => {
@@ -264,6 +383,7 @@ const claimInstallation = async (data: ClaimInstallation): Promise<ClaimInstalla
         userGithubId: user.githubId,
         details,
         userHasAccess: access?.hasAccess,
+        userIsListed: access?.isListed,
     })
 
     if (!decision.linked) {
@@ -305,14 +425,54 @@ const listUserInstalls = async (data: ListUserInstalls) => {
 }
 
 const findInstallationOwner = async (data: FindInstallationOwner): Promise<string | null> => {
-    const { accountId, accountType, senderId } = data
+    const { accountId, accountType, senderId, requesterId } = data
 
     if (accountType === 'User' && accountId) {
         const owner = await githubAppRepository.findUserIdByGithubId(accountId)
         if (owner) return owner
     }
 
-    return senderId ? githubAppRepository.findUserIdByGithubId(senderId) : null
+    if (senderId) {
+        const sender = await githubAppRepository.findUserIdByGithubId(senderId)
+        if (sender) return sender
+    }
+
+    // B3: an owner approved the install a member asked for. The owner is the sender; the
+    // member who asked is the one who wants December
+    return requesterId ? githubAppRepository.findUserIdByGithubId(requesterId) : null
+}
+
+/** B4: the account of an install got a new name on github */
+const renameInstallationAccount = async (data: RenameInstallationAccount) => {
+    const { installationId, accountLogin } = data
+    const updated = await githubAppRepository.updateAccountLogin({ installationId, accountLogin })
+    return updated > 0
+}
+
+/**
+ * B8: true only when github says the install is gone (404). A removed install whose
+ * webhook never came is taken away here too. Unknown (github down) is "not gone".
+ */
+const isInstallationGone = async (data: IsInstallationGone): Promise<boolean> => {
+    const { installationId } = data
+    try {
+        const response = await fetch(
+            `https://api.github.com/app/installations/${encodeURIComponent(installationId)}`,
+            {
+                headers: { ...GITHUB_API_HEADERS, Authorization: `Bearer ${generateAppJwt()}` },
+                signal: AbortSignal.timeout(env.GITHUB_INSTALLATION_TIMEOUT_MS),
+            }
+        )
+        if (response.status !== 404) return false
+        await processUninstallation({ installationId })
+        return true
+    } catch (error) {
+        console.warn(
+            `[githubapp] could not ask github for installation ${installationId}:`,
+            error instanceof Error ? error.message : error
+        )
+        return false
+    }
 }
 
 /**
@@ -380,6 +540,8 @@ const getInstallationAccessToken = async (
                 'X-GitHub-Api-Version': '2022-11-28',
                 'User-Agent': 'December-App',
             },
+            // B5: a slow github does not hold the request
+            signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS),
         }
     )
 
@@ -398,26 +560,76 @@ const getInstallationAccessToken = async (
     }
 }
 
+/**
+ * A token of one of the user's own installs (S2): never the install of another account, even
+ * when it has the owner name that was asked for.
+ * - the user's install on that owner, by the saved account name
+ * - with several installs and no name match (the account got a new name on github, B4):
+ *   github says which install holds the repository; it counts only when it is the user's
+ * - else the user's newest install: it still reads public repositories
+ */
 const getUserInstallationToken = async (data: GetUserInstallationToken): Promise<string> => {
-    const { userId, owner } = data
-    let installation = null
-
-    if (owner) {
-        installation = await githubAppRepository.findByOwnerAndUser(owner, userId)
-    }
-
-    if (!installation && userId) {
-        installation = await githubAppRepository.findByUserId(userId)
-    }
-
-    if (!installation) {
+    const { userId, owner, name } = data
+    const installations = await githubAppRepository.findAllByUserId(userId)
+    const newest = installations[0]
+    if (!newest) {
         throw new AppError('GitHub App is not installed for this account', 400)
     }
 
+    const wanted = owner?.toLowerCase()
+    let installation = wanted
+        ? installations.find((row) => row.accountLogin?.toLowerCase() === wanted)
+        : undefined
+
+    if (!installation && owner && name && installations.length > 1) {
+        const holder = await findRepoInstallation({ owner, name })
+        installation = holder
+            ? installations.find((row) => row.installationId === holder.installationId)
+            : undefined
+        // keep the new account name, so the next call needs no question to github
+        if (installation && holder?.accountLogin) {
+            await githubAppRepository.updateAccountLogin({
+                installationId: installation.installationId,
+                accountLogin: holder.accountLogin,
+            })
+        }
+    }
+
     const { token } = await getInstallationAccessToken({
-        installationId: installation.installationId,
+        installationId: (installation ?? newest).installationId,
     })
     return token
+}
+
+// the install that holds one repository, asked as the app; null when github has none or
+// does not answer
+const findRepoInstallation = async (data: {
+    owner: string
+    name: string
+}): Promise<{ installationId: string; accountLogin: string | null } | null> => {
+    const { owner, name } = data
+    try {
+        const response = await fetch(
+            `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/installation`,
+            {
+                headers: { ...GITHUB_API_HEADERS, Authorization: `Bearer ${generateAppJwt()}` },
+                signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS),
+            }
+        )
+        if (!response.ok) return null
+        const json = (await response.json()) as {
+            id?: number | string
+            account?: { login?: string } | null
+        }
+        if (json.id == null) return null
+        return { installationId: String(json.id), accountLogin: json.account?.login ?? null }
+    } catch (error) {
+        console.warn(
+            `[githubapp] could not find the install of ${owner}/${name}:`,
+            error instanceof Error ? error.message : error
+        )
+        return null
+    }
 }
 
 const getUserInstallationRepos = async (
@@ -431,7 +643,7 @@ const getUserInstallationRepos = async (
         if (single) {
             installations = [single]
         } else {
-            return { repos: [], unavailable: [] }
+            return { repos: [], unavailable: [], partial: [] }
         }
     }
 
@@ -439,86 +651,90 @@ const getUserInstallationRepos = async (
     const seenRepoIds = new Set<number>()
     // installs that could not be read (removed or suspended on github): the page names them
     const unavailable: string[] = []
+    // installs whose list stopped part way (B5): github failed on a later page
+    const partial: string[] = []
     const query = search?.toLowerCase()
 
     for (const installation of installations) {
         const label = installation.accountLogin || `install ${installation.installationId}`
+        let token: string
         try {
-            const { token } = await getInstallationAccessToken({
-                installationId: installation.installationId,
-            })
-
-            const firstPage = requestedPage || 1
-            let page = firstPage
-            const perPage = requestedLimit ? Math.min(requestedLimit, 100) : 100
-
-            for (;;) {
-                const response = await fetch(
-                    `https://api.github.com/installation/repositories?per_page=${perPage}&page=${page}`,
-                    {
-                        method: 'GET',
-                        headers: {
-                            Authorization: `Bearer ${token}`,
-                            Accept: 'application/vnd.github+json',
-                            'X-GitHub-Api-Version': '2022-11-28',
-                            'User-Agent': 'December-App',
-                        },
-                    }
-                )
-
-                if (!response.ok) {
-                    if (page === firstPage) unavailable.push(label)
-                    break
-                }
-
-                const json = (await response.json()) as any
-                const repositories = json.repositories || []
-
-                for (const repo of repositories) {
-                    if (
-                        query &&
-                        !repo.name?.toLowerCase().includes(query) &&
-                        !repo.full_name?.toLowerCase().includes(query)
-                    ) {
-                        continue
-                    }
-
-                    if (!seenRepoIds.has(repo.id)) {
-                        seenRepoIds.add(repo.id)
-                        allRepos.push({
-                            id: repo.id,
-                            name: repo.name,
-                            fullName: repo.full_name,
-                            private: repo.private,
-                            defaultBranch: repo.default_branch,
-                            updatedAt: repo.updated_at,
-                            htmlUrl: repo.html_url,
-                            cloneUrl: repo.clone_url,
-                            language: repo.language ?? null,
-                            description: repo.description ?? null,
-                            owner: {
-                                login: repo.owner?.login,
-                                avatarUrl: repo.owner?.avatar_url,
-                            },
-                            provider: 'GITHUB',
-                        })
-                    }
-                }
-
-                // one page when one was asked for, else every page up to the cap (B1, V6)
-                if (repositories.length < perPage || requestedPage !== undefined) break
-                if (page - firstPage + 1 >= MAX_REPO_LIST_PAGES) break
-                if (allRepos.length >= MAX_REPO_LIST_SIZE) break
-                page++
-            }
+            token = (
+                await getInstallationAccessToken({ installationId: installation.installationId })
+            ).token
         } catch {
             // the install token could not be made: the install is gone or suspended
             unavailable.push(label)
+            continue
+        }
+
+        const firstPage = requestedPage || 1
+        let page = firstPage
+        const perPage = requestedLimit ? Math.min(requestedLimit, 100) : 100
+
+        for (;;) {
+            // a page github refuses, or that does not come in time, reads as failed
+            const repositories = await fetch(
+                `https://api.github.com/installation/repositories?per_page=${perPage}&page=${page}`,
+                {
+                    method: 'GET',
+                    headers: { ...GITHUB_API_HEADERS, Authorization: `Bearer ${token}` },
+                    signal: AbortSignal.timeout(env.GITHUB_API_TIMEOUT_MS),
+                }
+            )
+                .then(async (response) =>
+                    response.ok ? (((await response.json()) as any).repositories ?? []) : null
+                )
+                .catch(() => null)
+
+            if (!repositories) {
+                // nothing of this install loaded, or only its first pages
+                if (page === firstPage) unavailable.push(label)
+                else partial.push(label)
+                break
+            }
+
+            for (const repo of repositories) {
+                if (
+                    query &&
+                    !repo.name?.toLowerCase().includes(query) &&
+                    !repo.full_name?.toLowerCase().includes(query)
+                ) {
+                    continue
+                }
+
+                if (!seenRepoIds.has(repo.id)) {
+                    seenRepoIds.add(repo.id)
+                    allRepos.push({
+                        id: repo.id,
+                        name: repo.name,
+                        fullName: repo.full_name,
+                        private: repo.private,
+                        defaultBranch: repo.default_branch,
+                        updatedAt: repo.updated_at,
+                        htmlUrl: repo.html_url,
+                        cloneUrl: repo.clone_url,
+                        language: repo.language ?? null,
+                        description: repo.description ?? null,
+                        owner: {
+                            login: repo.owner?.login,
+                            avatarUrl: repo.owner?.avatar_url,
+                        },
+                        provider: 'GITHUB',
+                    })
+                }
+            }
+
+            // one page when one was asked for, else every page up to the cap (B1, V6)
+            if (repositories.length < perPage || requestedPage !== undefined) break
+            if (page - firstPage + 1 >= MAX_REPO_LIST_PAGES) break
+            if (allRepos.length >= MAX_REPO_LIST_SIZE) break
+            page++
         }
         if (allRepos.length >= MAX_REPO_LIST_SIZE) break
     }
 
-    return { repos: allRepos.slice(0, MAX_REPO_LIST_SIZE), unavailable }
+    return { repos: allRepos.slice(0, MAX_REPO_LIST_SIZE), unavailable, partial }
 }
 
 const getUserInstallationStatus = async (
@@ -1754,8 +1970,11 @@ export const githubAppService = {
     syncPullRequestState,
     claimInstallation,
     linkUserInstallations,
+    getInstallHolder,
     listUserInstalls,
     findInstallationOwner,
+    renameInstallationAccount,
+    isInstallationGone,
     processInstallation,
     processUninstallation,
     notifyInstallationLost,

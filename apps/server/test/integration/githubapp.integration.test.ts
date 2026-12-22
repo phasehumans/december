@@ -6,6 +6,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { env } from '../../src/env'
+import { signConnectState } from '../../src/modules/githubapp/githubapp.utils'
 import { sessionService } from '../../src/modules/session/session.service'
 import { cleanupTestUser, getRandomIP } from '../helpers'
 
@@ -658,7 +659,8 @@ describe('GitHubApp Module Integration Tests', () => {
             .set('Authorization', `Bearer ${accessToken}`)
 
         expect(res.status).toBe(302)
-        expect(res.headers.location).toContain('/settings/repositories?github=unverified')
+        // not proven here: the user's own github sign-in decides (S1)
+        expect(res.headers.location).toStartWith('https://github.com/login/oauth/authorize?')
 
         const afterCallback = await prisma.githubAppInstallation.findUnique({
             where: { installationId: '77777' },
@@ -741,6 +743,16 @@ describe('GitHubApp Module Integration Tests', () => {
 
     // V1: the code github sends with an install is the proof; github must list the install
     // for the user who authorized
+    // the install state December signs when this user starts an install (S1)
+    const ownInstallState = () =>
+        encodeURIComponent(
+            signConnectState({
+                userId: testUserId,
+                returnUrl: '/settings/repositories',
+                kind: 'install',
+            })
+        )
+
     const withGithubUser = async <T>(
         installationIds: number[],
         fn: (calls: string[]) => Promise<T>
@@ -765,7 +777,14 @@ describe('GitHubApp Module Integration Tests', () => {
             }
             if (url.startsWith('https://api.github.com/user/installations')) {
                 calls.push(url)
-                return json({ installations: installationIds.map((id) => ({ id })) })
+                // each install is on the github account that signed in (4242001)
+                return json({
+                    installations: installationIds.map((id) => ({
+                        id,
+                        account: { id: 4242001, login: 'ghapp-user', type: 'User' },
+                        target_type: 'User',
+                    })),
+                })
             }
             return realFetch(input, init)
         }) as typeof fetch
@@ -783,7 +802,7 @@ describe('GitHubApp Module Integration Tests', () => {
             const res = await withGithubUser([123, 66601], () =>
                 request(app)
                     .get(
-                        '/api/v1/githubapp/callback?installation_id=66601&setup_action=install&code=good-code&state=%2Fsettings%2Frepositories'
+                        `/api/v1/githubapp/callback?installation_id=66601&setup_action=install&code=good-code&state=${ownInstallState()}`
                     )
                     .set('x-forwarded-for', getRandomIP())
                     .set('Authorization', `Bearer ${accessToken}`)
@@ -808,14 +827,15 @@ describe('GitHubApp Module Integration Tests', () => {
         const res = await withGithubUser([123], () =>
             request(app)
                 .get(
-                    '/api/v1/githubapp/callback?installation_id=66602&setup_action=install&code=good-code&state=%2Fsettings%2Frepositories'
+                    `/api/v1/githubapp/callback?installation_id=66602&setup_action=install&code=good-code&state=${ownInstallState()}`
                 )
                 .set('x-forwarded-for', getRandomIP())
                 .set('Authorization', `Bearer ${accessToken}`)
         )
 
         expect(res.status).toBe(302)
-        expect(res.headers.location).toContain('github=unverified')
+        // nothing linked; the user's own github sign-in is asked next
+        expect(res.headers.location).toStartWith('https://github.com/login/oauth/authorize?')
         const installation = await prisma.githubAppInstallation.findUnique({
             where: { installationId: '66602' },
         })
@@ -826,14 +846,14 @@ describe('GitHubApp Module Integration Tests', () => {
         const res = await withGithubUser([66603], () =>
             request(app)
                 .get(
-                    '/api/v1/githubapp/callback?installation_id=66603&setup_action=install&code=bad-code&state=%2Fsettings%2Frepositories'
+                    `/api/v1/githubapp/callback?installation_id=66603&setup_action=install&code=bad-code&state=${ownInstallState()}`
                 )
                 .set('x-forwarded-for', getRandomIP())
                 .set('Authorization', `Bearer ${accessToken}`)
         )
 
         expect(res.status).toBe(302)
-        expect(res.headers.location).toContain('github=unverified')
+        expect(res.headers.location).toStartWith('https://github.com/login/oauth/authorize?')
         const installation = await prisma.githubAppInstallation.findUnique({
             where: { installationId: '66603' },
         })

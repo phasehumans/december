@@ -51,7 +51,6 @@ const ROW_LIMIT = 5
 
 // the crew picture starts loading with the page, not when the Super Crew card first draws
 loadCrewArt()
-const STORAGE_KEY = 'december:home-tab'
 
 // the same filters as the default sidebar Recent list and its running list, so on desktop
 // the two share one request each
@@ -78,17 +77,9 @@ const OPEN_PULL_REQUESTS = {
     limit: ROW_LIMIT,
 } as const
 
-// phones always open on Super Crew; other widths open on the tab picked last
-const readSavedTab = (): HomeTab => {
-    if (readIsPhone()) return 'super-crew'
-    try {
-        const saved = window.localStorage.getItem(STORAGE_KEY)
-        return TABS.some((tab) => tab.id === saved) ? (saved as HomeTab) : 'recent'
-    } catch {
-        // Intentionally swallowed: storage can be blocked, the first tab is used
-        return 'recent'
-    }
-}
+// each visit opens on the same tab: Super Crew on phones, Recent on other widths. the tab
+// picked last is not remembered
+const readStartTab = (): HomeTab => (readIsPhone() ? 'super-crew' : 'recent')
 
 /** 0 needs an answer, 1 runs or starts, 2 pinned, 3 the rest (the R1 rule) */
 const rankOf = (session: BackendSession) => {
@@ -161,17 +152,10 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
     const prefetch = useSessionPrefetch()
     const navigate = useNavigate()
     const isAuthenticated = useAppStore((state) => state.isAuthenticated)
-    const [tab, setTab] = React.useState<HomeTab>(readSavedTab)
+    const [tab, setTab] = React.useState<HomeTab>(readStartTab)
     const isPhone = useIsPhone()
 
-    const selectTab = (next: HomeTab) => {
-        setTab(next)
-        try {
-            window.localStorage.setItem(STORAGE_KEY, next)
-        } catch {
-            // Intentionally swallowed: storage can be blocked, the tab is then not remembered
-        }
-    }
+    const selectTab = (next: HomeTab) => setTab(next)
 
     // Recent: three short lists, merged. each reads again every 5 s while a row works
     const recentQuery = useSessions(RECENT_FILTERS, { refreshWhileWorking: true })
@@ -279,7 +263,8 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                         {count}
                                     </span>
                                 )}
-                                {item.id === 'super-crew' && <WaitlistTag />}
+                                {/* phones: no waitlist tag on the tab */}
+                                {item.id === 'super-crew' && !isPhone && <WaitlistTag />}
                             </button>
                         )
                     })}
@@ -414,8 +399,9 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                         Super Crew
                                     </span>
                                 </button>
-                                {/* W-C: the card joins in one tap, on all sizes */}
-                                {isAuthenticated ? <JoinWaitlistButton /> : <WaitlistTag />}
+                                {/* W-C: the card joins in one tap; phones show no waitlist part */}
+                                {!isPhone &&
+                                    (isAuthenticated ? <JoinWaitlistButton /> : <WaitlistTag />)}
                             </div>
                             <p
                                 className={cn(

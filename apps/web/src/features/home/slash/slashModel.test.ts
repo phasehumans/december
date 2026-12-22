@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test'
 import {
     buildSlashItems,
     findPickOption,
-    parseRenameCommand,
     parseSlashToken,
     parseTypedCommand,
     replaceSlashToken,
@@ -52,27 +51,28 @@ describe('parseSlashToken', () => {
 
 describe('buildSlashItems', () => {
     test('lists the commands in group order: run, session, customize, help', () => {
-        const home = names(build())
-        expect(home.slice(0, 4)).toEqual(['plan', 'effort', 'model', 'switch'])
-        expect(home.indexOf('resume')).toBeLessThan(home.indexOf('mcp'))
-        expect(home.indexOf('settings')).toBeLessThan(home.indexOf('help'))
-        expect(home.slice(-1)).toEqual(['feedback'])
+        expect(names(build())).toEqual(['plan', 'effort', 'model', 'review', 'permissions', 'help'])
+        expect(names(build({ scope: 'session' }))).toEqual([
+            'plan',
+            'effort',
+            'model',
+            'btw',
+            'context',
+            'compact',
+            'clear',
+            'rewind',
+            'fork',
+            'learn',
+            'permissions',
+            'help',
+        ])
     })
 
-    test('Home has /plan, /effort and /skills, and no session commands', () => {
-        const home = names(build())
-        // the server reads plan first, the effort on any source, and skills (#632)
-        expect(home).toContain('plan')
-        expect(home).toContain('effort')
-        expect(home).toContain('skills')
-        expect(home).not.toContain('compact')
-        expect(home).not.toContain('rename')
-    })
-
-    test('a session adds the session commands', () => {
-        expect(names(build({ scope: 'session' }))).toEqual(
-            expect.arrayContaining(['new', 'rename', 'copy', 'diff', 'tasks', 'clear'])
-        )
+    test('a page of the app or a control already in view is not a command', () => {
+        const all = [...names(build()), ...names(build({ scope: 'session' }))]
+        for (const name of ['settings', 'mcp', 'docs', 'diff', 'rename', 'voice', 'skills']) {
+            expect(all).not.toContain(name)
+        }
     })
 
     test('commands that only repeat another one are not listed', () => {
@@ -94,10 +94,11 @@ describe('buildSlashItems', () => {
     })
 
     test('typing filters the list, prefix matches first', () => {
-        expect(names(build({ token: atStart('m') })).slice(0, 3)).toEqual([
-            'model',
-            'mcp',
-            'memory',
+        // names that start with the letter come before names that only have it
+        expect(names(build({ scope: 'session', token: atStart('c') })).slice(0, 3)).toEqual([
+            'context',
+            'compact',
+            'clear',
         ])
         expect(names(build({ token: atStart('xyz') }))).toEqual([])
     })
@@ -122,25 +123,11 @@ describe('replaceSlashToken', () => {
     })
 
     test('can swap the word for a full command', () => {
-        const token = parseSlashToken('/ren')!
-        expect(replaceSlashToken('/ren', 4, token, '/rename ')).toEqual({
-            value: '/rename ',
-            cursor: 8,
+        const token = parseSlashToken('/com')!
+        expect(replaceSlashToken('/com', 4, token, '/compact ')).toEqual({
+            value: '/compact ',
+            cursor: 9,
         })
-    })
-})
-
-describe('parseRenameCommand', () => {
-    test('reads the title after /rename', () => {
-        expect(parseRenameCommand('/rename Billing webhooks')).toEqual({
-            title: 'Billing webhooks',
-        })
-        expect(parseRenameCommand('/rename  ')).toEqual({ title: '' })
-    })
-
-    test('a normal prompt is not a rename', () => {
-        expect(parseRenameCommand('please /rename this')).toBeNull()
-        expect(parseRenameCommand('/renamed')).toBeNull()
     })
 })
 

@@ -134,7 +134,7 @@ describe('/ask command', () => {
 })
 
 describe('removed commands', () => {
-    test('/changelog is gone, and /voice is for the web only', () => {
+    test('/changelog and /voice are gone', () => {
         const names = COMMANDS.map((c) => c.name)
         expect(names).not.toContain('changelog')
         expect(names).not.toContain('voice')

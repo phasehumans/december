@@ -28,6 +28,12 @@ const MAX_BYTES = 260 * 1024
 const REMOTE_MAX_BYTES = 1024 * 1024
 
 /**
+ * Gateways with hundreds of models, left out of the bundled file to keep it under MAX_BYTES.
+ * The daily remote file has them, and their own model lists give the names until it loads.
+ */
+export const REMOTE_ONLY_PROVIDERS = new Set(['kilo', 'nano-gpt'])
+
+/**
  * december provider id -> models.dev provider folders, first match wins.
  * the folders follow the endpoint december calls (china vs international, coding plans).
  */
@@ -109,7 +115,11 @@ function merged(model: any, base: any) {
 }
 
 /** reads a models.dev checkout and keeps chat models of the providers december supports */
-export function buildModelMetadata(root: string, generated: string): ModelMetadataFile {
+export function buildModelMetadata(
+    root: string,
+    generated: string,
+    options: { skip?: ReadonlySet<string> } = {}
+): ModelMetadataFile {
     const baseCache = new Map<string, any>()
     const base = (ref: unknown) => {
         if (typeof ref !== 'string' || !ref.includes('/')) return undefined
@@ -120,6 +130,7 @@ export function buildModelMetadata(root: string, generated: string): ModelMetada
 
     const providers: ModelMetadataFile['providers'] = {}
     for (const [provider, folders] of Object.entries(PROVIDER_SOURCES)) {
+        if (options.skip?.has(provider)) continue
         const entries: Record<string, MetadataEntry> = {}
         // every candidate folder adds the models it knows; the first folder wins per model
         for (const folder of folders) {
@@ -303,7 +314,9 @@ async function main() {
         root = tmp
     }
     try {
-        const data = buildModelMetadata(root, new Date().toISOString().slice(0, 10))
+        const data = buildModelMetadata(root, new Date().toISOString().slice(0, 10), {
+            skip: outIdx >= 0 ? undefined : REMOTE_ONLY_PROVIDERS,
+        })
         const text = JSON.stringify(data) + '\n'
         const budget = outIdx >= 0 ? REMOTE_MAX_BYTES : MAX_BYTES
         if (text.length > budget) {

@@ -51,8 +51,6 @@ const {
 // The address ends in "/": the host sends /docs/cli to /docs/cli/ with a redirect, and a canonical
 // address must not redirect (13 Dec 2026).
 const canonical = canonicalUrl ?? `https://trydecember.com${Astro.url.pathname.replace(/\/*$/, '/')}`;
-
-const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localhost:3000' : 'https://app.trydecember.com');
 ---
 
 <!doctype html>
@@ -204,24 +202,6 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
 
     <!-- Astro View Transitions for instant client navigation -->
     <ClientRouter />
-
-    <!-- Instant authenticated redirect for root landing page -->
-    <script is:inline define:vars={{ appUrl }}>
-      (function () {
-        function checkAuthRedirect() {
-          if (
-            window.location.pathname === '/' &&
-            document.cookie.split(';').some(function (c) {
-              return c.trim().startsWith('december_logged_in=1');
-            })
-          ) {
-            window.location.replace(appUrl);
-          }
-        }
-        checkAuthRedirect();
-        document.addEventListener('astro:page-load', checkAuthRedirect);
-      })();
-    </script>
   </head>
   <body class="min-h-[calc(100dvh/var(--zoom))] flex flex-col bg-white text-[#090a0f] selection:bg-[#87b2f4] selection:text-[#0a1128] overflow-x-hidden w-full max-w-[100vw]">
     <div class="relative min-h-[calc(100dvh/var(--zoom))] w-full flex flex-col flex-1">

@@ -37,6 +37,7 @@ const repo = (overrides: Partial<GithubRepo>): GithubRepo => ({
 const list = (repos: GithubRepo[], extra: Partial<RepoList> = {}): RepoList => ({
     repos,
     unavailable: [],
+    partial: [],
     truncated: false,
     ...extra,
 })
@@ -238,6 +239,19 @@ describe('repositories settings page', () => {
         expect(screen.getByText('Showing the first 1,000 repositories.')).toBeDefined()
     })
 
+    test('names an install whose list stopped part way, with Try again', async () => {
+        const reads = spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () =>
+            list([repo({})], { partial: ['acme-org'] })
+        )
+        renderPage({ isGithubConnected: true })
+        expect(
+            await screen.findByText('Some repositories of acme-org could not load.')
+        ).toBeDefined()
+        const before = reads.mock.calls.length
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+        await waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(before))
+    })
+
     test('connected with no repositories shows the book drawing (E3)', async () => {
         spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([]))
         renderPage({ isGithubConnected: true })
@@ -250,18 +264,29 @@ describe('repositories settings page', () => {
             list([repo({})])
         )
         const opened: string[] = []
+        const features: unknown[] = []
+        // a real new tab: it knows the tab that opened it until the page lets go of it
+        const newTab = { opener: window } as unknown as Window
         const originalOpen = window.open
-        window.open = ((url: string) => {
+        window.open = ((url: string, _target?: string, feature?: string) => {
             opened.push(url)
-            return {} as Window
+            features.push(feature)
+            return newTab
         }) as typeof window.open
         try {
             const { onConnectGithub } = renderPage({ isGithubConnected: true })
-            fireEvent.click(await screen.findByRole('button', { name: 'Add from GitHub' }))
+            const button = await screen.findByRole('button', { name: 'Add from GitHub' })
+            const hrefBefore = window.location.href
+            fireEvent.click(button)
             expect(opened.length).toBe(1)
             expect(opened[0]).toContain('/githubapp/connect?')
             expect(opened[0]).toContain('mode=add')
             expect(onConnectGithub).not.toHaveBeenCalled()
+            // "noopener" in the call makes window.open answer null in a browser: this tab
+            // then went to GitHub too. the new tab is cut off after it opens instead
+            expect(features).toEqual([undefined])
+            expect(newTab.opener).toBeNull()
+            expect(window.location.href).toBe(hrefBefore)
 
             const before = reads.mock.calls.length
             await act(async () => {
@@ -301,5 +326,14 @@ describe('repositories settings page', () => {
         )
         await screen.findByText('web')
         expect(lastSearch).toBe('')
+    })
+
+    test('an install the user does not hold says who can connect it', async () => {
+        spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([]))
+        renderPage({ isGithubConnected: false, path: '/settings/repositories?github=not_owner' })
+        const alert = await screen.findByRole('alert')
+        expect(alert.textContent).toBe(
+            'Only an owner of this GitHub account can connect it. Ask an owner to connect it, or install December on your own account.'
+        )
     })
 })

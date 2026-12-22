@@ -191,24 +191,6 @@ export interface SessionUsageTotals {
     }>
 }
 
-export interface SetupCheck {
-    github: { connected: boolean; appInstalled: boolean; accounts: string[] }
-    gitlab: { connected: boolean; username: string | null }
-    credits: { balanceInCents: number; enoughToStart: boolean }
-    keys: Array<{ provider: string; keyHint: string }>
-    machine: { vmStatus: string; sandboxStatus: string | null } | null
-    /** the MCP servers of the account. an answer from an older server has none */
-    mcpServers?: Array<{
-        name: string
-        enabled: boolean
-        /** what the last session found: `unknown`, `connected` or `error` */
-        status: string
-        lastError: string | null
-        toolCount: number
-        checkedAt: string | null
-    }>
-}
-
 export interface BackendPullRequest {
     sessionId: string
     title: string
@@ -542,21 +524,7 @@ export const sessionAPI = {
             method: 'POST',
             body: JSON.stringify({ question }),
         }),
-    generateTitle: (id: string) =>
-        apiRequest<{ title: string }>(`/session/${id}/title`, { method: 'POST' }),
-    searchCode: (id: string, query: string) =>
-        apiRequest<{ matches: Array<{ path: string; line: number; preview: string }> }>(
-            `/session/${id}/code-search?q=${encodeURIComponent(query)}`
-        ),
-    getTasks: (id: string) =>
-        apiRequest<{ tasks: Array<{ pid: number; elapsedSeconds: number; command: string }> }>(
-            `/session/${id}/tasks`
-        ),
     getSessionUsage: (id: string) => apiRequest<SessionUsageTotals>(`/session/${id}/usage`),
-    getCheck: (sessionId?: string) =>
-        apiRequest<SetupCheck>(
-            `/session/check${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ''}`
-        ),
 
     // the pull requests list (#632): one row per session that opened a pull request
     getPullRequests: (params: PullRequestsParams): Promise<PullRequestsResponse> => {

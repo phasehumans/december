@@ -213,12 +213,6 @@ export const COMMAND_LIST = [
         description: 'View token usage and history',
         shortDescription: 'Token usage',
     },
-    {
-        name: 'voice',
-        description: 'Dictate a prompt with your microphone',
-        shortDescription: 'Speak a prompt',
-        webOnly: true,
-    },
 ] as const satisfies readonly CommandInfo[]
 
 type CommandEntry = (typeof COMMAND_LIST)[number]

@@ -1,9 +1,4 @@
-import {
-    BYOK_PROVIDERS,
-    buildModelRecords,
-    unwrapCredentialApiKey,
-    verifyByokKey,
-} from '@december/providers'
+import { BYOK_PROVIDERS, buildModelRecords, verifyByokKey } from '@december/providers'
 
 import type { CredentialRow, CredentialSummary, CredentialView } from './byok.types'
 import type { ByokVerifyFailure } from '@december/providers'
@@ -61,9 +56,9 @@ export const toCredentialView = (row: CredentialRow): CredentialView => {
 }
 
 // last 4 characters of the key part, and nothing for a short key. watsonx/azure/bedrock/cloudflare
-// pack extra parts around `:`, and custom wraps `{ apiKey, baseUrl, protocol }`.
+// pack extra parts around `:`.
 export const buildKeyHint = (provider: string, apiKey: string): string => {
-    const raw = unwrapCredentialApiKey(apiKey)
+    const raw = apiKey.trim()
     if (provider === 'vertex') {
         try {
             const parsed = JSON.parse(raw)
@@ -91,7 +86,7 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\
  */
 export const redactKey = (data: { text: string; apiKey: string }): string => {
     const { text, apiKey } = data
-    const unwrapped = unwrapCredentialApiKey(apiKey)
+    const unwrapped = apiKey.trim()
     const parts = new Set<string>()
     for (const value of [apiKey, unwrapped, ...unwrapped.split(':')]) {
         if (value.length >= 6) {

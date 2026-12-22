@@ -37,14 +37,14 @@ december plugin list
 december plugin info db-migrate
 
 # Install a skills repository from GitHub for all your projects
-december plugin install phasehumans/skills
+december plugin install owner/repo
 
 # Install it for this project only (.december/plugins)
-december plugin install phasehumans/skills --scope project
+december plugin install owner/repo --scope project
 
 # Turn a skill off, or remove the installed repository
 december plugin disable db-migrate
-december plugin uninstall phasehumans-skills
+december plugin uninstall owner-repo
 ```
 
 `december plugin install` clones the repository with Git. If the repository has no `plugin.json`, December installs its skills as a plugin named `<owner>-<repo>`. Run `december plugin update <name>` to get the latest version.

@@ -39,8 +39,6 @@ export type SaveCredential = {
     userId: string
     provider: string
     apiKey: string
-    baseUrl?: string
-    protocol?: 'openai' | 'anthropic'
 }
 
 export type RefreshCredential = {

@@ -22,10 +22,8 @@ import { anthropicProvider } from './providers/anthropic.ts'
 import { azureProvider, parseAzureCredential } from './providers/azure.ts'
 import { bedrockProvider, parseBedrockCredential } from './providers/bedrock.ts'
 import { cloudflareProvider, parseCloudflareCredential } from './providers/cloudflare.ts'
-import { customProvider, parseCustomCredential } from './providers/custom.ts'
-import { getDynamicEndpoint } from './providers/dynamic-registry.ts'
+import { dynamicEndpointHeaders, getDynamicEndpoint } from './providers/dynamic-registry.ts'
 import { geminiProvider } from './providers/gemini.ts'
-import { createGuardedProviderFetch } from './providers/guarded-fetch.ts'
 import { openaiProvider, providerFetch } from './providers/openai.ts'
 import { openrouterProvider } from './providers/openrouter.ts'
 import { parseVertexCredential, vertexProvider } from './providers/vertex.ts'
@@ -176,13 +174,6 @@ export const normalizeByokKey = (data: { provider: string; apiKey: string }): st
             )
         }
     }
-    if (provider === 'custom') {
-        try {
-            parseCustomCredential(key)
-        } catch (err: any) {
-            throw new ByokError('missing_key', err?.message || 'Invalid custom provider settings')
-        }
-    }
     return key
 }
 
@@ -224,8 +215,6 @@ export const createByokProvider = (data: { provider: string; apiKey: string }): 
             return cloudflareProvider(key)
         case 'vertex':
             return vertexProvider(key)
-        case 'custom':
-            return customProvider(key)
         case 'thinkingmachines':
             return withId(
                 anthropicCompatible({
@@ -246,7 +235,7 @@ export const createByokProvider = (data: { provider: string; apiKey: string }): 
                 throw new ByokError('unknown_provider', `${provider} is not a supported provider`)
             }
             return withId(
-                openAiCompatible(endpoint.baseURL, key, endpoint.defaultHeaders),
+                openAiCompatible(endpoint.baseURL, key, dynamicEndpointHeaders(endpoint)),
                 provider
             )
         }
@@ -320,7 +309,7 @@ export const verifyByokKey = async (data: {
 }): Promise<ByokVerifyResult> => {
     const { provider } = data
     const apiKey = normalizeByokKey(data)
-    const fetchFn = data.fetchFn ?? (provider === 'custom' ? createGuardedProviderFetch() : fetch)
+    const fetchFn = data.fetchFn ?? fetch
 
     const listed = await fetchProviderModelIds(provider, apiKey, undefined, fetchFn)
     if (listed.ok === false) {

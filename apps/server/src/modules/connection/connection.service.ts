@@ -293,9 +293,14 @@ const getPromptBoxLists = async (data: UserRef) => {
  */
 const readRepoSetup = async (data: RepoSetupRef): Promise<FoundSetup> => {
     const { userId, repoFullName, provider } = data
-    const owner = splitRepoFullName(repoFullName)?.owner ?? ''
+    const ref = splitRepoFullName(repoFullName)
     const token = await platformService
-        .resolveRepoToken({ userId, gitProvider: provider, owner })
+        .resolveRepoToken({
+            userId,
+            gitProvider: provider,
+            owner: ref?.owner ?? '',
+            name: ref?.name,
+        })
         .catch((error) => {
             // 401 is for the december sign-in: a git host that is not connected is a 400
             if (error instanceof AppError && error.statusCode === 401) {

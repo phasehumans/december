@@ -1,15 +1,13 @@
 import { parsePullRequestUrl, buildReviewPrompt } from '@december/shared/review'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { SLASH_COMMANDS } from './commands'
+import { REMOVED_COMMANDS, SLASH_COMMANDS } from './commands'
 import {
     buildSlashItems,
     findPickOption,
     listSlashCommands,
     parseArgCommand,
-    parseOpenCommand,
-    parseRenameCommand,
     parseSlashToken,
     parseTypedCommand,
     replaceSlashToken,
@@ -22,26 +20,14 @@ import type { PromptInputSubmitOptions } from '@/features/home/types'
 
 import { useAppStore } from '@/app/store'
 import { usePromptBoxConnections } from '@/features/home/api/promptBoxConnections'
-import { saveHomeDraft } from '@/features/home/draft'
 import { selectPluginsOff, usePromptConfig } from '@/features/home/promptConfig'
-import {
-    requestWorkspaceFile,
-    requestWorkspaceTab,
-} from '@/features/preview/lib/workspaceTabRequest'
 import { profileAPI } from '@/features/profile/api/profile'
-import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { ApiError } from '@/shared/api/client'
-import { getWebUrl } from '@/shared/config/env'
-import {
-    NEW_SESSION_REQUEST_EVENT,
-    OPEN_SEARCH_EVENT,
-    OPEN_SESSION_EVENT,
-    TOGGLE_VOICE_EVENT,
-} from '@/shared/lib/appEvents'
-import { formatTokenCount, formatUsd } from '@/shared/lib/format'
+import { OPEN_SESSION_EVENT } from '@/shared/lib/appEvents'
+import { formatTokenCount } from '@/shared/lib/format'
 
-/** one row of a list that a command shows in the menu (/model, /effort, /switch, /check) */
+/** one row of a list that a command shows in the menu (/model, /effort, /context) */
 export interface SlashPickOption {
     id: string
     label: string
@@ -74,51 +60,17 @@ export interface SlashSubmitResult {
 }
 
 // commands that take text after the name, sent with Enter
-const TYPED_COMMANDS = new Set([
-    'rename',
-    'open',
-    'compact',
-    'btw',
-    'codesearch',
-    'review',
-    'learn',
-    'permissions',
-])
+const TYPED_COMMANDS = new Set(['compact', 'btw', 'review', 'learn', 'permissions'])
 
 const errorText = (error: unknown, fallback: string) =>
     error instanceof ApiError && error.message ? error.message : fallback
-
-const formatElapsed = (seconds: number) =>
-    seconds < 60
-        ? `${seconds}s`
-        : seconds < 3600
-          ? `${Math.floor(seconds / 60)}m`
-          : `${Math.floor(seconds / 3600)}h`
-
-/** an MCP server in /check, with what the last session found when it connected */
-interface CheckMcpServer {
-    name: string
-    status: string
-    lastError?: string | null
-    toolCount?: number
-}
-
-const mcpCheckHint = (server: CheckMcpServer) => {
-    if (server.status === 'connected') {
-        const tools = server.toolCount ?? 0
-        return tools > 0 ? `Connected · ${tools} ${tools === 1 ? 'tool' : 'tools'}` : 'Connected'
-    }
-    if (server.status === 'error') return server.lastError || 'Error'
-    // no session has used the server yet
-    return 'Not used yet'
-}
 
 interface SlashChip {
     id: string
     label: string
 }
 
-type SubKind = 'model' | 'effort' | 'switch' | 'skills' | 'check'
+type SubKind = 'model' | 'effort'
 
 interface UseSlashMenuArgs {
     input: string
@@ -131,26 +83,16 @@ interface UseSlashMenuArgs {
     onOpenAuth?: () => void
     /** writes the prompt text and puts the caret at the given position */
     setInput: (value: string, cursor: number) => void
-    /** choices for /model, /effort and /switch, built by the prompt controller */
+    /** choices for /model and /effort, built by the prompt controller */
     modelOptions: SlashPickOption[]
     effortOptions: SlashPickOption[]
-    sourceOptions: SlashPickOption[]
-    /** opens a page of the app (commands such as /mcp) */
-    onNavigate?: (path: string) => void
 }
 
 const NOTE_MS = 2500
 const SUB_TITLES: Record<SubKind, string> = {
     model: 'Model',
     effort: 'Effort',
-    switch: 'Switch',
-    skills: 'Skills',
-    check: 'Check',
 }
-
-const hasSpeechRecognition = () =>
-    typeof window !== 'undefined' &&
-    ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)
 
 /**
  * The slash menu of a prompt box: which rows show, which one is selected, and what a
@@ -166,8 +108,6 @@ export const useSlashMenu = ({
     setInput,
     modelOptions,
     effortOptions,
-    sourceOptions,
-    onNavigate,
 }: UseSlashMenuArgs) => {
     const queryClient = useQueryClient()
 
@@ -179,7 +119,6 @@ export const useSlashMenu = ({
     const pluginsOff = usePromptConfig(selectPluginsOff(sessionId))
     const planFirst = usePromptConfig((s) => s.values.planFirst)
     const setConfigValue = usePromptConfig((s) => s.setValue)
-    const previewState = useAppStore((s) => s.previewSession?.state)
 
     // a plugin switched off for this session takes its skills out of the list
     const skills = useMemo<SlashSkill[]>(
@@ -219,119 +158,21 @@ export const useSlashMenu = ({
 
     const items = useMemo<SlashItem[]>(() => {
         if (!token) return []
-        return buildSlashItems({ token, scope, skills }).filter(
-            // the microphone needs a browser that can listen
-            (item) =>
-                item.type !== 'command' || item.command.name !== 'voice' || hasSpeechRecognition()
-        )
+        return buildSlashItems({ token, scope, skills })
     }, [token, scope, skills])
-
-    // the checks only run while the /check list is open: one answer from the server
-    const isChecking = subKind === 'check' && Boolean(isAuthenticated)
-    const github = useGithubConnection(isChecking)
-    const checkSessionId = scope === 'session' ? useAppStore.getState().activeProjectId : null
-    const { data: check } = useQuery({
-        queryKey: ['setup-check', checkSessionId],
-        queryFn: () => sessionAPI.getCheck(checkSessionId ?? undefined),
-        enabled: isChecking,
-        staleTime: 10_000,
-    })
 
     const addSkillChip = useCallback(
         (name: string) => setSkillChips((prev) => (prev.includes(name) ? prev : [...prev, name])),
         []
     )
 
-    const checkOptions = useMemo<SlashPickOption[]>(() => {
-        if (subKind !== 'check') return []
-        const checking = 'Checking…'
-        const rows: SlashPickOption[] = [
-            {
-                id: 'github',
-                label: 'GitHub',
-                hint: !check ? checking : check.github.connected ? 'Connected' : 'Not connected',
-                pick:
-                    check && !check.github.connected
-                        ? () => window.location.assign(github.connectUrl)
-                        : undefined,
-            },
-            {
-                id: 'credits',
-                label: 'December credits',
-                hint: !check ? checking : formatUsd(Math.max(0, check.credits.balanceInCents)),
-                pick:
-                    check && !check.credits.enoughToStart
-                        ? () => onNavigate?.('/settings/billing')
-                        : undefined,
-            },
-            {
-                id: 'keys',
-                label: 'API keys',
-                hint: !check
-                    ? checking
-                    : check.keys.length === 0
-                      ? 'None saved'
-                      : `${check.keys.length} saved`,
-                pick: () => onNavigate?.('/settings/models'),
-            },
-        ]
-        // the MCP servers that are turned on
-        const mcpServers: CheckMcpServer[] = (check?.mcpServers ?? []).filter(
-            (server) => server.enabled
-        )
-        mcpServers.forEach((server) =>
-            rows.push({
-                id: `mcp:${server.name}`,
-                label: `MCP: ${server.name}`,
-                hint: mcpCheckHint(server),
-                // a server that needs a fix opens the MCP servers page
-                pick:
-                    server.status === 'error'
-                        ? () => onNavigate?.('/settings/connections/mcps')
-                        : undefined,
-            })
-        )
-        const machine = check?.machine
-        const machineState = machine?.sandboxStatus ?? machine?.vmStatus ?? previewState
-        if (scope === 'session' && machineState) {
-            const state = String(machineState).toLowerCase()
-            rows.push({
-                id: 'machine',
-                label: 'Computer',
-                hint: state.charAt(0).toUpperCase() + state.slice(1),
-            })
-        }
-        return rows
-    }, [subKind, check, github.connectUrl, scope, previewState, onNavigate])
-
     const sub = useMemo<SlashSubMenu | null>(() => {
         if (result) return result
         if (!subKind) return null
         const title = SUB_TITLES[subKind]
         if (subKind === 'model') return { title, options: modelOptions }
-        if (subKind === 'effort') return { title, options: effortOptions }
-        if (subKind === 'switch') return { title, options: sourceOptions }
-        if (subKind === 'check') return { title, options: checkOptions }
-        return {
-            title,
-            emptyLabel: 'No skills yet',
-            options: skills.map((skill) => ({
-                id: skill.name,
-                label: `/${skill.name}`,
-                hint: skill.plugin,
-                pick: () => addSkillChip(skill.name),
-            })),
-        }
-    }, [
-        result,
-        subKind,
-        modelOptions,
-        effortOptions,
-        sourceOptions,
-        checkOptions,
-        skills,
-        addSkillChip,
-    ])
+        return { title, options: effortOptions }
+    }, [result, subKind, modelOptions, effortOptions])
 
     // a slash in the middle of a sentence only opens the menu when something matches
     const isOpen =
@@ -370,39 +211,6 @@ export const useSlashMenu = ({
         const next = replaceSlashToken(input, cursor, token, replacement)
         setInput(next.value, next.cursor)
         return next.value
-    }
-
-    const copyLastAnswer = async () => {
-        const messages = useAppStore.getState().messages
-        const last = [...messages]
-            .reverse()
-            .find((message) => message.role === 'assistant' && message.content?.trim())
-        if (!last) {
-            flash('Nothing to copy yet.')
-            return
-        }
-        try {
-            await navigator.clipboard.writeText(last.content)
-            flash('Copied.')
-        } catch (error) {
-            console.error('Failed to copy the last answer:', error)
-            flash('Copy failed.')
-        }
-    }
-
-    const renameSession = async (title: string) => {
-        const state = useAppStore.getState()
-        const sessionId = state.activeProjectId
-        if (!sessionId) return
-        try {
-            await sessionAPI.renameSession(sessionId, title)
-            state.setActiveProjectName(title)
-            queryClient.invalidateQueries({ queryKey: ['sessions'] })
-            flash('Session renamed.')
-        } catch (error) {
-            console.error('Failed to rename session:', error)
-            flash('Rename failed.')
-        }
     }
 
     const activeSessionId = () => useAppStore.getState().activeProjectId
@@ -516,46 +324,6 @@ export const useSlashMenu = ({
         }
     }
 
-    const showTasks = (sessionId: string) =>
-        showResult('Tasks', async () => {
-            const { tasks } = await sessionAPI.getTasks(sessionId)
-            return {
-                emptyLabel: 'Nothing is running',
-                options: [
-                    ...tasks.map((task) => ({
-                        id: `task:${task.pid}`,
-                        label: task.command,
-                        hint: formatElapsed(task.elapsedSeconds),
-                    })),
-                    {
-                        id: 'shell',
-                        label: 'Open the shell',
-                        pick: () => requestWorkspaceTab('shell'),
-                    },
-                ],
-            }
-        })
-
-    const showSessionUsage = (sessionId: string) =>
-        showResult('Usage', async () => {
-            const usage = await sessionAPI.getSessionUsage(sessionId)
-            return {
-                options: [
-                    { id: 'tokens', label: 'Tokens', hint: formatTokenCount(usage.totalTokens) },
-                    {
-                        id: 'cost',
-                        label: 'Spent',
-                        hint: formatUsd(usage.costInCents),
-                    },
-                    ...usage.byModel.map((row) => ({
-                        id: `model:${row.model}:${row.billingSource}`,
-                        label: row.model,
-                        hint: `${formatTokenCount(row.totalTokens)}${row.billingSource === 'OWN_KEY' ? ' · your key' : ''}`,
-                    })),
-                ],
-            }
-        })
-
     const showPermissions = () =>
         showResult('Blocked tools', async () => {
             const { rules } = await profileAPI.getToolDenyRules()
@@ -596,65 +364,18 @@ export const useSlashMenu = ({
             return { text: answer, options: [] }
         })
 
-    const searchCode = (sessionId: string, query: string) =>
-        showResult('Search code', async () => {
-            const { matches } = await sessionAPI.searchCode(sessionId, query)
-            return {
-                emptyLabel: 'No matches.',
-                options: matches.map((match, index) => ({
-                    id: `match:${index}`,
-                    label: `${match.path}:${match.line}`,
-                    hint: match.preview,
-                    pick: () => requestWorkspaceFile(match.path),
-                })),
-            }
-        })
-
-    const writeTitle = async (sessionId: string) => {
-        try {
-            const { title } = await sessionAPI.generateTitle(sessionId)
-            useAppStore.getState().setActiveProjectName(title)
-            queryClient.invalidateQueries({ queryKey: ['sessions'] })
-            flash(`Renamed: ${title}`)
-        } catch (error) {
-            flash(errorText(error, 'Rename failed.'))
-        }
-    }
-
+    /** the commands that work on the open session and take no text */
     const runAction = (name: string) => {
-        if (name === 'resume') {
-            window.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT))
-        } else if (name === 'new') {
-            // leaves the session for Home
-            window.dispatchEvent(new CustomEvent(NEW_SESSION_REQUEST_EVENT))
-        } else if (name === 'diff') {
-            requestWorkspaceTab('changes')
-        } else if (name === 'copy') {
-            void copyLastAnswer()
-        } else if (name === 'voice') {
-            window.dispatchEvent(new CustomEvent(TOGGLE_VOICE_EVENT))
-        } else if (name === 'usage' && scope !== 'session') {
-            onNavigate?.('/settings/usage')
-        }
-
-        // the rest work on the open session
         const sessionId = activeSessionId()
         if (!sessionId || scope !== 'session') return
-        if (name === 'usage') showSessionUsage(sessionId)
-        else if (name === 'tasks') showTasks(sessionId)
-        else if (name === 'context') showContext(sessionId)
+        if (name === 'context') showContext(sessionId)
         else if (name === 'clear') void runClear(sessionId)
         else if (name === 'fork') void runFork(sessionId)
         else if (name === 'rewind') showRewind(sessionId)
     }
 
-    /** the choices of a command. /skills and /check build theirs when the list opens */
-    const choicesOf = (kind: SubKind): SlashPickOption[] => {
-        if (kind === 'model') return modelOptions
-        if (kind === 'effort') return effortOptions
-        if (kind === 'switch') return sourceOptions
-        return []
-    }
+    const choicesOf = (kind: SubKind): SlashPickOption[] =>
+        kind === 'model' ? modelOptions : effortOptions
 
     const openSub = (kind: SubKind, options: SlashPickOption[]) => {
         setSubKind(kind)
@@ -670,35 +391,23 @@ export const useSlashMenu = ({
     const selectCommand = (command: SlashCommand) => {
         if (command.kind === 'model') return openSub('model', modelOptions)
         if (command.kind === 'effort') return openSub('effort', effortOptions)
-        if (command.kind === 'switch') return openSub('switch', sourceOptions)
-        if (command.kind === 'skills') return openSub('skills', [])
-        if (command.kind === 'check') return openSub('check', [])
         if (TYPED_COMMANDS.has(command.name)) {
             // the text after the command is typed and sent with Enter
             takeToken(`/${command.name} `)
             return
         }
-        runNow(command, takeToken())
+        takeToken()
+        runNow(command)
     }
 
-    /** runs a command that needs no choice and no text. rest is what stays in the box */
-    const runNow = (command: SlashCommand, rest: string) => {
+    /** runs a command that needs no choice and no text */
+    const runNow = (command: SlashCommand) => {
         if (command.kind === 'plan') {
             setConfigValue('planFirst', true)
             return
         }
         if (command.kind === 'help') {
             setHelpTab('commands')
-            return
-        }
-        if (command.kind === 'navigate' && command.to) {
-            if (scope === 'home') saveHomeDraft(rest)
-            onNavigate?.(command.to)
-            return
-        }
-        if (command.kind === 'external' && command.to) {
-            const url = command.to.startsWith('http') ? command.to : `${getWebUrl()}${command.to}`
-            window.open(url, '_blank', 'noopener,noreferrer')
             return
         }
         runAction(command.name)
@@ -767,8 +476,7 @@ export const useSlashMenu = ({
 
     /**
      * runs a command picked in the Commands list of the + menu. a command with choices
-     * (/model, /effort, /switch, /skills, /check) is typed in the box and its choices
-     * open in the slash menu
+     * (/model, /effort) is typed in the box and its choices open in the slash menu
      */
     const runCommand = (command: SlashCommand) => {
         if (!isAuthenticated) {
@@ -776,13 +484,7 @@ export const useSlashMenu = ({
             return
         }
         const { kind, name } = command
-        if (
-            kind === 'model' ||
-            kind === 'effort' ||
-            kind === 'switch' ||
-            kind === 'skills' ||
-            kind === 'check'
-        ) {
+        if (kind === 'model' || kind === 'effort') {
             keepIndexRef.current = query !== name
             typeWord(`/${name}`)
             openSub(kind, choicesOf(kind))
@@ -837,21 +539,27 @@ export const useSlashMenu = ({
     const trySubmitCommand = (text: string): SlashSubmitResult | null => {
         const typed = parseTypedCommand(text)
         if (!typed) return null
-        // /exit is the name the cli uses for leaving the session
-        const name = typed.name === 'exit' ? 'new' : typed.name
-        const { arg } = typed
+        const { name, arg } = typed
         const command = SLASH_COMMANDS.find((item) => item.name === name)
 
         if (!command) {
             const skill = skills.find((item) => item.name.toLowerCase() === name)
-            if (!skill) return null
-            if (arg) return { clear: false, rewrite: { prompt: arg, skill: skill.name } }
-            addSkillChip(skill.name)
-            return { clear: true }
+            if (skill) {
+                if (arg) return { clear: false, rewrite: { prompt: arg, skill: skill.name } }
+                addSkillChip(skill.name)
+                return { clear: true }
+            }
+            // a command the web does not have is not a message for the agent. with text
+            // after it ("/new idea for the cart") it is a normal prompt
+            if (REMOVED_COMMANDS.has(name) && !arg) {
+                flash(`No /${name} command. Type /help for the list.`)
+                return { clear: false }
+            }
+            return null
         }
 
         const { kind } = command
-        const hasChoices = kind === 'model' || kind === 'effort' || kind === 'switch'
+        const hasChoices = kind === 'model' || kind === 'effort'
         // text after a command that takes none is a normal prompt
         if (arg && !command.args && !hasChoices) return null
         if (!command.scopes.includes(scope)) {
@@ -865,7 +573,7 @@ export const useSlashMenu = ({
         if (kind === 'plan' && arg) {
             return { clear: false, rewrite: { prompt: arg, planFirst: true } }
         }
-        if (hasChoices || kind === 'skills' || kind === 'check') {
+        if (kind === 'model' || kind === 'effort') {
             const choice = arg ? findPickOption(choicesOf(kind), arg) : undefined
             if (choice?.pick) {
                 choice.pick()
@@ -879,11 +587,7 @@ export const useSlashMenu = ({
             return { clear: false }
         }
         if (!TYPED_COMMANDS.has(name)) {
-            if (name === 'voice' && !hasSpeechRecognition()) {
-                flash('This browser has no speech input.')
-                return { clear: false }
-            }
-            runNow(command, '')
+            runNow(command)
             return { clear: true }
         }
 
@@ -908,23 +612,15 @@ export const useSlashMenu = ({
             }
         }
 
-        const sessionId = activeSessionId()
+        // the blocked tools belong to the account: no session is needed
+        const permissions = parseArgCommand(text, 'permissions')
+        if (permissions) {
+            if (permissions.arg) void addDenyRule(permissions.arg)
+            else showPermissions()
+            return { clear: true }
+        }
 
-        const open = parseOpenCommand(text)
-        if (open) {
-            if (!open.path) {
-                flash('Add a file after /open.')
-                return { clear: false }
-            }
-            requestWorkspaceFile(open.path)
-            return { clear: true }
-        }
-        const rename = parseRenameCommand(text)
-        if (rename) {
-            if (rename.title) void renameSession(rename.title)
-            else if (sessionId) void writeTitle(sessionId)
-            return { clear: true }
-        }
+        const sessionId = activeSessionId()
         if (!sessionId) return null
 
         const compact = parseArgCommand(text, 'compact')
@@ -939,21 +635,6 @@ export const useSlashMenu = ({
                 return { clear: false }
             }
             askSideQuestion(sessionId, btw.arg)
-            return { clear: true }
-        }
-        const codesearch = parseArgCommand(text, 'codesearch')
-        if (codesearch) {
-            if (!codesearch.arg) {
-                flash('Add text to search for after /codesearch.')
-                return { clear: false }
-            }
-            searchCode(sessionId, codesearch.arg)
-            return { clear: true }
-        }
-        const permissions = parseArgCommand(text, 'permissions')
-        if (permissions) {
-            if (permissions.arg) void addDenyRule(permissions.arg)
-            else showPermissions()
             return { clear: true }
         }
         return null
@@ -983,13 +664,7 @@ export const useSlashMenu = ({
     const clearChips = () => setSkillChips([])
 
     /** the commands this box can run, for the help panel */
-    const commands = useMemo(
-        () =>
-            listSlashCommands({ scope }).filter(
-                (command) => command.name !== 'voice' || hasSpeechRecognition()
-            ),
-        [scope]
-    )
+    const commands = useMemo(() => listSlashCommands({ scope }), [scope])
 
     return {
         scope,

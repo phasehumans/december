@@ -46,20 +46,8 @@ export const useByokMutations = () => {
     }
 
     const saveKey = useMutation({
-        mutationFn: ({
-            provider,
-            apiKey,
-            baseUrl,
-            protocol,
-        }: {
-            provider: string
-            apiKey: string
-            baseUrl?: string
-            protocol?: 'openai' | 'anthropic'
-        }) =>
-            baseUrl || protocol
-                ? byokAPI.save(provider, apiKey, { baseUrl, protocol })
-                : byokAPI.save(provider, apiKey),
+        mutationFn: ({ provider, apiKey }: { provider: string; apiKey: string }) =>
+            byokAPI.save(provider, apiKey),
         onSuccess: ({ credential }) => putCredential(credential),
     })
 

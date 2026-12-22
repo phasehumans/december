@@ -8,7 +8,7 @@ import { readIsPhone } from '@/shared/lib/useIsPhone'
 
 /**
  * On a desktop, a request for a workspace tab (Review, a file row, a plan row, the plan
- * strip, /diff) opens the workspace panel when it is closed. The panel then mounts and
+ * strip) opens the workspace panel when it is closed. The panel then mounts and
  * takes the request, which waits until then.
  */
 export const useOpenWorkspaceOnRequest = (isCollapsed: boolean, open: () => void) => {

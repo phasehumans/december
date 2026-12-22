@@ -72,6 +72,12 @@ const deleteInstallation = async (installationId: string) => {
             where: { userId: installation.userId },
         })
         if (count === 0) {
+            // B2: the install set both flags. with the last install gone the user is not
+            // connected any more, unless a token of the old GitHub sign-in still gives access
+            await prisma.user.updateMany({
+                where: { id: installation.userId, githubToken: null },
+                data: { githubConnected: false },
+            })
             await prisma.user.update({
                 where: { id: installation.userId },
                 data: { githubAppInstall: false },
@@ -96,24 +102,14 @@ const findAllByUserId = async (userId: string) => {
     })
 }
 
-const findByOwnerAndUser = async (owner: string, userId?: string) => {
-    if (userId) {
-        const userInstallation = await prisma.githubAppInstallation.findFirst({
-            where: {
-                userId,
-                accountLogin: { equals: escapeLike(owner), mode: 'insensitive' },
-            },
-        })
-        if (userInstallation) {
-            return userInstallation
-        }
-    }
-
-    return prisma.githubAppInstallation.findFirst({
-        where: {
-            accountLogin: { equals: escapeLike(owner), mode: 'insensitive' },
-        },
+// B4: the account of an install got a new name on github. the count of changed rows
+const updateAccountLogin = async (data: { installationId: string; accountLogin: string }) => {
+    const { installationId, accountLogin } = data
+    const result = await prisma.githubAppInstallation.updateMany({
+        where: { installationId },
+        data: { accountLogin },
     })
+    return result.count
 }
 
 const findByInstallationId = async (installationId: string) => {
@@ -273,7 +269,7 @@ export const githubAppRepository = {
     deleteInstallation,
     findByUserId,
     findAllByUserId,
-    findByOwnerAndUser,
+    updateAccountLogin,
     findByInstallationId,
     findUserGithubId,
     findUserIdByGithubId,

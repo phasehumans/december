@@ -253,10 +253,8 @@ describe('plugins tab', () => {
         expect(screen.getByText('Picked by December.')).toBeDefined()
         expect(await screen.findByText('Playwright')).toBeDefined()
         expect(screen.getByText('GitHub')).toBeDefined()
-        // the skills repository on GitHub
-        expect(screen.getByRole('link', { name: 'View on GitHub ↗' }).getAttribute('href')).toBe(
-            'https://github.com/phasehumans/skills'
-        )
+        // no link to a skills repository on GitHub
+        expect(screen.queryByRole('link', { name: 'View on GitHub ↗' })).toBeNull()
         expect(shows('Demo')).toBe(false)
         expect(calls.some((call) => call.path === '/connections/plugins/marketplace')).toBe(true)
         expect(describeContents({ skills: [], mcpServers: [] })).toBe('')

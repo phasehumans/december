@@ -77,7 +77,7 @@ const Sidebar: React.FC<
         return () => window.removeEventListener('keydown', handleKeyDown)
     }, [setIsSuperCrewOpen])
 
-    // the /resume command opens search from the prompt box
+    // another part of the app asks for search
     React.useEffect(() => {
         const openSearch = () => {
             setIsSuperCrewOpen(false)

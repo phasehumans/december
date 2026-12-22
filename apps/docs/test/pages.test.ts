@@ -100,11 +100,11 @@ describe('apps/docs page content & layout tests', () => {
             )
         })
 
-        it('includes instant authenticated redirect check for logged-in sessions', () => {
+        it('shows the landing page to everyone, with no redirect to the app', () => {
             const html = getLandingHtml()
 
-            expect(html).toContain('december_logged_in=1')
-            expect(html).toContain('window.location.replace')
+            expect(html).not.toContain('december_logged_in')
+            expect(html).not.toContain('window.location.replace')
         })
 
         it('renders full footer with legal and contact links', () => {
@@ -283,20 +283,20 @@ describe('apps/docs page content & layout tests', () => {
             expect(heroHtml).not.toContain('>New<')
         })
 
-        it('names 40+ providers in the models strip of the hero', () => {
+        it('names 70+ providers in the models strip of the hero', () => {
             const html = getLandingHtml()
 
             // from sm up the strip names the total; phones show the moving row of logos and no text
             // (decided 12 Dec 2026)
-            expect(html).toMatch(/class="[^"]*max-sm:hidden[^"]*"[^>]*>\s*all 40\+ providers\s*</)
-            expect(html).not.toContain('40+ more')
+            expect(html).toMatch(/class="[^"]*max-sm:hidden[^"]*"[^>]*>\s*all 70\+ providers\s*</)
+            expect(html).not.toContain('70+ more')
             expect(html).not.toContain('35+ more')
         })
 
         it('shows every provider that takes your own key in a moving row of the hero strip on phones', () => {
             const html = getLandingHtml()
             const stripStart = html.lastIndexOf('<div', html.indexOf('>Use models from<'))
-            const stripHtml = html.slice(stripStart, html.indexOf('all 40+ providers', stripStart))
+            const stripHtml = html.slice(stripStart, html.indexOf('all 70+ providers', stripStart))
             const start = stripHtml.indexOf('data-provider-marquee')
             const marqueeHtml = stripHtml.slice(
                 start,
@@ -484,7 +484,7 @@ describe('apps/docs page content & layout tests', () => {
             }
             expect(
                 sectionHtml.match(
-                    /class="hidden sm:inline [^"]*">(Open source|40\+ providers|No subscription)</g
+                    /class="hidden sm:inline [^"]*">(Open source|70\+ providers|No subscription)</g
                 )?.length
             ).toBe(3)
             // phones: one row a plan, the name, the caption and the tag on the left and the price on the
@@ -505,7 +505,7 @@ describe('apps/docs page content & layout tests', () => {
             }
             expect(
                 sectionHtml.match(
-                    /<span class="sm:hidden mt-1.5 font-mono text-\[11px\] text-\[#87b2f4\] font-medium">(Open source|40\+ providers|No subscription)</g
+                    /<span class="sm:hidden mt-1.5 font-mono text-\[11px\] text-\[#87b2f4\] font-medium">(Open source|70\+ providers|No subscription)</g
                 )?.length
             ).toBe(3)
             expect(
@@ -527,8 +527,8 @@ describe('apps/docs page content & layout tests', () => {
             expect(
                 byokProviders.slice(0, POPULAR_PROVIDER_IDS.length).map((provider) => provider.id)
             ).toEqual(POPULAR_PROVIDER_IDS)
-            // "40+" in the models strip of the hero stays true
-            expect(byokProviders.length).toBeGreaterThanOrEqual(40)
+            // "70+" in the models strip of the hero stays true
+            expect(byokProviders.length).toBeGreaterThanOrEqual(70)
 
             // tiles only under the price cards: no card label, no count and no text (decided 10 Dec 2026)
             expect(sectionHtml).not.toContain('<span>Your own keys</span>')
@@ -658,8 +658,10 @@ describe('apps/docs page content & layout tests', () => {
             }
             // brand colours, not black and white (decided 12 Dec 2026): only a mark that is black in
             // the brand takes the dark text colour of the tile. OpenRouter is dark too: its lime
-            // #C8FF00 is hard to see on a white tile (decided 12 Dec 2026)
-            expect(coloured).toBeGreaterThanOrEqual(Object.keys(logos).length - 13)
+            // #C8FF00 is hard to see on a white tile (decided 12 Dec 2026). The providers added on
+            // 22 Dec 2026 bring 10 more black marks (OpenCode Go, Moonshot AI China, Kilo, Chutes,
+            // NanoGPT, ZenMux, Friendli, ClinePass, CoreWeave, Amazon Nova)
+            expect(coloured).toBeGreaterThanOrEqual(Object.keys(logos).length - 23)
             expect(logos.openrouter.fill).toBeUndefined()
             expect(logos.openrouter.paths.some((path) => path.fill)).toBe(false)
             for (const id of ['openai', 'anthropic', 'google', 'mistral', 'deepseek']) {

@@ -54,8 +54,8 @@ describe('Extended BYOK CLI Integration (Unit)', () => {
         }
     })
 
-    test('provider menu contains all 52 curated BYOK items', () => {
-        expect(PROVIDER_MENU_ITEMS.length).toBe(52)
+    test('provider menu contains all 74 curated BYOK items', () => {
+        expect(PROVIDER_MENU_ITEMS.length).toBe(74)
         const values = new Set(PROVIDER_MENU_ITEMS.map((item) => item.value))
         for (const p of sampleProviders) {
             expect(values.has(p)).toBe(true)

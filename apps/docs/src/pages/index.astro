@@ -63,7 +63,7 @@ const pricingPlans = [
   },
   {
     label: 'Cloud, your keys',
-    tag: '40+ providers',
+    tag: '70+ providers',
     price: '$0',
     caption: 'With your own API keys',
     lines: [
@@ -114,8 +114,9 @@ const pricingPlans = [
              The navbar takes one at the top, and the divider under the hero sits one navbar height above
              the bottom edge. So the hero reads as a framed box (navbar line, side rails, divider) between
              two bands of the same height, and the demo below starts after the fold. On tablets the hero keeps its
-             natural height. On phones it grows to fill the first screen (see the wrapper above). -->
-        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center max-sm:flex-1 max-sm:justify-evenly py-6 sm:pt-10 sm:pb-8 lg:pb-24">
+             natural height. On phones it grows to fill the first screen (see the wrapper above), and the
+             spare room sits above the headline and under the logos row, not between the install bar and the logos. -->
+        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center max-sm:flex-1 max-sm:justify-center py-6 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
         <!-- Headline -->
@@ -181,10 +182,10 @@ const pricingPlans = [
       </div>
 
       <!-- USE MODELS FROM Strip (Full Length). Phones: one row of all the providers that take your own key
-           (the 42 of the pricing tiles) in their colours, which moves to the left and loops for ever
+           (the 74 of the pricing tiles) in their colours, which moves to the left and loops for ever
            (ProviderMarquee, 16 px logos with 16 px gaps). The label stays for screen readers only, and there is
-           no "40+" text. From sm up: label, the static logos below and "all 40+ providers" (no moving row) -->
-      <div data-dither-hole="children" class="mt-8 sm:mt-10 py-1 flex items-center justify-center gap-x-1.5 sm:gap-x-2.5 flex-nowrap overflow-hidden w-full px-1">
+           no "70+" text. From sm up: label, the static logos below and "all 70+ providers" (no moving row) -->
+      <div data-dither-hole="children" class="mt-6 sm:mt-10 py-1 flex items-center justify-center gap-x-1.5 sm:gap-x-2.5 flex-nowrap overflow-hidden w-full px-1">
         <span class="font-mono text-[12.5px] text-[#64748b] font-medium shrink-0 mr-0.5 sm:mr-1 max-sm:sr-only">Use models from</span>
             <ProviderMarquee />
             <!-- OpenAI (sm+) -->
@@ -288,14 +289,14 @@ const pricingPlans = [
 
 
 
-          <!-- From sm up the strip names the total: 40+ providers take your own key (42 today). Phones show
+          <!-- From sm up the strip names the total: 70+ providers take your own key (74 today). Phones show
                the moving row of all of them, so this text is hidden there. It has the look of the "Use models from" label: the same
                font, size, weight and colour -->
           <a
             href="#pricing"
             class="relative max-sm:hidden font-mono text-[12.5px] text-[#64748b] font-medium hover:text-[#090a0f] transition-colors whitespace-nowrap shrink-0 sm:ml-1"
           >
-            all 40+ providers
+            all 70+ providers
           </a>
         </div>
         </div>

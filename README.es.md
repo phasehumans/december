@@ -12,7 +12,7 @@ December es un agente de programación con su propio ordenador. Lee tu código, 
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
-- **Usa cualquier modelo.** Vincula un plan que ya pagas (Claude, ChatGPT, GitHub Copilot, Gemini o Amazon Q Developer) o usa tus propias claves de API de más de 40 proveedores. También puedes comprar créditos de December.
+- **Usa cualquier modelo.** Vincula un plan que ya pagas (Claude, ChatGPT, GitHub Copilot, Gemini o Amazon Q Developer) o usa tus propias claves de API de más de 70 proveedores. También puedes comprar créditos de December.
 - **Su propia computadora.** En December Cloud, cada sesión tiene un escritorio Linux con Chrome. December ejecuta tu app y hace clic por ella. Tú lo ves en vivo, en modo solo visualización.
 - **Deshaz cualquier turno.** December guarda tus archivos en cada turno.
 - **Empieza desde GitHub.** Comenta en un issue o en un pull request y December empieza a trabajar.

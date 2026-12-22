@@ -108,7 +108,7 @@ import { menuIconClass } from '@/features/sessions/components/SessionMenu'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-/** a file asked for from outside the tab: /open, "Open in Editor" in Changes */
+/** a file asked for from outside the tab: "Open in Editor" in Changes */
 export interface EditorRequest {
     path: string
     line?: number

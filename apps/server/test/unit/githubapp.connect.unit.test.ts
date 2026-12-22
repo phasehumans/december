@@ -4,10 +4,14 @@ import { env } from '../../src/env'
 import { githubAppRepository } from '../../src/modules/githubapp/githubapp.repository'
 import { githubAppService } from '../../src/modules/githubapp/githubapp.service'
 import {
+    canPushToAll,
     isConnectState,
     readConnectState,
+    readStateReturnUrl,
     signConnectState,
     toConnectCallbackUrl,
+    toInstallSettingsUrl,
+    toInstallUrl,
     toLinkOutcome,
 } from '../../src/modules/githubapp/githubapp.utils'
 import { appCache } from '../../src/shared/cache'
@@ -54,6 +58,142 @@ describe('GitHubApp connect - Unit Tests', () => {
         it('sign-in states are not connect states', () => {
             expect(isConnectState('auth.123')).toBe(false)
             expect(isConnectState(undefined)).toBe(false)
+        })
+
+        it('S1: an install state and a link state are not each other', () => {
+            const install = signConnectState({
+                userId: 'u1',
+                returnUrl: '/x',
+                kind: 'install',
+                now,
+                secret,
+            })
+            const link = signConnectState({ userId: 'u1', returnUrl: '/x', now, secret })
+            expect(install.startsWith('install.')).toBe(true)
+            expect(readConnectState({ state: install, kind: 'install', now, secret })).toEqual({
+                userId: 'u1',
+                returnUrl: '/x',
+            })
+            expect(readConnectState({ state: install, now, secret })).toBeNull()
+            expect(readConnectState({ state: link, kind: 'install', now, secret })).toBeNull()
+            // the same payload under the other prefix: the prefix is signed too
+            const moved = `install.${link.slice('link.'.length)}`
+            expect(readConnectState({ state: moved, kind: 'install', now, secret })).toBeNull()
+            // an install can take a while: the state lasts 2 hours, not 15 minutes
+            const later = now + 60 * 60 * 1000
+            expect(
+                readConnectState({ state: install, kind: 'install', now: later, secret })
+            ).not.toBeNull()
+            expect(
+                readConnectState({
+                    state: install,
+                    kind: 'install',
+                    now: now + 3 * 60 * 60 * 1000,
+                    secret,
+                })
+            ).toBeNull()
+        })
+
+        it('S1: a link state can name the install the sign-in is for', () => {
+            const state = signConnectState({
+                userId: 'u1',
+                returnUrl: '/x',
+                installationId: '66601',
+                now,
+                secret,
+            })
+            expect(readConnectState({ state, now, secret })).toEqual({
+                userId: 'u1',
+                returnUrl: '/x',
+                installationId: '66601',
+            })
+        })
+    })
+
+    describe('readStateReturnUrl', () => {
+        it('reads the page of a signed state, an old state and a plain return url', () => {
+            const signed = signConnectState({
+                userId: 'u1',
+                returnUrl: 'https://app.trydecember.com/pull-requests',
+                kind: 'install',
+            })
+            expect(readStateReturnUrl(signed)).toBe('https://app.trydecember.com/pull-requests')
+            expect(readStateReturnUrl('user-1|/profile/integrations')).toBe('/profile/integrations')
+            expect(readStateReturnUrl('/settings/repositories')).toBe('/settings/repositories')
+            expect(readStateReturnUrl('')).toBeNull()
+            expect(readStateReturnUrl('install.not-json.sig')).toBeNull()
+        })
+
+        it('B6: a "%" in the return url is plain text, not decoded a second time', () => {
+            expect(readStateReturnUrl('/sessions?q=100%')).toBe('/sessions?q=100%')
+            expect(readStateReturnUrl('u1|/sessions?q=a%2Fb')).toBe('/sessions?q=a%2Fb')
+        })
+    })
+
+    describe('toInstallUrl', () => {
+        const stateOf = (url: string) => new URL(url).searchParams.get('state')
+
+        it('S1: signs the state for the user who starts the install', () => {
+            const url = toInstallUrl({ returnUrl: '/settings/repositories', userId: 'u1' })
+            expect(url).toContain('/installations/new?state=')
+            expect(readConnectState({ state: stateOf(url), kind: 'install' })).toEqual({
+                userId: 'u1',
+                returnUrl: '/settings/repositories',
+            })
+        })
+
+        it('carries only the return url when nobody is signed in', () => {
+            const url = toInstallUrl({ returnUrl: '/settings/repositories' })
+            expect(stateOf(url)).toBe('/settings/repositories')
+        })
+    })
+
+    describe('toInstallSettingsUrl (G1-A, B8)', () => {
+        const user = { installationId: '55', accountType: 'User', accountLogin: 'me' }
+        const org = { installationId: '66', accountType: 'Organization', accountLogin: 'acme' }
+
+        it('opens the page of the one install', () => {
+            expect(toInstallSettingsUrl({ installs: [user], returnUrl: '/x' })).toBe(
+                'https://github.com/settings/installations/55'
+            )
+            expect(toInstallSettingsUrl({ installs: [org], returnUrl: '/x' })).toBe(
+                'https://github.com/organizations/acme/settings/installations/66'
+            )
+        })
+
+        it('opens the install page for several installs, and for one GitHub no longer has', () => {
+            expect(toInstallSettingsUrl({ installs: [user, org], returnUrl: '/x' })).toContain(
+                '/installations/new?state='
+            )
+            expect(
+                toInstallSettingsUrl({ installs: [user], returnUrl: '/x', isGone: true })
+            ).toContain('/installations/new?state=')
+        })
+    })
+
+    describe('canPushToAll (S3)', () => {
+        const push = { permissions: { push: true } }
+        const readOnly = { permissions: { push: false } }
+
+        it('is true only when the user can push to each repository of the install', () => {
+            expect(
+                canPushToAll({ userTotal: 2, installTotal: 2, repositories: [push, push] })
+            ).toBe(true)
+            // one repository the user can only read
+            expect(
+                canPushToAll({ userTotal: 2, installTotal: 2, repositories: [push, readOnly] })
+            ).toBe(false)
+            // the install holds repositories the user cannot see
+            expect(canPushToAll({ userTotal: 1, installTotal: 5, repositories: [push] })).toBe(
+                false
+            )
+            // more repositories than the check read
+            expect(canPushToAll({ userTotal: 3, installTotal: 3, repositories: [push] })).toBe(
+                false
+            )
+            // github did not answer
+            expect(canPushToAll({ userTotal: null, installTotal: 2, repositories: [] })).toBe(false)
+            expect(canPushToAll({ userTotal: 2, installTotal: null, repositories: [] })).toBe(false)
         })
     })
 
@@ -104,6 +244,12 @@ describe('GitHubApp connect - Unit Tests', () => {
             rows: Record<string, any>
             installations: any[] | null
             githubId?: number
+            /** S3: the organisations the user is an owner of */
+            adminOf?: string[]
+            /** S3: what github lists for the user in an install, by install id */
+            userRepos?: Record<string, { push: boolean }[]>
+            /** S3: how many repositories an install holds, by install id */
+            installTotals?: Record<string, number>
         }
 
         const withStubs = async (
@@ -138,13 +284,36 @@ describe('GitHubApp connect - Unit Tests', () => {
             }) as any
             ;(env as any).GITHUB_CLIENT_ID = 'client'
             ;(env as any).GITHUB_CLIENT_SECRET = 'secret'
-            globalThis.fetch = (async (input: any) => {
+            globalThis.fetch = (async (input: any, init?: RequestInit) => {
                 const url = String(input)
+                const auth = (init?.headers as Record<string, string> | undefined)?.Authorization
                 if (url.includes('login/oauth/access_token')) {
                     return Response.json(stubs.installations ? { access_token: 't' } : {})
                 }
                 if (url.endsWith('/user')) {
                     return Response.json({ id: stubs.githubId ?? 77 })
+                }
+                const org = url.match(/\/user\/memberships\/orgs\/([^/?]+)$/)
+                if (org) {
+                    return stubs.adminOf?.includes(org[1] as string)
+                        ? Response.json({ role: 'admin', state: 'active' })
+                        : Response.json({ role: 'member', state: 'active' })
+                }
+                const userRepos = url.match(/\/user\/installations\/(\d+)\/repositories/)
+                if (userRepos) {
+                    const repos = stubs.userRepos?.[userRepos[1] as string] ?? []
+                    return Response.json({
+                        total_count: repos.length,
+                        repositories: repos.map((repo) => ({ permissions: repo })),
+                    })
+                }
+                const installToken = url.match(/\/app\/installations\/(\d+)\/access_tokens$/)
+                if (installToken) {
+                    return Response.json({ token: `ghs_${installToken[1]}`, expires_at: 'later' })
+                }
+                if (url.includes('/installation/repositories')) {
+                    const id = String(auth).replace('Bearer ghs_', '')
+                    return Response.json({ total_count: stubs.installTotals?.[id] ?? 0 })
                 }
                 return Response.json({ installations: stubs.installations ?? [] })
             }) as any
@@ -172,7 +341,8 @@ describe('GitHubApp connect - Unit Tests', () => {
                     installations: [
                         {
                             id: 186454631,
-                            account: { login: 'chetan', type: 'User' },
+                            // the install is on the github account that signed in (id 77)
+                            account: { id: 77, login: 'chetan', type: 'User' },
                             target_type: 'User',
                         },
                     ],
@@ -182,7 +352,7 @@ describe('GitHubApp connect - Unit Tests', () => {
                         userId: 'me',
                         code: 'c',
                     })
-                    expect(res).toEqual({ outcome: 'linked', linkedCount: 1 })
+                    expect(res).toEqual({ outcome: 'linked', linkedCount: 1, noAuthorityIds: [] })
                     expect(upserts).toEqual([
                         {
                             installationId: '186454631',
@@ -203,7 +373,7 @@ describe('GitHubApp connect - Unit Tests', () => {
                 {
                     users: { me, gone: { id: 'gone', githubId: '77', isDeleted: true } },
                     rows: { '1': { installationId: '1', userId: 'gone' } },
-                    installations: [{ id: 1 }],
+                    installations: [{ id: 1, account: { id: 77, type: 'User' } }],
                 },
                 async ({ upserts }) => {
                     const res = await githubAppService.linkUserInstallations({
@@ -228,7 +398,107 @@ describe('GitHubApp connect - Unit Tests', () => {
                         userId: 'me',
                         code: 'c',
                     })
-                    expect(res).toEqual({ outcome: 'in_use', linkedCount: 0 })
+                    expect(res).toEqual({ outcome: 'in_use', linkedCount: 0, noAuthorityIds: [] })
+                    expect(upserts).toHaveLength(0)
+                }
+            )
+        })
+
+        const org = (id: number, login = 'acme') => ({
+            id,
+            account: { id: 5000 + id, login, type: 'Organization' },
+            target_type: 'Organization',
+        })
+
+        it('S3: a member github lists the install for does not get it', async () => {
+            await withStubs(
+                {
+                    users: { me },
+                    rows: {},
+                    // an organisation install with 12 repositories; the user reaches one
+                    installations: [org(1)],
+                    userRepos: { '1': [{ push: true }] },
+                    installTotals: { '1': 12 },
+                },
+                async ({ upserts }) => {
+                    const res = await githubAppService.linkUserInstallations({
+                        userId: 'me',
+                        code: 'c',
+                    })
+                    // nothing linked: Connect GitHub goes on to the install page
+                    expect(res).toEqual({ outcome: 'none', linkedCount: 0, noAuthorityIds: ['1'] })
+                    expect(upserts).toHaveLength(0)
+                }
+            )
+        })
+
+        it("S3: an outside collaborator does not get another user's personal install", async () => {
+            await withStubs(
+                {
+                    users: { me },
+                    rows: {},
+                    installations: [{ id: 2, account: { id: 4040, login: 'bob', type: 'User' } }],
+                    userRepos: { '2': [{ push: true }] },
+                    installTotals: { '2': 3 },
+                },
+                async ({ upserts }) => {
+                    const res = await githubAppService.linkUserInstallations({
+                        userId: 'me',
+                        code: 'c',
+                    })
+                    expect(res.noAuthorityIds).toEqual(['2'])
+                    expect(upserts).toHaveLength(0)
+                }
+            )
+        })
+
+        it('S3: an owner of the organisation links its install', async () => {
+            await withStubs(
+                { users: { me }, rows: {}, installations: [org(3)], adminOf: ['acme'] },
+                async ({ upserts }) => {
+                    const res = await githubAppService.linkUserInstallations({
+                        userId: 'me',
+                        code: 'c',
+                    })
+                    expect(res).toEqual({ outcome: 'linked', linkedCount: 1, noAuthorityIds: [] })
+                    expect(upserts[0]).toMatchObject({ installationId: '3', userId: 'me' })
+                }
+            )
+        })
+
+        it('S3: a member who can push to each repository of the install links it', async () => {
+            await withStubs(
+                {
+                    users: { me },
+                    rows: {},
+                    installations: [org(4)],
+                    userRepos: { '4': [{ push: true }, { push: true }] },
+                    installTotals: { '4': 2 },
+                },
+                async ({ upserts }) => {
+                    const res = await githubAppService.linkUserInstallations({
+                        userId: 'me',
+                        code: 'c',
+                    })
+                    expect(res.outcome).toBe('linked')
+                    expect(upserts).toHaveLength(1)
+                }
+            )
+            // read access to one of them is not enough
+            await withStubs(
+                {
+                    users: { me },
+                    rows: {},
+                    installations: [org(4)],
+                    userRepos: { '4': [{ push: true }, { push: false }] },
+                    installTotals: { '4': 2 },
+                },
+                async ({ upserts }) => {
+                    const res = await githubAppService.linkUserInstallations({
+                        userId: 'me',
+                        code: 'c',
+                    })
+                    expect(res.noAuthorityIds).toEqual(['4'])
                     expect(upserts).toHaveLength(0)
                 }
             )

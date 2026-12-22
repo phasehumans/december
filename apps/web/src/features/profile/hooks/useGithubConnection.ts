@@ -8,6 +8,8 @@ const CONNECT_ERRORS: Record<string, string> = {
     in_use: 'This GitHub install is connected to another December account.',
     unverified:
         'December could not confirm this GitHub install. Remove the December app on GitHub, then connect again.',
+    not_owner:
+        'Only an owner of this GitHub account can connect it. Ask an owner to connect it, or install December on your own account.',
     signed_out: 'You were signed out. Sign in, then connect GitHub again.',
     requested: 'GitHub sent your request to the organization owner to approve.',
 }

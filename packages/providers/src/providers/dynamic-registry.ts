@@ -14,6 +14,7 @@ export interface DynamicEndpoint {
     baseURL: string
     envVar?: string
     defaultHeaders?: Record<string, string>
+    sessionHeader?: string
 }
 
 const REGISTRY_DYNAMIC_ENDPOINTS: Record<string, DynamicEndpoint> = {}
@@ -32,6 +33,7 @@ for (const entry of PROVIDER_REGISTRY) {
             baseURL: entry.baseURL,
             ...(entry.envVar ? { envVar: entry.envVar } : {}),
             ...(entry.defaultHeaders ? { defaultHeaders: entry.defaultHeaders } : {}),
+            ...(entry.sessionHeader ? { sessionHeader: entry.sessionHeader } : {}),
         }
     }
 }
@@ -62,6 +64,16 @@ export const DYNAMIC_ENDPOINTS: Record<string, DynamicEndpoint> = {
         id: 'alibaba-coding-plan-cn',
         baseURL: 'https://coding.dashscope.aliyuncs.com/v1',
         envVar: 'ALIBABA_CODING_PLAN_API_KEY',
+    },
+    'xiaomi-token-plan-cn': {
+        id: 'xiaomi-token-plan-cn',
+        baseURL: 'https://token-plan-cn.xiaomimimo.com/v1',
+        envVar: 'XIAOMI_API_KEY',
+    },
+    'xiaomi-token-plan-ams': {
+        id: 'xiaomi-token-plan-ams',
+        baseURL: 'https://token-plan-ams.xiaomimimo.com/v1',
+        envVar: 'XIAOMI_API_KEY',
     },
     'minimax-cn-coding-plan': {
         id: 'minimax-cn-coding-plan',
@@ -94,6 +106,17 @@ export const DYNAMIC_ENDPOINTS: Record<string, DynamicEndpoint> = {
 
 export function getDynamicEndpoint(id: string): DynamicEndpoint | undefined {
     return DYNAMIC_ENDPOINTS[id.toLowerCase().trim()]
+}
+
+/**
+ * The fixed headers of an endpoint, plus a new random id in its session header when it has one
+ * (OpenCode Go refuses chat requests that have no x-opencode-session). Call it once per client.
+ */
+export function dynamicEndpointHeaders(
+    endpoint: DynamicEndpoint
+): Record<string, string> | undefined {
+    if (!endpoint.sessionHeader) return endpoint.defaultHeaders
+    return { ...endpoint.defaultHeaders, [endpoint.sessionHeader]: crypto.randomUUID() }
 }
 
 export function createDynamicSubprovider(

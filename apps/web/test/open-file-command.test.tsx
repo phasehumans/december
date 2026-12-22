@@ -31,7 +31,6 @@ const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query
 const { EditorView } = await import('@codemirror/view')
 const { useAppStore } = await import('../src/app/store')
 const { EditorWorkspace } = await import('../src/features/preview/components/EditorWorkspace')
-const { parseOpenCommand } = await import('../src/features/home/slash/slashModel')
 const {
     clearWorkspaceTabRequest,
     peekWorkspaceFileLine,
@@ -102,16 +101,7 @@ const openedText = async (text: RegExp) =>
         expect(screen.getByTestId('editor-host').classList.contains('hidden')).toBe(false)
     })
 
-describe('/open', () => {
-    test('reads the file after the command', () => {
-        expect(parseOpenCommand('/open src/app.ts')).toEqual({ path: 'src/app.ts' })
-        expect(parseOpenCommand('  /open ./src/app.ts  ')).toEqual({ path: 'src/app.ts' })
-        expect(parseOpenCommand('/open /src/app.ts')).toEqual({ path: 'src/app.ts' })
-        expect(parseOpenCommand('/open')).toEqual({ path: '' })
-        expect(parseOpenCommand('/opener x')).toBe(null)
-        expect(parseOpenCommand('please /open x')).toBe(null)
-    })
-
+describe('open a file in the workspace', () => {
     test('asks the workspace for the file, with a line when given', () => {
         requestWorkspaceFile('src/app.ts')
         expect(peekWorkspaceTabRequest()).toBe('file')

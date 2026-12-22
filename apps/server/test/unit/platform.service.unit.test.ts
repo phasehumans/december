@@ -1,93 +1,39 @@
-import { describe, it, expect, afterEach } from 'bun:test'
+import { describe, it, expect } from 'bun:test'
 
+import { githubAppService } from '../../src/modules/githubapp/githubapp.service'
 import { platformRepository } from '../../src/modules/platform/platform.repository'
 import { platformService } from '../../src/modules/platform/platform.service'
-import { setMockSandboxRunner } from '../../src/modules/platform/platform.utils'
 import { AppError } from '../../src/shared/appError'
 
 describe('Platform Service - Unit Tests', () => {
-    afterEach(() => {
-        setMockSandboxRunner(null)
-    })
-
-    describe('updateRepo', () => {
-        it('should throw AppError 400 if session is not linked to github', async () => {
-            const originalFind = platformRepository.findSessionByIdAndUser
-            platformRepository.findSessionByIdAndUser = (async () => ({
-                id: 's1',
-                githubRepoOwner: null,
-                githubRepoName: null,
-            })) as any
-
+    describe('resolveRepoToken (S2)', () => {
+        it('asks for a token of the user with the owner and the name of the repository', async () => {
+            const original = githubAppService.getUserInstallationToken
+            const asked: unknown[] = []
+            githubAppService.getUserInstallationToken = (async (data: unknown) => {
+                asked.push(data)
+                return 'ghs_own'
+            }) as any
             try {
-                await expect(
-                    platformService.updateRepo({
-                        userId: 'u1',
-                        sessionId: 's1',
-                    })
-                ).rejects.toThrow(
-                    new AppError('Session is not linked to any GitHub repository', 400)
-                )
+                const token = await platformService.resolveRepoToken({
+                    userId: 'u1',
+                    gitProvider: 'GITHUB',
+                    owner: 'acme',
+                    name: 'web',
+                })
+                expect(token).toBe('ghs_own')
+                expect(asked).toEqual([{ userId: 'u1', owner: 'acme', name: 'web' }])
             } finally {
-                platformRepository.findSessionByIdAndUser = originalFind
+                githubAppService.getUserInstallationToken = original
             }
         })
 
-        it('should execute native git commands in sandbox and update session synced', async () => {
-            const originalFind = platformRepository.findSessionByIdAndUser
-            const originalFindGithub = platformRepository.findUserGithubConnection
-            const originalUpdateSynced = platformRepository.updateSessionSynced
-
-            platformRepository.findSessionByIdAndUser = (async () => ({
-                id: 's1',
-                gitProvider: 'GITHUB',
-                githubRepoOwner: 'owner1',
-                githubRepoName: 'repo1',
-                vmId: 'sb-git-vm',
-            })) as any
-
-            platformRepository.findUserGithubConnection = (async () => ({
-                githubToken: 'gh-token-abc',
-                githubConnected: true,
-            })) as any
-
-            let sessionSyncedId = ''
-            platformRepository.updateSessionSynced = (async (id: string) => {
-                sessionSyncedId = id
-                return { id, githubLastSyncedAt: new Date() } as any
-            }) as any
-
-            const executedCommands: string[] = []
-            setMockSandboxRunner(async (opts) => {
-                executedCommands.push(opts.command)
-                return {
-                    exitCode: 0,
-                    stdout: 'commit-sha-789xyz\n',
-                    stderr: '',
-                }
-            })
-
-            try {
-                const res = await platformService.updateRepo({
-                    userId: 'u1',
-                    sessionId: 's1',
-                    commitMessage: 'feat: add native git sync',
-                })
-
-                expect(sessionSyncedId).toBe('s1')
-                expect(res.commitSha).toBe('commit-sha-789xyz')
-                expect(executedCommands.some((c) => c.includes('git add -A'))).toBe(true)
-                expect(executedCommands.some((c) => c.includes('git push origin'))).toBe(true)
-                expect(
-                    executedCommands.some((c) =>
-                        c.includes("git commit -m 'feat: add native git sync'")
-                    )
-                ).toBe(true)
-            } finally {
-                platformRepository.findSessionByIdAndUser = originalFind
-                platformRepository.findUserGithubConnection = originalFindGithub
-                platformRepository.updateSessionSynced = originalUpdateSynced
-            }
+        it('has no session sync, repository create or unlink any more', () => {
+            expect(Object.keys(platformService).sort()).toEqual([
+                'getUserGithubRepos',
+                'getUserGitlabRepos',
+                'resolveRepoToken',
+            ])
         })
     })
 
@@ -118,27 +64,6 @@ describe('Platform Service - Unit Tests', () => {
                 )
             } finally {
                 platformRepository.findUserGithubConnection = originalFind
-            }
-        })
-    })
-
-    describe('unlinkGithubRepo', () => {
-        it('unlinkGithubRepo should unlink and return success message', async () => {
-            const originalFind = platformRepository.findSessionByIdAndUser
-            const originalUnlink = platformRepository.unlinkSessionGithub
-
-            platformRepository.findSessionByIdAndUser = (async () => ({ id: 's1' })) as any
-            platformRepository.unlinkSessionGithub = async () => ({}) as any
-
-            try {
-                const res = await platformService.unlinkGithubRepo({
-                    userId: 'u1',
-                    sessionId: 's1',
-                })
-                expect(res.message).toBe('GitHub repository unlinked successfully')
-            } finally {
-                platformRepository.findSessionByIdAndUser = originalFind
-                platformRepository.unlinkSessionGithub = originalUnlink
             }
         })
     })

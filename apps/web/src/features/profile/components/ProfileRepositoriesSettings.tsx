@@ -184,9 +184,13 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
     }, [refetchRepos])
     const addFromGithub = () => {
         wentToGithub.current = true
-        const opened = window.open(profileAPI.getGithubConnectUrl('add'), '_blank', 'noopener')
+        const url = profileAPI.getGithubConnectUrl('add')
+        // no "noopener" in the call: with it window.open always answers null, and this tab
+        // went to GitHub too. The new tab loses its opener on the next line
+        const opened = window.open(url, '_blank')
+        if (opened) opened.opener = null
         // a blocked new tab: go in this one
-        if (!opened) window.location.href = profileAPI.getGithubConnectUrl('add')
+        else window.location.href = url
     }
 
     const anyConnected = isGithubConnected
@@ -229,6 +233,15 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                     key={`unavailable-${account}`}
                     text={`Repositories of ${account} could not load.`}
                     action={{ label: 'Add from GitHub', onClick: addFromGithub }}
+                />
+            )
+        }
+        for (const account of reposQuery.partialAccounts) {
+            noteLines.push(
+                <RepoNoteLine
+                    key={`partial-${account}`}
+                    text={`Some repositories of ${account} could not load.`}
+                    action={{ label: 'Try again', onClick: () => reposQuery.refetch() }}
                 />
             )
         }

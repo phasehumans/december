@@ -116,7 +116,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     const initialMountRef = React.useRef(true)
     const prevFilePathRef = React.useRef<string | null>(activeGeneratedFilePath || null)
     const pullRequest = useAppStore((state) => state.pullRequest)
-    // the file /open or "Open in Editor" asked the Editor tab for
+    // the file "Open in Editor" asked the Editor tab for
     const [editorRequest, setEditorRequest] = React.useState<EditorRequest | null>(null)
     const editorRequestIdRef = React.useRef(0)
     // the file a chat row asked to see in Changes
@@ -225,7 +225,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         scroller.toggleAttribute('data-scrolled', scroller.scrollTop > 2)
     }, [])
 
-    // a pull request row, a chat row or the /diff command asked for a tab. on a phone the
+    // a pull request row, or a chat row asked for a tab. on a phone the
     // phone tabs show every view (P-A: Pull requests too), so they take all requests
     React.useEffect(() => {
         const applyRequest = () => {

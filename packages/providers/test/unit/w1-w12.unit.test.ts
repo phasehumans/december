@@ -3,18 +3,11 @@ import { describe, expect, it } from 'bun:test'
 
 import {
     BYOK_PROVIDERS,
-    createByokProvider,
-    createGuardedProviderFetch,
-    encodeCustomCredential,
     parseAzureCredential,
     parseBedrockCredential,
     parseCloudflareCredential,
-    parseCustomCredential,
     parseModelsResponse,
     parseVertexCredential,
-    PROVIDER_REFUSED_INTERNAL,
-    PROVIDER_REFUSED_REDIRECT,
-    ProviderUrlRefusedError,
     resolveModelsRequest,
     vertexModelsURL,
 } from '../../src/index.ts'
@@ -23,8 +16,8 @@ describe('provider registry and W1-W12 providers', () => {
     it('keeps every provider id unique in PROVIDER_REGISTRY', () => {
         const ids = PROVIDER_REGISTRY.map((p) => p.id)
         expect(new Set(ids).size).toBe(ids.length)
-        expect(BYOK_PROVIDERS.length).toBe(53)
-        expect(BYOK_PROVIDERS.some((p) => p.id === 'custom')).toBe(true)
+        expect(BYOK_PROVIDERS.length).toBe(74)
+        expect(BYOK_PROVIDERS.some((p) => p.id === 'custom')).toBe(false)
     })
 
     it('parses Bedrock API_KEY:REGION and model list (W1)', () => {
@@ -131,59 +124,5 @@ describe('provider registry and W1-W12 providers', () => {
             parser: 'anthropic',
             verifiesKey: true,
         })
-    })
-
-    it('validates custom provider URLs and builds guarded clients (W12)', () => {
-        const packed = encodeCustomCredential({
-            apiKey: 'sk-custom-test',
-            baseUrl: 'https://llm.example.com/v1/',
-            protocol: 'anthropic',
-        })
-        expect(parseCustomCredential(packed)).toEqual({
-            apiKey: 'sk-custom-test',
-            baseUrl: 'https://llm.example.com/v1',
-            protocol: 'anthropic',
-        })
-        expect(resolveModelsRequest('custom', packed)).toMatchObject({
-            url: 'https://llm.example.com/v1/models',
-            parser: 'anthropic',
-        })
-        expect(createByokProvider({ provider: 'custom', apiKey: packed }).id).toBe('custom')
-
-        for (const badUrl of [
-            'http://llm.example.com/v1',
-            'https://localhost/v1',
-            'https://127.0.0.1/v1',
-            'https://169.254.169.254/latest',
-            'https://user:pass@llm.example.com/v1',
-        ]) {
-            expect(() =>
-                parseCustomCredential(
-                    encodeCustomCredential({ apiKey: 'k', baseUrl: badUrl, protocol: 'openai' })
-                )
-            ).toThrow()
-        }
-    })
-
-    it('blocks internal DNS answers and HTTP redirects in guarded fetch (W12)', async () => {
-        const internalFetch = createGuardedProviderFetch({
-            resolve: async () => ['10.0.0.5'],
-            send: async () => new Response('ok'),
-        })
-        await expect(internalFetch('https://public.example.com/v1/models')).rejects.toThrow(
-            PROVIDER_REFUSED_INTERNAL
-        )
-
-        const redirectFetch = createGuardedProviderFetch({
-            resolve: async () => ['93.184.216.34'],
-            send: async () =>
-                new Response(null, { status: 302, headers: { location: 'http://127.0.0.1' } }),
-        })
-        await expect(redirectFetch('https://public.example.com/v1/models')).rejects.toThrow(
-            PROVIDER_REFUSED_REDIRECT
-        )
-        await expect(redirectFetch('http://public.example.com/v1/models')).rejects.toBeInstanceOf(
-            ProviderUrlRefusedError
-        )
     })
 })

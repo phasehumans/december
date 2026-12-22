@@ -172,6 +172,28 @@ describe('GitHubApp Service - Unit Tests', () => {
             ).toEqual({ linked: true, reason: 'user_has_access' })
         })
 
+        it('S3: an install github only lists for the user is not theirs to link', () => {
+            expect(
+                canClaimInstallation({
+                    userId: 'me',
+                    details: { account: { id: 9, type: 'Organization' } },
+                    userHasAccess: false,
+                    userIsListed: true,
+                })
+            ).toEqual({ linked: false, reason: 'no_authority' })
+            // a personal install of someone else the user works on
+            expect(
+                canClaimInstallation({
+                    userId: 'me',
+                    userGithubId: '5',
+                    details: { account: { id: 6, type: 'User' } },
+                    userHasAccess: false,
+                    userIsListed: true,
+                })
+            ).toEqual({ linked: false, reason: 'no_authority' })
+            expect(toInstallProblem({ linked: false, reason: 'no_authority' })).toBe('not_owner')
+        })
+
         it("never takes another user's install, even with access proof", () => {
             expect(
                 canClaimInstallation({
@@ -318,6 +340,31 @@ describe('GitHubApp Service - Unit Tests', () => {
                         accountId: '9',
                         accountType: 'Organization',
                         senderId: '7',
+                    })
+                ).toBe('user-7')
+            })
+        })
+
+        it('B3: an install an owner approved goes to the member who asked for it', async () => {
+            // the owner (sender 7) has no december account; the member (requester 8) has
+            await withGithubIds({ '8': 'user-8' }, async () => {
+                expect(
+                    await githubAppService.findInstallationOwner({
+                        accountId: '9',
+                        accountType: 'Organization',
+                        senderId: '7',
+                        requesterId: '8',
+                    })
+                ).toBe('user-8')
+            })
+            // an owner with a december account keeps it
+            await withGithubIds({ '7': 'user-7', '8': 'user-8' }, async () => {
+                expect(
+                    await githubAppService.findInstallationOwner({
+                        accountId: '9',
+                        accountType: 'Organization',
+                        senderId: '7',
+                        requesterId: '8',
                     })
                 ).toBe('user-7')
             })
@@ -526,63 +573,135 @@ describe('GitHubApp Service - Unit Tests', () => {
     })
 
     describe('getUserInstallationToken', () => {
-        it('should throw AppError 400 when installation does not exist', async () => {
-            const originalFindByUserId = githubAppRepository.findByUserId
-            githubAppRepository.findByUserId = (async () => null) as any
-
+        // the user's own installs, newest first; github answers the token and install calls
+        const withOwnInstalls = async <T>(
+            installs: { installationId: string; accountLogin: string }[],
+            repoInstall: { id: number; account?: { login: string } } | null,
+            run: (calls: { tokens: string[]; lookups: string[]; renames: any[] }) => Promise<T>
+        ) => {
+            const original = {
+                findAllByUserId: githubAppRepository.findAllByUserId,
+                updateAccountLogin: githubAppRepository.updateAccountLogin,
+                fetch: globalThis.fetch,
+            }
+            const calls = { tokens: [] as string[], lookups: [] as string[], renames: [] as any[] }
+            githubAppRepository.findAllByUserId = (async () =>
+                installs.map((install) => ({ ...install, userId: 'user-1' }))) as any
+            githubAppRepository.updateAccountLogin = (async (data: any) => {
+                calls.renames.push(data)
+                return 1
+            }) as any
+            globalThis.fetch = (async (input: any) => {
+                const url = String(input)
+                const token = url.match(/\/app\/installations\/([^/]+)\/access_tokens$/)
+                if (token) {
+                    calls.tokens.push(token[1] as string)
+                    return Response.json({ token: `ghs_${token[1]}`, expires_at: 'later' })
+                }
+                if (url.endsWith('/installation')) {
+                    calls.lookups.push(url)
+                    return repoInstall
+                        ? Response.json(repoInstall)
+                        : new Response('{}', { status: 404 })
+                }
+                return new Response('{}', { status: 404 })
+            }) as any
             try {
+                return await run(calls)
+            } finally {
+                githubAppRepository.findAllByUserId = original.findAllByUserId
+                githubAppRepository.updateAccountLogin = original.updateAccountLogin
+                globalThis.fetch = original.fetch
+            }
+        }
+
+        it('should throw AppError 400 when installation does not exist', async () => {
+            await withOwnInstalls([], null, async () => {
                 await expect(
                     githubAppService.getUserInstallationToken({ userId: 'user-none' })
                 ).rejects.toThrow('GitHub App is not installed for this account')
-            } finally {
-                githubAppRepository.findByUserId = originalFindByUserId
-            }
+            })
         })
 
-        it('should look up installation by owner if owner is provided', async () => {
-            const originalFindByOwnerAndUser = githubAppRepository.findByOwnerAndUser
-            const originalFetch = globalThis.fetch
-
-            let searchedOwner: string | null = null
-            githubAppRepository.findByOwnerAndUser = (async (owner: string) => {
-                searchedOwner = owner
-                return {
-                    id: 'inst-org-1',
-                    installationId: '999111',
-                    userId: 'user-1',
-                    accountLogin: 'my-org',
-                    accountType: 'Organization',
-                    targetType: 'selected',
-                    permissions: {},
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                } as any
-            }) as any
-
-            globalThis.fetch = (async (url: string) => {
-                if (url.includes('/access_tokens')) {
-                    return {
-                        ok: true,
-                        json: async () => ({
-                            token: 'ghs_mocked_token',
-                            expires_at: '2026-08-25T12:00:00Z',
-                        }),
-                    }
+        it("uses the user's own install on the owner that was asked for", async () => {
+            await withOwnInstalls(
+                [
+                    { installationId: '111', accountLogin: 'me' },
+                    { installationId: '222', accountLogin: 'My-Org' },
+                ],
+                null,
+                async ({ tokens, lookups }) => {
+                    const token = await githubAppService.getUserInstallationToken({
+                        userId: 'user-1',
+                        owner: 'my-org',
+                        name: 'web',
+                    })
+                    expect(token).toBe('ghs_222')
+                    expect(tokens).toEqual(['222'])
+                    // the saved name matched: github is not asked
+                    expect(lookups).toEqual([])
                 }
-                return { ok: false, text: async () => 'Not found' }
-            }) as any
+            )
+        })
 
-            try {
-                const token = await githubAppService.getUserInstallationToken({
-                    userId: 'user-1',
-                    owner: 'my-org',
-                })
-                expect(searchedOwner).toBe('my-org')
-                expect(token).toBe('ghs_mocked_token')
-            } finally {
-                githubAppRepository.findByOwnerAndUser = originalFindByOwnerAndUser
-                globalThis.fetch = originalFetch
-            }
+        it('S2: never gives the install of another account for an owner the user has no install on', async () => {
+            await withOwnInstalls(
+                [{ installationId: '111', accountLogin: 'me' }],
+                // github knows an install on that repository: it is not one of the user's
+                { id: 999, account: { login: 'victim-org' } },
+                async ({ tokens }) => {
+                    const token = await githubAppService.getUserInstallationToken({
+                        userId: 'user-1',
+                        owner: 'victim-org',
+                        name: 'private-repo',
+                    })
+                    // the user's own install: it reads nothing private of victim-org
+                    expect(token).toBe('ghs_111')
+                    expect(tokens).toEqual(['111'])
+                }
+            )
+            await withOwnInstalls(
+                [
+                    { installationId: '111', accountLogin: 'me' },
+                    { installationId: '222', accountLogin: 'my-org' },
+                ],
+                { id: 999, account: { login: 'victim-org' } },
+                async ({ tokens, renames }) => {
+                    const token = await githubAppService.getUserInstallationToken({
+                        userId: 'user-1',
+                        owner: 'victim-org',
+                        name: 'private-repo',
+                    })
+                    expect(token).toBe('ghs_111')
+                    expect(tokens).not.toContain('999')
+                    expect(renames).toEqual([])
+                }
+            )
+        })
+
+        it('B4: finds the install of an account with a new name and keeps the name', async () => {
+            await withOwnInstalls(
+                [
+                    { installationId: '111', accountLogin: 'me' },
+                    { installationId: '222', accountLogin: 'old-org-name' },
+                ],
+                { id: 222, account: { login: 'new-org-name' } },
+                async ({ tokens, lookups, renames }) => {
+                    const token = await githubAppService.getUserInstallationToken({
+                        userId: 'user-1',
+                        owner: 'new-org-name',
+                        name: 'web',
+                    })
+                    expect(token).toBe('ghs_222')
+                    expect(tokens).toEqual(['222'])
+                    expect(lookups).toEqual([
+                        'https://api.github.com/repos/new-org-name/web/installation',
+                    ])
+                    expect(renames).toEqual([
+                        { installationId: '222', accountLogin: 'new-org-name' },
+                    ])
+                }
+            )
         })
     })
 
@@ -746,6 +865,36 @@ describe('GitHubApp Service - Unit Tests', () => {
             )
             expect(result.repos.length).toBe(2)
             expect(result.unavailable).toEqual(['acme'])
+            expect(result.partial).toEqual([])
+        })
+
+        it('B5: names an install whose list stopped part way and keeps what loaded', async () => {
+            const result = await withInstalls(
+                [{ installationId: 'inst-big', accountLogin: 'org' }],
+                (url) => {
+                    const page = Number(new URL(url).searchParams.get('page'))
+                    if (page === 1) {
+                        return { ok: true, json: async () => ({ repositories: repoPage(1, 100) }) }
+                    }
+                    return { ok: false, status: 502, text: async () => 'bad gateway' }
+                },
+                () => githubAppService.getUserInstallationRepos({ userId: 'user-1' })
+            )
+            expect(result.repos.length).toBe(100)
+            expect(result.unavailable).toEqual([])
+            expect(result.partial).toEqual(['org'])
+        })
+
+        it('B5: a page that never answers reads as failed, not as a hung request', async () => {
+            const result = await withInstalls(
+                [{ installationId: 'inst-slow', accountLogin: 'slow' }],
+                () => {
+                    throw new DOMException('The operation timed out.', 'TimeoutError')
+                },
+                () => githubAppService.getUserInstallationRepos({ userId: 'user-1' })
+            )
+            expect(result.repos).toEqual([])
+            expect(result.unavailable).toEqual(['slow'])
         })
     })
 

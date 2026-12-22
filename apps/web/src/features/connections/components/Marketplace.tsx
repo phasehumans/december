@@ -31,9 +31,6 @@ import { cn } from '@/shared/lib/utils'
 
 export const RUNS_COMMANDS = 'Plugins can run commands in your sessions.'
 
-/** the public skills repository */
-export const CATALOG_URL = 'https://github.com/phasehumans/skills'
-
 /** the colour of the line under a row's name */
 export type RowTone = 'dim' | 'warn' | 'off' | 'error'
 
@@ -142,20 +139,7 @@ export const MarketplaceSection: React.FC<{
 
     return (
         <section id="marketplace" className="flex flex-col scroll-mt-4" aria-label="Marketplace">
-            <SettingsSectionHeading
-                title="Marketplace"
-                description="Picked by December."
-                action={
-                    <a
-                        href={CATALOG_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[13px] text-[#87B2F4] hover:underline whitespace-nowrap"
-                    >
-                        View on GitHub ↗
-                    </a>
-                }
-            />
+            <SettingsSectionHeading title="Marketplace" description="Picked by December." />
             {sorted.length === 0 ? (
                 <ListBox>
                     <div className={listEmptyClass}>

@@ -742,6 +742,8 @@ export type ResolvePullRequestUserToken = {
     gitProvider: 'GITHUB' | 'GITLAB'
     /** the repo owner: picks the GitHub App installation on that account */
     owner?: string
+    /** the repo name: with it, an account with a new name on GitHub is still found */
+    name?: string
 }
 
 /** "Create pull request": opens the pull request of the branch a run already pushed */

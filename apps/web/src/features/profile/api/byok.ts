@@ -32,18 +32,10 @@ export type ByokList = {
 
 const list = () => apiRequest<ByokList>('/byok')
 
-const save = (
-    provider: string,
-    apiKey: string,
-    extra?: { baseUrl?: string; protocol?: 'openai' | 'anthropic' }
-) =>
+const save = (provider: string, apiKey: string) =>
     apiRequest<{ credential: ByokCredential }>(`/byok/${encodeURIComponent(provider)}`, {
         method: 'PUT',
-        body: JSON.stringify({
-            apiKey,
-            ...(extra?.baseUrl ? { baseUrl: extra.baseUrl } : {}),
-            ...(extra?.protocol ? { protocol: extra.protocol } : {}),
-        }),
+        body: JSON.stringify({ apiKey }),
     })
 
 const refresh = (provider: string) =>

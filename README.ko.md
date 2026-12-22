@@ -12,7 +12,7 @@ December는 자체 컴퓨터를 가진 코딩 에이전트입니다. 코드를 �
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
-- **어떤 모델이든 사용하세요.** 이미 결제 중인 플랜(Claude, ChatGPT, GitHub Copilot, Gemini, Amazon Q Developer)을 연결하거나, 40개 이상 제공업체의 API 키를 사용하세요. December 크레딧을 구매할 수도 있습니다.
+- **어떤 모델이든 사용하세요.** 이미 결제 중인 플랜(Claude, ChatGPT, GitHub Copilot, Gemini, Amazon Q Developer)을 연결하거나, 70개 이상 제공업체의 API 키를 사용하세요. December 크레딧을 구매할 수도 있습니다.
 - **전용 컴퓨터.** December Cloud에서는 세션마다 Chrome이 있는 Linux 데스크톱이 주어집니다. December가 앱을 실행하고 직접 클릭하며 확인합니다. 그 모습을 보기 전용 화면으로 실시간으로 볼 수 있습니다.
 - **어떤 턴이든 되돌리세요.** December는 턴마다 파일을 저장합니다.
 - **GitHub에서 시작하세요.** 이슈나 풀 리퀘스트에 댓글을 달면 December가 작업을 시작합니다.

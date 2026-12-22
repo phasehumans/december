@@ -36,8 +36,6 @@ const quietRowClass = cn(
 const emptyClass = 'px-2.5 py-[5px] text-[13px] text-[#8E8D8C]'
 const hintClass = 'shrink-0 text-[12px] text-[#8F8E8D]'
 
-// lists longer than this get a search box
-const SEARCH_FROM = 7
 const LIST_LIMIT = 10
 
 /** the "Soon" tag, the same as on Super Crew in the sidebar */
@@ -65,8 +63,7 @@ export const ListSearch: React.FC<{
 /** your repositories. a pick attaches the repo to the prompt */
 export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({ onPick }) => {
     const github = useGithubConnection(true)
-    const [query, setQuery] = React.useState('')
-    const { repos, isLoading } = useConnectedRepos({
+    const { repos, isLoading, isError } = useConnectedRepos({
         enabled: true,
         isGithubConnected: github.isConnected,
     })
@@ -88,28 +85,17 @@ export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({
         )
     }
 
-    const needle = query.trim().toLowerCase()
     const owner = (repo: GithubRepo) => repo.owner?.login ?? repo.fullName?.split('/')[0] ?? ''
-    const shown = repos
-        .filter(
-            (repo) =>
-                !needle ||
-                repo.name.toLowerCase().includes(needle) ||
-                owner(repo).toLowerCase().includes(needle)
-        )
-        .slice(0, LIST_LIMIT)
 
     return (
         <>
-            {repos.length >= SEARCH_FROM && (
-                <ListSearch value={query} onChange={setQuery} label="Search repositories" />
-            )}
-            {shown.length === 0 ? (
+            {repos.length === 0 ? (
                 <div className={emptyClass}>
-                    {needle ? 'No repositories match' : 'No repositories'}
+                    {isError ? 'Repositories could not load' : 'No repositories'}
                 </div>
             ) : (
-                shown.map((repo) => (
+                // every repository: the list scrolls
+                repos.map((repo) => (
                     <button
                         key={repoKey(repo)}
                         type="button"
@@ -134,7 +120,6 @@ export const SessionSideList: React.FC<{
     onPick: (session: BackendSession) => void
     excludeId?: string
 }> = ({ onPick, excludeId }) => {
-    const [query, setQuery] = React.useState('')
     const { data, isLoading } = useQuery({
         queryKey: ['sessions', 'mention'],
         queryFn: () => sessionAPI.getSessions({ limit: 30 }),
@@ -143,23 +128,13 @@ export const SessionSideList: React.FC<{
     if (isLoading) return <div className={emptyClass}>Loading…</div>
 
     const sessions = (data?.sessions || []).filter((session) => session.id !== excludeId)
-    const needle = query.trim().toLowerCase()
-    const shown = sessions
-        .filter(
-            (session) =>
-                !needle || (session.title || 'Untitled session').toLowerCase().includes(needle)
-        )
-        .slice(0, LIST_LIMIT)
 
     return (
         <>
-            {sessions.length >= SEARCH_FROM && (
-                <ListSearch value={query} onChange={setQuery} label="Search sessions" />
-            )}
-            {shown.length === 0 ? (
-                <div className={emptyClass}>{needle ? 'No sessions match' : 'No sessions'}</div>
+            {sessions.length === 0 ? (
+                <div className={emptyClass}>No sessions</div>
             ) : (
-                shown.map((session) => (
+                sessions.map((session) => (
                     <button
                         key={session.id}
                         type="button"

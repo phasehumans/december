@@ -68,4 +68,17 @@ describe('Integrations Module Integration Tests', () => {
             '/api/v1/githubapp/callback?installation_id=55&setup_action=install&state=%2Fsettings%2Frepositories&code=c1'
         )
     })
+
+    it('4. GET /api/v1/integrations/github/connect - an install an owner must approve goes on to the install callback too (302)', async () => {
+        const res = await request(app)
+            .get(
+                '/api/v1/integrations/github/connect?code=c1&setup_action=request&state=%2Fpull-requests'
+            )
+            .set('x-forwarded-for', getRandomIP())
+
+        expect(res.status).toBe(302)
+        expect(res.headers.location).toBe(
+            '/api/v1/githubapp/callback?setup_action=request&state=%2Fpull-requests&code=c1'
+        )
+    })
 })

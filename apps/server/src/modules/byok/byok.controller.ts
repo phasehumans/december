@@ -22,14 +22,8 @@ const listCredentials = asyncHandler(async (req: Request, res: Response) => {
 const saveCredential = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUserId(req)
     const { provider } = providerParamSchema.parse(req.params)
-    const { apiKey, baseUrl, protocol } = saveCredentialSchema.parse(req.body)
-    const credential = await byokService.saveCredential({
-        userId,
-        provider,
-        apiKey,
-        ...(baseUrl ? { baseUrl } : {}),
-        ...(protocol ? { protocol } : {}),
-    })
+    const { apiKey } = saveCredentialSchema.parse(req.body)
+    const credential = await byokService.saveCredential({ userId, provider, apiKey })
     return sendSuccess(res, 'provider key saved successfully', { credential })
 })
 

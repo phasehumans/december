@@ -19,7 +19,7 @@ const EditorWorkspace = React.lazy(() =>
 
 /**
  * The Editor tab, loaded the first time it shows or a file is sent to it (Changes "Open in
- * Editor", /open). After that it stays mounted, so unsaved text survives a tab switch.
+ * Editor"). After that it stays mounted, so unsaved text survives a tab switch.
  */
 export const LazyEditorWorkspace: React.FC<EditorWorkspaceProps> = (props) => {
     const { isVisible, request } = props

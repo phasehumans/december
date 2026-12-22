@@ -12,7 +12,7 @@ import { useAppStore } from '@/app/store'
 import { OutOfCreditsModal } from '@/features/billing/components/OutOfCreditsModal'
 import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
 import { newSessionGate } from '@/features/billing/lib/creditsBlock'
-import { RESTORE_HOME_PROMPT_EVENT, takeHomeDraft } from '@/features/home/draft'
+import { RESTORE_HOME_PROMPT_EVENT } from '@/features/home/draft'
 import { MobileInboxButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { useSwipeUpToOpenMenu } from '@/features/navigation/hooks/useSwipeUpToOpenMenu'
 import { Icons } from '@/shared/components/ui/Icons'
@@ -43,7 +43,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
     )
     const { data: overview } = useBillingOverview(Boolean(isAuthenticated))
     // a slash command that opened another page leaves the text here for the way back
-    const [prompt, setPrompt] = React.useState(() => takeHomeDraft() ?? '')
+    const [prompt, setPrompt] = React.useState('')
     const [showUpgradeModal, setShowUpgradeModal] = useState(false)
 
     // phones: a swipe up on this screen opens the menu sheet

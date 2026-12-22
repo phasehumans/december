@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import React, { useRef, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 
 import type { ChatPromptInputProps } from '@/features/chat/types'
 
@@ -26,7 +25,6 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
     const onSubmit = props.onSubmit ?? props.handleApplyEdit ?? (() => {})
     const { isApplyingEdit, isAuthenticated, onOpenAuth } = props
 
-    const navigate = useNavigate()
     const isGenerating = props.isGenerating ?? props.isApplyingEdit ?? false
     const prevGeneratingRef = useRef(isGenerating)
 
@@ -90,7 +88,6 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         initialModel: props.selectedModel,
         initialProvider: props.selectedProvider,
         onModelChange: props.onModelChange,
-        onNavigate: navigate,
     })
 
     // the plugin and MCP switches saved on this session, for the + menu lists. the same
@@ -149,7 +146,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
             className="relative w-full shrink-0 z-30"
         >
             {(attachmentNote || slash.note) && (
-                // the result of a command (/copy, /rename) or a refused file: one grey
+                // the result of a command (/clear, /fork) or a refused file: one grey
                 // line, no toast
                 <div
                     role="status"
