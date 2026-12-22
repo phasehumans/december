@@ -203,3 +203,125 @@ describe('steering (#621)', () => {
         expect(agent.steeringQueue.drain().map((m) => m.content)).toEqual(['task done'])
     })
 })
+
+// #622: send now stops the model's answer (the step), not the turn
+describe('send now: step abort (#622)', () => {
+    /** streams `chunks`, then waits until the call is stopped */
+    const hangingStream = (chunks: any[]) => () =>
+        (async function* () {
+            for (const chunk of chunks) yield chunk
+            await new Promise(() => {
+                // Intentionally never settles: only the step abort ends this answer
+            })
+        })()
+
+    it('cuts the answer off, keeps its text, and adds the steered prompt at once', async () => {
+        const llm = new MockLLM()
+        llm.pushResponse(
+            hangingStream([
+                { type: 'thinking_delta', text: 'half a thought' },
+                { type: 'text', text: 'a long answer that' },
+                { type: 'tool_call_delta', id: 'tc-partial', name: 'step', inputDelta: '{"a' },
+            ])
+        )
+        llm.pushResponse('ok, using pnpm')
+        const agent = makeAgent(llm, () => {})
+
+        const events: AgentEvent[] = []
+        let result: string | undefined
+        for await (const event of runAgentLoop(agent, 'start')) {
+            events.push(event)
+            if (event.type === 'StreamChunk' && result === undefined) {
+                agent.steer(userSteer('use pnpm'))
+                result = agent.interruptStep()
+            }
+        }
+
+        expect(result).toBe('interrupted')
+        // no retry of the cut-off call: one call for it, one for the steered prompt
+        expect(llm.calls.length).toBe(2)
+        const types = events.map((e) => e.type)
+        expect(types).toContain('StepInterrupted')
+        expect(types).not.toContain('AgentInterrupt')
+        expect(types).not.toContain('AgentError')
+        expect(events.filter((e) => e.type === 'SteerInjected')).toEqual([
+            { type: 'SteerInjected', content: 'use pnpm' },
+        ])
+        // the cut-off answer stays, marked; no partial tool call and no partial thinking
+        const cut = agent.messages.find((m) => m.interrupted)!
+        expect(cut).toMatchObject({ role: 'assistant', content: 'a long answer that' })
+        expect(cut.toolCalls).toBeUndefined()
+        expect(cut.thinking).toBeUndefined()
+        expect(agent.messages.some((m) => m.content.includes('Interrupted ·'))).toBe(false)
+
+        const second = llm.calls[1]!.messages
+        expect(second.some((m) => (m as any).toolCalls?.length)).toBe(false)
+        expect(second.some((m) => m.role === 'tool')).toBe(false)
+        const texts = second.map((m) => m.content).join('\n')
+        expect(texts).toContain('a long answer that\n\n[interrupted:')
+        expect(texts).toContain('use pnpm')
+        expect(agent.messages[agent.messages.length - 1]!.content).toBe('ok, using pnpm')
+        expect(agent.stepPhase).toBe('idle')
+    })
+
+    it('does not stop a running tool: the prompt goes in when it ends', async () => {
+        const llm = new MockLLM()
+        llm.pushResponse(toolCall('tc-1'))
+        llm.pushResponse('done')
+        let result: string | undefined
+        let toolFinished = false
+        const agent = makeAgent(llm, (a) => {
+            a.steer(userSteer('also add tests'))
+            result = a.interruptStep()
+            toolFinished = true
+        })
+
+        const events = await collect(agent, 'start')
+
+        expect(result).toBe('tool-running')
+        expect(toolFinished).toBe(true)
+        expect(llm.calls.length).toBe(2)
+        expect(sentTexts(llm, 1).join('\n')).toContain('also add tests')
+        const types = events.map((e) => e.type)
+        expect(types).not.toContain('StepInterrupted')
+        expect(types).not.toContain('AgentInterrupt')
+        const toolResult = events.find((e) => e.type === 'ToolCallResult') as any
+        expect(toolResult.result.error).toBeUndefined()
+    })
+
+    it('does nothing when no steered prompt waits', async () => {
+        const llm = new MockLLM()
+        llm.pushResponse([
+            { type: 'text', text: 'all' },
+            { type: 'text', text: ' of it' },
+        ])
+        const agent = makeAgent(llm, () => {})
+        expect(agent.interruptStep()).toBe('idle')
+
+        const results: string[] = []
+        for await (const event of runAgentLoop(agent, 'start')) {
+            if (event.type === 'StreamChunk') results.push(agent.interruptStep())
+        }
+
+        expect(results).toEqual(['idle', 'idle'])
+        expect(llm.calls.length).toBe(1)
+        expect(agent.messages[agent.messages.length - 1]!.content).toBe('all of it')
+    })
+
+    it('esc still stops the whole turn with AgentInterrupt', async () => {
+        const llm = new MockLLM()
+        llm.pushResponse(hangingStream([{ type: 'text', text: 'partial' }]))
+        const agent = makeAgent(llm, () => {})
+
+        const events: AgentEvent[] = []
+        for await (const event of runAgentLoop(agent, 'start')) {
+            events.push(event)
+            if (event.type === 'StreamChunk') agent.abort()
+        }
+
+        const types = events.map((e) => e.type)
+        expect(types).toContain('AgentInterrupt')
+        expect(types).not.toContain('StepInterrupted')
+        expect(llm.calls.length).toBe(1)
+    })
+})

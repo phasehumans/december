@@ -829,6 +829,8 @@ async function main() {
     let agentRunActive = false
     /** Goes up on each Esc, so a prompt still being prepared knows its turn was aborted */
     let abortCount = 0
+    /** #622: steered prompts still being prepared, so send now waits for them */
+    const steersInPrep = new Set<Promise<void>>()
 
     /** #621: steered prompts the agent did not add go back to the input box */
     const restoreUserSteers = () => {
@@ -963,6 +965,9 @@ async function main() {
                     differentialApp.render()
                 } else if (event.type === 'SteerInjected') {
                     differentialApp.appendSteeredPrompt(event.content)
+                } else if (event.type === 'StepInterrupted') {
+                    // #622 send now: the answer so far stays, the turn goes on
+                    differentialApp.markStepInterrupted()
                 } else if (event.type === 'AgentInterrupt') {
                     suggestAfterTurn = false
                     differentialApp.clearStatusMessage()
@@ -1268,7 +1273,7 @@ async function main() {
         },
         onSteer: (promptText: string) => {
             const abortsAtSubmit = abortCount
-            void (async () => {
+            const job = (async () => {
                 const content = await prepareUserPrompt(promptText)
                 if (content === null) {
                     // blocked by a hook: the error is in the transcript, so drop the prompt
@@ -1292,6 +1297,21 @@ async function main() {
                     `Could not send the prompt: ${err?.message || err}`,
                     'error'
                 )
+            })
+            steersInPrep.add(job)
+            void job.finally(() => steersInPrep.delete(job))
+        },
+        onSendNow: () => {
+            // #622: a prompt just steered is still being prepared (@ files, hooks): stop the
+            // answer once it is in the agent's queue, or the next step would not have it
+            void Promise.all([...steersInPrep]).then(() => {
+                if (!agentRunActive) return
+                if (agent.interruptStep() === 'tool-running') {
+                    differentialApp.showToast(
+                        'Your prompt goes in when the tool finishes. Ctrl+B moves a running command to the background.',
+                        'info'
+                    )
+                }
             })
         },
         sessions: allSessions.map((s) => ({

@@ -74,12 +74,13 @@ export function splitInputSequences(raw: string): string[] {
                     }
                 }
 
-                // Standard CSI: \x1b[ [0-9;?]* [A-Za-z~]
+                // Standard CSI: \x1b[ [0-9;:?]* [A-Za-z~]
                 let endIdx = i + 2
                 while (
                     endIdx < raw.length &&
                     ((raw.charCodeAt(endIdx) >= 48 && raw.charCodeAt(endIdx) <= 57) || // 0-9
                         raw[endIdx] === ';' ||
+                        raw[endIdx] === ':' ||
                         raw[endIdx] === '?')
                 ) {
                     endIdx++
@@ -142,4 +143,83 @@ export function splitInputSequences(raw: string): string[] {
     }
 
     return sequences
+}
+
+/**
+ * The kitty keyboard protocol (#622). With flag 1 ("disambiguate escape codes") pushed, the
+ * terminal sends modified keys as CSI u: `\x1b[<code>;<modifiers>u`. The app handles keys
+ * by their legacy bytes, so these are turned back into them here. Modified Enter keeps its
+ * CSI u form: the newline keys and send now (ctrl+shift+enter) use it.
+ */
+export const KITTY_KEYBOARD_PUSH = '\x1b[>1u'
+export const KITTY_KEYBOARD_QUERY = '\x1b[?u'
+export const KITTY_KEYBOARD_POP = '\x1b[<u'
+
+const KITTY_SHIFT = 1
+const KITTY_ALT = 2
+const KITTY_CTRL = 4
+/** caps lock (64) and num lock (128) do not change what a key means */
+const KITTY_LOCKS = 64 | 128
+/** the keypad Enter key, from the protocol's private use area */
+const KITTY_KP_ENTER = 57414
+
+/** The flags in the terminal's answer to KITTY_KEYBOARD_QUERY (`\x1b[?<flags>u`), or null */
+export function parseKeyboardModeReply(seq: string): number | null {
+    // eslint-disable-next-line no-control-regex
+    const match = /^\x1b\[\?(\d+)u$/.exec(seq)
+    return match ? Number(match[1]) : null
+}
+
+/** The legacy bytes of a ctrl+key, or null when the key has none */
+function ctrlByte(code: number): string | null {
+    if (code === 32) return '\x00' // ctrl+space
+    const lower = code >= 65 && code <= 90 ? code + 32 : code
+    if (lower >= 97 && lower <= 122) return String.fromCharCode(lower - 96)
+    // ctrl+[ \ ] ^ _ and ctrl+/ (sent as ctrl+_ by legacy terminals)
+    if (code >= 91 && code <= 95) return String.fromCharCode(code - 64)
+    if (code === 47) return '\x1f'
+    return null
+}
+
+/**
+ * Turns one kitty CSI u key (and the CSI u form some terminals use for shift+tab) into the
+ * legacy bytes. Any other sequence comes back as it was. Returns an empty string for a key
+ * that has no legacy form, so it is ignored, not typed.
+ */
+export function normalizeKittyKey(seq: string): string {
+    // eslint-disable-next-line no-control-regex
+    const match = /^\x1b\[(\d+)(?::\d*)*(?:;(\d+)(?::\d+)?)?u$/.exec(seq)
+    if (!match) return seq
+    let code = Number(match[1])
+    const mods = Math.max(0, Number(match[2] ?? '1') - 1) & ~KITTY_LOCKS
+    const shift = (mods & KITTY_SHIFT) !== 0
+    const alt = (mods & KITTY_ALT) !== 0
+    const ctrl = (mods & KITTY_CTRL) !== 0
+    // super, hyper and meta are not keys the app knows
+    if (mods & ~(KITTY_SHIFT | KITTY_ALT | KITTY_CTRL)) return ''
+    if (code === KITTY_KP_ENTER) code = 13
+
+    if (code === 13) {
+        // Enter: plain stays \r; a modified Enter keeps the CSI u form the app handles
+        return mods === 0 ? '\r' : `\x1b[13;${mods + 1}u`
+    }
+    if (code === 27) return alt ? '\x1b\x1b' : '\x1b'
+    if (code === 9) return shift ? '\x1b[Z' : alt ? '\x1b\t' : '\t'
+    if (code === 127) {
+        if (ctrl) return '\x08'
+        return alt ? '\x1b\x7f' : '\x7f'
+    }
+    // Text keys (and private use keys, such as other keypad keys)
+    if (code < 32 || code >= 57344) return ''
+
+    let out: string
+    if (ctrl) {
+        const byte = ctrlByte(code)
+        if (byte === null) return ''
+        out = byte
+    } else {
+        const ch = String.fromCodePoint(code)
+        out = shift ? ch.toUpperCase() : ch
+    }
+    return alt ? `\x1b${out}` : out
 }

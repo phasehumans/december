@@ -85,10 +85,12 @@ export function convertAgentMessagesToDifferentialMessages(messages: any[]): Mes
                     content: msg.errorMessage,
                 })
             } else if (msg.content) {
+                const text =
+                    typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content)
                 result.push({
                     role: 'assistant',
-                    content:
-                        typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content),
+                    // #622: an answer send now cut off shows as it did live
+                    content: msg.interrupted ? `${text}\n\nInterrupted` : text,
                 })
             }
         }

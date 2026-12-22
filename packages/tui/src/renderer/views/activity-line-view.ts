@@ -60,6 +60,8 @@ export interface ActivityInput {
     queued?: string[]
     /** Prompts steered into this turn, waiting for the next agent step (#621) */
     steered?: string[]
+    /** #622: the key that sends the steered prompts now, named in their hint */
+    sendNowKey?: string
     /** Context size, named in the compacting sentence (L13) */
     contextTokens?: number
     /** Retry from the agent's typed AgentRetry event (F1); the status text is the fallback */
@@ -556,7 +558,7 @@ export class ActivityTracker {
             for (const text of steered.slice(0, 2)) queuedLines.push(promptLine(text))
             queuedLines.push([
                 {
-                    text: '      adds to this turn at the next step',
+                    text: `      adds to this turn at the next step${input.sendNowKey ? ` · ${input.sendNowKey} to send now` : ''}`,
                     style: { fg: THEME.colors.dim },
                 },
             ])

@@ -53,7 +53,7 @@ import {
     type NotifyMode,
 } from './attention-notifier'
 import { sliceToWidth } from './cell'
-import { splitInputSequences } from './input-lexer'
+import { normalizeKittyKey, parseKeyboardModeReply, splitInputSequences } from './input-lexer'
 import { MOTION_FRAME_MS, beginMotionFrame, takeMotionRequest } from './motion'
 import { DifferentialScreen } from './screen'
 import { TerminalController } from './terminal'
@@ -599,6 +599,11 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
      * Without it, the prompt is queued and runs after the turn.
      */
     onSteer?: (prompt: string) => void
+    /**
+     * #622: add the steered prompts now. The agent stops the model's answer at once; a
+     * running tool is not stopped, the prompts go in when it ends.
+     */
+    onSendNow?: () => void
     onAbort?: () => void
     onExit?: () => void
     onModelSelect?: (model: ModelItem) => void
@@ -906,6 +911,8 @@ export class DifferentialApp {
     private btwLoaderTimer: ReturnType<typeof setInterval> | null = null
     /** Queued prompt (as sent) to the input as typed, so ↑ restores paste placeholders (L14) */
     private queuedRawInputs = new Map<string, string>()
+    /** #622: the terminal confirmed the kitty keyboard mode, so ctrl+shift+enter arrives */
+    private kittyKeyboard = false
     /** Steered prompt (as sent) to the input as typed, to put it back after Esc (#621) */
     private steerRawInputs = new Map<string, string>()
     /** The latest retry from the agent's AgentRetry event (F1); cleared when output resumes */
@@ -3883,16 +3890,27 @@ export class DifferentialApp {
         this.render()
     }
 
-    handleKey(key: string, alreadyMapped = false): void {
+    handleKey(rawKey: string, alreadyMapped = false): void {
         // #617: focus in/out reports (CSI ?1004h) are not keys
-        if (this.attention.handleFocusSequence(key)) return
+        if (this.attention.handleFocusSequence(rawKey)) return
 
         // Bracketed paste: \x1b[200~ <pasted text> \x1b[201~
-        if (key.startsWith('\x1b[200~') && key.endsWith('\x1b[201~')) {
-            const pastedContent = key.slice(6, -6)
+        if (rawKey.startsWith('\x1b[200~') && rawKey.endsWith('\x1b[201~')) {
+            const pastedContent = rawKey.slice(6, -6)
             this.handlePaste(pastedContent)
             return
         }
+
+        // #622: the terminal's answer to the kitty keyboard query is not a key
+        const keyboardFlags = parseKeyboardModeReply(rawKey)
+        if (keyboardFlags !== null) {
+            this.kittyKeyboard = (keyboardFlags & 1) !== 0
+            this.render()
+            return
+        }
+        // #622: with the kitty keyboard mode on, keys come as CSI u: back to legacy bytes
+        const key = normalizeKittyKey(rawKey)
+        if (!key) return
 
         // User keybindings: run the bound action's default key instead, or ignore a moved default
         if (!alreadyMapped) {
@@ -4483,6 +4501,12 @@ export class DifferentialApp {
             return
         }
 
+        // #622 Ctrl+Shift+Enter: send now (a terminal that cannot tell it apart sends Enter)
+        if (key === '\x1b[13;6u' || key === '\x1b[27;6;13~') {
+            this.handleSendNow()
+            return
+        }
+
         // Alt+Enter / Shift+Enter / Ctrl+Enter: Insert newline in prompt
         if (
             key === '\x1b\r' ||
@@ -4508,6 +4532,12 @@ export class DifferentialApp {
             const trimmed = this.state.input.trim()
             if (!trimmed && this.state.pendingRestart && !this.state.pendingRestart.dismissed) {
                 this.requestRestart()
+                return
+            }
+            // #622: Enter on an empty input sends the waiting steered prompts now. This works
+            // in every terminal, also where ctrl+shift+enter arrives as Enter
+            if (!trimmed && this.canSendNow()) {
+                this.options!.onSendNow!()
                 return
             }
             if (trimmed) {
@@ -9790,6 +9820,57 @@ export class DifferentialApp {
         this.render()
     }
 
+    /** #622: a turn runs and a steered prompt waits for the next agent step */
+    private canSendNow(): boolean {
+        return (
+            this.state.isStreaming &&
+            this.state.steerQueue.length > 0 &&
+            Boolean(this.options?.onSendNow)
+        )
+    }
+
+    /**
+     * #622 send now (ctrl+shift+enter). With text in the input, it is steered into the turn
+     * and sent at once; with an empty input, the waiting steered prompts are. With no turn
+     * running, or for a command, it is Enter.
+     */
+    private handleSendNow(): void {
+        const text = this.state.input.trim()
+        const steers =
+            this.state.isStreaming &&
+            Boolean(this.options?.onSteer) &&
+            Boolean(this.options?.onSendNow) &&
+            !this.state.planMode &&
+            !text.startsWith('/') &&
+            !text.startsWith('!')
+        if (!steers) {
+            this.handleKey('\r', true)
+            return
+        }
+        if (text) this.submitPrompt()
+        if (this.canSendNow()) this.options!.onSendNow!()
+    }
+
+    /** #622: the key named in the steered prompt hint */
+    private sendNowKeyLabel(): string {
+        const keys = this.getKeymap().keysFor('sendNow')
+        const rebound = !(keys.length === 1 && keys[0] === 'ctrl+shift+enter')
+        if (rebound && keys[0]) return keys[0]
+        return this.kittyKeyboard ? 'ctrl+shift+enter' : 'enter'
+    }
+
+    /**
+     * #622: the model's answer was cut off to add the steered prompts now. The text so far
+     * stays, marked as interrupted; the turn goes on.
+     */
+    markStepInterrupted(): void {
+        const last = this.state.messages[this.state.messages.length - 1]
+        if (last?.role === 'assistant' && last.isStreaming && last.content?.trim()) {
+            this.appendStreamDelta('\n\nInterrupted')
+        }
+        this.flushStream()
+    }
+
     /** #621: removes one pending steered prompt; returns it as typed */
     private takePendingSteer(text: string): string {
         const idx = this.state.steerQueue.indexOf(text)
@@ -9909,6 +9990,7 @@ export class DifferentialApp {
                 tip: this.state.activeTip,
                 queued: this.state.promptQueue,
                 steered: this.state.steerQueue,
+                sendNowKey: this.sendNowKeyLabel(),
                 contextTokens: this.getEffectiveContextTokens(),
                 retry: this.retryInfo,
                 seededPlan: this.seededPlan?.items,

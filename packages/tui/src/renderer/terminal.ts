@@ -1,3 +1,5 @@
+import { KITTY_KEYBOARD_POP, KITTY_KEYBOARD_PUSH, KITTY_KEYBOARD_QUERY } from './input-lexer'
+
 import type { TerminalOptions } from './types'
 
 export class TerminalController {
@@ -7,6 +9,8 @@ export class TerminalController {
     private inAlternateScreen = false
     private rawModeEnabled = false
     private cursorHidden = false
+    /** The kitty keyboard mode was pushed onto the terminal's stack (#622) */
+    private keyboardModePushed = false
     private isCleanedUp = false
     private readonly resizeListeners = new Set<(cols: number, rows: number) => void>()
 
@@ -135,6 +139,25 @@ export class TerminalController {
         this.cursorHidden = false
     }
 
+    /**
+     * Pushes the kitty keyboard mode with flag 1 (#622), so the terminal tells keys like
+     * ctrl+shift+enter apart. A terminal without the protocol ignores it. With `query`, it
+     * also asks for the mode; a terminal that has it answers `\x1b[?<flags>u` as input.
+     * Kitty keeps one stack for each screen: push after entering the alternate screen.
+     */
+    pushKeyboardMode(query = false): void {
+        if (this.keyboardModePushed || this.isCleanedUp) return
+        this.write(KITTY_KEYBOARD_PUSH + (query ? KITTY_KEYBOARD_QUERY : ''))
+        this.keyboardModePushed = true
+    }
+
+    /** Pops the kitty keyboard mode: keys come as legacy bytes again. Before leaving the alternate screen */
+    popKeyboardMode(): void {
+        if (!this.keyboardModePushed) return
+        this.write(KITTY_KEYBOARD_POP)
+        this.keyboardModePushed = false
+    }
+
     enableBracketedPaste(): void {
         if (this.isCleanedUp) return
         this.write('\x1b[?2004h')
@@ -201,6 +224,16 @@ export class TerminalController {
             )
         } catch {
             // Intentionally swallowed: stdout may be closed on sudden termination
+        }
+
+        // 0b. Keys back to legacy bytes for the shell, before leaving the alternate screen
+        if (this.keyboardModePushed) {
+            try {
+                this.stdout.write(KITTY_KEYBOARD_POP)
+                this.keyboardModePushed = false
+            } catch {
+                // Intentionally swallowed: stdout may be closed on sudden termination
+            }
         }
 
         // 1. Reset text styles

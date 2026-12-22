@@ -77,6 +77,11 @@ class PendingMessageQueue {
         return []
     }
 
+    /** True when a queued message matches */
+    some(match: (msg: AgentMessage) => boolean): boolean {
+        return this.queue.some(match)
+    }
+
     /** Removes and returns every queued message that matches, in order; the rest stay queued */
     take(match: (msg: AgentMessage) => boolean): AgentMessage[] {
         const taken = this.queue.filter(match)
@@ -156,6 +161,12 @@ export class Agent {
     public steeringQueue: PendingMessageQueue
     public followUpQueue: PendingMessageQueue
     public activeAbortController?: AbortController
+    /**
+     * #622: the current agent step of a run. `model` while the model answers (the step's
+     * controller can stop it), `tools` while tools run, `idle` between steps and runs.
+     */
+    public stepPhase: 'idle' | 'model' | 'tools' = 'idle'
+    public stepAbortController?: AbortController
     public convertToLlm: (messages: AgentMessage[]) => Message[]
     public workspaceDir?: string
     public tracer: AgentTracer
@@ -253,7 +264,10 @@ export class Agent {
         for (let i = 0; i < filtered.length; i++) {
             const msg = filtered[i]!
             let role = msg.role
-            const content = msg.content
+            // #622: the model reads that its answer was cut off, not that it ended there
+            const content = msg.interrupted
+                ? `${msg.content}\n\n[interrupted: the user sent a message before this answer was done]`
+                : msg.content
 
             // Prevent illegal mid-conversation system roles for providers like Anthropic
             if (role === 'system' && i > 0 && content.includes('[COMPACTED HISTORY SUMMARY]')) {
@@ -286,6 +300,21 @@ export class Agent {
      */
     public takeUserSteers(): AgentMessage[] {
         return this.steeringQueue.take((msg) => msg.source === 'user')
+    }
+
+    /**
+     * #622 send now: stops the model's answer so the next step adds the steered prompts at
+     * once. The turn goes on. A running tool is not stopped (a file edit or a git command
+     * stopped partway can leave the repo broken): the prompts go in when it ends.
+     * Returns `idle` when no answer streams or no prompt the user steered waits.
+     */
+    public interruptStep(): 'interrupted' | 'tool-running' | 'idle' {
+        if (!this.steeringQueue.some((msg) => msg.source === 'user')) return 'idle'
+        if (this.stepPhase === 'tools') return 'tool-running'
+        if (this.stepPhase !== 'model' || !this.stepAbortController) return 'idle'
+        if (this.stepAbortController.signal.aborted) return 'interrupted'
+        this.stepAbortController.abort()
+        return 'interrupted'
     }
 
     public followUp(message: AgentMessage) {

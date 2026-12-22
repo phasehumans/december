@@ -33,6 +33,8 @@ export class DifferentialScreen {
     /** The next frame erases the terminal first: its content is not what the front buffer says */
     private eraseOnNextFrame = false
     private isRunning = false
+    /** The kitty keyboard mode is pushed while the screen runs (#622) */
+    private keyboardModeWanted = false
     /** Cursor reports still expected from the width probe; null when no probe is waiting */
     private probeColumns: number[] | null = null
     private probeCarry = ''
@@ -82,6 +84,7 @@ export class DifferentialScreen {
         // ?7l: no wrap at the right edge, so a row the terminal draws wider than December
         // counts is cut there and cannot spill into the next row
         this.terminal.write(SCREEN_MODES_ON)
+        this.startKeyboardMode()
         this.startWidthProbe()
 
         this.unsubscribeResize = this.terminal.onResize((cols, rws) => {
@@ -114,6 +117,7 @@ export class DifferentialScreen {
         if (!this.isRunning) return
         this.endWidthProbe()
         this.terminal.write(SCREEN_MODES_OFF)
+        this.terminal.popKeyboardMode()
         this.terminal.disableRawMode()
         this.terminal.showCursor()
         this.terminal.exitAlternateScreen()
@@ -126,6 +130,7 @@ export class DifferentialScreen {
         this.terminal.hideCursor()
         this.terminal.enableRawMode()
         this.terminal.write(SCREEN_MODES_ON)
+        if (this.keyboardModeWanted) this.terminal.pushKeyboardMode()
         this.forceFullRedraw = true
         this.eraseOnNextFrame = true
         this.backBuffer.clear()
@@ -149,6 +154,24 @@ export class DifferentialScreen {
         return () => {
             this.widthProfileListeners.delete(listener)
         }
+    }
+
+    /**
+     * #622: the kitty keyboard mode, so ctrl+shift+enter (send now) reaches the app. The
+     * terminal's answer to the query comes in as input; the app reads it. Off in tests, when
+     * stdin or stdout is not a terminal, and with DECEMBER_KEYBOARD=legacy.
+     */
+    private startKeyboardMode(): void {
+        if (
+            process.env.DECEMBER_KEYBOARD === 'legacy' ||
+            process.env.NODE_ENV === 'test' ||
+            !this.terminal.stdout?.isTTY ||
+            !this.terminal.stdin?.isTTY
+        ) {
+            return
+        }
+        this.keyboardModeWanted = true
+        this.terminal.pushKeyboardMode(true)
     }
 
     /**

@@ -24,6 +24,10 @@ export interface KeybindingAction {
 
 export const KEYBINDING_ACTIONS = {
     submit: { description: 'Send the prompt', defaults: ['enter'] },
+    sendNow: {
+        description: 'Add a prompt to the running turn now, not at the next step',
+        defaults: ['ctrl+shift+enter'],
+    },
     newline: {
         description: 'Insert a newline in the prompt',
         defaults: ['alt+enter', 'shift+enter'],
@@ -64,6 +68,7 @@ const NAMED_KEYS: Record<string, string[]> = {
     'alt+enter': ['\x1b\r', '\x1b\n', '\x1b[13;3u', '\x1b[27;3;13~'],
     'shift+enter': ['\x1b[13;2u', '\x1b[27;2;13~', '\x1bOM'],
     'ctrl+enter': ['\x1b[13;5u', '\x1b[27;5;13~'],
+    'ctrl+shift+enter': ['\x1b[13;6u', '\x1b[27;6;13~'],
     up: ['\x1b[A'],
     down: ['\x1b[B'],
     right: ['\x1b[C'],

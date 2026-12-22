@@ -429,6 +429,8 @@ export async function* runAgentLoop(
             eventQueue.push({ type: 'AgentEnd' })
         } finally {
             agent.activeAbortController = undefined
+            agent.stepPhase = 'idle'
+            agent.stepAbortController = undefined
             // The turn ends after its snapshot is recorded, so /rewind always sees it
             await agent.pendingSnapshot
             detachUsage()
@@ -537,16 +539,35 @@ async function runInnerLoop(
 
         eventQueue.push({ type: 'TurnStart', initialStatus })
 
-        // stream assistant response
-        const { assistantMessage, toolCalls, thinking, thoughtSignature, providerBlocks, error } =
-            await streamAssistantResponse(agent, eventQueue, signal, turnCount, {
-                ...options,
-                turnThinkingLevel,
-            })
+        // stream assistant response. #622: send now stops this step's answer, not the turn
+        const stepController = new AbortController()
+        agent.stepAbortController = stepController
+        agent.stepPhase = 'model'
+        const {
+            assistantMessage,
+            toolCalls,
+            thinking,
+            thoughtSignature,
+            providerBlocks,
+            error,
+            stepInterrupted,
+        } = await streamAssistantResponse(agent, eventQueue, signal, turnCount, {
+            ...options,
+            turnThinkingLevel,
+            stepSignal: stepController.signal,
+        })
+        agent.stepPhase = 'idle'
+        agent.stepAbortController = undefined
 
         if (error || signal.aborted) {
             failed = Boolean(error)
             break
+        }
+
+        if (stepInterrupted) {
+            // the next step adds the steered prompts and answers them, in this turn
+            eventQueue.push({ type: 'TurnEnd' })
+            continue
         }
 
         if (toolCalls.length === 0) {
@@ -595,8 +616,13 @@ async function runInnerLoop(
 
             // the agent works again: its next silent end gets the ask again (R1-A)
             askedForReply = false
-            // execute tools
-            await executeToolCalls(agent, toolCalls, eventQueue, signal, options)
+            // execute tools. #622: send now does not stop them
+            agent.stepPhase = 'tools'
+            try {
+                await executeToolCalls(agent, toolCalls, eventQueue, signal, options)
+            } finally {
+                agent.stepPhase = 'idle'
+            }
             eventQueue.push({ type: 'AgentStatus', message: 'Working...' })
         }
 
@@ -775,7 +801,12 @@ async function streamAssistantResponse(
     eventQueue: AsyncQueue<AgentEvent>,
     signal: AbortSignal,
     turnCount: number = 1,
-    options?: { readOnly?: boolean; turnThinkingLevel?: ThinkingLevel }
+    options?: {
+        readOnly?: boolean
+        turnThinkingLevel?: ThinkingLevel
+        /** #622: aborted by send now. Stops this answer only; `signal` stops the turn */
+        stepSignal?: AbortSignal
+    }
 ): Promise<{
     assistantMessage: string
     toolCalls: ToolCall[]
@@ -784,7 +815,12 @@ async function streamAssistantResponse(
     /** the answer as the provider's own blocks, for an exact replay */
     providerBlocks?: { provider: string; blocks: unknown[] }
     error?: string
+    /** #622: send now cut the answer off; the turn goes on */
+    stepInterrupted?: boolean
 }> {
+    // the model call stops on either signal; compaction only on the turn's
+    const stepSignal = options?.stepSignal
+    const callSignal = stepSignal ? AbortSignal.any([signal, stepSignal]) : signal
     let providerBlocks: { provider: string; blocks: unknown[] } | undefined
     let assistantMessage = ''
     let toolCalls: ToolCall[] = []
@@ -816,7 +852,7 @@ async function streamAssistantResponse(
                 lastUsage = undefined
                 usageSeen = false
                 streamedChars = 0
-                if (signal.aborted) throw new AbortError(new Error('Aborted'))
+                if (callSignal.aborted) throw new AbortError(new Error('Aborted'))
 
                 const compactionResult = await compactOrKeepContext(agent, eventQueue, signal, {
                     minTokens: 4000,
@@ -826,6 +862,7 @@ async function streamAssistantResponse(
                     },
                 })
                 forceCompact = false
+                if (callSignal.aborted) throw new AbortError(new Error('Aborted'))
                 // the provider's token count for this request belongs to these messages
                 const sentMessageCount = agent.messages.length
 
@@ -932,7 +969,7 @@ async function streamAssistantResponse(
                     toolsArray,
                     agent.systemPrompt,
                     providerModelOptions,
-                    signal
+                    callSignal
                 )
 
                 const activeModelName =
@@ -957,7 +994,7 @@ async function streamAssistantResponse(
                 let lastInputPulseAt = Date.now()
 
                 for await (const chunk of streamWithTimeout) {
-                    if (signal.aborted) throw new AbortError(new Error('Aborted'))
+                    if (callSignal.aborted) throw new AbortError(new Error('Aborted'))
                     if (chunk.type === 'text') {
                         assistantMessage += chunk.text
                         streamedChars += chunk.text.length
@@ -1066,7 +1103,7 @@ async function streamAssistantResponse(
                 // message is set: the loop asks for the words instead of sending this again
                 const silentEndAsks = Boolean(agent.hooks?.silentEndMessage) && turnCount > 1
                 if (
-                    !signal.aborted &&
+                    !callSignal.aborted &&
                     !silentEndAsks &&
                     assistantMessage.trim().length === 0 &&
                     toolCalls.length === 0 &&
@@ -1089,7 +1126,7 @@ async function streamAssistantResponse(
                 factor: 2,
                 minTimeout: 2000,
                 maxTimeout: 10000,
-                signal,
+                signal: callSignal,
                 onFailedAttempt: (error: any) => {
                     const actualError = error.error || error.originalError || error
                     const status = actualError.status || actualError.statusCode || error.status
@@ -1209,10 +1246,10 @@ async function streamAssistantResponse(
             thoughtSignature?: string
             providerBlocks?: { provider: string; blocks: unknown[] }
         }>((_, reject) => {
-            if (signal.aborted) {
+            if (callSignal.aborted) {
                 reject(new AbortError(new Error('Aborted')))
             } else {
-                signal.addEventListener('abort', () => {
+                callSignal.addEventListener('abort', () => {
                     reject(new AbortError(new Error('Aborted')))
                 })
             }
@@ -1281,6 +1318,32 @@ async function streamAssistantResponse(
             }
         } catch {
             // Intentionally swallowed: Telemetry generation recording must not disrupt agent loop
+        }
+
+        if (stepSignal?.aborted && !signal.aborted) {
+            // #622 send now: the answer stops, the turn does not. No retry, no AgentInterrupt
+            if (!usageSeen && streamedChars > 0) {
+                eventQueue.push(
+                    estimateStoppedUsage({
+                        previous: lastCallUsage.get(agent),
+                        promptTokens: agent.conversation.contextTokens(),
+                        outputChars: streamedChars,
+                        model: loggedModel,
+                    })
+                )
+            }
+            // the text so far stays, marked as interrupted. Tool calls are dropped (each one
+            // sent to a provider needs a result), and so is the partial thinking
+            if (assistantMessage.trim()) {
+                agent.addMessage({
+                    role: 'assistant',
+                    content: assistantMessage,
+                    interrupted: true,
+                })
+            }
+            await agent.saveContext()
+            eventQueue.push({ type: 'StepInterrupted' })
+            return { assistantMessage, toolCalls: [], stepInterrupted: true }
         }
 
         if (signal.aborted || (error.name === 'AbortError' && errorMsg === 'Aborted')) {

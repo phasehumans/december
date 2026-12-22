@@ -120,4 +120,16 @@ describe('convertAgentMessagesToDifferentialMessages', () => {
         expect(converted[0].toolCall?.status).toBe('error')
         expect(converted[0].toolCall?.output).toContain('File not found')
     })
+
+    it('shows an answer cut off by send now as interrupted (#622)', () => {
+        const converted = convertAgentMessagesToDifferentialMessages([
+            { role: 'user', content: 'start' },
+            { role: 'assistant', content: 'half an answer', interrupted: true },
+            { role: 'user', content: 'use pnpm', source: 'user' },
+        ])
+        expect(converted[1]).toEqual({
+            role: 'assistant',
+            content: 'half an answer\n\nInterrupted',
+        })
+    })
 })

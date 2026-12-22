@@ -49,6 +49,11 @@ export interface AgentMessage extends Message {
      * to the model like any user message; unlike isUI, which keeps a message out of the model.
      */
     source?: 'user'
+    /**
+     * #622: an answer the user cut off with send now, to add a steered prompt at once. The
+     * text is what the model wrote until then.
+     */
+    interrupted?: boolean
     errorMessage?: string
     timestamp?: number
     displayText?: string
@@ -250,6 +255,14 @@ export interface TurnLimitReachedEvent {
     limit: number
 }
 
+/**
+ * #622: send now stopped the model's answer, not the turn. The text so far is kept, marked
+ * as interrupted, and the next step adds the steered prompts. No AgentInterrupt is sent.
+ */
+export interface StepInterruptedEvent {
+    type: 'StepInterrupted'
+}
+
 /** A prompt the user steered into the running turn was added to the conversation */
 export interface SteerInjectedEvent {
     type: 'SteerInjected'
@@ -271,6 +284,7 @@ export type AgentEvent =
     | AgentInterruptEvent
     | TurnLimitReachedEvent
     | SteerInjectedEvent
+    | StepInterruptedEvent
     | AgentStatusEvent
     | AgentRetryEvent
     | AgentUsageEvent
