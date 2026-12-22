@@ -5,9 +5,7 @@ import {
     SUBSCRIPTION_PROVIDERS,
 } from '@december/shared'
 
-export const PROVIDER_MENU_ITEMS = CLOUD_BYOK_PROVIDERS.filter(
-    (entry) => entry.showInLogoGrid !== false
-).map((entry) => ({
+export const PROVIDER_MENU_ITEMS = CLOUD_BYOK_PROVIDERS.map((entry) => ({
     label: entry.name,
     value: entry.id,
 }))

@@ -413,10 +413,25 @@ describe('tabs under the Home prompt box', () => {
         expect(screen.queryByText('View all')).toBeNull()
         cleanup()
 
-        // the tab is remembered, so the next visit opens on Super Crew
+        // the tab is not remembered: on desktop the next visit opens on Recent again
         renderHome({ joined: true })
+        expect(screen.getByRole('tab', { name: /Recent/ }).getAttribute('aria-selected')).toBe(
+            'true'
+        )
+        expect(screen.getByRole('tab', { name: /Super Crew/ }).getAttribute('aria-selected')).toBe(
+            'false'
+        )
+        fireEvent.click(screen.getByRole('tab', { name: /Super Crew/ }))
         expect(screen.getByText(line)).not.toBeNull()
         expect(screen.queryByText("You're on the list")).toBeNull()
+    })
+
+    test('a tab saved by an older version is ignored: desktop opens on Recent', () => {
+        window.localStorage.setItem('december:home-tab', 'pull-requests')
+        renderHome()
+        expect(screen.getByRole('tab', { name: /Recent/ }).getAttribute('aria-selected')).toBe(
+            'true'
+        )
     })
 
     test('a new account sees one line', async () => {

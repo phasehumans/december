@@ -5,7 +5,8 @@
  * the real size is read from the screen before each action, the screenshots the agent gets
  * are scaled down to fit inside 1280x800, and the points it gives (in the screenshot's
  * pixels) are scaled back up to screen pixels, like Anthropic's reference computer use tool. It is offered only to models that read images, and the
- * agent prompt says to use browser_action for web pages first. The tool runs in the worker,
+ * agent prompt says to use browser_action for web pages first. One call is one sandbox
+ * command (computer-script.ts), with one action or a batch of them. The tool runs in the worker,
  * never in the sandbox, and the CLI does not have it. The screen is the agent's alone: the
  * user only watches it (TK1-B).
  */
@@ -16,7 +17,6 @@ import {
     ARTIFACT_MAX_MB,
     ARTIFACT_MAX_RECORDINGS,
     DEFAULT_SCREEN_SIZE,
-    SCREEN_SIZE_FILE,
     agentScreenSize,
     parseScreenSizeLine,
     screenKeys,
@@ -30,18 +30,21 @@ import {
     storeArtifact,
 } from './artifacts'
 import { recordBrowserStep } from './browser-steps'
+import { SHOT_PATH, buildComputerScript, parseComputerScript } from './computer-script'
 import { maskSecretValues, secretRefName } from './sandbox-secrets'
 import { readScreenNow } from './screen-sleep'
 import { shellQuote } from './shell-quote'
+import { createStepQueue } from './step-queue'
 
 import type { ArtifactStore } from './artifacts'
+import type { ScriptResult, StepCheck } from './computer-script'
 import type { ScreenDimensions, ScreenSizeSource, Tool, ToolOutput } from '@december/shared'
 
 export const COMPUTER_TOOL_NAME = 'computer'
 
 /** the one line of the cloud run prompt about the tool */
 export const COMPUTER_PROMPT_LINE =
-    'Use browser_action for web pages first. Use computer for anything else on the screen (file pickers, dialogs, desktop apps). Record the screen (computer start_recording, then stop_recording) only when you test an app on the screen or the user asks for a recording. The user only watches the screen and cannot type on it. For a sign-in code or password, ask with ask_question and wait.'
+    'Use browser_action for web pages first. Use computer for anything else on the screen (file pickers, dialogs, desktop apps). Send steps that do not need a new look at the screen in one computer call with actions (click a field, type, press Return), with a check where a step can go wrong. Send one action when you must look first. Record the screen (computer start_recording, then stop_recording) only when you test an app on the screen or the user asks for a recording. The user only watches the screen and cannot type on it. For a sign-in code or password, ask with ask_question and wait.'
 
 /**
  * AP2 + AP3 + AP5: the agent installs an app when a task needs it. `user` has sudo with no
@@ -61,12 +64,17 @@ export const TEST_LOGIN_PROMPT_LINE =
 export const SCREEN_WIDTH = 1024
 export const SCREEN_HEIGHT = 768
 
-const SHOT_PATH = '/tmp/december-computer-shot.jpg'
 const COMMAND_TIMEOUT_SECONDS = 30
 const TYPE_MAX_LENGTH = 2000
 const KEYS_MAX_COUNT = 16
 const LABEL_TEXT_MAX = 30
-// the screen settles before the picture: a menu opens, a page paints, an app starts
+const CHECK_TITLE_MAX = 200
+export const BATCH_MIN = 2
+export const BATCH_MAX = 8
+/** the screen is read again when it has another size than the one saved, this many times */
+const MAX_SIZE_TRIES = 3
+// the most time the screen gets to settle before the picture (a menu opens, a page paints,
+// an app starts); a still screen does not wait for it
 const SETTLE_MS = 400
 const OPEN_APP_SETTLE_MS = 1500
 
@@ -102,7 +110,8 @@ type ComputerAction = (typeof COMPUTER_ACTIONS)[number]
 const SCROLL_BUTTONS = { up: 4, down: 5, left: 6, right: 7 } as const
 type ScrollDirection = keyof typeof SCROLL_BUTTONS
 
-export type ComputerInput = {
+/** one action of the tool, alone or in a batch */
+export type ComputerActionInput = {
     action?: string
     x?: number
     y?: number
@@ -118,6 +127,16 @@ export type ComputerInput = {
     title?: string
     /** S2-A: for screenshot, keep the picture in the Artifacts tab */
     keep?: boolean
+}
+
+export type BatchActionInput = ComputerActionInput & {
+    /** what must hold before the next action runs */
+    check?: { title_contains?: string; screen?: string }
+}
+
+export type ComputerInput = ComputerActionInput & {
+    /** 2 to 8 actions in place of the single one, with one screenshot at the end */
+    actions?: BatchActionInput[]
 }
 
 /** the part of an ioredis client the tool needs (the step list needs its own part) */
@@ -193,7 +212,11 @@ const KEY_PATTERN = /^[A-Za-z0-9_]+(\+[A-Za-z0-9_]+)*$/
 
 const display = (command: string) => `DISPLAY=:0 timeout ${COMMAND_TIMEOUT_SECONDS} ${command}`
 
-const moveTo = (point: { x: number; y: number }) => `mousemove --sync ${point.x} ${point.y}`
+/**
+ * No --sync: with the pointer already on the point it waits 15 s for a move that never comes
+ * (a second click or scroll at one place). The screen handles the move before the click
+ */
+const moveTo = (point: { x: number; y: number }) => `mousemove ${point.x} ${point.y}`
 
 type PlannedStep = {
     /** the xdotool or december-open command; none for screenshot and wait */
@@ -216,7 +239,7 @@ const needPoint = (name: string, size: ScreenDimensions) =>
  * `screen.shown` pixels; the commands use `screen.real` pixels.
  */
 export const planComputerStep = (
-    input: ComputerInput,
+    input: ComputerActionInput,
     screen: ScreenMap = START_MAP,
     secretEnvs?: Record<string, string>
 ): PlannedStep | { error: string } => {
@@ -384,6 +407,70 @@ export const planComputerStep = (
     }
 }
 
+type BatchStep = PlannedStep & { action: ComputerAction; check?: StepCheck }
+
+/** the check of a batch action, or an error sentence */
+const planCheck = (raw: unknown): { check?: StepCheck } | { error: string } => {
+    if (raw === undefined || raw === null) return {}
+    const { title_contains: title, screen } = raw as { title_contains?: unknown; screen?: unknown }
+    const titleContains = typeof title === 'string' ? title.trim() : ''
+    if (titleContains.length > CHECK_TITLE_MAX || /[\p{Cc}]/u.test(titleContains)) {
+        return {
+            error: `Error: "title_contains" is one line of at most ${CHECK_TITLE_MAX} characters.`,
+        }
+    }
+    const isScreen = screen === 'changed' || screen === 'unchanged'
+    if ((screen && !isScreen) || (!titleContains && !isScreen)) {
+        return {
+            error: 'Error: a "check" has "title_contains", or "screen": changed or unchanged.',
+        }
+    }
+    return {
+        check: {
+            ...(titleContains ? { titleContains } : {}),
+            ...(isScreen ? { screen } : {}),
+        },
+    }
+}
+
+/** the steps of a batch, or the first error sentence: nothing runs when one item is bad */
+export const planComputerBatch = (
+    actions: unknown,
+    screen: ScreenMap = START_MAP,
+    secretEnvs?: Record<string, string>
+): BatchStep[] | { error: string } => {
+    if (!Array.isArray(actions) || actions.length < BATCH_MIN || actions.length > BATCH_MAX) {
+        return {
+            error: `Error: "actions" has ${BATCH_MIN} to ${BATCH_MAX} items. Use "action" for one.`,
+        }
+    }
+    const steps: BatchStep[] = []
+    for (const [index, raw] of actions.entries()) {
+        const input = (raw ?? {}) as BatchActionInput
+        const inItem = (error: string) => ({
+            error: error.replace(/^Error: /, `Error: action ${index + 1}: `),
+        })
+        if (input.action === 'start_recording' || input.action === 'stop_recording') {
+            return inItem(`Error: ${input.action} is not for "actions". Call it alone.`)
+        }
+        if (input.action === 'screenshot' && index < actions.length - 1) {
+            return inItem('Error: "actions" gives one screenshot, at the end. Leave this one out.')
+        }
+        const plan = planComputerStep(input, screen, secretEnvs)
+        if ('error' in plan) return inItem(plan.error)
+        const check = planCheck(input.check)
+        if ('error' in check) return inItem(check.error)
+        steps.push({
+            ...plan,
+            action: input.action as ComputerAction,
+            // the sandbox waits in a batch: the whole batch is one command
+            ...(plan.waitMs ? { command: `sleep ${plan.waitMs / 1000}` } : {}),
+            ...check,
+        })
+    }
+    return steps
+}
+
 const COMPUTER_SCHEMA = {
     type: 'object',
     properties: {
@@ -425,19 +512,58 @@ const COMPUTER_SCHEMA = {
             description:
                 'For screenshot: true keeps it in the Artifacts tab for the user. Use it only when the user should see the screen.',
         },
+        actions: {
+            type: 'array',
+            minItems: BATCH_MIN,
+            maxItems: BATCH_MAX,
+            description:
+                'In place of action: 2 to 8 actions that run in order, with one screenshot at the end. Each item has the fields above. All x and y are of your last screenshot.',
+            items: {
+                type: 'object',
+                properties: {
+                    action: {
+                        type: 'string',
+                        enum: COMPUTER_ACTIONS.filter((action) => !action.endsWith('_recording')),
+                    },
+                    x: { type: 'number' },
+                    y: { type: 'number' },
+                    to_x: { type: 'number' },
+                    to_y: { type: 'number' },
+                    text: { type: 'string' },
+                    keys: { type: 'string' },
+                    direction: { type: 'string', enum: Object.keys(SCROLL_BUTTONS) },
+                    amount: { type: 'number' },
+                    seconds: { type: 'number' },
+                    app: { type: 'string', enum: Object.keys(COMPUTER_APPS) },
+                    target: { type: 'string' },
+                    title: { type: 'string' },
+                    keep: { type: 'boolean' },
+                    check: {
+                        type: 'object',
+                        description:
+                            'What must be true after this action. If it is not, the actions after it do not run.',
+                        properties: {
+                            title_contains: {
+                                type: 'string',
+                                description: 'The title of the active window has this text.',
+                            },
+                            screen: { type: 'string', enum: ['changed', 'unchanged'] },
+                        },
+                    },
+                },
+                required: ['action'],
+            },
+        },
     },
-    required: ['action'],
 }
 
 const tail = (output: string) => clip(output.trim().split('\n').slice(-3).join(' '), 300)
 
 /**
- * Reads the size of the screen itself (never only Redis): xdotool's display size, and the
- * size file `december-screen` writes (who set it). Exits 0.
+ * The size the screen itself gave (never only Redis): xdotool's display size, then the line
+ * of the size file `december-screen` writes (who set it). The source is the file's when the
+ * file agrees with the size.
  */
-export const READ_SIZE_COMMAND = `DISPLAY=:0 timeout 10 xdotool getdisplaygeometry 2>/dev/null; head -n 1 ${SCREEN_SIZE_FILE} 2>/dev/null; true`
-
-/** the size READ_SIZE_COMMAND printed, and the source when the size file agrees with it */
 export const parseSizeReading = (
     output: string
 ): { size: ScreenDimensions; source: ScreenSizeSource } | null => {
@@ -656,7 +782,17 @@ const sameSize = (a: ScreenDimensions, b: ScreenDimensions) =>
 
 const sizeName = (size: ScreenDimensions) => `${size.width}x${size.height}`
 
-export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> => {
+export type ComputerTool = Tool<ComputerInput> & {
+    /**
+     * waits until the steps of the run are in the Computer tab. They are reported in the
+     * background, so the run calls this before it ends
+     */
+    drainSteps: () => Promise<void>
+}
+
+type Shot = { base64: string; bytes: Uint8Array }
+
+export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
     const {
         sessionId,
         exec,
@@ -678,6 +814,9 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
      */
     let lastShown: ScreenDimensions | null = null
     let lastShownLoaded = false
+    /** the size the screen had last, for a run with no Redis */
+    let lastReal: ScreenDimensions | null = null
+    const steps = createStepQueue('ComputerTool')
 
     const loadLastShown = async (): Promise<ScreenDimensions | null> => {
         if (lastShownLoaded) return lastShown
@@ -722,59 +861,37 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
         }
     }
 
-    const takeScreenshot = async (screen: ScreenMap): Promise<Uint8Array> => {
-        const { real, shown } = screen
-        // scaled down to the agent's size (exact, so its points map back)
-        const resize = sameSize(real, shown) ? '' : `-resize ${sizeName(shown)}! `
-        const { exitCode, output } = await exec(
-            display(`import -window root ${resize}-quality 80 jpeg:${SHOT_PATH}`)
-        )
-        if (exitCode !== 0) throw new Error(tail(output) || `exit code ${exitCode}`)
-        return readBytes(SHOT_PATH)
-    }
-
     /**
-     * The size of the screen now. A size Redis does not know (changed on the desktop, or by
-     * any other path) is saved and told to the tabs (ScreenSize). A screen that cannot say
-     * its size counts as the saved one.
+     * A size Redis does not know (changed on the desktop, or by any other path) is saved and
+     * told to the tabs (ScreenSize).
      */
-    const readScreenSize = async (saved: ScreenDimensions): Promise<ScreenDimensions> => {
-        const { output } = await exec(READ_SIZE_COMMAND).catch((error: unknown) => {
+    const noteScreenSize = async (
+        reading: { size: ScreenDimensions; source: ScreenSizeSource },
+        saved: ScreenDimensions
+    ) => {
+        lastReal = reading.size
+        if (sameSize(reading.size, saved) || !redis || typeof redis.set !== 'function') return
+        try {
+            await redis.set(
+                screenKeys.size(sessionId),
+                JSON.stringify({ ...reading.size, source: reading.source, at: Date.now() }),
+                'EX',
+                24 * 60 * 60
+            )
+        } catch (error) {
             console.warn(
-                '[ComputerTool] could not read the screen size:',
+                '[ComputerTool] could not save the screen size:',
                 (error as Error)?.message
             )
-            return { output: '' }
-        })
-        const reading = parseSizeReading(output)
-        if (!reading) return saved
-        if (!sameSize(reading.size, saved) && redis && typeof redis.set === 'function') {
-            try {
-                await redis.set(
-                    screenKeys.size(sessionId),
-                    JSON.stringify({ ...reading.size, source: reading.source, at: Date.now() }),
-                    'EX',
-                    24 * 60 * 60
-                )
-            } catch (error) {
-                console.warn(
-                    '[ComputerTool] could not save the screen size:',
-                    (error as Error)?.message
-                )
-            }
-            await publish({
-                type: 'ScreenSize',
-                sessionId,
-                ...reading.size,
-                source: reading.source,
-            }).catch((error: unknown) => {
-                console.warn(
-                    '[ComputerTool] could not publish the size:',
-                    (error as Error)?.message
-                )
-            })
         }
-        return reading.size
+        await publish({
+            type: 'ScreenSize',
+            sessionId,
+            ...reading.size,
+            source: reading.source,
+        }).catch((error: unknown) => {
+            console.warn('[ComputerTool] could not publish the size:', (error as Error)?.message)
+        })
     }
 
     /** the step strip (browser steps list) and the pointer of the Computer tab */
@@ -782,12 +899,13 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
         action: string
         label: string
         pointer?: { x: number; y: number }
-        shot?: { base64: string; bytes: Uint8Array }
+        shot?: Shot
         toolCallId: string | null
         real: ScreenDimensions
+        /** when the action ran: the report itself may wait for the ones before it */
+        at: number
     }) => {
-        const { action, label, pointer, shot, toolCallId, real } = step
-        const at = Date.now()
+        const { action, label, pointer, shot, toolCallId, real, at } = step
         const hasPicture = Boolean(shot)
         const saved = redis
             ? await recordBrowserStep({
@@ -830,10 +948,16 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
         })
     }
 
-    const shoot = async (screen: ScreenMap) => {
+    /** the picture the script printed; one that is not whole is read from its file */
+    const pictureOf = async (
+        result: ScriptResult
+    ): Promise<{ shot: Shot | undefined; error: string }> => {
+        if (!result.shot) {
+            const reason = result.shotError ?? result.rest
+            return { shot: undefined, error: tail(reason) || 'the command ended early' }
+        }
         try {
-            const bytes = await takeScreenshot(screen)
-            await saveLastShown(screen.shown)
+            const bytes = result.shot.bytes ?? (await readBytes(SHOT_PATH))
             return { shot: { base64: Buffer.from(bytes).toString('base64'), bytes }, error: '' }
         } catch (error) {
             return { shot: undefined, error: (error as Error)?.message || String(error) }
@@ -901,32 +1025,115 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
     const sizeNote = (shown: ScreenDimensions) =>
         sameSize(shown, START_SIZE) ? '' : ` The screen is ${sizeName(shown)}.`
 
+    /** why a batch stopped, for the agent */
+    const stopText = (planned: BatchStep[], result: ScriptResult): string => {
+        const { stop, ran, ended, rest } = result
+        const total = planned.length
+        if (!stop && ended) return ''
+        const index = stop ? stop.index : ran.length
+        const left = total - index - 1
+        const notRun =
+            left > 0 ? ` ${left === 1 ? '1 action' : `${left} actions`} after it did not run.` : ''
+        const at = `action ${index + 1} of ${total}`
+        if (!stop || stop.kind === 'failed') {
+            const reason =
+                stop?.kind === 'failed'
+                    ? tail(stop.output) || `exit code ${stop.exitCode}`
+                    : tail(rest) || 'the command ended early'
+            const label = planned[index]?.label
+            return `Stopped at ${at}${label ? ` (${label})` : ''}: it failed: ${maskSecretValues(reason, secretEnvs).replace(/\.$/, '')}.${notRun}`
+        }
+        if (stop.kind === 'resized') {
+            return left > 0
+                ? `Stopped after ${at}: the screen changed size.${notRun}`
+                : 'The screen changed size.'
+        }
+        const wanted = planned[index]?.check?.titleContains
+        const title = clip(
+            maskSecretValues(stop.title.replace(/\s+/g, ' ').trim(), secretEnvs),
+            100
+        )
+        const why: Record<string, string> = {
+            title: `the title of the active window is "${title}", without "${wanted}"`,
+            changed: 'the screen did not change',
+            unchanged: 'the screen changed',
+        }
+        return `Stopped after ${at}: its check failed: ${why[stop.what] ?? 'the screen could not be read'}.${notRun}`
+    }
+
+    /**
+     * One line per call with the times of its parts, for the logs. The settle has the time
+     * of a check in it. Only action names and numbers: a label can hold typed text
+     */
+    const logTiming = (timing: {
+        planned: BatchStep[]
+        result: ScriptResult
+        isBatch: boolean
+        commands: number
+        totalMs: number
+    }) => {
+        const { planned, result, isBatch, commands, totalMs } = timing
+        const ran = result.ran.map((step, index) => ({ action: planned[index]?.action, ...step }))
+        console.log(
+            '[ComputerTool] step',
+            JSON.stringify({
+                sessionId,
+                action: isBatch ? 'batch' : planned[0]?.action,
+                actionMs: ran.reduce((sum, step) => sum + step.actionMs, 0),
+                settleMs: ran.reduce((sum, step) => sum + step.settleMs, 0),
+                captureMs: result.captureMs,
+                totalMs,
+                commands,
+                ...(isBatch ? { planned: planned.length, ran } : {}),
+                ...(result.stop ? { stop: result.stop.kind } : {}),
+            })
+        )
+    }
+
     return {
         name: COMPUTER_TOOL_NAME,
         description:
             'Use the screen of the sandbox (a Linux desktop) with the mouse and the keyboard. ' +
-            'Every action but wait returns a new screenshot; x and y are pixels of that screenshot (1024x768 unless a result gives another size). ' +
+            'Every action but wait returns a new screenshot, taken when the screen is still; x and y are pixels of that screenshot (1024x768 unless a result gives another size). ' +
             'Use browser_action for web pages first; use computer for what it cannot do: file pickers, native dialogs, canvas apps, desktop apps. ' +
-            'open_app starts chromium (shown as Chrome), files, terminal, text-editor, image-viewer or pdf-viewer, with a url or path in target.',
+            'open_app starts chromium (shown as Chrome), files, terminal, text-editor, image-viewer or pdf-viewer, with a url or path in target. ' +
+            'actions runs 2 to 8 actions in one call with one screenshot at the end. Use it when you know the next steps without a new look. ' +
+            'It stops at the first action that fails, at a check that is not true, or when the screen changes size, and tells you which actions ran.',
         inputSchema: COMPUTER_SCHEMA,
         executionMode: 'sequential',
+        drainSteps: () => steps.drain(),
         execute: async (input, context): Promise<string | ToolOutput> => {
+            const startedAt = Date.now()
             // one Redis read: whether the screen is live (on this sandbox), and its saved size
             const screen = await readScreenNow({ redis, sessionId, sandboxId: sandboxId?.() })
+            // an empty list next to an action is a model that fills every field
+            const isBatch =
+                input?.actions !== undefined &&
+                input.actions !== null &&
+                !(input.action && Array.isArray(input.actions) && input.actions.length === 0)
+            if (isBatch && input.action) return 'Error: give "action" or "actions", not both.'
             if (input?.action === 'start_recording') return startRecording(screen.live)
             if (input?.action === 'stop_recording') return stopRecording(input.title)
+
+            const planFor = (
+                map: ScreenMap,
+                envs?: Record<string, string>
+            ): BatchStep[] | { error: string } => {
+                if (isBatch) return planComputerBatch(input.actions, map, envs)
+                const plan = planComputerStep(input ?? {}, map, envs)
+                return 'error' in plan
+                    ? plan
+                    : [{ ...plan, action: input.action as ComputerAction }]
+            }
             // the input is checked first (in the size the agent last saw), before any command
-            const checked = planComputerStep(
-                input ?? {},
-                screenMapFor(screen.live ? screen.size : DEFAULT_SCREEN_SIZE)
-            )
+            const checked = planFor(screenMapFor(screen.live ? screen.size : DEFAULT_SCREEN_SIZE))
             if ('error' in checked) return checked.error
-            const action = input.action as ComputerAction
 
             // a wait does not touch the screen
-            if (checked.waitMs) {
-                await sleep(checked.waitMs)
-                return `${checked.label}.`
+            const waitMs = isBatch ? 0 : checked[0]?.waitMs
+            if (waitMs) {
+                await sleep(waitMs)
+                return `${checked[0]?.label}.`
             }
 
             try {
@@ -936,49 +1143,146 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
                 return `Error: the screen could not start: ${(error as Error)?.message || error}`
             }
 
-            // the real size, read from the screen for every action
-            const map = screenMapFor(await readScreenSize(screen.size))
-            const plan = planComputerStep(input, map, secretEnvs)
-            if ('error' in plan) return plan.error
-
-            // the screen changed size since the agent's last screenshot: its point is stale
-            const seen = plan.pointed ? await loadLastShown() : lastShown
-            if (plan.pointed && seen && !sameSize(seen, map.shown)) {
-                const { shot, error } = await shoot(map)
-                const text = `The screen changed size since your last screenshot: it is now ${sizeName(map.shown)}. Nothing was done; find the point again on this screenshot.`
-                if (!shot) return `${text} The screenshot failed: ${error}`
-                return { text, images: [{ mediaType: 'image/jpeg', data: shot.base64 }] }
-            }
-
-            if (plan.command) {
-                const { exitCode, output } = await exec(plan.command)
-                if (exitCode !== 0) {
-                    const reason = tail(output) || `exit code ${exitCode}`
-                    return `Error: ${plan.label} failed: ${reason}`
+            let commands = 0
+            let saved = screen.size
+            /** the size the next command is made for; the screen says its real one there */
+            let real = redis ? screen.size : (lastReal ?? screen.size)
+            const run = async (planned: BatchStep[]): Promise<ScriptResult> => {
+                commands += 1
+                const { exitCode, output } = await exec(
+                    buildComputerScript({
+                        real,
+                        shown: agentScreenSize(real),
+                        actions: planned,
+                        batch: isBatch,
+                    })
+                )
+                const result = parseComputerScript(output)
+                if (!result.ended && !result.otherSize && !result.rest) {
+                    result.rest = `the command ended early (exit code ${exitCode})`
                 }
-                if (plan.settleMs) await sleep(plan.settleMs)
+                const reading = parseSizeReading(result.sizeOutput)
+                if (reading) {
+                    await noteScreenSize(reading, saved)
+                    saved = reading.size
+                }
+                if (reading && result.otherSize) real = reading.size
+                return result
             }
 
-            const { shot, error: shotError } = await shoot(map)
+            // the real size is read from the screen for every call. When it is not the one
+            // the command was made for, nothing ran: the points are planned again for it
+            let planned: BatchStep[] = checked
+            let stale = false
+            let result: ScriptResult | null = null
+            for (let tries = 0; tries < MAX_SIZE_TRIES; tries++) {
+                const map = screenMapFor(real)
+                const plan = planFor(map, secretEnvs)
+                if ('error' in plan) return plan.error
+                planned = plan
+                // the screen changed size since the agent's last screenshot: its points are
+                // stale, and the command only takes a new one
+                const pointed = plan.some((step) => step.pointed)
+                const seen = pointed ? await loadLastShown() : null
+                stale = Boolean(seen && !sameSize(seen, map.shown))
+                try {
+                    result = await run(stale ? [] : plan)
+                } catch (error) {
+                    // a command that may have acted fails the call; a lost picture does not
+                    if (!stale && plan.some((step) => step.command)) throw error
+                    result = parseComputerScript('')
+                    result.shotError = (error as Error)?.message || String(error)
+                    result.ran = stale ? [] : plan.map(() => ({ actionMs: 0, settleMs: 0 }))
+                    result.ended = true
+                }
+                if (!result.otherSize) break
+            }
+            if (!result || result.otherSize) {
+                return 'Error: the screen keeps changing its size. Nothing was done; take a screenshot.'
+            }
 
-            await reportStep({
-                action,
-                label: plan.label,
-                pointer: plan.pointer,
-                shot,
-                toolCallId: context?.toolCallId ?? null,
-                real: map.real,
-            })
+            /** the size the points of the steps are in */
+            const plannedFor = real
+            let picture = result
+            if (result.stop?.kind === 'resized') {
+                // the picture is of the new size, so the next points are right
+                real = result.stop.size
+                for (let tries = 0; tries < MAX_SIZE_TRIES; tries++) {
+                    picture = await run([]).catch((error: unknown) => {
+                        const lost = parseComputerScript('')
+                        lost.shotError = (error as Error)?.message || String(error)
+                        return lost
+                    })
+                    if (!picture.otherSize) break
+                }
+                result.captureMs = picture.captureMs
+            }
+            const shown = agentScreenSize(real)
+            const timed = result
+            const time = () =>
+                logTiming({
+                    planned,
+                    result: timed,
+                    isBatch,
+                    commands,
+                    totalMs: Date.now() - startedAt,
+                })
+
+            const single = isBatch || stale ? null : planned[0]
+            if (single && result.ran.length === 0) {
+                time()
+                const failed = result.stop?.kind === 'failed' ? result.stop : null
+                const reason = failed
+                    ? tail(failed.output) || `exit code ${failed.exitCode}`
+                    : tail(result.rest)
+                return `Error: ${single.label} failed: ${maskSecretValues(reason, secretEnvs)}`
+            }
+
+            const { shot, error: shotError } = await pictureOf(picture)
+            if (shot) await saveLastShown(shown)
+            const withPicture = (text: string): string | ToolOutput =>
+                shot
+                    ? { text, images: [{ mediaType: 'image/jpeg', data: shot.base64 }] }
+                    : `${text} The screenshot failed: ${shotError}`
+
+            if (stale) {
+                time()
+                return withPicture(
+                    `The screen changed size since your last screenshot: it is now ${sizeName(shown)}. Nothing was done; find the point again on this screenshot.`
+                )
+            }
+
+            // every action that ran is one step of the Computer tab; the picture of the call
+            // is of the last one. The agent does not wait for the reports
+            const ran = planned.slice(0, result.ran.length)
+            const at = Date.now()
+            for (const [index, step] of ran.entries()) {
+                const isLast = index === ran.length - 1
+                steps.add(() =>
+                    reportStep({
+                        action: step.action,
+                        label: step.label,
+                        pointer: step.pointer,
+                        ...(isLast ? { shot } : {}),
+                        toolCallId: context?.toolCallId ?? null,
+                        real: plannedFor,
+                        // one time each, so the saved list keeps the order
+                        at: at - (ran.length - 1 - index),
+                    })
+                )
+            }
 
             // S2-A: a screenshot the agent keeps goes to the Artifacts tab, like the
             // browser's; the others stay step pictures only
             let keptNote = ''
-            if (action === 'screenshot' && input.keep === true && shot) {
+            const last = isBatch ? input.actions?.[planned.length - 1] : input
+            const isDone = ran.length === planned.length
+            if (last?.action === 'screenshot' && last.keep === true && isDone && shot) {
                 const kept = await saveScreenshotArtifact({
                     sessionId,
                     screenshotBase64: `data:image/jpeg;base64,${shot.base64}`,
                     url: null,
-                    title: typeof input.title === 'string' ? input.title : null,
+                    title: typeof last.title === 'string' ? last.title : null,
                     store: artifactStore,
                     now: now(),
                     publish: (artifact) => publish(artifactSharedEvent(sessionId, artifact)),
@@ -988,11 +1292,14 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
                     : ' It could not be kept in the Artifacts tab (the session may have its most screenshots).'
             }
 
-            const text = shot
-                ? `${plan.label}.${sizeNote(map.shown)}${keptNote}`
-                : `${plan.label}.${sizeNote(map.shown)} The screenshot failed: ${shotError}`
-            if (!shot) return text
-            return { text, images: [{ mediaType: 'image/jpeg', data: shot.base64 }] }
+            time()
+            const labels = ran.map((step) => `${step.label}.`).join(' ')
+            if (!isBatch) return withPicture(`${labels}${sizeNote(shown)}${keptNote}`)
+            const stopped = stopText(planned, result)
+            const count = `Ran ${ran.length} of ${planned.length} actions${labels ? `: ${labels}` : '.'}`
+            return withPicture(
+                `${count}${stopped ? ` ${stopped}` : ''}${sizeNote(shown)}${keptNote}`
+            )
         },
     }
 }
@@ -1000,7 +1307,7 @@ export const createComputerTool = (data: ComputerToolDeps): Tool<ComputerInput> 
 /** the tool for a run, or null when the model of the run does not read images */
 export const computerToolFor = (
     data: ComputerToolDeps & { readsImages: boolean }
-): Tool<ComputerInput> | null => {
+): ComputerTool | null => {
     const { readsImages, ...deps } = data
     return readsImages ? createComputerTool(deps) : null
 }

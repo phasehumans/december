@@ -70,16 +70,20 @@ describe('Platform Module Integration Tests', () => {
         expect(res.headers['content-type']).not.toContain('application/zip')
     })
 
-    it('3. POST /api/v1/platform/sessions/:sessionId/github/unlink - unlinks github repo (200)', async () => {
-        const res = await request(app)
-            .post(`/api/v1/platform/sessions/${testSessionId}/github/unlink`)
-            .set('x-forwarded-for', getRandomIP())
-            .set('Authorization', `Bearer ${accessToken}`)
+    // S2: no client called these, and sync wrote a GitHub token into the session's computer
+    it('the session github routes are gone: repository, sync and unlink (404)', async () => {
+        for (const route of ['repository', 'sync', 'unlink']) {
+            const res = await request(app)
+                .post(`/api/v1/platform/sessions/${testSessionId}/github/${route}`)
+                .set('x-forwarded-for', getRandomIP())
+                .set('Authorization', `Bearer ${accessToken}`)
+                .send({ name: 'new-repo', commitMessage: 'sync' })
 
-        expect(res.status).toBe(200)
-        expect(res.body.data.message).toBe('GitHub repository unlinked successfully')
+            expect(res.status).toBe(404)
+        }
 
         const dbSession = await prisma.session.findUnique({ where: { id: testSessionId } })
-        expect(dbSession?.githubRepoName).toBeNull()
+        expect(dbSession?.githubRepoName).toBe('test-repo')
+        expect(dbSession?.githubRepoOwner).toBe('test-owner')
     })
 })

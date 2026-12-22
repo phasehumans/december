@@ -8746,8 +8746,9 @@ export class DifferentialApp {
                         this.state.authProviderSearchQuery
                     )
                     const sel = filtered[this.state.authProviderSelectedIndex]
-                    const provider = sel?.value || 'custom'
-                    this.submitApiKey(provider, trimmed)
+                    // a key needs a provider from the list
+                    if (!sel?.value) return
+                    this.submitApiKey(sel.value, trimmed)
                     return
                 }
                 if (!key.startsWith('\x1b') && key.length > 0) {

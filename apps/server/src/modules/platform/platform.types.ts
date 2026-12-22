@@ -1,10 +1,5 @@
 import type { GitRepo } from '@december/shared/git'
 
-export type DeploySession = {
-    sessionId: string
-    userId: string
-}
-
 export type ListGithubRepos = {
     userId: string
     page?: number
@@ -21,6 +16,8 @@ export type RepoList = {
     repos: GitRepo[]
     /** github accounts whose install could not be read (removed or suspended) */
     unavailable: string[]
+    /** github accounts whose list stopped part way: github failed on a later page (B5) */
+    partial: string[]
     /** true when the host has more than the cap (1,000) */
     truncated: boolean
 }
@@ -32,27 +29,16 @@ export type ListGitlabRepos = {
     search?: string
 }
 
-export type CreateRepo = {
-    userId: string
-    sessionId: string
-    name: string
-    private: boolean
-    description?: string
-}
-
-export type UpdateRepo = {
-    userId: string
-    sessionId: string
-    commitMessage?: string
-}
-
-export type UnlinkSession = {
-    userId: string
-    sessionId: string
-}
-
 export type ResolveRepoToken = {
     userId: string
     gitProvider: 'GITHUB' | 'GITLAB'
     owner?: string
+    /** the repository name: with it, a GitHub account with a new name is still found (B4) */
+    name?: string
+}
+
+export type ResolveUserGithubToken = {
+    userId: string
+    owner?: string
+    name?: string
 }

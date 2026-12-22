@@ -146,7 +146,7 @@ describe('byok service', () => {
             })
         })
 
-        it('rejects whitespace for non-vertex keys and unsafe urls for custom provider before network calls', async () => {
+        it('rejects whitespace for non-vertex keys before network calls', async () => {
             await withStubs({}, async ({ upserts, verifies }) => {
                 const wsError = await byokService
                     .saveCredential({ userId: 'u1', provider: 'groq', apiKey: 'gsk_has space' })
@@ -155,63 +155,8 @@ describe('byok service', () => {
                 expect(wsError.statusCode).toBe(400)
                 expect(wsError.message).toContain('not allowed')
 
-                const missingUrl = await byokService
-                    .saveCredential({
-                        userId: 'u1',
-                        provider: 'custom',
-                        apiKey: 'sk-custom-123456',
-                    })
-                    .catch((e) => e)
-                expect(missingUrl).toBeInstanceOf(AppError)
-                expect(missingUrl.statusCode).toBe(400)
-
-                for (const badUrl of [
-                    'http://api.example.com/v1',
-                    'https://localhost:8080/v1',
-                    'https://127.0.0.1/v1',
-                    'https://169.254.169.254/latest',
-                ]) {
-                    const urlErr = await byokService
-                        .saveCredential({
-                            userId: 'u1',
-                            provider: 'custom',
-                            apiKey: 'sk-custom-123456',
-                            baseUrl: badUrl,
-                        })
-                        .catch((e) => e)
-                    expect(urlErr).toBeInstanceOf(AppError)
-                    expect(urlErr.statusCode).toBe(400)
-                    expect(urlErr.message).toContain('base url is not allowed')
-                }
-
                 expect(verifies).toHaveLength(0)
                 expect(upserts).toHaveLength(0)
-            })
-        })
-
-        it('encodes custom provider url and protocol into the encrypted credential', async () => {
-            await withStubs({}, async ({ upserts, verifies }) => {
-                const result = await byokService.saveCredential({
-                    userId: 'u1',
-                    provider: 'custom',
-                    apiKey: 'sk-custom-secret-9876',
-                    baseUrl: 'https://llm.example.com/v1/',
-                    protocol: 'anthropic',
-                })
-                expect(verifies).toHaveLength(1)
-                expect(verifies[0].provider).toBe('custom')
-                expect(upserts).toHaveLength(1)
-                const decrypted = decryptText({
-                    encryptedText: upserts[0].encryptedKey,
-                    keyHex: env.SECRETS_ENC_KEY,
-                })
-                expect(JSON.parse(decrypted)).toEqual({
-                    v: 1,
-                    apiKey: 'sk-custom-secret-9876',
-                    baseUrl: 'https://llm.example.com/v1',
-                    protocol: 'anthropic',
-                })
-                expect(upserts[0].keyHint).toBe('9876')
             })
         })
     })
@@ -264,6 +209,14 @@ describe('byok service', () => {
                 await expect(
                     byokService.assertOwnKeyUsable({ userId: 'u1', provider: 'groq' })
                 ).rejects.toThrow('add your Groq key in settings first')
+            })
+        })
+
+        it('refuses a provider december no longer offers, even with a saved key', async () => {
+            await withStubs({ summary: { ...summaryRow(), provider: 'custom' } }, async () => {
+                await expect(
+                    byokService.assertOwnKeyUsable({ userId: 'u1', provider: 'custom' })
+                ).rejects.toThrow('custom is not a supported provider')
             })
         })
 
@@ -522,7 +475,7 @@ describe('byok service: list and delete', () => {
     it('lists every provider and the saved keys without the key', async () => {
         await withStubs({ list: [summaryRow({ encryptedKey: 'should-not-show' })] }, async () => {
             const result = await byokService.listCredentials({ userId: 'u1' })
-            expect(result.providers.length).toBe(53)
+            expect(result.providers.length).toBe(74)
             expect(result.credentials).toHaveLength(1)
             expect(JSON.stringify(result.credentials)).not.toContain('should-not-show')
         })

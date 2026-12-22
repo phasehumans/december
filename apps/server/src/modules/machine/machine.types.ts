@@ -1,4 +1,5 @@
 import type { MachineRefusalCode } from '@december/shared'
+import type { GitProviderName } from '@december/shared/git'
 
 /** the session's computer, started, woken or paused from the Computer tab (AS1-B, AS2-B) */
 
@@ -33,6 +34,26 @@ export type CheckSandboxSlot = {
 export type AssertCanRunMachine = MachineSessionRef & {
     /** the saved run config of the session: a provider in it means the user's own key */
     config: unknown
+}
+
+export type AssertSandboxSlot = {
+    userId: string
+    /** the session that starts; none for a computer that has no session yet */
+    sessionId?: string
+}
+
+/** a computer made ready for a prompt that is typed */
+export type WarmMachine = {
+    userId: string
+    repoUrl: string
+    provider: GitProviderName
+    branch?: string
+    billingSource?: 'CREDITS' | 'OWN_KEY'
+    keyProvider?: string
+}
+
+export type WarmMachineResult = {
+    queued: boolean
 }
 
 export type MachineRefusal = {

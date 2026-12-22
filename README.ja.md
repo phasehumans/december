@@ -12,7 +12,7 @@ December は自分専用のコンピューターを持つコーディングエ�
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
-- **どのモデルでも使えます。** 契約中のプラン（Claude、ChatGPT、GitHub Copilot、Gemini、Amazon Q Developer）を連携するか、40 以上のプロバイダーの API キーを使えます。December クレジットを購入することもできます。
+- **どのモデルでも使えます。** 契約中のプラン（Claude、ChatGPT、GitHub Copilot、Gemini、Amazon Q Developer）を連携するか、70 以上のプロバイダーの API キーを使えます。December クレジットを購入することもできます。
 - **専用のコンピューター。** December Cloud では、各セッションに Chrome 入りの Linux デスクトップが付きます。December がアプリを起動し、クリックして確認します。その様子を閲覧専用の画面でライブで見られます。
 - **どのターンでも元に戻せます。** December はターンごとにファイルを保存します。
 - **GitHub から始められます。** Issue やプルリクエストにコメントすると、December が作業を始めます。

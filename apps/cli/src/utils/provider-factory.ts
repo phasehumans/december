@@ -7,6 +7,7 @@ import {
     antigravityProvider,
     codexResponsesProvider,
     getDynamicEndpoint,
+    dynamicEndpointHeaders,
     watsonxProvider,
     ollamaProvider,
     decemberCreditsProvider,
@@ -14,7 +15,6 @@ import {
     azureProvider,
     cloudflareProvider,
     vertexProvider,
-    customProvider,
 } from '@december/providers'
 
 import { resolveSubscriptionToken } from '../auth/subscriptions/subscription-manager'
@@ -190,8 +190,6 @@ export function instantiateProvider(
         case 'vertex':
         case 'google-vertex':
             return vertexProvider(apiKey)
-        case 'custom':
-            return customProvider(apiKey, { guarded: false })
         case 'thinkingmachines':
         case 'tinker':
         case 'inkling':
@@ -226,9 +224,10 @@ export function instantiateProvider(
         default: {
             const dynamicEndpoint = getDynamicEndpoint(normalized)
             if (dynamicEndpoint) {
+                const endpointHeaders = dynamicEndpointHeaders(dynamicEndpoint)
                 const headers =
-                    dynamicEndpoint.defaultHeaders || options?.headers
-                        ? { ...dynamicEndpoint.defaultHeaders, ...options?.headers }
+                    endpointHeaders || options?.headers
+                        ? { ...endpointHeaders, ...options?.headers }
                         : undefined
                 const baseURL = options?.baseURL || dynamicEndpoint.baseURL
                 const resolvedApiKey =

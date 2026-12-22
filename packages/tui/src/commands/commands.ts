@@ -68,7 +68,7 @@ const ACTIONS: Partial<Record<CommandName, NonNullable<Command['action']>>> = {
 }
 
 // names, descriptions and argument hints come from the shared list in @december/shared/commands
-// the web-only commands (/review, /voice) are left out
+// the web-only command (/review) is left out
 export const COMMANDS: Command[] = COMMAND_LIST.filter(
     (info) => !('webOnly' in info && info.webOnly)
 ).map((info) => {

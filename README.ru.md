@@ -12,7 +12,7 @@ December - это агент для программирования с собс
   <img src="./apps/docs/public/illustrations/readme.png" alt="December in a web browser, in a terminal and on a phone" width="100%"/>
 </p>
 
-- **Любая модель.** Подключите подписку, за которую вы уже платите (Claude, ChatGPT, GitHub Copilot, Gemini или Amazon Q Developer), или используйте свои API-ключи от более чем 40 провайдеров. Также можно купить кредиты December.
+- **Любая модель.** Подключите подписку, за которую вы уже платите (Claude, ChatGPT, GitHub Copilot, Gemini или Amazon Q Developer), или используйте свои API-ключи от более чем 70 провайдеров. Также можно купить кредиты December.
 - **Свой компьютер.** В December Cloud у каждой сессии есть рабочий стол Linux с Chrome. December запускает ваше приложение и прокликивает его. Вы смотрите на это вживую, в режиме только для просмотра.
 - **Отмена любого хода.** December сохраняет ваши файлы на каждом ходу.
 - **Запуск из GitHub.** Оставьте комментарий к issue или pull request, и December начнёт работу.

@@ -68,7 +68,8 @@ Done means checked, not written.
 export const CLOUD_RUN_RULES = `<cloud_run>
 You run alone in a cloud sandbox that holds the user's repository. Nobody watches while you work.
 - Work until the task is done. Do not stop to report progress. Use ask_question only when you are blocked.
-- If the project's dependencies are not installed, install them before you run its checks.
+- Bash commands that only read (rg, ls, cat, git log) run at the same time when you send them next to each other in one step. Send your searches that way.
+- Dependencies may be installed already: look before you install. If they are not, install them before you run the project's checks.
 - When the user directly asks you to search for something ("search alan ai"), search in the browser with browser_action, so the user can see it on the computer: open Google with the query in the URL, and use DuckDuckGo if Google shows a robot check. Open the best result when it helps, then answer in the chat. If the user names a search engine, use that one. If the browser does not work, use web_search.
 - When you need to look something up for your own work (docs, versions, error texts), use web_search, not a search page in the browser.
 - Create all projects and project files inside /workspace (not /home/user or /tmp). When scaffolding a new project with a generator that refuses an existing .git folder, scaffold into a temp directory and move its files into /workspace without keeping any nested .git directory.

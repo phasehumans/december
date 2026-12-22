@@ -115,8 +115,8 @@ describe('BYOK (own keys) API', () => {
             const res = await api(user.token).list()
             expect(res.status).toBe(200)
             const ids = res.body.data.providers.map((p: { id: string }) => p.id)
-            expect(ids).toHaveLength(53)
-            expect(new Set(ids).size).toBe(53)
+            expect(ids).toHaveLength(74)
+            expect(new Set(ids).size).toBe(74)
             expect(res.body.data.credentials).toEqual([])
         })
 
@@ -253,27 +253,16 @@ describe('BYOK (own keys) API', () => {
             )
         })
 
-        it('rejects unsafe base urls for custom provider and saves valid custom credentials', async () => {
-            for (const badUrl of [
-                'http://127.0.0.1:11434/v1',
-                'https://localhost:8080/v1',
-                'http://api.example.com/v1',
-            ]) {
-                const rejected = await api(user.token).save('custom', {
-                    apiKey: 'sk-custom-test-123456',
-                    baseUrl: badUrl,
-                })
-                expect(rejected.status).toBe(400)
-            }
-
-            const saved = await api(user.token).save('custom', {
-                apiKey: 'sk-custom-secret-9876',
-                baseUrl: 'https://llm.example.com/v1',
-                protocol: 'anthropic',
+        it('refuses the custom provider and a base url in the body', async () => {
+            const custom = await api(user.token).save('custom', {
+                apiKey: 'sk-custom-test-123456',
             })
-            expect(saved.status).toBe(200)
-            expect(saved.body.data.credential.provider).toBe('custom')
-            expect(saved.body.data.credential.keyHint).toBe('9876')
+            expect(custom.status).toBe(400)
+            const withUrl = await api(user.token).save('groq', {
+                apiKey: 'gsk_test_123456',
+                baseUrl: 'https://llm.example.com/v1',
+            })
+            expect(withUrl.status).toBe(400)
         })
 
         it('refuses bad bodies and saves nothing', async () => {

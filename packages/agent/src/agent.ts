@@ -158,6 +158,8 @@ export class Agent {
     public maxDepth: number
     /** The workspace snapshot of the running turn; tools that can change files wait for it */
     public pendingSnapshot?: Promise<void>
+    /** bash commands that only read run at the same time (cloud runs: nobody is asked first) */
+    public parallelReads = false
     private titleUpgradeAttempted = new Set<string>()
     /** usage of subagents and compaction: the run that is on sends it with its events */
     public readonly usage = new UsageSink()

@@ -39,7 +39,6 @@ import {
     SkillSideList,
     SoonTag,
 } from '@/features/home/components/PromptMenus'
-import { TOGGLE_VOICE_EVENT } from '@/shared/lib/appEvents'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { useVoiceToText } from '@/shared/lib/useVoiceToText'
@@ -172,13 +171,6 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     useEffect(() => {
         onVoiceStateChange?.(isListening)
     }, [isListening, onVoiceStateChange])
-
-    // the /voice command starts and stops the microphone
-    useEffect(() => {
-        if (!isSupported || !isAuthenticated) return
-        window.addEventListener(TOGGLE_VOICE_EVENT, toggleListening)
-        return () => window.removeEventListener(TOGGLE_VOICE_EVENT, toggleListening)
-    }, [isSupported, isAuthenticated, toggleListening])
 
     const fileInputRef = useRef<HTMLInputElement>(null)
 

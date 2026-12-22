@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 
+import { isByokProvider } from '@december/providers'
 import { extractBotMention, isAuthorizedGithubSender } from '@december/shared'
 import jwt from 'jsonwebtoken'
 
@@ -11,12 +12,16 @@ import type {
     BuildGithubFollowUpPrompt,
     BuildGithubRunPrompt,
     CanClaimInstallation,
+    CanPushToAll,
     ClaimInstallationResult,
     ConnectState,
+    ConnectStateKind,
     LinkOutcome,
     ReadConnectState,
     SignConnectState,
     ToConnectCallbackUrl,
+    ToInstallSettingsUrl,
+    ToInstallUrl,
     ToLinkOutcome,
     InstallProblem,
     NotifyGithubActivity,
@@ -145,7 +150,8 @@ export const toLocalCallbackUrl = (data: ToLocalCallbackUrl): string | null => {
 // the one short reason the web page shows, or null when the install linked
 export const toInstallProblem = (result: ClaimInstallationResult): InstallProblem | null => {
     if (result.linked) return null
-    return result.reason === 'owned_by_other_user' ? 'in_use' : 'unverified'
+    if (result.reason === 'owned_by_other_user') return 'in_use'
+    return result.reason === 'no_authority' ? 'not_owner' : 'unverified'
 }
 
 // adds ?github=<problem> to the return url, keeping its own query and hash
@@ -165,33 +171,57 @@ export const withInstallProblem = (url: string, problem: InstallProblem | null):
 // linked without the install page (its Configure button never comes back to us).
 // The state names the user and the page to come back to. It is signed, so a link made
 // by someone else cannot add their installs to this user.
-const CONNECT_STATE_PREFIX = 'link.'
-const CONNECT_STATE_MAX_AGE_MS = 15 * 60 * 1000
+// There are two kinds, with their own prefix (the prefix is signed too):
+// - link: the GitHub sign-in of Connect GitHub (15 minutes)
+// - install: the install page. Only an install callback that brings this state back was
+//   started by this user from December, so only then does its code count (S1)
+const STATE_PREFIX: Record<ConnectStateKind, string> = { link: 'link.', install: 'install.' }
+const STATE_MAX_AGE_MS: Record<ConnectStateKind, number> = {
+    link: 15 * 60 * 1000,
+    // a user can stay on the install page for a while; an old state takes the sign-in way
+    install: 2 * 60 * 60 * 1000,
+}
 
 const connectStateSecret = () => `github-connect:${env.ACCESS_TOKEN_SECRET}`
 
-const signConnectPayload = (payload: string, secret: string) =>
-    crypto.createHmac('sha256', secret).update(payload).digest('base64url')
+const signConnectPayload = (signed: string, secret: string) =>
+    crypto.createHmac('sha256', secret).update(signed).digest('base64url')
 
-export const isConnectState = (state: string | null | undefined): boolean =>
-    typeof state === 'string' && state.startsWith(CONNECT_STATE_PREFIX)
+export const isConnectState = (
+    state: string | null | undefined,
+    kind: ConnectStateKind = 'link'
+): boolean => typeof state === 'string' && state.startsWith(STATE_PREFIX[kind])
 
 export const signConnectState = (data: SignConnectState): string => {
-    const { userId, returnUrl, now = Date.now(), secret = connectStateSecret() } = data
-    const payload = Buffer.from(JSON.stringify({ u: userId, r: returnUrl, t: now })).toString(
-        'base64url'
-    )
-    return `${CONNECT_STATE_PREFIX}${payload}.${signConnectPayload(payload, secret)}`
+    const {
+        userId,
+        returnUrl,
+        installationId,
+        kind = 'link',
+        now = Date.now(),
+        secret = connectStateSecret(),
+    } = data
+    const prefix = STATE_PREFIX[kind]
+    const payload = Buffer.from(
+        JSON.stringify({
+            u: userId,
+            r: returnUrl,
+            t: now,
+            ...(installationId ? { i: installationId } : {}),
+        })
+    ).toString('base64url')
+    return `${prefix}${payload}.${signConnectPayload(`${prefix}${payload}`, secret)}`
 }
 
-// null when the state is not ours, was changed, or is older than 15 minutes
+// null when the state is not ours, was changed, is of the other kind, or is too old
 export const readConnectState = (data: ReadConnectState): ConnectState | null => {
-    const { state, now = Date.now(), secret = connectStateSecret() } = data
-    if (!state || !isConnectState(state)) return null
-    const [payload, signature] = state.slice(CONNECT_STATE_PREFIX.length).split('.')
+    const { state, kind = 'link', now = Date.now(), secret = connectStateSecret() } = data
+    if (!state || !isConnectState(state, kind)) return null
+    const prefix = STATE_PREFIX[kind]
+    const [payload, signature] = state.slice(prefix.length).split('.')
     if (!payload || !signature) return null
 
-    const expected = Buffer.from(signConnectPayload(payload, secret))
+    const expected = Buffer.from(signConnectPayload(`${prefix}${payload}`, secret))
     const given = Buffer.from(signature)
     if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
         return null
@@ -199,14 +229,42 @@ export const readConnectState = (data: ReadConnectState): ConnectState | null =>
 
     try {
         const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
-        const { u, r, t } = parsed ?? {}
+        const { u, r, t, i } = parsed ?? {}
         if (typeof u !== 'string' || typeof r !== 'string' || typeof t !== 'number') return null
-        if (now - t > CONNECT_STATE_MAX_AGE_MS || t - now > 60_000) return null
-        return { userId: u, returnUrl: r }
+        if (now - t > STATE_MAX_AGE_MS[kind] || t - now > 60_000) return null
+        return {
+            userId: u,
+            returnUrl: r,
+            ...(typeof i === 'string' && i ? { installationId: i } : {}),
+        }
     } catch {
         // Intentionally swallowed: a payload that is not our json is not a valid state
         return null
     }
+}
+
+/**
+ * The return url a state names, read with no check of the signature. It only picks the page
+ * to go back to: resolveInstallReturnUrl keeps it on our own hosts. An old state is
+ * `<userId>|<returnUrl>` or the return url alone. Express has decoded the query already, so
+ * nothing is decoded again here (a "%" in the url is plain text)
+ */
+export const readStateReturnUrl = (state: string | null | undefined): string | null => {
+    if (!state) return null
+    for (const prefix of Object.values(STATE_PREFIX)) {
+        if (!state.startsWith(prefix)) continue
+        try {
+            const [payload] = state.slice(prefix.length).split('.')
+            const parsed = JSON.parse(Buffer.from(payload ?? '', 'base64url').toString('utf8'))
+            return typeof parsed?.r === 'string' && parsed.r ? parsed.r : null
+        } catch {
+            // Intentionally swallowed: not our json, so the state names no page
+            return null
+        }
+    }
+    const separator = state.indexOf('|')
+    const path = separator === -1 ? state : state.slice(separator + 1)
+    return path || null
 }
 
 // github sends the sign-in code to the web app's /github/callback (the callback url the
@@ -226,27 +284,24 @@ export const toConnectCallbackUrl = (data: ToConnectCallbackUrl): string => {
     return `${base}/github/callback`
 }
 
-// the install page for the app, coming back to returnUrl
-export const toInstallUrl = (returnUrl: string): string => {
+// the install page for the app, coming back to returnUrl. With a user, the state is signed
+// for that user: the callback then knows this user started the install (S1)
+export const toInstallUrl = (data: ToInstallUrl): string => {
+    const { returnUrl, userId } = data
     const appName = env.GITHUB_APP_NAME || 'trydecember'
-    return `https://github.com/apps/${appName}/installations/new?state=${encodeURIComponent(returnUrl)}`
+    const state = userId ? signConnectState({ userId, returnUrl, kind: 'install' }) : returnUrl
+    return `https://github.com/apps/${appName}/installations/new?state=${encodeURIComponent(state)}`
 }
 
 /**
  * Add from GitHub (G1-A): the GitHub page where the user picks the repositories of their
- * install. Several installs: the install page, which lists every account with Configure
+ * install. Several installs: the install page, which lists every account with Configure.
+ * An install GitHub no longer has (isGone) also opens the install page, not a 404 (B8)
  */
-export const toInstallSettingsUrl = (data: {
-    installs: Array<{
-        installationId: string
-        accountType: string | null
-        accountLogin: string | null
-    }>
-    returnUrl: string
-}): string => {
-    const { installs, returnUrl } = data
+export const toInstallSettingsUrl = (data: ToInstallSettingsUrl): string => {
+    const { installs, returnUrl, userId, isGone = false } = data
     const only = installs.length === 1 ? installs[0] : null
-    if (!only) return toInstallUrl(returnUrl)
+    if (!only || isGone) return toInstallUrl({ returnUrl, userId })
     const id = encodeURIComponent(only.installationId)
     if (only.accountType === 'Organization' && only.accountLogin) {
         return `https://github.com/organizations/${encodeURIComponent(only.accountLogin)}/settings/installations/${id}`
@@ -264,13 +319,14 @@ export const toLinkOutcome = (data: ToLinkOutcome): LinkOutcome => {
 }
 
 // The install callback URL can be called by anyone with any installation_id,
-// so linking needs proof that the signed-in user owns the installation:
-// - GitHub says the user can see the install (the app asks the user to authorize it during
-//   the install, and the callback then carries a code: userHasAccess), or
+// so linking needs proof that the signed-in user holds the installation:
+// - GitHub says the user holds the account of the install (the app asks the user to authorize
+//   it during the install, and the callback then carries a code: userHasAccess), or
 // - a personal install on the GitHub account saved on this user.
-// There is no time window: a new install with neither proof is refused (V1).
+// A user GitHub only lists the install for (one repository is enough for that) does not hold
+// it (S3). There is no time window: a new install with neither proof is refused (V1).
 export const canClaimInstallation = (data: CanClaimInstallation): ClaimInstallationResult => {
-    const { existingUserId, userId, userGithubId, details, userHasAccess } = data
+    const { existingUserId, userId, userGithubId, details, userHasAccess, userIsListed } = data
 
     const existingOwner = existingUserId && existingUserId !== 'system' ? existingUserId : null
     if (existingOwner === userId) return { linked: true, reason: 'already_owned' }
@@ -278,16 +334,30 @@ export const canClaimInstallation = (data: CanClaimInstallation): ClaimInstallat
 
     if (userHasAccess) return { linked: true, reason: 'user_has_access' }
 
-    if (!details) return { linked: false, reason: 'unverified' }
-
-    const account = details.account
+    const account = details?.account
     if (account?.type === 'User' && userGithubId) {
-        return String(account.id) === userGithubId
-            ? { linked: true, reason: 'account_matches' }
-            : { linked: false, reason: 'account_mismatch' }
+        if (String(account.id) === userGithubId) return { linked: true, reason: 'account_matches' }
+        if (!userIsListed) return { linked: false, reason: 'account_mismatch' }
     }
 
+    // github lists the install for the user, who does not hold its account
+    if (userIsListed) return { linked: false, reason: 'no_authority' }
+
     return { linked: false, reason: 'unverified' }
+}
+
+/** how many repository pages the "can push to each repository" check reads (S3) */
+export const MAX_AUTHORITY_PAGES = 10
+
+/**
+ * S3: true when every repository of an install is one the user can push to. `seen` is what
+ * GitHub lists for the user in the install, `installTotal` is what the install itself holds.
+ */
+export const canPushToAll = (data: CanPushToAll): boolean => {
+    const { userTotal, installTotal, repositories } = data
+    if (userTotal === null || installTotal === null) return false
+    if (userTotal !== installTotal || repositories.length !== installTotal) return false
+    return repositories.every((repo) => repo.permissions?.push === true)
 }
 
 // December's own app account (comments it writes must not notify anyone)
@@ -450,6 +520,8 @@ export const pickRunnableOwnKey = (
     keys: OwnKeyCandidate[]
 ): { provider: string; model: string } | null => {
     for (const key of keys) {
+        // a key of a provider December no longer offers cannot run
+        if (!isByokProvider(key.provider)) continue
         const models = Array.isArray(key.models) ? key.models : []
         if (key.defaultModel && models.includes(key.defaultModel)) {
             return { provider: key.provider, model: key.defaultModel }

@@ -22,6 +22,8 @@ export interface ProvisionSandboxInput {
      * the chat gets no "new sandbox" row and the agent no note
      */
     keepsWork?: boolean
+    /** true once the user stopped the run: the setup commands end */
+    isStopped?: () => boolean
 }
 
 export interface ProvisionSandboxResult {

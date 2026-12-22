@@ -1,6 +1,6 @@
 /**
  * Asks the session workspace to show one of its tabs, from outside the workspace
- * (a pull request row, a "Shared" chat row, the /diff, /tasks and /open commands). The workspace may not be
+ * (a pull request row, a "Shared" chat row). The workspace may not be
  * mounted yet, so the request waits here until the workspace reads it.
  */
 type RequestedWorkspaceTab =
@@ -54,7 +54,7 @@ export const requestWorkspaceChanges = (path?: string, line?: number, side?: 'ol
 }
 
 /**
- * opens a file of the session workspace in the Editor tab (the /open command, "Open in
+ * opens a file of the session workspace in the Editor tab ("Open in
  * Editor" in Changes), at a line when one is given
  */
 export const requestWorkspaceFile = (path: string, line?: number) => {

@@ -2,7 +2,6 @@ import { screenKeys } from '@december/shared'
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 
 import {
-    READ_SIZE_COMMAND,
     RECORDINGS_DIR,
     STOP_RECORDING_COMMAND,
     createComputerTool,
@@ -239,9 +238,9 @@ describe('computer tool onRecordingStart', () => {
         const onRecordingStart = mock(() => undefined)
         const tool = createComputerTool({
             sessionId: SESSION,
-            exec: async (command) => ({
+            exec: async () => ({
                 exitCode: 0,
-                output: command === READ_SIZE_COMMAND ? '' : marker,
+                output: marker,
             }),
             readBytes: async () => VIDEO,
             ensureScreen: async () => undefined,

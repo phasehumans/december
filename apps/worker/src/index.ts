@@ -17,6 +17,7 @@ import jwt from 'jsonwebtoken'
 import { readJobAttachments } from './attachments'
 import { checkSavedMcpServer, readNameList } from './connections'
 import { E2BSandboxService, SandboxWaitStoppedError } from './e2b-sandbox.service'
+import { envInt } from './env-number'
 import { createBudgetedLlm, findFreeRun } from './free-plan'
 import { startWorkerHeartbeat } from './heartbeat'
 import {
@@ -38,10 +39,12 @@ import {
 import { readPreviousStatus, runMachineStart } from './machine-start'
 import { createMachineStartDeps } from './machine-start-deps'
 import { retrySessionPush } from './push-retry'
+import { sweepSnapshots } from './repo-snapshot'
 import { createRunTracker, queueContinueRun, shutdownRuns } from './run-handoff'
 import { loadRunSecrets } from './run-secrets'
 import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steering'
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
+import { runTiming } from './run-timing'
 import { IdleSandboxSweeper } from './sandbox-limits'
 import { ScreenRelayService } from './screen-relay.service'
 import { screenSleep } from './screen-sleep'
@@ -155,6 +158,20 @@ export const worker = new Worker(
                     })
                 }
                 return { status: 'STOPPED' }
+            }
+            // a computer for a prompt the user still writes (F9)
+            if (action === 'warm') {
+                const { repoUrl, gitProvider, branch } = job.data
+                if (typeof userId !== 'string' || typeof repoUrl !== 'string') {
+                    return { status: 'SKIPPED', reason: 'no repository' }
+                }
+                const status = await E2BSandboxService.warmComputer({
+                    userId,
+                    repoUrl,
+                    gitProvider: gitProvider === 'GITLAB' ? 'GITLAB' : 'GITHUB',
+                    branch: typeof branch === 'string' ? branch : null,
+                })
+                return { status }
             }
             // Start screen of the Computer tab (CU2-B): the desktop in the running sandbox
             if (action === 'screen_start') {
@@ -639,6 +656,7 @@ export const worker = new Worker(
             // the job holds no secret values (K1-A): they are read and opened here
             // a free run gets none of the user's secrets (G6)
             const secrets = freeRun ? [] : await loadRunSecrets(job.data)
+            runTiming.start({ sessionId, queuedAt: job.timestamp })
             const runStop = stop
             let provisionResult: Awaited<ReturnType<typeof E2BSandboxService.acquireSessionSandbox>>
             try {
@@ -761,6 +779,7 @@ export const worker = new Worker(
             // no run started (no key, no credits, held at a limit, an error): the session
             // no longer counts as working, and a waiting message starts no run
             if (!runStarted) {
+                runTiming.drop(sessionId)
                 stop?.end()
                 await steering?.end({ discard: true })
             }
@@ -768,7 +787,9 @@ export const worker = new Worker(
     },
     {
         connection: redisConnection,
-        concurrency: 5,
+        // F1: jobs that start at once on this worker. a run leaves its place when its agent
+        // starts, but a start that waits for a free computer (L1-B) holds one for minutes
+        concurrency: envInt('WORKER_CONCURRENCY', 20),
         // a job queued with no retention of its own (an older server) is not kept for good
         ...AGENT_JOB_RETENTION,
     }
@@ -794,6 +815,24 @@ const heartbeat =
 if (process.env.NODE_ENV !== 'test') {
     wakeUpSweeper.start()
     idleSandboxSweeper.start()
+    // F8: images nobody used for two weeks, once a day. one worker does it
+    const sweepImages = async () => {
+        if (!process.env.E2B_API_KEY) return
+        try {
+            const mine = await redisConnection.set(
+                'repo_snapshot:sweep',
+                '1',
+                'EX',
+                23 * 3600,
+                'NX'
+            )
+            if (mine === 'OK') await sweepSnapshots()
+        } catch (error) {
+            console.warn('[WORKER ENGINE] the image sweep failed:', (error as Error)?.message)
+        }
+    }
+    setTimeout(() => void sweepImages(), 60_000).unref()
+    setInterval(() => void sweepImages(), 6 * 3600_000).unref()
     TerminalBridgeService.start().catch((err) => {
         console.error('[WORKER ENGINE] Failed to start TerminalBridgeService:', err)
     })

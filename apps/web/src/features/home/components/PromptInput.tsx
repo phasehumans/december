@@ -1,6 +1,5 @@
 import { Lock, GitBranch } from 'lucide-react'
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
 
 import type { PromptInputProps } from '@/features/home/types'
 
@@ -41,7 +40,6 @@ export const PromptInput: React.FC<
     onModelChange,
     acceptPrefill,
 }) => {
-    const navigate = useNavigate()
     const isPhone = useIsPhone()
     const {
         input,
@@ -114,7 +112,6 @@ export const PromptInput: React.FC<
         initialProvider: propSelectedProvider,
         acceptPrefill,
         onModelChange,
-        onNavigate: navigate,
     })
 
     // a long prompt takes a row of its own below the chips (see promptTextRow)

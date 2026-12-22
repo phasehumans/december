@@ -4,24 +4,12 @@ export type SlashScope = 'home' | 'session'
 
 /**
  * what a command does when it is picked
- * - model, effort, switch, skills, check: the menu shows a list of choices or facts
+ * - model, effort: the menu shows a list of choices
  * - plan: turns on "Plan first" and shows a chip
  * - help: opens the help panel
- * - navigate: opens a page in the app
- * - external: opens a new tab
- * - action: runs now
+ * - action: runs now, or takes text after its name
  */
-export type SlashCommandKind =
-    | 'model'
-    | 'effort'
-    | 'switch'
-    | 'skills'
-    | 'check'
-    | 'plan'
-    | 'help'
-    | 'navigate'
-    | 'external'
-    | 'action'
+export type SlashCommandKind = 'model' | 'effort' | 'plan' | 'help' | 'action'
 
 export interface SlashCommand {
     name: string
@@ -30,8 +18,6 @@ export interface SlashCommand {
     description: string
     scopes: readonly SlashScope[]
     kind: SlashCommandKind
-    /** path or link for navigate and external commands */
-    to?: string
 }
 
 /**
@@ -44,92 +30,62 @@ type SlashCommandSpec = Omit<SlashCommand, 'name' | 'description'> & { name: Sho
 const BOTH = ['home', 'session'] as const
 const SESSION = ['session'] as const
 
-const FEEDBACK_URL = 'https://github.com/phasehumans/december/issues/new/choose'
-
 // names and descriptions come from the shared list in packages/shared/src/commands, which
-// the cli uses too. the order is by group: run, session, customize, help. a cli command that
-// does nothing of its own on the web (/exit, /login, /update, /keybindings) is not listed.
+// the cli uses too. a command is here only when it changes how the agent runs or does a
+// thing no button on the screen does. the rest of the cli list is not: a page of the app
+// (/settings, /mcp, /docs ...) or a control already in view (/diff is the Changes tab,
+// /rename is in the session menu, /voice is the microphone ...). REMOVED_COMMANDS names them.
 const SLASH_COMMAND_SPECS: readonly SlashCommandSpec[] = [
     // run
-    {
-        name: 'plan',
-        args: '[goal]',
-        scopes: BOTH,
-        kind: 'plan',
-    },
+    { name: 'plan', args: '[goal]', scopes: BOTH, kind: 'plan' },
     { name: 'effort', scopes: BOTH, kind: 'effort' },
     { name: 'model', scopes: BOTH, kind: 'model' },
-    { name: 'switch', scopes: BOTH, kind: 'switch' },
-    { name: 'voice', scopes: BOTH, kind: 'action' },
     { name: 'review', args: '<link>', scopes: ['home'] as const, kind: 'action' },
     { name: 'btw', args: '<question>', scopes: SESSION, kind: 'action' },
 
     // session
-    { name: 'new', scopes: SESSION, kind: 'action' },
-    { name: 'resume', scopes: BOTH, kind: 'action' },
-    { name: 'rename', args: '[title]', scopes: SESSION, kind: 'action' },
-    { name: 'copy', scopes: SESSION, kind: 'action' },
-    { name: 'diff', scopes: SESSION, kind: 'action' },
-    { name: 'open', args: '<file>', scopes: SESSION, kind: 'action' },
-    { name: 'codesearch', args: '<text>', scopes: SESSION, kind: 'action' },
-    { name: 'tasks', scopes: SESSION, kind: 'action' },
     { name: 'context', scopes: SESSION, kind: 'action' },
     { name: 'compact', args: '[focus]', scopes: SESSION, kind: 'action' },
     { name: 'clear', scopes: SESSION, kind: 'action' },
     { name: 'rewind', scopes: SESSION, kind: 'action' },
     { name: 'fork', scopes: SESSION, kind: 'action' },
-    { name: 'usage', scopes: BOTH, kind: 'action' },
 
     // customize
-    {
-        name: 'mcp',
-        scopes: BOTH,
-        kind: 'navigate',
-        to: '/settings/connections/mcps',
-    },
-    {
-        name: 'plugin',
-        scopes: BOTH,
-        kind: 'navigate',
-        to: '/settings/connections/plugins',
-    },
-    { name: 'skills', scopes: BOTH, kind: 'skills' },
     { name: 'learn', args: '[lesson]', scopes: SESSION, kind: 'action' },
-    { name: 'permissions', args: '[rule]', scopes: SESSION, kind: 'action' },
-    {
-        name: 'memory',
-        scopes: BOTH,
-        kind: 'navigate',
-        to: '/settings/connections/memory',
-    },
-    {
-        name: 'github',
-        scopes: BOTH,
-        kind: 'navigate',
-        to: '/settings/repositories',
-    },
-    {
-        name: 'settings',
-        scopes: BOTH,
-        kind: 'navigate',
-        to: '/settings',
-    },
+    // the blocked tools are saved on the account, so Home has the command too
+    { name: 'permissions', args: '[rule]', scopes: BOTH, kind: 'action' },
 
     // help
-    {
-        name: 'help',
-        scopes: BOTH,
-        kind: 'help',
-    },
-    { name: 'check', scopes: BOTH, kind: 'check' },
-    { name: 'docs', scopes: BOTH, kind: 'external', to: '/docs' },
-    {
-        name: 'feedback',
-        scopes: BOTH,
-        kind: 'external',
-        to: FEEDBACK_URL,
-    },
+    { name: 'help', scopes: BOTH, kind: 'help' },
 ]
+
+/**
+ * names the web listed before and cli names with no use on the web. typed and sent, one
+ * of them shows a note; it is not sent to the agent as a message.
+ */
+export const REMOVED_COMMANDS: ReadonlySet<string> = new Set([
+    'check',
+    'codesearch',
+    'copy',
+    'diff',
+    'docs',
+    'exit',
+    'feedback',
+    'github',
+    'mcp',
+    'memory',
+    'new',
+    'open',
+    'plugin',
+    'rename',
+    'resume',
+    'settings',
+    'skills',
+    'switch',
+    'tasks',
+    'usage',
+    'voice',
+])
 
 export const SLASH_COMMANDS: readonly SlashCommand[] = SLASH_COMMAND_SPECS.map((spec) => ({
     ...spec,

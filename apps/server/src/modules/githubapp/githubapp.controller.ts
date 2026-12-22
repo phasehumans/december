@@ -1,4 +1,5 @@
 import { env } from '../../env'
+import { checkSignedInSession } from '../../middleware/auth.middleware'
 import { AppError } from '../../shared/appError'
 import { asyncHandler } from '../../shared/asyncHandler'
 import { claimOnce, releaseClaim } from '../../shared/claim-once'
@@ -9,6 +10,7 @@ import { listInstallationReposQuerySchema } from './githubapp.schema'
 import { githubAppService } from './githubapp.service'
 import {
     readConnectState,
+    readStateReturnUrl,
     resolveInstallReturnUrl,
     signConnectState,
     toConnectCallbackUrl,
@@ -26,107 +28,138 @@ import {
 import type { InstallProblem } from './githubapp.types'
 import type { Request, Response } from 'express'
 
+const DEFAULT_RETURN_PATH = '/settings/repositories'
+
+/**
+ * The signed-in user of a browser redirect, or undefined (B7). parseAuthToken only checks
+ * the token's signature: the session must also be live (not signed out, not expired, and
+ * the account not deleted), as on every other route.
+ */
+const signedInUserId = async (req: Request): Promise<string | undefined> => {
+    const tokenUser = req.tokenUser
+    if (!tokenUser) return undefined
+    const problem = await checkSignedInSession(tokenUser)
+    return problem ? undefined : tokenUser.userId
+}
+
+/** GitHub's sign-in page with the app's client id; the signed state names the user */
+const toSignInUrl = (data: { userId: string; returnUrl: string; installationId?: string }) => {
+    const { userId, returnUrl, installationId } = data
+    const params = new URLSearchParams({
+        client_id: env.GITHUB_CLIENT_ID as string,
+        redirect_uri: toConnectCallbackUrl({ returnUrl }),
+        state: signConnectState({ userId, returnUrl, installationId }),
+    })
+    return `https://github.com/login/oauth/authorize?${params.toString()}`
+}
+
 const startInstall = asyncHandler(async (req: Request, res: Response) => {
     const userId = (req as any).user?.userId || (req as any).user?.id
     if (!userId) {
         throw new AppError('Unauthorized', 401)
     }
 
-    const appName = env.GITHUB_APP_NAME || 'trydecember'
-    const returnUrl = (req.query.returnUrl as string) || '/settings/repositories'
-    const state = encodeURIComponent(`${userId}|${returnUrl}`)
-
-    return res.redirect(`https://github.com/apps/${appName}/installations/new?state=${state}`)
+    const returnUrl = (req.query.returnUrl as string) || DEFAULT_RETURN_PATH
+    return res.redirect(toInstallUrl({ returnUrl, userId }))
 })
 
 const handleCallback = asyncHandler(async (req: Request, res: Response) => {
-    const installationId = req.query.installation_id as string
-    const state = req.query.state as string
-
-    // state is `<userId>|<returnUrl>` or just `<returnUrl>`. Only the return url
-    // is used: anyone can write a state, so the user comes from the auth cookie.
-    let returnUrl = '/settings/repositories'
-    if (state) {
-        const decoded = decodeURIComponent(state)
-        const separator = decoded.indexOf('|')
-        const statePath = separator === -1 ? decoded : decoded.slice(separator + 1)
-        if (statePath) {
-            returnUrl = statePath
-        }
-    }
-
-    const setupAction = req.query.setup_action as string | undefined
-    // the user authorization code github adds to an install (V1): the proof the user can see it
+    const installationId =
+        typeof req.query.installation_id === 'string' ? req.query.installation_id : ''
+    const state = typeof req.query.state === 'string' ? req.query.state : ''
+    const setupAction = typeof req.query.setup_action === 'string' ? req.query.setup_action : ''
+    // the user authorization code github adds to an install (V1)
     const code = typeof req.query.code === 'string' ? req.query.code : undefined
+
+    // anyone can write a state. Its return url only picks the page to go back to (kept on
+    // our own hosts below); the user comes from the auth cookie
+    const returnUrl = readStateReturnUrl(state) || DEFAULT_RETURN_PATH
     const localCallback = toLocalCallbackUrl({
         returnUrl,
-        installationId,
-        setupAction,
-        state,
+        installationId: installationId || undefined,
+        setupAction: setupAction || undefined,
+        state: state || undefined,
         code,
     })
     if (localCallback) {
         return res.redirect(localCallback)
     }
 
-    const userId: string | undefined = (req as any).user?.userId
-    let problem: InstallProblem | null = null
-    if (installationId && userId) {
-        const result = await githubAppService.claimInstallation({
-            installationId: installationId.toString(),
-            userId,
-            code,
-        })
-        problem = toInstallProblem(result)
-    } else if (installationId) {
-        problem = 'signed_out'
-    } else if (setupAction === 'request') {
+    const target = resolveInstallReturnUrl({ returnUrl })
+    if (!installationId) {
         // an organisation member asked for the install: an owner must approve it on github
-        problem = 'requested'
+        return res.redirect(
+            withInstallProblem(target, setupAction === 'request' ? 'requested' : null)
+        )
     }
 
-    const redirectTarget = withInstallProblem(resolveInstallReturnUrl({ returnUrl }), problem)
+    const userId = await signedInUserId(req)
+    if (!userId) {
+        return res.redirect(withInstallProblem(target, 'signed_out'))
+    }
 
-    return res.redirect(redirectTarget)
+    // S1: anyone can send a signed-in user to this url with their own install and their own
+    // code. The code proves who a GitHub user is, and that user would be the sender of the
+    // link, so it counts only when the state shows this user started the install from
+    // December. Without it the install links only on what December knows already
+    const started = readConnectState({ state, kind: 'install' })
+    const isOwnInstall = started?.userId === userId
+    const result = await githubAppService.claimInstallation({
+        installationId,
+        userId,
+        ...(isOwnInstall && code ? { code } : {}),
+    })
+    const problem = toInstallProblem(result)
+
+    // not proven here (an install started on GitHub, an old state, no code): the user's own
+    // GitHub sign-in decides, in this browser. It links the install or says why not
+    if (problem === 'unverified' && env.GITHUB_CLIENT_ID) {
+        return res.redirect(toSignInUrl({ userId, returnUrl: target, installationId }))
+    }
+
+    return res.redirect(withInstallProblem(target, problem))
 })
 
 // Connect GitHub: sign in with GitHub first (one click when the app was authorized before).
 // /connect/callback then links an install the user already has, or sends them on to the
 // install page. Without sign-in or a client id this is the old install page link
 const startConnect = asyncHandler(async (req: Request, res: Response) => {
-    const userId: string | undefined = (req as any).user?.userId
+    const userId = await signedInUserId(req)
     const requested = typeof req.query.returnUrl === 'string' ? req.query.returnUrl : ''
-    const returnUrl = resolveInstallReturnUrl({ returnUrl: requested || '/settings/repositories' })
+    const returnUrl = resolveInstallReturnUrl({ returnUrl: requested || DEFAULT_RETURN_PATH })
 
     // Add from GitHub (G1-A): a user with an install picks repositories on GitHub at once
     if (userId && req.query.mode === 'add') {
         const installs = await githubAppService.listUserInstalls({ userId })
+        const only = installs.length === 1 ? installs[0] : undefined
+        if (only) {
+            // B8: an install GitHub no longer has would open a 404 there
+            const isGone = await githubAppService.isInstallationGone({
+                installationId: only.installationId,
+            })
+            return res.redirect(toInstallSettingsUrl({ installs, returnUrl, userId, isGone }))
+        }
         if (installs.length > 0) {
-            return res.redirect(toInstallSettingsUrl({ installs, returnUrl }))
+            return res.redirect(toInstallSettingsUrl({ installs, returnUrl, userId }))
         }
     }
 
     if (!userId || !env.GITHUB_CLIENT_ID) {
-        return res.redirect(toInstallUrl(returnUrl))
+        return res.redirect(toInstallUrl({ returnUrl, userId }))
     }
 
-    const params = new URLSearchParams({
-        client_id: env.GITHUB_CLIENT_ID,
-        redirect_uri: toConnectCallbackUrl({ returnUrl }),
-        state: signConnectState({ userId, returnUrl }),
-    })
-    return res.redirect(`https://github.com/login/oauth/authorize?${params.toString()}`)
+    return res.redirect(toSignInUrl({ userId, returnUrl }))
 })
 
 const finishConnect = asyncHandler(async (req: Request, res: Response) => {
-    const userId: string | undefined = (req as any).user?.userId
+    const userId = await signedInUserId(req)
     const state = readConnectState({
         state: typeof req.query.state === 'string' ? req.query.state : null,
     })
     if (!state) {
         return res.redirect(
             withInstallProblem(
-                resolveInstallReturnUrl({ returnUrl: '/settings/repositories' }),
+                resolveInstallReturnUrl({ returnUrl: DEFAULT_RETURN_PATH }),
                 'unverified'
             )
         )
@@ -145,9 +178,31 @@ const finishConnect = asyncHandler(async (req: Request, res: Response) => {
         return res.redirect(withInstallProblem(returnUrl, 'unverified'))
     }
 
-    const { outcome } = await githubAppService.linkUserInstallations({ userId, code })
+    const { outcome, noAuthorityIds } = await githubAppService.linkUserInstallations({
+        userId,
+        code,
+    })
+
+    // the sign-in came after an install callback (S1): say what happened to that install,
+    // and never open the install page again
+    if (state.installationId) {
+        const holder = await githubAppService.getInstallHolder({
+            userId,
+            installationId: state.installationId,
+        })
+        const problem: InstallProblem | null =
+            holder === 'mine'
+                ? null
+                : holder === 'other'
+                  ? 'in_use'
+                  : noAuthorityIds.includes(state.installationId)
+                    ? 'not_owner'
+                    : 'unverified'
+        return res.redirect(withInstallProblem(returnUrl, problem))
+    }
+
     if (outcome === 'none') {
-        return res.redirect(toInstallUrl(returnUrl))
+        return res.redirect(toInstallUrl({ returnUrl, userId }))
     }
     const problem: InstallProblem | null =
         outcome === 'in_use' ? 'in_use' : outcome === 'unverified' ? 'unverified' : null
@@ -203,6 +258,13 @@ const dispatchWebhookEvent = async (event: unknown, payload: any) => {
         // the row stays: an unsuspend makes it work again
         const installationId = payload.installation.id.toString()
         await githubAppService.notifyInstallationLost({ installationId, reason: 'suspended' })
+    } else if (event === 'installation_target' && payload.action === 'renamed') {
+        // B4: the account of the install has a new name; repositories are found by it
+        const installationId = payload.installation?.id?.toString()
+        const accountLogin = payload.account?.login
+        if (installationId && typeof accountLogin === 'string' && accountLogin) {
+            await githubAppService.renameInstallationAccount({ installationId, accountLogin })
+        }
     } else if (
         event === 'issue_comment' &&
         isNewBotRequest({

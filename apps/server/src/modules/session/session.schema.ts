@@ -113,7 +113,7 @@ export const smartSearchFiltersSchema = z.object({
 
 // a git branch or ref name: no spaces, no leading dash (a git option) and none of the
 // characters git refuses or a shell reads. the worker quotes it as well
-const gitRefSchema = z
+export const gitRefSchema = z
     .string()
     .max(100)
     .regex(/^(?!-)[^\s~^:?*[\\;$`|&<>(){}'"!]+$/, 'not a valid branch name')
@@ -126,16 +126,18 @@ export const sessionEffortSchema = z
     .enum([...REASONING_LEVELS, 'fast', 'deep'])
     .transform((value) => readSessionEffort(value) ?? DEFAULT_REASONING_LEVEL)
 
+/** the repository link of a session */
+export const repoUrlSchema = z
+    .string()
+    .url()
+    .refine((value) => /^https?:\/\//i.test(value), 'repoUrl must be an http(s) link')
+
 export const createSessionSchema = z.object({
     title: z.string().max(100).optional(),
     type: z.enum(['WEB', 'SEARCH']).optional(),
     prompt: z.string().min(1, 'prompt is required').optional(),
     projectId: z.string().uuid().optional(),
-    repoUrl: z
-        .string()
-        .url()
-        .refine((value) => /^https?:\/\//i.test(value), 'repoUrl must be an http(s) link')
-        .optional(),
+    repoUrl: repoUrlSchema.optional(),
     branch: gitRefSchema.optional(),
     gitRef: gitRefSchema.optional(),
     issueNumber: z.number().int().positive().optional(),

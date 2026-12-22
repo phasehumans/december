@@ -40,7 +40,10 @@ export type VerifyInstallationAccess = {
 }
 
 export type InstallationAccess = {
+    /** the user holds the account of the install (S3) */
     hasAccess: boolean
+    /** github lists the install for the user: one repository of it is enough for that */
+    isListed: boolean
     /** the github id of the user who authorized, when github answered */
     githubId: string | null
 }
@@ -52,6 +55,8 @@ export type ClaimInstallationReason =
     | 'account_matches'
     | 'account_mismatch'
     | 'user_has_access'
+    /** github lists the install for the user, who does not hold its account (S3) */
+    | 'no_authority'
 
 export type ClaimInstallationResult = {
     linked: boolean
@@ -59,7 +64,7 @@ export type ClaimInstallationResult = {
 }
 
 /** why the install did not link, sent back to the web page as ?github=<problem> */
-export type InstallProblem = 'in_use' | 'unverified' | 'signed_out' | 'requested'
+export type InstallProblem = 'in_use' | 'unverified' | 'signed_out' | 'requested' | 'not_owner'
 
 export type CanClaimInstallation = {
     existingUserId?: string | null
@@ -69,8 +74,44 @@ export type CanClaimInstallation = {
         created_at?: string
         account?: { id?: number | string; type?: string }
     } | null
-    /** github listed this install among the ones the authorizing user can see */
+    /** github says the authorizing user holds the account of this install (S3) */
     userHasAccess?: boolean
+    /** github lists this install for the authorizing user, with or without the account */
+    userIsListed?: boolean
+}
+
+/** S3: the user's view of an install against the install's own count */
+export type CanPushToAll = {
+    /** how many repositories github lists for the user in the install; null when not read */
+    userTotal: number | null
+    /** how many repositories the install holds; null when not read */
+    installTotal: number | null
+    repositories: Array<{ permissions?: { push?: boolean } | null }>
+}
+
+export type HasInstallAuthority = {
+    /** the user token from the github sign-in */
+    token: string
+    githubId: string | null
+    installation: GithubUserInstallation
+}
+
+export type ToInstallUrl = {
+    returnUrl: string
+    /** with a user, the state is signed for them (S1) */
+    userId?: string
+}
+
+export type ToInstallSettingsUrl = {
+    installs: Array<{
+        installationId: string
+        accountType: string | null
+        accountLogin: string | null
+    }>
+    returnUrl: string
+    userId?: string
+    /** github no longer has the one install (B8) */
+    isGone?: boolean
 }
 
 export type ListUserInstalls = {
@@ -105,6 +146,15 @@ export type ProcessUninstallation = {
     installationId: string
 }
 
+export type RenameInstallationAccount = {
+    installationId: string
+    accountLogin: string
+}
+
+export type IsInstallationGone = {
+    installationId: string
+}
+
 export type NotifyInstallationLost = {
     installationId: string
     reason: 'removed' | 'suspended'
@@ -122,6 +172,8 @@ export type GetInstallationAccessToken = {
 export type GetUserInstallationToken = {
     userId: string
     owner?: string
+    /** the repository name: with it, a renamed account is still found (B4) */
+    name?: string
 }
 
 export type GetUserInstallationRepos = {
@@ -141,6 +193,8 @@ export type InstallationRepoList = {
     repos: GithubInstallationRepo[]
     /** the accounts whose install could not be read (removed or suspended on github) */
     unavailable: string[]
+    /** the accounts whose list stopped part way: github failed on a later page (B5) */
+    partial: string[]
 }
 
 export type InstallationStatusResponse = {
@@ -448,7 +502,7 @@ export type PullRequestStateEvent = {
 /** an install from github's /user/installations list */
 export type GithubUserInstallation = {
     id: number | string
-    account?: { login?: string; type?: string } | null
+    account?: { id?: number | string; login?: string; type?: string } | null
     target_type?: string
     permissions?: Record<string, string>
 }
@@ -457,6 +511,8 @@ export type GithubUserInstallation = {
 export type GithubUserInstallations = {
     githubId: string | null
     installations: GithubUserInstallation[]
+    /** the user token, for the checks that follow; never saved or sent on */
+    token: string
 } | null
 
 export type LinkUserInstallations = {
@@ -476,6 +532,16 @@ export type LinkOutcome = 'linked' | 'none' | 'in_use' | 'unverified'
 export type LinkUserInstallationsResult = {
     outcome: LinkOutcome
     linkedCount: number
+    /** installs github lists for the user, who does not hold their account (S3) */
+    noAuthorityIds: string[]
+}
+
+/** who holds an install now: this user, another live account, or nobody */
+export type InstallHolder = 'mine' | 'other' | 'none'
+
+export type GetInstallHolder = {
+    userId: string
+    installationId: string
 }
 
 export type ToLinkOutcome = {
@@ -484,15 +550,22 @@ export type ToLinkOutcome = {
     inUse: number
 }
 
+/** link: the sign-in of Connect GitHub. install: the install page (S1) */
+export type ConnectStateKind = 'link' | 'install'
+
 export type SignConnectState = {
     userId: string
     returnUrl: string
+    /** the install the sign-in is for, when it follows an install callback (S1) */
+    installationId?: string
+    kind?: ConnectStateKind
     now?: number
     secret?: string
 }
 
 export type ReadConnectState = {
     state: string | null | undefined
+    kind?: ConnectStateKind
     now?: number
     secret?: string
 }
@@ -500,6 +573,7 @@ export type ReadConnectState = {
 export type ConnectState = {
     userId: string
     returnUrl: string
+    installationId?: string
 }
 
 export type ToConnectCallbackUrl = {

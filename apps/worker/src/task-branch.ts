@@ -273,6 +273,8 @@ export const settleTaskBranch = async (data: {
     hasRepo: boolean
     /** true: a session the GitHub App started, github-run.ts did the branch step */
     branchStepDone?: boolean
+    /** F2: the branch name was made in this start, so the git host cannot have it yet */
+    branchIsNew?: boolean
     branch: string
     baseBranch: string
     runFollows: boolean
@@ -284,13 +286,15 @@ export const settleTaskBranch = async (data: {
     waitMs?: number
 }): Promise<string | null> => {
     const { sandbox, sessionId, sandboxId, previousSandboxId, hasRepo, branchStepDone } = data
-    const { branch, baseBranch, runFollows, publish, save, envs, tries, waitMs } = data
+    const { branchIsNew, branch, baseBranch, runFollows, publish, save, envs, tries, waitMs } = data
     // before the restore: the start is the base the clone checked out, not the pushed work
     await markSessionStart(sandbox)
     const work: SandboxWorkState = branchStepDone
         ? 'unknown'
         : hasRepo
-          ? await restoreTaskBranch({ sandbox, branch, envs, tries, waitMs })
+          ? branchIsNew
+              ? 'absent'
+              : await restoreTaskBranch({ sandbox, branch, envs, tries, waitMs })
           : 'no_repo'
     if (!isReplacement({ previousSandboxId, sandboxId })) return null
     return announceReplacedSandbox({

@@ -235,6 +235,11 @@ export type RepoList = {
     repos: GithubRepo[]
     /** github accounts whose install could not be read (removed or suspended) */
     unavailable: string[]
+    /**
+     * github accounts whose list stopped part way: some of their repositories are missing.
+     * an older server answer has no such field
+     */
+    partial?: string[]
     /** true when the host has more than 1,000 */
     truncated: boolean
 }
@@ -245,11 +250,12 @@ export type RepoList = {
  */
 export const toRepoList = (data: unknown): RepoList => {
     if (Array.isArray(data))
-        return { repos: data as GithubRepo[], unavailable: [], truncated: false }
+        return { repos: data as GithubRepo[], unavailable: [], partial: [], truncated: false }
     const list = data as Partial<RepoList> | null | undefined
     return {
         repos: Array.isArray(list?.repos) ? list.repos : [],
         unavailable: Array.isArray(list?.unavailable) ? list.unavailable : [],
+        partial: Array.isArray(list?.partial) ? list.partial : [],
         truncated: Boolean(list?.truncated),
     }
 }

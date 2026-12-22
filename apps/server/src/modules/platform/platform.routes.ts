@@ -9,11 +9,9 @@ const platformRouter = Router()
 // protected routes
 platformRouter.use(authMiddleware)
 
-// github
+// the repository lists. The old /sessions/:sessionId/github/{repository,sync,unlink} routes
+// are gone (S2): no client called them, and sync wrote a GitHub token into the computer
 platformRouter.get('/github/repos', platformController.getUserGithubRepos)
 platformRouter.get('/gitlab/repos', platformController.getUserGitlabRepos)
-platformRouter.post('/sessions/:sessionId/github/repository', platformController.createRepo)
-platformRouter.post('/sessions/:sessionId/github/sync', platformController.updateRepo)
-platformRouter.post('/sessions/:sessionId/github/unlink', platformController.unlinkGithubRepo)
 
 export default platformRouter

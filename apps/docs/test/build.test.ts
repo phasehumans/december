@@ -50,8 +50,8 @@ describe('apps/docs static build verification', () => {
         expect(indexHtml).toContain('https://app.trydecember.com')
         expect(indexHtml).toContain('https://app.trydecember.com/signup')
 
-        // Instant authenticated redirect script for trydecember.com root
-        expect(indexHtml).toContain('december_logged_in=1')
+        // no sign-in redirect: a stale december_logged_in cookie sent visitors to /signup
+        expect(indexHtml).not.toContain('december_logged_in')
     })
 
     it('docs overview page contains documentation layout and links to subsections', () => {

@@ -30,8 +30,9 @@ const isSafePath = (path: string) => /^\/(?![/\\])[^\\\u0000-\u001f\u007f]*$/.te
 
 const connectGithub = asyncHandler(async (req: Request, res: Response) => {
     // github sends an install with user authorization (V1) to the app's callback url: hand
-    // it to the install callback with the same query
-    if (typeof req.query.installation_id === 'string') {
+    // it to the install callback with the same query. An install an organisation owner
+    // must approve first has no installation_id yet, only setup_action=request
+    if (typeof req.query.installation_id === 'string' || req.query.setup_action === 'request') {
         const query = new URLSearchParams()
         for (const key of ['installation_id', 'setup_action', 'state', 'code']) {
             const value = req.query[key]

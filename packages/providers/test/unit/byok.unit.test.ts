@@ -131,14 +131,6 @@ describe('byok provider list', () => {
                 project_id: 'my-project-123',
             })
         }
-        if (id === 'custom') {
-            return JSON.stringify({
-                v: 1,
-                apiKey: USER_KEY,
-                baseUrl: 'https://api.example.com/v1',
-                protocol: 'openai',
-            })
-        }
         return USER_KEY
     }
 
@@ -151,8 +143,8 @@ describe('byok provider list', () => {
     })
 
     it('has all cloud byok providers without duplicates', () => {
-        expect(BYOK_PROVIDERS).toHaveLength(53)
-        expect(new Set(BYOK_PROVIDERS.map((p) => p.id)).size).toBe(53)
+        expect(BYOK_PROVIDERS).toHaveLength(74)
+        expect(new Set(BYOK_PROVIDERS.map((p) => p.id)).size).toBe(74)
     })
 })
 

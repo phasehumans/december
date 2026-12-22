@@ -574,7 +574,12 @@ const checkRepoAccess = async (data: CheckRepoAccess): Promise<string | undefine
     const { userId, owner, name, branch } = data
     if (!(env.GITHUB_REPO_CHECK ?? env.NODE_ENV !== 'test')) return branch
 
-    const token = await resolvePullRequestUserToken({ userId, gitProvider: 'GITHUB', owner })
+    const token = await resolvePullRequestUserToken({
+        userId,
+        gitProvider: 'GITHUB',
+        owner,
+        name,
+    })
     const repoPath = `${owner}/${name}`
     const repo = await readGithubRepo({ owner, name, token })
     if (repo.state === 'missing') {
@@ -2502,6 +2507,7 @@ const createSessionPullRequest = async (
         userId,
         gitProvider,
         owner: repoOwner,
+        name: repoName,
     })
     const appToken =
         wantsAppToken({ prAuthor: prSettings.prAuthor, provider: gitProvider }) &&
@@ -2613,10 +2619,11 @@ const queuePushWork = async (data: QueuePushWork): Promise<{ ok: true }> => {
 const resolvePullRequestUserToken = async (
     data: ResolvePullRequestUserToken
 ): Promise<string | null> => {
-    const { userId, gitProvider, owner } = data
-    // the GitHub App installation first, then the legacy token; GitLab's own sign-in
+    const { userId, gitProvider, owner, name } = data
+    // the user's own GitHub App installation first, then the legacy token; GitLab's own
+    // sign-in. never the install of another account (S2)
     return platformService
-        .resolveRepoToken({ userId, gitProvider, owner })
+        .resolveRepoToken({ userId, gitProvider, owner, name })
         .catch((error: unknown) => {
             // not connected, or the sign-in could not be renewed: no token of the user
             if (error instanceof AppError) return null

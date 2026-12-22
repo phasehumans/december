@@ -20,11 +20,12 @@ import cliRouter from './modules/cli/cli.routes'
 import connectionRouter from './modules/connection/connection.routes'
 import githubAppRouter from './modules/githubapp/githubapp.routes'
 import integrationsRouter from './modules/integration/integration.routes'
-import machineRouter from './modules/machine/machine.routes'
+import machineRouter, { machineWarmRouter } from './modules/machine/machine.routes'
 import memoryRouter from './modules/memory/memory.routes'
 import notificationRouter from './modules/notification/notification.routes'
 import platformRouter from './modules/platform/platform.routes'
 import pluginRouter from './modules/plugin/plugin.routes'
+import repositorySetupRouter from './modules/repositorysetup/repositorysetup.routes'
 import runtimeRouter from './modules/runtime/runtime.routes'
 import screenRouter from './modules/screen/screen.routes'
 import screenFilesRouter from './modules/screenfiles/screenfiles.routes'
@@ -133,6 +134,10 @@ app.use('/api/v1/sessions', screenRouter)
 // the Computer tab starts, wakes and pauses the computer: /session/:id/machine/start, /pause
 app.use('/api/v1/session', machineRouter)
 app.use('/api/v1/sessions', machineRouter)
+// a computer made ready while a prompt is typed: /machine/warm
+app.use('/api/v1/machine', machineWarmRouter)
+// the setup commands of a repository (#661)
+app.use('/api/v1/repository-setup', repositorySetupRouter)
 // the slash commands first: their /check and /review must not reach the /:id route
 app.use('/api/v1/session', sessionCommandRouter)
 app.use('/api/v1/sessions', sessionCommandRouter)

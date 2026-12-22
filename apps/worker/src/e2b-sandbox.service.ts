@@ -73,9 +73,24 @@ import { loadOpenPullRequestTool } from './pull-request-tool'
 import { finishRecording } from './recording-finish'
 import { publishWhenReady } from './redis-subscriber'
 import { RemotePlatformAdapter } from './remote-operations'
-import { cloneRepo, RepoCloneError } from './repo-clone'
+import {
+    cloneRepo,
+    completeHistory,
+    emptyWorkspace,
+    RepoCloneError,
+    updateRepo,
+} from './repo-clone'
+import {
+    installCommandsFor,
+    loadRepoSetup,
+    projectCommandsOf,
+    runSetupCommands,
+    setupFailedNote,
+} from './repo-setup'
+import { forgetSnapshot, markSnapshotUsed, refreshSnapshot, usableSnapshot } from './repo-snapshot'
 import { failedRunEvents, runKillableCommand, stoppableRun } from './run-stop'
 import { createCloudBeforeStop } from './run-stop-checks'
+import { runTiming } from './run-timing'
 import { CONNECT_RETRY_WAITS_MS, retryUnlessGone } from './sandbox-connect'
 import { exitCodeOfCommandError, SandboxNotConnectedError } from './sandbox-connection'
 import { ENVIRONMENT_PROBE_TIMEOUT_MS, probeSandboxEnvironment } from './sandbox-environment'
@@ -106,6 +121,7 @@ import { settleTaskBranch, withSandboxNote } from './task-branch'
 import { TerminalBridgeService } from './terminal-bridge.service'
 import { SILENT_END_MESSAGE, TURN_END_PROMPT_LINE } from './turn-end-reply'
 import { viewImageToolFor } from './view-image-tool'
+import { startWarmComputer, takeWarmComputer, WARM_FRESH_MS } from './warm-computer'
 
 import type { ComputerMoveDeps } from './computer-move'
 import type {
@@ -130,7 +146,9 @@ import type {
     WakeSandboxInput,
     WakeSandboxResult,
 } from './e2b-sandbox.types'
+import type { RepoRef } from './repo-setup'
 import type { SteeringItem } from './run-steering'
+import type { WarmRequest } from './warm-computer'
 import type { AgentMessage } from '@december/shared'
 
 let redisPub: Redis | null = null
@@ -233,6 +251,95 @@ const emitRunFailure = async (data: EmitRunFailureInput): Promise<void> => {
     }
 }
 
+/**
+ * The computer of a new sandbox, the fastest one there is: the warm one that started while
+ * the user wrote (F9), one from the kept image of the repository (F8), or a new one from the
+ * template. An image E2B no longer has is forgotten, and the template takes its place.
+ */
+const startComputer = async (data: {
+    sessionId: string
+    userId?: string
+    apiKey: string
+    template: string
+    timeoutMs: number
+    envs: Record<string, string>
+    snapshot: { snapshotId: string } | null
+    repoRef: RepoRef | null
+    warm: WarmRequest | null
+}): Promise<{
+    sandbox: Sandbox
+    source: 'warm' | 'snapshot' | 'new'
+    hasRepo: boolean
+    hasInstall: boolean
+    lockfilesChanged: boolean
+    /** the branch the repository is on, when it was read moments ago */
+    freshBranch?: string
+}> => {
+    const { sessionId, userId, apiKey, template, timeoutMs, envs, snapshot, repoRef, warm } = data
+    const taken = warm ? await takeWarmComputer({ request: warm, redis: getRedisPub() }) : null
+    if (taken) {
+        try {
+            const sandbox = await Sandbox.connect(taken.sandboxId, { apiKey, timeoutMs })
+            const { hasInstall, lockfilesChanged } = taken
+            const isFresh =
+                taken.branch !== null &&
+                taken.branch === warm?.branch &&
+                Date.now() - taken.readAt < WARM_FRESH_MS
+            return {
+                sandbox,
+                source: 'warm',
+                hasRepo: true,
+                hasInstall,
+                lockfilesChanged,
+                ...(isFresh ? { freshBranch: taken.branch! } : {}),
+            }
+        } catch (error) {
+            console.warn(`[E2BSandboxService] the warm computer of ${sessionId} is gone:`, error)
+        }
+    }
+
+    const create = (from: string) =>
+        Sandbox.create({
+            apiKey,
+            template: from,
+            timeoutMs,
+            // a backstop for the idle sweeper: at the timeout E2B pauses, never deletes
+            lifecycle: { onTimeout: 'pause' },
+            // E3: the stray sweep of the server finds computers by these
+            metadata: { env: e2bEnvTag(), sessionId, ...(userId ? { userId } : {}) },
+            envs: Object.keys(envs).length > 0 ? envs : undefined,
+        })
+    if (snapshot && repoRef) {
+        try {
+            const sandbox = await create(snapshot.snapshotId)
+            return {
+                sandbox,
+                source: 'snapshot',
+                hasRepo: true,
+                hasInstall: true,
+                lockfilesChanged: false,
+            }
+        } catch (error) {
+            if (isE2bFull(error)) throw error
+            console.warn(`[E2BSandboxService] the image for ${sessionId} did not start:`, error)
+            await forgetSnapshot({ ref: repoRef, snapshotId: snapshot.snapshotId })
+        }
+    }
+    return {
+        sandbox: await create(template),
+        source: 'new',
+        hasRepo: false,
+        hasInstall: false,
+        lockfilesChanged: false,
+    }
+}
+
+/** the `warm` job (F9): a computer for a prompt the user still writes */
+const warmComputer = async (request: WarmRequest) =>
+    process.env.E2B_API_KEY && !mockClientOverride
+        ? startWarmComputer({ request, template: E2B_TEMPLATE, redis: getRedisPub() })
+        : ('SKIPPED' as const)
+
 const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionSandboxResult> => {
     const {
         sessionId,
@@ -246,6 +353,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
         gitToken,
         withoutRun = false,
         keepsWork = false,
+        isStopped = () => false,
     } = data
     const delays = backoffDelays || [1000, 3000, 7000]
     let lastError: any = null
@@ -272,7 +380,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
     // S3: the start of a run as step rows in the chat (computer, clone, branch). a start of
     // the Computer tab has no run and no chat rows
     const setupStep = async (
-        step: 'computer' | 'clone' | 'branch',
+        step: 'computer' | 'clone' | 'branch' | 'install',
         state: 'running' | 'done' | 'failed',
         label: string,
         ms?: number
@@ -478,84 +586,122 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 return { sandboxId: mockId, isMock: true }
             }
 
-            const sandbox = await Sandbox.create({
-                apiKey: effectiveApiKey,
-                template: template || E2B_TEMPLATE,
-                timeoutMs: timeoutMs || SANDBOX_TIMEOUT_MS,
-                // a backstop for the idle sweeper: at the timeout E2B pauses, never deletes
-                lifecycle: { onTimeout: 'pause' },
-                // E3: the stray sweep of the server finds computers by these
-                metadata: { env: e2bEnvTag(), sessionId, ...(userId ? { userId } : {}) },
-                envs: Object.keys(envsMap).length > 0 ? envsMap : undefined,
+            const targetRepo = sessionRecord?.repoUrl || sessionRecord?.githubRepoUrl
+            // R8: gitRef is where the work starts (a fork: the parent's pushed branch);
+            // branch stays the base of the diff and the pull request
+            const targetBranch = sessionRecord?.gitRef || sessionRecord?.branch
+            const effectiveUserId = userId || sessionRecord?.userId
+            const gitProvider = sessionRecord?.gitProvider ?? 'GITHUB'
+            const repoPath = toRepoPath({ repoUrl: targetRepo, provider: gitProvider })
+            // a session the github app started clones with the installation's token
+            const githubRun = isGithubRun(sessionRecord?.githubRun) ? sessionRecord.githubRun : null
+            const baseTemplate = template || E2B_TEMPLATE
+            // F7, F8: the user's setup of this repository and its kept image. a GitHub App run
+            // makes its own workspace (github-run.ts)
+            const repoRef: RepoRef | null =
+                effectiveUserId && repoPath && !githubRun
+                    ? { userId: effectiveUserId, gitProvider, repoPath }
+                    : null
+
+            // F2: the git sign-in and the branch are read while the computer starts
+            const gitReady = runTiming.step(sessionId, 'git sign-in', async () => {
+                const [token, git] = await Promise.all([
+                    // the job's and the env's tokens are github tokens: never use them for
+                    // another host. S1: on GitHub a token of the user's own App install first
+                    (async () =>
+                        (githubRun ? await getGithubRunToken(githubRun) : undefined) ||
+                        (gitProvider === 'GITHUB'
+                            ? gitToken || envsMap['GITHUB_TOKEN']
+                            : undefined) ||
+                        (await resolveGitToken({
+                            userId: effectiveUserId,
+                            provider: gitProvider,
+                            repoPath,
+                        })))(),
+                    // the branch and the commit author from the user's settings (#637)
+                    resolveSessionGit({
+                        sessionId,
+                        userId: effectiveUserId,
+                        provider: gitProvider,
+                        isGithubRun: Boolean(githubRun),
+                    }),
+                ])
+                return { effectiveToken: token, ...git }
             })
+            // it is awaited below, where its error is handled: no unhandled rejection before
+            gitReady.catch(() => undefined)
+
+            const repoSetup = repoRef ? await loadRepoSetup(repoRef) : null
+            const {
+                sandbox,
+                source,
+                hasRepo,
+                hasInstall,
+                lockfilesChanged: warmChanged,
+                freshBranch,
+            } = await runTiming.step(sessionId, 'computer', () =>
+                startComputer({
+                    sessionId,
+                    userId,
+                    apiKey: effectiveApiKey,
+                    template: baseTemplate,
+                    timeoutMs: timeoutMs || SANDBOX_TIMEOUT_MS,
+                    envs: envsMap,
+                    snapshot: usableSnapshot({ setup: repoSetup, template: baseTemplate }),
+                    repoRef,
+                    // F9: only the first computer of a session: the one a replacement gets
+                    // must not depend on what the user types elsewhere
+                    warm:
+                        repoRef && targetRepo && !previousSandboxId && !keepsWork
+                            ? {
+                                  userId: repoRef.userId,
+                                  repoUrl: targetRepo,
+                                  gitProvider,
+                                  branch: targetBranch,
+                              }
+                            : null,
+                })
+            )
+            runTiming.setSource(sessionId, source)
 
             // Ensure /workspace exists and is writable by `user` in E2B microVM
-            await ensureNewWorkspace(sandbox)
+            await runTiming.step(sessionId, 'workspace', () => ensureNewWorkspace(sandbox))
 
-            // the secrets go into a file that the shell loads; no value is in a command
-            if (Object.keys(envsMap).length > 0) {
-                try {
-                    await applySecretsToSandbox({ sandbox, secrets, envs })
-                } catch (initErr) {
-                    console.warn(
-                        `[E2BSandboxService] Warning applying secrets for session ${sessionId}:`,
-                        initErr
-                    )
-                }
-            }
+            // the secrets go into a file that the shell loads; no value is in a command.
+            // written while the repository is cloned, and there before a setup command runs
+            const secretsReady =
+                Object.keys(envsMap).length > 0
+                    ? applySecretsToSandbox({ sandbox, secrets, envs }).catch(
+                          (initErr: unknown) => {
+                              console.warn(
+                                  `[E2BSandboxService] Warning applying secrets for session ${sessionId}:`,
+                                  initErr
+                              )
+                          }
+                      )
+                    : Promise.resolve()
+            // "Keep logins" (DV2-B): the kept Chromium profile, before any browser opens
+            const profileReady = restoreBrowserProfile({ sandbox, sessionId })
 
             const sandboxId = sandbox.sandboxId
             activeSandboxes.set(sessionId, sandbox)
             activeSandboxes.set(sandboxId, sandbox)
             void TerminalBridgeService.onSandboxReady({ sessionId, sandbox })
-            // AS1-B, IN2-A/B: the first sandbox of a new session (not a resume, a follow-up
-            // or a wake) starts its screen and browser now, in the background. GitHub app
-            // runs have nobody to watch them
-            if (!withoutRun && !previousSandboxId && !isGithubRun(sessionRecord?.githubRun)) {
-                void startFirstScreen({ sessionId, sandbox })
-            }
-
             // Initialize sandbox workspace strictly via repository clone and task branch
             await setupStep('computer', 'done', 'Started computer', Date.now() - computerStarted)
             let sandboxNote: string | null = null
+            // a setup command that failed: the agent of this run is told
+            let setupNote: string | null = null
             try {
-                const targetRepo = sessionRecord?.repoUrl || sessionRecord?.githubRepoUrl
-                // R8: gitRef is where the work starts (a fork: the parent's pushed branch);
-                // branch stays the base of the diff and the pull request
-                const targetBranch = sessionRecord?.gitRef || sessionRecord?.branch
                 let baseBranch = sessionRecord?.branch || sessionRecord?.gitRef
-                const effectiveUserId = userId || sessionRecord?.userId
-
-                // the job's and the env's tokens are github tokens: never use them for another host
-                const gitProvider = sessionRecord?.gitProvider ?? 'GITHUB'
-                // a session the github app started clones with the installation's token
-                const githubRun = isGithubRun(sessionRecord?.githubRun)
-                    ? sessionRecord.githubRun
-                    : null
-                const repoPath = toRepoPath({ repoUrl: targetRepo, provider: gitProvider })
-                // S1: on GitHub a token of the user's own App install for this repo first
-                const effectiveToken =
-                    (githubRun ? await getGithubRunToken(githubRun) : undefined) ||
-                    (gitProvider === 'GITHUB' ? gitToken || envsMap['GITHUB_TOKEN'] : undefined) ||
-                    (await resolveGitToken({
-                        userId: effectiveUserId,
-                        provider: gitProvider,
-                        repoPath,
-                    }))
+                const { effectiveToken, taskBranch, author, branchIsNew } = await gitReady
                 // R4: the token goes with each git command, never into .git/config
                 const authEnvs = gitAuthEnv({ token: effectiveToken, provider: gitProvider })
 
-                // the branch and the commit author from the user's settings (#637)
-                const { taskBranch, author } = await resolveSessionGit({
-                    sessionId,
-                    userId: effectiveUserId,
-                    provider: gitProvider,
-                    isGithubRun: Boolean(githubRun),
-                })
-
                 if (sandbox?.commands && typeof sandbox.commands.run === 'function') {
-                    await sandbox.commands
-                        .run(gitIdentityCommand(author, true), { cwd: '/workspace' })
+                    // the clone does not read it: awaited before the branch step
+                    const identityReady = sandbox.commands
+                        .run(gitIdentityCommand(author, true), { cwd: '/home/user' })
                         .catch(() => {
                             // Intentionally swallowed: Global git config fallback
                         })
@@ -581,14 +727,42 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                             `Cloning ${repoLabel}${targetBranch ? ` on ${targetBranch}` : ''}`
                         )
                         // S3: a failed clone stops the run with a card (RepoCloneError)
-                        const cloned = await cloneRepo({
-                            sandbox,
-                            cloneUrl,
-                            repoLabel,
-                            branch: targetBranch,
-                            envs: githubRun ? gitAuthEnv({ provider: gitProvider }) : authEnvs,
-                            token: effectiveToken,
-                        })
+                        const { cloned, kept } = await runTiming.step(
+                            sessionId,
+                            'repository',
+                            async () => {
+                                if (freshBranch) {
+                                    const fresh = { branch: freshBranch, lockfilesChanged: false }
+                                    return { cloned: fresh, kept: fresh }
+                                }
+                                // F8, F9: the repository came with the computer: only its
+                                // newest commits are read
+                                const updated = hasRepo
+                                    ? await updateRepo({
+                                          sandbox,
+                                          cloneUrl,
+                                          branch: targetBranch,
+                                          envs: authEnvs,
+                                          token: effectiveToken,
+                                      })
+                                    : null
+                                if (updated) return { cloned: updated, kept: updated }
+                                if (hasRepo) await emptyWorkspace(sandbox)
+                                const fresh = await cloneRepo({
+                                    sandbox,
+                                    cloneUrl,
+                                    repoLabel,
+                                    branch: targetBranch,
+                                    envs: githubRun
+                                        ? gitAuthEnv({ provider: gitProvider })
+                                        : authEnvs,
+                                    token: effectiveToken,
+                                    shallow: !githubRun,
+                                })
+                                return { cloned: fresh, kept: null }
+                            }
+                        )
+                        await runTiming.step(sessionId, 'git identity', () => identityReady)
                         await setupStep(
                             'clone',
                             'done',
@@ -621,6 +795,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                                 previousSandboxId: replacedSandboxId,
                                 hasRepo: true,
                                 branchStepDone: Boolean(githubRun),
+                                branchIsNew: branchIsNew && !previousSandboxId,
                                 branch,
                                 baseBranch: baseBranch || 'main',
                                 runFollows: !withoutRun,
@@ -636,7 +811,9 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                             sandboxNote = await settleBranch(workBranch)
                         } else {
                             await setupStep('branch', 'running', `Making branch ${taskBranch}`)
-                            sandboxNote = await settleBranch(taskBranch)
+                            sandboxNote = await runTiming.step(sessionId, 'branch', () =>
+                                settleBranch(taskBranch)
+                            )
                             const onBranch = await sandbox.commands
                                 .run(
                                     `${gitIdentityCommand(author)} && git checkout -B ${shellQuote(taskBranch)}`,
@@ -659,8 +836,54 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                                     ? `On branch ${taskBranch}`
                                     : `Could not make branch ${taskBranch}`
                             )
+                            // F3: the rest of the history arrives while the agent works
+                            void completeHistory({
+                                sandbox,
+                                envs: authEnvs,
+                                token: effectiveToken,
+                            })
+                        }
+
+                        // F7: the setup commands of the repository, before the agent starts. an
+                        // image that has the packages needs them again only for a new lockfile
+                        const packagesReady = hasInstall && kept !== null
+                        const packagesOld =
+                            packagesReady && (warmChanged || Boolean(kept?.lockfilesChanged))
+                        const saved = repoSetup?.commands ?? []
+                        const setupCommands =
+                            packagesReady && !packagesOld
+                                ? []
+                                : packagesOld
+                                  ? await installCommandsFor({ sandbox, saved })
+                                  : saved
+                        if (setupCommands.length > 0 && !isStopped()) {
+                            await secretsReady
+                            const setupStarted = Date.now()
+                            await setupStep('install', 'running', 'Running setup')
+                            const stopSetup = new AbortController()
+                            const stopWatch = setInterval(() => {
+                                if (isStopped()) stopSetup.abort()
+                            }, 500)
+                            const done = await runTiming
+                                .step(sessionId, 'setup', () =>
+                                    runSetupCommands({
+                                        sandbox,
+                                        commands: setupCommands,
+                                        envs: secretEnvsOf(sandbox),
+                                        signal: stopSetup.signal,
+                                    })
+                                )
+                                .finally(() => clearInterval(stopWatch))
+                            await setupStep(
+                                'install',
+                                done.ok ? 'done' : 'failed',
+                                done.ok ? 'Ran setup' : 'Setup failed',
+                                Date.now() - setupStarted
+                            )
+                            if (done.failed) setupNote = setupFailedNote(done.failed)
                         }
                     } else {
+                        await identityReady
                         // Greenfield workspace: initialize local repo and checkout task branch
                         await sandbox.commands
                             .run(
@@ -699,8 +922,28 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 // Intentionally swallowed: optional repo initialization fallback
             }
 
-            // "Keep logins" (DV2-B): the kept Chromium profile, before any browser opens
-            await restoreBrowserProfile({ sandbox, sessionId })
+            await runTiming.step(sessionId, 'secrets and logins', () =>
+                Promise.all([secretsReady, profileReady])
+            )
+
+            // AS1-B, IN2-A/B: the first sandbox of a new session (not a resume, a follow-up
+            // or a wake) starts its screen and browser in the background. F4: after the clone
+            // and the setup, so the desktop does not take their CPU and memory. GitHub app
+            // runs have nobody to watch them
+            if (!withoutRun && !previousSandboxId && !githubRun) {
+                void startFirstScreen({ sessionId, sandbox })
+            }
+
+            // F8: the image for the next session of this repository, in the background
+            if (repoRef && targetRepo) {
+                if (source === 'snapshot') void markSnapshotUsed(repoRef)
+                void refreshSnapshot({
+                    ref: repoRef,
+                    repoUrl: targetRepo,
+                    template: baseTemplate,
+                    redis: getRedisPub(),
+                })
+            }
 
             await prisma.session
                 .update({
@@ -721,7 +964,8 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 event: { type: 'AgentStatus', message: `E2B Sandbox provisioned (${sandboxId})` },
             })
 
-            return { sandboxId, isMock: false, ...(sandboxNote ? { sandboxNote } : {}) }
+            const notes = [sandboxNote, withoutRun ? null : setupNote].filter(Boolean).join('\n\n')
+            return { sandboxId, isMock: false, ...(notes ? { sandboxNote: notes } : {}) }
         } catch (err: any) {
             // L1: the E2B account is full. no retry here: the caller makes room or waits
             if (isE2bFull(err)) throw new SandboxBusyError(err?.message)
@@ -1251,7 +1495,7 @@ const startSessionSandbox = async (
         previous: { vmId: string | null; sandboxStatus: string | null } | null
     }
 ): Promise<ProvisionSandboxResult> => {
-    const { sessionId, userId, secrets, previous } = data
+    const { sessionId, userId, secrets, previous, isStopped } = data
 
     if (userId) {
         const { toPause } = await reserveSandboxSlot({ userId, sessionId })
@@ -1276,6 +1520,7 @@ const startSessionSandbox = async (
     }
     if (local && localIsLive) {
         const sandboxId = local.sandboxId || previous?.vmId || `mock-sandbox-${sessionId}`
+        runTiming.setSource(sessionId, 'running')
         // a secret that was added or changed after the last prompt reaches the sandbox here
         await applySecretsToSandbox({ sandbox: local, secrets })
         await prisma.session
@@ -1303,10 +1548,13 @@ const startSessionSandbox = async (
             (previous?.sandboxStatus === 'STOPPED' &&
                 (await sandboxStillThere({ sandboxId: vmId }))))
     if (canResume) {
-        return resumeSandbox({ sessionId, snapshotId: vmId, userId, secrets })
+        runTiming.setSource(sessionId, 'resumed')
+        return runTiming.step(sessionId, 'resume', () =>
+            resumeSandbox({ sessionId, snapshotId: vmId, userId, secrets })
+        )
     }
 
-    return provisionSandbox({ sessionId, userId, secrets })
+    return provisionSandbox({ sessionId, userId, secrets, isStopped })
 }
 
 /**
@@ -1678,7 +1926,44 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
 
     // the user's saved skills and mcp servers (#632): the skills the agent may run by
     // itself go into the rules, the mcp servers connect when the run starts
-    const connections = await loadUserConnections(userId)
+    // F2: these reads do not need each other, so they run together
+    const runWorkspaceDir = workspaceDir || '/workspace'
+    const [connections, account, repoRules, pullRequestTool, contextRow] = await runTiming.step(
+        sessionId,
+        'run context',
+        () =>
+            Promise.all([
+                loadUserConnections(userId),
+                loadAccountContext(userId),
+                // the repository's own AGENTS.md / CLAUDE.md, read in the sandbox: the worker's
+                // disk is not the repository, so the harness does not look there
+                // (localDiscovery: false)
+                projectRules.loadSandboxProjectRules({
+                    fs: adapter.fs,
+                    workspaceDir: runWorkspaceDir,
+                }),
+                // a pull request only when the user asks for one: this tool saves the ask
+                loadOpenPullRequestTool(sessionId),
+                // the real conversation of the session (AgentContext): every save of the agent
+                // writes it, and the next run goes on from it. a run with no prompt sequence
+                // keeps none
+                prisma.session
+                    .findUnique({
+                        where: { id: sessionId },
+                        select: {
+                            contextStartSequence: true,
+                            // the repository, named in the environment block (R1-a: the message
+                            // has no url)
+                            githubRepoOwner: true,
+                            githubRepoName: true,
+                            gitProvider: true,
+                            repoUrl: true,
+                            githubRepoUrl: true,
+                        },
+                    })
+                    .catch(() => null),
+            ])
+    )
     // installed plugins (connections page): their skills join the saved skills
     const runPlugins = activePlugins({
         plugins: connections.plugins,
@@ -1695,7 +1980,6 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     // the memory (connections): the user's memories that are on always go into the prompt;
     // December's own, and the memory tool that saves them, only while the user lets December
     // save memories
-    const account = await loadAccountContext(userId)
     const accountRules = withAccountContext({ context: account, userRules: rulesWithSkills })
     const memoryTool =
         userId && account.memoryEnabled
@@ -1709,17 +1993,6 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                       : [],
               })
             : null
-
-    // the repository's own AGENTS.md / CLAUDE.md, read in the sandbox: the worker's disk is
-    // not the repository, so the harness does not look there (localDiscovery: false)
-    const runWorkspaceDir = workspaceDir || '/workspace'
-    const repoRules = await projectRules.loadSandboxProjectRules({
-        fs: adapter.fs,
-        workspaceDir: runWorkspaceDir,
-    })
-
-    // a pull request only when the user asks for one: this tool saves the ask on the session
-    const pullRequestTool = await loadOpenPullRequestTool(sessionId)
 
     // files the agent shares with the user land in the Artifacts tab of the session
     const shareFileTool = sessionId
@@ -1753,7 +2026,16 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         ? computerToolFor({
               readsImages: modelReadsImages(model),
               sessionId,
-              exec: (command) => adapter.bash.exec(command),
+              // the label keeps the long script, and the text it types, out of the log
+              exec: (command) =>
+                  executeCommand({
+                      sandboxId: effectiveSandboxId,
+                      sessionId,
+                      command,
+                      label: '(computer step)',
+                      envs: runSecretEnvs,
+                      signal: data.stop?.signal,
+                  }),
               readBytes: async (path) => {
                   const sandbox = activeSandboxes.get(effectiveSandboxId)
                   if (!sandbox?.files?.read) throw new Error('the sandbox is not connected')
@@ -1770,21 +2052,6 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
           })
         : null
 
-    // the real conversation of the session (AgentContext): every save of the agent writes
-    // it, and the next run goes on from it. a run with no prompt sequence keeps none
-    const contextRow = await prisma.session
-        .findUnique({
-            where: { id: sessionId },
-            select: {
-                contextStartSequence: true,
-                // the repository, named in the environment block (R1-a: the message has no url)
-                githubRepoOwner: true,
-                githubRepoName: true,
-                repoUrl: true,
-                githubRepoUrl: true,
-            },
-        })
-        .catch(() => null)
     const contextStart = contextRow?.contextStartSequence ?? 0
 
     // P3: the machine and the repository the agent works on, read from the sandbox with
@@ -1804,21 +2071,35 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         : null
     const environment =
         savedEnvironment ??
-        (await probeSandboxEnvironment({
-            workspaceDir: runWorkspaceDir,
-            exec: (command) =>
-                executeCommand({
-                    sandboxId: effectiveSandboxId,
-                    sessionId,
-                    command,
-                    label: '(environment probe)',
-                    cwd: '/',
-                    timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
-                    signal: data.stop?.signal,
-                }),
-        }))
+        (await runTiming.step(sessionId, 'environment', () =>
+            probeSandboxEnvironment({
+                workspaceDir: runWorkspaceDir,
+                exec: (command) =>
+                    executeCommand({
+                        sandboxId: effectiveSandboxId,
+                        sessionId,
+                        command,
+                        label: '(environment probe)',
+                        cwd: '/',
+                        timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
+                        signal: data.stop?.signal,
+                    }),
+            })
+        ))
     const repository = toSessionRepoFullName(contextRow)
     if (environment?.isGitRepo && repository) environment.repository = repository
+    // F7: the commands the user saved for the repository. a saved block keeps its own, so the
+    // prompt stays the same for the provider's cache
+    if (environment && !savedEnvironment && userId && repository) {
+        const commands = projectCommandsOf(
+            await loadRepoSetup({
+                userId,
+                gitProvider: contextRow?.gitProvider ?? 'GITHUB',
+                repoPath: repository,
+            })
+        )
+        if (commands) environment.commands = commands
+    }
 
     const savedConversation = Number.isInteger(userMessageSequence)
         ? savedConversationRepository({
@@ -1871,6 +2152,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     })
 
     const agent = harness.getAgent()
+    // F6: searches through bash run together. nobody is asked for permission in a cloud run
+    agent.parallelReads = true
     // ST5-B: the worker shuts down and hands the run on: the agent stops where it is
     data.handOffSignal?.addEventListener('abort', () => agent.abort(), { once: true })
     // T1-B: a turn that used tools and ends with no words gets one more answer
@@ -2113,58 +2396,76 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             )
             const activeSandbox =
                 activeSandboxes.get(sessionId) || activeSandboxes.get(effectiveSandboxId)
-            // the files before this turn, for /rewind
-            await createTurnCheckpoint({ sandbox: activeSandbox, sequence: userMessageSequence })
-            // installed plugins (connections page): their files go into the sandbox first, so
-            // their skills and mcp servers find them. a plugin that fails is skipped
-            if (activeSandbox && userId && !freePlan) {
-                await installPluginsInSandbox({
-                    sandbox: activeSandbox,
-                    plugins: runPlugins,
-                    loadFiles: (id) => loadPluginFiles({ userId, id }),
-                }).catch((error: unknown) => {
-                    console.warn(`[AGENT EXECUTION] plugins skipped for '${sessionId}':`, error)
-                })
-            }
-            // the user's mcp servers (#632): a server that fails never fails the run. a free
-            // run connects none (G5)
-            if (!freePlan) {
-                await connectAgentMcpServers({
+            // F2: the checkpoint, the attachments and the tools of the user do not need each
+            // other. The mcp servers connect one group after the other, so the tools always
+            // come in the same order (the provider's prompt cache)
+            const connectTools = async () => {
+                await Promise.all([
+                    // installed plugins (connections page): their files go into the sandbox
+                    // first, so their skills and mcp servers find them. a plugin that fails is
+                    // skipped
+                    activeSandbox && userId && !freePlan
+                        ? installPluginsInSandbox({
+                              sandbox: activeSandbox,
+                              plugins: runPlugins,
+                              loadFiles: (id) => loadPluginFiles({ userId, id }),
+                          }).catch((error: unknown) => {
+                              console.warn(
+                                  `[AGENT EXECUTION] plugins skipped for '${sessionId}':`,
+                                  error
+                              )
+                          })
+                        : undefined,
+                    // the user's mcp servers (#632): a server that fails never fails the run. a
+                    // free run connects none (G5)
+                    freePlan
+                        ? undefined
+                        : connectAgentMcpServers({
+                              agent,
+                              servers: connections.mcpServers,
+                              disabledMcps: disabledMcps ?? [],
+                          }).catch((error: unknown) => {
+                              console.warn(
+                                  `[AGENT EXECUTION] mcp servers skipped for '${sessionId}':`,
+                                  error
+                              )
+                          }),
+                ])
+                // the mcp servers of the plugins: a command server runs in the sandbox
+                await connectPluginMcpServers({
                     agent,
-                    servers: connections.mcpServers,
-                    disabledMcps: disabledMcps ?? [],
+                    sandbox: activeSandbox,
+                    servers: pluginMcpServers({
+                        plugins: freePlan ? [] : runPlugins,
+                        takenNames: connections.mcpServers.map((server) => server.name),
+                        disabledMcps: disabledMcps ?? [],
+                    }),
+                    cwd: workspaceDir || '/workspace',
+                    secrets: toSecretEnvs(secrets),
                 }).catch((error: unknown) => {
-                    console.warn(`[AGENT EXECUTION] mcp servers skipped for '${sessionId}':`, error)
+                    console.warn(
+                        `[AGENT EXECUTION] plugin mcp servers skipped for '${sessionId}':`,
+                        error
+                    )
                 })
             }
-            // the mcp servers of the plugins: a command server runs in the sandbox
-            await connectPluginMcpServers({
-                agent,
-                sandbox: activeSandbox,
-                servers: pluginMcpServers({
-                    plugins: freePlan ? [] : runPlugins,
-                    takenNames: connections.mcpServers.map((server) => server.name),
-                    disabledMcps: disabledMcps ?? [],
-                }),
-                cwd: workspaceDir || '/workspace',
-                secrets: toSecretEnvs(secrets),
-            }).catch((error: unknown) => {
-                console.warn(
-                    `[AGENT EXECUTION] plugin mcp servers skipped for '${sessionId}':`,
-                    error
-                )
-            })
-            // the files sent with this message (#634) go into the sandbox, outside the
-            // repository. an image goes as a path, and a model that reads images looks at
-            // it with view_image (U1-A)
-            const turnAttachments =
+            const [turnAttachments] = await Promise.all([
+                // the files sent with this message (#634) go into the sandbox, outside the
+                // repository. an image goes as a path, and a model that reads images looks at
+                // it with view_image (U1-A)
                 jobAttachments && jobAttachments.length > 0
-                    ? await writeTurnAttachments({
+                    ? writeTurnAttachments({
                           sandbox: activeSandbox,
                           folder: userMessageSequence ?? 'prompt',
                           attachments: jobAttachments,
                       })
-                    : []
+                    : [],
+                // the files before this turn, for /rewind
+                runTiming.step(sessionId, 'checkpoint', () =>
+                    createTurnCheckpoint({ sandbox: activeSandbox, sequence: userMessageSequence })
+                ),
+                runTiming.step(sessionId, 'tools', connectTools),
+            ])
             const turnPrompt = await buildTurnPrompt({
                 prompt,
                 planFirst: Boolean(planFirst),
@@ -2278,6 +2579,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             yield { data: JSON.stringify({ type: 'AgentEnd' }) }
         } finally {
             activeAdapters.delete(adapter)
+            // the step pictures go out behind the agent: the last ones arrive before the end
+            await computerTool?.drainSteps()
             if (freeTimer) clearTimeout(freeTimer)
             // G6: a free run's computer pauses as soon as the plan is written
             if (freePlan) {
@@ -2516,6 +2819,7 @@ const detachAllActiveAdapters = async (): Promise<void> => {
 }
 
 export const E2BSandboxService = {
+    warmComputer,
     setMockClient,
     resetMockClient,
     emitSessionEvent,

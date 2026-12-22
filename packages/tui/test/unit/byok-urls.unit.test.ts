@@ -10,7 +10,7 @@ import {
 
 describe('BYOK Provider URLs & Names Audit (Unit)', () => {
     it('ensures all BYOK providers have corresponding key URLs starting with https://', () => {
-        expect(PROVIDER_MENU_ITEMS.length).toBe(52)
+        expect(PROVIDER_MENU_ITEMS.length).toBe(74)
 
         for (const item of PROVIDER_MENU_ITEMS) {
             const url = PROVIDER_KEY_URLS[item.value]

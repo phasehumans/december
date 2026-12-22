@@ -80,7 +80,7 @@ export const useMobileWorkspaceTabs = (artifactCount = 0, sessionId?: string | n
     const focusIdRef = React.useRef(0)
     // the artifact a "Shared" chat row asked to see
     const [artifactRequest, setArtifactRequest] = React.useState<ArtifactRequest | null>(null)
-    // the file a chat link or /open asked the Editor for
+    // the file a chat link asked the Editor for
     const [editorRequest, setEditorRequest] = React.useState<EditorRequest | null>(null)
     const counts = useWorkspaceCounts()
 

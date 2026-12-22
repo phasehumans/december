@@ -24,8 +24,9 @@ export const GithubCallback = () => {
         const urlParams = new URLSearchParams(window.location.search)
 
         // an install of the GitHub App with user authorization (V1) comes back to this page
-        // too: the server's install callback checks the code and links the install
-        if (urlParams.has('installation_id')) {
+        // too: the server's install callback checks the code and links the install. An
+        // install an organization owner must approve first has only setup_action=request
+        if (urlParams.has('installation_id') || urlParams.get('setup_action') === 'request') {
             const query = new URLSearchParams()
             for (const key of ['installation_id', 'setup_action', 'state', 'code']) {
                 const value = urlParams.get(key)

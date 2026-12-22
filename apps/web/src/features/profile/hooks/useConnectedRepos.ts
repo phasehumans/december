@@ -62,6 +62,8 @@ export const useConnectedRepos = (data: { enabled: boolean; isGithubConnected: b
         githubState,
         /** GitHub accounts whose install could not be read (B12) */
         unavailableAccounts: github.data?.unavailable ?? [],
+        /** GitHub accounts whose list stopped part way */
+        partialAccounts: github.data?.partial ?? [],
         /** more than 1,000 repositories */
         isTruncated: Boolean(github.data?.truncated),
         // refetch() ignores `enabled`, so only ask when GitHub is connected

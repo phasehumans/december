@@ -16,6 +16,7 @@ import type { PromptInputSubmitOptions, UploadedAttachment } from '@/features/ho
 import { onAddToPromptRequest } from '@/features/chat/lib/promptRequest'
 import { attachmentAPI } from '@/features/generation/api/attachments'
 import { generationAPI } from '@/features/generation/api/generation'
+import { useWarmComputer } from '@/features/home/hooks/useWarmComputer'
 import {
     gitlabRepoIn,
     parsePromptRefs,
@@ -82,7 +83,6 @@ export const usePromptInputController = ({
     acceptPrefill = false,
     sessionId,
     onModelChange,
-    onNavigate,
 }: {
     value?: string
     onChange?: (val: string) => void
@@ -99,8 +99,6 @@ export const usePromptInputController = ({
     sessionId?: string | null
     /** told when /model picks a model, the same as a pick from the model button */
     onModelChange?: (model: string, provider?: string) => void
-    /** opens a page of the app, for slash commands such as /mcp */
-    onNavigate?: (path: string) => void
 }) => {
     const [internalInput, setInternalInput] = useState('')
     const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -482,7 +480,7 @@ export const usePromptInputController = ({
         placeCaret(cursor)
     }, [input, placeCaret])
 
-    // choices for /model, /effort and /switch. they change the same state as the footer
+    // choices for /model and /effort. they change the same state as the footer
     const pickModel = useCallback(
         (model: string, provider: string) => () => {
             handleSelectModel(model, provider, 'OWN_KEY')
@@ -541,44 +539,6 @@ export const usePromptInputController = ({
     )
     const slashModelOptions = isOnCredits ? walletModelOptions : keyModelOptions
 
-    const lastOwnKey = useModelSelection((state) => state.lastOwnKey)
-    const slashSourceOptions = useMemo<SlashPickOption[]>(() => {
-        const credits: SlashPickOption = {
-            id: 'credits',
-            label: 'December credits',
-            selected: isOnCredits,
-            pick: () => handleSelectCredits(),
-        }
-        const credentials = byokData?.credentials || []
-        if (credentials.length === 0) {
-            return [
-                credits,
-                {
-                    id: 'add-key',
-                    label: 'Add your own key',
-                    pick: () => onNavigate?.('/settings/models'),
-                },
-            ]
-        }
-        // the last model used on a key, when that key is still saved
-        const last = lastOwnKey
-        const remembered =
-            last &&
-            credentials.some((c) => c.provider === last.provider && c.models.includes(last.model))
-                ? last
-                : { model: credentials[0].defaultModel, provider: credentials[0].provider }
-        return [
-            credits,
-            {
-                id: 'keys',
-                label: 'API keys',
-                hint: remembered.model.split('/').pop(),
-                selected: !isOnCredits,
-                pick: pickModel(remembered.model, remembered.provider),
-            },
-        ]
-    }, [byokData, isOnCredits, lastOwnKey, pickModel, handleSelectCredits, onNavigate])
-
     const slash = useSlashMenu({
         input,
         cursor: currentCursor,
@@ -589,8 +549,6 @@ export const usePromptInputController = ({
         setInput: setInputAt,
         modelOptions: slashModelOptions,
         effortOptions: slashEffortOptions,
-        sourceOptions: slashSourceOptions,
-        onNavigate,
     })
 
     const reposMatch = textBeforeCursor?.match(/@repos?:([^\s]*)$/)
@@ -655,7 +613,8 @@ export const usePromptInputController = ({
     )
 
     // S6: a full issue link shows as a chip. with a repo picked, only an issue of that repo
-    const typedIssue = parsePromptRefs(input || '').issue
+    const typedRefs = parsePromptRefs(input || '')
+    const typedIssue = typedRefs.issue
     const pickedRepo = selectedRepos[0]
     const issueOfPickedRepo =
         !pickedRepo ||
@@ -673,6 +632,22 @@ export const usePromptInputController = ({
     const dismissIssue = () => {
         if (typedIssue) setDismissedIssueUrl(typedIssue.url)
     }
+
+    // a new session with a repo: its computer is made ready while the prompt is typed
+    const warmRepoUrl: string | undefined = pickedRepo?.htmlUrl || pickedRepo?.cloneUrl
+    useWarmComputer({
+        enabled: mode !== 'chat' && !!isAuthenticated,
+        prompt: input || '',
+        target: warmRepoUrl
+            ? {
+                  repoUrl: warmRepoUrl,
+                  provider: pickedRepo.provider ?? 'GITHUB',
+                  branch: typedRefs.branch || selectedBranch.trim() || undefined,
+                  billingSource: selectedSource,
+                  ...(selectedSource === 'OWN_KEY' ? { keyProvider: selectedProvider } : {}),
+              }
+            : null,
+    })
 
     // S7: the web picks GitHub repos only. a GitLab link is not read as the repo
     const gitlabNote = gitlabRepoIn(input || '') ? 'GitLab repos work from the CLI.' : null
@@ -856,7 +831,7 @@ export const usePromptInputController = ({
             // the picked model: a Claude model on December credits, a key's model on a key
             const ownKeyModel = { model: selectedModel, provider: selectedProvider }
 
-            // a command typed in full (/rename new title) runs here and is not sent
+            // a command typed in full (/compact keep the plan) runs here and is not sent
             const command = slash.trySubmitCommand(input || '')
             if (command && !command.rewrite) {
                 if (command.clear) {

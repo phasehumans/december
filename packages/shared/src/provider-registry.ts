@@ -20,7 +20,6 @@ export type ProviderProtocol =
     | 'codex'
     | 'antigravity'
     | 'december'
-    | 'custom'
 
 export type ProviderKind = 'byok' | 'subscription' | 'local' | 'credits' | 'audio'
 
@@ -36,18 +35,18 @@ export interface ProviderRegistryEntry {
     keyHint?: string
     billingUrl?: string
     defaultHeaders?: Record<string, string>
+    /** a header that must carry one id per client (a new random id each time a client is made) */
+    sessionHeader?: string
     /** models.dev provider folders (first match wins per model) */
     modelsDev?: readonly string[]
     /** true for providers shown in cloud own-key settings (BYOK_PROVIDERS) */
     cloud: boolean
-    /** false when the entry has no brand mark on the landing logo grid (e.g. custom) */
-    showInLogoGrid?: boolean
     /** true for providers whose model list answers any key (requires tool check to confirm) */
     listIgnoresKey?: boolean
 }
 
 export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
-    // --- Cloud + Terminal BYOK providers (alphabetical by name, custom last) ---
+    // --- Cloud + Terminal BYOK providers (alphabetical by name) ---
     {
         id: 'abacus',
         name: 'Abacus',
@@ -95,6 +94,31 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         keyUrl: 'https://console.aws.amazon.com/bedrock/home#/api-keys',
         keyHint: 'Enter as API_KEY:REGION (default region: us-east-1)',
         modelsDev: ['amazon-bedrock'],
+        cloud: true,
+    },
+    {
+        id: 'nova',
+        name: 'Amazon Nova',
+        aliases: ['amazon-nova'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.nova.amazon.com/v1',
+        envVar: 'NOVA_API_KEY',
+        keyUrl: 'https://nova.amazon.com/dev',
+        modelsDev: ['nova'],
+        cloud: true,
+    },
+    {
+        id: 'ant-ling',
+        name: 'Ant Ling',
+        aliases: ['bailing', 'ling'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.ant-ling.com/v1',
+        envVar: 'BAILING_API_TOKEN',
+        keyUrl: 'https://chat.ant-ling.com/platform/api',
+        billingUrl: 'https://chat.ant-ling.com/platform/finance/recharge',
+        modelsDev: ['bailing'],
         cloud: true,
     },
     {
@@ -158,6 +182,32 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         cloud: true,
     },
     {
+        id: 'chutes',
+        name: 'Chutes',
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://llm.chutes.ai/v1',
+        envVar: 'CHUTES_API_KEY',
+        keyUrl: 'https://chutes.ai/account/access/',
+        modelsDev: ['chutes'],
+        cloud: true,
+        listIgnoresKey: true,
+    },
+    {
+        id: 'cline-pass',
+        name: 'ClinePass',
+        aliases: ['cline', 'clinepass'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.cline.bot/api/v1',
+        envVar: 'CLINE_API_KEY',
+        keyUrl: 'https://app.cline.bot',
+        billingUrl: 'https://app.cline.bot/dashboard/subscription?personal=true',
+        modelsDev: ['cline-pass'],
+        cloud: true,
+        listIgnoresKey: true,
+    },
+    {
         id: 'cloudflare',
         name: 'Cloudflare',
         aliases: ['cloudflare-workers-ai', 'cloudflare-ai-gateway'],
@@ -179,6 +229,29 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         keyUrl: 'https://dashboard.cohere.com/api-keys',
         billingUrl: 'https://dashboard.cohere.com/billing',
         modelsDev: ['cohere'],
+        cloud: true,
+    },
+    {
+        id: 'wandb',
+        name: 'CoreWeave',
+        aliases: ['coreweave', 'weights-and-biases'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.inference.wandb.ai/v1',
+        envVar: 'WANDB_API_KEY',
+        keyUrl: 'https://forge.coreweave.com/settings',
+        modelsDev: ['wandb'],
+        cloud: true,
+    },
+    {
+        id: 'crusoe',
+        name: 'Crusoe',
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.inference.crusoecloud.com/v1',
+        envVar: 'CRUSOE_API_KEY',
+        keyUrl: 'https://console.crusoecloud.com/security/inference-api-keys',
+        modelsDev: ['crusoe'],
         cloud: true,
     },
     {
@@ -206,6 +279,17 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         cloud: true,
     },
     {
+        id: 'digitalocean',
+        name: 'DigitalOcean',
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://inference.do-ai.run/v1',
+        envVar: 'DIGITALOCEAN_ACCESS_TOKEN',
+        keyUrl: 'https://cloud.digitalocean.com/model-studio/manage-keys',
+        modelsDev: ['digitalocean'],
+        cloud: true,
+    },
+    {
         id: 'fireworks',
         name: 'Fireworks AI',
         aliases: ['fireworksai'],
@@ -217,6 +301,19 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         billingUrl: 'https://app.fireworks.ai/settings/billing',
         modelsDev: ['fireworks-ai'],
         cloud: true,
+    },
+    {
+        id: 'friendli',
+        name: 'Friendli',
+        aliases: ['friendliai'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.friendli.ai/serverless/v1',
+        envVar: 'FRIENDLI_TOKEN',
+        keyUrl: 'https://friendli.ai/suite/~/setting/keys',
+        modelsDev: ['friendli'],
+        cloud: true,
+        listIgnoresKey: true,
     },
     {
         id: 'google',
@@ -289,6 +386,20 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         listIgnoresKey: true,
     },
     {
+        id: 'kilo',
+        name: 'Kilo Gateway',
+        aliases: ['kilocode', 'kilo-gateway'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.kilo.ai/api/gateway',
+        envVar: 'KILO_API_KEY',
+        keyUrl: 'https://app.kilo.ai/profile',
+        billingUrl: 'https://app.kilo.ai/profile',
+        modelsDev: ['kilo'],
+        cloud: true,
+        listIgnoresKey: true,
+    },
+    {
         id: 'kimi',
         name: 'Kimi',
         aliases: ['kimi-code', 'kimi-code-plan', 'kimi-code-plan-cn', 'kimi-code-plan-global'],
@@ -325,6 +436,18 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         keyUrl: 'https://platform.minimax.io/user-center/basic-information/interface-key',
         billingUrl: 'https://platform.minimax.io/console/access',
         modelsDev: ['minimax'],
+        cloud: true,
+    },
+    {
+        id: 'minimax-cn',
+        name: 'MiniMax China',
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.minimax.cn/v1',
+        envVar: 'MINIMAX_API_KEY',
+        keyUrl: 'https://platform.minimax.cn/user-center/basic-information/interface-key',
+        billingUrl: 'https://platform.minimax.cn/user-center/payment/balance',
+        modelsDev: ['minimax-cn'],
         cloud: true,
     },
     {
@@ -367,6 +490,18 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         cloud: true,
     },
     {
+        id: 'moonshot-cn',
+        name: 'Moonshot AI China',
+        aliases: ['moonshotai-cn'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.moonshot.cn/v1',
+        envVar: 'MOONSHOT_API_KEY',
+        keyUrl: 'https://platform.kimi.com/console/api-keys',
+        modelsDev: ['moonshotai-cn'],
+        cloud: true,
+    },
+    {
         id: 'morph',
         name: 'Morph',
         kind: 'byok',
@@ -375,6 +510,20 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         envVar: 'MORPH_API_KEY',
         keyUrl: 'https://morphllm.com/dashboard/api-keys',
         modelsDev: ['morph'],
+        cloud: true,
+        listIgnoresKey: true,
+    },
+    {
+        id: 'nano-gpt',
+        name: 'NanoGPT',
+        aliases: ['nanogpt'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://nano-gpt.com/api/v1',
+        envVar: 'NANO_GPT_API_KEY',
+        keyUrl: 'https://nano-gpt.com/api',
+        billingUrl: 'https://nano-gpt.com/balance',
+        modelsDev: ['nano-gpt'],
         cloud: true,
         listIgnoresKey: true,
     },
@@ -441,6 +590,20 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         cloud: true,
     },
     {
+        id: 'opencode-go',
+        name: 'OpenCode Go',
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://opencode.ai/inference/go/openai/v1',
+        envVar: 'OPENCODE_API_KEY',
+        keyUrl: 'https://opencode.ai/console/api#personal-api-keys',
+        billingUrl: 'https://opencode.ai/console/go',
+        sessionHeader: 'x-opencode-session',
+        modelsDev: ['opencode-go'],
+        cloud: true,
+        listIgnoresKey: true,
+    },
+    {
         id: 'opencode',
         name: 'OpenCode Zen',
         aliases: ['opencode-zen'],
@@ -467,6 +630,19 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         cloud: true,
     },
     {
+        id: 'ovhcloud',
+        name: 'OVHcloud',
+        aliases: ['ovh'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
+        envVar: 'OVHCLOUD_API_KEY',
+        keyUrl: 'https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started',
+        modelsDev: ['ovhcloud'],
+        cloud: true,
+        listIgnoresKey: true,
+    },
+    {
         id: 'perplexity',
         name: 'Perplexity AI',
         aliases: ['perplexity-agent'],
@@ -478,6 +654,19 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         billingUrl: 'https://console.perplexity.ai/',
         modelsDev: ['perplexity'],
         cloud: true,
+    },
+    {
+        id: 'poe',
+        name: 'Poe',
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.poe.com/v1',
+        envVar: 'POE_API_KEY',
+        keyUrl: 'https://poe.com/api/keys',
+        billingUrl: 'https://poe.com/api/keys',
+        modelsDev: ['poe'],
+        cloud: true,
+        listIgnoresKey: true,
     },
     {
         id: 'dashscope',
@@ -530,6 +719,17 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         modelsDev: ['sarvam'],
         cloud: true,
         listIgnoresKey: true,
+    },
+    {
+        id: 'scaleway',
+        name: 'Scaleway',
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.scaleway.ai/v1',
+        envVar: 'SCALEWAY_API_KEY',
+        keyUrl: 'https://console.scaleway.com/iam/users',
+        modelsDev: ['scaleway'],
+        cloud: true,
     },
     {
         id: 'siliconflow',
@@ -608,6 +808,20 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         cloud: true,
     },
     {
+        id: 'venice',
+        name: 'Venice AI',
+        aliases: ['venice-ai'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://api.venice.ai/api/v1',
+        envVar: 'VENICE_API_KEY',
+        keyUrl: 'https://venice.ai/settings/api',
+        billingUrl: 'https://venice.ai/settings/api',
+        modelsDev: ['venice'],
+        cloud: true,
+        listIgnoresKey: true,
+    },
+    {
         id: 'vercel',
         name: 'Vercel AI Gateway',
         kind: 'byok',
@@ -628,6 +842,19 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         envVar: 'ARK_API_KEY',
         keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
         modelsDev: ['volcengine'],
+        cloud: true,
+    },
+    {
+        id: 'volcengine-coding-plan',
+        name: 'Volcengine Coding Plan',
+        aliases: ['ark-coding-plan'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://ark.cn-beijing.volces.com/api/coding/v3',
+        envVar: 'ARK_CODING_PLAN_API_KEY',
+        keyUrl: 'https://ark.volcengine.com/region:cn-beijing/apikey',
+        billingUrl: 'https://ark.volcengine.com/region:cn-beijing/subscription/codingplan',
+        modelsDev: ['volcengine-coding-plan'],
         cloud: true,
     },
     {
@@ -680,6 +907,19 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         cloud: true,
     },
     {
+        id: 'xiaomi-token-plan',
+        name: 'Xiaomi Token Plan',
+        aliases: ['xiaomi-token-plan-sgp'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://token-plan-sgp.xiaomimimo.com/v1',
+        envVar: 'XIAOMI_API_KEY',
+        keyUrl: 'https://mimo.mi.com/platform/console/plan-manage',
+        billingUrl: 'https://mimo.mi.com/platform/token-plan',
+        modelsDev: ['xiaomi-token-plan-sgp'],
+        cloud: true,
+    },
+    {
         id: 'zai',
         name: 'ZAI',
         aliases: ['zai-coding-plan', 'zhipu', 'zhipuai'],
@@ -693,14 +933,40 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         cloud: true,
     },
     {
-        id: 'custom',
-        name: 'Custom provider',
+        id: 'zenmux',
+        name: 'ZenMux',
         kind: 'byok',
-        protocol: 'custom',
-        keyUrl: '',
-        keyHint: 'Enter an HTTPS OpenAI- or Anthropic-compatible base URL and API key.',
+        protocol: 'openai',
+        baseURL: 'https://zenmux.ai/api/v1',
+        envVar: 'ZENMUX_API_KEY',
+        keyUrl: 'https://zenmux.ai/platform/pay-as-you-go',
+        billingUrl: 'https://zenmux.ai/platform/pay-as-you-go',
+        modelsDev: ['zenmux'],
         cloud: true,
-        showInLogoGrid: false,
+        listIgnoresKey: true,
+    },
+    {
+        id: 'bigmodel',
+        name: 'Zhipu AI',
+        aliases: ['bigmodel-cn'],
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://open.bigmodel.cn/api/paas/v4',
+        envVar: 'ZHIPU_API_KEY',
+        keyUrl: 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
+        modelsDev: ['zhipuai'],
+        cloud: true,
+    },
+    {
+        id: 'bigmodel-coding-plan',
+        name: 'Zhipu AI Coding Plan',
+        kind: 'byok',
+        protocol: 'openai',
+        baseURL: 'https://open.bigmodel.cn/api/coding/paas/v4',
+        envVar: 'ZHIPU_API_KEY',
+        keyUrl: 'https://bigmodel.cn/apikey/coding-plan-per',
+        modelsDev: ['zhipuai-coding-plan'],
+        cloud: true,
     },
 
     // --- Local providers (terminal only) ---
@@ -823,6 +1089,8 @@ export const EXTRA_MODELS_DEV_SOURCES: Record<string, readonly string[]> = {
     'kimi-code-plan-cn': ['kimi-code-plan-cn'],
     'kimi-code-plan-global': ['kimi-code-plan-global'],
     'siliconflow-intl': ['siliconflow'],
+    'xiaomi-token-plan-cn': ['xiaomi-token-plan-cn'],
+    'xiaomi-token-plan-ams': ['xiaomi-token-plan-ams'],
 }
 
 /** Provider id -> models.dev folders, derived from the registry */

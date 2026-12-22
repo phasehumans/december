@@ -7,12 +7,13 @@ import {
     COMPUTER_TOOL_NAME,
     computerToolFor,
     createComputerTool,
-    READ_SIZE_COMMAND,
     parseSizeReading,
     planComputerStep,
     screenMapFor,
 } from '../../src/computer-tool'
 import { RemotePlatformAdapter } from '../../src/remote-operations'
+
+import { fakeScreen } from './computer-fake-screen'
 
 const SESSION = 'sess-computer-1'
 const SHOT_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
@@ -59,30 +60,19 @@ const setup = (
     options: {
         redis?: ReturnType<typeof fakeRedis>
         failOn?: string
-        /** what READ_SIZE_COMMAND prints (xdotool's size, then the size file) */
+        /** what the screen says: xdotool's size, then the line of the size file */
         size?: () => string
     } = {}
 ) => {
     const redis = options.redis ?? fakeRedis()
-    /** every command but the size reads */
-    const commands: string[] = []
-    const sizeReads: string[] = []
+    const screen = fakeScreen({ size: options.size, failOn: options.failOn, shot: SHOT_BYTES })
+    const { commands, scripts: sizeReads } = screen
     const events: Array<Record<string, unknown>> = []
     const sleeps: number[] = []
     const ensureScreen = mock(async () => undefined)
     const tool = createComputerTool({
         sessionId: SESSION,
-        exec: async (command) => {
-            if (command === READ_SIZE_COMMAND) {
-                sizeReads.push(command)
-                return { exitCode: 0, output: options.size?.() ?? '' }
-            }
-            commands.push(command)
-            if (options.failOn && command.includes(options.failOn)) {
-                return { exitCode: 1, output: 'xdotool: no display' }
-            }
-            return { exitCode: 0, output: '' }
-        },
+        exec: screen.exec,
         readBytes: async () => SHOT_BYTES,
         ensureScreen,
         publish: async (event) => {
@@ -93,9 +83,13 @@ const setup = (
             sleeps.push(ms)
         },
     })
-    const run = (input: Record<string, unknown>) =>
-        tool.execute(input as any, { toolCallId: 'call-1' } as any) as any
-    return { tool, run, redis, commands, sizeReads, events, sleeps, ensureScreen }
+    /** one call, with its steps reported (the tool does that in the background) */
+    const run = async (input: Record<string, unknown>) => {
+        const result = (await tool.execute(input as any, { toolCallId: 'call-1' } as any)) as any
+        await tool.drainSteps()
+        return result
+    }
+    return { tool, run, redis, screen, commands, sizeReads, events, sleeps, ensureScreen }
 }
 
 describe('computer tool', () => {
@@ -106,7 +100,7 @@ describe('computer tool', () => {
         expect(ensureScreen).toHaveBeenCalledTimes(1)
         // the real size is read from the screen first
         expect(sizeReads).toHaveLength(1)
-        expect(commands[0]).toBe('DISPLAY=:0 timeout 30 xdotool mousemove --sync 412 300 click 1')
+        expect(commands[0]).toBe('DISPLAY=:0 timeout 30 xdotool mousemove 412 300 click 1')
         expect(commands[1]).toContain('DISPLAY=:0')
         expect(commands[1]).toContain('import -window root -quality 80 jpeg:')
         expect(result).toEqual({
@@ -122,16 +116,16 @@ describe('computer tool', () => {
             return plan.command
         }
         expect(command({ action: 'double_click', x: 5, y: 6 })).toBe(
-            'DISPLAY=:0 timeout 30 xdotool mousemove --sync 5 6 click --repeat 2 --delay 120 1'
+            'DISPLAY=:0 timeout 30 xdotool mousemove 5 6 click --repeat 2 --delay 120 1'
         )
         expect(command({ action: 'right_click', x: 5, y: 6 })).toBe(
-            'DISPLAY=:0 timeout 30 xdotool mousemove --sync 5 6 click 3'
+            'DISPLAY=:0 timeout 30 xdotool mousemove 5 6 click 3'
         )
         expect(command({ action: 'move', x: 5, y: 6 })).toBe(
-            'DISPLAY=:0 timeout 30 xdotool mousemove --sync 5 6'
+            'DISPLAY=:0 timeout 30 xdotool mousemove 5 6'
         )
         expect(command({ action: 'drag', x: 1, y: 2, to_x: 30, to_y: 40 })).toBe(
-            'DISPLAY=:0 timeout 30 xdotool mousemove --sync 1 2 mousedown 1 sleep 0.1 mousemove --sync 30 40 sleep 0.1 mouseup 1'
+            'DISPLAY=:0 timeout 30 xdotool mousemove 1 2 mousedown 1 sleep 0.1 mousemove 30 40 sleep 0.1 mouseup 1'
         )
         expect(command({ action: 'type', text: 'hello' })).toBe(
             "DISPLAY=:0 timeout 30 xdotool type --delay 12 -- 'hello'"
@@ -143,7 +137,7 @@ describe('computer tool', () => {
             'DISPLAY=:0 timeout 30 xdotool click --repeat 3 --delay 60 5'
         )
         expect(command({ action: 'scroll', direction: 'up', amount: 99, x: 10, y: 20 })).toBe(
-            'DISPLAY=:0 timeout 30 xdotool mousemove --sync 10 20 click --repeat 10 --delay 60 4'
+            'DISPLAY=:0 timeout 30 xdotool mousemove 10 20 click --repeat 10 --delay 60 4'
         )
         expect(command({ action: 'open_app', app: 'files', target: '/workspace' })).toBe(
             "DISPLAY=:0 timeout 30 december-open 'files' '/workspace'"
@@ -157,8 +151,8 @@ describe('computer tool', () => {
     it('clamps coordinates to the 1024x768 screen', () => {
         const plan = planComputerStep({ action: 'drag', x: -50, y: 9000, to_x: 1024.6, to_y: 3.4 })
         if ('error' in plan) throw new Error(plan.error)
-        expect(plan.command).toContain('mousemove --sync 0 767 ')
-        expect(plan.command).toContain('mousemove --sync 1023 3 ')
+        expect(plan.command).toContain('mousemove 0 767 ')
+        expect(plan.command).toContain('mousemove 1023 3 ')
         expect(plan.label).toBe('Dragged from 0, 767 to 1023, 3')
         expect(plan.pointer).toEqual({ x: 1023, y: 3 })
     })
@@ -268,7 +262,7 @@ describe('computer tool', () => {
     })
 
     it('labels type, key and open_app steps for the strip', async () => {
-        const { run, events, sleeps } = setup()
+        const { run, events, sizeReads } = setup()
         await run({ action: 'type', text: 'hello' })
         await run({ action: 'key', keys: 'ctrl+l' })
         await run({ action: 'open_app', app: 'files' })
@@ -279,7 +273,11 @@ describe('computer tool', () => {
         ])
         expect(events.every((event) => event.x === undefined)).toBe(true)
         // the app gets longer to open before the picture
-        expect(sleeps).toEqual([400, 400, 1500])
+        expect(sizeReads.map((script) => /^_dec_settle (\d+)$/m.exec(script)?.[1])).toEqual([
+            '400',
+            '400',
+            '1500',
+        ])
     })
 
     it('reports a failed action and publishes nothing', async () => {
@@ -293,7 +291,7 @@ describe('computer tool', () => {
     it('reports a screen that cannot start', async () => {
         const tool = createComputerTool({
             sessionId: SESSION,
-            exec: async () => ({ exitCode: 0, output: '' }),
+            exec: fakeScreen().exec,
             readBytes: async () => SHOT_BYTES,
             ensureScreen: async () => {
                 throw new Error('Xvfb did not start')
@@ -382,7 +380,7 @@ describe('any screen size (SZ1-C): scaled screenshots, points scaled back', () =
             size: () => '1024 768\n1024x768 tab 1\n',
         })
         const result = await run({ action: 'left_click', x: 1023, y: 767 })
-        expect(commands[0]).toBe('DISPLAY=:0 timeout 30 xdotool mousemove --sync 1023 767 click 1')
+        expect(commands[0]).toBe('DISPLAY=:0 timeout 30 xdotool mousemove 1023 767 click 1')
         expect(shotCommand(commands)).toContain('import -window root -quality 80 jpeg:')
         expect(result.text).toBe('Clicked at 1023, 767.')
     })
@@ -397,7 +395,7 @@ describe('any screen size (SZ1-C): scaled screenshots, points scaled back', () =
         expect(shotCommand(commands)).toContain('import -window root -resize 1164x800! -quality 80')
 
         const click = await run({ action: 'left_click', x: 582, y: 400 })
-        expect(commands).toContain('DISPLAY=:0 timeout 30 xdotool mousemove --sync 640 440 click 1')
+        expect(commands).toContain('DISPLAY=:0 timeout 30 xdotool mousemove 640 440 click 1')
         expect(click.text).toBe('Clicked at 582, 400. The screen is 1164x800.')
         // the Computer tab draws the pointer in real screen pixels
         expect(events.at(-1)).toMatchObject({
@@ -408,12 +406,10 @@ describe('any screen size (SZ1-C): scaled screenshots, points scaled back', () =
         })
 
         await run({ action: 'left_click', x: 1163, y: 799 })
-        expect(commands).toContain(
-            'DISPLAY=:0 timeout 30 xdotool mousemove --sync 1279 879 click 1'
-        )
+        expect(commands).toContain('DISPLAY=:0 timeout 30 xdotool mousemove 1279 879 click 1')
         // past the edge of the screenshot: the last pixel of the screen
         await run({ action: 'move', x: 5000, y: 5000 })
-        expect(commands).toContain('DISPLAY=:0 timeout 30 xdotool mousemove --sync 1279 879')
+        expect(commands).toContain('DISPLAY=:0 timeout 30 xdotool mousemove 1279 879')
     })
 
     it('1600x1000: the screenshot is 1280x800, a drag maps both ends', async () => {
@@ -423,7 +419,7 @@ describe('any screen size (SZ1-C): scaled screenshots, points scaled back', () =
         })
         const result = await run({ action: 'drag', x: 640, y: 400, to_x: 1279, to_y: 799 })
         expect(commands[0]).toBe(
-            'DISPLAY=:0 timeout 30 xdotool mousemove --sync 800 500 mousedown 1 sleep 0.1 mousemove --sync 1599 999 sleep 0.1 mouseup 1'
+            'DISPLAY=:0 timeout 30 xdotool mousemove 800 500 mousedown 1 sleep 0.1 mousemove 1599 999 sleep 0.1 mouseup 1'
         )
         expect(shotCommand(commands)).toContain('-resize 1280x800!')
         expect(result.text).toBe('Dragged from 640, 400 to 1279, 799. The screen is 1280x800.')
@@ -435,7 +431,7 @@ describe('any screen size (SZ1-C): scaled screenshots, points scaled back', () =
             screenMapFor({ width: 1600, height: 1000 })
         )
         if ('error' in plan) throw new Error(plan.error)
-        expect(plan.command).toContain('mousemove --sync 125 125 click --repeat 3')
+        expect(plan.command).toContain('mousemove 125 125 click --repeat 3')
         expect(plan.pointer).toEqual({ x: 125, y: 125 })
         expect(
             toRealScreenPoint(
@@ -478,7 +474,8 @@ describe('any screen size (SZ1-C): scaled screenshots, points scaled back', () =
         real = ''
         const second = await run({ action: 'screenshot' })
         expect(second.text).toBe('Took a screenshot.')
-        expect(sizeReads).toHaveLength(2)
+        // the first call was made for 1280x800, did nothing, and went again for 1024x768
+        expect(sizeReads).toHaveLength(3)
         expect(commands.filter((command) => command.includes('-resize'))).toEqual([])
     })
 
@@ -519,7 +516,7 @@ describe('any screen size (SZ1-C): scaled screenshots, points scaled back', () =
         expect(result.images).toHaveLength(1)
         // with the new screenshot seen, the next point is used
         await run({ action: 'left_click', x: 640, y: 400 })
-        expect(commands).toContain('DISPLAY=:0 timeout 30 xdotool mousemove --sync 800 500 click 1')
+        expect(commands).toContain('DISPLAY=:0 timeout 30 xdotool mousemove 800 500 click 1')
         // typing has no point: a size change does not stop it
         real = '1024 768'
         await run({ action: 'type', text: 'hi' })

@@ -277,11 +277,14 @@ describe('slash menu on Home', () => {
         expect(list().getByText('Pick a model')).not.toBeNull()
         expect(list().getByText('/effort')).not.toBeNull()
         expect(list().getByText('/help')).not.toBeNull()
-        // /plan and /skills work for everyone: the server reads plan first and skills (#632)
         expect(list().getByText('/plan')).not.toBeNull()
-        expect(list().getByText('/skills')).not.toBeNull()
+        expect(list().getByText('/review')).not.toBeNull()
         // session commands are not on Home
-        expect(list().queryByText('/rename')).toBeNull()
+        expect(list().queryByText('/clear')).toBeNull()
+        // a page of the app or a control already in view is not a command
+        for (const name of ['/skills', '/settings', '/mcp', '/docs', '/switch', '/voice']) {
+            expect(list().queryByText(name)).toBeNull()
+        }
         expect(screen.queryByRole('tablist')).toBeNull()
         // a list of commands only needs no group label
         expect(list().queryByText('Commands')).toBeNull()
@@ -293,8 +296,7 @@ describe('slash menu on Home', () => {
 
         type('/mo')
         expect(list().getByText('/model')).not.toBeNull()
-        expect(list().getByText('/memory')).not.toBeNull()
-        expect(list().queryByText('/docs')).toBeNull()
+        expect(list().queryByText('/effort')).toBeNull()
 
         type('/xyz')
         expect(screen.getByText('No commands match')).not.toBeNull()
@@ -369,25 +371,13 @@ describe('slash menu on Home', () => {
         }
     })
 
-    test('/switch with no saved key offers to add one', () => {
-        wrap(<HomeBox />)
-        type('/switch')
-        press('Enter')
-        expect(list().getByText('December credits')).not.toBeNull()
-        fireEvent.click(list().getByText('Add your own key'))
-        expect(screen.getByTestId('location').textContent).toBe('/settings/models')
-    })
-
-    test('/switch with a saved key moves the run to that key and back', () => {
+    test('on a saved key /effort and /model follow that key', () => {
         wrap(<HomeBox />, { keys: true })
-        type('/switch')
-        press('Enter')
-        fireEvent.click(list().getByText('API keys'))
-        expect(useModelSelection.getState()).toMatchObject({
-            source: 'OWN_KEY',
-            model: 'claude-sonnet-5',
-            provider: 'anthropic',
-        })
+        act(() =>
+            useModelSelection
+                .getState()
+                .select({ model: 'claude-sonnet-5', provider: 'anthropic', source: 'OWN_KEY' })
+        )
         // /effort works on a key too: it sets how much the model reasons
         type('/effort')
         press('Enter')
@@ -400,101 +390,57 @@ describe('slash menu on Home', () => {
         expect(list().getByText('gpt-5.6-sol')).not.toBeNull()
     })
 
-    test('a command that opens a page goes there', () => {
-        wrap(<HomeBox />)
-        type('/mcp')
+    test('a command the web does not have shows a note and is not sent', () => {
+        const onSubmit = mock((_prompt: string) => {})
+        wrap(<HomeBox onSubmit={onSubmit} />)
+        for (const name of ['mcp', 'settings', 'voice', 'exit']) {
+            type(`/${name}`)
+            press('Enter')
+            expect(screen.getByText(`No /${name} command. Type /help for the list.`)).not.toBeNull()
+        }
+        expect(onSubmit).not.toHaveBeenCalled()
+        expect(screen.getByTestId('location').textContent).toBe('/')
+
+        // with text after it, it is a normal prompt
+        type('/new idea for the cart')
         press('Enter')
-        expect(screen.getByTestId('location').textContent).toBe('/settings/connections/mcps')
+        expect(onSubmit).toHaveBeenCalledTimes(1)
+    })
+
+    test('/permissions works on Home: the blocked tools belong to the account', async () => {
+        const read = spyOn(profileAPI, 'getToolDenyRules').mockResolvedValue({
+            rules: ['web_search'],
+        } as never)
+        const save = spyOn(profileAPI, 'updateToolDenyRules').mockResolvedValue({} as never)
+        const onSubmit = mock((_prompt: string) => {})
+        wrap(<HomeBox onSubmit={onSubmit} />)
+        type('/')
+        expect(list().getByText('/permissions')).not.toBeNull()
+
+        // no rule: the list of blocked tools
+        type('/permissions ')
+        press('Enter')
+        expect(await screen.findByText('web_search')).not.toBeNull()
+        press('Escape')
+
+        // a rule after the name blocks that tool
+        type('/permissions bash: rm*')
+        press('Enter')
+        await waitFor(() => expect(save).toHaveBeenCalledWith(['web_search', 'bash: rm*']))
+        expect(onSubmit).not.toHaveBeenCalled()
+        read.mockRestore()
+        save.mockRestore()
     })
 
     test('/help opens the help panel', () => {
         wrap(<HomeBox />)
         type('/help')
         press('Enter')
-        expect(screen.getByText('Check your setup')).not.toBeNull()
+        expect(screen.getByText('Review a pull request')).not.toBeNull()
+        expect(screen.queryByText('Check your setup')).toBeNull()
 
         fireEvent.click(screen.getByRole('tab', { name: 'Shortcuts' }))
         expect(screen.getByText('Ctrl K')).not.toBeNull()
-    })
-
-    test('/check shows the one answer from the server', async () => {
-        const check = spyOn(sessionAPI, 'getCheck').mockResolvedValue({
-            github: { connected: true, appInstalled: true, accounts: ['acme'] },
-            gitlab: { connected: false, username: null },
-            credits: { balanceInCents: 1250, enoughToStart: true },
-            keys: [],
-            machine: null,
-        })
-        wrap(<HomeBox />)
-        type('/check')
-        press('Enter')
-        expect(list().getByText('GitHub')).not.toBeNull()
-        expect(await list().findByText('Connected')).not.toBeNull()
-        expect(list().getByText('$12.50')).not.toBeNull()
-        expect(list().getByText('None saved')).not.toBeNull()
-        // an answer with no MCP servers in it adds no rows
-        expect(list().queryByText(/^MCP:/)).toBeNull()
-        check.mockRestore()
-    })
-
-    test('/check lists the MCP servers that are turned on, with what the last session found', async () => {
-        const check = spyOn(sessionAPI, 'getCheck').mockResolvedValue({
-            github: { connected: true, appInstalled: true, accounts: ['acme'] },
-            gitlab: { connected: false, username: null },
-            credits: { balanceInCents: 1250, enoughToStart: true },
-            keys: [],
-            machine: null,
-            mcpServers: [
-                {
-                    name: 'linear',
-                    enabled: true,
-                    status: 'connected',
-                    lastError: null,
-                    toolCount: 12,
-                    checkedAt: '2026-11-25T10:00:00.000Z',
-                },
-                {
-                    name: 'sentry',
-                    enabled: true,
-                    status: 'error',
-                    lastError: 'HTTP 401',
-                    toolCount: 0,
-                    checkedAt: '2026-11-25T10:00:00.000Z',
-                },
-                {
-                    name: 'notion',
-                    enabled: true,
-                    status: 'unknown',
-                    lastError: null,
-                    toolCount: 0,
-                    checkedAt: null,
-                },
-                {
-                    name: 'old-wiki',
-                    enabled: false,
-                    status: 'unknown',
-                    lastError: null,
-                    toolCount: 0,
-                    checkedAt: null,
-                },
-            ],
-        })
-        wrap(<HomeBox />)
-        type('/check')
-        press('Enter')
-
-        const row = async (label: string) =>
-            (await list().findByText(label)).closest('[role="option"]') as HTMLElement
-        expect((await row('MCP: linear')).textContent).toContain('Connected · 12 tools')
-        expect((await row('MCP: sentry')).textContent).toContain('HTTP 401')
-        expect((await row('MCP: notion')).textContent).toContain('Not used yet')
-        // a server that is turned off is not part of a session
-        expect(list().queryByText('MCP: old-wiki')).toBeNull()
-
-        // a server with an error opens the MCP servers page
-        fireEvent.click(list().getByText('MCP: sentry'))
-        expect(screen.getByTestId('location').textContent).toBe('/settings/connections/mcps')
-        check.mockRestore()
     })
 
     test('/review with a link starts a review session that opens no pull request', () => {
@@ -529,14 +475,14 @@ describe('slash menu on Home', () => {
         expect(box().value).toBe('')
         expect(screen.getByText('/model')).not.toBeNull()
         // home has no session commands
-        expect(screen.queryByText('/rename')).toBeNull()
+        expect(screen.queryByText('/clear')).toBeNull()
 
         // a short fixed list: no search box
         expect(screen.queryByLabelText('Search commands')).toBeNull()
 
         // a pick runs the command and closes the + menu
-        fireEvent.click(screen.getByText('/mcp'))
-        expect(screen.getByTestId('location').textContent).toBe('/settings/connections/mcps')
+        fireEvent.click(screen.getByText('/plan'))
+        expect(usePromptConfig.getState().values.planFirst).toBe(true)
         expect(screen.queryByText('Upload attachment')).toBeNull()
     })
 
@@ -574,7 +520,7 @@ describe('slash menu on Home', () => {
     test('signed out: the menu opens and a pick opens sign-up', () => {
         const onOpenAuth = mock(() => {})
         wrap(<HomeBox isAuthenticated={false} onOpenAuth={onOpenAuth} />)
-        type('/mcp')
+        type('/model')
         press('Enter')
         expect(onOpenAuth).toHaveBeenCalledTimes(1)
         expect(screen.getByTestId('location').textContent).toBe('/')
@@ -618,9 +564,7 @@ describe('skills and MCP servers from the server', () => {
         expect(list().queryByText('/pr-summary')).toBeNull()
         expect(get).toHaveBeenCalledTimes(1)
 
-        // /skills lists the same skills, and a pick adds a chip
-        type('/skills')
-        press('Enter')
+        // a pick in the list adds a chip
         fireEvent.click(list().getByText('/ship-notes'))
         expect(screen.getByLabelText('Remove /ship-notes')).not.toBeNull()
     })
@@ -880,10 +824,35 @@ describe('slash menu in a session', () => {
     test('lists the session commands', () => {
         wrap(<SessionBox />)
         type('/')
-        expect(list().getByText('/rename')).not.toBeNull()
-        expect(list().getByText('/diff')).not.toBeNull()
-        expect(list().getByText('/tasks')).not.toBeNull()
-        expect(list().queryByText('/exit')).toBeNull()
+        const names = Array.from(list().getAllByRole('option')).map(
+            (row) => row.textContent?.match(/^\/[a-z]+/)?.[0]
+        )
+        // 12 commands: what changes the run, then the session, then rules, then help
+        expect(names).toEqual([
+            '/plan',
+            '/effort',
+            '/model',
+            '/btw',
+            '/context',
+            '/compact',
+            '/clear',
+            '/rewind',
+            '/fork',
+            '/learn',
+            '/permissions',
+            '/help',
+        ])
+    })
+
+    test('a command with a button on the screen is not sent to the agent', () => {
+        const onSubmit = mock(() => {})
+        wrap(<SessionBox onSubmit={onSubmit} />)
+        for (const name of ['diff', 'rename', 'tasks', 'usage', 'copy', 'resume']) {
+            type(`/${name}`)
+            press('Enter')
+            expect(screen.getByText(`No /${name} command. Type /help for the list.`)).not.toBeNull()
+        }
+        expect(onSubmit).not.toHaveBeenCalled()
     })
 
     test('/plan <goal> sends only the goal, planned first, and the next message is normal', async () => {
@@ -938,40 +907,6 @@ describe('slash menu in a session', () => {
         press('Escape')
         await act(async () => answer({ answer: 'Because.' }))
         expect(screen.queryByText('Because.')).toBeNull()
-        useAppStore.setState({ activeProjectId: null })
-    })
-
-    test('/rename with a title renames the session and is not sent as a prompt', async () => {
-        const rename = spyOn(sessionAPI, 'renameSession').mockResolvedValue({} as never)
-        const onSubmit = mock(() => {})
-        useAppStore.setState({ activeProjectId: 'session-1' })
-        wrap(<SessionBox onSubmit={onSubmit} />)
-
-        type('/rename Billing webhooks')
-        press('Enter')
-
-        expect(rename).toHaveBeenCalledWith('session-1', 'Billing webhooks')
-        expect(onSubmit).not.toHaveBeenCalled()
-        expect(await screen.findByText('Session renamed.')).not.toBeNull()
-        useAppStore.setState({ activeProjectId: null })
-    })
-
-    test('/usage shows the totals of the session from the server', async () => {
-        useAppStore.setState({ activeProjectId: 'session-1' })
-        const usage = spyOn(sessionAPI, 'getSessionUsage').mockResolvedValue({
-            inputTokens: 80_000,
-            outputTokens: 4_000,
-            totalTokens: 84_000,
-            costInCents: 31,
-            byModel: [],
-        })
-        wrap(<SessionBox />)
-        type('/usage')
-        press('Enter')
-        expect(await screen.findByText('84k')).not.toBeNull()
-        expect(screen.getByText('$0.31')).not.toBeNull()
-        expect(usage).toHaveBeenCalledWith('session-1')
-        usage.mockRestore()
         useAppStore.setState({ activeProjectId: null })
     })
 

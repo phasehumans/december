@@ -19,8 +19,6 @@ export const saveCredentialSchema = z
             .min(1, 'api key is required')
             .max(MAX_KEY_LENGTH, 'api key is too long')
             .regex(/^[\t\n\r\x20-\x7E]+$/, 'api key has characters that are not allowed'),
-        baseUrl: z.string().trim().max(2048).optional(),
-        protocol: z.enum(['openai', 'anthropic']).optional(),
     })
     .strict()
 

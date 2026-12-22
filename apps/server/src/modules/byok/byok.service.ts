@@ -1,10 +1,4 @@
-import {
-    BYOK_PROVIDERS,
-    ByokError,
-    encodeCustomCredential,
-    normalizeByokKey,
-} from '@december/providers'
-import { checkMcpUrl } from '@december/shared'
+import { BYOK_PROVIDERS, ByokError, isByokProvider, normalizeByokKey } from '@december/providers'
 import { decryptText, encryptText } from '@december/shared/crypto'
 
 import { env } from '../../env'
@@ -90,7 +84,10 @@ const refreshCredentialInBackground = async (data: RefreshCredential) => {
 
 const listCredentials = async (data: ListCredentials) => {
     const { userId } = data
-    const rows = await byokRepository.findCredentialsByUser(userId)
+    // a key saved for a provider December no longer offers (the old custom provider) stays hidden
+    const rows = (await byokRepository.findCredentialsByUser(userId)).filter((row) =>
+        isByokProvider(row.provider)
+    )
     if (process.env.NODE_ENV !== 'test') {
         const now = Date.now()
         for (const row of rows) {
@@ -103,27 +100,13 @@ const listCredentials = async (data: ListCredentials) => {
 }
 
 const saveCredential = async (data: SaveCredential) => {
-    const { userId, provider, apiKey, baseUrl, protocol } = data
+    const { userId, provider, apiKey } = data
 
     if (provider !== 'vertex' && /\s/.test(apiKey.trim())) {
         throw new AppError('api key has characters that are not allowed', 400)
     }
 
-    let rawCredential = apiKey
-    if (provider === 'custom') {
-        if (!baseUrl) {
-            throw new AppError('enter a base url for a custom provider', 400)
-        }
-        const checked = checkMcpUrl(baseUrl)
-        if (checked.ok === false) {
-            throw new AppError(`base url is not allowed: ${checked.reason}`, 400)
-        }
-        rawCredential = encodeCustomCredential({
-            apiKey: apiKey.trim(),
-            baseUrl: checked.url.href.replace(/\/+$/, ''),
-            protocol: protocol === 'anthropic' ? 'anthropic' : 'openai',
-        })
-    }
+    const rawCredential = apiKey
 
     let key: string
     try {
@@ -201,6 +184,10 @@ const deleteCredential = async (data: DeleteCredential) => {
 const assertOwnKeyUsable = async (data: AssertOwnKeyUsable) => {
     const { userId, provider } = data
     if (!provider) throw new AppError('choose a provider for your own key', 400)
+    // a provider December no longer offers (the old custom provider) cannot run
+    if (!isByokProvider(provider)) {
+        throw new AppError(`${provider} is not a supported provider, pick another one`, 400)
+    }
     const credential = await byokRepository.findCredentialSummary(userId, provider)
     if (!credential) {
         throw new AppError(`add your ${providerName(provider)} key in settings first`, 400)

@@ -5,7 +5,6 @@ import { azureBaseURL, parseAzureCredential } from './providers/azure.ts'
 import { bedrockModelsURL, parseBedrockCredential } from './providers/bedrock.ts'
 import { cloudflareBaseURL, parseCloudflareCredential } from './providers/cloudflare.ts'
 import { COPILOT_CLIENT_HEADERS } from './providers/copilot.ts'
-import { parseCustomCredential } from './providers/custom.ts'
 import { DYNAMIC_ENDPOINTS } from './providers/dynamic-registry.ts'
 import { normalizeOllamaBaseUrl } from './providers/ollama.ts'
 import { getVertexAccessToken, parseVertexCredential, vertexModelsURL } from './providers/vertex.ts'
@@ -383,36 +382,6 @@ function buildModelsRequest(
                 'x-api-key': apiKey,
             },
             parser: 'anthropic',
-        }
-    }
-
-    if (normalized === 'custom') {
-        try {
-            const cred = parseCustomCredential(apiKey)
-            const clean = stripSlash(cred.baseUrl)
-            if (cred.protocol === 'anthropic') {
-                const url = clean.endsWith('/v1') ? `${clean}/models` : `${clean}/v1/models`
-                return {
-                    url,
-                    method: 'GET',
-                    headers: {
-                        ...headers,
-                        'anthropic-version': '2023-06-01',
-                        'x-api-key': cred.apiKey,
-                    },
-                    parser: 'anthropic',
-                }
-            }
-            const url = /\/v\d+(\/|$)/.test(clean) ? `${clean}/models` : `${clean}/v1/models`
-            return {
-                url,
-                method: 'GET',
-                headers: { ...headers, ...bearerAuth(cred.apiKey) },
-                parser: 'openai',
-            }
-        } catch {
-            // Intentionally swallowed: invalid custom credential
-            return null
         }
     }
 
