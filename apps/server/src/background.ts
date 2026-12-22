@@ -83,8 +83,8 @@ const sweepWorker = new Worker(
             await deletePrefix('exports/').catch((err) => {
                 console.error('[Background] Failed to delete old data export files:', err)
             })
-            // archive (not delete) the old sessions of users who set "archive after" (#637).
-            // it keeps updatedAt, so the delete below still counts from the last real update
+            // archive (not delete) the sessions with no change for the "archive after" days of
+            // their user (#637). it sets archivedAt, and the delete below counts 30 days from it
             await settingService
                 .archiveInactiveSessions({})
                 .then((result) => {

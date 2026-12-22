@@ -314,6 +314,14 @@ describe('Billing Service - Unit Tests', () => {
             const originalFindTx = billingRepository.findWalletTransactionByOrderId
             const originalVerifyUpdate = billingRepository.verifyAndUpdateWalletTransaction
             const originalSendNotif = notificationService.sendNotificationToUser
+            // razorpay has the payment captured: verify asks it before the credit (#653)
+            const originalFetchPayment = razorpay.payments.fetch
+            razorpay.payments.fetch = (async () => ({
+                order_id: orderId,
+                amount: 190520,
+                currency: 'INR',
+                status: 'captured',
+            })) as any
 
             billingRepository.findWalletTransactionByOrderId = (async () => ({
                 id: 'tx-1',
@@ -351,6 +359,7 @@ describe('Billing Service - Unit Tests', () => {
                 billingRepository.findWalletTransactionByOrderId = originalFindTx
                 billingRepository.verifyAndUpdateWalletTransaction = originalVerifyUpdate
                 notificationService.sendNotificationToUser = originalSendNotif
+                razorpay.payments.fetch = originalFetchPayment
             }
         })
 
@@ -368,6 +377,14 @@ describe('Billing Service - Unit Tests', () => {
             const originalFindTx = billingRepository.findWalletTransactionByOrderId
             const originalVerifyUpdate = billingRepository.verifyAndUpdateWalletTransaction
             const originalSendNotif = notificationService.sendNotificationToUser
+            // razorpay has the payment captured: verify asks it before the credit (#653)
+            const originalFetchPayment = razorpay.payments.fetch
+            razorpay.payments.fetch = (async () => ({
+                order_id: orderId,
+                amount: 190520,
+                currency: 'INR',
+                status: 'captured',
+            })) as any
 
             billingRepository.findWalletTransactionByOrderId = (async () => ({
                 id: 'tx-failed',
@@ -405,6 +422,7 @@ describe('Billing Service - Unit Tests', () => {
                 billingRepository.findWalletTransactionByOrderId = originalFindTx
                 billingRepository.verifyAndUpdateWalletTransaction = originalVerifyUpdate
                 notificationService.sendNotificationToUser = originalSendNotif
+                razorpay.payments.fetch = originalFetchPayment
             }
         })
     })

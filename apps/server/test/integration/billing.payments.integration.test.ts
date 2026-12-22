@@ -9,15 +9,18 @@ import { razorpay } from '../../src/config/razorpay'
 import { billingRepository } from '../../src/modules/billing/billing.repository'
 import { notificationService } from '../../src/modules/notification/notification.service'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
+import { fakeRazorpayPayments } from '../support/razorpay-payments'
 
 // money paths of billing: the order, verify and the webhook racing each other, the payments
-// list, strict bodies and bounds. razorpay is never called: orders.create is stubbed.
+// list, strict bodies and bounds. razorpay is never called: orders.create is stubbed, and
+// razorpayPayments holds what razorpay has for a payment id.
 
 const KEY_SECRET = 'payments_test_key_secret'
 const WEBHOOK_SECRET = 'payments_test_webhook_secret'
 const stamp = Date.now()
 const userIds: string[] = []
 const redeemCodeIds: string[] = []
+let razorpayPayments: ReturnType<typeof fakeRazorpayPayments>
 
 const api = (token?: string) => {
     const withAuth = (req: request.Test) => {
@@ -109,9 +112,11 @@ beforeAll(() => {
     process.env.RAZORPAY_KEY_ID = 'rzp_test_payments'
     process.env.RAZORPAY_KEY_SECRET = KEY_SECRET
     process.env.RAZORPAY_WEBHOOK_SECRET = WEBHOOK_SECRET
+    razorpayPayments = fakeRazorpayPayments()
 })
 
 afterAll(async () => {
+    razorpayPayments.restore()
     process.env.RAZORPAY_KEY_ID = originalEnv.keyId
     process.env.RAZORPAY_KEY_SECRET = originalEnv.keySecret
     process.env.RAZORPAY_WEBHOOK_SECRET = originalEnv.webhookSecret
@@ -281,6 +286,7 @@ describe('POST /billing/wallet/verify/razorpay', () => {
     it('credits the amount of the saved order, never a value from the client', async () => {
         const user = await newUser('verify-amount')
         const orderId = await pendingOrder(user.userId, 700)
+        razorpayPayments.set('pay_amount', { orderId })
         const res = await api(user.token).post('/billing/wallet/verify/razorpay', {
             razorpay_order_id: orderId,
             razorpay_payment_id: 'pay_amount',
@@ -293,6 +299,7 @@ describe('POST /billing/wallet/verify/razorpay', () => {
     it('the same payment sent five times at once adds the credit one time', async () => {
         const user = await newUser('verify-replay')
         const orderId = await pendingOrder(user.userId, 1000)
+        razorpayPayments.set('pay_replay', { orderId })
         const body = {
             razorpay_order_id: orderId,
             razorpay_payment_id: 'pay_replay',
@@ -323,10 +330,145 @@ describe('POST /billing/wallet/verify/razorpay', () => {
     })
 })
 
+describe('verify asks razorpay if the payment is captured (#653)', () => {
+    let count = 0
+    /** a pending order, a payment id of its own, and the body the browser sends after checkout */
+    const checkout = async (name: string, amountInCents = 1000) => {
+        count += 1
+        const user = await newUser(`capture-${name}-${count}`)
+        const orderId = await pendingOrder(user.userId, amountInCents)
+        const paymentId = `pay_capture_${stamp}_${count}`
+        const verify = () =>
+            api(user.token).post('/billing/wallet/verify/razorpay', {
+                razorpay_order_id: orderId,
+                razorpay_payment_id: paymentId,
+                razorpay_signature: orderSignature(orderId, paymentId),
+            })
+        return { user, orderId, paymentId, verify }
+    }
+
+    it('a captured payment adds the credit and is not captured again', async () => {
+        const { user, orderId, paymentId, verify } = await checkout('captured')
+        razorpayPayments.set(paymentId, { orderId })
+        razorpayPayments.capture.mockClear()
+
+        const res = await verify()
+        expect(res.status).toBe(200)
+        expect(res.body.data.newBalance).toBe(1000)
+        expect(razorpayPayments.capture).not.toHaveBeenCalled()
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+
+    it('an authorized payment is captured for the amount of the order, then the credit is added', async () => {
+        const { user, orderId, paymentId, verify } = await checkout('authorized')
+        razorpayPayments.set(paymentId, { orderId, status: 'authorized' })
+        razorpayPayments.capture.mockClear()
+
+        const res = await verify()
+        expect(res.status).toBe(200)
+        expect(razorpayPayments.capture.mock.calls).toEqual([[paymentId, 1000 * 92.68, 'INR']])
+        expect((await transactionOf(orderId))?.status).toBe('SUCCESS')
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+
+    it('an authorized payment that razorpay does not capture adds nothing, and the webhook pays it later', async () => {
+        const { user, orderId, paymentId, verify } = await checkout('not-captured')
+        razorpayPayments.set(paymentId, { orderId, status: 'authorized', onCapture: 'refused' })
+
+        const res = await verify()
+        expect(res.status).toBe(409)
+        expect(res.body.message).toBe('The payment is not complete yet.')
+        expect((await transactionOf(orderId))?.status).toBe('PENDING')
+        expect(await balanceOf(user.userId)).toBe(0)
+
+        // a second verify of the same payment is no way around it
+        expect((await verify()).status).toBe(409)
+        expect(await balanceOf(user.userId)).toBe(0)
+
+        const webhook = await sendWebhook(captured(orderId, paymentId))
+        expect(webhook.body.data.status).toBe('processed')
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+
+    it('a capture call that lost to the auto-capture of razorpay still adds the credit', async () => {
+        const { user, orderId, paymentId, verify } = await checkout('raced')
+        razorpayPayments.set(paymentId, { orderId, status: 'authorized', onCapture: 'raced' })
+
+        const res = await verify()
+        expect(res.status).toBe(200)
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+
+    it('a failed, refunded or not paid payment adds nothing', async () => {
+        for (const status of ['failed', 'refunded', 'created'] as const) {
+            const { user, orderId, paymentId, verify } = await checkout(status)
+            razorpayPayments.set(paymentId, { orderId, status })
+            razorpayPayments.capture.mockClear()
+
+            const res = await verify()
+            expect(res.status).toBe(409)
+            expect(razorpayPayments.capture).not.toHaveBeenCalled()
+            expect((await transactionOf(orderId))?.status).toBe('PENDING')
+            expect(await balanceOf(user.userId)).toBe(0)
+        }
+    })
+
+    it('refuses a payment that razorpay has for another order, another amount or another currency', async () => {
+        for (const wrong of [
+            { orderId: 'order_of_somebody_else' },
+            { amount: 100 },
+            { currency: 'USD' },
+        ]) {
+            const { user, orderId, paymentId, verify } = await checkout('mismatch')
+            razorpayPayments.set(paymentId, { orderId, ...wrong })
+
+            const res = await verify()
+            expect(res.status).toBe(400)
+            expect((await transactionOf(orderId))?.status).toBe('PENDING')
+            expect(await balanceOf(user.userId)).toBe(0)
+        }
+    })
+
+    it('adds nothing when razorpay cannot be reached or does not know the payment', async () => {
+        const unknown = await checkout('unknown')
+        expect((await unknown.verify()).status).toBe(502)
+        expect(await balanceOf(unknown.user.userId)).toBe(0)
+
+        const { user, orderId, paymentId, verify } = await checkout('down')
+        razorpayPayments.set(paymentId, { orderId })
+        razorpayPayments.setDown(true)
+        try {
+            const res = await verify()
+            expect(res.status).toBe(502)
+            expect((await transactionOf(orderId))?.status).toBe('PENDING')
+            expect(await balanceOf(user.userId)).toBe(0)
+        } finally {
+            razorpayPayments.setDown(false)
+        }
+        // the same request goes through when razorpay is back
+        expect((await verify()).status).toBe(200)
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+
+    it('a paid order is answered with no call to razorpay', async () => {
+        const { user, orderId, paymentId, verify } = await checkout('paid-before')
+        razorpayPayments.set(paymentId, { orderId })
+        expect((await verify()).status).toBe(200)
+        razorpayPayments.fetch.mockClear()
+
+        const again = await verify()
+        expect(again.status).toBe(200)
+        expect(again.body.data.alreadyProcessed).toBe(true)
+        expect(razorpayPayments.fetch).not.toHaveBeenCalled()
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+})
+
 describe('verify and the webhook together', () => {
     it('verify and the captured webhook of one payment at the same time add the credit once', async () => {
         const user = await newUser('race')
         const orderId = await pendingOrder(user.userId, 1500)
+        razorpayPayments.set('pay_race', { orderId })
         const [verify, webhook] = await Promise.all([
             api(user.token).post('/billing/wallet/verify/razorpay', {
                 razorpay_order_id: orderId,
@@ -357,6 +499,7 @@ describe('verify and the webhook together', () => {
     it('a late failed event does not turn a paid order back, so a later capture does not pay twice', async () => {
         const user = await newUser('late-failed')
         const orderId = await pendingOrder(user.userId, 1000)
+        razorpayPayments.set('pay_ok', { orderId })
         await api(user.token).post('/billing/wallet/verify/razorpay', {
             razorpay_order_id: orderId,
             razorpay_payment_id: 'pay_ok',
@@ -398,6 +541,7 @@ describe('the failed event in a race', () => {
     it('a failed event that read the row before verify paid it does not turn it back', async () => {
         const user = await newUser('race-failed')
         const orderId = await pendingOrder(user.userId, 1000)
+        razorpayPayments.set('pay_paid', { orderId })
         // the webhook read the row while it was pending...
         const stale = await transactionOf(orderId)
         // ...then verify paid it

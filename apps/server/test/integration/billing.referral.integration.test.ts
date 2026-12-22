@@ -18,6 +18,7 @@ import {
     createSignedInUser,
     getRandomIP,
 } from '../helpers'
+import { fakeRazorpayPayments } from '../support/razorpay-payments'
 
 // #638 section 3, referrals. the tests read and write through the http routes. razorpay,
 // google and github are replaced at their edge: no call leaves the test.
@@ -25,6 +26,8 @@ import {
 const stamp = Date.now()
 const userIds: string[] = []
 const emails: string[] = []
+// what razorpay has for a payment id: verify asks it if the payment is captured (#653)
+const razorpayPayments = fakeRazorpayPayments()
 
 const email = (name: string) => {
     const address = `referral-${name}-${stamp}@example.com`
@@ -131,8 +134,9 @@ const createOrder = async (token: string, amountInCents = 1000) => {
 }
 
 /** the browser tells the server that the payment went through */
-const verifyPayment = (token: string, order: { orderId: string; paymentId: string }) =>
-    authedPost(token, '/billing/wallet/verify/razorpay', {
+const verifyPayment = (token: string, order: { orderId: string; paymentId: string }) => {
+    razorpayPayments.set(order.paymentId, { orderId: order.orderId })
+    return authedPost(token, '/billing/wallet/verify/razorpay', {
         razorpay_order_id: order.orderId,
         razorpay_payment_id: order.paymentId,
         razorpay_signature: crypto
@@ -140,6 +144,7 @@ const verifyPayment = (token: string, order: { orderId: string; paymentId: strin
             .update(`${order.orderId}|${order.paymentId}`)
             .digest('hex'),
     })
+}
 
 /** razorpay tells the server that the payment went through */
 const sendWebhook = (
@@ -185,6 +190,7 @@ const referralRows = (userId: string) =>
     prisma.walletTransaction.findMany({ where: { userId, provider: 'REFERRAL' } })
 
 afterAll(async () => {
+    razorpayPayments.restore()
     const users = await prisma.user.findMany({
         where: { OR: [{ id: { in: userIds } }, { email: { in: emails } }] },
         select: { id: true },

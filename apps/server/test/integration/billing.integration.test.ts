@@ -6,6 +6,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { razorpay } from '../../src/config/razorpay'
+import { fakeRazorpayPayments } from '../support/razorpay-payments'
 
 describe('Billing Integration Tests', () => {
     let testUserId: string
@@ -15,10 +16,13 @@ describe('Billing Integration Tests', () => {
     let accessToken: string
     let accessTokenB: string
     const razorpaySecret = 'test_razorpay_secret_key_123'
+    // what razorpay has for a payment id: verify asks it if the payment is captured (#653)
+    let razorpayPayments: ReturnType<typeof fakeRazorpayPayments>
 
     beforeAll(async () => {
         process.env.RAZORPAY_KEY_ID = 'rzp_test_key_123'
         process.env.RAZORPAY_KEY_SECRET = razorpaySecret
+        razorpayPayments = fakeRazorpayPayments()
 
         testEmail = `billingtest-${Date.now()}@example.com`
         testEmailB = `billingtest-b-${Date.now()}@example.com`
@@ -64,6 +68,7 @@ describe('Billing Integration Tests', () => {
     })
 
     afterAll(async () => {
+        razorpayPayments.restore()
         for (const uid of [testUserId, testUserBId]) {
             if (uid) {
                 await prisma.notification.deleteMany({ where: { userId: uid } }).catch(() => {
@@ -317,6 +322,8 @@ describe('Billing Integration Tests', () => {
             .update(`${createdOrderId}|${paymentId}`)
             .digest('hex')
 
+        razorpayPayments.set(paymentId, { orderId: createdOrderId })
+
         // this user is the admin here, so the admin's top-up item (A1) lands in the same inbox
         const savedAdmins = process.env.ADMIN_EMAILS
         process.env.ADMIN_EMAILS = testEmail
@@ -406,6 +413,8 @@ describe('Billing Integration Tests', () => {
                 status: 'FAILED',
             },
         })
+
+        razorpayPayments.set(retryPaymentId, { orderId: failedOrderId })
 
         const retrySignature = crypto
             .createHmac('sha256', razorpaySecret)

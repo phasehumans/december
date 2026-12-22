@@ -8,6 +8,7 @@ import app from '../../src/app'
 import { razorpay } from '../../src/config/razorpay'
 import { usageService } from '../../src/modules/usage/usage.service'
 import { cleanupTestUser, getRandomIP } from '../helpers'
+import { fakeRazorpayPayments } from '../support/razorpay-payments'
 
 describe('Usage Module Integration Tests', () => {
     let testUserId: string
@@ -362,6 +363,9 @@ describe('Usage Module Integration Tests', () => {
 
             // Step 2: Verify payment with valid signature
             const paymentId = `e2e_pay_${Date.now()}`
+            // razorpay has the payment captured: verify asks it (#653)
+            const razorpayPayments = fakeRazorpayPayments()
+            razorpayPayments.set(paymentId, { orderId })
             const signature = crypto
                 .createHmac('sha256', razorpaySecret)
                 .update(`${orderId}|${paymentId}`)
@@ -376,6 +380,7 @@ describe('Usage Module Integration Tests', () => {
                     razorpay_signature: signature,
                 })
 
+            razorpayPayments.restore()
             expect(verifyRes.status).toBe(200)
             expect(verifyRes.body.data.success).toBe(true)
             expect(verifyRes.body.data.newBalance).toBe(3000) // 1000 + 2000

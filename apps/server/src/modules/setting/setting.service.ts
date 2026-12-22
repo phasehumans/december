@@ -415,7 +415,8 @@ const updateSandboxSettings = async (data: UpdateSandboxSettings) => {
 
 /**
  * The daily archive job (#637): archives the sessions not updated for archiveAfterDays of
- * their user (1, 7 or 15 days). Pinned sessions and sessions with a running sandbox stay.
+ * their user (1, 7 or 15 days). Pinned sessions and sessions with a running sandbox stay,
+ * and a session that the user unarchived counts its days from the unarchive.
  * The computer of an archived session is deleted after its work is pushed (E1-A); the
  * session and its chat stay.
  */

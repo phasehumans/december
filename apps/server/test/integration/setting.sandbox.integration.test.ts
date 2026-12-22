@@ -15,7 +15,7 @@ describe('sandbox settings (#637)', () => {
     let stranger: { userId: string; token: string }
 
     const as = (token: string) => {
-        const call = (method: 'get' | 'patch' | 'put', path: string) =>
+        const call = (method: 'get' | 'patch' | 'put' | 'post', path: string) =>
             request(app)
                 [method](`/api/v1${path}`)
                 .set('x-forwarded-for', getRandomIP())
@@ -24,6 +24,7 @@ describe('sandbox settings (#637)', () => {
             get: (path: string) => call('get', path),
             patch: (path: string) => call('patch', path),
             put: (path: string) => call('put', path),
+            post: (path: string) => call('post', path),
         }
     }
 
@@ -354,6 +355,50 @@ describe('sandbox settings (#637)', () => {
             await settingService.archiveInactiveSessions({ now })
 
             expect(await archivedTitles(owner.userId)).toEqual(['day 16'])
+        })
+
+        it('does not take back an old session that the user unarchived (#652)', async () => {
+            await as(owner.token).patch('/setting/sandbox').send({ archiveAfterDays: 7 })
+            const archived = { isArchived: true, archivedAt: new Date() }
+            const oneId = await oldSession(owner.userId, 'one', 20, archived)
+            const manyId = await oldSession(owner.userId, 'many', 20, archived)
+            await oldSession(owner.userId, 'untouched', 20)
+
+            const one = await as(owner.token).patch(`/session/${oneId}/unarchive`)
+            const many = await as(owner.token)
+                .post('/session/unarchive')
+                .send({ sessionIds: [manyId] })
+            expect(one.status).toBe(200)
+            expect(many.status).toBe(200)
+
+            // the job runs at the real time: the two were unarchived a moment ago
+            await settingService.archiveInactiveSessions({ now: new Date() })
+
+            expect(await archivedTitles(owner.userId)).toEqual(['untouched'])
+            // the date of the last update stays, so the two keep their place in the list
+            const kept = await prisma.session.findMany({
+                where: { id: { in: [oneId, manyId] } },
+                select: { updatedAt: true, unarchivedAt: true },
+            })
+            for (const session of kept) {
+                expect(session.updatedAt.toISOString()).toBe('2026-11-06T00:00:00.000Z')
+                expect(session.unarchivedAt).toBeInstanceOf(Date)
+            }
+        })
+
+        it('counts the days from the unarchive or the last update, the later one', async () => {
+            await as(owner.token).patch('/setting/sandbox').send({ archiveAfterDays: 7 })
+            const daysAgo = (days: number) => new Date(now.getTime() - days * DAY)
+            // unarchived 8 days ago and not changed since: the 7 days are over
+            await oldSession(owner.userId, 'over', 20, { unarchivedAt: daysAgo(8) })
+            // unarchived 6 days ago: one more day
+            await oldSession(owner.userId, 'unarchived 6', 20, { unarchivedAt: daysAgo(6) })
+            // unarchived long ago, changed 3 days ago
+            await oldSession(owner.userId, 'changed 3', 3, { unarchivedAt: daysAgo(20) })
+
+            await settingService.archiveInactiveSessions({ now })
+
+            expect(await archivedTitles(owner.userId)).toEqual(['over'])
         })
     })
 })

@@ -57,6 +57,7 @@ import type {
     AttachReferral,
     SettleReferral,
     CompletePaidTopUp,
+    ConfirmRazorpayCapture,
 } from './billing.types'
 
 // what the user sees about their request: never the form answers of another account
@@ -219,6 +220,61 @@ const completePaidTopUp = async (data: CompletePaidTopUp) => {
     return { alreadyProcessed: false, user: result.user }
 }
 
+/**
+ * Verify adds credits only for money razorpay has taken (#653). The checkout signature says
+ * that the payment belongs to the order, not that it is captured: with manual capture in the
+ * razorpay account a payment stays "authorized", and razorpay refunds it after some days.
+ * An authorized payment is captured here, so verify does not depend on that setting.
+ * A payment that is not captured throws: the order stays as it is, and the webhook adds
+ * the credit if the capture comes later.
+ */
+const confirmRazorpayCapture = async (data: ConfirmRazorpayCapture) => {
+    const { orderId, paymentId, amountInPaise } = data
+
+    const payment = await razorpay.payments.fetch(paymentId).catch((err: unknown) => {
+        console.error('[Razorpay Verify Error]: payment fetch failed:', err)
+        throw new AppError('Could not confirm the payment with Razorpay.', 502)
+    })
+
+    if (payment.order_id !== orderId) {
+        throw new AppError('payment does not belong to this order', 400)
+    }
+    if (
+        payment.currency !== 'INR' ||
+        (amountInPaise !== null && Number(payment.amount) !== amountInPaise)
+    ) {
+        console.error('[Razorpay Verify Error]: amount mismatch for orderId:', orderId)
+        throw new AppError('payment amount does not match the order', 400)
+    }
+
+    if (payment.status === 'captured') return
+    if (payment.status !== 'authorized') {
+        // created, failed or refunded: there is no money to add credits for
+        throw new AppError('The payment did not go through.', 409)
+    }
+
+    try {
+        const captured = await razorpay.payments.capture(
+            paymentId,
+            payment.amount,
+            payment.currency
+        )
+        if (captured.status === 'captured') return
+    } catch (err) {
+        // razorpay's own auto-capture can take the payment first, and then this call fails:
+        // the state razorpay has now decides
+        try {
+            const latest = await razorpay.payments.fetch(paymentId)
+            if (latest.status === 'captured') return
+        } catch (fetchErr) {
+            console.error('[Razorpay Verify Error]: payment fetch after capture failed:', fetchErr)
+        }
+        console.error('[Razorpay Verify Error]: capture failed:', err)
+    }
+
+    throw new AppError('The payment is not complete yet.', 409)
+}
+
 const verifyRazorpayPayment = async (data: VerifyRazorpayPayment) => {
     const { userId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = data
 
@@ -243,6 +299,17 @@ const verifyRazorpayPayment = async (data: VerifyRazorpayPayment) => {
 
     if (!transaction.userId || transaction.userId !== userId) {
         throw new AppError('unauthorized to verify this transaction', 403)
+    }
+
+    // a paid order needs no second look at razorpay: the credit is in the wallet
+    if (transaction.status !== 'SUCCESS') {
+        const savedPaise = (transaction.metadata as { amountInPaise?: unknown } | null)
+            ?.amountInPaise
+        await confirmRazorpayCapture({
+            orderId: razorpay_order_id,
+            paymentId: razorpay_payment_id,
+            amountInPaise: typeof savedPaise === 'number' ? savedPaise : null,
+        })
     }
 
     const { alreadyProcessed, user: paidUser } = await completePaidTopUp({

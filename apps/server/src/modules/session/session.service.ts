@@ -1044,6 +1044,8 @@ const unarchiveSession = async (data: UnarchiveSession) => {
     const updated = await sessionRepository.updateSession(sessionId, userId, {
         isArchived: false,
         archivedAt: null,
+        // "archive after" counts from here, so the daily archive does not take it back
+        unarchivedAt: new Date(),
         updatedAt: existing.updatedAt,
     })
     await invalidateUserRecentSessions(userId)

@@ -270,6 +270,9 @@ model Session {
   isArchived           Boolean        @default(false)
   // when the session was archived; the daily sweep deletes it SESSION_DELETE_DAYS later
   archivedAt           DateTime?
+  // when the user last unarchived the session; "archive after" counts from this date or
+  // from updatedAt, the later of the two, so the daily archive does not take it back at once
+  unarchivedAt         DateTime?
   tags                 String[]
   githubLastSyncedAt   DateTime?
   githubRepoName       String?

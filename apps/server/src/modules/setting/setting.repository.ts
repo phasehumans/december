@@ -164,7 +164,8 @@ async function updateSandboxSettings(
 
 /**
  * Archives the sessions that were not updated for archiveAfterDays of their user, are not
- * pinned and have no sandbox that runs or starts. Returns the archived sessions.
+ * pinned and have no sandbox that runs or starts. A session that the user unarchived counts
+ * from the unarchive, when that is later than its last update. Returns the archived sessions.
  */
 async function archiveInactiveSessions(now: Date) {
     // raw SQL, like the other archive paths: updatedAt stays, so the list order does not
@@ -186,6 +187,10 @@ async function archiveInactiveSessions(now: Date) {
             AND s."pinnedAt" IS NULL
             AND (s."sandboxStatus" IS NULL OR s."sandboxStatus" NOT IN ('RUNNING', 'STARTING'))
             AND s."updatedAt" < ${now}::timestamp - (u."archiveAfterDays" * INTERVAL '1 day')
+            AND (
+                s."unarchivedAt" IS NULL
+                OR s."unarchivedAt" < ${now}::timestamp - (u."archiveAfterDays" * INTERVAL '1 day')
+            )
         RETURNING s."id", s."userId", s."vmId", s."sandboxStatus"::text AS "sandboxStatus",
             s."vmStatus"::text AS "vmStatus"`
 }

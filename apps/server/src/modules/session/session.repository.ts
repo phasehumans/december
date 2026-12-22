@@ -541,8 +541,10 @@ export async function unarchiveSessions(
         const changed = rows.map((row) => row.id)
         if (changed.length === 0) return changed
 
-        // raw SQL keeps updatedAt, so undo puts the sessions back where they were
-        await tx.$executeRaw`UPDATE "Session" SET "isArchived" = false, "archivedAt" = NULL WHERE "userId" = ${userId} AND "id" = ANY(${changed})`
+        // raw SQL keeps updatedAt, so undo puts the sessions back where they were.
+        // unarchivedAt: "archive after" counts from here, so the daily archive does not
+        // take the sessions back
+        await tx.$executeRaw`UPDATE "Session" SET "isArchived" = false, "archivedAt" = NULL, "unarchivedAt" = NOW() WHERE "userId" = ${userId} AND "id" = ANY(${changed})`
 
         const restore = pins.filter((pin) => changed.includes(pin.sessionId))
         if (restore.length > 0) {

@@ -263,6 +263,14 @@ export type CompletePaidTopUp = {
     source: string
 }
 
+/** the payment verify asks razorpay about, before any credit is added (#653) */
+export type ConfirmRazorpayCapture = {
+    orderId: string
+    paymentId: string
+    // the paise of the saved order. null for a row with no saved amount: no amount check
+    amountInPaise: number | null
+}
+
 export type PayReferral = {
     inviteeId: string
     amountInCents: number
