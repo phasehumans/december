@@ -122,8 +122,6 @@ export type FindInstallationOwner = {
     accountId?: string
     accountType?: string
     senderId?: string
-    /** the member who asked for the install an owner then approved (B3) */
-    requesterId?: string
 }
 
 export type ToLocalCallbackUrl = {

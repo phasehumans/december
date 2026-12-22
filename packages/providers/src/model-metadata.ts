@@ -182,6 +182,12 @@ export function modelReadsImages(model: string, provider?: string): boolean {
 }
 
 /**
+ * Hosts that state a window larger than the model's own (poe: 1065535 for gemini-2.5-pro).
+ * Their window counts when the provider is known, not when it is unknown.
+ */
+const OWN_WINDOW_HOSTS = new Set(['poe'])
+
+/**
  * The context window models.dev gives for this id when the provider is unknown: the largest
  * any provider lists, since a request that is too long is compacted and sent again.
  */
@@ -189,7 +195,8 @@ export function findMetadataContextWindow(model: string): number | undefined {
     if (!model) return undefined
     const id = model.toLowerCase().trim()
     let largest = 0
-    for (const entries of Object.values(PROVIDERS)) {
+    for (const [provider, entries] of Object.entries(PROVIDERS)) {
+        if (OWN_WINDOW_HOSTS.has(provider)) continue
         const entry = entries[id]
         if (entry && entry[1] > largest) largest = entry[1]
     }

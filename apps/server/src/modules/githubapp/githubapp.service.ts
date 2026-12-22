@@ -425,21 +425,18 @@ const listUserInstalls = async (data: ListUserInstalls) => {
 }
 
 const findInstallationOwner = async (data: FindInstallationOwner): Promise<string | null> => {
-    const { accountId, accountType, senderId, requesterId } = data
+    const { accountId, accountType, senderId } = data
 
     if (accountType === 'User' && accountId) {
         const owner = await githubAppRepository.findUserIdByGithubId(accountId)
         if (owner) return owner
     }
 
-    if (senderId) {
-        const sender = await githubAppRepository.findUserIdByGithubId(senderId)
-        if (sender) return sender
-    }
-
-    // B3: an owner approved the install a member asked for. The owner is the sender; the
-    // member who asked is the one who wants December
-    return requesterId ? githubAppRepository.findUserIdByGithubId(requesterId) : null
+    // B3: an install an owner approved for a member stays unlinked when the owner has no
+    // December account. The member links it by connecting GitHub, which checks that the
+    // member may use it (S3); the requester alone does not prove that
+    if (senderId) return githubAppRepository.findUserIdByGithubId(senderId)
+    return null
 }
 
 /** B4: the account of an install got a new name on github */

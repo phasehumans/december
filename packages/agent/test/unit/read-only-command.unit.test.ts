@@ -37,6 +37,12 @@ describe('isReadOnlyCommand (F6)', () => {
         'git -c core.pager=x log',
         'git diff --output=a.txt',
         'git grep -Ovim x',
+        // a bundle or a start of a long option that git and gnu tail accept
+        'git grep -iOtouch foo',
+        'git diff --outp=a.txt',
+        'git log --out=x',
+        'tail --fo log',
+        'tail -nf log',
         'tail -f log',
         'A=1 ls',
         'xargs rm',

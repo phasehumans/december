@@ -200,11 +200,14 @@ export const resolveSessionGit = async (data: {
     })
     // saved once; a saved name git refuses is replaced (review E2)
     const toSave = saved ? branchToSave({ savedBranch: saved.prBranch, taskBranch }) : null
+    let savedNow = false
     if (toSave) {
-        await prisma.session
+        savedNow = await prisma.session
             .update({ where: { id: sessionId }, data: { prBranch: toSave } })
+            .then(() => true)
             .catch((error: unknown) => {
                 console.warn(`[GIT] could not save the branch of session ${sessionId}:`, error)
+                return false
             })
     }
 
@@ -217,8 +220,10 @@ export const resolveSessionGit = async (data: {
         : null
     return {
         taskBranch,
-        // read before the save above: no earlier start of this session had a branch
-        branchIsNew: saved !== null && !saved.prBranch,
+        // read before the save above: no earlier start of this session had a branch. When
+        // the save failed, an earlier start may have pushed to the same name without saving
+        // it, so the start asks the git host (restoreTaskBranch) as for an old branch
+        branchIsNew: saved !== null && !saved.prBranch && savedNow,
         author: pickCommitAuthor({ commitAuthor: settings.commitAuthor, user }).author,
     }
 }

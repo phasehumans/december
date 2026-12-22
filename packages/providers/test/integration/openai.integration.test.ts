@@ -58,7 +58,9 @@ describe('OpenAI Provider (Integration)', () => {
     })
 
     afterEach(() => {
-        process.env.OPENAI_API_KEY = origEnv
+        // setting undefined would store the text "undefined"
+        if (origEnv === undefined) delete process.env.OPENAI_API_KEY
+        else process.env.OPENAI_API_KEY = origEnv
     })
 
     test('should initialize with correct API key', () => {

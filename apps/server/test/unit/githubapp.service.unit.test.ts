@@ -345,17 +345,16 @@ describe('GitHubApp Service - Unit Tests', () => {
             })
         })
 
-        it('B3: an install an owner approved goes to the member who asked for it', async () => {
-            // the owner (sender 7) has no december account; the member (requester 8) has
+        it('B3: an install an owner approved stays unlinked when the owner has no account', async () => {
+            // the member who asked links it by connecting GitHub, which checks authority (S3)
             await withGithubIds({ '8': 'user-8' }, async () => {
                 expect(
                     await githubAppService.findInstallationOwner({
                         accountId: '9',
                         accountType: 'Organization',
                         senderId: '7',
-                        requesterId: '8',
                     })
-                ).toBe('user-8')
+                ).toBeNull()
             })
             // an owner with a december account keeps it
             await withGithubIds({ '7': 'user-7', '8': 'user-8' }, async () => {
@@ -364,7 +363,6 @@ describe('GitHubApp Service - Unit Tests', () => {
                         accountId: '9',
                         accountType: 'Organization',
                         senderId: '7',
-                        requesterId: '8',
                     })
                 ).toBe('user-7')
             })

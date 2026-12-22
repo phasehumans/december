@@ -184,6 +184,10 @@ const deleteCredential = async (data: DeleteCredential) => {
 const assertOwnKeyUsable = async (data: AssertOwnKeyUsable) => {
     const { userId, provider } = data
     if (!provider) throw new AppError('choose a provider for your own key', 400)
+    // a provider December no longer offers (the old custom provider) cannot run
+    if (!isByokProvider(provider)) {
+        throw new AppError(`${provider} is not a supported provider, pick another one`, 400)
+    }
     const credential = await byokRepository.findCredentialSummary(userId, provider)
     if (!credential) {
         throw new AppError(`add your ${providerName(provider)} key in settings first`, 400)

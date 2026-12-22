@@ -594,7 +594,7 @@ describe('GitHub connection: security and bug fixes (audit 2026-12-22)', () => {
             })
         })
 
-        it('B3: an install an owner approved links to the member who asked', async () => {
+        it('B3: an install an owner approved does not link to the member who asked', async () => {
             const install: FakeInstall = {
                 id: id(13),
                 account: { id: 600_000_000 + n, login: VICTIM_ORG, type: 'Organization' },
@@ -612,8 +612,9 @@ describe('GitHub connection: security and bug fixes (audit 2026-12-22)', () => {
                 requester: { id: VICTIM_GITHUB_ID },
             })
 
+            // the member links it by connecting GitHub, which checks authority (S3)
             expect(res.status).toBe(200)
-            expect((await rowOf(install.id))?.userId).toBe(victim.userId)
+            expect((await rowOf(install.id))?.userId ?? null).toBeNull()
         })
 
         it('B4: a renamed account keeps its install under the new name', async () => {

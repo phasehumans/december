@@ -21,6 +21,7 @@ import {
     needsSnapshot,
     SNAPSHOT_FRESH_MS,
     SNAPSHOT_MAX_AGE_MS,
+    SNAPSHOT_TIDY_COMMAND,
     usableSnapshot,
 } from '../../src/repo-snapshot'
 import { percentile, RUN_TIMING_KEY, runTiming } from '../../src/run-timing'
@@ -395,5 +396,14 @@ describe('run timing (F0)', () => {
     it('gives the middle and the slow end of a list', () => {
         expect(percentile([3, 1, 2], 0.5)).toBe(2)
         expect(percentile([], 0.9)).toBeNull()
+    })
+})
+
+describe('kept image tidy', () => {
+    // a session from the image skips the setup, so files the setup made must stay
+    it('resets tracked files but keeps the untracked files the setup made', () => {
+        expect(SNAPSHOT_TIDY_COMMAND).toContain('git reset -q --hard')
+        expect(SNAPSHOT_TIDY_COMMAND).not.toContain('git clean')
+        expect(SNAPSHOT_TIDY_COMMAND).toContain('>> .git/info/exclude')
     })
 })

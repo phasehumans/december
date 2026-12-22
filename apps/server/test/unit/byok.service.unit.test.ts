@@ -212,6 +212,14 @@ describe('byok service', () => {
             })
         })
 
+        it('refuses a provider december no longer offers, even with a saved key', async () => {
+            await withStubs({ summary: { ...summaryRow(), provider: 'custom' } }, async () => {
+                await expect(
+                    byokService.assertOwnKeyUsable({ userId: 'u1', provider: 'custom' })
+                ).rejects.toThrow('custom is not a supported provider')
+            })
+        })
+
         it('lets any model reach the provider when a key is saved', async () => {
             await withStubs({ summary: summaryRow() }, async () => {
                 const passThrough = await byokService.assertOwnKeyUsable({

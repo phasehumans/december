@@ -25,6 +25,16 @@ import type { RepoRef, RepoSetup } from './repo-setup'
  */
 
 /** an image older than this is made again after the next start that used it */
+
+/**
+ * A clean tree, written to the disk, so a later start does not have to look (updateRepo).
+ * Tracked files go back to the commit. Files the setup made (a config.local.json that is not
+ * in .gitignore) stay, left out of git: a session from the image skips the setup, so it needs
+ * them. No `git clean`, which would delete them.
+ */
+export const SNAPSHOT_TIDY_COMMAND =
+    "git reset -q --hard && git ls-files --others --exclude-standard | sed 's|^|/|' >> .git/info/exclude && sync"
+
 export const SNAPSHOT_FRESH_MS = 24 * 60 * 60_000
 /** an image older than this is not used at all */
 export const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60_000
@@ -175,10 +185,7 @@ const buildSnapshot = async (data: {
             )
             return
         }
-        // a clean tree, written to the disk: a later start does not have to look (updateRepo)
-        await sandbox.commands.run('git reset -q --hard && git clean -fdq && sync', {
-            cwd: '/workspace',
-        })
+        await sandbox.commands.run(SNAPSHOT_TIDY_COMMAND, { cwd: '/workspace' })
         const row = await prisma.repositorySetup.upsert({
             where: repoSetupWhere(ref),
             create: {

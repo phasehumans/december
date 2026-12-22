@@ -241,8 +241,6 @@ const dispatchWebhookEvent = async (event: unknown, payload: any) => {
             accountId: payload.installation.account?.id?.toString(),
             accountType,
             senderId: payload.sender?.id?.toString(),
-            // B3: the member whose request an owner approved
-            requesterId: payload.requester?.id?.toString(),
         })
 
         await githubAppService.processInstallation({

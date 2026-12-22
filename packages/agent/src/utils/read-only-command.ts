@@ -39,10 +39,28 @@ const GIT_READERS = new Set([
 // options that write a file or start another program
 const UNSAFE_OPTIONS: Record<string, RegExp> = {
     rg: /^--(pre|hostname-bin)\b/,
-    // -f follows and never ends
-    tail: /^(-[a-zA-Z0-9]*[fF]|--follow|--retry)/,
-    git: /^(--output|-O|--open-files-in-pager|--ext-diff|--textconv)/,
+    // -f follows and never ends, also inside a bundle (-nf)
+    tail: /^-[a-zA-Z0-9]*[fF]/,
+    // -O opens a pager program, also inside a bundle (-iO)
+    git: /^-[a-zA-Z]*O/,
     find: /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/,
+}
+
+/**
+ * Long options that write a file, start a program or never end. Git and GNU tail take any
+ * unambiguous start of a long option ("--outp" is --output), so a word that starts one of
+ * these is refused too.
+ */
+const UNSAFE_LONG_OPTIONS: Record<string, string[]> = {
+    tail: ['follow', 'retry'],
+    git: ['output', 'open-files-in-pager', 'ext-diff', 'textconv'],
+}
+
+const startsUnsafeLongOption = (name: string, arg: string): boolean => {
+    const longs = UNSAFE_LONG_OPTIONS[name]
+    if (!longs || !arg.startsWith('--') || arg.length < 3) return false
+    const option = arg.slice(2).split('=')[0]!
+    return longs.some((long) => long.startsWith(option))
 }
 
 /**
@@ -93,6 +111,7 @@ const readsOnly = (words: string[]): boolean => {
     const [name, ...args] = words
     if (!name) return false
     if (UNSAFE_OPTIONS[name] && args.some((arg) => UNSAFE_OPTIONS[name]!.test(arg))) return false
+    if (args.some((arg) => startsUnsafeLongOption(name, arg))) return false
     if (name === 'git') return GIT_READERS.has(args[0] ?? '')
     if (name === 'find') return true
     // only `sed -n 10,20p file`: other sed scripts can write
