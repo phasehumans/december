@@ -31,6 +31,7 @@ import type {
     ChangedFile,
     MentionedSession,
     MessageWhileWorking,
+    ParseWorkspaceFileLines,
     ParseWorkspaceFileRead,
     PromptRoute,
     PullRequestCursor,
@@ -52,6 +53,7 @@ import type {
     ToWalletTurnModel,
     WalletTurnModel,
     WorkspaceFileContent,
+    WorkspaceFileLines,
     WorkspacePictureRead,
     ReadGithubRepo,
     GithubRepoRead,
@@ -667,6 +669,21 @@ export const isPullRequestAsked = (data: IsPullRequestAsked): boolean => {
 export const MAX_OPEN_FILE_BYTES = 1_000_000
 
 /**
+ * Reads the lines FROM to TO of one file of the workspace (#659), with the same path rules as
+ * READ_WORKSPACE_FILE_SCRIPT. It prints "missing", or the file's line count (a last line with
+ * no newline counts) and then the lines in base64. One byte over the cap tells a cut read.
+ */
+export const READ_WORKSPACE_FILE_LINES_SCRIPT = [
+    'export LC_ALL=C',
+    'root=$(realpath -- "$ROOT" 2>/dev/null) || { echo missing; exit 0; }',
+    'f=$(realpath -- "$root/$FILE_PATH" 2>/dev/null) || { echo missing; exit 0; }',
+    'case "$f" in "$root"/*) ;; *) echo missing; exit 0 ;; esac',
+    '[ -f "$f" ] || { echo missing; exit 0; }',
+    `grep -c '' < "$f"`,
+    `sed -n "\${FROM},\${TO}p;\${TO}q" < "$f" | head -c ${MAX_OPEN_FILE_BYTES + 1} | base64`,
+].join('\n')
+
+/**
  * Reads one file of the workspace in the session machine. The path comes in as the
  * FILE_PATH env value, never in the command text, and realpath keeps ".." and links
  * inside ROOT. It prints "missing", or the size in bytes and then the start of the file
@@ -1016,6 +1033,28 @@ export const parseWorkspaceFileRead = (data: ParseWorkspaceFileRead): WorkspaceF
         truncated: size > MAX_OPEN_FILE_BYTES,
         size,
     }
+}
+
+/**
+ * the lines the range script printed: "missing" for no such file, "tooBig" when the lines
+ * together are over the size cap, null for output that is not from the script
+ */
+export const parseWorkspaceFileLines = (
+    data: ParseWorkspaceFileLines
+): WorkspaceFileLines | 'missing' | 'tooBig' | null => {
+    const { path, from, to, stdout } = data
+    const newline = stdout.indexOf('\n')
+    const head = (newline === -1 ? stdout : stdout.slice(0, newline)).trim()
+    if (head === 'missing') return 'missing'
+    if (newline === -1 || !/^\d+$/.test(head)) return null
+
+    const lineCount = Number(head)
+    const bytes = Buffer.from(stdout.slice(newline + 1).replace(/\s+/g, ''), 'base64')
+    if (bytes.includes(0)) return { path, from, lines: [], lineCount, binary: true }
+    if (bytes.length > MAX_OPEN_FILE_BYTES) return 'tooBig'
+    const count = Math.max(0, Math.min(to, lineCount) - from + 1)
+    const lines = bytes.toString('utf8').split('\n').slice(0, count)
+    return { path, from, lines, lineCount, binary: false }
 }
 
 /** the terminal status a client sees when it opens the terminal, from the saved state */

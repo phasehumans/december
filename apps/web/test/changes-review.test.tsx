@@ -681,34 +681,87 @@ describe('the ⋯ menu of a file', () => {
 })
 
 describe('hidden lines', () => {
-    test('a paused sandbox is not woken: the tab says so', () => {
-        const read = mock(() => Promise.resolve({ path: 'src/auth.ts', content: '' }))
-        const real = sessionFilesAPI.getSessionFile
-        sessionFilesAPI.getSessionFile = read as never
-        renderTab({ id: SESSION, sandboxStatus: 'PAUSED' })
-        const button = fileOf('src/auth.ts').querySelector('button[aria-label^="Show"]')!
-        fireEvent.click(button)
-        expect(screen.getByText('Computer paused')).not.toBeNull()
-        expect(read).not.toHaveBeenCalled()
-        sessionFilesAPI.getSessionFile = real
+    const real = sessionFilesAPI.getSessionFileLines
+    afterEach(() => {
+        sessionFilesAPI.getSessionFileLines = real
     })
-
-    test('a running sandbox: the lines above the hunk come in', async () => {
-        const content = Array.from({ length: 45 }, (_, i) => `row_${i + 1}`).join('\n')
-        const read = mock(() => Promise.resolve({ path: 'src/auth.ts', content }))
-        const real = sessionFilesAPI.getSessionFile
-        sessionFilesAPI.getSessionFile = read as never
-        renderTab({ id: SESSION, sandboxStatus: 'RUNNING' })
-        const button = fileOf('src/auth.ts').querySelector('button[aria-label^="Show"]')!
+    /** a file of `lineCount` lines row_1, row_2, ... that gives the asked lines only */
+    const fakeFile = (lineCount: number) =>
+        mock((_id: string, path: string, from: number, to: number) =>
+            Promise.resolve({
+                path,
+                from,
+                lines: Array.from(
+                    { length: Math.max(0, Math.min(to, lineCount) - from + 1) },
+                    (_, i) => `row_${from + i}`
+                ),
+                lineCount,
+                binary: false,
+            })
+        )
+    const showButtons = () =>
+        Array.from(fileOf('src/auth.ts').querySelectorAll('button[aria-label^="Show"]'))
+    const click = async (button: Element) => {
         await act(async () => {
             fireEvent.click(button)
             await Promise.resolve()
         })
-        expect(read).toHaveBeenCalledWith(SESSION, 'src/auth.ts')
+    }
+
+    test('a paused sandbox is not woken: the tab says so', () => {
+        const read = fakeFile(45)
+        sessionFilesAPI.getSessionFileLines = read as never
+        renderTab({ id: SESSION, sandboxStatus: 'PAUSED' })
+        fireEvent.click(showButtons()[0]!)
+        expect(screen.getByText('Computer paused')).not.toBeNull()
+        expect(read).not.toHaveBeenCalled()
+    })
+
+    test('a running sandbox: only the lines above the hunk are read, then the next ones', async () => {
+        const read = fakeFile(50_000)
+        sessionFilesAPI.getSessionFileLines = read as never
+        renderTab({ id: SESSION, sandboxStatus: 'RUNNING' })
+        await click(showButtons()[0]!)
+        expect(read.mock.calls).toEqual([[SESSION, 'src/auth.ts', 20, 39]])
         expect(await screen.findByText('row_39')).not.toBeNull()
         expect(screen.getByText('row_20')).not.toBeNull()
         expect(screen.queryByText('row_19')).toBeNull()
-        sessionFilesAPI.getSessionFile = real
+
+        await click(screen.getByRole('button', { name: 'Show 19 hidden lines' }))
+        expect(read.mock.calls[1]).toEqual([SESSION, 'src/auth.ts', 1, 19])
+        expect(await screen.findByText('row_1')).not.toBeNull()
+        expect(screen.getByText('row_39')).not.toBeNull()
+    })
+
+    test('the end of the file: the line count says how many are left', async () => {
+        renderTab({ id: SESSION, sandboxStatus: 'RUNNING' })
+        const read = fakeFile(0)
+        sessionFilesAPI.getSessionFileLines = read as never
+        await click(showButtons().at(-1)!)
+        const from = read.mock.calls[0]![2]
+        cleanup()
+
+        const longer = fakeFile(from + 24)
+        sessionFilesAPI.getSessionFileLines = longer as never
+        renderTab({ id: SESSION, sandboxStatus: 'RUNNING' })
+        await click(showButtons().at(-1)!)
+        expect(await screen.findByText(`row_${from + 19}`)).not.toBeNull()
+        await click(screen.getByRole('button', { name: 'Show 5 hidden lines' }))
+        expect(longer.mock.calls[1]).toEqual([SESSION, 'src/auth.ts', from + 20, from + 24])
+        expect(await screen.findByText(`row_${from + 24}`)).not.toBeNull()
+        expect(showButtons()).toHaveLength(1)
+    })
+
+    test('a read that failed says so and can be tried again', async () => {
+        sessionFilesAPI.getSessionFileLines = mock(() => Promise.reject(new Error('gone'))) as never
+        renderTab({ id: SESSION, sandboxStatus: 'RUNNING' })
+        await click(showButtons()[0]!)
+        expect(await screen.findByText('Could not read the file.')).not.toBeNull()
+
+        sessionFilesAPI.getSessionFileLines = fakeFile(45) as never
+        await click(showButtons()[0]!)
+        expect(await screen.findByText('row_39')).not.toBeNull()
+        expect(screen.queryByText('Could not read the file.')).toBeNull()
     })
 })
 

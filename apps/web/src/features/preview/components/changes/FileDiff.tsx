@@ -2,7 +2,6 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, UnfoldVertical } from
 import React from 'react'
 
 import type { ReviewComment } from '@/features/chat/lib/review'
-import type { SessionFileContent } from '@/features/preview/api/sessionFiles'
 import type { MachineStatus } from '@/features/preview/api/workspace'
 import type { ComposingText, ReviewDraft } from '@/features/preview/lib/changesState'
 import type { DiffLine, ParsedFileDiff } from '@/features/preview/utils/diffParser'
@@ -21,6 +20,7 @@ import {
     NO_GAP_SHOWN,
     withWordMarks,
 } from '@/features/preview/utils/diffView'
+import { ApiError } from '@/shared/api/client'
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
@@ -517,76 +517,85 @@ export const FileDiff: React.FC<FileDiffProps> = ({
         return file.action === 'created' ? all.filter((gap) => gap.hunkIndex !== -1) : all
     }, [lines, file.binary, file.action])
     const [shown, setShown] = React.useState<Record<number, GapShown>>({})
-    const [wantFile, setWantFile] = React.useState(false)
     const [gapNotice, setGapNotice] = React.useState<string | null>(null)
+    // the lines read so far, at their place in the new file (line - 1), as long as the whole
+    // file; a line that was not read is a hole (#659)
+    const [fileLines, setFileLines] = React.useState<string[] | null>(null)
+    const [fileUnusable, setFileUnusable] = React.useState(false)
+    // the gaps with a read under way: a second click waits for the first
+    const readingRef = React.useRef(new Set<number>())
+    // lines that come back for an older diff are dropped
+    const versionRef = React.useRef(0)
     React.useEffect(() => {
+        const reading = readingRef.current
         setShown({})
         setGapNotice(null)
-    }, [hash])
-    // the file is read from the session machine only when asked and only while it runs:
-    // a look at hidden lines never wakes a paused sandbox
-    const [fileRead, setFileRead] = React.useState<{
-        hash: string
-        data?: SessionFileContent
-        failed?: boolean
-    } | null>(null)
-    // the diff whose file was asked for: one read per version of the file
-    const requestedHashRef = React.useRef<string | null>(null)
-    React.useEffect(() => {
-        if (!wantFile || !sessionId || machine !== 'ready') return
-        if (requestedHashRef.current === hash) return
-        requestedHashRef.current = hash
-        let live = true
-        sessionFilesAPI
-            .getSessionFile(sessionId, file.filePath)
-            .then((data) => {
-                if (live) setFileRead({ hash, data })
-            })
-            .catch((error: unknown) => {
-                console.warn('[changes] could not read the file for hidden lines', error)
-                if (live) setFileRead({ hash, failed: true })
-            })
+        setFileLines(null)
+        setFileUnusable(false)
         return () => {
-            live = false
-            // a read cut short (a new diff, the tab closed) may be asked for again
-            if (requestedHashRef.current === hash) requestedHashRef.current = null
+            versionRef.current += 1
+            reading.clear()
         }
-    }, [wantFile, sessionId, machine, hash, file.filePath])
-    const fileQuery = {
-        data: fileRead?.hash === hash ? fileRead.data : undefined,
-        isError: Boolean(fileRead?.hash === hash && fileRead.failed),
-    }
-    const fileLines = React.useMemo(() => {
-        const data = fileQuery.data
-        if (!data || data.binary || data.truncated) return null
-        const split = data.content.split('\n')
-        if (split.length > 0 && split[split.length - 1] === '') split.pop()
-        return split
-    }, [fileQuery.data])
-    const fileUnusable = Boolean(
-        fileQuery.data && (fileQuery.data.binary || fileQuery.data.truncated)
-    )
-    const expandGap = (gap: HiddenGap, action: GapAction) => {
+    }, [hash, sessionId, file.filePath])
+    // only the asked lines are read, and only while the machine runs: a look at hidden lines
+    // never wakes a paused sandbox
+    const expandGap = async (gap: HiddenGap, action: GapAction) => {
         const notice = machineNotice(machine)
-        if (notice && !fileLines) {
+        if (notice) {
             setGapNotice(notice)
             return
         }
+        if (!sessionId || readingRef.current.has(gap.hunkIndex)) return
+        const version = versionRef.current
+        const now = shown[gap.hunkIndex] ?? NO_GAP_SHOWN
+        const count = action.kind === 'all' ? action.count : EXPAND_STEP
+        const isDown = gap.hunkIndex === -1 || action.kind === 'down'
+        // down goes on from the lines under the hunk above, up from those above the next hunk
+        const first = gap.fromNew + now.down
+        const last = (gap.toNew ?? Infinity) - now.up
+        const from = isDown ? first : Math.max(first, last - count + 1)
+        const to = isDown ? Math.min(last, first + count - 1) : last
+
         setGapNotice(null)
-        setWantFile(true)
-        setShown((current) => {
-            const now = current[gap.hunkIndex] ?? NO_GAP_SHOWN
-            const isEnd = gap.hunkIndex === -1
-            const next: GapShown =
-                action.kind === 'all'
-                    ? isEnd
-                        ? { ...now, down: now.down + action.count }
-                        : { ...now, up: now.up + action.count }
-                    : action.kind === 'up'
-                      ? { ...now, up: now.up + EXPAND_STEP }
-                      : { ...now, down: now.down + EXPAND_STEP }
-            return { ...current, [gap.hunkIndex]: next }
-        })
+        readingRef.current.add(gap.hunkIndex)
+        try {
+            const read = await sessionFilesAPI.getSessionFileLines(
+                sessionId,
+                file.filePath,
+                from,
+                to
+            )
+            if (version !== versionRef.current) return
+            if (read.binary) {
+                setFileUnusable(true)
+                setGapNotice('This file has no text to show.')
+                return
+            }
+            setFileLines((current) => {
+                const next = current ? current.slice() : []
+                next.length = read.lineCount
+                read.lines.forEach((line, index) => {
+                    next[from - 1 + index] = line
+                })
+                return next
+            })
+            setShown((current) => ({
+                ...current,
+                [gap.hunkIndex]: isDown
+                    ? { ...now, down: now.down + count }
+                    : { ...now, up: now.up + count },
+            }))
+        } catch (error) {
+            if (version !== versionRef.current) return
+            console.warn('[changes] could not read the hidden lines', error)
+            setGapNotice(
+                error instanceof ApiError && error.status === 413
+                    ? 'These lines are too large to show.'
+                    : 'Could not read the file.'
+            )
+        } finally {
+            if (version === versionRef.current) readingRef.current.delete(gap.hunkIndex)
+        }
     }
     const gapInfo = (gap: HiddenGap) => {
         const now = shown[gap.hunkIndex] ?? NO_GAP_SHOWN
@@ -786,7 +795,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                         section={line.section}
                         actions={actions}
                         isPhone={isPhone}
-                        onAction={(action) => expandGap(gap, action)}
+                        onAction={(action) => void expandGap(gap, action)}
                     />
                 )
             }
@@ -816,7 +825,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     actions={actions}
                     isEnd
                     isPhone={isPhone}
-                    onAction={(action) => expandGap(endGap, action)}
+                    onAction={(action) => void expandGap(endGap, action)}
                 />
             )
         }
@@ -937,12 +946,9 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     {limit < items.length && <div ref={sentinelRef} className="h-px w-full" />}
                 </div>
             )}
-            {(gapNotice || fileQuery.isError || fileUnusable) && (
+            {gapNotice && (
                 <div className="py-1.5 pl-11 pr-4 font-sans text-[12px] text-[#8E8D8C]">
-                    {gapNotice ??
-                        (fileUnusable
-                            ? 'This file is too large to show more lines.'
-                            : 'Could not read the file.')}
+                    {gapNotice}
                 </div>
             )}
             {isPhone && (

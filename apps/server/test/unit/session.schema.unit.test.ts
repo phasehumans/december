@@ -166,6 +166,29 @@ describe('Session Schemas - Unit Tests', () => {
         it('should fail with empty path', () => {
             expect(() => getSessionFileContentQuerySchema.parse({ path: '' })).toThrow()
         })
+
+        it('reads a line range, 500 lines at most (#659)', () => {
+            const parse = (query: object) =>
+                getSessionFileContentQuerySchema.safeParse({ path: 'a.ts', ...query })
+            expect(parse({ from: '7', to: '7' }).data).toEqual({ path: 'a.ts', from: 7, to: 7 })
+            expect(parse({ from: '1', to: '500' }).success).toBe(true)
+            for (const query of [
+                { from: '1', to: '501' },
+                { from: '9', to: '8' },
+                { from: '0', to: '5' },
+                { from: '-1', to: '5' },
+                { from: '1.5', to: '5' },
+                { from: '1e2', to: '200' },
+                { from: 'x', to: '5' },
+                { from: '', to: '5' },
+                { from: ['1', '2'], to: '5' },
+                { from: '1' },
+                { to: '5' },
+                { from: '1', to: '5', raw: '1' },
+            ]) {
+                expect(parse(query).success).toBe(false)
+            }
+        })
     })
 
     describe('renameSessionBodySchema', () => {

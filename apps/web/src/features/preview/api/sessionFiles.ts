@@ -12,6 +12,17 @@ export interface SessionFileContent {
     size?: number
 }
 
+/** some lines of a workspace file (#659); fewer than asked for when the file ends first */
+export interface SessionFileLines {
+    path: string
+    /** the first line asked for, 1-based */
+    from: number
+    lines: string[]
+    /** the lines of the whole file */
+    lineCount: number
+    binary: boolean
+}
+
 export interface SessionFileList {
     /** paths relative to /workspace, sorted: git's files, then the ignored ones */
     files: string[]
@@ -36,6 +47,23 @@ const getSessionFile = async (sessionId: string, path: string): Promise<SessionF
         `/session/${sessionId}/file?path=${encodeURIComponent(path)}`
     )
     return data || { path, content: '' }
+}
+
+/**
+ * the lines `from` to `to` of one file (1-based, both ends included, 500 at most). a paused
+ * machine is not woken: the server refuses
+ */
+const getSessionFileLines = async (
+    sessionId: string,
+    path: string,
+    from: number,
+    to: number
+): Promise<SessionFileLines> => {
+    const data = await apiRequest<SessionFileLines>(
+        `/session/${sessionId}/file?path=${encodeURIComponent(path)}&from=${from}&to=${to}`
+    )
+    if (!data) throw new Error('no lines came back')
+    return data
 }
 
 /** the files of the session workspace, for the Editor's list and ⌘P. needs a running machine */
@@ -162,6 +190,7 @@ const formatSessionFile = async (
 
 export const sessionFilesAPI = {
     getSessionFile,
+    getSessionFileLines,
     listSessionFiles,
     saveSessionFile,
     createSessionFile,

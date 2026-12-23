@@ -572,6 +572,12 @@ export type GetSessionFileContent = {
     path: string
 }
 
+export type GetSessionFileLines = GetSessionFileContent & {
+    /** 1-based, both ends included */
+    from: number
+    to: number
+}
+
 export type SaveSessionFile = {
     userId: string
     sessionId: string
@@ -678,6 +684,23 @@ export interface WorkspaceFileContent {
     binary: boolean
     truncated: boolean
     size?: number
+}
+
+/** some lines of a workspace file (#659); fewer than asked for when the file ends first */
+export interface WorkspaceFileLines {
+    path: string
+    from: number
+    lines: string[]
+    /** the lines of the whole file */
+    lineCount: number
+    binary: boolean
+}
+
+export type ParseWorkspaceFileLines = {
+    path: string
+    from: number
+    to: number
+    stdout: string
 }
 
 export type GetSessionPullRequests = {

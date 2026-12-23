@@ -100,7 +100,9 @@ import {
     toLimitQuestionPrompt,
     toListTitle,
     toGitHostName,
+    parseWorkspaceFileLines,
     parseWorkspaceFileRead,
+    READ_WORKSPACE_FILE_LINES_SCRIPT,
     READ_WORKSPACE_FILE_SCRIPT,
     WRITE_WORKSPACE_FILE_SCRIPT,
     DELETE_WORKSPACE_FILE_SCRIPT,
@@ -171,7 +173,9 @@ import type {
     SmartSearchFilters,
     GetSessionDiff,
     GetSessionFileContent,
+    GetSessionFileLines,
     WorkspaceFileContent,
+    WorkspaceFileLines,
     SaveSessionFile,
     SavedWorkspaceFile,
     DeleteSessionFile,
@@ -2204,6 +2208,54 @@ const findWritableMachine = async (data: FindWritableMachine): Promise<{ vmId: s
     return { vmId: session.vmId }
 }
 
+/**
+ * some lines of a workspace file, for the hidden lines of the Changes tab (#659). a paused
+ * machine is not woken
+ */
+const getSessionFileLines = async (data: GetSessionFileLines): Promise<WorkspaceFileLines> => {
+    const { userId, sessionId, path, from, to } = data
+    const session = await findWritableMachine({
+        userId,
+        sessionId,
+        pausedMessage: 'The computer is paused. Resume it to see more lines.',
+    })
+    const cleanPath = path.replace(/^\/+/, '')
+
+    let stdout: string
+    try {
+        ;({ stdout } = await executeSandboxCommand({
+            sandboxId: session.vmId,
+            sessionId,
+            command: READ_WORKSPACE_FILE_LINES_SCRIPT,
+            envs: {
+                ROOT: '/workspace',
+                FILE_PATH: cleanPath,
+                FROM: String(from),
+                TO: String(to),
+            },
+            timeoutMs: env.WORKSPACE_FILE_READ_TIMEOUT_MS,
+        }))
+    } catch (error) {
+        console.warn(`[Session] could not read ${cleanPath} in session ${sessionId}:`, error)
+        throw new AppError('Could not read the file from the session machine.', 502)
+    }
+    const read = parseWorkspaceFileLines({ path: cleanPath, from, to, stdout })
+    if (read === 'missing') {
+        throw new AppError(
+            'This file is not there. It was deleted, or it links outside the project.',
+            404
+        )
+    }
+    if (read === 'tooBig') {
+        throw new AppError('These lines are too large to show.', 413)
+    }
+    if (!read) {
+        console.warn(`[Session] unexpected read output for ${cleanPath} in session ${sessionId}`)
+        throw new AppError('Could not read the file from the session machine.', 502)
+    }
+    return read
+}
+
 /** saves the Editor tab's text over a file of the workspace in the session machine */
 const saveSessionFile = async (data: SaveSessionFile): Promise<SavedWorkspaceFile> => {
     const { userId, sessionId, path, content, create } = data
@@ -3537,6 +3589,7 @@ export const sessionService = {
     smartSearchSessions,
     getSessionDiff,
     getSessionFileContent,
+    getSessionFileLines,
     saveSessionFile,
     deleteSessionFile,
     renameSessionFile,

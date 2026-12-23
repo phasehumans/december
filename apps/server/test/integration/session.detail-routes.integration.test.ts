@@ -747,12 +747,11 @@ describe('session detail routes', () => {
             expect(res.body.data.size).toBe(1_000_010)
         })
 
-        it('returns empty text for a missing file or a folder', async () => {
+        it('says a missing file or a folder is not there (404)', async () => {
             for (const path of ['nope.txt', 'src']) {
                 const res = await as(ownerToken).get(`/session/${filesId}/file`).query({ path })
-                expect(res.status).toBe(200)
-                expect(res.body.data.content).toBe('')
-                expect(res.body.data.binary).toBe(false)
+                expect(res.status).toBe(404)
+                expect(res.body.data?.content).toBeUndefined()
             }
         })
 
@@ -771,11 +770,89 @@ describe('session detail routes', () => {
                 const res = await as(ownerToken)
                     .get(`/session/${filesId}/file`)
                     .query({ path: path.replace(/OTHER/g, otherVm) })
-                expect(res.status).toBe(200)
-                expect(res.body.data.content).toBe('')
+                expect(res.status).toBe(404)
+                expect(res.body.data?.content).toBeUndefined()
                 expect(JSON.stringify(res.body)).not.toContain(SECRET)
             })
         }
+
+        describe('a line range (#659)', () => {
+            const read = (path: string, from: unknown, to: unknown, id = filesId) =>
+                as(ownerToken)
+                    .get(`/session/${id}/file`)
+                    .query({ path, from: String(from), to: String(to) })
+
+            it('returns only the lines asked for, in a file over 1 MB', async () => {
+                const rows = Array.from(
+                    { length: 60_000 },
+                    (_, i) => `row ${i + 1} ${'x'.repeat(20)}`
+                )
+                writeMachineFile(filesVm, 'long.txt', `${rows.join('\n')}\n`)
+                const res = await read('long.txt', 59_990, 60_009)
+                expect(res.status).toBe(200)
+                expect(res.body.data).toEqual({
+                    path: 'long.txt',
+                    from: 59_990,
+                    lines: rows.slice(59_989),
+                    lineCount: 60_000,
+                    binary: false,
+                })
+            })
+
+            it('keeps empty lines and counts a last line with no newline', async () => {
+                writeMachineFile(filesVm, 'small.txt', 'one\n\n\nfour é')
+                const all = await read('small.txt', 1, 20)
+                expect(all.body.data.lines).toEqual(['one', '', '', 'four é'])
+                expect(all.body.data.lineCount).toBe(4)
+                const middle = await read('small.txt', 2, 3)
+                expect(middle.body.data.lines).toEqual(['', ''])
+                const past = await read('small.txt', 5, 9)
+                expect(past.status).toBe(200)
+                expect(past.body.data).toMatchObject({ lines: [], lineCount: 4 })
+                const empty = await read('empty.txt', 1, 20)
+                expect(empty.body.data).toMatchObject({ lines: [], lineCount: 0 })
+            })
+
+            it('gives no text of a binary file and refuses lines over 1 MB (413)', async () => {
+                const binary = await read('bin/tool', 1, 5)
+                expect(binary.body.data).toMatchObject({ binary: true, lines: [] })
+                expect((await read('big.txt', 1, 1)).status).toBe(413)
+            })
+
+            it('refuses a bad range (400)', async () => {
+                for (const [from, to] of [
+                    [5, 4],
+                    [1, 501],
+                    ['x', 4],
+                    [0, 4],
+                ]) {
+                    expect((await read('README.md', from, to)).status).toBe(400)
+                }
+            })
+
+            it('does not leave the workspace', async () => {
+                for (const path of [`../${otherVm}/private.txt`, 'out', 'outdir/private.txt']) {
+                    const res = await read(path, 1, 5)
+                    expect(res.status).toBe(404)
+                    expect(JSON.stringify(res.body)).not.toContain(SECRET)
+                }
+                expect((await read('private.txt', 1, 5, otherId)).status).toBe(404)
+            })
+
+            it('does not wake a paused machine (409)', async () => {
+                const paused = await prisma.session.create({
+                    data: {
+                        userId: ownerId,
+                        title: 'Paused files',
+                        vmId: filesVm,
+                        sandboxStatus: 'PAUSED',
+                    },
+                })
+                const res = await read('README.md', 1, 5, paused.id)
+                expect(res.status).toBe(409)
+                expect(res.body.data?.lines).toBeUndefined()
+            })
+        })
 
         it('refuses a session with no machine (409)', async () => {
             const none = await prisma.session.create({ data: { userId: ownerId, title: 'None' } })

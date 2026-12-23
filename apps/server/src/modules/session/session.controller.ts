@@ -462,11 +462,22 @@ export const getSessionFileContent = asyncHandler(async (req: Request, res: Resp
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
     const { id } = getSessionFileContentParamsSchema.parse(req.params)
-    const { path, raw } = getSessionFileContentQuerySchema.parse(req.query)
+    const { path, raw, from, to } = getSessionFileContentQuerySchema.parse(req.query)
 
     if (raw === '1') {
         const picture = await sessionService.getSessionPicture({ userId, sessionId: id, path })
         return sendSuccess(res, 'session picture fetched successfully', picture)
+    }
+
+    if (from !== undefined && to !== undefined) {
+        const lines = await sessionService.getSessionFileLines({
+            userId,
+            sessionId: id,
+            path,
+            from,
+            to,
+        })
+        return sendSuccess(res, 'session file lines fetched successfully', lines)
     }
 
     const result = await sessionService.getSessionFileContent({

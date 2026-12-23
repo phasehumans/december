@@ -286,11 +286,34 @@ export const getSessionFileContentParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
 })
 
-export const getSessionFileContentQuerySchema = z.object({
-    path: z.string().min(1, 'path is required'),
-    /** 1: the whole picture in base64 (the Editor's image view, FL1) */
-    raw: z.enum(['0', '1']).optional(),
-})
+/** the most lines one range read returns (#659) */
+const MAX_FILE_RANGE_LINES = 500
+
+const lineNumberSchema = z
+    .string()
+    .regex(/^[1-9]\d{0,8}$/, 'use a line number from 1')
+    .transform(Number)
+
+export const getSessionFileContentQuerySchema = z
+    .object({
+        path: z.string().min(1, 'path is required'),
+        /** 1: the whole picture in base64 (the Editor's image view, FL1) */
+        raw: z.enum(['0', '1']).optional(),
+        /** only these lines, both ends included (#659) */
+        from: lineNumberSchema.optional(),
+        to: lineNumberSchema.optional(),
+    })
+    .superRefine(({ raw, from, to }, ctx) => {
+        if (from === undefined && to === undefined) return
+        const refuse = (message: string) =>
+            ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message })
+        if (from === undefined || to === undefined) return refuse('send both from and to')
+        if (raw === '1') return refuse('a picture has no lines')
+        if (from > to) return refuse('to cannot be before from')
+        if (to - from + 1 > MAX_FILE_RANGE_LINES) {
+            refuse(`at most ${MAX_FILE_RANGE_LINES} lines at once`)
+        }
+    })
 
 export const saveSessionFileParamsSchema = z.object({
     id: z.string().uuid('Invalid session ID'),
