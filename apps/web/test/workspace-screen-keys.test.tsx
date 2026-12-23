@@ -15,6 +15,7 @@ const { useAppStore } = await import('../src/app/store')
 const { ChangesWorkspace } = await import('../src/features/preview/components/ChangesWorkspace')
 const { WorkspaceHeaderViewTabs } =
     await import('../src/features/preview/components/WorkspaceHeaderViewTabs')
+const { Tooltip } = await import('../src/shared/components/ui/Tooltip')
 const { WorkspaceScreen } = await import('../src/features/preview/components/WorkspaceScreen')
 const { WorkspaceScreenMainContent } =
     await import('../src/features/preview/components/WorkspaceScreenMainContent')
@@ -567,6 +568,46 @@ const waitForLeave = () =>
     act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 260))
     })
+
+describe('the tooltip of a workspace tab (#682)', () => {
+    const HINT = "The session's computer, shared with the agent"
+
+    test('a click closes it, and it opens again once the pointer left and came back', () => {
+        let picked = ''
+        render(
+            <WorkspaceHeaderViewTabs
+                openTabs={['changes', 'desktop']}
+                activeTab="changes"
+                setActiveTab={(tab) => (picked = tab)}
+            />
+        )
+        const tab = screen.getAllByRole('tab')[1]!
+        const isShown = () => screen.queryByText(HINT) !== null
+        fireEvent.mouseEnter(tab.parentElement!)
+        expect(isShown()).toBe(true)
+        fireEvent.click(tab)
+        expect(picked).toBe('desktop')
+        expect(isShown()).toBe(false)
+        // the pointer moves on the tab: still closed
+        fireEvent.mouseMove(tab)
+        expect(isShown()).toBe(false)
+        fireEvent.mouseLeave(tab.parentElement!)
+        fireEvent.mouseEnter(tab.parentElement!)
+        expect(isShown()).toBe(true)
+    })
+
+    test('any other tooltip stays open on a click', () => {
+        render(
+            <Tooltip content="Copy" usePortal>
+                <button type="button">Go</button>
+            </Tooltip>
+        )
+        const button = screen.getByText('Go')
+        fireEvent.mouseEnter(button.parentElement!)
+        fireEvent.click(button)
+        expect(screen.queryByText('Copy') !== null).toBe(true)
+    })
+})
 
 describe('Ctrl \\ and the divider on the workspace screen (WK1-B, WK2-B, MO11-B)', () => {
     beforeEach(() => {

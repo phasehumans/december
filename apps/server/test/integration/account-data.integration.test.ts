@@ -23,10 +23,14 @@ const authed = (token: string) => ({
     },
 })
 
+// stops are tried 3 times (#673). kept apart, so the job lists below read as before
+const jobAttempts: Array<number | undefined> = []
+
 const recordJobs = (queuedJobs: Array<{ name: string; data: any }>) =>
     setAgentQueue({
-        add: async (name: string, data: any) => {
+        add: async (name: string, data: any, options?: { attempts?: number }) => {
             queuedJobs.push({ name, data })
+            jobAttempts.push(options?.attempts)
             return { id: `job-${queuedJobs.length}` }
         },
     } as any)
@@ -77,6 +81,7 @@ describe('account data api', () => {
 
         beforeEach(async () => {
             queuedJobs.length = 0
+            jobAttempts.length = 0
             await prisma.session.deleteMany({ where: { userId: user.userId } })
             const running = await prisma.session.create({
                 data: {
@@ -130,6 +135,7 @@ describe('account data api', () => {
                     },
                 },
             ])
+            expect(jobAttempts).toEqual([3])
             expect(await prisma.session.count({ where: { userId: user.userId } })).toBe(0)
             expect(await prisma.message.count({ where: { sessionId: runningId } })).toBe(0)
 
@@ -285,6 +291,64 @@ describe('account data api', () => {
             expect(kept?.userId).toBeNull()
             expect(kept?.amountInCents).toBe(500)
             await prisma.walletTransaction.delete({ where: { id: payment.id } })
+        })
+
+        // #673: the stop at the delete of the account can have failed
+        const withComputers = async (userId: string) => {
+            const create = (title: string, sandboxStatus: 'PAUSED' | 'STOPPED' | null) =>
+                prisma.session.create({
+                    data: { userId, title, vmId: `sbx-${title}-${stamp}`, sandboxStatus },
+                })
+            return {
+                paused: await create('purge-paused', 'PAUSED'),
+                unknown: await create('purge-unknown', null),
+                stopped: await create('purge-stopped', 'STOPPED'),
+            }
+        }
+
+        it('stops the computers the account still has before its rows go', async () => {
+            const old = await deletedUser('computers', 91)
+            const { paused, unknown } = await withComputers(old.userId)
+            const rowsAtStop: number[] = []
+            const stops: any[] = []
+            setAgentQueue({
+                add: async (_name: string, data: any, options?: { attempts?: number }) => {
+                    if (![paused.id, unknown.id].includes(data.sessionId)) return { id: 'other' }
+                    stops.push({ ...data, attempts: options?.attempts })
+                    rowsAtStop.push(await prisma.session.count({ where: { userId: old.userId } }))
+                    return { id: `stop-${stops.length}` }
+                },
+            } as any)
+            try {
+                await authService.purgeDeletedAccounts({})
+            } finally {
+                recordJobs(queuedJobs)
+            }
+
+            // the stopped one needs no stop
+            expect(stops.map((stop) => stop.sandboxId).sort()).toEqual(
+                [paused.vmId!, unknown.vmId!].sort()
+            )
+            expect(stops.every((stop) => stop.action === 'stop' && stop.attempts === 3)).toBe(true)
+            expect(rowsAtStop).toEqual([3, 3])
+            expect(await prisma.user.findUnique({ where: { id: old.userId } })).toBeNull()
+        })
+
+        it('keeps the account for the next run when a stop cannot be queued', async () => {
+            const old = await deletedUser('computers-down', 91)
+            await withComputers(old.userId)
+
+            failJobs()
+            try {
+                await authService.purgeDeletedAccounts({})
+            } finally {
+                recordJobs(queuedJobs)
+            }
+            expect(await prisma.user.findUnique({ where: { id: old.userId } })).not.toBeNull()
+            expect(await prisma.session.count({ where: { userId: old.userId } })).toBe(3)
+
+            await authService.purgeDeletedAccounts({})
+            expect(await prisma.user.findUnique({ where: { id: old.userId } })).toBeNull()
         })
 
         it('keeps an account deleted less than 90 days ago, and a live account', async () => {

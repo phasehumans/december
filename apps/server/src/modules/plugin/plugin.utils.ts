@@ -299,6 +299,17 @@ export const fallbackPluginName = (data: { owner: string; repo: string; path?: s
     return (folder || `${owner}-${repo.replace(/\.git$/, '')}`).slice(0, 64)
 }
 
+/** the name of an upload without a plugin.json: its folder, or the .zip name */
+export const uploadPluginName = (data: { fileName: string; folder: string | null }) => {
+    const { fileName, folder } = data
+    const name = (folder ?? fileName.replace(/\.zip$/i, ''))
+        .replace(/[^A-Za-z0-9._-]+/g, '-')
+        .replace(/\.{2,}/g, '.')
+        .replace(/^[^A-Za-z0-9]+|-+$/g, '')
+        .slice(0, 64)
+    return name || 'plugin'
+}
+
 /** the files as one gzip of json, with the data in base64; the worker writes them out */
 export const encodePluginFiles = (files: PluginFile[]): Buffer =>
     gzipSync(
@@ -387,7 +398,45 @@ const readServers = (value: unknown) =>
           })
         : []
 
-/** how the source reads in the list: owner/repo (with folder and branch) or name@marketplace */
+/** filled in with the plugin's folder by the worker, so they are not secrets */
+const PLUGIN_ROOT_NAMES = new Set(['CLAUDE_PLUGIN_ROOT', 'DECEMBER_PLUGIN_ROOT'])
+
+/** the ${NAME} values the mcp servers read: the worker fills them in from the secrets */
+export const readServerSecrets = (value: unknown): string[] => {
+    const names = new Set<string>()
+    for (const config of isObject(value) ? Object.values(value) : []) {
+        if (!isObject(config)) continue
+        const texts = [
+            config.url,
+            ...(Array.isArray(config.args) ? config.args : []),
+            ...(isObject(config.env) ? Object.values(config.env) : []),
+            ...(isObject(config.headers) ? Object.values(config.headers) : []),
+        ]
+        for (const item of texts) {
+            if (typeof item !== 'string') continue
+            for (const match of item.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) {
+                if (match[1] && !PLUGIN_ROOT_NAMES.has(match[1])) names.add(match[1])
+            }
+        }
+    }
+    return [...names].sort()
+}
+
+/** what an upload holds, shown before it is installed */
+export const toPluginPreview = (plugin: ParsedPlugin) => ({
+    name: plugin.name,
+    description: plugin.description,
+    version: plugin.version,
+    author: plugin.author,
+    skills: readSkills(plugin.skills),
+    mcpServers: readServers(plugin.mcpServers),
+    env: readServerSecrets(plugin.mcpServers),
+    fileCount: plugin.files.length,
+    sizeBytes: filesSize(plugin.files),
+})
+
+/** how the source reads in the list: owner/repo (with folder and branch), name@marketplace
+ * or the name of the uploaded .zip */
 export const sourceLabel = (
     plugin: Pick<PluginRecord, 'sourceKind' | 'source' | 'ref' | 'path' | 'name'>
 ) => {
@@ -410,7 +459,7 @@ export const toPublicPlugin = (plugin: PluginRecord) => {
         enabled: plugin.enabled,
         skills: readSkills(plugin.skills),
         mcpServers: readServers(plugin.mcpServers),
-        env: entry?.env ?? [],
+        env: entry ? (entry.env ?? []) : readServerSecrets(plugin.mcpServers),
         updateAvailable: Boolean(entry && plugin.version && entry.version !== plugin.version),
         fileCount: plugin.fileCount,
         sizeBytes: plugin.sizeBytes,

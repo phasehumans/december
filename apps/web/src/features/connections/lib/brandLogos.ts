@@ -232,7 +232,7 @@ export const logoForCatalogName = (name: string): LogoKey | undefined => {
 /** the logo of an installed plugin: only a plugin from the marketplace has one */
 export const logoForPlugin = (plugin: {
     name: string
-    sourceKind: 'github' | 'marketplace'
+    sourceKind: 'github' | 'marketplace' | 'upload'
 }): LogoKey | undefined =>
     plugin.sourceKind === 'marketplace' ? logoForCatalogName(plugin.name) : undefined
 

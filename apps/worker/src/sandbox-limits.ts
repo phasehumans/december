@@ -1,5 +1,10 @@
 import { prisma } from '@december/database'
-import { IDLE_STOP_MINUTES, STALE_SANDBOX_START_MS, toIdleStopMinutes } from '@december/shared'
+import {
+    DEFAULT_MAX_RUNNING_COMPUTERS,
+    IDLE_STOP_MINUTES,
+    STALE_SANDBOX_START_MS,
+    toIdleStopMinutes,
+} from '@december/shared'
 
 import { envInt } from './env-number'
 import { isE2bFull, SandboxBusyError } from './sandbox-busy'
@@ -9,9 +14,8 @@ export { isE2bFull, SandboxBusyError }
 // #624 part 4: running sandboxes are counted per user in the database (Session.sandboxStatus),
 // so the limit holds with any number of workers. paused sandboxes do not count. the limit is
 // MAX_CONCURRENT_SESSIONS_PER_USER, the same env key the server checks when a session starts
-export const DEFAULT_MAX_RUNNING_SANDBOXES_PER_USER = 10
 export const maxRunningSandboxesPerUser = (): number =>
-    envInt('MAX_CONCURRENT_SESSIONS_PER_USER', DEFAULT_MAX_RUNNING_SANDBOXES_PER_USER)
+    envInt('MAX_CONCURRENT_SESSIONS_PER_USER', DEFAULT_MAX_RUNNING_COMPUTERS)
 // the idle time of a user who did not choose one (User.idleStopMinutes, #637)
 export const SANDBOX_IDLE_PAUSE_MS =
     toIdleStopMinutes(process.env.SANDBOX_IDLE_STOP_MINUTES) * 60 * 1000
@@ -106,9 +110,10 @@ type ReserveSandboxSlotInput = {
 
 /**
  * Claim a running slot for this session's sandbox. When the user already has the
- * maximum running, the least recently used ones are marked PAUSED here (so another
- * worker does not count them) and returned: the caller pauses them in E2B. Sandboxes
- * whose agent is idle go first. With an account cap (L1) and the account full, the idle
+ * maximum running, the least recently used ones with an idle agent are marked PAUSED here (so
+ * another worker does not count them) and returned: the caller pauses them in E2B. A sandbox
+ * whose agent works is never paused: when too few are idle it throws SandboxBusyError with
+ * scope `user` and claims nothing, unless this session's own sandbox already runs. With an account cap (L1) and the account full, the idle
  * computers of other users go too (L1-C); when none is idle it throws SandboxBusyError and
  * claims nothing.
  */
@@ -147,13 +152,22 @@ export const reserveSandboxSlot = async (
         })
 
         const overBy = live.length - maxRunning + 1
-        // a sandbox that is still starting cannot be paused; idle agents go before working ones
-        const running = live.filter((s) => s.sandboxStatus === 'RUNNING')
-        const candidates = [
-            ...running.filter((s) => !AGENT_WORKING.includes(s.vmStatus as 'RUNNING')),
-            ...running.filter((s) => AGENT_WORKING.includes(s.vmStatus as 'RUNNING')),
-        ]
-        const victims = overBy > 0 ? candidates.slice(0, overBy) : []
+        // a sandbox that is still starting, or whose agent works, is not paused
+        const idle = live.filter(
+            (s) => s.sandboxStatus === 'RUNNING' && !AGENT_WORKING.includes(s.vmStatus as 'RUNNING')
+        )
+        const victims = overBy > 0 ? idle.slice(0, overBy) : []
+
+        // the server marked the run as starting when it took the prompt (R3). a run that
+        // follows another one keeps Running (R4): the sandbox start does not set it back
+        const current = await tx.session.findUnique({
+            where: { id: sessionId },
+            select: { vmStatus: true, sandboxStatus: true },
+        })
+        // a session whose own sandbox runs takes no new place, so it does not wait for one
+        if (overBy > victims.length && current?.sandboxStatus !== 'RUNNING') {
+            throw new SandboxBusyError('every computer of the user is in use', true, 'user')
+        }
 
         if (maxOnAccount > 0) {
             const onAccount = await tx.session.count({
@@ -191,12 +205,6 @@ export const reserveSandboxSlot = async (
             })
         }
 
-        // the server marked the run as starting when it took the prompt (R3). a run that
-        // follows another one keeps Running (R4): the sandbox start does not set it back
-        const current = await tx.session.findUnique({
-            where: { id: sessionId },
-            select: { vmStatus: true },
-        })
         await tx.session.update({
             where: { id: sessionId },
             data: {

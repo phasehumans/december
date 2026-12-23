@@ -1,5 +1,6 @@
 import type { ScreenMachine, ScreenSizeInfo } from '@/features/preview/api/screen'
 
+import { SCREEN_AREA_FILE_NAME } from '@/features/chat/lib/promptRequest'
 import { getSharedSocket } from '@/features/generation/api/generation'
 import { getWebSocketUrl } from '@/shared/config/env'
 
@@ -535,7 +536,7 @@ export const screenPicture = {
                     reject(new Error('This browser cannot cut the picture.'))
                     return
                 }
-                resolve(new File([blob], `screen-${Date.now()}.png`, { type: 'image/png' }))
+                resolve(new File([blob], SCREEN_AREA_FILE_NAME, { type: 'image/png' }))
             }, 'image/png')
         }),
 }

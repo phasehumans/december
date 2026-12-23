@@ -165,6 +165,7 @@ describe('Anthropic Provider (Integration)', () => {
                 name: 'calc',
                 description: 'calculate',
                 input_schema: {},
+                eager_input_streaming: true,
                 cache_control: { type: 'ephemeral' },
             },
         ])

@@ -14,6 +14,11 @@ export interface TooltipProps {
     usePortal?: boolean
     /** hides the tooltip, for a button whose menu is open */
     disabled?: boolean
+    /**
+     * a click closes the tooltip; it opens again once the pointer has left and come back.
+     * only with usePortal
+     */
+    closeOnClick?: boolean
 }
 
 export const Tooltip: React.FC<TooltipProps> = ({
@@ -25,6 +30,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
     shortcut,
     usePortal = false,
     disabled = false,
+    closeOnClick = false,
 }) => {
     const [isOpen, setIsOpen] = React.useState(false)
     const [coords, setCoords] = React.useState<{
@@ -132,6 +138,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
             ref={triggerRef}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
+            onClickCapture={closeOnClick ? handleMouseLeave : undefined}
             className={cn('relative group/tooltip inline-flex', className)}
         >
             {children}

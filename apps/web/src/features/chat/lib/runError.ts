@@ -154,6 +154,20 @@ export const describeRunError = (error: string, facts: RunErrorFacts = {}): RunE
                 actions: ['retry'],
                 raw,
             }
+        // the worker of the run was killed: the run ended where it was (#689)
+        case 'RUN_LOST':
+            return {
+                title: 'December stopped working on this',
+                detail: 'Your work is kept.',
+                actions: ['retry'],
+            }
+        // an agent works in every computer the user may run (#668)
+        case 'COMPUTER_LIMIT':
+            return {
+                title: 'Your computers are busy',
+                detail: 'Stop another session, then try again. Your prompt is saved.',
+                actions: ['retry'],
+            }
         case 'SANDBOX_BUSY':
             return {
                 title: 'All computers are busy',

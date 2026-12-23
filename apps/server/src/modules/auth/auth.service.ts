@@ -946,6 +946,9 @@ const purgeDeletedAccounts = async (data: PurgeDeletedAccounts) => {
     let purged = 0
     for (const account of accounts) {
         try {
+            // the computers go first: with the rows gone, nothing points to one that the
+            // stop at the delete of the account left behind
+            await sessionService.queueSandboxStops({ sessions: account.sessions })
             const sessionIds = account.sessions.map((session) => session.id)
             await attachmentService.deleteSessionFiles({ sessionIds })
             for (const sessionId of sessionIds) {

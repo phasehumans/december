@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Power, RefreshCw } from 'lucide-react'
+import { ChevronDown, FolderGit2, Power, RefreshCw, Upload } from 'lucide-react'
 import React from 'react'
 import { useLocation } from 'react-router-dom'
 
@@ -9,6 +9,7 @@ import { usePluginSecrets, secretStateLabel, secretStateOf } from '../hooks/useP
 import { logoForPlugin, logoForUrl, shortUrl } from '../lib/brandLogos'
 
 import {
+    AddMenuButton,
     BackLink,
     ConfirmModal,
     DetailHeader,
@@ -23,7 +24,6 @@ import {
     LogoTile,
     ModalActions,
     MoreMenu,
-    PrimaryButton,
     SearchInput,
     SecondaryButton,
     Spinner,
@@ -44,6 +44,7 @@ import {
     type RowTone,
 } from './Marketplace'
 import { PluginSecretModal } from './PluginSecretModal'
+import { UploadPluginModal } from './UploadPluginModal'
 
 import type { ApiMarketplacePlugin, ApiPlugin } from '../api/plugins'
 
@@ -55,7 +56,7 @@ import { apiErrorMessage } from '@/shared/lib/apiErrorMessage'
 import { cn } from '@/shared/lib/utils'
 
 // plugins in the cli's format (plugin.json, skills/, mcp.json), from the built-in
-// marketplace or a public github repository. cloud sessions get their files, skills and
+// marketplace, a public github repository or a .zip. cloud sessions get their files, skills and
 // mcp servers in the sandbox
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
@@ -81,7 +82,10 @@ export const PluginsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     return (
         <>
             {itemId ? <PluginPage itemId={itemId} /> : <PluginsList />}
-            {!itemId && addParam !== null && <AddPluginModal onClose={closeAdd} />}
+            {!itemId && addParam === 'upload' && <UploadPluginModal onClose={closeAdd} />}
+            {!itemId && addParam !== null && addParam !== 'upload' && (
+                <AddPluginModal onClose={closeAdd} />
+            )}
         </>
     )
 }
@@ -215,7 +219,8 @@ const PluginsList: React.FC = () => {
         {
             label: 'Update',
             icon: RefreshCw,
-            hidden: busy === plugin.name,
+            // an uploaded plugin has no source to read again
+            hidden: busy === plugin.name || plugin.sourceKind === 'upload',
             onClick: () =>
                 void run(plugin.name, () => update(plugin.name), 'Could not update the plugin'),
         },
@@ -237,7 +242,18 @@ const PluginsList: React.FC = () => {
                     }
                 />
                 <span className="hidden md:block flex-1" />
-                <PrimaryButton onClick={() => openAdd('repo')}>Add plugin</PrimaryButton>
+                <AddMenuButton
+                    label="Add plugin"
+                    trailing={<ChevronDown className="w-3.5 h-3.5" />}
+                    items={[
+                        {
+                            label: 'From a repository',
+                            icon: FolderGit2,
+                            onClick: () => openAdd('repo'),
+                        },
+                        { label: 'Upload .zip', icon: Upload, onClick: () => openAdd('upload') },
+                    ]}
+                />
             </div>
             <FormError>{actionError}</FormError>
 
@@ -492,30 +508,32 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                     }
                 />
                 <span className="flex-1" />
-                <SecondaryButton
-                    disabled={busy !== null}
-                    onClick={() =>
-                        void act(
-                            'update',
-                            async () => {
-                                const { changed } = await update(plugin.name)
-                                setNotice(changed ? 'Updated' : 'Up to date')
-                            },
-                            'Could not update the plugin'
-                        )
-                    }
-                >
-                    {busy === 'update' ? (
-                        <>
-                            <Spinner />
-                            Updating
-                        </>
-                    ) : plugin.updateAvailable ? (
-                        'Update available'
-                    ) : (
-                        'Update'
-                    )}
-                </SecondaryButton>
+                {plugin.sourceKind !== 'upload' && (
+                    <SecondaryButton
+                        disabled={busy !== null}
+                        onClick={() =>
+                            void act(
+                                'update',
+                                async () => {
+                                    const { changed } = await update(plugin.name)
+                                    setNotice(changed ? 'Updated' : 'Up to date')
+                                },
+                                'Could not update the plugin'
+                            )
+                        }
+                    >
+                        {busy === 'update' ? (
+                            <>
+                                <Spinner />
+                                Updating
+                            </>
+                        ) : plugin.updateAvailable ? (
+                            'Update available'
+                        ) : (
+                            'Update'
+                        )}
+                    </SecondaryButton>
+                )}
                 <MoreMenu
                     label="Plugin options"
                     items={[

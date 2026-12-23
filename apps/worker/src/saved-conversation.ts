@@ -1,7 +1,29 @@
 import { prisma } from '@december/database'
 
+import { deleteArtifactBytes, loadAttachmentBytes, putArtifactBytes } from './attachments'
+import {
+    CONTEXT_PICTURES_LIVE_MS,
+    createPictureKeeper,
+    loadPictures,
+    removePictures,
+    withPictureMarkers,
+} from './context-pictures'
+
+import type { ContextPictureStore, StoredPicture } from './context-pictures'
 import type { EnvironmentInfo } from '@december/agent'
 import type { AgentMessage } from '@december/shared'
+
+/**
+ * A message as the row keeps it, so that the next run sends the same bytes and reads the
+ * prompt cache (#688):
+ * - `savedBlocks`: providerBlocks as text. The column is jsonb, which sorts the keys of an
+ *   object, and a tool input with its keys in another order is another prompt
+ * - `savedPictures`: the keys of the screenshots that were live in the context
+ */
+export type SavedMessage = AgentMessage & {
+    savedBlocks?: { provider: string; json: string }
+    savedPictures?: StoredPicture[]
+}
 
 /**
  * The real conversation of a cloud session (AgentContext), as the cli keeps it in its
@@ -11,7 +33,7 @@ import type { AgentMessage } from '@december/shared'
  */
 export interface SavedConversationRow {
     sessionId: string
-    messages: AgentMessage[]
+    messages: SavedMessage[]
     contextStartSequence: number
     throughSequence: number
     /**
@@ -20,9 +42,13 @@ export interface SavedConversationRow {
      * whole prompt cache would be written again at the start of every run
      */
     environment?: EnvironmentInfo | null
+    /** when it was last saved (read only) */
+    updatedAt?: Date
 }
 
 export interface SavedConversationStore {
+    /** where the live screenshots go; without it they are saved as markers */
+    pictures?: ContextPictureStore
     find(sessionId: string): Promise<SavedConversationRow | null>
     /** true when the chat still has the user message with this sequence */
     hasUserMessage(sessionId: string, sequence: number): Promise<boolean>
@@ -48,15 +74,21 @@ export const isNoticeRow = (blocks: unknown): boolean =>
     blocks.some((block: any) => block && block.type === 'notice' && block.toldAgent !== true)
 
 export const prismaSavedConversationStore: SavedConversationStore = {
+    pictures: {
+        put: putArtifactBytes,
+        load: loadAttachmentBytes,
+        remove: deleteArtifactBytes,
+    },
     find: async (sessionId) => {
         const row = await prisma.agentContext.findUnique({ where: { sessionId } })
         if (!row || !Array.isArray(row.messages)) return null
         return {
             sessionId,
-            messages: row.messages as unknown as AgentMessage[],
+            messages: row.messages as unknown as SavedMessage[],
             contextStartSequence: row.contextStartSequence,
             throughSequence: row.throughSequence,
             environment: (row.environment as EnvironmentInfo | null) ?? null,
+            updatedAt: row.updatedAt,
         }
     },
     hasUserMessage: async (sessionId, sequence) => {
@@ -97,6 +129,79 @@ export const prismaSavedConversationStore: SavedConversationStore = {
 const withoutSystemPrompt = (messages: AgentMessage[]) =>
     messages[0]?.role === 'system' ? messages.slice(1) : messages
 
+/** the messages for the row: provider blocks as text, screenshots as keys or markers */
+const toSavedMessages = (data: {
+    messages: AgentMessage[]
+    keeper: ReturnType<typeof createPictureKeeper> | null
+}): Promise<SavedMessage[]> => {
+    const { messages, keeper } = data
+    return Promise.all(
+        messages.map(async (message): Promise<SavedMessage> => {
+            const { providerBlocks, images, ...rest } = message
+            const saved: SavedMessage = providerBlocks
+                ? {
+                      ...rest,
+                      savedBlocks: {
+                          provider: providerBlocks.provider,
+                          json: JSON.stringify(providerBlocks.blocks),
+                      },
+                  }
+                : rest
+            if (!images || images.length === 0) return saved
+            const savedPictures = keeper ? await keeper.keepAll(images) : null
+            return savedPictures
+                ? { ...saved, savedPictures }
+                : withPictureMarkers(saved, images.length)
+        })
+    )
+}
+
+const pictureKeys = (messages: SavedMessage[]): string[] =>
+    messages.flatMap((message) => (message.savedPictures ?? []).map((picture) => picture.key))
+
+/** the messages as the agent had them; screenshots come back only while the cache can live */
+const fromSavedMessages = async (data: {
+    row: SavedConversationRow
+    store: SavedConversationStore
+    now: number
+}): Promise<AgentMessage[]> => {
+    const { row, store, now } = data
+    const { pictures } = store
+    const isFresh =
+        row.updatedAt !== undefined && now - row.updatedAt.getTime() < CONTEXT_PICTURES_LIVE_MS
+    const messages = await Promise.all(
+        row.messages.map(async (saved): Promise<AgentMessage> => {
+            const { savedBlocks, savedPictures, ...rest } = saved
+            const message: AgentMessage = savedBlocks
+                ? {
+                      ...rest,
+                      providerBlocks: {
+                          provider: savedBlocks.provider,
+                          blocks: JSON.parse(savedBlocks.json) as unknown[],
+                      },
+                  }
+                : rest
+            if (!savedPictures || savedPictures.length === 0) return message
+            const images =
+                pictures && isFresh
+                    ? await loadPictures({
+                          store: pictures,
+                          sessionId: row.sessionId,
+                          pictures: savedPictures,
+                      })
+                    : null
+            return images
+                ? { ...message, images }
+                : withPictureMarkers(message, savedPictures.length)
+        })
+    )
+    // this run goes on with markers, so nothing reads the pictures again
+    if (pictures && !isFresh) {
+        void removePictures({ store: pictures, keys: pictureKeys(row.messages) })
+    }
+    return messages
+}
+
 /**
  * The saved conversation for a new run, or null when it must be rebuilt from the chat:
  * nothing saved, /clear or /compact moved the start of the context, or /rewind removed
@@ -108,8 +213,10 @@ export const loadSavedConversation = async (data: {
     contextStartSequence: number
     /** the prompt of this run */
     userMessageSequence: number
+    /** tests pass their own time */
+    now?: number
 }): Promise<AgentMessage[] | null> => {
-    const { store, sessionId, contextStartSequence, userMessageSequence } = data
+    const { store, sessionId, contextStartSequence, userMessageSequence, now = Date.now() } = data
     const row = await store.find(sessionId)
     if (!row || row.messages.length === 0) return null
     if (row.contextStartSequence !== contextStartSequence) return null
@@ -126,7 +233,7 @@ export const loadSavedConversation = async (data: {
               })
         : []
     return [
-        ...withoutSystemPrompt(row.messages),
+        ...withoutSystemPrompt(await fromSavedMessages({ row, store, now })),
         ...notices.map((content): AgentMessage => ({ role: 'system', content })),
     ]
 }
@@ -161,18 +268,24 @@ export const savedConversationRepository = (data: {
 }) => {
     const { store, sessionId, contextStartSequence, environment } = data
     let throughSequence = data.throughSequence
+    const keeper = store.pictures ? createPictureKeeper({ store: store.pictures, sessionId }) : null
     return {
+        keepsImages: true,
         markThrough: (sequence: number) => {
             if (Number.isInteger(sequence) && sequence > throughSequence) throughSequence = sequence
         },
         saveContext: async (_agentSessionId: string, messages: AgentMessage[]) => {
+            // read before the wait: a prompt that comes meanwhile is not in these messages
+            const through = throughSequence
+            const saved = await toSavedMessages({ messages: withoutSystemPrompt(messages), keeper })
             await store.save({
                 sessionId,
-                messages: withoutSystemPrompt(messages),
+                messages: saved,
                 contextStartSequence,
-                throughSequence,
+                throughSequence: through,
                 environment: environment ?? null,
             })
+            await keeper?.removeOthers(pictureKeys(saved))
         },
         // the run loads the conversation itself, before the agent starts
         loadContext: async (_agentSessionId: string): Promise<AgentMessage[]> => [],

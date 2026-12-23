@@ -12,6 +12,7 @@ const { MemoryRouter, useLocation } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
 const { billingQueryKeys } = await import('../src/features/billing/hooks/useBillingData')
 const { GITLAB_STATUS_KEY } = await import('../src/features/profile/hooks/useGitlabConnection')
+const { profileAPI } = await import('../src/features/profile/api/profile')
 const { HomeHero } = await import('../src/features/home/components/HomeHero')
 const { useModelSelection } = await import('../src/features/home/model-selection')
 const { peekWorkspaceTabRequest, clearWorkspaceTabRequest } =
@@ -109,6 +110,8 @@ const LocationProbe: React.FC = () => <div data-testid="location">{useLocation()
 interface Scenario {
     githubConnected?: boolean
     gitlabConnected?: boolean
+    /** GitLab is not in the cache: the page asks, and this answers */
+    gitlabRequest?: () => Promise<any>
     creditBalance?: number
     sessions?: unknown[]
     joined?: boolean
@@ -125,11 +128,15 @@ const renderHome = (scenario: Scenario = {}, onOpenProject = mock((_id: string) 
     const connected = scenario.githubConnected ?? true
     client.setQueryData(['profile'], { id: 'user-1', githubConnected: connected })
     client.setQueryData(['quickinfo'], { fullName: 'Test', githubConnected: connected })
-    client.setQueryData(GITLAB_STATUS_KEY, {
-        available: true,
-        connected: scenario.gitlabConnected ?? false,
-        username: null,
-    })
+    if (scenario.gitlabRequest) {
+        spyOn(profileAPI, 'getGitlabStatus').mockImplementation(scenario.gitlabRequest)
+    } else {
+        client.setQueryData(GITLAB_STATUS_KEY, {
+            available: true,
+            connected: scenario.gitlabConnected ?? false,
+            username: null,
+        })
+    }
     client.setQueryData(billingQueryKeys.overview, {
         creditBalance: scenario.creditBalance ?? 500,
     })
@@ -211,7 +218,27 @@ describe('status strip under the Home prompt box', () => {
 
     test('GitLab connected: no GitHub line', () => {
         renderHome({ githubConnected: false, gitlabConnected: true })
-        expect(screen.queryByTestId('home-status-strip')).toBeNull()
+        // a boolean: a failed check on the element would print the whole page
+        expect(screen.queryByTestId('home-status-strip') !== null).toBe(false)
+    })
+
+    test('GitLab still loading: no GitHub line until the answer, then it shows', async () => {
+        let answer: (status: any) => void = () => {}
+        const status = new Promise<any>((resolve) => {
+            answer = resolve
+        })
+        renderHome({ githubConnected: false, gitlabRequest: () => status })
+        expect(screen.queryByTestId('home-status-strip') !== null).toBe(false)
+        answer({ available: true, connected: false, username: null })
+        expect(await screen.findByText('GitHub is not connected')).not.toBeNull()
+    })
+
+    test('the GitLab read failed: a user with no GitHub still sees the line', async () => {
+        renderHome({
+            githubConnected: false,
+            gitlabRequest: () => Promise.reject(new Error('network')),
+        })
+        expect(await screen.findByText('GitHub is not connected')).not.toBeNull()
     })
 
     test('a GitHub install that did not link says why', () => {

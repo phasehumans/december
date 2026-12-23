@@ -1,6 +1,6 @@
 import { COMMAND_LIST, type CommandName } from '@december/shared/commands'
 
-import { writeToClipboard } from '../utils/clipboard'
+import { clipboardToast, writeToClipboard } from '../utils/clipboard'
 
 import type { Command } from './types'
 
@@ -26,11 +26,12 @@ const ACTIONS: Partial<Record<CommandName, NonNullable<Command['action']>>> = {
                 const lastMsg =
                     plannerMessages.length > 0 ? plannerMessages[plannerMessages.length - 1] : null
                 if (lastMsg && lastMsg.content) {
-                    writeToClipboard(lastMsg.content)
-                    ctx.toast.show({
-                        variant: 'success',
-                        message: 'Copied last planner response to clipboard!',
-                    })
+                    ctx.toast.show(
+                        clipboardToast(
+                            writeToClipboard(lastMsg.content),
+                            'Copied last planner response to clipboard!'
+                        )
+                    )
                 } else {
                     ctx.toast.show({
                         variant: 'error',

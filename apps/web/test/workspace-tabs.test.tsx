@@ -14,6 +14,8 @@ const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query
 const { useAppStore } = await import('../src/app/store')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { ChangesWorkspace } = await import('../src/features/preview/components/ChangesWorkspace')
+const { MemoryRouter } = await import('react-router-dom')
+const { WorkspaceScreen } = await import('../src/features/preview/components/WorkspaceScreen')
 const { WorkspaceScreenMainContent } =
     await import('../src/features/preview/components/WorkspaceScreenMainContent')
 const { useMobileWorkspaceTabs } =
@@ -201,6 +203,16 @@ const renderMainContent = (projectId?: string) =>
         </QueryClientProvider>
     )
 
+/** the whole screen, which reads the store the way the app does */
+const renderScreen = () =>
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <MemoryRouter>
+                <WorkspaceScreen onPromptSubmit={() => {}} />
+            </MemoryRouter>
+        </QueryClientProvider>
+    )
+
 // a tab's label and its count, without the hidden "Close" tooltip text
 const labelOf = (tab: HTMLElement) =>
     [tab.querySelector('.truncate'), tab.querySelector('[data-testid^="tab-count-"]')]
@@ -313,6 +325,27 @@ describe('desktop workspace tabs', () => {
         expect(scrolled).toEqual(['diff-file-apps/server/test/auth.test.ts'])
     })
 
+    test('a file the agent writes does not move the tab; opening a file does, also twice', () => {
+        useAppStore.setState({ gitDiff: GIT_DIFF })
+        const path = 'apps/server/test/auth.test.ts'
+        renderScreen()
+        fireEvent.click(tabNamed('Computer'))
+
+        const store = useAppStore.getState()
+        act(() => store.startGeneratedFile({ path, purpose: '', generator: 'agent' }))
+        expect(activeTabLabel()).toBe('Computer')
+        act(() => store.replaceGeneratedOutput({ [path]: 'a', 'src/b.ts': 'b' }))
+        expect(activeTabLabel()).toBe('Computer')
+
+        for (let time = 0; time < 2; time++) {
+            act(() => requestWorkspaceChanges(path))
+            expect(activeTabLabel()).toBe('Changes 2')
+            fireEvent.click(tabNamed('Computer'))
+            expect(activeTabLabel()).toBe('Computer')
+        }
+        act(() => store.resetGeneratedOutput())
+    })
+
     test('a request made before the workspace opens is taken on mount', () => {
         requestWorkspaceTab('shell')
         renderMainContent()
@@ -372,6 +405,17 @@ describe('phone tabs', () => {
             id: 1,
         })
         expect(peekWorkspaceTabRequest()).toBeNull()
+    })
+
+    test('on a phone a file the agent writes does not move the tab', () => {
+        setPhone(true)
+        const { result } = renderHook(() => useMobileWorkspaceTabs())
+        act(() => result.current.setActiveTab('desktop'))
+        act(() => useAppStore.getState().replaceGeneratedOutput({ 'src/a.ts': 'a' }))
+        expect(result.current.activeTab).toBe('desktop')
+        act(() => requestWorkspaceChanges('src/a.ts'))
+        expect(result.current.activeTab).toBe('changes')
+        act(() => useAppStore.getState().resetGeneratedOutput())
     })
 
     test('on a desktop the phone tabs leave the requests alone', () => {

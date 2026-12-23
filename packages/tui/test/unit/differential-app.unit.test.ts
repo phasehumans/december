@@ -1,17 +1,25 @@
 import { PassThrough } from 'node:stream'
 
-import { beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test'
 
 import { DifferentialApp } from '../../src/renderer/app'
 import { TerminalController } from '../../src/renderer/terminal'
 import { InputBarView } from '../../src/renderer/views/input-bar-view'
+import * as clipboard from '../../src/utils/clipboard'
 
 describe('DifferentialApp Interactive Engine (Renderer)', () => {
     let mockStdin: PassThrough
     let mockStdout: PassThrough
     let terminal: TerminalController
+    // the tests must not write to the clipboard of the machine they run on
+    let clipboardSpy: Mock<typeof clipboard.writeToClipboard>
+
+    afterEach(() => {
+        clipboardSpy.mockRestore()
+    })
 
     beforeEach(() => {
+        clipboardSpy = spyOn(clipboard, 'writeToClipboard').mockReturnValue('copied')
         mockStdin = new PassThrough()
         mockStdout = new PassThrough()
         terminal = new TerminalController({
@@ -2463,6 +2471,45 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         expect(assistantMsg).toBeDefined()
         expect(assistantMsg?.content).toContain('(Link copied to clipboard')
         expect(assistantMsg?.content).toContain('https://claude.ai/oauth/authorize?test=1')
+
+        app.stop()
+    })
+
+    it('says "copied" only when the copy is certain', async () => {
+        const app = new DifferentialApp({
+            terminal,
+            width: 80,
+            height: 24,
+            onSubscriptionLogin: async (provider, onCode) => {
+                onCode?.(provider === 'claude' ? 'CLAUDE-AUTH' : 'ABCD-1234', 'https://example.com')
+                return { accessToken: 'test-token', provider }
+            },
+        })
+        app.start()
+
+        for (const [result, message, variant] of [
+            ['sent', 'Sent to the terminal clipboard.', 'info'],
+            ['failed', 'Could not copy to the clipboard.', 'error'],
+        ] as const) {
+            clipboardSpy.mockReturnValue(result)
+
+            app.state.messages = [{ role: 'assistant', content: 'answer' }]
+            app.executeCommand('copy')
+            expect(app.state.toast).toEqual({ message, variant })
+
+            app.state.toast = null
+            app.handleKey('\x19')
+            expect(app.state.toast as unknown).toEqual({ message, variant })
+
+            app.state.messages = []
+            await app.startSubscriptionLogin('claude', 'Claude')
+            await app.startSubscriptionLogin('codex', 'Codex')
+            const text = app.state.messages.map((m) => m.content).join('\n')
+            expect(text).toContain('https://example.com')
+            expect(text).toContain('ABCD-1234')
+            expect(text).not.toContain('copied')
+            expect(text.includes('sent to the terminal clipboard')).toBe(result === 'sent')
+        }
 
         app.stop()
     })

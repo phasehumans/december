@@ -11,6 +11,16 @@ export const installPluginSchema = z
     })
     .strict()
 
+export const uploadPluginQuerySchema = z
+    .object({
+        fileName: z.string().trim().min(1, 'the file needs a name').max(255),
+        // "1" puts it in place of an uploaded plugin with the same name
+        replace: z.enum(['0', '1']).optional(),
+    })
+    .strict()
+
+export const checkPluginUploadQuerySchema = uploadPluginQuerySchema.omit({ replace: true })
+
 export const pluginNameParamsSchema = z.object({
     name: z
         .string()

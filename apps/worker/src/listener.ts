@@ -1385,7 +1385,8 @@ export async function processGrpcStream(
             .catch(() => {
                 // Intentionally swallowed: DB fallback during stream cleanup
             })
-        // messages that nobody took start a normal run, unless the run was stopped (#637)
+        // messages that nobody took start a normal run. after a stop only the ones sent after
+        // it do (#637, #670): the start of that run then marks the session as starting
         await options?.steering?.end({ discard: runStopped })
         options?.stop?.end()
     }

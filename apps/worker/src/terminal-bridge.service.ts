@@ -503,13 +503,22 @@ const ensurePtySession = async (
 /**
  * No shell can start now: say why, and give the session up. The keys that waited for a
  * shell are dropped (W1): they must not run when the computer starts again, maybe days later.
+ * While another shell of the session runs or starts here, the session stays with this worker
+ * (W4): another worker that claims it would end that shell.
  */
 const reportNoShell = async (sessionId: string) => {
     for (const shell of shellsOf(sessionId)) {
         if (shell.pid <= 0) shell.inputQueue = []
     }
     const state = await E2BSandboxService.readSandboxState(sessionId)
-    await publishStatus(sessionId, toTerminalStatus(state))
+    const status = toTerminalStatus(state)
+    if (shellsOf(sessionId).some((shell) => shell.pid > 0 || shell.isSpawning)) {
+        // one failed shell, or a state that could not be read, does not cover a live terminal
+        // with "starting" or "none". a pause is true for every shell
+        if (status === 'ready' || status === 'paused') await publishStatus(sessionId, status)
+        return
+    }
+    await publishStatus(sessionId, status)
     await releaseSession(sessionId)
 }
 

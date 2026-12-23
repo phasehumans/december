@@ -129,6 +129,7 @@ const ViewTabItem: React.FC<{
         position="bottom"
         align="start"
         usePortal
+        closeOnClick
     >
         <div
             ref={tabRef}

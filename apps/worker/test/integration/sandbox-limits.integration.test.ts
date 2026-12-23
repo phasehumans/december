@@ -1,4 +1,5 @@
 import { createPrismaClient, prisma } from '@december/database'
+import { DEFAULT_MAX_RUNNING_COMPUTERS } from '@december/shared'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 
 import { E2BSandboxService } from '../../src/e2b-sandbox.service'
@@ -14,6 +15,8 @@ import {
 } from '../../src/sandbox-limits'
 
 const stamp = Date.now()
+const LIMIT = DEFAULT_MAX_RUNNING_COMPUTERS
+const savedLimit = process.env.MAX_CONCURRENT_SESSIONS_PER_USER
 let userId: string
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000)
@@ -74,6 +77,8 @@ const useRealDelegates = () => {
 describe('sandbox limits (#624 part 4)', () => {
     beforeAll(async () => {
         useRealDelegates()
+        // the default limit, whatever .env.test sets
+        delete process.env.MAX_CONCURRENT_SESSIONS_PER_USER
         const user = await prisma.user.create({
             data: { name: 'Sandbox Limit User', email: `sandbox-limits-${stamp}@example.com` },
         })
@@ -81,6 +86,7 @@ describe('sandbox limits (#624 part 4)', () => {
     })
 
     afterAll(async () => {
+        if (savedLimit !== undefined) process.env.MAX_CONCURRENT_SESSIONS_PER_USER = savedLimit
         await prisma.user.delete({ where: { id: userId } }).catch(() => {
             // Intentionally swallowed: test cleanup fallback
         })
@@ -155,18 +161,18 @@ describe('sandbox limits (#624 part 4)', () => {
         })
     })
 
-    it('allows 10 running sandboxes per user', () => {
-        expect(maxRunningSandboxesPerUser()).toBe(10)
+    it('allows 3 running sandboxes per user (#668)', () => {
+        expect(maxRunningSandboxesPerUser()).toBe(3)
         expect(SANDBOX_IDLE_PAUSE_MS).toBe(10 * 60 * 1000)
     })
 
-    it('an 11th sandbox pauses the least recently used one', async () => {
+    it('a 4th sandbox pauses the least recently used one', async () => {
         await clearSessions()
         const oldest = await createRunning(minutesAgo(9), 'oldest')
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < LIMIT - 1; i++) {
             await createRunning(minutesAgo(i), `recent-${i}`)
         }
-        const next = await prisma.session.create({ data: { userId, title: 'eleventh' } })
+        const next = await prisma.session.create({ data: { userId, title: 'fourth' } })
 
         const { toPause } = await reserveSandboxSlot({ userId, sessionId: next.id })
 
@@ -201,7 +207,7 @@ describe('sandbox limits (#624 part 4)', () => {
         await clearSessions()
         const working = await createRunning(minutesAgo(30), 'working', 'RUNNING')
         const idle = await createRunning(minutesAgo(8), 'idle')
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < LIMIT - 2; i++) {
             await createRunning(minutesAgo(i), `recent-${i}`)
         }
         const next = await prisma.session.create({ data: { userId, title: 'new' } })
@@ -212,15 +218,65 @@ describe('sandbox limits (#624 part 4)', () => {
         expect(await sandboxOf(working.id)).toBe('RUNNING')
     })
 
+    it('never pauses a working agent: the start waits and claims nothing (#668)', async () => {
+        await clearSessions()
+        const working = []
+        for (let i = 0; i < LIMIT; i++) {
+            working.push(await createRunning(minutesAgo(30 - i), `works-${i}`, 'RUNNING'))
+        }
+        const next = await prisma.session.create({ data: { userId, title: 'waits' } })
+
+        const error = await reserveSandboxSlot({ userId, sessionId: next.id }).catch(
+            (e: unknown) => e
+        )
+        expect(error).toBeInstanceOf(SandboxBusyError)
+        expect((error as SandboxBusyError).scope).toBe('user')
+        expect(await sandboxOf(next.id)).toBeNull()
+        expect(await runningCount()).toBe(LIMIT)
+
+        // one agent ends: its computer is idle now and makes room
+        await prisma.session.update({
+            where: { id: working[1]!.id },
+            data: { vmStatus: 'STOPPED' },
+        })
+        const { toPause } = await reserveSandboxSlot({ userId, sessionId: next.id })
+        expect(toPause.map((s) => s.sessionId)).toEqual([working[1]!.id])
+    })
+
+    it('a session whose own computer runs does not wait past the limit (#668)', async () => {
+        await clearSessions()
+        for (let i = 0; i < LIMIT; i++) await createRunning(minutesAgo(5), `w-${i}`, 'RUNNING')
+        const own = await createRunning(minutesAgo(1), 'own')
+        const { toPause } = await reserveSandboxSlot({ userId, sessionId: own.id })
+        expect(toPause).toEqual([])
+        expect(await runningCount()).toBe(LIMIT + 1)
+    })
+
+    it('a user already over the limit keeps them until the next start (#668)', async () => {
+        await clearSessions()
+        for (let i = 0; i < 6; i++) {
+            await createRunning(minutesAgo(8 - i), `over-${i}`)
+        }
+        const { sweeper, paused } = recordingSweeper()
+        await sweeper.sweep()
+        expect(paused).toEqual([])
+        expect(await runningCount()).toBe(6)
+
+        const next = await prisma.session.create({ data: { userId, title: 'over-next' } })
+        const { toPause } = await reserveSandboxSlot({ userId, sessionId: next.id })
+        expect(toPause).toHaveLength(4)
+        expect(await runningCount()).toBe(LIMIT)
+    })
+
     it('does not pause anything under the limit, and paused sandboxes do not count', async () => {
         await clearSessions()
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < LIMIT - 1; i++) {
             await createRunning(minutesAgo(i), `run-${i}`)
         }
         await prisma.session.create({
             data: { userId, title: 'paused', vmId: `vm-paused-${stamp}`, sandboxStatus: 'PAUSED' },
         })
-        const next = await prisma.session.create({ data: { userId, title: 'tenth' } })
+        const next = await prisma.session.create({ data: { userId, title: 'third' } })
 
         const { toPause } = await reserveSandboxSlot({ userId, sessionId: next.id })
 
@@ -229,7 +285,7 @@ describe('sandbox limits (#624 part 4)', () => {
 
     it('keeps the limit when two workers start sandboxes at the same time', async () => {
         await clearSessions()
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < LIMIT - 1; i++) {
             await createRunning(minutesAgo(20 - i), `busy-${i}`)
         }
         const a = await prisma.session.create({ data: { userId, title: 'worker-a' } })
@@ -240,9 +296,9 @@ describe('sandbox limits (#624 part 4)', () => {
             reserveSandboxSlot({ userId, sessionId: b.id }),
         ])
 
-        // 9 running + 2 new = 11, so exactly one older sandbox is paused
+        // 2 running + 2 new = 4, so exactly one older sandbox is paused
         expect(results.flatMap((r) => r.toPause)).toHaveLength(1)
-        expect(await runningCount()).toBe(10)
+        expect(await runningCount()).toBe(LIMIT)
     })
 
     it('the sweeper pauses sandboxes idle for 10 minutes', async () => {
@@ -362,6 +418,54 @@ describe('sandbox limits (#624 part 4)', () => {
         E2BSandboxService.resetMockClient()
     })
 
+    it('a prompt waits while an agent works in every computer, then starts (#668)', async () => {
+        await clearSessions()
+        E2BSandboxService.setMockClient({
+            create: async () => ({ sandboxId: `vm-waited-${stamp}`, isMock: true }),
+        })
+        const working = []
+        for (let i = 0; i < LIMIT; i++) {
+            working.push(await createRunning(minutesAgo(9 - i), `hold-${i}`, 'RUNNING'))
+        }
+        const next = await prisma.session.create({ data: { userId, title: 'queued' } })
+        let sleeps = 0
+        const result = await E2BSandboxService.acquireSessionSandbox({
+            sessionId: next.id,
+            userId,
+            sleep: async () => {
+                sleeps += 1
+                // nothing was paused, and the run that waits holds no place
+                expect(await runningCount()).toBe(LIMIT)
+                expect(await sandboxOf(next.id)).toBeNull()
+                await prisma.session.update({
+                    where: { id: working[0]!.id },
+                    data: { sandboxStatus: 'PAUSED', vmStatus: 'STOPPED' },
+                })
+            },
+        })
+        expect(sleeps).toBe(1)
+        expect(result.sandboxId).toBe(`vm-waited-${stamp}`)
+        E2BSandboxService.resetMockClient()
+    })
+
+    it('a prompt gives up after the wait, with no working agent paused (#668)', async () => {
+        await clearSessions()
+        for (let i = 0; i < LIMIT; i++) await createRunning(minutesAgo(3), `full-${i}`, 'RUNNING')
+        const next = await prisma.session.create({ data: { userId, title: 'gives-up' } })
+        let clock = 0
+        const error = await E2BSandboxService.acquireSessionSandbox({
+            sessionId: next.id,
+            userId,
+            now: () => clock,
+            sleep: async (ms) => {
+                clock += ms
+            },
+        }).catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(SandboxBusyError)
+        expect((error as SandboxBusyError).scope).toBe('user')
+        expect(await runningCount()).toBe(LIMIT)
+    })
+
     it('saves when the sandbox started: at a new sandbox and at a resume, not at a reuse', async () => {
         await clearSessions()
         const session = await prisma.session.create({
@@ -398,7 +502,7 @@ describe('sandbox limits (#624 part 4)', () => {
     it('pauses the least recently used sandbox even when another worker started it', async () => {
         await clearSessions()
         const oldest = await createRunning(minutesAgo(15), 'other-worker')
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < LIMIT - 1; i++) {
             await createRunning(minutesAgo(i), `mine-${i}`)
         }
         const next = await prisma.session.create({ data: { userId, title: 'new' } })
@@ -413,23 +517,24 @@ describe('sandbox limits (#624 part 4)', () => {
         await E2BSandboxService.acquireSessionSandbox({ sessionId: next.id, userId })
 
         expect(pausedById).toEqual([oldest.vmId as string])
-        expect(await runningCount()).toBe(10)
+        expect(await runningCount()).toBe(LIMIT)
         E2BSandboxService.resetMockClient()
     })
 })
 
 describe('maxRunningSandboxesPerUser', () => {
-    it('reads MAX_CONCURRENT_SESSIONS_PER_USER and falls back to 10', () => {
+    it('reads MAX_CONCURRENT_SESSIONS_PER_USER and falls back to 3', () => {
         const before = process.env.MAX_CONCURRENT_SESSIONS_PER_USER
         try {
-            process.env.MAX_CONCURRENT_SESSIONS_PER_USER = '3'
-            expect(maxRunningSandboxesPerUser()).toBe(3)
+            process.env.MAX_CONCURRENT_SESSIONS_PER_USER = '7'
+            expect(maxRunningSandboxesPerUser()).toBe(7)
             process.env.MAX_CONCURRENT_SESSIONS_PER_USER = ''
-            expect(maxRunningSandboxesPerUser()).toBe(10)
+            expect(maxRunningSandboxesPerUser()).toBe(3)
             process.env.MAX_CONCURRENT_SESSIONS_PER_USER = 'abc'
-            expect(maxRunningSandboxesPerUser()).toBe(10)
+            expect(maxRunningSandboxesPerUser()).toBe(3)
         } finally {
-            process.env.MAX_CONCURRENT_SESSIONS_PER_USER = before
+            if (before === undefined) delete process.env.MAX_CONCURRENT_SESSIONS_PER_USER
+            else process.env.MAX_CONCURRENT_SESSIONS_PER_USER = before
         }
     })
 })

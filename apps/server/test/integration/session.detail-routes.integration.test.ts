@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 import { prisma } from '@december/database'
+import { DEFAULT_MAX_RUNNING_COMPUTERS } from '@december/shared'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import request from 'supertest'
 
@@ -356,9 +357,25 @@ describe('session detail routes', () => {
             expect(res.body.data.session.type).toBe('SEARCH')
         })
 
-        it('answers 409 at 10 working sessions, but still starts a search session', async () => {
+        it('answers 409 at the limit of working sessions, but still starts a search session', async () => {
+            const limit = Number(
+                process.env.MAX_CONCURRENT_SESSIONS_PER_USER || DEFAULT_MAX_RUNNING_COMPUTERS
+            )
+            // idle computers do not count: the worker pauses the oldest one (#668)
             await prisma.session.createMany({
-                data: Array.from({ length: 10 }, (_, index) => ({
+                data: Array.from({ length: limit }, (_, index) => ({
+                    userId: busyId,
+                    title: `idle ${index}`,
+                    vmStatus: 'STOPPED' as const,
+                    sandboxStatus: 'RUNNING' as const,
+                })),
+            })
+            const beside = await as(busyToken).post('/session', { prompt: 'beside idle ones' })
+            expect(beside.status).toBe(201)
+            await prisma.session.deleteMany({ where: { userId: busyId } })
+
+            await prisma.session.createMany({
+                data: Array.from({ length: limit }, (_, index) => ({
                     userId: busyId,
                     title: `working ${index}`,
                     vmStatus: index % 2 === 0 ? ('RUNNING' as const) : ('PROVISIONING' as const),
@@ -367,8 +384,8 @@ describe('session detail routes', () => {
 
             const web = await as(busyToken).post('/session', { prompt: 'one more' })
             expect(web.status).toBe(409)
-            expect(web.body.message).toContain('(10)')
-            expect(await prisma.session.count({ where: { userId: busyId } })).toBe(10)
+            expect(web.body.message).toContain(`(${limit})`)
+            expect(await prisma.session.count({ where: { userId: busyId } })).toBe(limit)
 
             const search = await as(busyToken).post('/session', { type: 'SEARCH' })
             expect(search.status).toBe(201)

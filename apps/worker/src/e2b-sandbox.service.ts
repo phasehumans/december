@@ -115,6 +115,7 @@ import {
 } from './saved-conversation'
 import { ScreenService } from './screen.service'
 import { buildDenyRulesHook, buildTurnPrompt, createTurnCheckpoint } from './session-commands'
+import { sessionUsageToolFor } from './session-usage-tool'
 import { createShareFileTool, SHARE_FILE_PROMPT_LINE } from './share-file-tool'
 import { shellQuote } from './shell-quote'
 import { loadSuggestSetupTool, SUGGEST_SETUP_PROMPT_LINE } from './suggest-setup-tool'
@@ -1352,7 +1353,7 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
 
 /**
  * The sandbox for one prompt: claims a running slot (pausing the user's least recently
- * used sandboxes past the limit, on any worker), then reuses this session's sandbox,
+ * used idle sandboxes past the limit, on any worker, or waiting while all of them work), then reuses this session's sandbox,
  * resumes it when paused, or provisions a new one.
  */
 const acquireSessionSandbox = async (
@@ -1368,7 +1369,8 @@ const acquireSessionSandbox = async (
         select: { vmId: true, sandboxStatus: true },
     })
 
-    // L1-B: when the E2B account is full the run waits for a free computer, up to
+    // L1-B: when the E2B account is full, or an agent works in every computer the user may
+    // run (#668), the run waits for a free computer, up to
     // BUSY_WAIT_MS, then ends with SANDBOX_BUSY. L1-C made room first where it could
     const deadline = now() + BUSY_WAIT_MS
     let waiting = false
@@ -1379,6 +1381,7 @@ const acquireSessionSandbox = async (
         } catch (error) {
             if (!isE2bFull(error)) throw error
             await releaseSandboxSlot({ sessionId, sandboxStatus: previous?.sandboxStatus ?? null })
+            const isUserLimit = error instanceof SandboxBusyError && error.scope === 'user'
             // E2B said no while our count had room (no E2B_MAX_RUNNING, or other envs on
             // the key): pause one idle computer of any user once, then try again at once
             const fromOurCount = error instanceof SandboxBusyError && error.fromCount
@@ -1395,19 +1398,23 @@ const acquireSessionSandbox = async (
             }
             if (!waiting) {
                 waiting = true
-                console.warn(`[E2BSandboxService] E2B account full, ${sessionId} waits`)
+                console.warn(
+                    `[E2BSandboxService] ${isUserLimit ? 'user limit reached' : 'E2B account full'}, ${sessionId} waits`
+                )
                 await emitSessionEvent({
                     sessionId,
                     event: {
                         type: 'SetupStep',
                         step: 'computer',
                         state: 'running',
-                        label: 'Waiting for a free computer',
+                        label: isUserLimit
+                            ? 'Waiting for one of your computers'
+                            : 'Waiting for a free computer',
                     },
                 }).catch(() => {
                     // Intentionally swallowed: the step row is only a hint
                 })
-                await reportAccountFull({ sessionId })
+                if (!isUserLimit) await reportAccountFull({ sessionId })
             }
             if (isStopped()) throw new SandboxWaitStoppedError()
             if (now() >= deadline) {
@@ -1424,14 +1431,21 @@ const acquireSessionSandbox = async (
                 })
                 await emitRunFailure({
                     sessionId,
-                    error: {
-                        type: 'AgentError',
-                        code: 'SANDBOX_BUSY',
-                        error: 'every computer on the E2B account is in use',
-                        message: 'All computers are busy. Your prompt is saved.',
-                    },
+                    error: isUserLimit
+                        ? {
+                              type: 'AgentError',
+                              code: 'COMPUTER_LIMIT',
+                              error: 'every computer of the user is in use',
+                              message: 'Your computers are busy. Your prompt is saved.',
+                          }
+                        : {
+                              type: 'AgentError',
+                              code: 'SANDBOX_BUSY',
+                              error: 'every computer on the E2B account is in use',
+                              message: 'All computers are busy. Your prompt is saved.',
+                          },
                 })
-                throw new SandboxBusyError()
+                throw error
             }
             await (sleep ?? defaultSleep)(BUSY_RETRY_MS, isStopped)
             if (isStopped()) throw new SandboxWaitStoppedError()
@@ -1995,6 +2009,9 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
               })
             : null
 
+    // the recorded cost and tokens of this session, for a user who asks (#687)
+    const sessionUsageTool = sessionUsageToolFor({ sessionId, userId })
+
     // files the agent shares with the user land in the Artifacts tab of the session
     const shareFileTool = sessionId
         ? createShareFileTool({
@@ -2118,6 +2135,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             ? tools
             : [
                   ...tools,
+                  ...(sessionUsageTool ? [sessionUsageTool] : []),
                   ...(memoryTool ? [memoryTool] : []),
                   ...(pullRequestTool ? [pullRequestTool] : []),
                   ...(suggestSetupTool ? [suggestSetupTool] : []),

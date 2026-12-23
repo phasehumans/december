@@ -1,11 +1,17 @@
 import { prisma } from '@december/database'
-import { machineCancelKey, machineStartingKey, seenPortsKey } from '@december/shared'
+import {
+    DEFAULT_MAX_RUNNING_COMPUTERS,
+    machineCancelKey,
+    machineStartingKey,
+    seenPortsKey,
+} from '@december/shared'
 import { getRedisClient, setAgentQueue } from '@december/shared/queue'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
 import { redisClient as serverRedis } from '../../src/config/redis'
+import { env } from '../../src/env'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
 
 // the Computer tab starts, wakes and pauses the computer without a prompt (AS1-B, AS2-B,
@@ -17,6 +23,8 @@ describe('machine start, pause and refusals', () => {
     const published: Array<{ channel: string; message: any }> = []
     const queued: Array<{ name: string; data: any }> = []
     let failQueue = false
+    // the default limit (#668), whatever .env.test sets
+    const savedLimit = env.MAX_CONCURRENT_SESSIONS_PER_USER
 
     let owner: { userId: string; token: string }
     let stranger: { userId: string; token: string }
@@ -56,6 +64,7 @@ describe('machine start, pause and refusals', () => {
             .filter((event) => event.type === 'SandboxStatus')
 
     beforeAll(async () => {
+        env.MAX_CONCURRENT_SESSIONS_PER_USER = DEFAULT_MAX_RUNNING_COMPUTERS
         sharedRedis.publish = (async (channel: string, message: string) => {
             published.push({ channel, message: JSON.parse(message) })
             return 1
@@ -79,6 +88,7 @@ describe('machine start, pause and refusals', () => {
     })
 
     afterAll(async () => {
+        env.MAX_CONCURRENT_SESSIONS_PER_USER = savedLimit
         sharedRedis.publish = savedPublish
         setAgentQueue(null)
         const ids = [owner.userId, stranger.userId, busy.userId]
@@ -98,10 +108,15 @@ describe('machine start, pause and refusals', () => {
         for (const id of ids) await cleanupTestUser({ id })
     })
 
-    beforeEach(() => {
+    beforeEach(async () => {
         published.length = 0
         queued.length = 0
         failQueue = false
+        // a computer that a test before left starting counts toward the limit of 3 (#668)
+        await prisma.session.updateMany({
+            where: { userId: { in: [owner.userId, stranger.userId, busy.userId] } },
+            data: { sandboxStatus: 'STOPPED' },
+        })
     })
 
     describe('POST /session/:id/machine/start', () => {
@@ -188,7 +203,7 @@ describe('machine start, pause and refusals', () => {
         })
 
         it('refuses with sandbox_limit when no idle computer can make room', async () => {
-            for (let i = 0; i < 10; i++) {
+            for (let i = 0; i < 3; i++) {
                 await sessionOf(busy.userId, `busy-${i}`, {
                     vmId: `vm-busy-${i}-${stamp}`,
                     sandboxStatus: 'RUNNING',
@@ -200,7 +215,7 @@ describe('machine start, pause and refusals', () => {
             expect(res.status).toBe(409)
             expect(res.body.code).toBe('sandbox_limit')
             expect(res.body.message).toBe(
-                '10 computers are running. Stop another session to start this one.'
+                '3 computers are running. Stop another session to start this one.'
             )
             expect(queued).toEqual([])
 

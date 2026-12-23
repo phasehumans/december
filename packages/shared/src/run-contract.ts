@@ -6,7 +6,9 @@
  * (`claimRunMark`), the job of that run adopts it when it starts and renews it while it
  * works, and only the owner clears it. So two jobs never work on one session.
  *
- * `session_steering:<sessionId>` is the list of messages that wait for the running agent.
+ * `session_steering:<sessionId>` is the list of messages that wait for the running agent. A
+ * stop leaves a mark in it (`stopMark`): the messages before the mark were sent before the
+ * stop and go with the stopped run, the messages after it start the next run (#670).
  *
  * `session_interrupts:<sessionId>` is the publish channel of a stop. A publish reaches only
  * a worker that listens, so a stop also leaves `session_stop:<sessionId>` for a short time:
@@ -106,6 +108,9 @@ export const claimRunMark = async (
     return set === 'OK'
 }
 
+/** the entry a stop of this run leaves in the steering list. it is not a message */
+const stopMark = (runId: string) => `{"stop":"${runId}"}`
+
 const RELEASE_SCRIPT = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then
     redis.call('DEL', KEYS[1])
@@ -189,43 +194,83 @@ export const pushSteeringItem = async (
     return added === 1
 }
 
+// the messages up to the stop of this run. the ones sent after it stay for the next run: the
+// agent can start a turn between the stop and the moment the worker hears of it
+const TAKE_SCRIPT = `
+local items = redis.call('LRANGE', KEYS[1], 0, -1)
+for i, raw in ipairs(items) do
+    if raw == ARGV[1] then
+        if i == 1 then
+            return {}
+        end
+        redis.call('LTRIM', KEYS[1], i - 1, -1)
+        return {unpack(items, 1, i - 1)}
+    end
+end
+redis.call('DEL', KEYS[1])
+return items
+`
+
+/** Reads and clears the messages that wait for the agent of this run, in one step. */
+export const takeSteeringItems = async (
+    redis: RunContractRedis,
+    data: RunOfSession
+): Promise<string[]> => {
+    const { sessionId, runId } = data
+    const items = await redis.eval(TAKE_SCRIPT, 1, steeringListKey(sessionId), stopMark(runId))
+    return Array.isArray(items) ? items : []
+}
+
 // one step, so a message the server adds lands before the read (a run follows) or finds no
 // mark (the server starts a normal run). a run that does not own the mark changes nothing.
 // only an entry with a prompt that is not blank is a message: the reader drops the others,
-// so they must keep no mark (it would block the session until it runs out)
+// so they must keep no mark (it would block the session until it runs out).
+// with ARGV[2] = '0' only the messages after the last stop of this run count
 const CLOSE_SCRIPT = `
 if redis.call('GET', KEYS[2]) ~= ARGV[1] then
     return {}
 end
 local items = redis.call('LRANGE', KEYS[1], 0, -1)
 redis.call('DEL', KEYS[1])
-local valid = 0
-for _, raw in ipairs(items) do
-    local ok, item = pcall(cjson.decode, raw)
-    if ok and type(item) == 'table' and type(item.prompt) == 'string'
-        and string.find(item.prompt, '%S') then
-        valid = valid + 1
+local first = 1
+if ARGV[2] ~= '1' then
+    first = #items + 1
+    for i, raw in ipairs(items) do
+        if raw == ARGV[5] then
+            first = i + 1
+        end
     end
 end
-if valid > 0 and ARGV[2] == '1' then
+local left = {}
+for i = first, #items do
+    local ok, item = pcall(cjson.decode, items[i])
+    if ok and type(item) == 'table' and type(item.prompt) == 'string'
+        and string.find(item.prompt, '%S') then
+        left[#left + 1] = items[i]
+    end
+end
+if #left > 0 then
     redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[4])
 else
     redis.call('DEL', KEYS[2])
 end
-return items
+return left
 `
 
 export interface CloseRunMark extends RunOfSession {
-    /** messages that still wait start a run: the mark passes to it */
+    /**
+     * true: every message that still waits starts a run. false (the run was stopped, or never
+     * started): only the messages sent after the stop of this run do, the others are dropped
+     */
     keepMark: boolean
     /** the id of the run that follows, when messages were left */
     nextRunId: string
 }
 
 /**
- * The run ended: reads and clears the waiting messages, and clears the mark. With `keepMark`
- * and messages left, the mark passes to `nextRunId` (the caller queues that run). A run that
- * does not own the mark gets nothing and changes nothing.
+ * The run ended: clears the waiting messages and gives the ones that start a run. When there
+ * are any, the mark passes to `nextRunId` (the caller queues that run), else it is cleared. A
+ * run that does not own the mark gets nothing and changes nothing.
  */
 export const closeRunMark = async (
     redis: RunContractRedis,
@@ -240,7 +285,8 @@ export const closeRunMark = async (
         runId,
         keepMark ? '1' : '0',
         nextRunId,
-        String(QUEUED_RUN_MARK_SECONDS)
+        String(QUEUED_RUN_MARK_SECONDS),
+        stopMark(runId)
     )
     return Array.isArray(items) ? items : []
 }
@@ -251,6 +297,8 @@ if owner == false then
     return false
 end
 redis.call('SET', KEYS[2], ARGV[1] .. ':' .. owner, 'EX', ARGV[2])
+redis.call('RPUSH', KEYS[3], '{"stop":"' .. owner .. '"}')
+redis.call('EXPIRE', KEYS[3], ARGV[3])
 return owner
 `
 
@@ -260,7 +308,8 @@ export interface RequestRunStopKey {
 }
 
 /**
- * Leaves the stop request for the run that holds the mark, and gives the id of that run.
+ * Leaves the stop request for the run that holds the mark, and gives the id of that run. In
+ * the same step it marks the place of the stop in the steering list (`stopMark`).
  * Null when no run is queued or active: nothing is left, so the next run is not stopped.
  */
 export const requestRunStopKey = async (
@@ -270,11 +319,13 @@ export const requestRunStopKey = async (
     const { sessionId, reason } = data
     const owner = await redis.eval(
         STOP_SCRIPT,
-        2,
+        3,
         runMarkKey(sessionId),
         stopRequestKey(sessionId),
+        steeringListKey(sessionId),
         reason,
-        String(STOP_REQUEST_SECONDS)
+        String(STOP_REQUEST_SECONDS),
+        String(STEERING_LIST_SECONDS)
     )
     return typeof owner === 'string' ? owner : null
 }

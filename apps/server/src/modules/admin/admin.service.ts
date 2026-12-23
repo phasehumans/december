@@ -1,4 +1,4 @@
-import { enqueueJob } from '@december/shared/queue'
+import { enqueueJob, enqueueSandboxStop } from '@december/shared/queue'
 
 import { AppError } from '../../shared/appError'
 import { appUrl } from '../../shared/urls'
@@ -492,15 +492,18 @@ const controlSandbox = async (data: SandboxAction) => {
     if (!session?.vmId) throw new AppError('no sandbox for this session', 404)
 
     // the worker that owns it, or any worker through the E2B api, does the pause or stop
-    await enqueueJob('sandbox_control', {
-        taskType: 'sandbox_control',
-        action,
-        sessionId,
-        sandboxId: session.vmId,
+    if (action === 'stop') {
         // the session stays after an admin stop: the worker pushes its work to the task
         // branch before the sandbox is gone
-        ...(action === 'stop' ? { backup: true } : {}),
-    })
+        await enqueueSandboxStop({ sessionId, sandboxId: session.vmId, backup: true })
+    } else {
+        await enqueueJob('sandbox_control', {
+            taskType: 'sandbox_control',
+            action,
+            sessionId,
+            sandboxId: session.vmId,
+        })
+    }
     await audit({
         adminUserId,
         action: `sandbox.${action}`,

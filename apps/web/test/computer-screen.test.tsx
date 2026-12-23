@@ -1953,7 +1953,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
         expect(resume).toHaveBeenCalledTimes(1)
 
         resume.mockRejectedValue(
-            new ApiError('10 computers are running. Stop another session to start this one.', 409, {
+            new ApiError('3 computers are running. Stop another session to start this one.', 409, {
                 code: 'sandbox_limit',
             })
         )

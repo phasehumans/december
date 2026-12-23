@@ -17,7 +17,7 @@ describe('admin api', () => {
     const savedSendMessage = emailService.sendMessageEmail
     const sentTo: string[] = []
     const sentMessages: any[] = []
-    const queued: Array<{ name: string; data: any }> = []
+    const queued: Array<{ name: string; data: any; attempts?: number }> = []
 
     let admin: { userId: string; token: string }
     let unverifiedAdmin: { userId: string; token: string }
@@ -58,8 +58,8 @@ describe('admin api', () => {
             return { id: `email-${sentTo.length}` }
         }) as any
         setAgentQueue({
-            add: async (name: string, data: any) => {
-                queued.push({ name, data })
+            add: async (name: string, data: any, options?: { attempts?: number }) => {
+                queued.push({ name, data, attempts: options?.attempts })
                 return { id: `job-${queued.length}` }
             },
         } as any)
@@ -727,6 +727,8 @@ describe('admin api', () => {
             // the session stays after a stop: the worker pushes its work to the task branch
             // first. a pause keeps the files, so it asks for no backup
             expect(queued.map((job) => job.data.backup)).toEqual([undefined, true])
+            // a stop that fails at E2B is tried again (#673), a pause is not
+            expect(queued.map((job) => job.attempts)).toEqual([undefined, 3])
             expect(await auditRows('sandbox.pause', session.id)).toBe(1)
             expect(await auditRows('sandbox.stop', session.id)).toBe(1)
         })

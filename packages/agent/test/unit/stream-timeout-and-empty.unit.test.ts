@@ -357,4 +357,125 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
             'done',
         ])
     })
+
+    /** timers of 15 s to 60 s fire after 5 ms, the 5 minute one after 200 ms */
+    const fastStreamTimers = () => {
+        const realSetTimeout = globalThis.setTimeout
+        ;(globalThis as any).setTimeout = (fn: () => void, ms?: number) =>
+            realSetTimeout(fn, !ms || ms < 1000 ? ms : ms >= 300000 ? 200 : ms >= 15000 ? 5 : 1)
+        return {
+            wait: (ms: number) => new Promise((r) => realSetTimeout(r, ms)),
+            restore: () => {
+                globalThis.setTimeout = realSetTimeout
+            },
+        }
+    }
+
+    const writeAgent = (llm: LLMProvider, ran: any[]) =>
+        new Agent({
+            systemPrompt: 'x',
+            llm,
+            tools: [
+                {
+                    name: 'write_file',
+                    description: 'write',
+                    inputSchema: { type: 'object', properties: {} },
+                    execute: async (args: any) => {
+                        ran.push(args)
+                        return 'ok'
+                    },
+                } as any,
+            ],
+            operations: {} as any,
+        })
+
+    it('a long silence while a big file is written does not time out', async () => {
+        const { wait, restore } = fastStreamTimers()
+        const ran: any[] = []
+        let calls = 0
+        const llm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* () {
+                calls++
+                if (calls > 1) {
+                    yield { type: 'text', text: 'done' }
+                    return
+                }
+                yield { type: 'tool_call_delta', id: 't1', name: 'write_file', inputDelta: '' }
+                yield { type: 'tool_call_delta', id: 't1', inputDelta: '{"path":"a.css",' } as any
+                await wait(40)
+                yield { type: 'tool_call_delta', id: 't1', inputDelta: '"content":"b"}' } as any
+            },
+        }
+        const events: any[] = []
+        try {
+            for await (const event of runAgentLoop(writeAgent(llm, ran), 'go')) events.push(event)
+        } finally {
+            restore()
+        }
+        expect(events.filter((e) => e.type === 'AgentRetry')).toHaveLength(0)
+        expect(ran).toEqual([{ path: 'a.css', content: 'b' }])
+    })
+
+    it('the same silence after plain text still times out', async () => {
+        const { wait, restore } = fastStreamTimers()
+        const llm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* () {
+                yield { type: 'text', text: 'a' }
+                await wait(40)
+                yield { type: 'text', text: 'b' }
+            },
+        }
+        const events: any[] = []
+        try {
+            for await (const event of runAgentLoop(writeAgent(llm, []), 'go')) events.push(event)
+        } finally {
+            restore()
+        }
+        expect(events.find((e) => e.type === 'AgentError')?.code).toBe('TIMEOUT')
+    })
+
+    it('a cut-off tool input is not run, and the history stays valid JSON', async () => {
+        const ran: any[] = []
+        let calls = 0
+        const llm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* () {
+                calls++
+                if (calls > 1) {
+                    yield { type: 'text', text: 'I will write it in parts.' }
+                    return
+                }
+                yield {
+                    type: 'tool_call_delta',
+                    id: 't1',
+                    name: 'write_file',
+                    inputDelta: '{"path":"a.css","content":"body {',
+                }
+            },
+        }
+        const agent = writeAgent(llm, ran)
+        let asked = 0
+        agent.operations = {
+            ui: {
+                requestPermission: async () => {
+                    asked++
+                },
+            },
+        } as any
+        const events: any[] = []
+        for await (const event of runAgentLoop(agent, 'go')) events.push(event)
+
+        expect(ran).toHaveLength(0)
+        expect(asked).toBe(0)
+        expect(calls).toBe(2)
+        expect(events.find((e) => e.type === 'AgentError')).toBeUndefined()
+        const result = events.find((e) => e.type === 'ToolCallResult')
+        expect(result.result.error).toContain('truncated')
+        const call = agent.messages.find((m) => m.toolCalls)!.toolCalls![0]!
+        expect(JSON.parse(call.input as string)).toEqual({
+            INVALID_JSON: '{"path":"a.css","content":"body {',
+        })
+    })
 })

@@ -63,6 +63,7 @@ import {
     rememberSessionTab,
     writeWorkspaceLayout,
 } from '@/features/preview/lib/workspaceLayout'
+import { requestWorkspaceChanges } from '@/features/preview/lib/workspaceTabRequest'
 import { ReportSessionDialog } from '@/features/profile/components/ProfileFeedbackModal'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { useSessionTitleEvents } from '@/features/sessions/hooks/useSessionTitleEvents'
@@ -396,6 +397,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         (path: string) => {
             setActiveTab('changes')
             setMobileActiveTab('changes')
+            // the desktop tabs move only on a request, never because the agent wrote a file
+            requestWorkspaceChanges(path)
             if (onOpenFile) {
                 onOpenFile(path)
             }
@@ -1052,7 +1055,6 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                         onOpenInNewTab={handleOpenInNewTab}
                                         onBack={handleTriggerExit}
                                         generatedFiles={activeFilesToDisplay}
-                                        activeGeneratedFilePath={activeGeneratedFilePath}
                                         isGenerating={isGenerating}
                                         iframeRef={iframeRef}
                                         onIframeMessage={handleIframeMessage}

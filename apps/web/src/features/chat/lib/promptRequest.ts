@@ -29,6 +29,17 @@ export const TEST_APP_PROMPT =
 /** RC12-A: the words that go with a picture of the screen */
 export const SCREEN_AREA_TEXT = 'On the screen: '
 
+/**
+ * The file name of that picture. The extension stays: the checks here and on the server read
+ * the file type from it. Two pictures may share the name: chips go by their place in the
+ * list, stored files by id, and the worker numbers the second one
+ */
+export const SCREEN_AREA_FILE_NAME = 'screen selection.png'
+
+/** what a file's chip says. the server stores the picture above as "screen_selection.png" */
+export const attachmentLabel = (name: string): string =>
+    /^screen[ _]selection\.png$/.test(name) ? 'screen selection' : name
+
 const dispatch = <T>(name: string, detail: T): boolean => {
     if (typeof window === 'undefined') return false
     const event = new CustomEvent<T>(name, { detail, cancelable: true })

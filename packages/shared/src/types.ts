@@ -24,7 +24,10 @@ export interface Message {
     thoughtProvider?: string
     /** the exact content blocks of an assistant answer, replayed to the same provider */
     providerBlocks?: { provider: string; blocks: unknown[] }
-    /** images a tool returned with its text (tool messages only; never saved, see tool-output.ts) */
+    /**
+     * images a tool returned with its text (tool messages only). Saved as markers, or as file
+     * store keys in a cloud session (see tool-output.ts)
+     */
     images?: ToolImage[]
     /** tool messages only: the call failed. Providers that have an error flag get it */
     isError?: boolean

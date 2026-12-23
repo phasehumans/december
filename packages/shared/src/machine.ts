@@ -3,6 +3,12 @@
  * (AS1-B, AS2-B, AS4-A, G4). The server and the worker share these Redis keys and shapes.
  */
 
+/**
+ * Computers one user can have running at a time (#668), for the server and the worker. The
+ * env key MAX_CONCURRENT_SESSIONS_PER_USER overrides it in both.
+ */
+export const DEFAULT_MAX_RUNNING_COMPUTERS = 3
+
 /** why a start or a resume was refused; the web shows words and a button for each */
 export type MachineRefusalCode = 'no_credits' | 'sandbox_limit'
 

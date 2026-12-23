@@ -674,7 +674,7 @@ export async function findUserRepoNames(userId: string) {
 
 /**
  * Sessions whose agent is working (vmStatus). An idle sandbox left running after a turn
- * (sandboxStatus) does not count: the worker pauses those, 10 per user (#624).
+ * (sandboxStatus) does not count: the worker pauses those past the limit per user (#624).
  */
 export async function countWorkingSessions(userId: string) {
     return prisma.session.count({
@@ -773,7 +773,7 @@ export async function findRunningSandboxes(userId: string, now: Date = new Date(
             ],
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        // far over the 10 running sandboxes a user can have (#624)
+        // far over the 3 running computers a user can have (#668)
         take: 100,
         select: {
             id: true,

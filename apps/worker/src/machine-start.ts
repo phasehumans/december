@@ -121,7 +121,7 @@ const provisionNew = async (
     const { sessionId, userId, secrets } = job
     try {
         if (userId) {
-            // past 10 running computers the least recently used idle ones pause first
+            // past the limit of running computers the least recently used idle ones pause first
             const { toPause } = await deps.reserveSlot({ userId, sessionId })
             for (const victim of toPause) {
                 await deps.pause({

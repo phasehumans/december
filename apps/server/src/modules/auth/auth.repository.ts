@@ -223,13 +223,14 @@ async function deleteDeviceCode(id: string) {
     })
 }
 
-// accounts deleted before the cutoff, with the sessions and projects that have files
+// accounts deleted before the cutoff, with the sessions (and their computers) and the
+// projects that have files
 async function findAccountsToPurge(before: Date, take: number) {
     return prisma.user.findMany({
         where: { isDeleted: true, deletedAt: { lt: before } },
         select: {
             id: true,
-            sessions: { select: { id: true } },
+            sessions: { select: { id: true, vmId: true, sandboxStatus: true } },
             projects: { select: { id: true } },
         },
         orderBy: { deletedAt: 'asc' },

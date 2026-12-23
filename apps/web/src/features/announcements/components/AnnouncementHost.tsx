@@ -98,6 +98,11 @@ export const AnnouncementHost: React.FC<{ isHome: boolean }> = ({ isHome }) => {
         setOpenId(null)
     }, [enabled, openId])
 
+    // only this host opens the Super Crew card, on Home: it must not stay over a session (#679)
+    React.useEffect(() => {
+        if (!isHome) setIsSuperCrewOpen(false)
+    }, [isHome, setIsSuperCrewOpen])
+
     const isOpen = !!openId && !!next && next.id === openId
     const cardRef = React.useRef<HTMLDivElement>(null)
     useCornerCardHeight(cardRef, isOpen)

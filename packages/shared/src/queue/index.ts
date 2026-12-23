@@ -60,6 +60,39 @@ export async function enqueueJob(jobName: string, jobData: any) {
     return await getAgentQueue().add(jobName, jobData)
 }
 
+/**
+ * A stop is the only agent job that is tried again: a kill that failed at E2B would leave a
+ * computer that nothing stops later. Every other agent job runs once, so no run starts twice
+ */
+export const SANDBOX_STOP_RETRY = {
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 5000 },
+}
+
+export interface SandboxStopJob {
+    sessionId: string
+    /** the job stops the computer by this id: the session row can be gone by then */
+    sandboxId: string
+    /** the session stays: its work goes to the task branch before the computer is gone */
+    backup?: boolean
+}
+
+/** The one way to queue the stop (the delete) of a computer */
+export async function enqueueSandboxStop(data: SandboxStopJob) {
+    const { sessionId, sandboxId, backup } = data
+    return await getAgentQueue().add(
+        'sandbox_control',
+        {
+            taskType: 'sandbox_control',
+            action: 'stop',
+            sessionId,
+            sandboxId,
+            ...(backup ? { backup: true } : {}),
+        },
+        SANDBOX_STOP_RETRY
+    )
+}
+
 export type EmailJobData =
     | {
           type: 'otp'

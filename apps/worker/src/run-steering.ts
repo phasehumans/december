@@ -15,6 +15,9 @@
  * The mark is cleared when the run is closed, after its last work (the pull request step).
  * The worker then sends `RunClosed`, and the web sends the message it kept in its queue.
  *
+ * A stopped run still holds the mark while it backs up its work. A message sent before the
+ * stop goes with that run. A message sent after it starts a new run at the close (#670).
+ *
  * Only `createRedisSteeringStore` talks to redis. The rest takes the store as a parameter.
  * The key names, the times and the redis steps are in packages/shared (run-contract.ts),
  * the same for the server.
@@ -25,6 +28,7 @@ import {
     newRunId,
     pushSteeringItem,
     steeringListKey,
+    takeSteeringItems,
 } from '@december/shared'
 
 import type { RunContractRedis } from '@december/shared'
@@ -70,6 +74,9 @@ export const parseSteeringItem = (raw: string): SteeringItem | null => {
     }
 }
 
+const parseSteeringItems = (entries: string[]): SteeringItem[] =>
+    entries.map(parseSteeringItem).filter((item): item is SteeringItem => item !== null)
+
 /** a run of a session: the id of the run is the owner of the run mark */
 export interface RunOfSession {
     sessionId: string
@@ -77,7 +84,7 @@ export interface RunOfSession {
 }
 
 export interface CloseRun extends RunOfSession {
-    /** messages that still wait start a run: the mark passes to it */
+    /** false: only the messages sent after the stop of this run start a run */
     keepMark: boolean
     /** the id of the run that follows, when messages were left */
     nextRunId: string
@@ -85,14 +92,17 @@ export interface CloseRun extends RunOfSession {
 
 /** the redis side of steering */
 export interface SteeringStore {
-    /** reads and clears the waiting messages of a session, in one step */
-    take: (sessionId: string) => Promise<string[]>
+    /**
+     * reads and clears the messages that wait for this run, in one step. the ones sent after
+     * a stop of this run stay on the list, for the run that follows
+     */
+    take: (data: RunOfSession) => Promise<string[]>
     /** how many messages wait for the run of a session, without taking them */
     count: (sessionId: string) => Promise<number>
     /**
-     * The run ended: reads and clears the waiting messages. The run mark is cleared, or it
-     * passes to `nextRunId` when `keepMark` is set and messages were left (a run for them
-     * follows). A run that does not own the mark gets nothing and changes nothing.
+     * The run ended: clears the waiting messages and gives the ones that start a run. The run
+     * mark passes to `nextRunId` when there are any, else it is cleared. A run that does not
+     * own the mark gets nothing and changes nothing.
      */
     close: (data: CloseRun) => Promise<string[]>
     /**
@@ -106,18 +116,14 @@ export interface SteeringStore {
 
 /** the part of an ioredis client that the store uses */
 export interface SteeringRedis extends RunContractRedis {
-    multi: () => any
-    llen: (key: string) => Promise<number>
+    lrange: (key: string, start: number, stop: number) => Promise<string[]>
 }
 
 export const createRedisSteeringStore = (getRedis: () => SteeringRedis): SteeringStore => ({
-    take: async (sessionId) => {
-        const key = steeringListKey(sessionId)
-        const results = await getRedis().multi().lrange(key, 0, -1).del(key).exec()
-        const items = results?.[0]?.[1]
-        return Array.isArray(items) ? items : []
-    },
-    count: async (sessionId) => Number(await getRedis().llen(steeringListKey(sessionId))) || 0,
+    take: (data) => takeSteeringItems(getRedis(), data),
+    // the list also holds the mark of a stop, which is not a message
+    count: async (sessionId) =>
+        parseSteeringItems(await getRedis().lrange(steeringListKey(sessionId), 0, -1)).length,
     close: (data) => closeRunMark(getRedis(), data),
     touch: (data) => adoptRunMark(getRedis(), data),
     push: ({ sessionId, item }) =>
@@ -192,7 +198,10 @@ export interface RunClosed {
 }
 
 export interface EndRunSteering {
-    /** the run was stopped or never started: messages that still wait start no run */
+    /**
+     * the run was stopped or never started: messages that still wait start no run, unless
+     * they were sent after the stop
+     */
     discard: boolean
 }
 
@@ -247,9 +256,6 @@ export const watchRunSteering = (data: WatchRunSteering): RunSteering => {
     // the heartbeat never keeps the process alive
     ;(heartbeat as { unref?: () => void } | null)?.unref?.()
 
-    const parse = (entries: string[]) =>
-        entries.map(parseSteeringItem).filter((item): item is SteeringItem => item !== null)
-
     const beforeTurnStart = () => {
         readerTurn += 1
         const items: SteeringItem[] = []
@@ -269,7 +275,7 @@ export const watchRunSteering = (data: WatchRunSteering): RunSteering => {
             const turn = agentTurn
             let items: SteeringItem[] = []
             try {
-                items = parse(await store.take(sessionId))
+                items = parseSteeringItems(await store.take({ sessionId, runId }))
             } catch (error) {
                 // the messages stay on the list: the next turn, or the end of the run, has them
                 console.warn(`[RUN STEERING] could not read the messages of ${sessionId}`, error)
@@ -298,11 +304,13 @@ export const watchRunSteering = (data: WatchRunSteering): RunSteering => {
             let left: SteeringItem[] = []
             const nextRunId = newRunId()
             try {
-                left = parse(await store.close({ sessionId, runId, keepMark: !discard, nextRunId }))
+                left = parseSteeringItems(
+                    await store.close({ sessionId, runId, keepMark: !discard, nextRunId })
+                )
             } catch (error) {
                 console.warn(`[RUN STEERING] could not close the run of ${sessionId}`, error)
             }
-            const runFollows = !discard && left.length > 0
+            const runFollows = left.length > 0
             if (runFollows) {
                 try {
                     await startRun(left, nextRunId)

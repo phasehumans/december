@@ -19,6 +19,7 @@ import { checkSavedMcpServer, readNameList } from './connections'
 import { E2BSandboxService, SandboxWaitStoppedError } from './e2b-sandbox.service'
 import { envInt } from './env-number'
 import { createBudgetedLlm, findFreeRun } from './free-plan'
+import { finishGithubRun } from './github-run'
 import { startWorkerHeartbeat } from './heartbeat'
 import {
     backUpRunWork,
@@ -36,6 +37,7 @@ import {
     tagOwnKeyErrors,
     WalletUnavailableError,
 } from './llm-source'
+import { LostRunSweeper } from './lost-run-sweeper'
 import { readPreviousStatus, runMachineStart } from './machine-start'
 import { createMachineStartDeps } from './machine-start-deps'
 import { retrySessionPush } from './push-retry'
@@ -46,6 +48,7 @@ import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steer
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
 import { runTiming } from './run-timing'
 import { IdleSandboxSweeper } from './sandbox-limits'
+import { lostSandboxLine, runSandboxStop } from './sandbox-stop'
 import { ScreenRelayService } from './screen-relay.service'
 import { screenSleep } from './screen-sleep'
 import { createSandboxScreenSleeper } from './screen-sleep-sandbox'
@@ -129,35 +132,48 @@ export const worker = new Worker(
         if (effectiveTaskType === 'sandbox_control') {
             const { action, sandboxId } = job.data
             if (action === 'stop' && sandboxId) {
-                // an admin stop keeps the session: its work goes to the task branch before
-                // the sandbox is gone. a session that is deleted sends no `backup`
-                if (job.data.backup === true && sessionId) {
-                    await backUpBeforeStop({
-                        sessionId,
-                        openSandbox: () =>
-                            E2BSandboxService.openSandboxForBackup({ sessionId, sandboxId }),
-                        backUp: backUpRunWork,
-                    })
-                }
-                await E2BSandboxService.destroySandbox({ sandboxId })
-                await prisma.session
-                    .update({
-                        where: { id: sessionId },
-                        data: { vmStatus: 'STOPPED', sandboxStatus: 'STOPPED' },
-                    })
-                    .catch(() => {
-                        // Intentionally swallowed: the session may be gone
-                    })
-                if (sessionId) {
-                    await E2BSandboxService.announceSessionStatus({ sessionId })
-                    await TerminalBridgeService.destroyPtySession({ sessionId, status: 'none' })
-                    await ScreenService.forgetScreen({ sessionId })
-                    await E2BSandboxService.emitSessionEvent({
-                        sessionId,
-                        event: { type: 'SandboxStatus', sandboxStatus: 'STOPPED' },
-                    })
-                }
-                return { status: 'STOPPED' }
+                // throws when the kill failed, so the queue tries the stop again
+                return runSandboxStop(
+                    // an admin stop keeps the session, so it asks for a backup. a session
+                    // that is deleted sends no `backup`
+                    { sessionId, sandboxId, backup: job.data.backup === true },
+                    {
+                        backUp: (target) =>
+                            backUpBeforeStop({
+                                sessionId: target.sessionId,
+                                openSandbox: () => E2BSandboxService.openSandboxForBackup(target),
+                                backUp: backUpRunWork,
+                            }),
+                        destroy: E2BSandboxService.destroySandbox,
+                        readSandboxId: async (id) => {
+                            const row = await prisma.session.findUnique({
+                                where: { id },
+                                select: { vmId: true },
+                            })
+                            return row?.vmId ?? null
+                        },
+                        sayStopped: async (id) => {
+                            await prisma.session
+                                .update({
+                                    where: { id },
+                                    data: { vmStatus: 'STOPPED', sandboxStatus: 'STOPPED' },
+                                })
+                                .catch(() => {
+                                    // Intentionally swallowed: the session may be gone
+                                })
+                            await E2BSandboxService.announceSessionStatus({ sessionId: id })
+                            await TerminalBridgeService.destroyPtySession({
+                                sessionId: id,
+                                status: 'none',
+                            })
+                            await ScreenService.forgetScreen({ sessionId: id })
+                            await E2BSandboxService.emitSessionEvent({
+                                sessionId: id,
+                                event: { type: 'SandboxStatus', sandboxStatus: 'STOPPED' },
+                            })
+                        },
+                    }
+                )
             }
             // a computer for a prompt the user still writes (F9)
             if (action === 'warm') {
@@ -648,7 +664,7 @@ export const worker = new Worker(
             const stoppedInChecks = stop.stoppedBy()
             if (stoppedInChecks) return await endStoppedBeforeStart(stoppedInChecks)
 
-            // reuse, resume or provision the session's sandbox; past 10 running sandboxes
+            // reuse, resume or provision the session's sandbox; past the limit of running sandboxes
             // per user the least recently used one is paused first
             console.log(
                 `[WORKER ENGINE] Acquiring the sandbox for session '${sessionId}' (userId: '${userId || 'anonymous'}')...`
@@ -777,7 +793,8 @@ export const worker = new Worker(
             throw e
         } finally {
             // no run started (no key, no credits, held at a limit, an error): the session
-            // no longer counts as working, and a waiting message starts no run
+            // no longer counts as working, and a waiting message starts no run (one that was
+            // sent after a stop does)
             if (!runStarted) {
                 runTiming.drop(sessionId)
                 stop?.end()
@@ -797,6 +814,8 @@ export const worker = new Worker(
 
 worker.on('failed', (job: any, err: any) => {
     console.error(`Job ${job?.id} failed with ${err.message}`)
+    const lostSandbox = lostSandboxLine(job)
+    if (lostSandbox) console.error(lostSandbox)
 })
 
 export const wakeUpSweeper = new WakeUpSweeper()
@@ -807,6 +826,37 @@ export const idleSandboxSweeper = new IdleSandboxSweeper({
     extend: ({ sessionId, vmId }) =>
         E2BSandboxService.extendSandboxTimeout({ sessionId, sandboxId: vmId ?? undefined }),
 })
+// ends the runs of a worker that was killed (#689)
+export const lostRunSweeper = new LostRunSweeper({
+    redis: () => redisConnection,
+    sessionsWithJobs: async () => {
+        const jobs = await getAgentJobsQueue().getJobs([
+            'active',
+            'waiting',
+            'paused',
+            'prioritized',
+            'delayed',
+        ])
+        return new Set(jobs.map((job) => job?.data?.sessionId).filter(Boolean))
+    },
+    emit: E2BSandboxService.emitSessionEvent,
+    emitFailure: E2BSandboxService.emitRunFailure,
+    closeWork: async ({ sessionId, vmId }) => {
+        const isGithubRun = await finishGithubRun({
+            sessionId,
+            sandbox: null,
+            hasError: true,
+            summary: '',
+        })
+        if (isGithubRun || !vmId) return
+        await backUpBeforeStop({
+            sessionId,
+            openSandbox: () =>
+                E2BSandboxService.openSandboxForBackup({ sessionId, sandboxId: vmId }),
+            backUp: backUpRunWork,
+        })
+    },
+})
 // the admin system tab shows when this worker last checked in
 const heartbeat =
     process.env.NODE_ENV !== 'test'
@@ -815,6 +865,7 @@ const heartbeat =
 if (process.env.NODE_ENV !== 'test') {
     wakeUpSweeper.start()
     idleSandboxSweeper.start()
+    lostRunSweeper.start()
     // F8: images nobody used for two weeks, once a day. one worker does it
     const sweepImages = async () => {
         if (!process.env.E2B_API_KEY) return
@@ -858,6 +909,7 @@ const shutdownGracefully = async () => {
     try {
         wakeUpSweeper.stop()
         idleSandboxSweeper.stop()
+        lostRunSweeper.stop()
         // ST5-B: no new job (the jobs that started finish their start), then the runs end
         // by themselves within 2 min or go on on another worker
         await worker.close()

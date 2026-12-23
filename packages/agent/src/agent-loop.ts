@@ -19,6 +19,8 @@ import {
     isToolOutput,
     normalizeReasoningLevel,
     readReasoningLevels,
+    isInvalidToolInput,
+    parseToolInput,
     safeParseJson,
     getCleanProviderDisplayName,
 } from '@december/shared'
@@ -156,6 +158,12 @@ export function hideUnansweredUserMessage(messages: AgentMessage[]): void {
         }
     }
 }
+
+/**
+ * The longest silence while a tool input is written. Some providers send a big value (the
+ * content of a file) only when it is whole, so nothing arrives for minutes.
+ */
+export const TOOL_INPUT_TIMEOUT_MS = 5 * 60_000
 
 export function getModelStreamTimeouts(
     modelName?: string,
@@ -707,6 +715,16 @@ function getToolStatusMessage(toolName: string): string {
     return 'Working...'
 }
 
+/** the input as the model sent it, or wrapped in valid JSON when it does not parse */
+function wholeToolInput(input: string): string {
+    if (typeof input !== 'string' || !input.trim()) return input
+    const parsed = parseToolInput(input)
+    return isInvalidToolInput(parsed) ? JSON.stringify(parsed) : input
+}
+
+const INVALID_TOOL_INPUT_ERROR =
+    'Error executing tool: Failed to parse JSON tool arguments. The input was not whole JSON, so the tool did not run. It was probably truncated because the answer reached the maximum output token limit. Send the call again. Write a large new file in smaller parts, and change an existing file with targeted edits.\n'
+
 async function* withStreamTimeout<T>(
     generator: AsyncGenerator<T, void, unknown>,
     timeouts: { firstTokenTimeoutMs: number; interTokenTimeoutMs: number } | number,
@@ -715,10 +733,15 @@ async function* withStreamTimeout<T>(
     const firstTimeoutMs = typeof timeouts === 'number' ? timeouts : timeouts.firstTokenTimeoutMs
     const interTimeoutMs = typeof timeouts === 'number' ? timeouts : timeouts.interTokenTimeoutMs
     let isFirstChunk = true
+    let writesToolInput = false
 
     const iterator = generator[Symbol.asyncIterator]()
     while (true) {
-        const timeoutMs = isFirstChunk ? firstTimeoutMs : interTimeoutMs
+        const timeoutMs = isFirstChunk
+            ? firstTimeoutMs
+            : writesToolInput
+              ? Math.max(interTimeoutMs, TOOL_INPUT_TIMEOUT_MS)
+              : interTimeoutMs
         let timer: ReturnType<typeof setTimeout> | null = null
         const timeoutPromise = new Promise<never>((_, reject) => {
             timer = setTimeout(() => {
@@ -739,6 +762,8 @@ async function* withStreamTimeout<T>(
                 // a heartbeat only starts the timer again: the first-token wait goes on
                 if ((value as { type?: string } | undefined)?.type === 'heartbeat') continue
                 isFirstChunk = false
+                writesToolInput =
+                    (value as { type?: string } | undefined)?.type === 'tool_call_delta'
                 yield value
             } else {
                 break
@@ -1097,6 +1122,9 @@ async function streamAssistantResponse(
                 }
                 toolCalls = Array.from(activeToolCalls.values()).map((tc) => ({
                     ...tc,
+                    // half an input (an answer cut at the output limit) would make every later
+                    // request of the session fail to parse: it is kept wrapped
+                    input: wholeToolInput(tc.input),
                     thoughtSignature: tc.thoughtSignature || thoughtSignature || undefined,
                 }))
                 // after tool steps, an empty answer is the end of the turn when the silent-end
@@ -1602,6 +1630,13 @@ async function executeSingleTool(
             // Intentionally swallowed: Telemetry tool execution recording must not disrupt agent loop
         }
         return { toolCall, toolResult: res, resultStr: '', errorStr }
+    }
+
+    // before the permission question: there is nothing whole to allow
+    if (isInvalidToolInput(toolCall.input)) {
+        const res = { toolCallId: toolCall.id, result: '', error: INVALID_TOOL_INPUT_ERROR }
+        eventQueue.push({ type: 'ToolCallResult', result: res })
+        return { toolCall, toolResult: res, resultStr: '', errorStr: INVALID_TOOL_INPUT_ERROR }
     }
 
     if (agent.operations?.ui?.requestPermission) {

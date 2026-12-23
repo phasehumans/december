@@ -11,23 +11,31 @@ import {
 
 import type { SteeringItem, SteeringStore } from '../../src/run-steering'
 
+/** what a stop leaves in the list (packages/shared, run-contract) */
+const stopMark = (runId: string) => `{"stop":"${runId}"}`
+
 /** the redis lists and run marks of the worker, kept in this test */
 const fakeStore = () => {
     const lists = new Map<string, string[]>()
     // the owner of the mark of each session
     const marks = new Map<string, string>()
     const store: SteeringStore = {
-        take: async (sessionId) => {
+        take: async ({ sessionId, runId }) => {
             const items = lists.get(sessionId) ?? []
-            lists.delete(sessionId)
-            return items
+            const stop = items.indexOf(stopMark(runId))
+            if (stop < 0) lists.delete(sessionId)
+            else lists.set(sessionId, items.slice(stop))
+            return stop < 0 ? items : items.slice(0, stop)
         },
-        count: async (sessionId) => (lists.get(sessionId) ?? []).length,
+        count: async (sessionId) => (lists.get(sessionId) ?? []).filter(parseSteeringItem).length,
         close: async ({ sessionId, runId, keepMark, nextRunId }) => {
             if (marks.get(sessionId) !== runId) return []
-            const items = lists.get(sessionId) ?? []
+            const waiting = lists.get(sessionId) ?? []
             lists.delete(sessionId)
-            if (items.length > 0 && keepMark) marks.set(sessionId, nextRunId)
+            const stop = waiting.lastIndexOf(stopMark(runId))
+            const from = keepMark ? 0 : stop < 0 ? waiting.length : stop + 1
+            const items = waiting.slice(from).filter(parseSteeringItem)
+            if (items.length > 0) marks.set(sessionId, nextRunId)
             else marks.delete(sessionId)
             return items
         },
@@ -49,6 +57,9 @@ const fakeStore = () => {
         lists,
         send: (sessionId: string, item: SteeringItem) => {
             lists.set(sessionId, [...(lists.get(sessionId) ?? []), JSON.stringify(item)])
+        },
+        stop: (sessionId: string, runId: string) => {
+            lists.set(sessionId, [...(lists.get(sessionId) ?? []), stopMark(runId)])
         },
     }
 }
@@ -277,6 +288,50 @@ describe('a new message while December works: the worker', () => {
         expect([...redis.marks]).toEqual([])
     })
 
+    // #670: the stopped run still holds the session while it backs up its work
+    it('starts a run for the message sent after the stop, not for the one before it', async () => {
+        const redis = fakeStore()
+        const { steering, started, startedRunIds, log } = watch(redis)
+        await steering.ready
+        redis.send('session-a', { prompt: 'before the stop' })
+        redis.stop('session-a', 'run-1')
+        redis.send('session-a', { prompt: 'after the stop', userMessageSequence: 8 })
+
+        await steering.end({ discard: true })
+
+        expect(started).toEqual([[{ prompt: 'after the stop', userMessageSequence: 8 }]])
+        // the session passes to that run, and the web hears that a run follows
+        expect([...redis.marks]).toEqual([['session-a', startedRunIds[0]!]])
+        expect(log).toEqual(['run queued', 'closed, marked: true, run follows: true'])
+    })
+
+    it('a second stop drops the message sent between the two stops', async () => {
+        const redis = fakeStore()
+        const { steering, started } = watch(redis)
+        await steering.ready
+        redis.stop('session-a', 'run-1')
+        redis.send('session-a', { prompt: 'between' })
+        redis.stop('session-a', 'run-1')
+
+        await steering.end({ discard: true })
+
+        expect(started).toEqual([])
+        expect([...redis.marks]).toEqual([])
+    })
+
+    it('a turn that starts before the stop reaches the agent leaves the later message', async () => {
+        const redis = fakeStore()
+        const { steering, started } = watch(redis)
+        await steering.ready
+        redis.stop('session-a', 'run-1')
+        redis.send('session-a', { prompt: 'after the stop' })
+
+        expect(await steering.take()).toEqual([])
+        await steering.end({ discard: true })
+
+        expect(started).toEqual([[{ prompt: 'after the stop' }]])
+    })
+
     it('says that the run is closed after the session is free, once', async () => {
         const redis = fakeStore()
         const { steering, log } = watch(redis)
@@ -299,43 +354,45 @@ describe('a new message while December works: the worker', () => {
         expect(log).toEqual(['run queued', 'closed, marked: true, run follows: true'])
     })
 
-    it('reads and clears the redis list in one step, and names its run in every mark step', async () => {
+    it('names its run in every redis step, and does not count a stop as a message', async () => {
         const calls: any[] = []
         const redis = {
-            multi: () => {
-                const chain = {
-                    lrange: (...args: any[]) => (calls.push(['lrange', ...args]), chain),
-                    del: (...args: any[]) => (calls.push(['del', ...args]), chain),
-                    exec: async () => [
-                        [null, ['{"prompt":"a"}']],
-                        [null, 1],
-                    ],
-                }
-                return chain
-            },
             // the scripts run on a real redis in packages/shared (run-contract)
             eval: async (...args: any[]) => {
                 calls.push(['eval', ...args.slice(1)])
-                return args.length === 5 ? 1 : ['{"prompt":"b"}']
+                if (args[2] === 'session_run:s1') return 1
+                return [args[1] === 1 ? '{"prompt":"a"}' : '{"prompt":"b"}']
             },
             set: async () => 'OK',
             get: async () => null,
-            llen: async (key: string) => (calls.push(['llen', key]), 2),
+            lrange: async (...args: any[]) => {
+                calls.push(['lrange', ...args])
+                return ['{"prompt":"a"}', '{"stop":"r1"}', '{"prompt":"b"}']
+            },
         }
         const store = createRedisSteeringStore(() => redis)
 
         expect(await store.count('s1')).toBe(2)
-        expect(await store.take('s1')).toEqual(['{"prompt":"a"}'])
+        expect(await store.take({ sessionId: 's1', runId: 'r1' })).toEqual(['{"prompt":"a"}'])
         expect(
             await store.close({ sessionId: 's1', runId: 'r1', keepMark: true, nextRunId: 'r2' })
         ).toEqual(['{"prompt":"b"}'])
         expect(await store.touch({ sessionId: 's1', runId: 'r1' })).toBe(true)
 
         expect(calls).toEqual([
-            ['llen', 'session_steering:s1'],
             ['lrange', 'session_steering:s1', 0, -1],
-            ['del', 'session_steering:s1'],
-            ['eval', 2, 'session_steering:s1', 'session_run:s1', 'r1', '1', 'r2', '600'],
+            ['eval', 1, 'session_steering:s1', '{"stop":"r1"}'],
+            [
+                'eval',
+                2,
+                'session_steering:s1',
+                'session_run:s1',
+                'r1',
+                '1',
+                'r2',
+                '600',
+                '{"stop":"r1"}',
+            ],
             ['eval', 1, 'session_run:s1', 'r1', '90'],
         ])
     })

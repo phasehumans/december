@@ -3,7 +3,7 @@ import {
     fitReasoningLevel,
     normalizeReasoningLevel,
     reasoningLevelsFor,
-    safeParseJson,
+    parseToolInput,
 } from '@december/shared'
 
 import { createProvider } from '../models.ts'
@@ -210,6 +210,10 @@ export function anthropicProvider(
     // and so does a client whose endpoint or key cannot be read
     const endpoint =
         typeof (client as any).baseURL === 'string' ? (client as any).baseURL : resolvedBaseURL
+    // without it the api holds back a big value (a file's content) until it is whole: minutes
+    // with no event, which the stream timer takes for a dead connection. a compatible api
+    // may refuse the field
+    const streamsToolInput = isAnthropicApi(endpoint)
     const hasApiKey = Boolean((client as any).apiKey) && !(client as any).authToken
     const searchesTheWeb = !isOAuth && hasApiKey && Boolean(endpoint) && isAnthropicApi(endpoint)
     // tokens of web searches since the last answer (see createSearchUsageLedger)
@@ -290,6 +294,7 @@ export function anthropicProvider(
                               name: t.name,
                               description: t.description,
                               input_schema: t.inputSchema,
+                              ...(streamsToolInput ? { eager_input_streaming: true } : {}),
                           }
                           if (idx === tools.length - 1) {
                               ;(toolDef as any).cache_control = { type: 'ephemeral' }
@@ -488,7 +493,8 @@ function trackAnswerBlock(data: {
             toolJson.set(event.index, `${toolJson.get(event.index) || ''}${delta.partial_json}`)
     } else if (event.type === 'content_block_stop' && block.type === 'tool_use') {
         const raw = toolJson.get(event.index) || ''
-        block.input = raw ? (safeParseJson(raw) ?? {}) : {}
+        // an answer cut at the output limit leaves half an input: it must not fail the stream
+        block.input = raw ? parseToolInput(raw) : {}
     }
 }
 

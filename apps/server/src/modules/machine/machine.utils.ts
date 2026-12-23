@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_RUNNING_COMPUTERS } from '@december/shared'
 import { getGitProvider } from '@december/shared/git'
 
 import { env } from '../../env'
@@ -67,5 +68,5 @@ export const refuse = (refusal: MachineRefusal): never => {
 /** the limit of running computers per user, the same env key the worker reads */
 export const maxRunningSandboxes = (): number => {
     const value = Number(env.MAX_CONCURRENT_SESSIONS_PER_USER)
-    return Number.isFinite(value) && value > 0 ? value : 10
+    return Number.isFinite(value) && value > 0 ? value : DEFAULT_MAX_RUNNING_COMPUTERS
 }

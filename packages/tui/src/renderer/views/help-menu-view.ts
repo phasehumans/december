@@ -51,6 +51,7 @@ export const SHORTCUTS: ShortcutItem[] = [
         actions: ['killToStart', 'killToEnd'],
     },
     { key: 'ctrl+y', desc: 'Quick copy last assistant response', actions: ['copyLastResponse'] },
+    { key: 'shift + drag', desc: 'Select text with the mouse (iTerm2: option + drag)' },
     {
         key: 'ctrl+p / ctrl+n',
         desc: 'Previous / next prompt history',

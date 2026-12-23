@@ -192,7 +192,7 @@ export const MarketplaceSection: React.FC<{
 }
 
 /** a box of name rows with a value on the right: what a plugin adds, its secrets */
-const NameRows: React.FC<{
+export const NameRows: React.FC<{
     rows: { key: string; name: string; right: React.ReactNode }[]
     /** names of servers and secrets are code; the Details labels are words */
     plain?: boolean

@@ -422,8 +422,11 @@ export class Agent {
         if (!repository) return Promise.resolve()
         const sessionId = this.sessionId
         const messages = this.messages
-        // the saved history keeps text only: a screenshot becomes a marker, not base64
-        const saved = replaceToolImages(messages, TOOL_IMAGE_MARKER)
+        // the saved history keeps text only: a screenshot becomes a marker, not base64. a
+        // repository that stores the pictures itself gets them (a copy: a cut may come first)
+        const saved = repository.keepsImages
+            ? [...messages]
+            : replaceToolImages(messages, TOOL_IMAGE_MARKER)
         const run = this.saveChain.then(() => repository.saveContext(sessionId, saved))
         this.saveChain = run.catch(() => {
             // Intentionally swallowed: the caller of this save gets the error from `run`

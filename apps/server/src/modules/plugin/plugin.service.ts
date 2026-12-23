@@ -14,14 +14,19 @@ import {
     parsePluginFiles,
     selectPluginFiles,
     toMarketplaceListing,
+    toPluginPreview,
     toPublicPlugin,
+    uploadPluginName,
 } from './plugin.utils'
+import { readPluginZip } from './plugin.zip'
 
 import type {
     GithubPluginSource,
     InstallPlugin,
+    InstallPluginUpload,
     PluginByName,
     PluginSaveData,
+    PluginUpload,
     SaveDataInput,
     SetPluginEnabled,
     UserRef,
@@ -139,6 +144,69 @@ const installPlugin = async (data: InstallPlugin) => {
     }
 }
 
+const readUpload = (data: Pick<PluginUpload, 'fileName' | 'content'>) => {
+    const { fileName, content } = data
+    const { files, folder } = readPluginZip(content)
+    return parsePluginFiles({
+        files,
+        fallbackName: uploadPluginName({ fileName, folder }),
+        label: fileName,
+    })
+}
+
+/**
+ * The saved plugin an upload takes the place of, or null when the name is free. Only an
+ * uploaded plugin is replaced: one with a source is updated from there.
+ */
+const findReplaced = async (data: { userId: string; name: string }) => {
+    const { userId, name } = data
+    const existing = await pluginRepository.findPlugin(userId, name)
+    if (existing && existing.sourceKind !== 'upload') {
+        throw new AppError(`${name} is already installed. Uninstall it first.`, 409)
+    }
+    if (!existing && (await pluginRepository.countPlugins(userId)) >= MAX_PLUGINS) {
+        throw new AppError(`You can install up to ${MAX_PLUGINS} plugins.`, 409)
+    }
+    return existing
+}
+
+/** reads an uploaded .zip and says what is in it. nothing is saved */
+const checkPluginUpload = async (data: PluginUpload) => {
+    const { userId, fileName, content } = data
+    const plugin = readUpload({ fileName, content })
+    const existing = await findReplaced({ userId, name: plugin.name })
+    return { plugin: toPluginPreview(plugin), replaces: existing !== null }
+}
+
+/** installs a plugin from an uploaded .zip, or puts it in place of the last upload */
+const installPluginUpload = async (data: InstallPluginUpload) => {
+    const { userId, fileName, content, replace } = data
+    const parsed = readUpload({ fileName, content })
+    const existing = await findReplaced({ userId, name: parsed.name })
+    const isTaken = () => new AppError(`${parsed.name} is already installed.`, 409)
+    if (existing && !replace) throw isTaken()
+    const save = toSaveData({
+        plugin: parsed,
+        sourceKind: 'upload',
+        source: fileName,
+        ref: null,
+        path: null,
+        commitSha: null,
+    })
+    if (existing) {
+        const plugin = await pluginRepository.replacePlugin(existing.id, save)
+        return { plugin: toPublicPlugin(plugin) }
+    }
+    try {
+        const plugin = await pluginRepository.createPlugin(userId, save)
+        return { plugin: toPublicPlugin(plugin) }
+    } catch (error) {
+        // two installs of one plugin at the same time: the second one finds the first
+        if (isUniqueError(error)) throw isTaken()
+        throw error
+    }
+}
+
 const setPluginEnabled = async (data: SetPluginEnabled) => {
     const { userId, name, enabled } = data
     const existing = await pluginRepository.findPlugin(userId, name)
@@ -155,6 +223,10 @@ const updatePlugin = async (data: PluginByName) => {
     const { userId, name } = data
     const existing = await pluginRepository.findPlugin(userId, name)
     if (!existing) throw notFound(name)
+
+    if (existing.sourceKind === 'upload') {
+        throw new AppError(`${name} was uploaded. Upload a new .zip to replace it.`, 400)
+    }
 
     let save: PluginSaveData
     if (existing.sourceKind === 'marketplace') {
@@ -211,6 +283,8 @@ export const pluginService = {
     listPlugins,
     listMarketplace,
     installPlugin,
+    checkPluginUpload,
+    installPluginUpload,
     setPluginEnabled,
     updatePlugin,
     uninstallPlugin,

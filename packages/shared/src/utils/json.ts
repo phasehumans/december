@@ -60,3 +60,29 @@ export function safeParseJson(text: any): any {
         })
     }
 }
+
+/** the key a tool input that is not whole JSON is kept under, so the history stays valid */
+export const INVALID_TOOL_INPUT_KEY = 'INVALID_JSON'
+
+/** a tool input as an object; text that does not parse is kept under INVALID_TOOL_INPUT_KEY */
+export function parseToolInput(raw: string): Record<string, unknown> {
+    try {
+        const parsed = safeParseJson(raw)
+        if (parsed && typeof parsed === 'object') return parsed
+    } catch {
+        // Intentionally swallowed: the raw text is kept below, and the tool does not run
+    }
+    return { [INVALID_TOOL_INPUT_KEY]: raw }
+}
+
+/** true for an input that parseToolInput could not read */
+export function isInvalidToolInput(input: unknown): boolean {
+    let value = input
+    if (typeof value === 'string') {
+        if (!value.includes(INVALID_TOOL_INPUT_KEY)) return false
+        value = parseToolInput(value)
+    }
+    if (!value || typeof value !== 'object') return false
+    const keys = Object.keys(value)
+    return keys.length === 1 && keys[0] === INVALID_TOOL_INPUT_KEY
+}

@@ -64,6 +64,16 @@ export const usePlugins = (options: { withMarketplace?: boolean } = {}) => {
         [putPlugin, refreshOthers]
     )
 
+    const upload = React.useCallback(
+        async (file: File, replace: boolean) => {
+            const plugin = await pluginsAPI.uploadPlugin(file, replace)
+            await putPlugin(plugin)
+            refreshOthers()
+            return plugin
+        },
+        [putPlugin, refreshOthers]
+    )
+
     /** the switch moves at once and moves back when the server refuses */
     const setEnabled = React.useCallback(
         async (name: string, enabled: boolean) => {
@@ -111,6 +121,7 @@ export const usePlugins = (options: { withMarketplace?: boolean } = {}) => {
         marketplaceLoading: withMarketplace && marketplace.isPending,
         marketplaceFailed: marketplace.isError && !marketplace.data,
         install,
+        upload,
         setEnabled,
         update,
         uninstall,

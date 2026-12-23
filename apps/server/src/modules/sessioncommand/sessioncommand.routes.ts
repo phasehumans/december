@@ -14,13 +14,21 @@ const modelCommandLimiter = createRateLimiter({
     prefix: 'rl:session-command-model:',
 })
 
-// the Files and Processes tabs run a command in the machine on each call; the web polls
-// the process list every few seconds while the tab is open
+// the Files tab, search and Stop run a command in the machine on each call
 const machineCommandLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     limit: env.RATE_LIMIT_MACHINE_COMMAND,
     message: 'Too many requests to the computer. Try again in a minute.',
     prefix: 'rl:session-command-machine:',
+})
+
+// an open Terminal tab reads the process list every 5 s and an open log every 2.5 s: its own
+// limit, so several tabs do not use up the one of files and search (#664)
+const machinePollLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    limit: env.RATE_LIMIT_MACHINE_POLL,
+    message: 'Too many requests to the computer. Try again in a minute.',
+    prefix: 'rl:session-command-poll:',
 })
 
 // Replace all writes files in the machine: the same cap as a save of the Editor
@@ -60,7 +68,7 @@ sessionCommandRouter.post('/:id/rewind', sessionCommandController.rewindSession)
 sessionCommandRouter.post('/:id/btw', modelCommandLimiter, sessionCommandController.askSideQuestion)
 sessionCommandRouter.post('/:id/title', modelCommandLimiter, sessionCommandController.generateTitle)
 sessionCommandRouter.get('/:id/code-search', sessionCommandController.searchCode)
-sessionCommandRouter.get('/:id/tasks', machineCommandLimiter, sessionCommandController.listTasks)
+sessionCommandRouter.get('/:id/tasks', machinePollLimiter, sessionCommandController.listTasks)
 sessionCommandRouter.post(
     '/:id/tasks/:pid/stop',
     machineCommandLimiter,
@@ -69,7 +77,7 @@ sessionCommandRouter.post(
 // TM3-B: the live log of a background process in the Terminal
 sessionCommandRouter.get(
     '/:id/tasks/:pid/log',
-    machineCommandLimiter,
+    machinePollLimiter,
     sessionCommandController.readTaskLog
 )
 sessionCommandRouter.get('/:id/files', machineCommandLimiter, sessionCommandController.listFiles)

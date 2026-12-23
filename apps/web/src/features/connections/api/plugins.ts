@@ -17,8 +17,8 @@ export type ApiPlugin = {
     description: string
     version: string | null
     author: string | null
-    sourceKind: 'github' | 'marketplace'
-    /** owner/repo (with folder and branch), or name@marketplace */
+    sourceKind: 'github' | 'marketplace' | 'upload'
+    /** owner/repo (with folder and branch), name@marketplace, or the name of the .zip */
     source: string
     commitSha: string | null
     enabled: boolean
@@ -32,6 +32,20 @@ export type ApiPlugin = {
     installedAt: string
     updatedAt: string
 }
+
+/** what an uploaded .zip holds, before it is installed */
+export type ApiPluginPreview = Pick<
+    ApiPlugin,
+    | 'name'
+    | 'description'
+    | 'version'
+    | 'author'
+    | 'skills'
+    | 'mcpServers'
+    | 'env'
+    | 'fileCount'
+    | 'sizeBytes'
+>
 
 /** a value a marketplace plugin reads from the Secrets page */
 export type ApiCatalogSecret = {
@@ -103,6 +117,28 @@ const installPlugin = async (source: string) => {
     return data.plugin
 }
 
+// the .zip itself is the body
+const zipRequest = (file: File) => ({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+})
+
+/** reads a .zip and says what is in it. nothing is installed */
+const checkPluginUpload = (file: File) =>
+    apiRequest<{ plugin: ApiPluginPreview; replaces: boolean }>(
+        `/connections/plugins/upload/check?fileName=${encodeURIComponent(file.name)}`,
+        zipRequest(file)
+    )
+
+const uploadPlugin = async (file: File, replace: boolean) => {
+    const data = await apiRequest<{ plugin: ApiPlugin }>(
+        `/connections/plugins/upload?fileName=${encodeURIComponent(file.name)}${replace ? '&replace=1' : ''}`,
+        zipRequest(file)
+    )
+    return data.plugin
+}
+
 const setPluginEnabled = async (name: string, enabled: boolean) => {
     const data = await apiRequest<{ plugin: ApiPlugin }>(pluginPath(name), {
         method: 'PATCH',
@@ -123,6 +159,8 @@ export const pluginsAPI = {
     listPlugins,
     listMarketplace,
     installPlugin,
+    checkPluginUpload,
+    uploadPlugin,
     setPluginEnabled,
     updatePlugin,
     uninstallPlugin,

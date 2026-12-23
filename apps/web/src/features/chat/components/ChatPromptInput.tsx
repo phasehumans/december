@@ -4,6 +4,7 @@ import React, { useRef, useEffect } from 'react'
 
 import type { ChatPromptInputProps } from '@/features/chat/types'
 
+import { attachmentLabel } from '@/features/chat/lib/promptRequest'
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
 import { saveSessionSwitches, usePromptConfig } from '@/features/home/promptConfig'
@@ -174,13 +175,13 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                                     className={`flex items-center gap-1.5 font-sans font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
                                 >
                                     <span className="text-[12.5px] leading-relaxed truncate max-w-[180px]">
-                                        {file.name}
+                                        {attachmentLabel(file.name)}
                                     </span>
                                     <button
                                         type="button"
                                         onClick={() => removeAttachment(index)}
                                         className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
-                                        aria-label={`Remove ${file.name}`}
+                                        aria-label={`Remove ${attachmentLabel(file.name)}`}
                                     >
                                         <Icons.X className="w-3 h-3" />
                                     </button>

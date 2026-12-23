@@ -295,3 +295,46 @@ describe('Anthropic provider replays the exact content of an answer', () => {
         ])
     })
 })
+
+describe('Anthropic tool input streaming', () => {
+    const tools: any[] = [
+        { name: 'write', description: 'w', inputSchema: { type: 'object', properties: {} } },
+    ]
+    const messages: any[] = [{ role: 'user', content: 'hello' }]
+
+    it('asks for tool input as it is written, on the api of Anthropic only', async () => {
+        for (const [baseURL, eager] of [
+            [undefined, true],
+            ['https://api.anthropic.com', true],
+            ['https://api.kimi.com/coding', undefined],
+        ] as const) {
+            const { client, calls } = recordingClient()
+            const provider = anthropicProvider(baseURL, undefined, client)
+            await drain(provider.stream(messages, tools, 'system', { model: 'claude-opus-5-5' }))
+            expect(calls[0].tools[0].eager_input_streaming).toBe(eager)
+        }
+    })
+
+    it('half a tool input does not fail the stream', async () => {
+        const { client } = recordingClient([
+            {
+                type: 'content_block_start',
+                index: 0,
+                content_block: { type: 'tool_use', id: 't1', name: 'write', input: {} },
+            },
+            {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'input_json_delta', partial_json: '{"content":"bod' },
+            },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'max_tokens' } },
+        ])
+        const provider = anthropicProvider(undefined, undefined, client)
+        const chunks = await drain(
+            provider.stream(messages, tools, 'system', { model: 'claude-opus-5-5' })
+        )
+        const answer = chunks.find((c) => c.type === 'provider_blocks')
+        expect(answer.blocks[0].input).toEqual({ INVALID_JSON: '{"content":"bod' })
+    })
+})

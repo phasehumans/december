@@ -3,9 +3,11 @@ import { asyncHandler } from '../../shared/asyncHandler'
 import { sendSuccess } from '../../shared/response'
 
 import {
+    checkPluginUploadQuerySchema,
     installPluginSchema,
     pluginNameParamsSchema,
     setPluginEnabledSchema,
+    uploadPluginQuerySchema,
 } from './plugin.schema'
 import { pluginService } from './plugin.service'
 
@@ -34,6 +36,42 @@ const installPlugin = asyncHandler(async (req: Request, res: Response) => {
         res,
         'plugin installed',
         await pluginService.installPlugin({ userId, source }),
+        201
+    )
+})
+
+/** the body is the .zip itself. any other content type leaves no bytes here */
+const requireZip = (req: Request): Buffer => {
+    if (!Buffer.isBuffer(req.body)) {
+        throw new AppError('send the .zip as application/octet-stream', 400)
+    }
+    return req.body
+}
+
+const checkPluginUpload = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { fileName } = checkPluginUploadQuerySchema.parse(req.query)
+    const content = requireZip(req)
+    return sendSuccess(
+        res,
+        'plugin checked',
+        await pluginService.checkPluginUpload({ userId, fileName, content })
+    )
+})
+
+const installPluginUpload = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { fileName, replace } = uploadPluginQuerySchema.parse(req.query)
+    const content = requireZip(req)
+    return sendSuccess(
+        res,
+        'plugin installed',
+        await pluginService.installPluginUpload({
+            userId,
+            fileName,
+            content,
+            replace: replace === '1',
+        }),
         201
     )
 })
@@ -69,6 +107,8 @@ export const pluginController = {
     listPlugins,
     listMarketplace,
     installPlugin,
+    checkPluginUpload,
+    installPluginUpload,
     setPluginEnabled,
     updatePlugin,
     uninstallPlugin,

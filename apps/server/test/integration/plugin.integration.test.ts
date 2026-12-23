@@ -8,6 +8,7 @@ import app from '../../src/app'
 import { pluginGithub } from '../../src/modules/plugin/plugin.github'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
 import { makeRepoArchive } from '../support/plugin-archive'
+import { makeZip } from '../support/plugin-zip'
 
 import type { GithubPluginSource } from '../../src/modules/plugin/plugin.types'
 
@@ -113,6 +114,8 @@ describe('Connections: plugins', () => {
                 anon.get('/'),
                 anon.get('/marketplace'),
                 anon.post('/', { source: 'github' }),
+                anon.post('/upload/check?fileName=a.zip'),
+                anon.post('/upload?fileName=a.zip'),
                 anon.patch('/github', { enabled: false }),
                 anon.post('/github/update'),
                 anon.delete('/github'),
@@ -120,6 +123,108 @@ describe('Connections: plugins', () => {
                 expect(res.status).toBe(401)
             }
             expect(downloads).toHaveLength(0)
+        })
+    })
+
+    describe('upload', () => {
+        const send = (path: string, zip: Buffer, type = 'application/octet-stream') =>
+            as(ownerToken)
+                .post(path)
+                .set('Content-Type', type)
+                .send(zip as unknown as object)
+        const toolsZip = (version = '1.0.0') =>
+            makeZip({
+                'tools/.claude-plugin/plugin.json': JSON.stringify({ name: 'tools', version }),
+                'tools/skills/ship/SKILL.md': '---\nname: ship\ndescription: ship it\n---\ngo',
+                'tools/.mcp.json': JSON.stringify({
+                    mcpServers: { db: { command: 'npx', args: ['db', '${DB_URL}'] } },
+                }),
+            })
+
+        it('checks a .zip without saving it, then installs it', async () => {
+            const check = await send('/upload/check?fileName=tools.zip', toolsZip())
+            expect(check.status).toBe(200)
+            expect(check.body.data).toMatchObject({
+                replaces: false,
+                plugin: {
+                    name: 'tools',
+                    skills: [{ name: 'ship', description: 'ship it' }],
+                    mcpServers: [{ name: 'db', transport: 'stdio' }],
+                    env: ['DB_URL'],
+                    fileCount: 3,
+                },
+            })
+            expect(await prisma.userPlugin.count({ where: { userId: ownerId } })).toBe(0)
+
+            const res = await send('/upload?fileName=tools.zip', toolsZip())
+            expect(res.status).toBe(201)
+            expect(res.body.data.plugin).toMatchObject({
+                name: 'tools',
+                sourceKind: 'upload',
+                source: 'tools.zip',
+                env: ['DB_URL'],
+            })
+            const row = await prisma.userPlugin.findFirstOrThrow({ where: { userId: ownerId } })
+            const files = JSON.parse(gunzipSync(Buffer.from(row.files!)).toString('utf8'))
+            expect(files.map((file: { path: string }) => file.path)).toContain(
+                'skills/ship/SKILL.md'
+            )
+            expect(downloads).toHaveLength(0)
+        })
+
+        it('replaces an upload only when asked, and keeps it off', async () => {
+            await send('/upload?fileName=tools.zip', toolsZip())
+            await as(ownerToken).patch('/tools', { enabled: false })
+            const check = await send('/upload/check?fileName=tools.zip', toolsZip('2.0.0'))
+            expect(check.body.data.replaces).toBe(true)
+            expect((await send('/upload?fileName=tools.zip', toolsZip('2.0.0'))).status).toBe(409)
+            const res = await send('/upload?fileName=tools.zip&replace=1', toolsZip('2.0.0'))
+            expect(res.status).toBe(201)
+            expect(res.body.data.plugin).toMatchObject({ version: '2.0.0', enabled: false })
+        })
+
+        it('never replaces a plugin that came from somewhere else', async () => {
+            await as(ownerToken).post('/', { source: 'acme/release' })
+            const zip = makeZip({ 'plugin.json': '{"name":"release"}' })
+            const res = await send('/upload?fileName=release.zip&replace=1', zip)
+            expect(res.status).toBe(409)
+            const row = await prisma.userPlugin.findFirstOrThrow({ where: { userId: ownerId } })
+            expect(row.sourceKind).toBe('github')
+        })
+
+        it('has no update', async () => {
+            await send('/upload?fileName=tools.zip', toolsZip())
+            const res = await as(ownerToken).post('/tools/update')
+            expect(res.status).toBe(400)
+            expect(downloads).toHaveLength(0)
+        })
+
+        it('refuses a wrong body, a big one and one that is not a zip', async () => {
+            const path = '/upload?fileName=a.zip'
+            expect((await send(path, Buffer.from('{}'), 'application/json')).status).toBe(400)
+            expect((await send(path, Buffer.from('hello'))).status).toBe(422)
+            // the server answers before it has read a body this big, which supertest cannot
+            // take, so this one goes to a listening server
+            const server = app.listen(0)
+            try {
+                const { port } = server.address() as { port: number }
+                const big = await fetch(
+                    `http://127.0.0.1:${port}/api/v1/connections/plugins${path}`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            Authorization: `Bearer ${ownerToken}`,
+                            'Content-Type': 'application/octet-stream',
+                            'x-forwarded-for': getRandomIP(),
+                        },
+                        body: Buffer.alloc(5 * 1024 * 1024 + 1),
+                    }
+                )
+                expect(big.status).toBe(413)
+            } finally {
+                server.close()
+            }
+            expect((await send('/upload', toolsZip())).status).toBe(400)
         })
     })
 

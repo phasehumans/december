@@ -106,6 +106,41 @@ describe('the life of a run: the worker', () => {
         ).toBe('owner')
     })
 
+    // #670: the stopped run holds the session while it backs up its work
+    it('a message sent after the stop starts a run, one sent before it does not', async () => {
+        const sessionId = session()
+        await claimRunMark(redis, { sessionId, runId: 'run-a' })
+        const queued: Array<{ items: SteeringItem[]; runId: string }> = []
+        const steering = watchRunSteering({
+            sessionId,
+            runId: 'run-a',
+            store,
+            startRun: async (items, runId) => {
+                queued.push({ items, runId })
+            },
+            heartbeatMs: 0,
+        })
+        await steering.ready
+        await store.push({ sessionId, item: { prompt: 'before' } })
+        await requestRunStopKey(redis, { sessionId, reason: 'user' })
+        await store.push({ sessionId, item: { prompt: 'after', userMessageSequence: 4 } })
+
+        await steering.end({ discard: true })
+
+        expect(queued.map((run) => run.items)).toEqual([
+            [{ prompt: 'after', userMessageSequence: 4 }],
+        ])
+        expect(await redis.get(runMarkKey(sessionId))).toBe(queued[0]!.runId)
+    })
+
+    it('a stop is not a waiting message: the session does not stay as running', async () => {
+        const sessionId = session()
+        await claimRunMark(redis, { sessionId, runId: 'run-a' })
+        await requestRunStopKey(redis, { sessionId, reason: 'user' })
+
+        expect(await store.count(sessionId)).toBe(0)
+    })
+
     it('a stop while the job waits in the queue: the job reads it and never starts', async () => {
         const sessionId = session()
         await claimRunMark(redis, { sessionId, runId: 'run-a' })

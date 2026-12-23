@@ -9,6 +9,7 @@ import {
     fullTime,
 } from '@/features/chat/components/ChatActions'
 import { ReviewCard } from '@/features/chat/components/ReviewCard'
+import { attachmentLabel } from '@/features/chat/lib/promptRequest'
 import { cn } from '@/shared/lib/utils'
 
 /**
@@ -75,7 +76,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                             key={file.id ?? `${file.name}-${fileIndex}`}
                             className="bg-[#2A2928] text-[#E8E8E8] text-[12.5px] font-medium leading-relaxed px-2 py-0.5 rounded-[6px] truncate max-w-[220px]"
                         >
-                            {file.name}
+                            {attachmentLabel(file.name)}
                         </span>
                     ))}
                 </div>

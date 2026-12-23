@@ -166,6 +166,28 @@ describe('tool results with images in the agent loop', () => {
         expect(toolMessages(agent.messages)[0]!.images).toEqual([shot(1)])
     })
 
+    it('gives the screenshots to a repository that keeps them', async () => {
+        const saves: AgentMessage[][] = []
+        const repository: SessionRepository = {
+            keepsImages: true,
+            saveContext: async (_id, messages) => {
+                saves.push(structuredClone(messages))
+            },
+            loadContext: async () => [],
+        }
+        const { llm } = scriptedLlm('computer', 1)
+        const agent = new Agent({
+            llm,
+            tools: [screenshotTool()],
+            operations: {} as any,
+            modelOptions: { model: 'claude-opus-4-6' },
+            sessionRepository: repository,
+        })
+        await run(agent, 'look at the screen')
+
+        expect(toolMessages(saves.at(-1)!)[0]!.images).toEqual([shot(1)])
+    })
+
     it('leaves a plain string tool exactly as before', async () => {
         const { llm, seen } = scriptedLlm('read_file', 1)
         const tool: Tool = {

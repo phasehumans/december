@@ -642,6 +642,83 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             ])
         })
 
+        describe('a shell that cannot start beside a running one (W4, #664)', () => {
+            const store = new Map<string, string>()
+            const statusesOf = (id: string) =>
+                publishedEvents
+                    .filter((e) => e.channel === `session_terminal_status:${id}`)
+                    .map((e) => JSON.parse(e.message).status)
+
+            beforeEach(() => {
+                store.clear()
+                TerminalBridgeService.setMockRedisPublisher({
+                    publish: async (channel: string, message: string) => {
+                        publishedEvents.push({ channel, message })
+                        return 1
+                    },
+                    set: async (key: string, value: string, ...args: any[]) => {
+                        if (args.includes('NX') && store.has(key)) return null
+                        store.set(key, value)
+                        return 'OK'
+                    },
+                    get: async (key: string) => store.get(key) ?? null,
+                    expire: async () => 1,
+                    eval: async (_script: string, _keys: number, key: string, owner: string) => {
+                        if (store.get(key) !== owner) return 0
+                        store.delete(key)
+                        return 1
+                    },
+                })
+            })
+
+            const openShell1 = async (sessionId: string) => {
+                E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+                await E2BSandboxService.provisionSandbox({ sessionId })
+                await TerminalBridgeService.handleTerminalAttach({ sessionId, socketId: 'a' })
+                expect(store.has(`terminal_owner:${sessionId}`)).toBe(true)
+                publishedEvents = []
+                mockSandbox.pty.create = mock(async () => {
+                    throw new Error('no more shells')
+                })
+            }
+
+            it('a failed + keeps the claim, and does not mark Shell 1 as dead', async () => {
+                await openShell1('w4-create')
+                await TerminalBridgeService.handleShellAction({
+                    sessionId: 'w4-create',
+                    action: 'create',
+                })
+                expect(store.has('terminal_owner:w4-create')).toBe(true)
+                // the session is not in the database here, which reads as "none"
+                expect(statusesOf('w4-create')).toEqual([])
+                expect(TerminalBridgeService.listShells('w4-create')).toEqual([
+                    { id: 's1', name: 'Shell 1', pid: 100 },
+                ])
+            })
+
+            it('keys for a shell that cannot start keep the claim too', async () => {
+                await openShell1('w4-keys')
+                await TerminalBridgeService.handleTerminalInput({
+                    sessionId: 'w4-keys',
+                    shellId: 's2',
+                    data: 'ls\r',
+                })
+                expect(store.has('terminal_owner:w4-keys')).toBe(true)
+                expect(statusesOf('w4-keys')).toEqual([])
+            })
+
+            it('with no running shell the session is given up, waiting shells or not', async () => {
+                await TerminalBridgeService.handleTerminalAttach({
+                    sessionId: 'w4-none',
+                    socketId: 'a',
+                })
+                // Shell 1 waits with no pid: another worker may start the computer
+                expect(TerminalBridgeService.getPtySession('w4-none')?.pid).toBe(0)
+                expect(store.has('terminal_owner:w4-none')).toBe(false)
+                expect(statusesOf('w4-none')).toEqual(['none'])
+            })
+        })
+
         it('makes Shell 2 with its own PTY, and keys and output stay per shell', async () => {
             E2BSandboxService.setMockClient({ create: async () => mockSandbox })
             await E2BSandboxService.provisionSandbox({ sessionId: 'shells-1' })

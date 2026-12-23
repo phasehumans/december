@@ -15,6 +15,7 @@ import {
     runMarkKey,
     steeringListKey,
     stopRequestKey,
+    takeSteeringItems,
 } from '../../src/run-contract'
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379'
@@ -168,6 +169,87 @@ describe('run contract', () => {
                 false
             )
             expect(await redis.llen(steeringListKey(sessionId))).toBe(0)
+        })
+    })
+
+    // #670: a stopped run holds the session while it backs up its work
+    describe('messages around a stop', () => {
+        const message = (prompt: string) => JSON.stringify({ prompt })
+        const close = (sessionId: string, keepMark: boolean) =>
+            closeRunMark(redis, { sessionId, runId: 'run-a', keepMark, nextRunId: 'run-c' })
+
+        it('the ones before the stop are dropped, the ones after it start the next run', async () => {
+            const sessionId = session()
+            await claimRunMark(redis, { sessionId, runId: 'run-a' })
+            await pushSteeringItem(redis, { sessionId, item: message('before') })
+            await requestRunStopKey(redis, { sessionId, reason: 'user' })
+            expect(await pushSteeringItem(redis, { sessionId, item: message('after') })).toBe(true)
+
+            expect(await close(sessionId, false)).toEqual([message('after')])
+            expect(await redis.get(runMarkKey(sessionId))).toBe('run-c')
+            expect(await redis.exists(steeringListKey(sessionId))).toBe(0)
+        })
+
+        it('a stop with nothing sent after it frees the session', async () => {
+            const sessionId = session()
+            await claimRunMark(redis, { sessionId, runId: 'run-a' })
+            await pushSteeringItem(redis, { sessionId, item: message('before') })
+            await requestRunStopKey(redis, { sessionId, reason: 'user' })
+
+            expect(await close(sessionId, false)).toEqual([])
+            expect(await redis.get(runMarkKey(sessionId))).toBe(null)
+            expect(await redis.exists(steeringListKey(sessionId))).toBe(0)
+        })
+
+        it('only the last stop counts', async () => {
+            const sessionId = session()
+            await claimRunMark(redis, { sessionId, runId: 'run-a' })
+            await requestRunStopKey(redis, { sessionId, reason: 'user' })
+            await pushSteeringItem(redis, { sessionId, item: message('between') })
+            await requestRunStopKey(redis, { sessionId, reason: 'user' })
+
+            expect(await close(sessionId, false)).toEqual([])
+            expect(await redis.get(runMarkKey(sessionId))).toBe(null)
+        })
+
+        it('with no stop, a run that did not start drops every message', async () => {
+            const sessionId = session()
+            await claimRunMark(redis, { sessionId, runId: 'run-a' })
+            await pushSteeringItem(redis, { sessionId, item: message('waits') })
+            // left by a run whose worker is gone: not a stop of this run
+            await redis.rpush(steeringListKey(sessionId), '{"stop":"run-old"}', message('waits 2'))
+
+            expect(await close(sessionId, false)).toEqual([])
+            expect(await redis.get(runMarkKey(sessionId))).toBe(null)
+        })
+
+        it('a stop that comes when the run already ended by itself drops nothing', async () => {
+            const sessionId = session()
+            await claimRunMark(redis, { sessionId, runId: 'run-a' })
+            await pushSteeringItem(redis, { sessionId, item: message('before') })
+            await requestRunStopKey(redis, { sessionId, reason: 'user' })
+            await pushSteeringItem(redis, { sessionId, item: message('after') })
+
+            expect(await close(sessionId, true)).toEqual([message('before'), message('after')])
+            expect(await redis.get(runMarkKey(sessionId))).toBe('run-c')
+        })
+
+        it('the agent reads up to the stop, and the later messages stay', async () => {
+            const sessionId = session()
+            const run = { sessionId, runId: 'run-a' }
+            await claimRunMark(redis, run)
+            await pushSteeringItem(redis, { sessionId, item: message('one') })
+            await pushSteeringItem(redis, { sessionId, item: message('two') })
+            expect(await takeSteeringItems(redis, run)).toEqual([message('one'), message('two')])
+            expect(await takeSteeringItems(redis, run)).toEqual([])
+
+            await pushSteeringItem(redis, { sessionId, item: message('before') })
+            await requestRunStopKey(redis, { sessionId, reason: 'user' })
+            await pushSteeringItem(redis, { sessionId, item: message('after') })
+            expect(await takeSteeringItems(redis, run)).toEqual([message('before')])
+            expect(await takeSteeringItems(redis, run)).toEqual([])
+
+            expect(await close(sessionId, false)).toEqual([message('after')])
         })
     })
 

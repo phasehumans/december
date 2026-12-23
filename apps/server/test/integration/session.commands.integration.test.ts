@@ -3,6 +3,7 @@ import { describe, it, expect, afterAll, beforeAll, beforeEach, spyOn } from 'bu
 import request from 'supertest'
 
 import app from '../../src/app'
+import { env } from '../../src/env'
 import { cliDispatcher } from '../../src/modules/cli/cli.dispatcher'
 import { setMockSandboxRunner } from '../../src/modules/platform/platform.utils'
 import { sessionService } from '../../src/modules/session/session.service'
@@ -368,6 +369,26 @@ describe('Session commands (#632)', () => {
                 { pid: 340, elapsedSeconds: 120, command: 'npm run dev', ports: [] },
                 { pid: 341, elapsedSeconds: 119, command: 'node vite.js', ports: [5173] },
             ])
+        })
+
+        it('the polled reads have their own limit, apart from files and stop (#664)', async () => {
+            const session = await makeSession(1, { vmId: 'sbx-limits', sandboxStatus: 'PAUSED' })
+            const limitOf = (res: { headers: Record<string, string> }) => ({
+                limit: Number(res.headers['ratelimit-limit']),
+                left: Number(res.headers['ratelimit-remaining']),
+            })
+            const files = limitOf(await as(ownerToken).get(`/${session.id}/files`))
+            const tasks = limitOf(await as(ownerToken).get(`/${session.id}/tasks`))
+            const log = limitOf(await as(ownerToken).get(`/${session.id}/tasks/340/log`))
+            const filesAfter = limitOf(await as(ownerToken).get(`/${session.id}/files`))
+            const stop = limitOf(await as(ownerToken).post(`/${session.id}/tasks/340/stop`))
+
+            expect(tasks.limit).toBe(env.RATE_LIMIT_MACHINE_POLL)
+            expect(log).toEqual({ limit: tasks.limit, left: tasks.left - 1 })
+            // the two reads between took nothing from the limit of files and stop
+            expect(files.limit).toBe(env.RATE_LIMIT_MACHINE_COMMAND)
+            expect(filesAfter).toEqual({ limit: files.limit, left: files.left - 1 })
+            expect(stop).toEqual({ limit: files.limit, left: files.left - 2 })
         })
 
         it('does not wake a paused machine to list its processes', async () => {

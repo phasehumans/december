@@ -24,7 +24,7 @@ import {
 import { getNextTip } from '../constants/tips'
 import { Keymap, defaultKeybindingsFileContent } from '../keybindings'
 import { THEME } from '../theme'
-import { writeToClipboard } from '../utils/clipboard'
+import { clipboardToast, type ClipboardResult, writeToClipboard } from '../utils/clipboard'
 import {
     groupCodeSearchResults,
     searchWorkspaceCode,
@@ -1650,6 +1650,11 @@ export class DifferentialApp {
         }, 3000)
     }
 
+    private showCopyToast(result: ClipboardResult, copiedMessage: string): void {
+        const { message, variant } = clipboardToast(result, copiedMessage)
+        this.showToast(message, variant)
+    }
+
     startSpinner(): void {
         if (this.streamStartTime === 0) {
             this.streamStartTime = Date.now()
@@ -3231,11 +3236,19 @@ export class DifferentialApp {
                 let promptText: string
 
                 if (isBrowserAuth) {
-                    writeToClipboard(targetUrl)
-                    promptText = `Opening browser to authorize ${displayLabel} subscription…\n(Link copied to clipboard - paste in browser if it did not open automatically)\n\nAuthorization URL:\n${targetUrl}\n\nWaiting for authorization and subscription verification…`
+                    const linkNote = {
+                        copied: 'Link copied to clipboard - paste in browser if it did not open automatically',
+                        sent: 'Link sent to the terminal clipboard - paste in browser if it did not open automatically',
+                        failed: 'Open the link below if the browser did not open automatically',
+                    }[writeToClipboard(targetUrl)]
+                    promptText = `Opening browser to authorize ${displayLabel} subscription…\n(${linkNote})\n\nAuthorization URL:\n${targetUrl}\n\nWaiting for authorization and subscription verification…`
                 } else {
-                    writeToClipboard(code)
-                    promptText = `To authorize ${displayLabel}:\n1. Open: ${targetUrl}\n2. Enter code: \`${code}\` (code copied to clipboard)\n\nWaiting for authorization and subscription verification…`
+                    const codeNote = {
+                        copied: ' (code copied to clipboard)',
+                        sent: ' (code sent to the terminal clipboard)',
+                        failed: '',
+                    }[writeToClipboard(code)]
+                    promptText = `To authorize ${displayLabel}:\n1. Open: ${targetUrl}\n2. Enter code: \`${code}\`${codeNote}\n\nWaiting for authorization and subscription verification…`
                 }
 
                 this.state.messages[msgIndex] = {
@@ -4792,8 +4805,10 @@ export class DifferentialApp {
             for (let i = this.state.messages.length - 1; i >= 0; i--) {
                 const m = this.state.messages[i]
                 if (m && m.role === 'assistant' && m.content) {
-                    writeToClipboard(m.content)
-                    this.showToast('Copied last response to clipboard.', 'success')
+                    this.showCopyToast(
+                        writeToClipboard(m.content),
+                        'Copied last response to clipboard.'
+                    )
                     return
                 }
             }
@@ -5054,8 +5069,10 @@ export class DifferentialApp {
             const lastMsg =
                 assistantMsgs.length > 0 ? assistantMsgs[assistantMsgs.length - 1] : null
             if (lastMsg && lastMsg.content) {
-                writeToClipboard(lastMsg.content)
-                this.showToast('Copied last assistant response to clipboard!', 'success')
+                this.showCopyToast(
+                    writeToClipboard(lastMsg.content),
+                    'Copied last assistant response to clipboard!'
+                )
             } else {
                 this.showToast('No assistant response found to copy.', 'error')
             }
@@ -6729,8 +6746,14 @@ export class DifferentialApp {
                     this.state.fileViewPath?.startsWith('Task Output:')
                 ) {
                     const fullOutput = this.state.fileViewLines.join('\n')
-                    writeToClipboard(fullOutput)
-                    this.showToast('Copied task output to clipboard.', 'success')
+                    if (fullOutput) {
+                        this.showCopyToast(
+                            writeToClipboard(fullOutput),
+                            'Copied task output to clipboard.'
+                        )
+                    } else {
+                        this.showToast('No task output to copy.', 'info')
+                    }
                     return
                 }
             }
@@ -7791,8 +7814,10 @@ export class DifferentialApp {
             }
             if (key === 'c' || key === 'C') {
                 if (selectedTask && selectedTask.output) {
-                    writeToClipboard(selectedTask.output)
-                    this.showToast('Copied task log to clipboard.', 'success')
+                    this.showCopyToast(
+                        writeToClipboard(selectedTask.output),
+                        'Copied task log to clipboard.'
+                    )
                 } else {
                     this.showToast('No task log to copy.', 'info')
                 }

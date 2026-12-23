@@ -131,3 +131,18 @@ All parts other than `plugin.json` are optional. In `mcp.json`, use `${DECEMBER_
 December also reads `.claude-plugin/plugin.json` and `.mcp.json`. Skills and MCP servers from Claude Code plugins work in December. December does not use their commands, agents, or hooks.
 
 To see how to write a skill, read [Skills & Playbooks](/docs/skills/). To see the MCP server fields, read [Model Context Protocol (MCP)](/docs/mcp/).
+
+## Plugins in December Cloud
+
+In December Cloud, your plugins are in **Settings > Connections > Plugins**. They work in every session of your account.
+
+To install a plugin that is not in the marketplace, select **Add plugin**:
+
+- **From a repository**: type `owner/repo` for a public GitHub repository.
+- **Upload .zip**: select a `.zip` file of a plugin folder. December shows what is in the plugin before you install it.
+
+A `.zip` file can be 5 MB or less. The plugin in it can have 300 files or fewer and be 3 MB or less, and each file can be 1 MB or less. Links and files with a password do not work.
+
+An uploaded plugin has no update action. To change it, upload a new `.zip` file with the same plugin name.
+
+In `mcp.json`, write `${NAME}` to use a secret from your **Secrets** page.

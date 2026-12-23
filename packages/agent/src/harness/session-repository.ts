@@ -2,6 +2,8 @@ import type { SessionMeta } from '../session-title'
 import type { AgentMessage } from '@december/shared'
 
 export interface SessionRepository {
+    /** true: saveContext gets the live screenshots too and stores them itself. Else markers */
+    keepsImages?: boolean
     saveContext(sessionId: string, messages: AgentMessage[]): Promise<void>
     loadContext(sessionId: string): Promise<AgentMessage[]>
     deleteSession?(sessionId: string): Promise<void>

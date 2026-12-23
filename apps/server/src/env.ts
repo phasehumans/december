@@ -1,5 +1,7 @@
 import path from 'path'
 
+// only this file of shared: the package index reads the env when it loads, before .env is read
+import { DEFAULT_MAX_RUNNING_COMPUTERS } from '@december/shared/machine'
 import dotenv from 'dotenv'
 import { z } from 'zod'
 
@@ -103,7 +105,8 @@ const envSchema = z
             .default('0000000000000000000000000000000000000000000000000000000000000000'),
         REDIS_URL: emptyAsUndefined,
         AGENT_TOKEN_SECRET: emptyAsUndefined,
-        MAX_CONCURRENT_SESSIONS_PER_USER: z.coerce.number().default(10),
+        // running computers per user, the same key in the worker (sandbox-limits.ts)
+        MAX_CONCURRENT_SESSIONS_PER_USER: z.coerce.number().default(DEFAULT_MAX_RUNNING_COMPUTERS),
         // the credits a new session on December credits needs before it starts, in cents
         MIN_SESSION_START_BALANCE_IN_CENTS: z.coerce.number().int().min(0).default(50),
         // the price of a model with no known rate, in USD per 1M tokens
@@ -173,6 +176,7 @@ const envSchema = z
         RATE_LIMIT_MODEL_COMMAND: intOrDefault(20, 1), // per minute, /model in a session
         RATE_LIMIT_KEY_CHECK: intOrDefault(10, 1), // 15m, checking an own api key
         RATE_LIMIT_MACHINE_COMMAND: intOrDefault(60, 1), // per minute, files and processes of a computer
+        RATE_LIMIT_MACHINE_POLL: intOrDefault(240, 1), // per minute, the process list and logs an open Terminal tab reads again and again (36 a tab)
         RATE_LIMIT_RAZORPAY_WEBHOOK: intOrDefault(120, 1), // per minute
         RATE_LIMIT_BILLING_ORDER: intOrDefault(15, 1), // per minute, new top-up orders
         RATE_LIMIT_BILLING_VERIFY: intOrDefault(30, 1), // per minute, payment checks

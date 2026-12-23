@@ -486,7 +486,7 @@ enum VmStatus {
   FAILED
 }
 
-// #624 part 4: at most 10 STARTING or RUNNING sandboxes per user. PAUSED keeps the files
+// #624 part 4: at most 3 (#668) STARTING or RUNNING sandboxes per user. PAUSED keeps the files
 // and memory and does not count; STOPPED is gone
 enum SessionTitleSource {
   PROMPT
@@ -1143,7 +1143,7 @@ model UserPlugin {
   version     String?
   author      String?
   // github: source is owner/repo (ref and path optional); marketplace: source is the
-  // marketplace name and name is the entry
+  // marketplace name and name is the entry; upload: source is the name of the .zip
   sourceKind  String
   source      String
   ref         String?

@@ -16,6 +16,21 @@ export interface InstallPlugin {
     source: string
 }
 
+/** where a plugin came from. an uploaded one has no source to read again */
+export type PluginSourceKind = 'github' | 'marketplace' | 'upload'
+
+export interface PluginUpload {
+    userId: string
+    /** the name of the .zip, for a plugin with no plugin.json */
+    fileName: string
+    content: Buffer
+}
+
+export interface InstallPluginUpload extends PluginUpload {
+    /** put it in place of an uploaded plugin with the same name */
+    replace: boolean
+}
+
 export interface SetPluginEnabled {
     userId: string
     name: string
@@ -97,7 +112,7 @@ export interface PluginSaveData {
     description: string
     version: string | null
     author: string | null
-    sourceKind: 'github' | 'marketplace'
+    sourceKind: PluginSourceKind
     source: string
     ref: string | null
     path: string | null
@@ -112,7 +127,7 @@ export interface PluginSaveData {
 /** what a parsed plugin is saved with */
 export interface SaveDataInput {
     plugin: ParsedPlugin
-    sourceKind: 'github' | 'marketplace'
+    sourceKind: PluginSourceKind
     source: string
     ref: string | null
     path: string | null

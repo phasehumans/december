@@ -13,7 +13,7 @@ describe('computer cleanup - integration', () => {
     const stamp = Date.now()
     const DAY = 24 * 60 * 60 * 1000
     let owner: { userId: string; token: string }
-    let queued: Array<{ name: string; data: any }> = []
+    let queued: Array<{ name: string; data: any; attempts?: number }> = []
 
     const as = (token: string) => ({
         post: (path: string) =>
@@ -46,8 +46,8 @@ describe('computer cleanup - integration', () => {
 
     beforeAll(async () => {
         setAgentQueue({
-            add: async (name: string, data: any) => {
-                queued.push({ name, data })
+            add: async (name: string, data: any, options?: { attempts?: number }) => {
+                queued.push({ name, data, attempts: options?.attempts })
                 return { id: `job-${queued.length}` }
             },
         } as any)
@@ -109,6 +109,8 @@ describe('computer cleanup - integration', () => {
             })
 
             expect(result.queued).toBe(3)
+            // a stop that fails at E2B is tried again (#673)
+            expect(queued.map((job) => job.attempts)).toEqual([3, 3, 3])
             expect(
                 stops()
                     .map((stop) => stop.sandboxId)

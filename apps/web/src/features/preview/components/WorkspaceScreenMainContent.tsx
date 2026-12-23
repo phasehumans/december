@@ -49,7 +49,6 @@ interface WorkspaceScreenMainContentProps {
     onOpenInNewTab: () => void
     onBack?: () => void
     generatedFiles?: Record<string, GeneratedProjectFile>
-    activeGeneratedFilePath?: string | null
     isGenerating: boolean
     iframeRef: React.RefObject<HTMLIFrameElement>
     onIframeMessage: (event: MessageEvent) => void
@@ -83,7 +82,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     headerActions,
     onBack,
     generatedFiles,
-    activeGeneratedFilePath,
     isGenerating,
     iframeRef,
     onIframeMessage,
@@ -113,8 +111,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     React.useEffect(() => {
         if (sessionId) rememberSessionTab(sessionId, activeTab)
     }, [sessionId, activeTab])
-    const initialMountRef = React.useRef(true)
-    const prevFilePathRef = React.useRef<string | null>(activeGeneratedFilePath || null)
     const pullRequest = useAppStore((state) => state.pullRequest)
     // the file "Open in Editor" asked the Editor tab for
     const [editorRequest, setEditorRequest] = React.useState<EditorRequest | null>(null)
@@ -160,17 +156,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     )
     // a remembered tab that is not in the set gives way to Changes
     const shownTab: WorkspaceTabId = openTabs.includes(activeTab) ? activeTab : 'changes'
-
-    React.useEffect(() => {
-        if (initialMountRef.current) {
-            initialMountRef.current = false
-            return
-        }
-        if (activeGeneratedFilePath && activeGeneratedFilePath !== prevFilePathRef.current) {
-            prevFilePathRef.current = activeGeneratedFilePath
-            setActiveTab('changes')
-        }
-    }, [activeGeneratedFilePath])
 
     const machine = useSessionMachine(projectId)
     const resumeMachine = machine.resume

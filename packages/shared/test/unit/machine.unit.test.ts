@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'bun:test'
 
-import { MAX_SEEN_PORTS, mergeSeenPorts, readSeenPorts, toAppPorts } from '../../src/machine'
+import {
+    DEFAULT_MAX_RUNNING_COMPUTERS,
+    MAX_SEEN_PORTS,
+    mergeSeenPorts,
+    readSeenPorts,
+    toAppPorts,
+} from '../../src/machine'
+
+it('a user can have 3 running computers by default (#668)', () => {
+    expect(DEFAULT_MAX_RUNNING_COMPUTERS).toBe(3)
+})
 
 // G4: the app ports of a session, listening now or seen before
 describe('seen app ports', () => {

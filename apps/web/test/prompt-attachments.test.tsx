@@ -8,14 +8,17 @@ if (!globalThis.document) {
 }
 
 // load react-dom and the app only after the dom exists, or react skips its input events
-const { render, screen, fireEvent, cleanup, waitFor } = await import('@testing-library/react')
+const { act, render, screen, fireEvent, cleanup, waitFor } = await import('@testing-library/react')
 const { MemoryRouter } = await import('react-router-dom')
 const { ChatMessage } = await import('../src/features/chat/components/ChatMessage')
 const { ChatPromptInput } = await import('../src/features/chat/components/ChatPromptInput')
+const { requestAddToPrompt, SCREEN_AREA_TEXT } =
+    await import('../src/features/chat/lib/promptRequest')
 const { mapBackendMessageToUIMessage } = await import('../src/features/chat/utils')
 const { generationAPI, getSharedSocket } = await import('../src/features/generation/api/generation')
 const { PromptInput } = await import('../src/features/home/components/PromptInput')
 const { useModelSelection } = await import('../src/features/home/model-selection')
+const { screenPicture } = await import('../src/features/preview/lib/computerScreen')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 
 const wrap = (ui: React.ReactNode) => {
@@ -459,6 +462,56 @@ describe('a file the server refuses', () => {
         expect(prompts).toHaveLength(0)
         expect(box().value).toBe('read this')
         expect(screen.getByText('notes.txt')).toBeTruthy()
+    })
+})
+
+describe('Select area pictures (#682)', () => {
+    test('two in one prompt: both chips read "screen selection", both are sent, one can go', async () => {
+        const { uploads, prompts } = captureRequests()
+        // happy-dom has no canvas picture: the cut is a fixed one
+        const context = spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            drawImage: () => {},
+        } as any)
+        const toBlob = spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(((
+            done: BlobCallback
+        ) => done(new Blob(['png'], { type: 'image/png' }))) as any)
+        try {
+            wrap(<SessionSender sessionId="s1" />)
+            const area = { x: 0, y: 0, width: 10, height: 10 }
+            for (let count = 1; count <= 3; count++) {
+                const file = await screenPicture.crop(document.createElement('canvas'), area)
+                act(() => void requestAddToPrompt('s1', file, SCREEN_AREA_TEXT))
+                expect(screen.getAllByText('screen selection')).toHaveLength(count)
+            }
+            fireEvent.click(screen.getAllByLabelText('Remove screen selection')[1]!)
+            expect(screen.getAllByText('screen selection')).toHaveLength(2)
+
+            fireEvent.keyDown(box(), { key: 'Enter' })
+            await waitFor(() => expect(prompts).toHaveLength(1))
+            expect(uploads).toHaveLength(2)
+            // the server reads the file type from the extension
+            for (const upload of uploads) {
+                const name = new URL(upload.url, 'http://localhost').searchParams.get('name')
+                expect(name).toBe('screen selection.png')
+            }
+        } finally {
+            context.mockRestore()
+            toBlob.mockRestore()
+        }
+    })
+
+    test('a sent message reads the same, with the name the server stored', () => {
+        render(
+            <ChatMessage
+                role="user"
+                content="look"
+                attachments={[
+                    { id: 'a1', name: 'screen_selection.png' },
+                    { id: 'a2', name: 'screen_selection.png' },
+                ]}
+            />
+        )
+        expect(screen.getAllByText('screen selection')).toHaveLength(2)
     })
 })
 

@@ -103,7 +103,12 @@ const fakeServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const path = url.slice(url.indexOf('/api/v1') + '/api/v1'.length)
     const method = init?.method ?? 'GET'
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined
+    const body =
+        init?.body instanceof Blob
+            ? init.body
+            : init?.body
+              ? JSON.parse(String(init.body))
+              : undefined
     calls.push({ method, path, body })
 
     if (
@@ -138,6 +143,20 @@ const fakeServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
                 marketplaces: [{ name: 'december-official', description: 'd', plugins: catalog }],
             },
         })
+    }
+    if (path.startsWith('/connections/plugins/upload/check')) {
+        const { name, version, skills, mcpServers } = plugin('tools')
+        return reply(200, {
+            data: {
+                plugin: { name, version, skills, mcpServers, env: ['DB_URL'] },
+                replaces: plugins.some((row) => row.name === 'tools'),
+            },
+        })
+    }
+    if (path.startsWith('/connections/plugins/upload')) {
+        const created = plugin('tools', { sourceKind: 'upload', source: 'tools.zip' })
+        plugins = [...plugins.filter((row) => row.name !== 'tools'), created]
+        return reply(201, { data: { plugin: created } })
     }
     if (path.startsWith('/connections/plugins')) {
         const name = decodeURIComponent(path.split('/')[3] ?? '')
@@ -386,6 +405,7 @@ describe('plugins tab', () => {
         expect(add.className.split(' ')).not.toContain('hidden')
         expect(screen.queryByLabelText('Add to Plugins')).toBeNull()
         fireEvent.click(add)
+        fireEvent.click(screen.getByRole('menuitem', { name: 'From a repository' }))
         expect(location()).toBe('/settings/connections/plugins?add=repo')
         expect(screen.getByLabelText('GitHub repository or plugin name')).toBeDefined()
     })
@@ -402,6 +422,59 @@ describe('plugins tab', () => {
             body: { source: 'acme/tools' },
         })
         expect(await screen.findByText('acme/tools')).toBeDefined()
+    })
+
+    const pickZip = (size = 10) => {
+        const file = new File(['x'.repeat(size)], 'tools.zip', { type: 'application/zip' })
+        fireEvent.change(screen.getByLabelText('Plugin .zip'), { target: { files: [file] } })
+    }
+
+    test('uploads a .zip: shows what is in it first, then installs (#663)', async () => {
+        renderAt('/settings/connections/plugins')
+        fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Upload .zip' }))
+        const modal = within(dialog('Upload plugin'))
+        const install = modal.getByRole('button', { name: 'Install' }) as HTMLButtonElement
+        expect(install.disabled).toBe(true)
+        pickZip()
+        expect(await modal.findByText('ship')).toBeDefined()
+        expect(modal.getByText('Runs node')).toBeDefined()
+        expect(modal.getByText('DB_URL')).toBeDefined()
+        expect(writes().map((call) => call.path)).toEqual([
+            '/connections/plugins/upload/check?fileName=tools.zip',
+        ])
+        fireEvent.click(modal.getByRole('button', { name: 'Install' }))
+        await waitFor(() => expect(location()).toBe('/settings/connections/plugins/tools'))
+        expect(writes()[1]!.path).toBe('/connections/plugins/upload?fileName=tools.zip')
+        // no source to read again, so no Update
+        expect(await screen.findByText('tools.zip')).toBeDefined()
+        expect(screen.queryByRole('button', { name: 'Update' })).toBeNull()
+    })
+
+    test('an upload with the name of an earlier one says it replaces it', async () => {
+        plugins = [...plugins, plugin('tools', { sourceKind: 'upload', source: 'tools.zip' })]
+        renderAt('/settings/connections/plugins?add=upload')
+        pickZip()
+        const modal = within(dialog('Upload plugin'))
+        fireEvent.click(await modal.findByRole('button', { name: 'Replace' }))
+        await waitFor(() =>
+            expect(writes()[1]!.path).toBe(
+                '/connections/plugins/upload?fileName=tools.zip&replace=1'
+            )
+        )
+    })
+
+    test('a .zip that is too big or cannot be read says why', async () => {
+        renderAt('/settings/connections/plugins?add=upload')
+        const modal = within(dialog('Upload plugin'))
+        pickZip(5 * 1024 * 1024 + 1)
+        expect((await modal.findByRole('alert')).textContent).toBe('The .zip is over 5 MB.')
+        expect(writes()).toEqual([])
+        failNext = { match: '/upload/check', status: 422, message: 'The .zip could not be read.' }
+        pickZip()
+        await waitFor(() =>
+            expect(modal.getByRole('alert').textContent).toBe('The .zip could not be read.')
+        )
     })
 
     test('an install the server refuses keeps the dialog open and says why', async () => {

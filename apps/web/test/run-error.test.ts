@@ -32,6 +32,14 @@ describe('the words of an error card', () => {
         ).toEqual(['retry', 'new_session'])
     })
 
+    test('a run whose worker is gone offers Try again', () => {
+        expect(describeRunError('gone', { code: 'RUN_LOST' })).toEqual({
+            title: 'December stopped working on this',
+            detail: 'Your work is kept.',
+            actions: ['retry'],
+        })
+    })
+
     test('an own-key failure offers December credits', () => {
         expect(
             describeRunError('401 invalid x-api-key', {

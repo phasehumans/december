@@ -4,6 +4,7 @@ import { prisma } from '@december/database'
 import {
     e2bEnvTag,
     createRepoInstallationToken,
+    DEFAULT_MAX_RUNNING_COMPUTERS,
     DEFAULT_SESSION_RUN_CONFIG,
     deriveTitleFromPrompt,
     isValidBranchName,
@@ -35,7 +36,7 @@ import {
     toSavedPullRequestFields,
     wantsAppToken,
 } from '@december/shared/git'
-import { enqueueJob, publishEvent } from '@december/shared/queue'
+import { enqueueJob, enqueueSandboxStop, publishEvent } from '@december/shared/queue'
 import { Queue } from 'bullmq'
 import Redis from 'ioredis'
 
@@ -409,7 +410,7 @@ const getMaxConcurrentSessions = (userId?: string, requestedLimit?: number): num
     if (!isNaN(envVal) && envVal > 0) {
         return envVal
     }
-    return 10
+    return DEFAULT_MAX_RUNNING_COMPUTERS
 }
 
 const createSession = async (data: CreateSession) => {
@@ -1567,9 +1568,7 @@ const deleteSessionComputers = async (data: DeleteSessionComputers) => {
             continue
         if (session.vmStatus && WORKING_VM_STATUSES.has(session.vmStatus)) continue
         try {
-            await enqueueJob('sandbox_control', {
-                taskType: 'sandbox_control',
-                action: 'stop',
+            await enqueueSandboxStop({
                 sessionId: session.id,
                 sandboxId: session.vmId,
                 backup: true,
@@ -1621,25 +1620,21 @@ const deleteIdleComputers = async (data: DeleteIdleComputers) => {
     return deleteSessionComputers({ sessions })
 }
 
-// every session of the user (#636): stop the sandboxes first, then delete
-// queues a stop for each live sandbox of these sessions. throws when a stop cannot be queued
+/**
+ * Queues a stop for each live sandbox of these sessions, before their rows go (delete, the
+ * 30-day sweep, the 90-day account purge). Throws when a stop cannot be queued
+ */
 const queueSandboxStops = async (data: QueueSandboxStops) => {
     const { sessions } = data
     // a row without a sandbox status is from before that column: stop it to be safe
-    const withSandbox = sessions.filter(
-        (session) =>
-            session.vmId &&
-            (session.sandboxStatus === null || LIVE_SANDBOX_STATUSES.has(session.sandboxStatus))
-    )
-    for (const session of withSandbox) {
-        await enqueueJob('sandbox_control', {
-            taskType: 'sandbox_control',
-            action: 'stop',
-            sessionId: session.id,
-            sandboxId: session.vmId,
-        })
+    let queued = 0
+    for (const { id, vmId, sandboxStatus } of sessions) {
+        if (!vmId) continue
+        if (sandboxStatus !== null && !LIVE_SANDBOX_STATUSES.has(sandboxStatus)) continue
+        await enqueueSandboxStop({ sessionId: id, sandboxId: vmId })
+        queued += 1
     }
-    return withSandbox.length
+    return queued
 }
 
 /**
@@ -1745,24 +1740,14 @@ const deleteSession = async (data: DeleteSession) => {
     }
 
     // like delete all: the sandbox stops first, so it does not run on without its session
-    const hasLiveSandbox =
-        Boolean(owner.vmId) &&
-        (owner.sandboxStatus === null || LIVE_SANDBOX_STATUSES.has(owner.sandboxStatus))
-    if (hasLiveSandbox) {
-        try {
-            await enqueueJob('sandbox_control', {
-                taskType: 'sandbox_control',
-                action: 'stop',
-                sessionId,
-                sandboxId: owner.vmId,
-            })
-        } catch (error) {
-            console.error('[Session] could not queue the sandbox stop:', error)
-            throw new AppError(
-                'could not stop the sandbox, the session was not deleted. try again',
-                503
-            )
-        }
+    try {
+        await queueSandboxStops({ sessions: [owner] })
+    } catch (error) {
+        console.error('[Session] could not queue the sandbox stop:', error)
+        throw new AppError(
+            'could not stop the sandbox, the session was not deleted. try again',
+            503
+        )
     }
 
     await endSessionRuns({ sessionIds: [sessionId] })
@@ -3568,6 +3553,7 @@ export const sessionService = {
     describeMentionedSessions,
     routePrompt,
     deliverSteering,
+    queueSandboxStops,
     releaseRun,
     claimSessionRun,
     relaySessionStatus,
