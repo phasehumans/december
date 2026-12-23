@@ -2,8 +2,6 @@ import { AppError } from '../../shared/appError'
 import { isDecemberBotLogin } from '../githubapp/githubapp.utils'
 
 import type {
-    CallWithTokenFallback,
-    GithubAuth,
     GithubGraphqlRequest,
     GithubRequest,
     GithubResponse,
@@ -191,45 +189,6 @@ export const githubGraphql = async <T>(data: GithubGraphqlRequest): Promise<T> =
     return answer.data
 }
 
-/**
- * Calls GitHub with the first token that works: the user's own, then the December app's.
- * A 401 moves on to the next token (C4-A). A read also moves on when the user's token cannot
- * see the repository (404, or a 403 that is not a rate limit); the app's answer is then
- * read-only, so nobody acts past their own role on GitHub. No token at all, or every token
- * refused, is "connect GitHub" (403: the web reads 401 as signed out).
- */
-export const callWithTokenFallback = async <T>(
-    data: CallWithTokenFallback<T>
-): Promise<{ result: T; auth: GithubAuth }> => {
-    const { sources, call, isRead = false } = data
-    let readOnly = false
-    // the user token's own answer, when no app token could take over the read
-    let unseen: GithubRequestError | null = null
-    for (const source of sources) {
-        const token = await source.get()
-        if (!token) continue
-        const auth: GithubAuth = readOnly
-            ? { kind: source.kind, token, readOnly }
-            : { kind: source.kind, token }
-        try {
-            return { result: await call(auth), auth }
-        } catch (error) {
-            if (!(error instanceof GithubRequestError)) throw error
-            if (error.status === 401) continue
-            const cannotSee =
-                error.status === 404 || (error.status === 403 && !isRateLimited(error))
-            if (isRead && cannotSee && source.kind === 'user') {
-                readOnly = true
-                unseen = error
-                continue
-            }
-            throw error
-        }
-    }
-    if (unseen) throw unseen
-    throw new AppError(CONNECT_GITHUB_MESSAGE, 403)
-}
-
 /** when GitHub lets the next call in after a rate limit */
 const rateLimitRetryAt = (headers: Headers | null, now = Date.now()): Date => {
     const retryAfter = Number(headers?.get('retry-after'))
@@ -330,10 +289,6 @@ export const toReviewDecision = (value: unknown): ReviewDecision | null => {
     if (value === 'REVIEW_REQUIRED') return 'review_required'
     return null
 }
-
-/** write access on the repository from GraphQL viewerPermission */
-export const canPushWith = (permission: unknown) =>
-    permission === 'ADMIN' || permission === 'MAINTAIN' || permission === 'WRITE'
 
 const CHECK_CONCLUSIONS: PrCheckConclusion[] = [
     'success',
@@ -503,17 +458,14 @@ const FILE_STATUSES: PrFileStatus[] = [
     'unchanged',
 ]
 
-export const toPrFile = (
-    file: {
-        filename?: string
-        previous_filename?: string | null
-        status?: string
-        additions?: number
-        deletions?: number
-        patch?: string | null
-    },
-    viewed: Map<string, boolean> | null
-): PrFile => {
+export const toPrFile = (file: {
+    filename?: string
+    previous_filename?: string | null
+    status?: string
+    additions?: number
+    deletions?: number
+    patch?: string | null
+}): PrFile => {
     const path = file.filename || ''
     const status = FILE_STATUSES.includes(file.status as PrFileStatus)
         ? (file.status as PrFileStatus)
@@ -526,19 +478,9 @@ export const toPrFile = (
         deletions: numberOr(file.deletions),
         // GitHub leaves it out for binary and too large files
         patch: typeof file.patch === 'string' ? file.patch : null,
-        viewed: viewed ? (viewed.has(path) ? (viewed.get(path) as boolean) : null) : null,
+        // GitHub keeps it per user; the app has none
+        viewed: null,
     }
-}
-
-/** GraphQL viewerViewedState per path; DISMISSED (changed since) is not viewed */
-export const toViewedMap = (nodes: unknown): Map<string, boolean> => {
-    const map = new Map<string, boolean>()
-    for (const node of Array.isArray(nodes) ? nodes : []) {
-        if (node && typeof node.path === 'string') {
-            map.set(node.path, node.viewerViewedState === 'VIEWED')
-        }
-    }
-    return map
 }
 
 const firstLine = (text: unknown) =>
@@ -783,7 +725,6 @@ export const DETAIL_QUERY = `query($owner: String!, $name: String!, $number: Int
     squashMergeAllowed
     mergeCommitAllowed
     rebaseMergeAllowed
-    viewerPermission
     defaultBranchRef { name }
     pullRequest(number: $number) {
       reviewDecision
@@ -839,17 +780,6 @@ export const TIMELINE_QUERY = `query($owner: String!, $name: String!, $number: I
   }
 }`
 
-export const FILES_VIEWED_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      files(first: 100, after: $after) {
-        nodes { path viewerViewedState }
-        pageInfo { hasNextPage endCursor }
-      }
-    }
-  }
-}`
-
 export const THREAD_OWNER_QUERY = `query($id: ID!) {
   node(id: $id) {
     ... on PullRequestReviewThread {
@@ -868,12 +798,4 @@ export const UNRESOLVE_THREAD_MUTATION = `mutation($id: ID!) {
 
 export const READY_FOR_REVIEW_MUTATION = `mutation($id: ID!) {
   markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { id isDraft } }
-}`
-
-export const MARK_VIEWED_MUTATION = `mutation($id: ID!, $path: String!) {
-  markFileAsViewed(input: { pullRequestId: $id, path: $path }) { pullRequest { id } }
-}`
-
-export const UNMARK_VIEWED_MUTATION = `mutation($id: ID!, $path: String!) {
-  unmarkFileAsViewed(input: { pullRequestId: $id, path: $path }) { pullRequest { id } }
 }`

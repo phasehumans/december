@@ -1,9 +1,4 @@
-import {
-    GitProviderError,
-    MAX_REPO_LIST_SIZE,
-    githubProvider,
-    gitlabProvider,
-} from '@december/shared/git'
+import { GitProviderError, MAX_REPO_LIST_SIZE, gitlabProvider } from '@december/shared/git'
 
 import { AppError } from '../../shared/appError'
 import { githubAppService } from '../githubapp/githubapp.service'
@@ -19,8 +14,7 @@ import type {
     ResolveUserGithubToken,
 } from './platform.types'
 
-// a token of the user's own GitHub App install (never the install of another account, S2),
-// then the token of the old GitHub sign-in
+// a token of the user's own GitHub App install (never the install of another account, S2)
 const resolveUserGithubToken = async (data: ResolveUserGithubToken): Promise<string> => {
     const { userId, owner, name } = data
     try {
@@ -29,12 +23,7 @@ const resolveUserGithubToken = async (data: ResolveUserGithubToken): Promise<str
             return token
         }
     } catch {
-        // Intentionally swallowed: fallback to legacy user.githubToken below
-    }
-
-    const user = await platformRepository.findUserGithubConnection(userId)
-    if (user?.githubToken) {
-        return user.githubToken
+        // Intentionally swallowed: no usable install reads as not connected below
     }
 
     throw new AppError('GitHub is not connected. Please connect the December GitHub App.', 400)
@@ -53,12 +42,12 @@ const resolveRepoToken = async (data: ResolveRepoToken): Promise<string> => {
 
 // a git host refused the token: the page shows "Reconnect" (409, so the web client does not
 // read it as a signed-out browser). the host's own text stays in the log
-const toRepoListError = (error: GitProviderError, host: 'GitHub' | 'GitLab') => {
-    console.error(`[platform] ${host} repository list failed (${error.status}):`, error.message)
+const toRepoListError = (error: GitProviderError) => {
+    console.error(`[platform] GitLab repository list failed (${error.status}):`, error.message)
     if (error.status === 401) {
-        return new AppError(`${host} needs to be connected again`, 409)
+        return new AppError('GitLab needs to be connected again', 409)
     }
-    return new AppError(`${host} repositories could not load`, 502)
+    return new AppError('GitLab repositories could not load', 502)
 }
 
 const getUserGithubRepos = async (data: ListGithubRepos): Promise<RepoList> => {
@@ -82,7 +71,7 @@ const getUserGithubRepos = async (data: ListGithubRepos): Promise<RepoList> => {
             }
         }
     } catch {
-        // Intentionally swallowed: fallback to user token below if app repos not found
+        // Intentionally swallowed: the check below says connected or not
     }
 
     const user = await platformRepository.findUserGithubConnection(userId)
@@ -95,29 +84,7 @@ const getUserGithubRepos = async (data: ListGithubRepos): Promise<RepoList> => {
         throw new AppError('github is not connected', 400)
     }
 
-    if (!user.githubToken) {
-        return { repos: [], unavailable: [], partial: [], truncated: false }
-    }
-
-    try {
-        const repos = await githubProvider.listRepos({
-            token: user.githubToken,
-            page: requestedPage,
-            limit: requestedLimit,
-            search,
-        })
-        return {
-            repos,
-            unavailable: [],
-            partial: [],
-            truncated: repos.length >= MAX_REPO_LIST_SIZE,
-        }
-    } catch (error) {
-        if (error instanceof GitProviderError) {
-            throw toRepoListError(error, 'GitHub')
-        }
-        throw error
-    }
+    return { repos: [], unavailable: [], partial: [], truncated: false }
 }
 
 const getUserGitlabRepos = async (data: ListGitlabRepos): Promise<RepoList> => {
@@ -144,7 +111,7 @@ const getUserGitlabRepos = async (data: ListGitlabRepos): Promise<RepoList> => {
         }
     } catch (error) {
         if (error instanceof GitProviderError) {
-            throw toRepoListError(error, 'GitLab')
+            throw toRepoListError(error)
         }
         throw error
     }

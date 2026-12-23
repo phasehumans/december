@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto'
-
 import { createRepoInstallationToken, isValidBranchName } from '@december/shared'
 
 import { redisClient } from '../../config/redis'
@@ -12,9 +10,7 @@ import {
     CONNECT_GITHUB_MESSAGE,
     CONNECT_GITHUB_VIEWED_MESSAGE,
     DETAIL_QUERY,
-    FILES_VIEWED_QUERY,
     GithubRequestError,
-    MARK_VIEWED_MUTATION,
     MAX_ANNOTATED_RUNS,
     MAX_ANNOTATIONS,
     MAX_COMMITS,
@@ -28,11 +24,8 @@ import {
     RESOLVE_THREAD_MUTATION,
     THREAD_OWNER_QUERY,
     TIMELINE_QUERY,
-    UNMARK_VIEWED_MUTATION,
     UNRESOLVE_THREAD_MUTATION,
     branchApiPath,
-    callWithTokenFallback,
-    canPushWith,
     findCommitSha,
     githubGraphql,
     githubRequest,
@@ -55,7 +48,6 @@ import {
     toReviewDecision,
     toRunCheck,
     toStatusCheck,
-    toViewedMap,
 } from './pullrequest.utils'
 
 import type {
@@ -69,9 +61,7 @@ import type {
     GetPullRequestFiles,
     GetPullRequestNodeId,
     GetPullRequestTimeline,
-    GetViewerLogin,
     GithubAuth,
-    GithubTokenSource,
     InvalidatePullRequestCache,
     LoadPullRequestCommits,
     LoadPullRequestContext,
@@ -90,7 +80,6 @@ import type {
     PullRequestDetail,
     PullRequestFiles,
     PullRequestTimeline,
-    ReadViewedFiles,
     RepoRole,
     ResolvePullRequestThread,
     SetPullRequestFileViewed,
@@ -103,9 +92,6 @@ import type {
 // an installation token lives an hour; kept half of that in this process only
 const APP_TOKEN_MS = 30 * 60 * 1000
 const appTokens = new Map<string, { token: string; expiresAt: number }>()
-
-// the viewer's GitHub login changes only with a new token
-const LOGIN_CACHE_SECONDS = 60 * 60
 
 /** the Redis client for the view cache; none in tests or while Redis is down */
 const cacheClient = () => {
@@ -170,8 +156,8 @@ const userRoles = new Map<string, { role: RepoRole; expiresAt: number }>()
 
 /**
  * What the user's own GitHub login may do on the repository, asked with the app token. The
- * app can do more than the user: an app-token call never goes past the user's own role, so
- * dropping the GitHub sign-in never gives more rights. No saved login is no access.
+ * app can do more than the user: a call never goes past the user's own role. No saved login
+ * is no access.
  */
 const userRepoRole = async (data: UserRepoRole): Promise<RepoRole> => {
     const { ctx, token } = data
@@ -197,55 +183,28 @@ const userRepoRole = async (data: UserRepoRole): Promise<RepoRole> => {
 }
 
 /**
- * One GitHub step with the user's token, or the December app's when the user has none or
- * GitHub refuses it with 401 (C4-A). An app-token step first checks the user's own role on
- * the repository: reads need access, writes need push. GitHub errors come out as the
- * contract's answers.
+ * One GitHub step with the December app's token. It first checks the user's own role on the
+ * repository: reads need access, writes need push. No app on the repository, or a token
+ * GitHub refuses, is "connect GitHub" (403: the web reads 401 as signed out). Other GitHub
+ * errors come out as the contract's answers.
  */
 const withGithubToken = async <T>(
     data: WithGithubToken<T>
 ): Promise<{ result: T; auth: GithubAuth }> => {
-    const { ctx, call, userOnly = false, isRead = false } = data
-    const sources: GithubTokenSource[] = [
-        { kind: 'user', get: () => pullRequestRepository.findUserGithubToken(ctx.userId) },
-    ]
-    if (!userOnly) {
-        sources.push({ kind: 'app', get: () => getAppToken({ repoPath: ctx.repoPath }) })
-    }
+    const { ctx, call, isRead = false } = data
     try {
-        return await callWithTokenFallback({
-            sources,
-            isRead,
-            call: async (auth) => {
-                if (auth.kind === 'app') {
-                    const role = await userRepoRole({ ctx, token: auth.token })
-                    if (role === 'none') throw new AppError(CONNECT_GITHUB_MESSAGE, 403)
-                    if (!isRead && role !== 'write') throw new AppError(NO_WRITE_MESSAGE, 403)
-                    auth.canPush = role === 'write'
-                }
-                try {
-                    return await call(auth)
-                } catch (error) {
-                    // a token of an app that was taken off the repository: ask for a new one
-                    if (
-                        auth.kind === 'app' &&
-                        error instanceof GithubRequestError &&
-                        error.status === 401
-                    ) {
-                        forgetAppToken({ repoPath: ctx.repoPath })
-                    }
-                    throw error
-                }
-            },
-        })
+        const token = await getAppToken({ repoPath: ctx.repoPath })
+        if (!token) throw new AppError(CONNECT_GITHUB_MESSAGE, 403)
+        const role = await userRepoRole({ ctx, token })
+        if (role === 'none') throw new AppError(CONNECT_GITHUB_MESSAGE, 403)
+        if (!isRead && role !== 'write') throw new AppError(NO_WRITE_MESSAGE, 403)
+        const auth: GithubAuth = { token, canPush: role === 'write' }
+        return { result: await call(auth), auth }
     } catch (error) {
-        if (
-            userOnly &&
-            error instanceof AppError &&
-            error.statusCode === 403 &&
-            error.message === CONNECT_GITHUB_MESSAGE
-        ) {
-            throw new AppError(CONNECT_GITHUB_VIEWED_MESSAGE, 409)
+        if (error instanceof GithubRequestError && error.status === 401) {
+            // a token of an app that was taken off the repository: ask for a new one
+            forgetAppToken({ repoPath: ctx.repoPath })
+            throw new AppError(CONNECT_GITHUB_MESSAGE, 403)
         }
         throw toPullRequestError(error)
     }
@@ -308,36 +267,6 @@ const invalidateCache = async (data: InvalidatePullRequestCache) => {
     }
 }
 
-/** the GitHub login of a user token (GET /user), or null when GitHub does not say */
-const getViewerLogin = async (data: GetViewerLogin): Promise<string | null> => {
-    const { userId, token } = data
-    const redis = cacheClient()
-    // a hash of the token, never the token: a new GitHub account gets a new key
-    const key = `pr_review_login:${userId}:${createHash('sha256').update(token).digest('hex').slice(0, 16)}`
-    if (redis) {
-        try {
-            const kept = await redis.get(key)
-            if (kept) return kept
-        } catch (error) {
-            console.warn('[PullRequest] could not read the login cache', error)
-        }
-    }
-    try {
-        const { data: user } = await githubRequest<{ login?: string }>({ token, path: '/user' })
-        const login = typeof user?.login === 'string' ? user.login : null
-        if (login && redis) {
-            await redis.set(key, login, 'EX', LOGIN_CACHE_SECONDS).catch((error: unknown) => {
-                console.warn('[PullRequest] could not write the login cache', error)
-            })
-        }
-        return login
-    } catch (error) {
-        // the detail still answers; approve stays on and GitHub refuses it if it must
-        console.warn('[PullRequest] could not read the viewer login', error)
-        return null
-    }
-}
-
 const loadDetail = async (data: LoadPullRequestDetail): Promise<PullRequestDetail> => {
     const { ctx } = data
     const { owner, name, number } = ctx
@@ -375,19 +304,9 @@ const loadDetail = async (data: LoadPullRequestDetail): Promise<PullRequestDetai
     // GraphQL headRef is null once the branch (or the fork) is gone
     const headBranchExists = graphPr ? Boolean(graphPr.headRef) : Boolean(pr.head?.repo)
 
-    const login =
-        auth.kind === 'user'
-            ? await getViewerLogin({ userId: ctx.userId, token: auth.token })
-            : null
     // the app is installed with write access; a user needs push on the repository
-    const canWrite =
-        auth.kind === 'app'
-            ? !auth.readOnly && auth.canPush === true
-            : canPushWith(repo?.viewerPermission)
-    const isOwnPullRequest =
-        auth.kind === 'app'
-            ? Boolean(author?.isDecember)
-            : Boolean(login && author && login.toLowerCase() === author.login.toLowerCase())
+    const canWrite = auth.canPush === true
+    const isOwnPullRequest = Boolean(author?.isDecember)
     const canDeleteBranch =
         canWrite &&
         (state === 'merged' || state === 'closed') &&
@@ -425,12 +344,13 @@ const loadDetail = async (data: LoadPullRequestDetail): Promise<PullRequestDetai
         mergedBy: toActor(pr.merged_by),
         closedAt: pr.closed_at ?? null,
         viewer: {
-            actingAs: auth.kind,
-            login,
+            actingAs: 'app',
+            login: null,
             canWrite,
             canMerge: canWrite,
             canApprove: canWrite && !isOwnPullRequest,
-            canMarkViewed: auth.kind === 'user',
+            // GitHub keeps viewed files per user: the app cannot mark them
+            canMarkViewed: false,
             canDeleteBranch,
         },
     }
@@ -500,8 +420,7 @@ const getPullRequestTimeline = async (
                         variables: { owner: ctx.owner, name: ctx.name, number: ctx.number },
                         partial: true,
                     })
-                    // GraphQL answers 200 with a null repository when this token cannot see
-                    // it: read as a 404, so the read moves on to the app token
+                    // GraphQL answers 200 with a null repository when the app cannot see it
                     if (!answer?.repository?.pullRequest) {
                         throw new GithubRequestError({ status: 404, message: 'Not Found' })
                     }
@@ -559,7 +478,7 @@ const getPullRequestFiles = async (data: GetPullRequestFiles): Promise<PullReque
                 })
                 const files: PrFile[] = (
                     Array.isArray(result.data?.files) ? result.data.files : []
-                ).map((file: any) => toPrFile(file, null))
+                ).map((file: any) => toPrFile(file))
                 const truncated = /rel="next"/.test(result.headers.get('link') ?? '')
                 return { files, truncated, sha: fullSha, headSha: null }
             },
@@ -581,10 +500,6 @@ const getPullRequestFiles = async (data: GetPullRequestFiles): Promise<PullReque
                         path: `${repoApiPath(owner, name)}/pulls/${number}`,
                     })
                     const headSha = pr?.head?.sha ?? null
-                    const viewed =
-                        auth.kind === 'user'
-                            ? readViewedFiles({ ctx, token: auth.token })
-                            : Promise.resolve(null)
                     const raw: any[] = []
                     let truncated = false
                     for (let page = 1; page <= MAX_FILE_PAGES; page++) {
@@ -599,42 +514,17 @@ const getPullRequestFiles = async (data: GetPullRequestFiles): Promise<PullReque
                             truncated = /rel="next"/.test(headers.get('link') ?? '')
                         }
                     }
-                    return { raw, truncated, viewed: await viewed, headSha }
+                    return { raw, truncated, headSha }
                 },
             })
             return {
-                files: result.raw.map((file) => toPrFile(file, result.viewed)),
+                files: result.raw.map((file) => toPrFile(file)),
                 truncated: result.truncated,
                 sha: null,
                 headSha: result.headSha,
             }
         },
     })
-}
-
-/** the viewed state of the files (only the user's token has one); null when unknown */
-const readViewedFiles = async (data: ReadViewedFiles): Promise<Map<string, boolean> | null> => {
-    const { ctx, token } = data
-    try {
-        const nodes: unknown[] = []
-        let after: string | null = null
-        for (let page = 1; page <= MAX_FILE_PAGES; page++) {
-            const answer: any = await githubGraphql<any>({
-                token,
-                query: FILES_VIEWED_QUERY,
-                variables: { owner: ctx.owner, name: ctx.name, number: ctx.number, after },
-            })
-            const files = answer?.repository?.pullRequest?.files
-            nodes.push(...(Array.isArray(files?.nodes) ? files.nodes : []))
-            if (!files?.pageInfo?.hasNextPage) break
-            after = files.pageInfo.endCursor ?? null
-        }
-        return toViewedMap(nodes)
-    } catch (error) {
-        // the files still show; the Viewed boxes start empty
-        console.warn('[PullRequest] could not read the viewed files', error)
-        return null
-    }
 }
 
 const getPullRequestChecks = async (data: GetPullRequestChecks): Promise<PullRequestChecks> => {
@@ -885,24 +775,11 @@ const resolvePullRequestThread = async (data: ResolvePullRequestThread) => {
     return { ok: true as const }
 }
 
+// GitHub keeps viewed files per user, and December holds no token of the user: always refused
 const setPullRequestFileViewed = async (data: SetPullRequestFileViewed) => {
-    const { userId, sessionId, number, path, viewed } = data
-    const ctx = await loadContext({ userId, sessionId, number })
-    await withGithubToken({
-        ctx,
-        // GitHub keeps viewed files per user: the app cannot mark them
-        userOnly: true,
-        call: async (auth) => {
-            const node = await getNodeId({ ctx, auth })
-            return githubGraphql({
-                token: auth.token,
-                query: viewed ? MARK_VIEWED_MUTATION : UNMARK_VIEWED_MUTATION,
-                variables: { id: node.id, path },
-            })
-        },
-    })
-    await invalidateCache({ sessionId })
-    return { ok: true as const }
+    const { userId, sessionId, number } = data
+    await loadContext({ userId, sessionId, number })
+    throw new AppError(CONNECT_GITHUB_VIEWED_MESSAGE, 409)
 }
 
 const deletePullRequestBranch = async (data: DeletePullRequestBranch) => {

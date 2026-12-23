@@ -13,6 +13,7 @@ import {
 } from '../../src/modules/session/session.utils'
 import { appCache } from '../../src/shared/cache'
 import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
+import { setUserAppToken } from '../support/user-app-token'
 
 import type { Prisma } from '@december/database'
 
@@ -117,7 +118,7 @@ describe('Pull requests page server', () => {
     beforeEach(async () => {
         await prisma.session.deleteMany({ where: { userId: { in: [ownerId, otherId] } } })
         await prisma.pullRequestSettings.deleteMany({ where: { userId: ownerId } })
-        await prisma.user.update({ where: { id: ownerId }, data: { githubToken: null } })
+        setUserAppToken(ownerId, null)
         // the rows are written straight to the database: the cached lists of the user go
         await appCache.delPattern(appCache.key('sessions', 'recent', ownerId, '*'))
         await appCache.delPattern(appCache.key('sessions', 'recent', otherId, '*'))
@@ -710,10 +711,7 @@ describe('Pull requests page server', () => {
                 githubCalls.push(url)
                 return answer(url)
             }) as typeof fetch
-            await prisma.user.update({
-                where: { id: ownerId },
-                data: { githubToken: 'gh-test-token' },
-            })
+            setUserAppToken(ownerId, 'gh-test-token')
         })
 
         afterEach(async () => {
@@ -839,7 +837,7 @@ describe('Pull requests page server', () => {
         })
 
         it('with no token the host is not asked, and the row is marked checked', async () => {
-            await prisma.user.update({ where: { id: ownerId }, data: { githubToken: null } })
+            setUserAppToken(ownerId, null)
             const row = await stale()
             await list()
             expect(githubCalls).toHaveLength(0)

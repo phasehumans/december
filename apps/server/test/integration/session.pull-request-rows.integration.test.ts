@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -16,6 +17,12 @@ import type { Prisma } from '@december/database'
 // a session with several pull requests over its life (M3-A): one SessionPullRequest row
 // each, the list newest first, webhooks and the tab writing the row of an older one, and
 // ?number= on the pull request tab routes. GitHub is faked; no call leaves the process
+const { privateKey: appKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+})
+
 describe('the pull requests of one session (SessionPullRequest)', () => {
     const stamp = Date.now()
     const repoOwner = `pr-rows-${stamp}`
@@ -106,12 +113,25 @@ describe('the pull requests of one session (SessionPullRequest)', () => {
     beforeAll(async () => {
         owner = await createSignedInUser({ email: `pr-rows-owner-${stamp}@example.com` })
         other = await createSignedInUser({ email: `pr-rows-other-${stamp}@example.com` })
-        // no December app in these tests: only the user's token can answer
+        await prisma.user.update({
+            where: { id: owner.userId },
+            // the old plain token (#656) is never sent to GitHub
+            data: { githubUsername: 'chetan', githubToken: 'ghp_old_token' },
+        })
+        // no December app until a test puts its key in
         env.GITHUB_APP_PRIVATE_KEY = undefined
         globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
             const url = input.toString()
             if (!url.startsWith('https://api.github.com')) return originalFetch(input, init)
             const method = init?.method ?? 'GET'
+            // the December app is on the repository, and the user may push there
+            if (url.endsWith('/installation')) return Response.json({ id: 77 })
+            if (url.endsWith('/app/installations/77/access_tokens')) {
+                return Response.json({ token: 'ghs_app', expires_at: '2099-01-01T00:00:00Z' })
+            }
+            if (url.endsWith('/collaborators/chetan/permission')) {
+                return Response.json({ permission: 'write' })
+            }
             githubCalls.push({ url, method })
             if (method === 'PATCH' && url.endsWith(`/repos/${repoOwner}/web/pulls/7`)) {
                 return Response.json({
@@ -132,7 +152,7 @@ describe('the pull requests of one session (SessionPullRequest)', () => {
     afterEach(async () => {
         githubCalls = []
         await prisma.session.deleteMany({ where: { userId: owner.userId } })
-        await prisma.user.update({ where: { id: owner.userId }, data: { githubToken: null } })
+        env.GITHUB_APP_PRIVATE_KEY = undefined
     })
 
     afterAll(async () => {
@@ -344,10 +364,7 @@ describe('the pull requests of one session (SessionPullRequest)', () => {
         })
 
         it('reads the asked pull request', async () => {
-            await prisma.user.update({
-                where: { id: owner.userId },
-                data: { githubToken: 'ghp_owner_token' },
-            })
+            env.GITHUB_APP_PRIVATE_KEY = appKey
             const session = await makeSession()
             const res = await send(
                 'get',
@@ -362,10 +379,7 @@ describe('the pull requests of one session (SessionPullRequest)', () => {
         })
 
         it('reopening an older pull request writes its row, not the session', async () => {
-            await prisma.user.update({
-                where: { id: owner.userId },
-                data: { githubToken: 'ghp_owner_token' },
-            })
+            env.GITHUB_APP_PRIVATE_KEY = appKey
             const session = await makeSession()
             await prisma.sessionPullRequest.update({
                 where: { sessionId_number: { sessionId: session.id, number: 7 } },

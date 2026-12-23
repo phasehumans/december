@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { handleAutonomousTaskBranchAndPr } from '../../src/listener'
 import { gitAccessLost, isAccessFailure } from '../../src/pr-opening'
 import { retrySessionPush } from '../../src/push-retry'
+import { givenUserAppToken, resetUserAppToken } from '../support/user-app-token'
 
 /**
  * R6 and S8 of the repo and git review: a repo December cannot push to is said in the chat
@@ -54,7 +55,6 @@ describe('the end-of-run push when December cannot reach the repo', () => {
         findSettings: prisma.sessionSettings.findUnique,
         upsertSettings: prisma.sessionSettings.upsert,
     }
-    let githubToken: string | null = null
 
     const setup = (data: { session?: Record<string, unknown>; pushError?: string } = {}) => {
         const { session = {}, pushError } = data
@@ -92,17 +92,17 @@ describe('the end-of-run push when December cannot reach the repo', () => {
     }
 
     beforeEach(() => {
-        githubToken = null
         prisma.pullRequestSettings.findUnique = mock(async () => null) as any
         prisma.sessionSettings.findUnique = mock(async () => null) as any
         prisma.sessionSettings.upsert = mock(async () => ({})) as any
-        prisma.user.findUnique = mock(async () => ({ id: userId, githubToken })) as any
+        prisma.user.findUnique = mock(async () => ({ id: userId })) as any
         prisma.session.update = mock(async () => ({})) as any
         // no GitHub App install answers: the app token is null
         globalThis.fetch = mock(async () => new Response('{}', { status: 404 })) as any
     })
 
     afterEach(() => {
+        resetUserAppToken()
         globalThis.fetch = original.fetch
         prisma.session.findUnique = original.findSession
         prisma.user.findUnique = original.findUser
@@ -138,7 +138,7 @@ describe('the end-of-run push when December cannot reach the repo', () => {
     })
 
     it('shows the lost access card when the host refuses the push', async () => {
-        githubToken = 'ghu_old'
+        givenUserAppToken('ghs_user')
         const { sandbox, events, publish } = setup({
             pushError:
                 'remote: Permission to acme/web.git denied to someone.\nfatal: unable to access: The requested URL returned error: 403',
@@ -152,7 +152,7 @@ describe('the end-of-run push when December cannot reach the repo', () => {
     })
 
     it('keeps the general push card for other push failures', async () => {
-        githubToken = 'ghu_old'
+        givenUserAppToken('ghs_user')
         const { sandbox, events, publish } = setup({
             pushError: '! [rejected] december/sess-access-1 (non-fast-forward)',
         })

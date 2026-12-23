@@ -6,6 +6,7 @@ import request from 'supertest'
 import app from '../../src/app'
 import { env } from '../../src/env'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
+import { setUserAppToken } from '../support/user-app-token'
 
 import type { Prisma } from '@december/database'
 
@@ -71,8 +72,9 @@ describe('repo + git flow routes', () => {
         other = await createSignedInUser({ email: `repo-git-other-${stamp}@example.com` })
         await prisma.user.update({
             where: { id: owner.userId },
-            data: { creditBalance: 5000, githubToken: 'ghp_owner_token' },
+            data: { creditBalance: 5000 },
         })
+        setUserAppToken(owner.userId, 'ghp_owner_token')
         await prisma.user.update({ where: { id: other.userId }, data: { creditBalance: 5000 } })
 
         setAgentQueue({

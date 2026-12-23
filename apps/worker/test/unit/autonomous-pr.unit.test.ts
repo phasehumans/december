@@ -4,6 +4,7 @@ import { encryptText } from '@december/shared/crypto'
 import { describe, it, expect, mock, beforeEach, afterEach } from 'bun:test'
 
 import { handleAutonomousTaskBranchAndPr } from '../../src/listener'
+import { givenUserAppToken, resetUserAppToken } from '../support/user-app-token'
 
 describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
     const originalFetch = globalThis.fetch
@@ -25,6 +26,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
 
     beforeEach(() => {
         globalThis.fetch = originalFetch
+        resetUserAppToken()
         prisma.session.findUnique = originalFindUniqueSession
         prisma.user.findUnique = originalFindUniqueUser
         sessionUpdates = []
@@ -50,6 +52,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
 
     afterEach(() => {
         globalThis.fetch = originalFetch
+        resetUserAppToken()
         prisma.session.findUnique = originalFindUniqueSession
         prisma.user.findUnique = originalFindUniqueUser
         prisma.session.update = originalUpdateSession
@@ -75,9 +78,9 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             settings: { config: { openPullRequest: true } },
         })) as any
 
+        givenUserAppToken('ghp_mock_token_abc')
         prisma.user.findUnique = mock(async () => ({
             id: userId,
-            githubToken: 'ghp_mock_token_abc',
         })) as any
 
         const mockSandbox = {
@@ -221,9 +224,9 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             branch: 'main',
             settings: { config: { planFirst: false, effort: 'deep', openPullRequest: false } },
         })) as any
+        givenUserAppToken('ghp_mock_token_abc')
         prisma.user.findUnique = mock(async () => ({
             id: 'user-no-pr',
-            githubToken: 'ghp_mock_token_abc',
         })) as any
 
         const requests: Array<{ url: string; method?: string }> = []
@@ -318,7 +321,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
                 prNumber: null,
                 settings: { config },
             })) as any
-            prisma.user.findUnique = mock(async () => ({ githubToken: 'ghu_user_token' })) as any
+            givenUserAppToken('ghu_user_token')
         }
         let opened: any[] = []
         beforeEach(() => {
@@ -396,9 +399,9 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             branch: 'main',
             settings: { config: { openPullRequest: true } },
         })) as any
+        givenUserAppToken('ghp_mock_token_abc')
         prisma.user.findUnique = mock(async () => ({
             id: userId,
-            githubToken: 'ghp_mock_token_abc',
         })) as any
 
         const mockSandbox = {
@@ -460,9 +463,9 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             settings: { config: { openPullRequest: true } },
         })) as any
 
+        givenUserAppToken('ghp_mock_token_existing')
         prisma.user.findUnique = mock(async () => ({
             id: userId,
-            githubToken: 'ghp_mock_token_existing',
         })) as any
 
         const mockSandbox = {
@@ -536,9 +539,9 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             branch: 'develop',
             settings: { config: { openPullRequest: true } },
         })) as any
+        givenUserAppToken('ghp_unused')
         prisma.user.findUnique = mock(async () => ({
             id: userId,
-            githubToken: 'ghp_unused',
         })) as any
         prisma.gitConnection.findUnique = mock(async () => ({
             provider: 'GITLAB',
@@ -631,9 +634,9 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
                 settings: { config: { openPullRequest: true } },
                 ...session,
             })) as any
+            givenUserAppToken('ghu_user_token')
             prisma.user.findUnique = mock(async () => ({
                 id: userId,
-                githubToken: 'ghu_user_token',
                 githubId: '583231',
                 githubUsername: 'octocat',
             })) as any
@@ -858,7 +861,7 @@ describe('Autonomous Task Branching & PR Generation (Ticket #587)', () => {
             githubRepoName: 'app',
             branch: 'main',
         })) as any
-        prisma.user.findUnique = mock(async () => ({ githubToken: 'ghp_unused' })) as any
+        givenUserAppToken('ghp_unused')
         prisma.gitConnection.findUnique = mock(async () => null) as any
         const executedCommands: string[] = []
         const mockSandbox = {

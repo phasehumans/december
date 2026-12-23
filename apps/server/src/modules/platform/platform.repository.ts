@@ -4,8 +4,6 @@ async function findUserGithubConnection(id: string) {
     return prisma.user.findUnique({
         where: { id },
         select: {
-            githubToken: true,
-            githubUsername: true,
             githubConnected: true,
             githubAppInstall: true,
         },

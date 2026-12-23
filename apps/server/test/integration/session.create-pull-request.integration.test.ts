@@ -4,6 +4,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
+import { setUserAppToken } from '../support/user-app-token'
 
 import type { Prisma } from '@december/database'
 
@@ -58,10 +59,7 @@ describe('POST /session/:id/pull-request', () => {
     beforeAll(async () => {
         owner = await createSignedInUser({ email: `create-pr-owner-${stamp}@example.com` })
         other = await createSignedInUser({ email: `create-pr-other-${stamp}@example.com` })
-        await prisma.user.update({
-            where: { id: owner.userId },
-            data: { githubToken: 'ghp_owner_token' },
-        })
+        setUserAppToken(owner.userId, 'ghp_owner_token')
         // only the git host is faked; every other request goes out as it is
         globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
             const url = input.toString()
@@ -120,7 +118,7 @@ describe('POST /session/:id/pull-request', () => {
     })
 
     it('refuses when the git host is not connected', async () => {
-        await prisma.user.update({ where: { id: owner.userId }, data: { githubToken: null } })
+        setUserAppToken(owner.userId, null)
         try {
             const session = await makeSession()
             const res = await post(owner.token, session.id)
@@ -133,10 +131,7 @@ describe('POST /session/:id/pull-request', () => {
             expect(gitlabRes.status).toBe(400)
             expect(gitlabRes.body.message).toBe('Connect GitLab to open the pull request.')
         } finally {
-            await prisma.user.update({
-                where: { id: owner.userId },
-                data: { githubToken: 'ghp_owner_token' },
-            })
+            setUserAppToken(owner.userId, 'ghp_owner_token')
         }
     })
 

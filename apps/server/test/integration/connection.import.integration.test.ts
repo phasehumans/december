@@ -6,6 +6,7 @@ import request from 'supertest'
 import app from '../../src/app'
 import { env } from '../../src/env'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
+import { setUserAppToken } from '../support/user-app-token'
 
 // issue 637 section 6: read a repository for skills, mcp servers and rules files, show
 // what was found, and import the names the user ticks. github is a stand-in: a map of
@@ -103,8 +104,8 @@ describe('Connections: import setup from a repository (#637)', () => {
         const other = await createSignedInUser({ email: otherEmail, name: 'Import Other' })
         otherId = other.userId
         otherToken = other.token
-        await prisma.user.update({ where: { id: ownerId }, data: { githubToken: OWNER_GH_TOKEN } })
-        await prisma.user.update({ where: { id: otherId }, data: { githubToken: OTHER_GH_TOKEN } })
+        setUserAppToken(ownerId, OWNER_GH_TOKEN)
+        setUserAppToken(otherId, OTHER_GH_TOKEN)
         globalThis.fetch = fakeGithub
     })
 

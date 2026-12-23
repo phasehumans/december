@@ -60,28 +60,20 @@ const connectionSelect = {
 
 /**
  * The user's token for the session's git host, or null when there is none (the work then
- * stays on a local branch). GitHub reads User.githubToken as before; GitLab reads the
+ * stays on a local branch). GitHub uses the user's own App install; GitLab reads the
  * user's GitConnection and refreshes the token when it is about to expire.
  */
 export const resolveGitToken = async (data: {
     userId?: string | null
     provider: GitProviderName
-    /** owner/name: on GitHub, a token of the user's own App install for this repo comes first */
+    /** owner/name: on GitHub, the repo the App install token is for */
     repoPath?: string | null
 }): Promise<string | null> => {
     const { userId, provider, repoPath } = data
     if (!userId) return null
 
     if (provider === 'GITHUB') {
-        if (repoPath) {
-            const appToken = await resolveUserAppToken({ userId, repoPath })
-            if (appToken) return appToken
-        }
-        // the token of the old GitHub sign-in; a database error means no token
-        const user = await prisma.user
-            .findUnique({ where: { id: userId }, select: { githubToken: true } })
-            .catch(() => null)
-        return user?.githubToken ?? null
+        return repoPath ? resolveUserAppToken({ userId, repoPath }) : null
     }
 
     const where = { userId_provider: { userId, provider } }
@@ -259,6 +251,9 @@ const defaultUserAppTokenDeps = (): UserAppTokenDeps | null => {
     }
 }
 
+/** where the token comes from; an object, so tests can put their own in */
+export const userAppTokenSource = { deps: defaultUserAppTokenDeps }
+
 /**
  * A December GitHub App token for one repo, for this user only: the install that holds the
  * repo must be one of the user's own (a GithubAppInstallation row), so a session can never
@@ -271,7 +266,7 @@ export const resolveUserAppToken = async (data: {
     repoPath: string
     deps?: UserAppTokenDeps | null
 }): Promise<string | null> => {
-    const { userId, repoPath, deps = defaultUserAppTokenDeps() } = data
+    const { userId, repoPath, deps = userAppTokenSource.deps() } = data
     const repoName = repoPath.split('/')[1]
     if (!deps || !repoName) return null
     try {

@@ -2,6 +2,7 @@ import { prisma } from '@december/database'
 import { describe, it, expect, mock, beforeEach, afterEach } from 'bun:test'
 
 import { handleAutonomousTaskBranchAndPr } from '../../src/listener'
+import { givenUserAppToken, resetUserAppToken } from '../support/user-app-token'
 
 // review E2: a branch name git refuses, and a checkout or push that fails
 describe('the task branch when git refuses a step (review E2)', () => {
@@ -66,7 +67,8 @@ describe('the task branch when git refuses a step (review E2)', () => {
         prisma.sessionSettings.upsert = mock(async () => ({})) as any
         // the sessions here are not in the database: their pull request rows are mocked
         prisma.sessionPullRequest.upsert = mock(async () => ({})) as any
-        prisma.user.findUnique = mock(async () => ({ id: userId, githubToken: 'ghu_t' })) as any
+        givenUserAppToken('ghs_user')
+        prisma.user.findUnique = mock(async () => ({ id: userId })) as any
         prisma.session.update = mock(async (args: any) => {
             sessionUpdates.push(args)
             return {}
@@ -91,6 +93,7 @@ describe('the task branch when git refuses a step (review E2)', () => {
 
     afterEach(() => {
         globalThis.fetch = original.fetch
+        resetUserAppToken()
         prisma.session.findUnique = original.findSession
         prisma.user.findUnique = original.findUser
         prisma.session.update = original.updateSession

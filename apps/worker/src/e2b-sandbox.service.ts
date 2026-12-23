@@ -457,7 +457,11 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 const gitProvider = sessionRecord?.gitProvider ?? 'GITHUB'
                 const effectiveToken =
                     (gitProvider === 'GITHUB' ? gitToken || envsMap['GITHUB_TOKEN'] : undefined) ||
-                    (await resolveGitToken({ userId: effectiveUserId, provider: gitProvider }))
+                    (await resolveGitToken({
+                        userId: effectiveUserId,
+                        provider: gitProvider,
+                        repoPath: toRepoPath({ repoUrl: targetRepo, provider: gitProvider }),
+                    }))
 
                 // the branch and the commit author from the user's settings (#637)
                 const { taskBranch, author } = await resolveSessionGit({

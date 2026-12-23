@@ -55,7 +55,6 @@ describe('Platform Service - Unit Tests', () => {
             const originalFind = platformRepository.findUserGithubConnection
             platformRepository.findUserGithubConnection = (async () => ({
                 githubConnected: false,
-                githubToken: null,
             })) as any
 
             try {

@@ -73,14 +73,10 @@ const deleteInstallation = async (installationId: string) => {
         })
         if (count === 0) {
             // B2: the install set both flags. with the last install gone the user is not
-            // connected any more, unless a token of the old GitHub sign-in still gives access
-            await prisma.user.updateMany({
-                where: { id: installation.userId, githubToken: null },
-                data: { githubConnected: false },
-            })
+            // connected any more
             await prisma.user.update({
                 where: { id: installation.userId },
-                data: { githubAppInstall: false },
+                data: { githubConnected: false, githubAppInstall: false },
             })
         }
     }

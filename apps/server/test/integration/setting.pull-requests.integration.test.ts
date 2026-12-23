@@ -7,6 +7,7 @@ import request from 'supertest'
 import app from '../../src/app'
 import { env } from '../../src/env'
 import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
+import { setUserAppToken } from '../support/user-app-token'
 
 import type { Prisma } from '@december/database'
 
@@ -365,7 +366,7 @@ describe('Pull request opening settings (#637)', () => {
                     { status: 200, headers: { 'Content-Type': 'application/json' } }
                 )
             }) as typeof fetch
-            await prisma.user.update({ where: { id: userId }, data: { githubToken: 'gh-test' } })
+            setUserAppToken(userId, 'gh-test')
 
             try {
                 const res = await api.get('/session/pull-requests')
@@ -376,7 +377,7 @@ describe('Pull request opening settings (#637)', () => {
                 expect(row?.isArchived).toBe(true)
             } finally {
                 globalThis.fetch = realFetch
-                await prisma.user.update({ where: { id: userId }, data: { githubToken: null } })
+                setUserAppToken(userId, null)
             }
         })
     })

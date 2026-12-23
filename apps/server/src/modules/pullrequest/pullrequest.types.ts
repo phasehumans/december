@@ -168,20 +168,14 @@ export type PullRequestChecks = { headSha: string; checks: PrCheck[] }
 
 // ---- GitHub access ----
 
-export type GithubTokenKind = 'user' | 'app'
-// readOnly: the app answered a read the user's own token could not see
-// canPush: with the app token, whether the user's own GitHub login may push to the repository
 export type GithubAuth = {
-    kind: GithubTokenKind
     token: string
-    readOnly?: boolean
-    canPush?: boolean
+    // whether the user's own GitHub login may push to the repository
+    canPush: boolean
 }
 export type RepoRole = 'write' | 'read' | 'none'
 export type UserRepoRole = { ctx: PullRequestContext; token: string }
 export type ToRepoRole = { permission: unknown }
-export type GithubTokenSource = { kind: GithubTokenKind; get: () => Promise<string | null> }
-
 export type GithubRequest = {
     token: string
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -197,13 +191,6 @@ export type GithubGraphqlRequest = {
     variables: Record<string, unknown>
     // the read queries keep a partial answer (a field the token may not read is null)
     partial?: boolean
-}
-
-export type CallWithTokenFallback<T> = {
-    sources: GithubTokenSource[]
-    call: (auth: GithubAuth) => Promise<T>
-    // a read may fall back to the app on 403/404 of the user's token
-    isRead?: boolean
 }
 
 /** a session and pull request number a webhook is about */
@@ -298,8 +285,6 @@ export type ForgetAppToken = { repoPath: string }
 export type WithGithubToken<T> = {
     ctx: PullRequestContext
     call: (auth: GithubAuth) => Promise<T>
-    // user token only (marking files viewed): GitHub keeps that per user
-    userOnly?: boolean
     isRead?: boolean
 }
 export type CachedView<T> = {
@@ -308,8 +293,6 @@ export type CachedView<T> = {
     load: () => Promise<T>
 }
 export type InvalidatePullRequestCache = { sessionId: string }
-export type GetViewerLogin = { userId: string; token: string }
 export type LoadPullRequestDetail = { ctx: PullRequestContext }
 export type LoadPullRequestCommits = { ctx: PullRequestContext }
 export type GetPullRequestNodeId = { ctx: PullRequestContext; auth: GithubAuth }
-export type ReadViewedFiles = { ctx: PullRequestContext; token: string }

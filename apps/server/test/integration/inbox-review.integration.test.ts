@@ -144,15 +144,6 @@ describe('inbox review: inbox items and no extra mail', () => {
                 .send(body)
         }
 
-        it('connecting GitHub puts nothing in the inbox (R1)', async () => {
-            await integrationsService.connectGithub({
-                userId: owner.userId,
-                username: `octo-${stamp}`,
-                accessToken: 'gho_test',
-            } as any)
-            expect(await titlesOf(owner.userId)).toEqual([])
-        })
-
         it('a suspended app warns the owner and keeps the row; a removed app warns and goes (N4)', async () => {
             const installationId = `${stamp}`.slice(-9)
             await prisma.githubAppInstallation.create({

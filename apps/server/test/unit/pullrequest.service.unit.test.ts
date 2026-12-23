@@ -29,7 +29,10 @@ const originalFetch = globalThis.fetch
 const originalAppKey = env.GITHUB_APP_PRIVATE_KEY
 let calls: Call[] = []
 let repoCounter = 0
+let tokensMade = 0
 let appKey = ''
+// answered outside `calls`, so a test sees only the calls it is about
+let appRole: string | null = null
 
 /** GitHub answers from the handler; the December app install answers for every repository */
 const stubGithub = (handler: Handler) => {
@@ -42,7 +45,11 @@ const stubGithub = (handler: Handler) => {
         const call = { url, method, token, body }
         if (url.endsWith('/installation')) return json({ id: 77 })
         if (url.endsWith('/app/installations/77/access_tokens')) {
+            tokensMade++
             return json({ token: 'app-token', expires_at: '2099-01-01T00:00:00Z' })
+        }
+        if (appRole && url.endsWith('/collaborators/ada/permission')) {
+            return json({ permission: appRole })
         }
         calls.push(call)
         return handler(call) ?? json({ message: 'Not Found' }, 404)
@@ -80,10 +87,12 @@ const roleHandler =
     (call) =>
         call.url.endsWith(`/collaborators/${login}/permission`) ? json({ permission }) : undefined
 
-const givenUserToken = (token: string | null) =>
-    spyOn(pullRequestRepository, 'findUserGithubToken').mockImplementation(
-        (async () => token) as any
-    )
+/** the December app is on the repository, and the user has this role there */
+const givenRole = (permission: string) => {
+    givenUserLogin('ada')
+    env.GITHUB_APP_PRIVATE_KEY = appKey
+    appRole = permission
+}
 
 const restPull = (repo: string, extra: Record<string, unknown> = {}) => ({
     number: 482,
@@ -173,6 +182,7 @@ afterEach(() => {
     globalThis.fetch = originalFetch
     env.GITHUB_APP_PRIVATE_KEY = originalAppKey
     calls = []
+    appRole = null
 })
 
 afterAll(() => {
@@ -213,9 +223,9 @@ describe('the session check', () => {
 })
 
 describe('getPullRequestDetail', () => {
-    it('with the user token: the contract shape and what the viewer can do', async () => {
+    it('the contract shape and what the viewer can do', async () => {
         const session = givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub(detailHandler(session.githubRepoName))
         const detail = await pullRequestService.getPullRequestDetail({
             userId: USER,
@@ -236,21 +246,22 @@ describe('getPullRequestDetail', () => {
             reviewDecision: 'review_required',
             checks: { total: 2, passed: 1, failed: 1, pending: 0 },
             viewer: {
-                actingAs: 'user',
-                login: 'ada',
+                actingAs: 'app',
+                login: null,
                 canWrite: true,
                 canMerge: true,
-                canApprove: true,
-                canMarkViewed: true,
+                // the app opened it: GitHub refuses an approval by the author
+                canApprove: false,
+                canMarkViewed: false,
                 canDeleteBranch: false,
             },
         })
-        expect(calls.every((call) => call.token === 'user-token')).toBe(true)
+        expect(calls.every((call) => call.token === 'app-token')).toBe(true)
     })
 
-    it('the author cannot approve; a merged pull request in the same repo can drop its branch', async () => {
+    it('a pull request of someone else can be approved; a merged pull request in the same repo can drop its branch', async () => {
         const session = givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub(
             detailHandler(
                 session.githubRepoName,
@@ -270,43 +281,29 @@ describe('getPullRequestDetail', () => {
         })
         expect(detail.state).toBe('merged')
         expect(detail.mergedBy?.login).toBe('ada')
-        expect(detail.viewer.canApprove).toBe(false)
+        expect(detail.viewer.canApprove).toBe(true)
         expect(detail.viewer.canDeleteBranch).toBe(true)
     })
 
-    it('a user token GitHub refuses (401) falls back to the December app', async () => {
+    it('a token GitHub refuses (401) is "connect GitHub", and the next read asks for a new one', async () => {
         const session = givenSession()
-        givenUserToken('old-token')
-        givenUserLogin('ada')
-        env.GITHUB_APP_PRIVATE_KEY = appKey
+        givenRole('write')
+        let isRefused = true
         const answer = detailHandler(session.githubRepoName)
-        const role = roleHandler('ada', 'write')
-        stubGithub((call) =>
-            call.token === 'old-token'
-                ? json({ message: 'Bad credentials' }, 401)
-                : (role(call) ?? answer(call))
-        )
-        const detail = await pullRequestService.getPullRequestDetail({
-            userId: USER,
-            sessionId: SESSION,
-        })
-        expect(detail.viewer).toEqual({
-            actingAs: 'app',
-            login: null,
-            canWrite: true,
-            canMerge: true,
-            // the app opened it: GitHub refuses an approval by the author
-            canApprove: false,
-            canMarkViewed: false,
-            canDeleteBranch: false,
-        })
-        expect(calls.some((call) => call.token === 'app-token')).toBe(true)
-        expect(calls.some((call) => call.url.endsWith('/user'))).toBe(false)
+        stubGithub((call) => (isRefused ? json({ message: 'Bad credentials' }, 401) : answer(call)))
+        const read = () =>
+            pullRequestService.getPullRequestDetail({ userId: USER, sessionId: SESSION })
+        const error = await read().catch((e) => e)
+        expect(error.statusCode).toBe(403)
+        expect(error.message).toBe('Connect GitHub to see this pull request.')
+        const made = tokensMade
+        isRefused = false
+        expect((await read()).number).toBe(482)
+        expect(tokensMade).toBe(made + 1)
     })
 
     it('with the app token, a user with read access only gets a read-only tab', async () => {
         const session = givenSession()
-        givenUserToken(null)
         givenUserLogin('ada')
         env.GITHUB_APP_PRIVATE_KEY = appKey
         const answer = detailHandler(session.githubRepoName)
@@ -319,6 +316,7 @@ describe('getPullRequestDetail', () => {
         expect(detail.viewer.actingAs).toBe('app')
         expect(detail.viewer.canWrite).toBe(false)
         expect(detail.viewer.canMerge).toBe(false)
+        expect(detail.viewer.canApprove).toBe(false)
     })
 
     it('with the app token, a user with no GitHub login or no access reads nothing', async () => {
@@ -327,7 +325,6 @@ describe('getPullRequestDetail', () => {
             ['ada', 'none'],
         ] as const) {
             const session = givenSession()
-            givenUserToken(null)
             givenUserLogin(login)
             env.GITHUB_APP_PRIVATE_KEY = appKey
             const answer = detailHandler(session.githubRepoName)
@@ -341,27 +338,8 @@ describe('getPullRequestDetail', () => {
         }
     })
 
-    it('a read-only user cannot write', async () => {
-        const session = givenSession()
-        givenUserToken('user-token')
-        stubGithub((call) => {
-            if (call.url.endsWith('/graphql')) {
-                return json(graphDetail({ viewerPermission: 'READ' }))
-            }
-            return detailHandler(session.githubRepoName)(call)
-        })
-        const detail = await pullRequestService.getPullRequestDetail({
-            userId: USER,
-            sessionId: SESSION,
-        })
-        expect(detail.viewer.canWrite).toBe(false)
-        expect(detail.viewer.canMerge).toBe(false)
-        expect(detail.viewer.canApprove).toBe(false)
-    })
-
-    it('no token at all is "connect GitHub" (403)', async () => {
+    it('no app on the repository is "connect GitHub" (403)', async () => {
         givenSession()
-        givenUserToken(null)
         stubGithub(() => json({}))
         const error = await pullRequestService
             .getPullRequestDetail({ userId: USER, sessionId: SESSION })
@@ -372,7 +350,7 @@ describe('getPullRequestDetail', () => {
 
     it('a rate limit is 429 with the time', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub(() =>
             json({ message: 'API rate limit exceeded' }, 403, {
                 'x-ratelimit-remaining': '0',
@@ -388,7 +366,7 @@ describe('getPullRequestDetail', () => {
 
     it('a pull request GitHub does not have is 404', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub(() => json({ message: 'Not Found' }, 404))
         const error = await pullRequestService
             .getPullRequestDetail({ userId: USER, sessionId: SESSION })
@@ -399,19 +377,27 @@ describe('getPullRequestDetail', () => {
 })
 
 describe('timeline', () => {
-    it('a repository the user token cannot see (GraphQL null) is read with the app, read-only', async () => {
+    it('a repository the app cannot see (GraphQL null) is 404', async () => {
         givenSession()
-        givenUserToken('user-token')
-        givenUserLogin('ada')
-        env.GITHUB_APP_PRIVATE_KEY = appKey
-        const role = roleHandler('ada', 'read')
-        stubGithub((call) => {
-            const answer = role(call)
-            if (answer) return answer
-            if (!call.url.endsWith('/graphql')) return undefined
-            return call.token === 'user-token'
+        givenRole('read')
+        stubGithub((call) =>
+            call.url.endsWith('/graphql')
                 ? json({ data: { repository: null }, errors: [{ type: 'NOT_FOUND' }] })
-                : json({
+                : undefined
+        )
+        const error = await pullRequestService
+            .getPullRequestTimeline({ userId: USER, sessionId: SESSION })
+            .catch((e) => e)
+        expect(error.statusCode).toBe(404)
+        expect(error.message).toBe('Pull request not found on GitHub.')
+    })
+
+    it('an empty timeline', async () => {
+        givenSession()
+        givenRole('read')
+        stubGithub((call) =>
+            call.url.endsWith('/graphql')
+                ? json({
                       data: {
                           repository: {
                               pullRequest: {
@@ -421,20 +407,19 @@ describe('timeline', () => {
                           },
                       },
                   })
-        })
+                : undefined
+        )
         const timeline = await pullRequestService.getPullRequestTimeline({
             userId: USER,
             sessionId: SESSION,
         })
         expect(timeline).toEqual({ items: [], threads: [] })
-        expect(calls.some((call) => call.token === 'app-token')).toBe(true)
     })
 })
 
 describe('writes', () => {
     it('a write with the app token needs push access of the user on GitHub', async () => {
         givenSession()
-        givenUserToken(null)
         givenUserLogin('ada')
         env.GITHUB_APP_PRIVATE_KEY = appKey
         const role = roleHandler('ada', 'read')
@@ -454,7 +439,7 @@ describe('writes', () => {
 
     it('ready on a pull request that is no draft keeps the saved state', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         const saved = spyOn(pullRequestRepository, 'savePullRequestState').mockImplementation(
             (async () => undefined) as any
         )
@@ -468,7 +453,7 @@ describe('writes', () => {
 
     it('merge sends the method and the sha the user saw, and saves merged', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         const saved = spyOn(pullRequestRepository, 'savePullRequestState').mockImplementation(
             (async () => undefined) as any
         )
@@ -495,7 +480,7 @@ describe('writes', () => {
 
     it('a head that moved is 409 with GitHub words, and nothing is saved', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         const saved = spyOn(pullRequestRepository, 'savePullRequestState').mockImplementation(
             (async () => undefined) as any
         )
@@ -513,7 +498,7 @@ describe('writes', () => {
 
     it('approving an own pull request is 422 with GitHub words', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub(() =>
             json(
                 {
@@ -538,7 +523,7 @@ describe('writes', () => {
 
     it('a review with line comments in GitHub words', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub((call) => (call.method === 'POST' ? json({ id: 1 }) : undefined))
         await pullRequestService.submitPullRequestReview({
             userId: USER,
@@ -570,7 +555,7 @@ describe('writes', () => {
 
     it('a reply goes to the review comment, a comment to the conversation', async () => {
         const session = givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub((call) => (call.method === 'POST' ? json({ id: 1 }) : undefined))
         await pullRequestService.postPullRequestComment({
             userId: USER,
@@ -589,9 +574,8 @@ describe('writes', () => {
         ])
     })
 
-    it('marking a file viewed needs the user token: 409 with none', async () => {
+    it('marking a file viewed is 409: GitHub keeps it per user, not for the app', async () => {
         givenSession()
-        givenUserToken(null)
         env.GITHUB_APP_PRIVATE_KEY = appKey
         stubGithub(() => json({}))
         const error = await pullRequestService
@@ -609,7 +593,7 @@ describe('writes', () => {
 
     it('a thread of another pull request is 404 and is not resolved', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub((call) =>
             call.url.endsWith('/graphql')
                 ? json({
@@ -640,7 +624,7 @@ describe('writes', () => {
 
     it('a thread of this pull request is resolved', async () => {
         const session = givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub((call) =>
             call.url.endsWith('/graphql')
                 ? json({
@@ -672,7 +656,7 @@ describe('writes', () => {
 
     it('a branch that may not be deleted is 409; one that may is deleted by its escaped name', async () => {
         const session = givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub(detailHandler(session.githubRepoName))
         const refused = await pullRequestService
             .deletePullRequestBranch({ userId: USER, sessionId: SESSION })
@@ -704,7 +688,7 @@ describe('files, commits and checks', () => {
 
     it('commits newest first', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub((call) =>
             call.url.includes('/pulls/482/commits') ? json(commitsAnswer) : undefined
         )
@@ -717,7 +701,7 @@ describe('files, commits and checks', () => {
 
     it('files of one commit: only a commit of the pull request', async () => {
         const session = givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub((call) => {
             if (call.url.includes('/pulls/482/commits')) return json(commitsAnswer)
             if (call.url.endsWith(`/commits/${'a91c2f0'.padEnd(40, '1')}`)) {
@@ -754,9 +738,9 @@ describe('files, commits and checks', () => {
         expect(session.githubRepoName).toBeTruthy()
     })
 
-    it('files of the pull request with the viewed state of the user', async () => {
+    it('files of the pull request, with no viewed state', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         stubGithub((call) => {
             if (call.url.endsWith('/pulls/482')) return json({ head: { sha: 'f'.repeat(40) } })
             if (call.url.includes('/pulls/482/files')) {
@@ -764,20 +748,6 @@ describe('files, commits and checks', () => {
                     { filename: 'a.ts', status: 'modified', additions: 1, deletions: 1, patch: '' },
                     { filename: 'b.png', status: 'added' },
                 ])
-            }
-            if (call.url.endsWith('/graphql')) {
-                return json({
-                    data: {
-                        repository: {
-                            pullRequest: {
-                                files: {
-                                    nodes: [{ path: 'a.ts', viewerViewedState: 'VIEWED' }],
-                                    pageInfo: { hasNextPage: false, endCursor: null },
-                                },
-                            },
-                        },
-                    },
-                })
             }
             return undefined
         })
@@ -789,14 +759,14 @@ describe('files, commits and checks', () => {
         expect(files.sha).toBeNull()
         expect(files.headSha).toBe('f'.repeat(40))
         expect(files.files.map((file) => [file.path, file.viewed, file.patch])).toEqual([
-            ['a.ts', true, ''],
+            ['a.ts', null, ''],
             ['b.png', null, null],
         ])
     })
 
     it('checks: runs and statuses, failed first, annotations of failed runs', async () => {
         const session = givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         const detail = detailHandler(session.githubRepoName)
         stubGithub((call) => {
             if (call.url.includes('/check-runs?')) {
@@ -856,7 +826,7 @@ describe('files, commits and checks', () => {
 describe('?number=: one of the session pull requests', () => {
     it('reads the asked pull request when it is a row of the session', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         const owned = spyOn(pullRequestRepository, 'hasSessionPullRequest').mockImplementation(
             (async () => true) as any
         )
@@ -883,7 +853,7 @@ describe('?number=: one of the session pull requests', () => {
 
     it('the newest number needs no row; a number the session did not open is 404', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         const owned = spyOn(pullRequestRepository, 'hasSessionPullRequest').mockImplementation(
             (async () => false) as any
         )
@@ -908,7 +878,7 @@ describe('?number=: one of the session pull requests', () => {
 
     it('closing an older pull request saves the state with its number', async () => {
         givenSession()
-        givenUserToken('user-token')
+        givenRole('write')
         spyOn(pullRequestRepository, 'hasSessionPullRequest').mockImplementation(
             (async () => true) as any
         )

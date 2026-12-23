@@ -32,15 +32,6 @@ async function findPullRequestSession(
     })
 }
 
-/** the GitHub token the user connected */
-async function findUserGithubToken(userId: string) {
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { githubToken: true },
-    })
-    return user?.githubToken ?? null
-}
-
 /** true when this pull request is one the session opened (a row of its pull requests) */
 async function hasSessionPullRequest(data: HasSessionPullRequest) {
     const { sessionId, number } = data
@@ -157,7 +148,6 @@ async function findUserGithubLogin(userId: string) {
 
 export const pullRequestRepository = {
     findPullRequestSession,
-    findUserGithubToken,
     findUserGithubLogin,
     findSessionsForPullRequests,
     hasSessionPullRequest,

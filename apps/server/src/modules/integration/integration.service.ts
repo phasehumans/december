@@ -10,45 +10,10 @@ import { getGitlabOAuthApp } from './integration.utils'
 
 import type {
     ConnectGitlab,
-    ConnectGithub,
     GetGitlabAuthorizeUrl,
     GitlabStatus,
     GitlabUser,
 } from './integration.types'
-
-const connectGithub = async (data: ConnectGithub) => {
-    const { username, accessToken, userId, githubId } = data
-
-    const existingUser = await integrationRepository.findUserFirst(userId)
-
-    if (!existingUser || existingUser.isDeleted == true) {
-        throw new AppError('user not found', 404)
-    }
-
-    // Save the GitHub id so the GitHub App webhook can match this user's installs. Only when
-    // the user has none yet (it is also their GitHub login identity) and no other account
-    // holds it (the column is unique).
-    let githubIdToSave: string | undefined
-    if (githubId && !existingUser.githubId) {
-        const holder = await integrationRepository.findUserByGithubId(githubId)
-        if (!holder) githubIdToSave = githubId
-    }
-
-    try {
-        // no inbox item: the user just did it and the Connections page shows it (R1)
-        return await integrationRepository.updateUserGithub({
-            id: userId,
-            username,
-            accessToken,
-            githubId: githubIdToSave,
-        })
-    } catch (error: any) {
-        if (error.code === 'P2025') {
-            throw new AppError('user not found', 404)
-        }
-        throw error
-    }
-}
 
 const requireGitlabApp = () => {
     const app = getGitlabOAuthApp()
@@ -159,7 +124,6 @@ const getGitlabAccessToken = async (data: GitlabUser): Promise<string> => {
 }
 
 export const integrationsService = {
-    connectGithub,
     getGitlabAuthorizeUrl,
     connectGitlab,
     getGitlabStatus,

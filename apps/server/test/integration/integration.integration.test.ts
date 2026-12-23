@@ -30,30 +30,17 @@ describe('Integrations Module Integration Tests', () => {
 
     it('2. GET /api/v1/integrations/github/connect - a code that is not a sign-in links nothing (V2) (302)', async () => {
         const { generateAccessToken } = await import('../../src/modules/auth/auth.utils')
-        const { integrationRepository } =
-            await import('../../src/modules/integration/integration.repository')
         const token = generateAccessToken({ userId: 'signed-in-user', sessionId: 'session-1' })
-        const originalUpdate = integrationRepository.updateUserGithub
-        let linked = false
-        integrationRepository.updateUserGithub = (async () => {
-            linked = true
-            return {}
-        }) as any
 
-        try {
-            const res = await request(app)
-                .get(
-                    '/api/v1/integrations/github/connect?code=attacker-code&state=victim-user:/profile/integrations'
-                )
-                .set('Authorization', `Bearer ${token}`)
-                .set('x-forwarded-for', getRandomIP())
+        const res = await request(app)
+            .get(
+                '/api/v1/integrations/github/connect?code=attacker-code&state=victim-user:/profile/integrations'
+            )
+            .set('Authorization', `Bearer ${token}`)
+            .set('x-forwarded-for', getRandomIP())
 
-            expect(res.status).toBe(302)
-            expect(res.headers.location).toBe(`${env.APP_URL}/settings/repositories`)
-            expect(linked).toBe(false)
-        } finally {
-            integrationRepository.updateUserGithub = originalUpdate
-        }
+        expect(res.status).toBe(302)
+        expect(res.headers.location).toBe(`${env.APP_URL}/settings/repositories`)
     })
 
     it('3. GET /api/v1/integrations/github/connect - an app install with user authorization goes on to the install callback (302)', async () => {

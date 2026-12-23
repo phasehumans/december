@@ -6,6 +6,7 @@ import {
     handleAutonomousTaskBranchAndPr,
     processGrpcStream,
 } from '../../src/listener'
+import { givenUserAppToken, resetUserAppToken } from '../support/user-app-token'
 
 /**
  * The work of a run that was stopped or failed was only in the sandbox. It is committed
@@ -72,7 +73,8 @@ describe('the backup of a run that did not end well', () => {
         statusOutput = ' M src/app.ts'
         useSession()
         prisma.session.update = (async () => ({})) as any
-        prisma.user.findUnique = (async () => ({ id: USER, githubToken: 'ghp_token' })) as any
+        givenUserAppToken('ghs_user')
+        prisma.user.findUnique = (async () => ({ id: USER })) as any
         prisma.pullRequestSettings.findUnique = (async () => ({
             commitAuthor: 'december',
             prAuthor: 'user',
@@ -92,6 +94,7 @@ describe('the backup of a run that did not end well', () => {
 
     afterEach(() => {
         globalThis.fetch = real.fetch
+        resetUserAppToken()
         prisma.session.findUnique = real.sessionFindUnique
         prisma.session.update = real.sessionUpdate
         prisma.user.findUnique = real.userFindUnique

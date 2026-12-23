@@ -573,7 +573,7 @@ describe('GitHub connection: security and bug fixes (audit 2026-12-22)', () => {
             expect(me.body.data.isGithubConnected).toBe(false)
         })
 
-        it('B2: a token of the old GitHub sign-in keeps the user connected', async () => {
+        it('#656: a token of the old GitHub sign-in does not keep the user connected', async () => {
             const install = personal(12, VICTIM_GITHUB_ID, 'victim')
             await prisma.user.update({
                 where: { id: victim.userId },
@@ -589,7 +589,7 @@ describe('GitHub connection: security and bug fixes (audit 2026-12-22)', () => {
             })
 
             expect(await userOf(victim.userId)).toMatchObject({
-                githubConnected: true,
+                githubConnected: false,
                 githubAppInstall: false,
             })
         })

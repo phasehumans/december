@@ -3,6 +3,8 @@ import { describe, it, expect, afterAll, beforeEach, mock } from 'bun:test'
 
 import { E2BSandboxService } from '../src/e2b-sandbox.service'
 
+import { givenUserAppToken, resetUserAppToken } from './support/user-app-token'
+
 // restored after the suite so later database tests in the same run get the real client
 const realSessionUpdate = prisma.session.update
 
@@ -415,7 +417,6 @@ describe('E2BSandboxService (Unit & Integration)', () => {
         E2BSandboxService.setMockClient({ create: async () => mockSandbox })
 
         const origFindUnique = prisma.session.findUnique
-        const origUserFindUnique = prisma.user.findUnique
         const origPrSettingsFindUnique = prisma.pullRequestSettings.findUnique
         const origSessionUpdate = prisma.session.update
         const sessionUpdates: any[] = []
@@ -441,15 +442,7 @@ describe('E2BSandboxService (Unit & Integration)', () => {
             return null
         }) as any
 
-        prisma.user.findUnique = (async ({ where }: any) => {
-            if (where.id === 'usr-git-token-owner') {
-                return {
-                    id: 'usr-git-token-owner',
-                    githubToken: 'ghp_secretToken123',
-                }
-            }
-            return null
-        }) as any
+        givenUserAppToken('ghp_secretToken123')
 
         try {
             const res = await E2BSandboxService.provisionSandbox({
@@ -488,7 +481,7 @@ describe('E2BSandboxService (Unit & Integration)', () => {
             expect(sessionUpdates).toContainEqual({ prBranch: 'december/sess-repo-onboard-1' })
         } finally {
             prisma.session.findUnique = origFindUnique
-            prisma.user.findUnique = origUserFindUnique
+            resetUserAppToken()
             prisma.pullRequestSettings.findUnique = origPrSettingsFindUnique
             prisma.session.update = origSessionUpdate
         }

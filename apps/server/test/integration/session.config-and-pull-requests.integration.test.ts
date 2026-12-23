@@ -8,6 +8,7 @@ import app from '../../src/app'
 import { env } from '../../src/env'
 import { sessionService } from '../../src/modules/session/session.service'
 import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
+import { setUserAppToken } from '../support/user-app-token'
 
 import type { Prisma } from '@december/database'
 
@@ -589,10 +590,7 @@ describe('Session configuration and the pull requests list (#632)', () => {
                 )
             }) as typeof fetch
             // the token the refresh reads the repository with
-            await prisma.user.update({
-                where: { id: ownerId },
-                data: { githubToken: 'gh-test-token' },
-            })
+            setUserAppToken(ownerId, 'gh-test-token')
 
             try {
                 const res = await as(ownerToken).get('/session/pull-requests')
@@ -636,7 +634,7 @@ describe('Session configuration and the pull requests list (#632)', () => {
                 expect(githubCalls).toHaveLength(1)
             } finally {
                 globalThis.fetch = realFetch
-                await prisma.user.update({ where: { id: ownerId }, data: { githubToken: null } })
+                setUserAppToken(ownerId, null)
             }
         })
     })
@@ -852,15 +850,12 @@ describe('Session configuration and the pull requests list (#632)', () => {
                     githubCalls += 1
                     return answer()
                 }) as typeof fetch
-                await prisma.user.update({
-                    where: { id: ownerId },
-                    data: { githubToken: 'gh-test-token' },
-                })
+                setUserAppToken(ownerId, 'gh-test-token')
             })
 
             afterAll(async () => {
                 globalThis.fetch = realFetch
-                await prisma.user.update({ where: { id: ownerId }, data: { githubToken: null } })
+                setUserAppToken(ownerId, null)
             })
 
             const hourAgo = () => new Date(Date.now() - 2 * 60 * 60 * 1000)

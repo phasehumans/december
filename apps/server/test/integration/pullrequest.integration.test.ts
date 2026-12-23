@@ -14,6 +14,12 @@ import type { Prisma } from '@december/database'
 // the pull request tab routes (GET /session/:id/pull-request and the rest): only the owner's
 // GitHub sessions with a pull request answer, and a webhook tells the open tab. GitHub is
 // faked; no call leaves the process
+const { privateKey: appKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+})
+
 describe('/session/:id/pull-request (review tab)', () => {
     const stamp = Date.now()
     const repoOwner = `pr-review-${stamp}`
@@ -49,7 +55,12 @@ describe('/session/:id/pull-request (review tab)', () => {
     beforeAll(async () => {
         owner = await createSignedInUser({ email: `pr-review-owner-${stamp}@example.com` })
         other = await createSignedInUser({ email: `pr-review-other-${stamp}@example.com` })
-        // no December app in these tests: only the user's token can answer
+        await prisma.user.update({
+            where: { id: owner.userId },
+            // the old plain token (#656) is never sent to GitHub
+            data: { githubUsername: 'chetan', githubToken: 'ghp_old_token' },
+        })
+        // no December app until a test puts its key in
         env.GITHUB_APP_PRIVATE_KEY = undefined
         globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
             const url = input.toString()
@@ -57,6 +68,14 @@ describe('/session/:id/pull-request (review tab)', () => {
             const method = init?.method ?? 'GET'
             const headers = (init?.headers ?? {}) as Record<string, string>
             const token = (headers.Authorization ?? '').replace(/^Bearer /, '')
+            // the December app is on the repository, and the user may push there
+            if (url.endsWith('/installation')) return Response.json({ id: 77 })
+            if (url.endsWith('/app/installations/77/access_tokens')) {
+                return Response.json({ token: 'ghs_app', expires_at: '2099-01-01T00:00:00Z' })
+            }
+            if (url.endsWith('/collaborators/chetan/permission')) {
+                return Response.json({ permission: 'write' })
+            }
             githubCalls.push({ url, method, token })
             if (url.endsWith(`/repos/${repoOwner}/shop/pulls/482`)) {
                 return Response.json({
@@ -84,14 +103,12 @@ describe('/session/:id/pull-request (review tab)', () => {
                             squashMergeAllowed: true,
                             mergeCommitAllowed: false,
                             rebaseMergeAllowed: true,
-                            viewerPermission: 'ADMIN',
                             defaultBranchRef: { name: 'main' },
                             pullRequest: { reviewDecision: null, headRef: { name: 'feat/cart' } },
                         },
                     },
                 })
             }
-            if (url.endsWith('/user')) return Response.json({ login: 'chetan' })
             return Response.json({ message: 'Not Found' }, { status: 404 })
         }) as typeof fetch
     })
@@ -99,7 +116,7 @@ describe('/session/:id/pull-request (review tab)', () => {
     afterEach(async () => {
         githubCalls = []
         await prisma.session.deleteMany({ where: { userId: owner.userId } })
-        await prisma.user.update({ where: { id: owner.userId }, data: { githubToken: null } })
+        env.GITHUB_APP_PRIVATE_KEY = undefined
     })
 
     afterAll(async () => {
@@ -139,18 +156,15 @@ describe('/session/:id/pull-request (review tab)', () => {
         expect(res.status).toBe(400)
     })
 
-    it('with no GitHub token and no app it asks to connect GitHub (403, not 401)', async () => {
+    it('with no app on the repository it asks to connect GitHub (403, not 401)', async () => {
         const session = await makeSession()
         const res = await get(owner.token, `/${session.id}/pull-request`)
         expect(res.status).toBe(403)
         expect(res.body.message).toBe('Connect GitHub to see this pull request.')
     })
 
-    it('answers the detail with the user token', async () => {
-        await prisma.user.update({
-            where: { id: owner.userId },
-            data: { githubToken: 'ghp_owner_token' },
-        })
+    it('answers the detail with the app token', async () => {
+        env.GITHUB_APP_PRIVATE_KEY = appKey
         const session = await makeSession()
         const res = await get(owner.token, `/${session.id}/pull-request`)
         expect(res.status).toBe(200)
@@ -161,11 +175,11 @@ describe('/session/:id/pull-request (review tab)', () => {
             mergeable: null,
             mergeMethods: ['squash', 'rebase'],
             checks: { total: 0, passed: 0, failed: 0, pending: 0 },
-            viewer: { actingAs: 'user', login: 'chetan', canWrite: true, canApprove: true },
+            viewer: { actingAs: 'app', login: null, canWrite: true, canApprove: true },
         })
         // the token never goes to the web
-        expect(JSON.stringify(res.body)).not.toContain('ghp_owner_token')
-        expect(githubCalls.every((call) => call.token === 'ghp_owner_token')).toBe(true)
+        expect(JSON.stringify(res.body)).not.toContain('ghs_app')
+        expect(githubCalls.every((call) => call.token === 'ghs_app')).toBe(true)
     })
 
     it('checks the body of a write before any GitHub call', async () => {

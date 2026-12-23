@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import {
     GithubRequestError,
     branchApiPath,
-    callWithTokenFallback,
     findCommitSha,
     githubGraphql,
     githubRequest,
@@ -21,7 +20,6 @@ import {
     toReviewDecision,
     toRunCheck,
     toStatusCheck,
-    toViewedMap,
 } from '../../src/modules/pullrequest/pullrequest.utils'
 import { AppError } from '../../src/shared/appError'
 
@@ -203,168 +201,6 @@ describe('githubRequest and githubGraphql', () => {
     })
 })
 
-describe('callWithTokenFallback', () => {
-    const bothSources = () => [
-        { kind: 'user' as const, get: async () => 'user-token' },
-        { kind: 'app' as const, get: async () => 'app-token' },
-    ]
-
-    it('a read the user token cannot see (404) is answered read-only by the app', async () => {
-        const { auth } = await callWithTokenFallback({
-            sources: bothSources(),
-            isRead: true,
-            call: async (auth) => {
-                if (auth.kind === 'user') throw errorOf(404, 'Not Found')
-                return 'ok'
-            },
-        })
-        expect(auth.kind).toBe('app')
-        expect(auth.readOnly).toBe(true)
-    })
-
-    it('a read refused with 403 (not a rate limit) is answered read-only by the app', async () => {
-        const { auth } = await callWithTokenFallback({
-            sources: bothSources(),
-            isRead: true,
-            call: async (auth) => {
-                if (auth.kind === 'user') throw errorOf(403, 'Resource not accessible')
-                return 'ok'
-            },
-        })
-        expect(auth.kind).toBe('app')
-        expect(auth.readOnly).toBe(true)
-    })
-
-    it('a write refused with 403 or 404 never moves on to the app token', async () => {
-        for (const status of [403, 404]) {
-            const used: string[] = []
-            await expect(
-                callWithTokenFallback({
-                    sources: bothSources(),
-                    call: async (auth) => {
-                        used.push(auth.kind)
-                        throw errorOf(status, 'refused')
-                    },
-                })
-            ).rejects.toThrow()
-            expect(used).toEqual(['user'])
-        }
-    })
-
-    it('a read the user cannot see, with no app token, keeps the user token answer', async () => {
-        const error = await callWithTokenFallback({
-            sources: [
-                { kind: 'user', get: async () => 'user-token' },
-                { kind: 'app', get: async () => null },
-            ],
-            isRead: true,
-            call: async () => {
-                throw errorOf(404, 'Not Found')
-            },
-        }).catch((e) => e)
-        expect(error).toBeInstanceOf(GithubRequestError)
-        expect(error.status).toBe(404)
-    })
-
-    it('a 401 fallback is not read-only', async () => {
-        const { auth } = await callWithTokenFallback({
-            sources: bothSources(),
-            isRead: true,
-            call: async (auth) => {
-                if (auth.kind === 'user') throw errorOf(401, 'Bad credentials')
-                return 'ok'
-            },
-        })
-        expect(auth.kind).toBe('app')
-        expect(auth.readOnly).toBeUndefined()
-    })
-
-    it('uses the user token when it works', async () => {
-        const used: string[] = []
-        const { result, auth } = await callWithTokenFallback({
-            sources: [
-                { kind: 'user', get: async () => 'user-token' },
-                { kind: 'app', get: async () => 'app-token' },
-            ],
-            call: async (auth) => {
-                used.push(auth.token)
-                return 'ok'
-            },
-        })
-        expect(result).toBe('ok')
-        expect(auth.kind).toBe('user')
-        expect(used).toEqual(['user-token'])
-    })
-
-    it('a 401 on the user token moves on to the app token', async () => {
-        const used: string[] = []
-        const { auth } = await callWithTokenFallback({
-            sources: [
-                { kind: 'user', get: async () => 'user-token' },
-                { kind: 'app', get: async () => 'app-token' },
-            ],
-            call: async (auth) => {
-                used.push(auth.token)
-                if (auth.kind === 'user') throw errorOf(401, 'Bad credentials')
-                return 'ok'
-            },
-        })
-        expect(auth.kind).toBe('app')
-        expect(used).toEqual(['user-token', 'app-token'])
-    })
-
-    it('no user token goes to the app at once', async () => {
-        const { auth } = await callWithTokenFallback({
-            sources: [
-                { kind: 'user', get: async () => null },
-                { kind: 'app', get: async () => 'app-token' },
-            ],
-            call: async () => 'ok',
-        })
-        expect(auth.kind).toBe('app')
-    })
-
-    it('other errors do not try the next token', async () => {
-        const used: string[] = []
-        const error = await callWithTokenFallback({
-            sources: [
-                { kind: 'user', get: async () => 'user-token' },
-                { kind: 'app', get: async () => 'app-token' },
-            ],
-            call: async (auth) => {
-                used.push(auth.token)
-                throw errorOf(404, 'Not Found')
-            },
-        }).catch((e) => e)
-        expect(error.status).toBe(404)
-        expect(used).toEqual(['user-token'])
-    })
-
-    it('no token, or every token refused, is "connect GitHub" (403)', async () => {
-        const none = await callWithTokenFallback({
-            sources: [
-                { kind: 'user', get: async () => null },
-                { kind: 'app', get: async () => null },
-            ],
-            call: async () => 'ok',
-        }).catch((e) => e)
-        expect(none).toBeInstanceOf(AppError)
-        expect(none.statusCode).toBe(403)
-        expect(none.message).toBe('Connect GitHub to see this pull request.')
-
-        const refused = await callWithTokenFallback({
-            sources: [
-                { kind: 'user', get: async () => 'u' },
-                { kind: 'app', get: async () => 'a' },
-            ],
-            call: async () => {
-                throw errorOf(401, 'Bad credentials')
-            },
-        }).catch((e) => e)
-        expect(refused.statusCode).toBe(403)
-    })
-})
-
 describe('detail mapping', () => {
     it('state: merged, closed, draft, open', () => {
         expect(toPrState({ merged: true, state: 'closed' })).toBe('merged')
@@ -500,21 +336,14 @@ describe('checks', () => {
 })
 
 describe('files and commits', () => {
-    it('a file with its viewed state, null when not known', () => {
-        const viewed = toViewedMap([
-            { path: 'a.ts', viewerViewedState: 'VIEWED' },
-            { path: 'b.ts', viewerViewedState: 'DISMISSED' },
-        ])
-        const file = toPrFile(
-            {
-                filename: 'a.ts',
-                status: 'modified',
-                additions: 2,
-                deletions: 1,
-                patch: '@@ -1 +1 @@',
-            },
-            viewed
-        )
+    it('a file, with no viewed state', () => {
+        const file = toPrFile({
+            filename: 'a.ts',
+            status: 'modified',
+            additions: 2,
+            deletions: 1,
+            patch: '@@ -1 +1 @@',
+        })
         expect(file).toEqual({
             path: 'a.ts',
             previousPath: null,
@@ -522,18 +351,16 @@ describe('files and commits', () => {
             additions: 2,
             deletions: 1,
             patch: '@@ -1 +1 @@',
-            viewed: true,
+            viewed: null,
         })
-        expect(toPrFile({ filename: 'b.ts' }, viewed).viewed).toBe(false)
-        expect(toPrFile({ filename: 'c.ts' }, viewed).viewed).toBeNull()
-        expect(toPrFile({ filename: 'a.ts' }, null).viewed).toBeNull()
     })
 
     it('a renamed or binary file', () => {
-        const renamed = toPrFile(
-            { filename: 'new.ts', previous_filename: 'old.ts', status: 'renamed' },
-            null
-        )
+        const renamed = toPrFile({
+            filename: 'new.ts',
+            previous_filename: 'old.ts',
+            status: 'renamed',
+        })
         expect(renamed.previousPath).toBe('old.ts')
         expect(renamed.status).toBe('renamed')
         expect(renamed.patch).toBeNull()
