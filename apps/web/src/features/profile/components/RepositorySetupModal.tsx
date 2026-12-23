@@ -1,3 +1,4 @@
+import { MAX_SETUP_COMMANDS, MAX_SETUP_COMMAND_CHARS } from '@december/shared/repository-setup'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import React, { useState } from 'react'
 
@@ -13,12 +14,7 @@ import {
     inputClass,
     textareaClass,
 } from '@/features/connections/components/ConnectionsUi'
-import {
-    MAX_SETUP_COMMANDS,
-    MAX_SETUP_COMMAND_CHARS,
-    repositorySetupAPI,
-    type RepositorySetup,
-} from '@/features/profile/api/repositorySetup'
+import { repositorySetupAPI, type RepositorySetup } from '@/features/profile/api/repositorySetup'
 import { repoKey } from '@/features/profile/hooks/useConnectedRepos'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
@@ -176,6 +172,8 @@ export const RepositorySetupModal: React.FC<{ repo: GithubRepo; onClose: () => v
     const save = async (setup: RepositorySetup) => {
         const saved = await repositorySetupAPI.saveSetup(repo, setup)
         queryClient.setQueryData(queryKey, saved)
+        // a save here answers the suggestion card in a chat too (#692)
+        void queryClient.invalidateQueries({ queryKey: ['setup-suggestion'] })
     }
 
     const renderBody = () => {

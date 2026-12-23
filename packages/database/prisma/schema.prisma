@@ -1181,6 +1181,8 @@ model RepositorySetup {
   lintCommand      String?
   typecheckCommand String?
   devCommand       String?
+  // the user saved a setup, or answered the one the agent suggested: it is not suggested again
+  suggestionAnsweredAt DateTime?
   snapshotId       String?
   // what the snapshot was made from (template and commands); another key is not used
   snapshotKey      String?

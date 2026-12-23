@@ -7,6 +7,7 @@ import { formatQuestionAnswer, InteractiveQuestionCard } from './InteractiveQues
 import { PullRequestNoticeCard } from './PullRequestNoticeCard'
 import { ReplyMarkdown } from './ReplyMarkdown'
 import { SetupStepRows } from './SetupStepRows'
+import { SetupSuggestionCard } from './SetupSuggestionCard'
 import {
     Collapse,
     ExploreStepRow,
@@ -396,6 +397,10 @@ const itemRow = (
             )
         case 'pr_notice':
             return <PullRequestNoticeCard notice={item.notice} sessionId={sessionId} />
+        case 'setup_suggestion':
+            return sessionId ? (
+                <SetupSuggestionCard sessionId={sessionId} suggestion={item.setup} />
+            ) : null
         default:
             return null
     }

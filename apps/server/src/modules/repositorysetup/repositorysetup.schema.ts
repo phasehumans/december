@@ -1,7 +1,11 @@
 import { isRepoFullName } from '@december/shared'
+import {
+    MAX_SETUP_COMMANDS,
+    MAX_SETUP_COMMAND_CHARS,
+    isOneLine,
+    readSuggestedSetup,
+} from '@december/shared/repository-setup'
 import { z } from 'zod'
-
-import { MAX_SETUP_COMMANDS, MAX_SETUP_COMMAND_CHARS, isOneLine } from './repositorysetup.utils'
 
 const ONE_LINE_MESSAGE = 'a command is one line'
 
@@ -48,3 +52,24 @@ export const saveRepositorySetupSchema = setupRefSchema
     })
     .strict()
     .refine(isPathOfProvider, pathIssue)
+
+const sessionIdSchema = z.string().uuid('Invalid session ID')
+
+export const suggestionQuerySchema = z.object({ sessionId: sessionIdSchema }).strict()
+
+/** the user's answer to the commands the agent suggested; Save sends the ones of the card */
+export const answerSuggestionSchema = z.discriminatedUnion('accepted', [
+    z.object({ sessionId: sessionIdSchema, accepted: z.literal(false) }).strict(),
+    z
+        .object({
+            sessionId: sessionIdSchema,
+            accepted: z.literal(true),
+            setup: z.unknown().transform((value, ctx) => {
+                const read = readSuggestedSetup(value)
+                if ('setup' in read) return read.setup
+                ctx.addIssue({ code: z.ZodIssueCode.custom, message: read.error })
+                return z.NEVER
+            }),
+        })
+        .strict(),
+])

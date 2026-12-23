@@ -2,14 +2,16 @@ import { createHash } from 'node:crypto'
 
 import { prisma } from '@december/database'
 
+import { SETUP_SCRIPT } from './repo-clone'
 import { runKillableCommand } from './run-stop'
 
 import type { GitProviderName } from '@december/shared/git'
 
 /**
  * How a computer gets a repository ready (#661): the commands the user saved for it in
- * Settings > Repositories, or the install its lockfile asks for. The commands run after the
- * clone and before the agent starts. A failed command never ends the run: the agent is told.
+ * Settings > Repositories, or the `.december/setup.sh` of the repository (#692), or the
+ * install its lockfile asks for: the first of them that is there. They run after the clone
+ * and before the agent starts. A failed command never ends the run: the agent is told.
  */
 
 const WORKSPACE = '/workspace'
@@ -17,7 +19,7 @@ const WORKSPACE = '/workspace'
 export const SETUP_TIMEOUT_MS = 10 * 60_000
 const OUTPUT_TAIL_CHARS = 1500
 // a new number here retires every kept snapshot, for example after a rebuild of the template
-const SNAPSHOT_REVISION = 1
+const SNAPSHOT_REVISION = 2
 
 export interface RepoRef {
     userId: string
@@ -78,9 +80,10 @@ export const setupKey = (data: { template: string; commands: string[] }): string
         .digest('hex')
         .slice(0, 32)
 
-/** prints the install command for the lockfile at the top of the repo, or nothing */
+/** prints how to run the repo's setup script, or the install of its lockfile, or nothing */
 export const DETECT_INSTALL_COMMAND = [
-    'if [ -f bun.lock ] || [ -f bun.lockb ]; then echo "bun install --frozen-lockfile"',
+    `if [ -s ${SETUP_SCRIPT} ]; then echo "bash ${SETUP_SCRIPT}"`,
+    'elif [ -f bun.lock ] || [ -f bun.lockb ]; then echo "bun install --frozen-lockfile"',
     'elif [ -f pnpm-lock.yaml ]; then echo "pnpm install --frozen-lockfile"',
     'elif [ -f yarn.lock ]; then echo "yarn install --frozen-lockfile"',
     'elif [ -f package-lock.json ]; then echo "npm ci"',
@@ -88,7 +91,7 @@ export const DETECT_INSTALL_COMMAND = [
     'fi',
 ].join('\n')
 
-/** the saved commands, or the install of the lockfile, or none */
+/** the saved commands, or the setup script, or the install of the lockfile, or none */
 export const installCommandsFor = async (data: {
     sandbox: SetupSandbox
     saved: string[]
@@ -100,7 +103,7 @@ export const installCommandsFor = async (data: {
         const command = String(result?.stdout ?? '').trim()
         return command ? [command] : []
     } catch (error) {
-        console.warn('[REPO SETUP] could not look for a lockfile:', (error as Error)?.message)
+        console.warn('[REPO SETUP] could not look for a setup:', (error as Error)?.message)
         return []
     }
 }

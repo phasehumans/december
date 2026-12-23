@@ -105,6 +105,98 @@ describe('repository setup', () => {
         expect((await read(owner.token, nested)).body.data.commands).toEqual(['make'])
     })
 
+    describe('the commands the agent suggests (#692)', () => {
+        const setup = {
+            commands: ['bun install'],
+            testCommand: 'bun test',
+            lintCommand: null,
+            typecheckCommand: null,
+            devCommand: null,
+        }
+
+        const sessionOn = async (name: string | null) =>
+            (
+                await prisma.session.create({
+                    data: {
+                        userId: owner.userId,
+                        title: 'suggestion',
+                        ...(name ? { githubRepoOwner: 'Acme', githubRepoName: name } : {}),
+                    },
+                })
+            ).id
+
+        const state = (token: string, sessionId: string) =>
+            request(app)
+                .get('/api/v1/repository-setup/suggestion')
+                .query({ sessionId })
+                .set('x-forwarded-for', getRandomIP())
+                .set('Authorization', `Bearer ${token}`)
+
+        const answer = (token: string, body: Record<string, unknown>) =>
+            request(app)
+                .post('/api/v1/repository-setup/suggestion')
+                .set('x-forwarded-for', getRandomIP())
+                .set('Authorization', `Bearer ${token}`)
+                .send(body)
+
+        it('saves the approved commands for later sessions', async () => {
+            const sessionId = await sessionOn('Approve')
+            // the row a kept image made has no commands and is no answer
+            await prisma.repositorySetup.create({
+                data: { userId: owner.userId, repoFullName: 'acme/approve', snapshotId: 'snap-2' },
+            })
+            expect((await state(owner.token, sessionId)).body.data).toEqual({
+                answered: false,
+                setup: EMPTY,
+            })
+            const res = await answer(owner.token, { sessionId, accepted: true, setup })
+            expect(res.status).toBe(200)
+            expect(res.body.data).toEqual({ answered: true, setup })
+            const saved = await read(owner.token, { ...repo, repoFullName: 'acme/approve' })
+            expect(saved.body.data).toEqual(setup)
+        })
+
+        it('saves no command after a refusal, and an old card cannot save later', async () => {
+            const sessionId = await sessionOn('Refuse')
+            const refused = await answer(owner.token, { sessionId, accepted: false })
+            expect(refused.body.data).toEqual({ answered: true, setup: EMPTY })
+            const late = await answer(owner.token, { sessionId, accepted: true, setup })
+            expect(late.body.data).toEqual({ answered: true, setup: EMPTY })
+        })
+
+        it('never replaces a setup the user saved in settings', async () => {
+            const sessionId = await sessionOn('Own')
+            await save(owner.token, { ...repo, repoFullName: 'acme/own', commands: ['make'] })
+            const late = await answer(owner.token, { sessionId, accepted: true, setup })
+            expect(late.body.data).toEqual({
+                answered: true,
+                setup: { ...EMPTY, commands: ['make'] },
+            })
+        })
+
+        it('is for the owner of a session with a repository, and for real commands', async () => {
+            const sessionId = await sessionOn('Guard')
+            expect((await state(stranger.token, sessionId)).status).toBe(404)
+            const stolen = await answer(stranger.token, { sessionId, accepted: true, setup })
+            expect(stolen.status).toBe(404)
+            const bare = await sessionOn(null)
+            expect((await answer(owner.token, { sessionId: bare, accepted: false })).status).toBe(
+                400
+            )
+            const bad = [
+                { sessionId },
+                { sessionId, accepted: true },
+                { sessionId, accepted: true, setup: { commands: [] } },
+                { sessionId, accepted: true, setup: { commands: ['one\ntwo'] } },
+                { sessionId, accepted: true, setup: { commands: ['ls \u202e# hidden'] } },
+            ]
+            for (const body of bad) {
+                expect((await answer(owner.token, body)).status).toBe(400)
+            }
+            expect((await state(owner.token, sessionId)).body.data.answered).toBe(false)
+        })
+    })
+
     it('refuses what is not a setup', async () => {
         const bad: Record<string, unknown>[] = [
             { ...repo },

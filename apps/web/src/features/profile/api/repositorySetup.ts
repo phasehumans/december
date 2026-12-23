@@ -11,10 +11,6 @@ export type RepositorySetup = {
     devCommand: string | null
 }
 
-/** the limits of PUT /repository-setup */
-export const MAX_SETUP_COMMANDS = 20
-export const MAX_SETUP_COMMAND_CHARS = 500
-
 type RepoRef = Pick<GithubRepo, 'provider' | 'fullName'>
 
 const refOf = (repo: RepoRef) => ({
@@ -31,4 +27,21 @@ const saveSetup = (repo: RepoRef, setup: RepositorySetup) =>
         body: JSON.stringify({ ...refOf(repo), ...setup }),
     })
 
-export const repositorySetupAPI = { getSetup, saveSetup }
+/** what the user decided about the commands the agent suggested (#692) */
+export type SetupSuggestionState = { answered: boolean; setup: RepositorySetup }
+
+const getSuggestion = (sessionId: string) =>
+    apiRequest<SetupSuggestionState>(
+        `/repository-setup/suggestion?${new URLSearchParams({ sessionId })}`
+    )
+
+/** saves the commands of the card, or with null refuses them; only the first answer counts */
+const answerSuggestion = (sessionId: string, setup: RepositorySetup | null) =>
+    apiRequest<SetupSuggestionState>('/repository-setup/suggestion', {
+        method: 'POST',
+        body: JSON.stringify(
+            setup ? { sessionId, accepted: true, setup } : { sessionId, accepted: false }
+        ),
+    })
+
+export const repositorySetupAPI = { getSetup, saveSetup, getSuggestion, answerSuggestion }

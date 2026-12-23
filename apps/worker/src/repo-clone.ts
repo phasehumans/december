@@ -166,7 +166,10 @@ export const completeHistory = async (data: {
 const UPDATED = 'REPO_UPDATED'
 const LOCKFILES_CHANGED = 'REPO_LOCKFILES_CHANGED'
 
-/** the files that say which packages a repo needs: a change means the install runs again */
+/** the setup script a repository can bring. bash runs it, so it needs no execute bit */
+export const SETUP_SCRIPT = '.december/setup.sh'
+
+/** the files that say how a repo is set up: a change means the install runs again */
 const LOCKFILES = [
     '*package.json',
     '*bun.lock',
@@ -177,6 +180,7 @@ const LOCKFILES = [
     '*uv.lock',
     '*pyproject.toml',
     '*requirements*.txt',
+    SETUP_SCRIPT,
 ]
 
 /**

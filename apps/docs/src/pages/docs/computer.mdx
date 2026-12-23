@@ -16,6 +16,20 @@ In December Cloud, each session runs on its own computer. The computer is a clou
 
 December starts the computer when you send the first message of a session. If you connect a GitHub repository, December clones it onto the computer.
 
+## Set up your repository
+
+December can run setup commands on a new computer, after the clone and before it starts to work. It uses the first of these that it finds:
+
+1. The commands you saved in **Settings > Repositories**. Open the **⋯** menu of a repository and select **Setup**.
+2. The file `.december/setup.sh` in your repository. December runs it with `bash` from the top folder of the repository.
+3. The install command of your lockfile, for example `bun install --frozen-lockfile`.
+
+If you saved no commands, December can suggest some at the end of a session. Select **Save** to use them in later sessions. December saves nothing before you select **Save**.
+
+The setup can take up to 10 minutes. If a command fails, December continues and reads the error.
+
+December can also run the setup without your secrets, to prepare a computer for later sessions. If your script needs a secret, make it fail when the secret is missing.
+
 ## Watch December work
 
 Open the **Computer** tab to see the screen of the computer live.

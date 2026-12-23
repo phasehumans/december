@@ -13,8 +13,10 @@ import {
 } from '../../src/repo-clone'
 import {
     DETECT_INSTALL_COMMAND,
+    installCommandsFor,
     projectCommandsOf,
     runSetupCommands,
+    setupFailedNote,
     setupKey,
 } from '../../src/repo-setup'
 import {
@@ -174,6 +176,52 @@ describe('setup commands (F7)', () => {
     it('reads the install from the lockfile', () => {
         expect(bash(path.join(dir, 'origin'), DETECT_INSTALL_COMMAND).stdout.trim()).toBe('npm ci')
         expect(bash(dir, DETECT_INSTALL_COMMAND).stdout.trim()).toBe('')
+    })
+
+    describe('.december/setup.sh (#692)', () => {
+        const repoWith = (name: string, script: string) => {
+            const repo = path.join(dir, name)
+            mkdirSync(path.join(repo, '.december'), { recursive: true })
+            writeFileSync(path.join(repo, 'package-lock.json'), '{}')
+            writeFileSync(path.join(repo, '.december/setup.sh'), script)
+            return {
+                repo,
+                sandbox: {
+                    commands: {
+                        run: async (cmd: string) => {
+                            const result = bash(repo, cmd)
+                            if (result.status) {
+                                throw Object.assign(new Error('exit'), result)
+                            }
+                            return { exitCode: 0, stdout: result.stdout }
+                        },
+                    },
+                },
+            }
+        }
+
+        it('comes after the saved commands and before the lockfile, and runs', async () => {
+            const { repo, sandbox } = repoWith('scripted', 'echo ready > made.txt\n')
+            expect(await installCommandsFor({ sandbox, saved: ['make'] })).toEqual(['make'])
+            const commands = await installCommandsFor({ sandbox, saved: [] })
+            expect(commands).toEqual(['bash .december/setup.sh'])
+            expect(await runSetupCommands({ sandbox, commands })).toEqual({ ok: true })
+            expect(readFileSync(path.join(repo, 'made.txt'), 'utf8')).toBe('ready\n')
+        })
+
+        it('tells the agent the end of the output when it fails', async () => {
+            const { sandbox } = repoWith('broken', 'echo no database >&2\nexit 4\n')
+            const commands = await installCommandsFor({ sandbox, saved: [] })
+            const result = await runSetupCommands({ sandbox, commands })
+            expect(result.ok).toBe(false)
+            const note = setupFailedNote(result.failed!)
+            expect(note).toContain('bash .december/setup.sh')
+            expect(note).toContain('no database')
+        })
+
+        it('makes a kept copy run the setup again when it changes', () => {
+            expect(updateRepoCommand({ cloneUrl: 'x' })).toContain("'.december/setup.sh'")
+        })
     })
 })
 

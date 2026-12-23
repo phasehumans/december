@@ -117,6 +117,7 @@ import { ScreenService } from './screen.service'
 import { buildDenyRulesHook, buildTurnPrompt, createTurnCheckpoint } from './session-commands'
 import { createShareFileTool, SHARE_FILE_PROMPT_LINE } from './share-file-tool'
 import { shellQuote } from './shell-quote'
+import { loadSuggestSetupTool, SUGGEST_SETUP_PROMPT_LINE } from './suggest-setup-tool'
 import { settleTaskBranch, withSandboxNote } from './task-branch'
 import { TerminalBridgeService } from './terminal-bridge.service'
 import { SILENT_END_MESSAGE, TURN_END_PROMPT_LINE } from './turn-end-reply'
@@ -850,12 +851,12 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                         const packagesOld =
                             packagesReady && (warmChanged || Boolean(kept?.lockfilesChanged))
                         const saved = repoSetup?.commands ?? []
+                        // no repoRef: a GitHub App run, which has no setup (its code may come
+                        // from a fork)
                         const setupCommands =
-                            packagesReady && !packagesOld
-                                ? []
-                                : packagesOld
-                                  ? await installCommandsFor({ sandbox, saved })
-                                  : saved
+                            repoRef && (!packagesReady || packagesOld)
+                                ? await installCommandsFor({ sandbox, saved })
+                                : []
                         if (setupCommands.length > 0 && !isStopped()) {
                             await secretsReady
                             const setupStarted = Date.now()
@@ -1928,10 +1929,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     // itself go into the rules, the mcp servers connect when the run starts
     // F2: these reads do not need each other, so they run together
     const runWorkspaceDir = workspaceDir || '/workspace'
-    const [connections, account, repoRules, pullRequestTool, contextRow] = await runTiming.step(
-        sessionId,
-        'run context',
-        () =>
+    const [connections, account, repoRules, pullRequestTool, suggestSetupTool, contextRow] =
+        await runTiming.step(sessionId, 'run context', () =>
             Promise.all([
                 loadUserConnections(userId),
                 loadAccountContext(userId),
@@ -1944,6 +1943,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 }),
                 // a pull request only when the user asks for one: this tool saves the ask
                 loadOpenPullRequestTool(sessionId),
+                // the first run of a repository suggests its commands (#692)
+                freePlan ? null : loadSuggestSetupTool(sessionId),
                 // the real conversation of the session (AgentContext): every save of the agent
                 // writes it, and the next run goes on from it. a run with no prompt sequence
                 // keeps none
@@ -1963,7 +1964,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     })
                     .catch(() => null),
             ])
-    )
+        )
     // installed plugins (connections page): their skills join the saved skills
     const runPlugins = activePlugins({
         plugins: connections.plugins,
@@ -2119,6 +2120,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                   ...tools,
                   ...(memoryTool ? [memoryTool] : []),
                   ...(pullRequestTool ? [pullRequestTool] : []),
+                  ...(suggestSetupTool ? [suggestSetupTool] : []),
                   ...(shareFileTool ? [shareFileTool] : []),
                   ...(computerTool ? [computerTool] : []),
                   ...(viewImageTool ? [viewImageTool] : []),
@@ -2138,6 +2140,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 accountRules,
                 TURN_END_PROMPT_LINE,
                 shareFileTool ? SHARE_FILE_PROMPT_LINE : '',
+                suggestSetupTool ? SUGGEST_SETUP_PROMPT_LINE : '',
                 computerTool ? COMPUTER_PROMPT_LINE : '',
                 SANDBOX_APPS_PROMPT_LINE,
                 TEST_LOGIN_PROMPT_LINE,

@@ -25,5 +25,7 @@ repositorySetupRouter.use(authMiddleware)
 
 repositorySetupRouter.get('/', readLimiter, repositorySetupController.getSetup)
 repositorySetupRouter.put('/', saveLimiter, repositorySetupController.saveSetup)
+repositorySetupRouter.get('/suggestion', readLimiter, repositorySetupController.getSuggestion)
+repositorySetupRouter.post('/suggestion', saveLimiter, repositorySetupController.answerSuggestion)
 
 export default repositorySetupRouter

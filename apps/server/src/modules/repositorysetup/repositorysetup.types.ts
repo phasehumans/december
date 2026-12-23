@@ -20,3 +20,24 @@ export type RepositorySetupRef = {
 export type SaveRepositorySetup = RepositorySetupRef & {
     setup: RepositorySetupFields
 }
+
+/** the commands the agent suggested in a session (#692), and what the user decided */
+export type SetupSuggestionState = {
+    /** the user saved a setup or answered a suggestion: there is nothing left to answer */
+    answered: boolean
+    setup: RepositorySetupFields
+}
+
+export type SessionSuggestionRef = {
+    userId: string
+    sessionId: string
+}
+
+export type AnswerSuggestion = SessionSuggestionRef & {
+    /** the approved commands, or null when the user refused them */
+    setup: RepositorySetupFields | null
+}
+
+export type SaveSuggestionAnswer = RepositorySetupRef & {
+    setup: RepositorySetupFields | null
+}

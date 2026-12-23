@@ -1,4 +1,10 @@
 import { pullRequestNoticeOf, type PullRequestNotice } from '@december/shared/pull-request-notice'
+import {
+    isSetupSuggested,
+    readSuggestedSetup,
+    SUGGEST_SETUP_TOOL_NAME,
+    type SuggestedSetup,
+} from '@december/shared/repository-setup'
 
 import type { Message, MessageBlock } from '@/features/chat/types'
 
@@ -127,6 +133,16 @@ export type TurnItem =
     | { kind: 'error'; key: string; error: string; facts: RunErrorFacts }
     /** G1-A, G2-C: the pull request tool could not open one: a card says why */
     | { kind: 'pr_notice'; key: string; notice: PullRequestNotice }
+    /** #692: the commands the agent suggests for the repository, with Save */
+    | { kind: 'setup_suggestion'; key: string; setup: SuggestedSetup }
+
+/** the commands of a suggestion the user can answer, or null for any other call */
+const setupSuggestionOf = (block: CommandBlock): SuggestedSetup | null => {
+    if (block.toolName !== SUGGEST_SETUP_TOOL_NAME || block.status !== 'success') return null
+    if (!isSetupSuggested(block.output)) return null
+    const read = readSuggestedSetup(parseToolInput(block.toolInput))
+    return 'setup' in read ? read.setup : null
+}
 
 const isStep = (item: TurnItem) =>
     item.kind === 'explore' ||
@@ -277,6 +293,12 @@ export const buildTurnItems = (messages: Message[], planOpenBefore: boolean): Tu
                         items.push({ kind: 'pr_notice', key, notice })
                         return
                     }
+                    const setup = setupSuggestionOf(block)
+                    if (setup) {
+                        endExplore()
+                        items.push({ kind: 'setup_suggestion', key, setup })
+                        return
+                    }
                     if (isComputerTool(block.toolName)) {
                         endExplore()
                         if (computer) {
@@ -425,7 +447,8 @@ const isTailItem = (item: TurnItem) =>
     item.kind === 'error' ||
     item.kind === 'interrupt' ||
     item.kind === 'step_limit' ||
-    item.kind === 'pr_notice'
+    item.kind === 'pr_notice' ||
+    item.kind === 'setup_suggestion'
 
 /** a finished turn: its steps fold away, the reply and what went wrong stay in view */
 export const layoutFinishedTurn = (items: TurnItem[]): FinishedTurnLayout => {
