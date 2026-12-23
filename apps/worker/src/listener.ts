@@ -900,6 +900,14 @@ export async function processGrpcStream(
         modifiedFiles: new Set(),
         hasError: false,
     }
+    // the thought still being written. the next block or the end of the turn closes it, and
+    // the time it ran is saved, so the chat says "Thought for 6s" after a reload (#658)
+    let openThought: { block: any; startedAt: number } | null = null
+    const closeThought = () => {
+        if (!openThought) return
+        openThought.block.durationMs = Math.max(0, Date.now() - openThought.startedAt)
+        openThought = null
+    }
 
     const storage = new PrismaDurableStepStorage(prisma)
     const kernel =
@@ -990,6 +998,7 @@ export async function processGrpcStream(
     // in the background, so the next turn's text is not held behind `git status` in the sandbox
     // S3-A: the turn is taken at once (the next turn starts empty) and saved behind the stream
     const persistTurnMessage = (waitForDiff = false): Promise<void> => {
+        closeThought()
         const turn = currentTurn
         const streamSeq = replay.lastSeq()
         currentTurn = {
@@ -1144,12 +1153,15 @@ export async function processGrpcStream(
                     if (lastBlock && lastBlock.type === 'thinking') {
                         lastBlock.content += chunk
                     } else {
-                        currentTurn.blocks.push({ type: 'thinking', content: chunk })
+                        const block = { type: 'thinking', content: chunk }
+                        currentTurn.blocks.push(block)
+                        openThought = { block, startedAt: Date.now() }
                     }
                 }
             } else if (eventType === 'StreamChunk') {
                 const chunk = parsedEvent.content || parsedEvent.data?.content || ''
                 if (chunk) {
+                    closeThought()
                     currentTurn.content += chunk
                     const lastBlock = currentTurn.blocks[currentTurn.blocks.length - 1]
                     if (lastBlock && lastBlock.type === 'text') {
@@ -1164,6 +1176,7 @@ export async function processGrpcStream(
                 const toolInput = tc.input || tc.args || {}
                 const toolCallId = tc.id || `tool-${Date.now()}`
 
+                closeThought()
                 currentTurn.blocks.push({
                     type: 'command',
                     toolCallId,
@@ -1292,6 +1305,7 @@ export async function processGrpcStream(
             } else if (eventType === 'TurnLimitReached') {
                 // ST1-B: the chat shows "Step limit reached" with Continue
                 runWaiting = 'step_limit'
+                closeThought()
                 currentTurn.blocks.push({ type: 'step_limit', limit: parsedEvent.limit })
             } else if (eventType === 'QuestionParked') {
                 // ST6-B: nobody answered in time. The card stays open, the answer of the user
