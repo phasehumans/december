@@ -93,9 +93,11 @@ export function parseDiffLines(diffText: string): DiffLine[] {
 
     let oldLineNum = 1
     let newLineNum = 1
+    let inHunk = false
 
     for (const line of rawLines) {
         if (line.startsWith('@@')) {
+            inHunk = true
             const match = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/)
             if (match) {
                 oldLineNum = parseInt(match[1], 10)
@@ -113,8 +115,8 @@ export function parseDiffLines(diffText: string): DiffLine[] {
         } else if (line.startsWith('\\ ')) {
             // "\ No newline at end of file": about the line above, not a line of the file
             result.push({ type: 'note', content: line.slice(2) })
-        } else if (line.startsWith('---') || line.startsWith('+++')) {
-            // skip header
+        } else if (!inHunk && (line.startsWith('---') || line.startsWith('+++'))) {
+            // skip header. inside a hunk "--- x" is the deleted line "-- x" (a SQL comment)
         } else if (line.startsWith('+')) {
             result.push({
                 type: 'added',

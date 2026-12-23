@@ -1,14 +1,16 @@
+import { QueryClientContext } from '@tanstack/react-query'
 import { Check, ChevronDown, ChevronRight, MessageSquare } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
 
-import type { ReviewComment } from '@/features/chat/lib/review'
+import type { ReviewComment, ReviewPayload } from '@/features/chat/lib/review'
 import type { MessageBlock } from '@/features/chat/types'
 import type { LineFocus } from '@/features/preview/components/changes/FileDiff'
 import type { ComposingText, ReviewDraft } from '@/features/preview/lib/changesState'
 import type { SessionPullRequestFields } from '@/features/preview/lib/pullRequestState'
 import type { ParsedFileDiff } from '@/features/preview/utils/diffParser'
+import type { PullRequestTarget } from '@/features/pullrequests/api/pullRequestReview'
 
 import { useAppStore } from '@/app/store'
 import { requestReviewSend, showReviewInChat } from '@/features/chat/lib/review'
@@ -18,6 +20,7 @@ import { FileMenu } from '@/features/preview/components/changes/FileMenu'
 import { RepoBranchLine } from '@/features/preview/components/changes/RepoBranchLine'
 import { ReviewPanel } from '@/features/preview/components/changes/ReviewPanel'
 import { useCachedSession } from '@/features/preview/hooks/usePullRequestOffer'
+import { pullRequestKey } from '@/features/preview/hooks/usePullRequestReview'
 import { useWorkspaceFileDiffs } from '@/features/preview/hooks/useWorkspaceCounts'
 import {
     diffHash,
@@ -26,6 +29,7 @@ import {
     useSessionChanges,
 } from '@/features/preview/lib/changesState'
 import { machineStatusOf } from '@/features/preview/lib/machineStatus'
+import { usePullRequestPost } from '@/features/preview/lib/pullRequestPost'
 import { pushedBranchOf, realPullRequestOf } from '@/features/preview/lib/pullRequestState'
 import {
     requestWorkspaceFile,
@@ -399,14 +403,34 @@ export const ChangesWorkspace: React.FC<{
         setSentFlash(Date.now())
         if (isPhone) requestWorkspaceTab('chat')
     }
+    // the same review on the pull request (#660): an open one on GitHub
+    const pullRequest = realPullRequestOf(storedPullRequest, session)
+    const canPostOnPullRequest =
+        (session?.gitProvider ?? 'GITHUB') === 'GITHUB' &&
+        !session?.repoUrl?.includes('gitlab') &&
+        (pullRequest?.state === 'open' || pullRequest?.state === 'draft')
+    const [postOnPullRequest, setPostOnPullRequest] = useState(false)
+    const failedPost = usePullRequestPost((state) =>
+        sessionId ? state.failed[sessionId] : undefined
+    )
+    const queryClient = React.useContext(QueryClientContext)
+    const postReview = async (data: { target: PullRequestTarget; review: ReviewPayload }) => {
+        if (!sessionId) return
+        const posted = await usePullRequestPost.getState().post(sessionId, data)
+        if (posted) void queryClient?.invalidateQueries({ queryKey: pullRequestKey(sessionId) })
+    }
     const sendReview = () => {
         if (!sessionId || drafts.length === 0) return
         const comments = drafts.map(({ id: _id, createdAt: _createdAt, ...comment }) => comment)
         const note = reviewNote.trim()
-        const sent = requestReviewSend(sessionId, { comments, ...(note ? { note } : {}) })
+        const review: ReviewPayload = { comments, ...(note ? { note } : {}) }
+        const sent = requestReviewSend(sessionId, review)
         if (!sent) {
             setReviewError('Could not send. Open the chat and try again.')
             return
+        }
+        if (postOnPullRequest && canPostOnPullRequest && pullRequest) {
+            void postReview({ target: { sessionId, number: pullRequest.number }, review })
         }
         setReviewNote('')
         setReviewError(null)
@@ -444,8 +468,7 @@ export const ChangesWorkspace: React.FC<{
     // the whole-file comment box, opened from a file's ⋯ menu (CM5)
     const [fileComposerPath, setFileComposerPath] = useState<string | null>(null)
 
-    const branch =
-        realPullRequestOf(storedPullRequest, session)?.branch ?? pushedBranchOf(storedPullRequest)
+    const branch = pullRequest?.branch ?? pushedBranchOf(storedPullRequest)
     const repoUrl = session?.repoUrl ?? null
     const hostName: 'GitHub' | 'GitLab' =
         session?.gitProvider === 'GITLAB' || repoUrl?.includes('gitlab') ? 'GitLab' : 'GitHub'
@@ -582,12 +605,34 @@ export const ChangesWorkspace: React.FC<{
                     onDelete={(draft) => sessionId && removeDraft(sessionId, draft.id)}
                     onSend={sendReview}
                     onDiscard={discardReview}
+                    postOnPullRequest={
+                        canPostOnPullRequest
+                            ? { checked: postOnPullRequest, onChange: setPostOnPullRequest }
+                            : undefined
+                    }
                     onClose={closeReview}
                     error={reviewError}
                     isPhone={isPhone}
                     triggerRef={reviewButtonRef}
                 />
             </div>
+
+            {/* December has the review; only the copy on GitHub did not go */}
+            {failedPost && (
+                <div
+                    role="status"
+                    className="flex shrink-0 items-center gap-1 px-3.5 pb-2 text-[12px] text-[#8E8D8C]"
+                >
+                    Could not post on the pull request.
+                    <button
+                        type="button"
+                        onClick={() => void postReview(failedPost)}
+                        className={barWordClass}
+                    >
+                        Try again
+                    </button>
+                </div>
+            )}
 
             <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
                 <div

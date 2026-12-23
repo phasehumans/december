@@ -4,6 +4,7 @@ import React from 'react'
 import type { ReviewDraft } from '@/features/preview/lib/changesState'
 
 import { reviewPlace } from '@/features/chat/lib/review'
+import { Switch } from '@/features/connections/components/ConnectionsUi'
 import {
     dangerTextButtonClass,
     primaryButtonClass,
@@ -32,6 +33,8 @@ interface ReviewPanelProps {
     /** throws every draft comment away */
     onDiscard: () => void
     onClose: () => void
+    /** also post on the pull request (#660); none without an open one on GitHub */
+    postOnPullRequest?: { checked: boolean; onChange: (checked: boolean) => void }
     /** a send that no chat took */
     error: string | null
     isPhone: boolean
@@ -63,6 +66,7 @@ const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'trigger
     onDelete,
     onSend,
     onDiscard,
+    postOnPullRequest,
     error,
 }) => {
     const [asking, setAsking] = React.useState(false)
@@ -157,6 +161,17 @@ const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'trigger
                     className="no-scrollbar block w-full resize-none rounded-[10px] border border-[#313131] bg-transparent px-3 py-2 text-[13px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none focus:border-white/15 max-md:text-[16px]"
                 />
             </div>
+            {postOnPullRequest && (
+                <div className="flex items-center justify-between gap-3 px-3.5 pt-2.5 text-[13px] text-[#D6D5D4] max-md:px-1 max-md:text-[15px]">
+                    <span>Post on the pull request too</span>
+                    <Switch
+                        size="sm"
+                        checked={postOnPullRequest.checked}
+                        onChange={postOnPullRequest.onChange}
+                        label="Post on the pull request too"
+                    />
+                </div>
+            )}
             {error && (
                 <div className="px-3.5 pt-2 text-[12px] text-[#F87171] max-md:px-1">{error}</div>
             )}
