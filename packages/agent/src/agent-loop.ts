@@ -170,6 +170,9 @@ export function hideUnansweredUserMessage(messages: AgentMessage[]): void {
  */
 export const TOOL_INPUT_TIMEOUT_MS = 5 * 60_000
 
+/** A model that only says it is alive, and writes nothing, is given up after this long */
+export const SILENT_THOUGHT_LIMIT_MS = 10 * 60_000
+
 export function getModelStreamTimeouts(
     modelName?: string,
     thinkingLevel?: string
@@ -753,26 +756,34 @@ const INVALID_TOOL_INPUT_ERROR =
 async function* withStreamTimeout<T>(
     generator: AsyncGenerator<T, void, unknown>,
     timeouts: { firstTokenTimeoutMs: number; interTokenTimeoutMs: number } | number,
-    providerName: string
+    providerName: string,
+    onHeartbeat?: () => void
 ): AsyncGenerator<T, void, unknown> {
     const firstTimeoutMs = typeof timeouts === 'number' ? timeouts : timeouts.firstTokenTimeoutMs
     const interTimeoutMs = typeof timeouts === 'number' ? timeouts : timeouts.interTokenTimeoutMs
     let isFirstChunk = true
     let writesToolInput = false
+    let lastContentAt = Date.now()
 
     const iterator = generator[Symbol.asyncIterator]()
     while (true) {
-        const timeoutMs = isFirstChunk
+        const silenceMs = isFirstChunk
             ? firstTimeoutMs
             : writesToolInput
               ? Math.max(interTimeoutMs, TOOL_INPUT_TIMEOUT_MS)
               : interTimeoutMs
+        // heartbeats start the timer again, but not for ever
+        const timeoutMs = Math.max(
+            1,
+            Math.min(silenceMs, lastContentAt + SILENT_THOUGHT_LIMIT_MS - Date.now())
+        )
+        const silentSince = Date.now()
         let timer: ReturnType<typeof setTimeout> | null = null
         const timeoutPromise = new Promise<never>((_, reject) => {
             timer = setTimeout(() => {
                 reject(
                     new Error(
-                        `Request to ${providerName} timed out after ${Math.round(timeoutMs / 1000)}s without response.`
+                        `Request to ${providerName} timed out after ${Math.round((Date.now() - silentSince) / 1000)}s without response.`
                     )
                 )
             }, timeoutMs)
@@ -785,7 +796,11 @@ async function* withStreamTimeout<T>(
             if (!result.done) {
                 const value = (result as IteratorYieldResult<T>).value
                 // a heartbeat only starts the timer again: the first-token wait goes on
-                if ((value as { type?: string } | undefined)?.type === 'heartbeat') continue
+                if ((value as { type?: string } | undefined)?.type === 'heartbeat') {
+                    onHeartbeat?.()
+                    continue
+                }
+                lastContentAt = Date.now()
                 isFirstChunk = false
                 writesToolInput =
                     (value as { type?: string } | undefined)?.type === 'tool_call_delta'
@@ -1073,7 +1088,12 @@ async function streamAssistantResponse(
                     activeModelName,
                     effectiveThinkingLevel
                 )
-                const streamWithTimeout = withStreamTimeout(generator, streamTimeouts, providerName)
+                const streamWithTimeout = withStreamTimeout(
+                    generator,
+                    streamTimeouts,
+                    providerName,
+                    () => agent.onModelAlive?.()
+                )
 
                 const activeToolCalls = new Map<
                     string,

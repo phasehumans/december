@@ -11,6 +11,8 @@ import { normalizeForAnthropic } from '../normalizer/index.ts'
 import { anthropicWebSearch } from '../web-search/anthropic.ts'
 import { createSearchUsageLedger } from '../web-search/usage.ts'
 
+import { PING, pingAwareFetch, withPings } from './anthropic-pings.ts'
+
 import type { LLMProvider, Message, ProviderStreamChunk, ProviderTool } from '../types.ts'
 
 /** the model a request with no model uses */
@@ -190,6 +192,7 @@ export function anthropicProvider(
                   process.env.ANTHROPIC_AUTH_TOKEN ||
                   process.env.CLAUDE_CODE_OAUTH_TOKEN
                 : undefined,
+            fetch: pingAwareFetch,
             defaultHeaders: {
                 ...(isOAuth ? { 'anthropic-beta': 'claude-code-20250219,oauth-2024-06-20' } : {}),
                 ...(defaultHeaders || {}),
@@ -322,7 +325,7 @@ export function anthropicProvider(
                   }
                 : request.thinking
 
-            const stream = await client.messages.create(
+            const call: any = client.messages.create(
                 {
                     model: resolvedModel,
                     messages: antMessages,
@@ -343,6 +346,11 @@ export function anthropicProvider(
                         : {}),
                 }
             )
+            // a client given by the caller can lack withResponse: then there are no pings
+            const { data: stream, response } =
+                typeof call?.withResponse === 'function'
+                    ? await call.withResponse()
+                    : { data: await call, response: undefined }
 
             const activeToolCalls = new Map<number, string>()
 
@@ -355,7 +363,12 @@ export function anthropicProvider(
             const blocks: Record<string, any>[] = []
             const toolJson = new Map<number, string>()
 
-            for await (const event of stream as any) {
+            for await (const event of withPings<any>(stream, response)) {
+                // a silent thought: nothing to show, but the model works
+                if (event === PING) {
+                    yield { type: 'heartbeat' }
+                    continue
+                }
                 trackAnswerBlock({ event, blocks, toolJson })
                 // message_start, a thinking block opening, a block closing: nothing to
                 // show yet, but the request is alive, so the stream timer starts again

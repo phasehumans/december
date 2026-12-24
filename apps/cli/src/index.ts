@@ -684,6 +684,7 @@ async function main() {
     agent.parallelReads = true
     agent.fileGuard = new FileGuard(() => localOperations.env.cwd())
     agent.networkWaitMs = CLI_NETWORK_WAIT_MS
+    agent.onModelAlive = () => differentialApp.markModelAlive()
 
     // Start or stop the MCP servers a plugin ships. A config-file server with the
     // same name wins over the plugin's, so only servers the plugin owns are touched.

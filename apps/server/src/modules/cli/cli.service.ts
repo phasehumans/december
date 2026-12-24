@@ -8,6 +8,9 @@ import { parseOpenAiChatRequest, readCliSession, readCreditsFailure } from './cl
 
 import type { CreditModelList, VerifyWalletBalance, ProxyChatCompletions } from './cli.types'
 
+/** the model says that it works more often than the terminal needs to know */
+const HEARTBEAT_EVERY_MS = 5_000
+
 const verifyWalletBalance = async (data: VerifyWalletBalance) => {
     const { userId } = data
     return usageService.hasMinimumBalance({ userId })
@@ -39,6 +42,7 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
         tokens: ReturnType<typeof readUsageTokens>
     }> = []
     const cliSession = readCliSession(body)
+    let lastHeartbeatAt = -Infinity
 
     const getToolCallIndex = (id: string): number => {
         if (!toolCallIndexMap.has(id)) {
@@ -138,6 +142,21 @@ const proxyChatCompletions = async (data: ProxyChatCompletions) => {
                             finish_reason: null,
                         },
                     ],
+                }
+                res.write(`data: ${JSON.stringify(sse)}\n\n`)
+            } else if (chunk.type === 'heartbeat') {
+                // a silent thought (#705): an empty delta, which every OpenAI client ignores,
+                // with a mark that December's own client reads
+                const now = performance.now()
+                if (now - lastHeartbeatAt < HEARTBEAT_EVERY_MS) continue
+                lastHeartbeatAt = now
+                const sse = {
+                    id: responseId,
+                    object: 'chat.completion.chunk',
+                    created: timestamp,
+                    model: requestedModel,
+                    choices: [{ index: 0, delta: {}, finish_reason: null }],
+                    december_heartbeat: true,
                 }
                 res.write(`data: ${JSON.stringify(sse)}\n\n`)
             } else if (chunk.type === 'usage') {

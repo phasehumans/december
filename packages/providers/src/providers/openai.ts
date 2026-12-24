@@ -394,6 +394,12 @@ export function openaiProvider(
                     throw new Error(msg)
                 }
 
+                // December's credits server passes on that the model works, with nothing to show
+                if ((chunk as any).december_heartbeat) {
+                    yield { type: 'heartbeat' }
+                    continue
+                }
+
                 if (chunk.usage) {
                     const cachedTokens = (chunk.usage as any).prompt_tokens_details?.cached_tokens
                     yield {

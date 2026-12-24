@@ -1818,6 +1818,11 @@ export class DifferentialApp {
         this.render()
     }
 
+    /** The model works with nothing to show (#705), so the loader must not call it quiet */
+    markModelAlive(): void {
+        this.lastStreamActivityAt = Date.now()
+    }
+
     /** What the chat shows of the model's thoughts (the "Show thinking" setting, H2-A) */
     setThinkingDisplay(value: ThinkingDisplay): void {
         this.lineCache.setThinkingDisplay(value)

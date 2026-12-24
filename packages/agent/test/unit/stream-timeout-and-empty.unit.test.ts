@@ -228,10 +228,14 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
                 tools: [],
                 operations: {} as any,
             })
+            let alive = 0
+            agent.onModelAlive = () => alive++
             const events: any[] = []
             for await (const event of runAgentLoop(agent, 'hello')) events.push(event)
 
             expect(events.find((e) => e.type === 'AgentError')).toBeUndefined()
+            // the terminal is told, so it does not call the model quiet (#705)
+            expect(alive).toBe(6)
             const chunks = events.filter((e) => e.type === 'StreamChunk').map((e) => e.content)
             expect(chunks).toEqual(['done'])
         } finally {

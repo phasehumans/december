@@ -162,4 +162,22 @@ describe('a steady chat (G)', () => {
         app.stopSpinner()
         app.stop()
     })
+
+    it('does not call a model quiet that says it works (#705)', () => {
+        const { app, draw } = start()
+        const quiet = () =>
+            Array.from({ length: 40 }, (_, y) => app.screen.frontBuffer.getLine(y)).some((l) =>
+                l.includes('no reply for')
+            )
+        app.appendThinkingChunk('Let me think about this.')
+        for (let k = 0; k < 12; k++) {
+            draw('silent thought', 10_000)
+            app.markModelAlive()
+        }
+        expect(quiet()).toBe(false)
+        draw('really quiet', 50_000)
+        expect(quiet()).toBe(true)
+        app.stopSpinner()
+        app.stop()
+    })
 })

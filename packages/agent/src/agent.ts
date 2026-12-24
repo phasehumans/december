@@ -201,6 +201,8 @@ export class Agent {
      * because a cloud run pays for its machine while it waits; the terminal waits longer
      */
     public networkWaitMs = 2 * 60_000
+    /** the model said that it works, with nothing to show: a long silent thought (#705) */
+    public onModelAlive?: () => void
     /** whether this computer has internet, asked when a model call loses its connection */
     public hasInternet = hasInternet
     private titleUpgradeAttempted = new Set<string>()

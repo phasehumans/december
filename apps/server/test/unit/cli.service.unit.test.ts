@@ -41,6 +41,8 @@ describe('CLI Service - Unit Tests', () => {
                 id: 'mock',
                 name: 'Mock Provider',
                 stream: async function* () {
+                    yield { type: 'heartbeat' }
+                    yield { type: 'heartbeat' }
                     yield { type: 'thinking_delta', text: 'Thinking...' }
                     yield { type: 'text', text: 'Hello, World!' }
                     yield {
@@ -73,6 +75,10 @@ describe('CLI Service - Unit Tests', () => {
             })
 
             expect(headers['Content-Type']).toBe('text/event-stream')
+            // a silent thought is passed on, at most one time in 5 seconds (#705)
+            const beats = writtenChunks.filter((c) => c.includes('december_heartbeat'))
+            expect(beats).toHaveLength(1)
+            expect(JSON.parse(beats[0]!.slice('data: '.length)).choices[0].delta).toEqual({})
             expect(headers['Cache-Control']).toBe('no-cache')
             expect(writtenChunks.some((c) => c.includes('Thinking...'))).toBe(true)
             expect(writtenChunks.some((c) => c.includes('Hello, World!'))).toBe(true)
