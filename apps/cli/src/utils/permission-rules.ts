@@ -156,7 +156,9 @@ export function findAllowRule(
     workspaceDir: string
 ): string | undefined {
     const rules = readPermissionRules(workspaceDir)
-    return findMatchingRule([...rules.allow.project, ...rules.allow.global], toolCall)
+    return findMatchingRule([...rules.allow.project, ...rules.allow.global], toolCall, {
+        everyTarget: true,
+    })
 }
 
 /**

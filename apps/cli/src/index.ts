@@ -289,7 +289,7 @@ async function main() {
             process.exit(1)
         }
         const [
-            { AgentHarness },
+            { AgentHarness, FileGuard },
             { openaiProvider },
             toolsModule,
             { FileSessionRepository },
@@ -425,6 +425,8 @@ async function main() {
         })
 
         const agent = harness.getAgent()
+        agent.parallelReads = true
+        agent.fileGuard = new FileGuard(() => localOperations.env.cwd())
         await agent.loadContext()
 
         const isPrint = Boolean(parsedArgs.print)
@@ -453,7 +455,7 @@ async function main() {
 
     // Path 5: Full Interactive TUI Session (Differential 2D Screen Buffer Engine)
     const [
-        { AgentHarness, runAgentLoop },
+        { AgentHarness, FileGuard, runAgentLoop },
         { openaiProvider },
         toolsModule,
         { DifferentialApp },
@@ -678,6 +680,8 @@ async function main() {
     })
 
     const agent = harness.getAgent()
+    agent.parallelReads = true
+    agent.fileGuard = new FileGuard(() => localOperations.env.cwd())
 
     // Start or stop the MCP servers a plugin ships. A config-file server with the
     // same name wins over the plugin's, so only servers the plugin owns are touched.
@@ -2607,6 +2611,11 @@ async function main() {
 
     const { setupAgentInterceptors } = await import('./store/interceptors')
     setupAgentInterceptors(agent, differentialApp)
+
+    // before the user's Stop hooks and the task notes: they wrap the hooks they find
+    const { addStopChecks } = await import('./stop-checks')
+    const { isAwaitedTask } = await import('./task-notifications')
+    addStopChecks(agent, () => taskManager.getTasks().some(isAwaitedTask))
 
     const { setupUserHooks } = await import('./utils/user-hooks-setup')
     userHooks = await setupUserHooks(agent, {

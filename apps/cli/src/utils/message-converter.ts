@@ -1,3 +1,5 @@
+import { isStopCheckMessage } from '@december/agent'
+
 import { taskNotificationSummaries } from '../task-notifications'
 
 import { getToolSummary } from './formatters'
@@ -25,6 +27,9 @@ export function convertAgentMessagesToDifferentialMessages(messages: any[]): Mes
             }
             continue
         }
+
+        // a stop check of December wrote it (#699), not the user
+        if (msg.role === 'user' && isStopCheckMessage(msg.content)) continue
 
         if (msg.role === 'user') {
             let userText = msg.displayText || msg.content || ''

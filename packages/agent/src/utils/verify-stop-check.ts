@@ -3,7 +3,7 @@ import { safeParseJson } from '@december/shared'
 import type { AgentMessage } from '@december/shared'
 
 /**
- * K5: a cloud run has nobody who watches it, so "done" must mean "checked". When the agent
+ * K5: "done" must mean "checked", in a cloud run that nobody watches and in the terminal (#699). When the agent
  * ends a turn in which it changed code and ran no test, lint, type check or build after
  * its last edit, this check sends it back once with one message. Once for each message of
  * the user, so it can never loop. The agent may answer with the reason it cannot check.
@@ -106,6 +106,13 @@ export const uncheckedWork = (messages: AgentMessage[]): UncheckedWork => {
     return { files: [...files] }
 }
 
+/** true for a message a stop check wrote, so it is not taken for one of the user */
+export const isStopCheckMessage = (content: unknown): boolean =>
+    typeof content === 'string' &&
+    /^(Continue: these plan items are still open:|You changed \d+ files? and ran no check after your last edit:)/.test(
+        content
+    )
+
 export const uncheckedWorkMessage = (files: string[]): string => {
     const shown = files.slice(0, 8).map((file) => `- ${file}`)
     if (files.length > shown.length) shown.push(`- and ${files.length - shown.length} more`)
@@ -113,7 +120,7 @@ export const uncheckedWorkMessage = (files: string[]): string => {
     return [
         `${NUDGE_START} ${count} and ran no check after your last edit:`,
         ...shown,
-        "Run the project's own checks for this change now (tests for the code you touched, lint, type check or build). If no check can run here, say why in one line. Then give your final reply.",
+        "Run the project's own checks for this change now (tests for the code you touched, lint, type check or build). Fix only what your change broke. Leave a failure in code you did not change, and name it in your final reply. If no check can run here, say why in one line. Then give your final reply.",
     ].join('\n')
 }
 

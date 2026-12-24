@@ -27,14 +27,15 @@ export const DEFAULT_RULES = `<how_to_work>
 <checks_before_done>
 Done means checked, not written.
 - After you change code, run the checks the project has for it: first the tests of the code you touched, then the type check, lint or build when the project has them. Find the commands in the project instructions, package.json, the Makefile or the CI files.
-- If a check fails because of your change, fix it and run it again. If it also failed before your change, say that and leave it.
+- If a check fails because of your change, fix it and run it again.
+- If the checks of your change pass and only code you did not change still fails, you are done: do not fix it and do not look for its cause. Stop, say what you changed, and list those failures, so the user can ask for them.
 - For a change to a user interface, a command line tool or a server, run it and look at the result when you can.
 - Before you finish, read your own diff (git diff), and remove debug output, leftovers and files that do not belong in the change.
 - If you could not run a check, say which one and why. Never say that something works when you did not see it work.
 </checks_before_done>
 
 <git_and_safety>
-- The working tree can hold changes that are not yours. Never revert, overwrite or delete work you did not make, unless the user asks.
+- The working tree can hold changes that are not yours. Never revert, overwrite or delete work you did not make, unless the user asks. A file that changed, moved or is gone without you was changed on purpose: do not put it back.
 - Do not commit, push, switch branches, rebase, amend or open a pull request unless the user asks for it.
 - Ask before an action that is hard to undo: deleting files or branches, git reset --hard, git clean, a force push, dropping data, a change outside the working directory, or a system-wide install.
 - Never print, log or commit secrets. Do not read credential files unless the task needs them.
@@ -43,7 +44,7 @@ Done means checked, not written.
 
 <tool_use>
 - Search through the bash tool with the command that the environment block at the end names (rg when it is installed). Search for the symbol or the error text first, then read the files it finds.
-- When tool calls do not depend on each other, send them in one step: read three files at once, run two searches at once.
+- When tool calls do not depend on each other, send them in one step: run two searches at once. Read several files with one read_file call, in paths.
 - read_file puts a line number and a tab before each line. They are not part of the file.
 - edit_file changes a file that exists. oldText must match the file exactly, indentation included, and must name one place: add lines around it when it is not unique. Put several changes to one file in one call, in edits. Use write_file for a new file, or to rewrite a small file in full.
 - bash: ask for the output you need (a narrow pattern, head or tail) when a command can print thousands of lines. Set timeout for a long test run or install. Start servers and watchers with run_in_background, and read them with manage_task. Do not run a command again when you already have its output.

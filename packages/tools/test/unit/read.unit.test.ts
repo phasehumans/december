@@ -127,9 +127,10 @@ describe('ReadFileTool (Unit)', () => {
 
     test('the schema has one name for each input, with a description', () => {
         const props = (ReadFileTool.inputSchema as any).properties
-        expect(Object.keys(props).sort()).toEqual(['endLine', 'path', 'startLine'])
+        expect(Object.keys(props).sort()).toEqual(['endLine', 'path', 'paths', 'startLine'])
         for (const key of Object.keys(props)) expect(props[key].description).toBeTruthy()
-        expect((ReadFileTool.inputSchema as any).required).toEqual(['path'])
+        // path or paths
+        expect((ReadFileTool.inputSchema as any).required).toBeUndefined()
     })
 })
 
@@ -169,6 +170,55 @@ describe('formatFileSlice', () => {
     test('an endLine before startLine reads the start line only', () => {
         expect(formatFileSlice('a\nb\nc', 2, 1)).toBe(
             '2\tb\n[Lines 2 to 2 of 3. Use startLine=3 to read more.]'
+        )
+    })
+})
+
+describe('several files in one call (#698)', () => {
+    const readAll = async (files: Record<string, string>, input: Record<string, unknown>) => {
+        const context = createMockContext()
+        context.operations.fs.readFile = mock(async (file: string) => {
+            if (files[file] === undefined) throw new Error('no such file')
+            return files[file]
+        })
+        return (await ReadFileTool.execute(input as any, context)) as string
+    }
+
+    test('gives each file under its path, and the error of one does not stop the others', async () => {
+        const result = await readAll({ a: 'one\n', b: 'two\n' }, { paths: ['a', 'gone', 'b'] })
+        expect(result).toBe(
+            '==> a <==\n1\tone\n\n==> gone <==\nFailed to read file: no such file\n\n==> b <==\n1\ttwo'
+        )
+    })
+
+    test('one path in paths reads like path, with its lines', async () => {
+        expect(await readAll({ a: '1\n2\n3\n' }, { paths: ['a'], startLine: 2, endLine: 2 })).toBe(
+            '2\t2\n[Lines 2 to 2 of 3. Use startLine=3 to read more.]'
+        )
+    })
+
+    test('fails as a whole only when no file can be read', async () => {
+        expect(await readAll({}, { paths: ['x', 'y'] })).toStartWith('Failed to read files: x: ')
+    })
+
+    test('the files share the size of one read, and a small file leaves its part', async () => {
+        const big = numbered(3000, (n) => `line ${n} ${'x'.repeat(40)}`)
+        const result = await readAll(
+            { small: 'hi\n', big1: big, big2: big },
+            {
+                paths: ['small', 'big1', 'big2'],
+            }
+        )
+        expect(Buffer.byteLength(result)).toBeLessThan(MAX_READ_FILE_BYTES + 1000)
+        expect(Buffer.byteLength(result)).toBeGreaterThan(MAX_READ_FILE_BYTES * 0.9)
+        expect(result.match(/The read stopped at the size limit/g)).toHaveLength(2)
+    })
+
+    test('names the files past the limit', async () => {
+        const names = Array.from({ length: 22 }, (_, i) => `f${i}`)
+        const files = Object.fromEntries(names.map((name) => [name, 'x']))
+        expect(await readAll(files, { paths: names })).toEndWith(
+            '[Not read, at most 20 files in one call: f20, f21]'
         )
     })
 })

@@ -1,4 +1,5 @@
 import { DEFAULT_CONTEXT_WINDOW, resolveContextWindow } from '@december/providers'
+import { readToolPaths } from '@december/shared'
 
 import type { UsageChunk } from '../usage-sink'
 import type { LLMProvider } from '@december/providers'
@@ -167,15 +168,7 @@ export function extractFileManifests(
                 parsedInput = tc.input
             }
 
-            const rawPath =
-                parsedInput.path ||
-                parsedInput.filePath ||
-                parsedInput.TargetFile ||
-                parsedInput.AbsolutePath ||
-                parsedInput.file
-
-            if (typeof rawPath === 'string' && rawPath.trim().length > 0) {
-                const targetPath = rawPath.trim()
+            for (const targetPath of readToolPaths(parsedInput)) {
                 const toolName = tc.name.toLowerCase()
 
                 if (

@@ -118,6 +118,11 @@ export async function executeSkillInSubagent(
         modelOptions: parentAgent.modelOptions,
         thinkingLevel: parentAgent.thinkingLevel,
     })
+    childAgent.parallelReads = parentAgent.parallelReads
+    // the same guard: what a subagent changes is December's own change
+    childAgent.fileGuard = parentAgent.fileGuard
+    // the user is asked one question at a time, whoever asks
+    childAgent.askPermission = parentAgent.askPermission
 
     const promptText =
         task ||

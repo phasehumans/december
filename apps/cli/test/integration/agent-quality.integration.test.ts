@@ -135,7 +135,7 @@ describe('agent quality: one task on real files (integration)', () => {
         expect(prompt).toContain('?? notes.txt')
         expect(prompt).toContain('src/\n  parser.ts')
         expect(prompt).toMatch(
-            /Search: (use rg \(ripgrep\)|rg is not installed\. Use git grep -n)\./
+            /Search: (use rg \(ripgrep\)|rg is not installed\. Use git grep -n --untracked)\./
         )
         // the tools that the prompt names are the tools that the model has
         expect(provider.seen[0]!.tools).toEqual(

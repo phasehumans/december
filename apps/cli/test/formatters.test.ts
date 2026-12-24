@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import { expect, test, describe } from 'bun:test'
 
 import { getToolSummary, toPascalCase } from '../src/utils/formatters'
@@ -11,10 +13,15 @@ describe('formatters', () => {
             expect(getToolSummary('read_file', JSON.stringify({ path: 'bar.ts' }))).toBe(
                 'Read(bar.ts)'
             )
-            const absPath = `${process.cwd()}/apps/cli/src/index.ts`
+            const absPath = path.resolve('apps/cli/src/index.ts')
             expect(getToolSummary('read_file', JSON.stringify({ AbsolutePath: absPath }))).toBe(
-                'Read(apps/cli/src/index.ts)'
+                `Read(${path.normalize('apps/cli/src/index.ts')})`
             )
+        })
+
+        test('formats read_file with several paths', () => {
+            const paths = [path.resolve('a.ts'), 'b.ts']
+            expect(getToolSummary('read_file', JSON.stringify({ paths }))).toBe('Read(a.ts +1)')
         })
 
         test('formats write_file', () => {
@@ -36,9 +43,9 @@ describe('formatters', () => {
             expect(getToolSummary('list_dir', JSON.stringify({ dirPath: 'src/' }))).toBe(
                 'ListDir(src/)'
             )
-            const absPath = `${process.cwd()}/apps/cli/src`
+            const absPath = path.resolve('apps/cli/src')
             expect(getToolSummary('list_dir', JSON.stringify({ DirectoryPath: absPath }))).toBe(
-                'ListDir(apps/cli/src)'
+                `ListDir(${path.normalize('apps/cli/src')})`
             )
             expect(
                 getToolSummary('list_dir', JSON.stringify({ DirectoryPath: process.cwd() }))

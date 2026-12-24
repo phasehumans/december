@@ -41,19 +41,39 @@ describe('environment block (P3)', () => {
 
     test('searchCommandFor picks rg, then git grep, then grep', () => {
         expect(searchCommandFor({ tools: ['git', 'rg'], isGitRepo: true })).toBe('rg')
-        expect(searchCommandFor({ tools: ['git'], isGitRepo: true })).toBe('git grep -n')
+        expect(searchCommandFor({ tools: ['git'], isGitRepo: true })).toBe(
+            'git grep -n --untracked'
+        )
         // git is installed but the folder is no repository: git grep would fail
         expect(searchCommandFor({ tools: ['git'], isGitRepo: false })).toBe('grep -rn')
         expect(searchCommandFor({ tools: [] })).toBe('grep -rn')
+        expect(searchCommandFor({ tools: ['git'], shell: 'powershell' })).toBe('Select-String')
         // nothing known about the tools: say nothing
         expect(searchCommandFor({})).toBeUndefined()
     })
 
+    test('Windows: the block says which shell runs, and how to write paths', () => {
+        const gitBash = formatEnvironmentBlock('C:\\app', {
+            platform: 'Windows (10.0)',
+            shell: 'bash',
+        })
+        expect(gitBash).toContain('give the file tools C:/folder')
+        const powershell = formatEnvironmentBlock('C:\\app', {
+            platform: 'Windows (10.0)',
+            shell: 'powershell',
+        })
+        expect(powershell).toContain('write PowerShell, not bash')
+        expect(formatEnvironmentBlock('/app', { platform: 'linux', shell: 'bash' })).not.toContain(
+            'Git Bash'
+        )
+    })
+
     test('findTools reads PATH and finds only what is there', () => {
+        const ext = process.platform === 'win32' ? '.exe' : ''
         const bin = path.join(dir, 'bin')
         fs.mkdirSync(bin)
-        fs.writeFileSync(path.join(bin, 'rg'), '#!/bin/sh\n', { mode: 0o755 })
-        fs.writeFileSync(path.join(bin, 'jq'), '#!/bin/sh\n', { mode: 0o755 })
+        fs.writeFileSync(path.join(bin, `rg${ext}`), '#!/bin/sh\n', { mode: 0o755 })
+        fs.writeFileSync(path.join(bin, `jq${ext}`), '#!/bin/sh\n', { mode: 0o755 })
         const saved = process.env.PATH
         try {
             process.env.PATH = bin
@@ -99,7 +119,7 @@ describe('environment block (P3)', () => {
         expect(info.branch).toBeUndefined()
         expect(info.gitStatus).toBeUndefined()
         expect(info.shell).toBe('bash')
-        expect(info.platform).toContain(process.platform)
+        expect(info.platform).toContain(process.platform === 'win32' ? 'Windows' : process.platform)
         expect(info.tree).toEqual(['a.txt'])
 
         const block = formatEnvironmentBlock(dir, info)

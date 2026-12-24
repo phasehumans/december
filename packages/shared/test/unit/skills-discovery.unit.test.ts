@@ -87,6 +87,17 @@ Instructions here.`
         expect(skills[0].origin).toBe('workspace')
     })
 
+    test('the built-in skills of Antigravity are left out (#702)', () => {
+        const root = path.join(mockHomeDir, '.gemini', 'antigravity-cli')
+        createSkill(path.join(root, 'builtin', 'skills'), 'swarm_narrator', 'Antigravity only.')
+        createSkill(path.join(root, 'skills'), 'my-skill', 'The user installed it.')
+        const skills = new SkillDiscoveryEngine({
+            workspaceDir: tmpDir,
+            homeDir: mockHomeDir,
+        }).discoverAllSkills()
+        expect(skills.map((skill) => skill.name)).toEqual(['my-skill'])
+    })
+
     test('global user skills in ~/.gemini/config/skills are discovered', () => {
         const geminiGlobalDir = path.join(mockHomeDir, '.gemini', 'config', 'skills')
         createSkill(geminiGlobalDir, 'gemini-skill', 'Global Gemini skill.')

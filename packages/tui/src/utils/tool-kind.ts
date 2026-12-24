@@ -1,5 +1,7 @@
 import path from 'node:path'
 
+import { pathsLabel, readToolPaths } from '@december/shared'
+
 import { toRelativePath } from './terminal-link'
 
 /** What a tool call does, as the chat and the activity line describe it */
@@ -91,6 +93,7 @@ function commandArg(command?: string): string {
 
 export function toolFilePath(input: Record<string, any>, command?: string): string {
     const raw =
+        (input.paths && pathsLabel(readToolPaths(input))) ||
         input.TargetFile ||
         input.AbsolutePath ||
         input.filePath ||

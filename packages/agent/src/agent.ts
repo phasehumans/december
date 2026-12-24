@@ -21,6 +21,7 @@ import { toUsageEvent, UsageSink } from './usage-sink'
 import type { SessionRepository } from './harness/session-repository'
 import type { PlatformAdapter } from './platform-adapter'
 import type { AgentTracer } from './telemetry/tracer.types'
+import type { FileGuard } from './utils/file-guard'
 import type { LLMProvider } from '@december/providers'
 import type { AgentMessage, Message, Tool, AgentHooks } from '@december/shared'
 import type { SnapshotFileChange, SnapshotRecord } from '@december/tools'
@@ -144,6 +145,16 @@ export function withMissingToolResults(messages: Message[]): Message[] {
     return out
 }
 
+/** runs the given functions one after another */
+const oneAtATime = () => {
+    let last: Promise<unknown> = Promise.resolve()
+    return <T>(ask: () => Promise<T>): Promise<T> => {
+        const next = last.then(ask, ask)
+        last = next
+        return next
+    }
+}
+
 export class Agent {
     public conversation: ConversationManager
     public tools: Map<string, Tool> = new Map()
@@ -176,8 +187,14 @@ export class Agent {
     public maxDepth: number
     /** The workspace snapshot of the running turn; tools that can change files wait for it */
     public pendingSnapshot?: Promise<void>
-    /** bash commands that only read run at the same time (cloud runs: nobody is asked first) */
+    /** bash commands that only read run at the same time */
     public parallelReads = false
+    /** #700: stops a call that would undo what someone else did; the terminal sets it */
+    public fileGuard?: FileGuard
+    /** the running turn may only read (/plan, ask mode) */
+    public isReadOnlyRun = false
+    /** permission questions are asked one at a time, also when reads run together */
+    public askPermission = oneAtATime()
     private titleUpgradeAttempted = new Set<string>()
     /** usage of subagents and compaction: the run that is on sends it with its events */
     public readonly usage = new UsageSink()
@@ -736,6 +753,7 @@ export class Agent {
         }
 
         const result = await snapshotManager.rollbackToSnapshot(snapshotId)
+        this.fileGuard?.reset()
         this.conversation.truncateBeforeMessage(record.messageId!)
         await this.saveContext().catch(() => {
             // Intentionally swallowed: save context error

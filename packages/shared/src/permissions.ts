@@ -1,3 +1,5 @@
+import { readToolPaths } from './utils/tool-paths'
+
 export type PermissionTier = 'safe' | 'modifying' | 'destructive'
 
 export interface OperationClassification {
@@ -108,6 +110,8 @@ export function extractTargetPaths(toolCall: any): string[] {
             paths.push(input[key].trim())
         }
     }
+
+    if (input.paths) paths.push(...readToolPaths({ paths: input.paths }))
 
     if (toolCall.name === 'run_command' || toolCall.name === 'bash') {
         const cmd = (input.CommandLine || input.command || '').toString()

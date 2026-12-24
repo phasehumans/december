@@ -1,6 +1,6 @@
 import * as cp from 'node:child_process'
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 
 import {
     trackDetachedChildPid,
@@ -13,14 +13,25 @@ import {
     getCommandShellName,
     resolveCommandShell,
     setCommandShell,
+    shellArgs,
     spawnShellCommand,
 } from '../../src/bash-operations'
 
 const BASH = { path: '/bin/bash', name: 'bash' }
 
+// Windows: no process groups and other paths. multi-line-command.integration.test.ts has its checks
+const isWindows = process.platform === 'win32'
+
+const realChildProcess = { ...process.getBuiltinModule('node:child_process') }
+
 vi.mock('node:child_process', () => ({
     spawn: vi.fn(),
 }))
+
+// the mock is for the whole process: without this, the next test files get no real spawn
+afterAll(() => {
+    vi.mock('node:child_process', () => realChildProcess)
+})
 
 describe('bash-operations', () => {
     let mockChild: any
@@ -41,7 +52,7 @@ describe('bash-operations', () => {
         vi.spyOn(process, 'kill').mockImplementation(() => true)
     })
 
-    it('should track and untrack detached children', () => {
+    it.skipIf(isWindows)('should track and untrack detached children', () => {
         trackDetachedChildPid(111)
         trackDetachedChildPid(222)
         untrackDetachedChildPid(111)
@@ -52,7 +63,7 @@ describe('bash-operations', () => {
         expect(process.kill).not.toHaveBeenCalledWith(-111, 'SIGKILL')
     })
 
-    it('should fall back to regular kill if tree kill fails', () => {
+    it.skipIf(isWindows)('should fall back to regular kill if tree kill fails', () => {
         vi.spyOn(process, 'kill').mockImplementationOnce(() => {
             throw new Error('tree kill failed')
         })
@@ -61,46 +72,52 @@ describe('bash-operations', () => {
         expect(process.kill).toHaveBeenNthCalledWith(2, 999, 'SIGKILL')
     })
 
-    it('killProcessGroup terminates negative pid and falls back to positive pid', () => {
-        killProcessGroup(888)
-        expect(process.kill).toHaveBeenCalledWith(-888, 'SIGKILL')
+    it.skipIf(isWindows)(
+        'killProcessGroup terminates negative pid and falls back to positive pid',
+        () => {
+            killProcessGroup(888)
+            expect(process.kill).toHaveBeenCalledWith(-888, 'SIGKILL')
 
-        vi.spyOn(process, 'kill').mockImplementationOnce(() => {
-            throw new Error('group kill failed')
-        })
-        killProcessGroup(777)
-        expect(process.kill).toHaveBeenNthCalledWith(2, -777, 'SIGKILL')
-        expect(process.kill).toHaveBeenNthCalledWith(3, 777, 'SIGKILL')
-    })
-
-    it('createLocalBashOperations > exec runs the command as `<shell> -c <command>`', async () => {
-        const ops = createLocalBashOperations({ shell: BASH })
-
-        const execPromise = ops.exec('echo hello', '/mock/cwd', {
-            onData: vi.fn(),
-        })
-
-        // simulate child close
-        const onHandler = mockChild.on.mock.calls.find((c: any) => c[0] === 'close')[1]
-        onHandler(0)
-
-        const result = await execPromise
-        expect(result.exitCode).toBe(0)
-        expect(cp.spawn).toHaveBeenCalledWith(
-            '/bin/bash',
-            // no -l and no -i: not a login shell, no rc files
-            ['-c', 'echo hello'],
-            expect.objectContaining({
-                cwd: '/mock/cwd',
-                shell: false,
-                // own process group, so killProcessGroup stops what the command started
-                detached: process.platform !== 'win32',
-                env: process.env,
-                // stdin must not be an open pipe: rg and cat would wait on it forever
-                stdio: ['ignore', 'pipe', 'pipe'],
+            vi.spyOn(process, 'kill').mockImplementationOnce(() => {
+                throw new Error('group kill failed')
             })
-        )
-    })
+            killProcessGroup(777)
+            expect(process.kill).toHaveBeenNthCalledWith(2, -777, 'SIGKILL')
+            expect(process.kill).toHaveBeenNthCalledWith(3, 777, 'SIGKILL')
+        }
+    )
+
+    it.skipIf(isWindows)(
+        'createLocalBashOperations > exec runs the command as `<shell> -c <command>`',
+        async () => {
+            const ops = createLocalBashOperations({ shell: BASH })
+
+            const execPromise = ops.exec('echo hello', '/mock/cwd', {
+                onData: vi.fn(),
+            })
+
+            // simulate child close
+            const onHandler = mockChild.on.mock.calls.find((c: any) => c[0] === 'close')[1]
+            onHandler(0)
+
+            const result = await execPromise
+            expect(result.exitCode).toBe(0)
+            expect(cp.spawn).toHaveBeenCalledWith(
+                '/bin/bash',
+                // no -l and no -i: not a login shell, no rc files
+                ['-c', 'echo hello'],
+                expect.objectContaining({
+                    cwd: '/mock/cwd',
+                    shell: false,
+                    // own process group, so killProcessGroup stops what the command started
+                    detached: process.platform !== 'win32',
+                    env: process.env,
+                    // stdin must not be an open pipe: rg and cat would wait on it forever
+                    stdio: ['ignore', 'pipe', 'pipe'],
+                })
+            )
+        }
+    )
 
     it('createLocalBashOperations > exec keeps the old shell option when no shell is found', async () => {
         const ops = createLocalBashOperations({ shell: null })
@@ -122,7 +139,7 @@ describe('bash-operations', () => {
         )
     })
 
-    it('createLocalBashOperations > exec handles timeout', async () => {
+    it.skipIf(isWindows)('createLocalBashOperations > exec handles timeout', async () => {
         vi.useFakeTimers()
         const ops = createLocalBashOperations({ shell: BASH })
 
@@ -143,7 +160,7 @@ describe('bash-operations', () => {
         vi.useRealTimers()
     })
 
-    it('createLocalBashOperations > exec handles abort signal', async () => {
+    it.skipIf(isWindows)('createLocalBashOperations > exec handles abort signal', async () => {
         const ops = createLocalBashOperations({ shell: BASH })
         const abortController = new AbortController()
 
@@ -177,7 +194,7 @@ describe('bash-operations', () => {
             expect(shell).toEqual({ path: '/opt/homebrew/bin/bash', name: 'bash' })
         })
 
-        it('finds bash on PATH when $SHELL is another shell', () => {
+        it.skipIf(isWindows)('finds bash on PATH when $SHELL is another shell', () => {
             const shell = resolveCommandShell({
                 platform: 'linux',
                 env: { SHELL: '/usr/bin/zsh', PATH: '/nix/profile/bin:/usr/bin' },
@@ -254,13 +271,55 @@ describe('bash-operations', () => {
             ).toBeNull()
         })
 
-        it('keeps cmd.exe on Windows, even with a bash on PATH', () => {
-            const shell = resolveCommandShell({
-                platform: 'win32',
-                env: { SHELL: '/usr/bin/bash', PATH: '/usr/bin' },
-                isExecutable: () => true,
+        describe('on Windows', () => {
+            const POWERSHELL = String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+            const windows = (env: NodeJS.ProcessEnv, ...files: string[]) =>
+                resolveCommandShell({
+                    platform: 'win32',
+                    env: { SystemRoot: String.raw`C:\Windows`, ...env },
+                    isExecutable: only(POWERSHELL, ...files),
+                })
+
+            it('uses bin\\bash.exe of the git on PATH, from each folder git.exe can be in', () => {
+                const bash = String.raw`D:\Git\bin\bash.exe`
+                for (const dir of ['cmd', 'bin', String.raw`mingw64\bin`]) {
+                    const shell = windows(
+                        { PATH: String.raw`C:\Windows\System32;D:\Git` + `\\${dir}` },
+                        `D:\\Git\\${dir}\\git.exe`,
+                        String.raw`D:\Git\usr\bin\bash.exe`,
+                        bash
+                    )
+                    expect(shell).toEqual({ path: bash, name: 'bash' })
+                }
             })
-            expect(shell).toBeNull()
+
+            it('finds Git for Windows in its usual folder when PATH does not name it', () => {
+                const bash = String.raw`C:\Program Files\Git\bin\bash.exe`
+                expect(windows({ ProgramFiles: String.raw`C:\Program Files` }, bash)).toEqual({
+                    path: bash,
+                    name: 'bash',
+                })
+            })
+
+            it('does not take the bash.exe of WSL', () => {
+                const shell = windows(
+                    { PATH: String.raw`C:\Windows\System32` },
+                    String.raw`C:\Windows\System32\bash.exe`
+                )
+                expect(shell).toEqual({ path: POWERSHELL, name: 'powershell' })
+            })
+
+            it('prefers PowerShell 7 to Windows PowerShell when there is no git', () => {
+                const pwsh = String.raw`C:\Program Files\PowerShell\7\pwsh.exe`
+                const shell = windows({ Path: String.raw`C:\Program Files\PowerShell\7` }, pwsh)
+                expect(shell).toEqual({ path: pwsh, name: 'powershell' })
+            })
+
+            it('gives PowerShell the command with no profile', () => {
+                const args = shellArgs({ path: POWERSHELL, name: 'powershell' }, 'Get-Date')
+                expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-Command'])
+                expect(args[3]!.startsWith('Get-Date\n')).toBe(true)
+            })
         })
     })
 

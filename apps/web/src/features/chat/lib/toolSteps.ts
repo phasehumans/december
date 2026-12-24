@@ -87,7 +87,11 @@ const workspaceRelativePath = (path: string): string =>
 export const toolFilePath = (input: Record<string, any>): string =>
     workspaceRelativePath(
         String(
-            input.TargetFile ||
+            // read_file with several files (#698): the first one and how many more
+            (Array.isArray(input.paths) && input.paths.length > 0
+                ? `${input.paths[0]}${input.paths.length > 1 ? ` +${input.paths.length - 1}` : ''}`
+                : '') ||
+                input.TargetFile ||
                 input.AbsolutePath ||
                 input.filePath ||
                 input.filepath ||

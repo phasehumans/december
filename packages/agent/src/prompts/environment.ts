@@ -12,7 +12,7 @@ import path from 'node:path'
 export interface EnvironmentInfo {
     /** "linux", "macOS 15.1", "Ubuntu 24.04 (linux)" */
     platform?: string
-    /** the shell that runs the bash tool: "bash", "sh", "zsh", "cmd" */
+    /** the shell that runs the bash tool: "bash", "sh", "zsh", "powershell", "cmd" */
     shell?: string
     isGitRepo?: boolean
     /** `owner/name` of the repository the session was started on (cloud runs) */
@@ -76,12 +76,15 @@ const TREE_SKIP = new Set([
 
 /**
  * The search command the model must use. Rule: rg when it is there, else git grep in a
- * git repository, else grep. The prompt names one command, so the model does not guess.
+ * git repository (with the new files that are not tracked yet), else grep, or
+ * Select-String when the shell is PowerShell. The prompt names one command, so the model
+ * does not guess.
  */
 export function searchCommandFor(info: EnvironmentInfo): string | undefined {
     if (!info.tools) return undefined
     if (info.tools.includes('rg')) return 'rg'
-    if (info.isGitRepo && info.tools.includes('git')) return 'git grep -n'
+    if (info.isGitRepo && info.tools.includes('git')) return 'git grep -n --untracked'
+    if (info.shell === 'powershell') return 'Select-String'
     return 'grep -rn'
 }
 
@@ -90,6 +93,16 @@ export function formatEnvironmentBlock(workspaceDir: string, info?: EnvironmentI
     const lines: string[] = [`Working directory: ${workspaceDir}`]
     if (info?.platform) lines.push(`Platform: ${info.platform}`)
     if (info?.shell) lines.push(`Shell of the bash tool: ${info.shell}`)
+    if (info?.shell === 'powershell') {
+        lines.push(
+            'The bash tool runs PowerShell here (Git Bash is not installed): write PowerShell, not bash. Windows PowerShell has no `&&` and no `||`.'
+        )
+    }
+    if (info?.shell === 'bash' && info.platform?.startsWith('Windows')) {
+        lines.push(
+            'The bash tool runs Git Bash here. It prints paths as /c/folder: give the file tools C:/folder.'
+        )
+    }
     if (info?.isGitRepo !== undefined) {
         if (info.isGitRepo) {
             const facts = ['yes']
@@ -174,7 +187,7 @@ const run = (cwd: string, command: string, args: string[], timeoutMs = 1500): st
 function pathFolders(): string[] {
     const wsl = process.platform === 'linux' && /microsoft/i.test(os.release())
     const seen = new Set<string>()
-    for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    for (const dir of (process.env.PATH ?? process.env.Path ?? '').split(path.delimiter)) {
         if (!dir || seen.has(dir)) continue
         if (wsl && /^\/mnt\/[a-z]\//i.test(dir)) continue
         seen.add(dir)

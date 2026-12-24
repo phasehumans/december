@@ -1,3 +1,5 @@
+import { readToolPaths } from './utils/tool-paths'
+
 /**
  * Matching of allow and deny rules against tool calls, shared by the cli (rules in
  * config files) and cloud sessions (deny rules saved on the account, #632).
@@ -45,10 +47,20 @@ export function getPermissionTarget(toolCall: { name: string; input?: any }): st
     if (SHELL_TOOL_NAMES.has(toolCall.name)) {
         return String(input.CommandLine || input.command || toolCall.name).trim()
     }
+    if (input.paths) return `${toolCall.name}: ${readToolPaths(input).join(', ')}`
     for (const key of FILE_TARGET_KEYS) {
         if (input[key]) return `${toolCall.name}: ${input[key]}`
     }
     return toolCall.name
+}
+
+/** every target of a call: a read_file with several paths has one for each file */
+function getPermissionTargets(toolCall: { name: string; input?: any }): string[] {
+    const { paths } = parseInput(toolCall.input)
+    if (SHELL_TOOL_NAMES.has(toolCall.name) || !paths) {
+        return [getPermissionTarget(toolCall)]
+    }
+    return readToolPaths(toolCall.input).map((file) => `${toolCall.name}: ${file}`)
 }
 
 export function matchesRule(pattern: string, target: string): boolean {
@@ -59,16 +71,27 @@ export function matchesRule(pattern: string, target: string): boolean {
     return false
 }
 
-/** the first rule in `patterns` that matches the tool call, if any */
+/**
+ * The first rule in `patterns` that matches the tool call, if any. A call with several files
+ * matches when one of them does (deny rules); with `everyTarget` all of them must (allow).
+ */
 export function findMatchingRule(
     patterns: string[],
     toolCall: { name: string; input?: any },
-    options?: { allowBareShellName?: boolean }
+    options?: { allowBareShellName?: boolean; everyTarget?: boolean }
 ): string | undefined {
-    const target = getPermissionTarget(toolCall)
+    const targets = getPermissionTargets(toolCall)
     const isShell = SHELL_TOOL_NAMES.has(toolCall.name)
+    if (options?.everyTarget && targets.length > 1) {
+        const rules = targets.map((target) => patterns.find((p) => matchesRule(p, target)))
+        if (rules.every(Boolean)) return rules[0]
+    }
+    const matches = (pattern: string) =>
+        options?.everyTarget && targets.length > 1
+            ? false
+            : targets.some((target) => matchesRule(pattern, target))
     for (const pattern of patterns) {
-        if (matchesRule(pattern, target)) return pattern
+        if (matches(pattern)) return pattern
         // a rule naming the tool covers every call to it, except a bare shell tool
         // name in an allow list, which would approve any command
         if (pattern.trim() === toolCall.name && (!isShell || options?.allowBareShellName)) {

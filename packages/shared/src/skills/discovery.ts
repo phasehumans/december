@@ -184,16 +184,7 @@ export class SkillDiscoveryEngine {
     }
 
     private scanBuiltinSkills(map: Map<string, DiscoveredSkill>) {
-        // Antigravity builtin CLI skills
-        const antigravityBuiltin = path.join(
-            this.homeDir,
-            '.gemini',
-            'antigravity-cli',
-            'builtin',
-            'skills'
-        )
-        this.scanDirectoryForSkills(antigravityBuiltin, 'builtin', map)
-
+        // not ~/.gemini/antigravity-cli/builtin: those skills work in Antigravity only (#702)
         if (this.builtinDir && fs.existsSync(this.builtinDir)) {
             this.scanDirectoryForSkills(this.builtinDir, 'builtin', map)
         }

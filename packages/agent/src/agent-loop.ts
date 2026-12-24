@@ -32,7 +32,9 @@ import { estimateStoppedUsage, toUsageEvent, type UsageChunk } from './usage-sin
 import { isReadOnlyBashCall } from './utils/read-only-command'
 import { trimToolSchema } from './utils/schema-trimmer'
 import { toolImagesForModel } from './utils/tool-images'
+import { isStopCheckMessage } from './utils/verify-stop-check'
 
+import type { GuardTurn } from './utils/file-guard'
 import type {
     AgentEvent,
     AgentMessage,
@@ -401,6 +403,7 @@ export async function* runAgentLoop(
                 // Intentionally swallowed: Telemetry start session must not disrupt agent loop
             }
 
+            agent.isReadOnlyRun = Boolean(isReadOnly)
             eventQueue.push({ type: 'AgentStart' })
             await runOuterLoop(agent, eventQueue, abortController.signal as any, {
                 readOnly: isReadOnly,
@@ -1557,6 +1560,21 @@ async function executeToolCalls(
     }
 }
 
+/** the tools that return the output of a program */
+const COLORED_TOOLS = new Set(['bash', 'manage_task'])
+
+/** the message of the user that the file guard reads: not a note or a check of December */
+function guardTurnOf(messages: AgentMessage[]): GuardTurn {
+    const turn = messages.findLast(
+        (m) =>
+            m.role === 'user' &&
+            !m.isUI &&
+            !isStopCheckMessage(m.content) &&
+            !m.content.startsWith('<task-notification>')
+    )
+    return { id: turn?.id ?? turn, text: turn?.content ?? '' }
+}
+
 /**
  * What a failed tool call says to the model: the real error and nothing else. The old text
  * added "adjust your arguments" to every failure, also to a network error or a blocked
@@ -1569,7 +1587,10 @@ function toolResultMessage(r: {
     images?: ToolImage[]
 }): AgentMessage {
     const failed = Boolean(r.errorStr)
-    const content = failed ? r.errorStr!.trim() : r.resultStr || ''
+    const raw = failed ? r.errorStr!.trim() : r.resultStr || ''
+    // #702: colors cost tokens and say nothing to the model. The terminal still shows them,
+    // as it draws the event of the call. Other tools can return a file that has such codes
+    const content = COLORED_TOOLS.has(r.toolCall.name) ? util.stripVTControlCharacters(raw) : raw
     return {
         role: 'tool',
         content,
@@ -1640,7 +1661,12 @@ async function executeSingleTool(
     }
 
     if (agent.operations?.ui?.requestPermission) {
-        const hookRes = await agent.operations.ui.requestPermission(toolCall)
+        const { requestPermission } = agent.operations.ui
+        const hookRes = await agent.askPermission(async () =>
+            signal.aborted
+                ? { block: true, reason: 'the turn was stopped' }
+                : requestPermission(toolCall)
+        )
         if (hookRes?.block) {
             errorStr = `Tool execution blocked: ${hookRes.reason || (hookRes as any).error || 'No reason provided'}`
             const res = { toolCallId: toolCall.id, result: '', error: errorStr }
@@ -1676,6 +1702,14 @@ async function executeSingleTool(
             eventQueue.push({ type: 'ToolCallResult', result: res })
             return { toolCall, toolResult: res, resultStr: '', errorStr }
         }
+    }
+
+    const guardReason = agent.fileGuard?.before(toolCall, guardTurnOf(agent.messages))
+    if (guardReason) {
+        errorStr = `Tool execution blocked: ${guardReason}`
+        const res = { toolCallId: toolCall.id, result: '', error: errorStr }
+        eventQueue.push({ type: 'ToolCallResult', result: res })
+        return { toolCall, toolResult: res, resultStr: '', errorStr }
     }
 
     if (!tool) {
@@ -1732,6 +1766,8 @@ async function executeSingleTool(
             if (afterRes.error !== undefined) toolResult.error = afterRes.error
         }
     }
+    // after the hooks: a hook of the user can format the file that was just written
+    agent.fileGuard?.after(toolCall)
 
     try {
         agent.tracer?.recordToolExecution({

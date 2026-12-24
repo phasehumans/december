@@ -1,6 +1,8 @@
 import { Tool, truncateOutput, ToolExecuteContext } from '@december/shared'
 import { Type, Static } from '@sinclair/typebox'
 
+import { isSearchWithNoMatch } from './search-command'
+
 /** how long a command may run in the foreground before it moves to the background */
 export const BASH_DEFAULT_WAIT_SECONDS = 120
 export const BASH_MAX_WAIT_SECONDS = 600
@@ -11,7 +13,8 @@ export const BASH_MAX_OUTPUT_LINES = 2_000
 
 const bashSchema = Type.Object({
     command: Type.String({
-        description: 'The command to run. It runs in bash, in the working directory.',
+        description:
+            'The command to run. It runs in the working directory, in the shell that the environment block names (bash on most machines).',
     }),
     timeout: Type.Optional(
         Type.Number({
@@ -37,7 +40,7 @@ export function resolveBashWaitSeconds(timeout: unknown): number {
 
 export const BashTool: Tool<BashInput> = {
     name: 'bash',
-    description: `Run a shell command in bash. Use it to search (rg), list files, build, test, lint and run git. The result has the exit code when the command fails, and the start and the end of long output (the full text goes to a file that the result names). A command waits ${BASH_DEFAULT_WAIT_SECONDS} seconds by default: set timeout (up to ${BASH_MAX_WAIT_SECONDS}) for a long test run or install. A command that is still running when the wait ends moves to the background and keeps running: read it with manage_task. Set run_in_background for dev servers and watchers.`,
+    description: `Run a shell command. Use it to search (rg), list files, build, test, lint and run git. The result has the exit code when the command fails, and the start and the end of long output (the full text goes to a file that the result names). A command waits ${BASH_DEFAULT_WAIT_SECONDS} seconds by default: set timeout (up to ${BASH_MAX_WAIT_SECONDS}) for a long test run or install. A command that is still running when the wait ends moves to the background and keeps running: read it with manage_task. Set run_in_background for dev servers and watchers.`,
     inputSchema: bashSchema,
     prepareArguments: (args: any) => {
         if (!args || typeof args !== 'object') return args
@@ -70,6 +73,8 @@ export const BashTool: Tool<BashInput> = {
             return `Started in background as ${taskId}. You will be told when it finishes. Use manage_task with action "output" to read new output, or "kill" to stop it.`
         } else if (exitCode === null) {
             msg = `[Auto-Backgrounded] Task ID: ${taskId}. Command is still running in the background. You will be told when it finishes. Use manage_task with action "output" to read new output, or "kill" to stop it.\n`
+        } else if (isSearchWithNoMatch(command, exitCode, output)) {
+            return 'No matches found.'
         } else if (exitCode !== 0) {
             msg = `Command failed with exit code ${exitCode}:\n`
         }

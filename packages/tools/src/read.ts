@@ -1,14 +1,23 @@
-import { Tool, ToolExecuteContext, capLine } from '@december/shared'
+import { Tool, ToolExecuteContext, capLine, readToolPaths } from '@december/shared'
 import { Type, Static } from '@sinclair/typebox'
 
 /** what one read may return: the model pages through a longer file with startLine */
 export const MAX_READ_FILE_LINES = 2000
 export const MAX_READ_FILE_BYTES = 50 * 1024
+/** the files one call may name; they share the size of one read */
+export const MAX_READ_FILES = 20
 
 const readSchema = Type.Object({
-    path: Type.String({
-        description: 'Path of the file, absolute or relative to the working directory.',
-    }),
+    path: Type.Optional(
+        Type.String({
+            description: 'Path of the file, absolute or relative to the working directory.',
+        })
+    ),
+    paths: Type.Optional(
+        Type.Array(Type.String(), {
+            description: `For several files in one call, in place of path: up to ${MAX_READ_FILES} paths. startLine and endLine are not used.`,
+        })
+    ),
     startLine: Type.Optional(
         Type.Number({ description: 'First line to read, counted from 1. Default 1.' })
     ),
@@ -34,6 +43,12 @@ const toLineNumber = (value: unknown): number | undefined => {
 export function normalizeReadArguments(args: any): any {
     if (!args || typeof args !== 'object') return args
     const out = { ...args }
+    if (out.paths !== undefined) {
+        const all = readToolPaths(out)
+        delete out.paths
+        if (all.length > 1) return { paths: all }
+        if (all.length === 1) out.path = all[0]
+    }
     if (!out.path) out.path = out.filePath ?? out.file_path ?? out.file
     if (out.startLine === undefined) out.startLine = out.start_line ?? out.offset
     if (out.endLine === undefined) {
@@ -60,7 +75,12 @@ export interface ReadSlice {
  * The lines of a file that one read returns, each with its line number. The cut is by
  * lines and by bytes, and it always says which lines came back and how to get the rest.
  */
-export function formatFileSlice(content: string, startLine?: number, endLine?: number): string {
+export function formatFileSlice(
+    content: string,
+    startLine?: number,
+    endLine?: number,
+    maxBytes = MAX_READ_FILE_BYTES
+): string {
     if (content.length === 0) return '(the file is empty)'
     if (content.includes('\u0000')) {
         return `This is a binary file (${Buffer.byteLength(content, 'utf8')} bytes). read_file shows text files only.`
@@ -85,7 +105,7 @@ export function formatFileSlice(content: string, startLine?: number, endLine?: n
         if (out.length >= MAX_READ_FILE_LINES) break
         const row = `${n}\t${capLine(lines[n - 1]!)}`
         const size = Buffer.byteLength(row, 'utf8') + 1
-        if (out.length > 0 && bytes + size > MAX_READ_FILE_BYTES) {
+        if (out.length > 0 && bytes + size > maxBytes) {
             stoppedBySize = true
             break
         }
@@ -104,14 +124,41 @@ export function formatFileSlice(content: string, startLine?: number, endLine?: n
     return `${out.join('\n')}\n[Lines ${first} to ${last} of ${total}.${more}]`
 }
 
+/** several files, each under its path. A small file leaves its share to the ones after it */
+const readSeveral = async (paths: string[], context: ToolExecuteContext): Promise<string> => {
+    const wanted = paths.slice(0, MAX_READ_FILES)
+    const reads = await Promise.allSettled(
+        wanted.map((file) => context.operations.fs.readFile(file))
+    )
+    if (reads.every((read) => read.status === 'rejected')) {
+        return `Failed to read files: ${reads.map((read, i) => `${wanted[i]}: ${(read as PromiseRejectedResult).reason?.message}`).join('\n')}`
+    }
+    let bytesLeft = MAX_READ_FILE_BYTES
+    const parts = reads.map((read, i) => {
+        const share = Math.floor(bytesLeft / (reads.length - i))
+        const text =
+            read.status === 'fulfilled'
+                ? formatFileSlice(read.value, undefined, undefined, share)
+                : `Failed to read file: ${read.reason?.message}`
+        bytesLeft -= Math.min(share, Buffer.byteLength(text, 'utf8'))
+        return `==> ${wanted[i]} <==\n${text}`
+    })
+    const left = paths.slice(MAX_READ_FILES)
+    if (left.length > 0) {
+        parts.push(`[Not read, at most ${MAX_READ_FILES} files in one call: ${left.join(', ')}]`)
+    }
+    return parts.join('\n\n')
+}
+
 export const ReadFileTool: Tool<ReadFileInput> = {
     name: 'read_file',
-    description: `Read a text file. Returns up to ${MAX_READ_FILE_LINES} lines or ${MAX_READ_FILE_BYTES / 1024} KB in one call. Each line starts with its line number and a tab: these are not part of the file, so leave them out of oldText when you edit. When the file is longer, the last line says which lines you got and which startLine continues. Read a file before you edit it. Read the whole file when it fits: do not read it in small pieces.`,
+    description: `Read a text file, or several with paths. When you know which files you need, read them in one call. Returns up to ${MAX_READ_FILE_LINES} lines or ${MAX_READ_FILE_BYTES / 1024} KB in one call. Each line starts with its line number and a tab: these are not part of the file, so leave them out of oldText when you edit. When the file is longer, the last line says which lines you got and which startLine continues. Read a file before you edit it. Read the whole file when it fits: do not read it in small pieces.`,
     inputSchema: readSchema,
     prepareArguments: normalizeReadArguments,
     execute: async (input, context: ToolExecuteContext) => {
         try {
             const args = normalizeReadArguments(input) as ReadFileInput
+            if (args.paths) return await readSeveral(args.paths, context)
             const targetPath = args.path || ''
             if (!targetPath) {
                 return 'Error: The "path" argument is required.'

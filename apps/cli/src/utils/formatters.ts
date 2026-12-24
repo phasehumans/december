@@ -1,5 +1,7 @@
 import path from 'node:path'
 
+import { pathsLabel, readToolPaths } from '@december/shared'
+
 export function toRelativePath(filePath: string, cwd: string = process.cwd()): string {
     if (!filePath) return ''
     const trimmed = filePath.trim()
@@ -31,6 +33,7 @@ export function getToolSummary(name: string, inputStr: string): string {
             case 'read_file':
             case 'view_file': {
                 const rawPath =
+                    (args.paths && pathsLabel(readToolPaths(args))) ||
                     args.AbsolutePath ||
                     args.TargetFile ||
                     args.filePath ||

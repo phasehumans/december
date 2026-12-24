@@ -170,7 +170,7 @@ describe('Prompts & Model Specialization (Unit)', () => {
                 workspaceDir: '/repo',
                 environment: { isGitRepo: true, tools: ['git', 'node'] },
             })
-            expect(gitOnly).toContain('Search: rg is not installed. Use git grep -n.')
+            expect(gitOnly).toContain('Search: rg is not installed. Use git grep -n --untracked.')
             const bare = assembleSystemPrompt({
                 workspaceDir: '/repo',
                 environment: { isGitRepo: false, tools: ['node'] },

@@ -284,6 +284,13 @@ export async function runHeadlessTask(
             }
         }
 
+        const [{ addStopChecks }, { isAwaitedTask }, { taskManager: tasks }] = await Promise.all([
+            import('./stop-checks'),
+            import('./task-notifications'),
+            import('./task-manager'),
+        ])
+        addStopChecks(agent, () => tasks.getTasks().some(isAwaitedTask))
+
         // hooks.json: PreToolUse, PostToolUse, Stop, SessionStart, UserPromptSubmit
         const { setupUserHooks, appendHookContext } = await import('./utils/user-hooks-setup')
         const userHooks = await setupUserHooks(agent, {
