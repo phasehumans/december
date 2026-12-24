@@ -23,6 +23,7 @@ import {
 
 describe('models utils', () => {
     const testConfigDir = path.join(os.tmpdir(), `december-test-models-${Date.now()}`)
+    const previousConfigDir = process.env.DECEMBER_CONFIG_DIR
 
     beforeAll(() => {
         clearProviderModelsCache()
@@ -33,6 +34,9 @@ describe('models utils', () => {
     afterAll(() => {
         clearProviderModelsCache()
         fs.rmSync(testConfigDir, { recursive: true, force: true })
+        // the test files of one run share the env
+        if (previousConfigDir === undefined) delete process.env.DECEMBER_CONFIG_DIR
+        else process.env.DECEMBER_CONFIG_DIR = previousConfigDir
     })
     describe('getProviderModels', () => {
         it('returns anthropic models when provider is anthropic', () => {

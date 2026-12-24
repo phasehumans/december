@@ -49,7 +49,8 @@ describe('Worktree Management & Tools (Unit)', () => {
         expect(isRepo).toBe(true)
 
         const root = await getGitRoot(testRepoDir)
-        expect(root).toBe(fs.realpathSync(testRepoDir))
+        // native: on Windows it also turns a short name (RUNNER~1) into the long one git gives
+        expect(root).toBe(fs.realpathSync.native(testRepoDir))
 
         const nonRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'non-repo-'))
         expect(await isGitRepo(nonRepo)).toBe(false)

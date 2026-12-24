@@ -23,6 +23,8 @@ describe('Global Machine Root Configuration & Directory Resolution (Unit)', () =
         await fs.mkdir(mockHome, { recursive: true })
 
         delete process.env.DECEMBER_CONFIG_DIR
+        // set on GitHub's machines; it moves the legacy folder out of the home folder
+        delete process.env.XDG_CONFIG_HOME
         process.env.HOME = mockHome
         process.env.USERPROFILE = mockHome
     })

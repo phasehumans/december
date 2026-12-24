@@ -73,13 +73,13 @@ describe('loginViaDeviceCode', () => {
         expect(onCodeGenerated).toHaveBeenCalledWith('USER-123', 'https://mock.login/device')
         expect(openSpy).not.toHaveBeenCalled()
 
-        // Advance timer to trigger the first poll (1 second)
-        vi.advanceTimersByTime(1000)
-        await Promise.resolve()
-
-        // Advance timer to trigger the second poll (another 1 second)
-        vi.advanceTimersByTime(1000)
-        await Promise.resolve()
+        // Each poll sets the timer of the next one after its answer is read. How many promise
+        // steps that takes differs between bun versions, so advance until both polls ran
+        for (let i = 0; i < 100 && fetchMock.mock.calls.length < 3; i++) {
+            vi.advanceTimersByTime(1000)
+            for (let k = 0; k < 10; k++) await Promise.resolve()
+        }
+        expect(fetchMock).toHaveBeenCalledTimes(3)
 
         const result = await loginPromise
         expect(result).toEqual({
@@ -87,7 +87,6 @@ describe('loginViaDeviceCode', () => {
             email: 'device@example.com',
         })
 
-        expect(fetchMock).toHaveBeenCalledTimes(3)
         // Check code generation URL
         expect(fetchMock.mock.calls[0][0]).toBe('https://api.mock/api/v1/auth/device/code')
         // Check polling URL
