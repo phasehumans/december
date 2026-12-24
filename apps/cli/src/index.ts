@@ -296,7 +296,7 @@ async function main() {
             { FileSessionRepository },
             { getProviderConfig, loadConfig },
             { runHeadlessTask },
-            { localOperations, setActiveScopeDir },
+            { localOperations, resetRipgrepCheck, setActiveScopeDir },
             { instantiateProvider },
             { ensureValidModelForProvider, loadDailyModelDetails, modelOptionsFor },
             { getAskPrompt },
@@ -406,6 +406,9 @@ async function main() {
             })
         }
 
+        const { setupRipgrep } = await import('./utils/ripgrep')
+        void setupRipgrep({ onInstalled: resetRipgrepCheck })
+
         const harness = new AgentHarness({
             llm: llm,
             tools: effectiveTools,
@@ -471,7 +474,7 @@ async function main() {
             getHeaderAccount,
         },
         { suppressConsole },
-        { localOperations, setActiveScopeDir },
+        { localOperations, resetRipgrepCheck, setActiveScopeDir },
         { instantiateProvider },
         {
             ensureValidModelForProvider,
@@ -660,6 +663,9 @@ async function main() {
         .catch(() => {
             // Intentionally swallowed: ignore MCP config loading errors
         })
+
+    const { setupRipgrep } = await import('./utils/ripgrep')
+    void setupRipgrep({ onInstalled: resetRipgrepCheck })
 
     const harness = new AgentHarness({
         llm: llm,

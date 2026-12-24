@@ -22,6 +22,8 @@ december --model claude-opus-5
 
 If you pass a prompt, December runs it without the interactive session. By default it streams JSON events (NDJSON). Add `--print` to get plain text.
 
+December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`). If `rg` is not on your computer, December downloads it from GitHub on the first start (about 2 MB), checks the file, and keeps it in `~/.december/bin`. If the download fails, December searches with `git grep`.
+
 ## Global CLI Commands
 
 | Command                            | What it does                                                                                                         |

@@ -90,6 +90,11 @@ export function isRipgrepAvailable(): boolean {
     return Boolean(ripgrepAvailable)
 }
 
+/** rg was installed after the first search looked for it */
+export function resetRipgrepCheck(): void {
+    ripgrepAvailable = undefined
+}
+
 const MAX_STREAMED_SEARCH_LINES = 1000
 
 function streamRipgrepFind(
@@ -200,7 +205,8 @@ function streamRipgrepGrep(
         ;(rl as any).on('line', (line: string) => {
             const trimmed = line.trim()
             if (!trimmed) return
-            const colonIdx = trimmed.indexOf(':')
+            // not the colon of a Windows drive (C:\folder)
+            const colonIdx = trimmed.indexOf(':', /^[A-Za-z]:[\\/]/.test(trimmed) ? 2 : 0)
             if (colonIdx !== -1) {
                 const rawPath = trimmed.slice(0, colonIdx)
                 const rest = trimmed.slice(colonIdx)
