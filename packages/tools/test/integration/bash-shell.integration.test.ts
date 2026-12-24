@@ -33,6 +33,9 @@ const waitUntil = async (check: () => boolean, timeoutMs = 3_000): Promise<boole
     return check()
 }
 
+// Windows: no process groups and other paths. multi-line-command.integration.test.ts has its checks
+const isWindows = process.platform === 'win32'
+
 describe.skipIf(!hasBash)('the bash tool runs bash', () => {
     let dir: string
     const ops = createLocalBashOperations()
@@ -64,33 +67,39 @@ describe.skipIf(!hasBash)('the bash tool runs bash', () => {
         expect(res).toEqual({ exitCode: 0, output: 'hello\n' })
     })
 
-    test('the old /bin/sh path is kept for a machine with no shell found', async () => {
-        const sh = createLocalBashOperations({ shell: null })
-        const res = await sh.exec('echo plain', dir, { onData: () => {} })
-        expect(res).toEqual({ exitCode: 0, output: 'plain\n' })
-    })
+    test.skipIf(isWindows)(
+        'the old /bin/sh path is kept for a machine with no shell found',
+        async () => {
+            const sh = createLocalBashOperations({ shell: null })
+            const res = await sh.exec('echo plain', dir, { onData: () => {} })
+            expect(res).toEqual({ exitCode: 0, output: 'plain\n' })
+        }
+    )
 
-    test('runs in the given cwd with the given env, and is not a login shell', async () => {
-        const res = await run(
-            'pwd; echo "$MARK"; shopt -q login_shell && echo login || echo plain',
-            {
-                ...process.env,
-                MARK: 'from-env',
-            }
-        )
-        expect(res.exitCode).toBe(0)
-        const [cwd, mark, kind] = res.output.trim().split('\n')
-        expect(fs.realpathSync(cwd!)).toBe(fs.realpathSync(dir))
-        expect(mark).toBe('from-env')
-        expect(kind).toBe('plain')
-    })
+    test.skipIf(isWindows)(
+        'runs in the given cwd with the given env, and is not a login shell',
+        async () => {
+            const res = await run(
+                'pwd; echo "$MARK"; shopt -q login_shell && echo login || echo plain',
+                {
+                    ...process.env,
+                    MARK: 'from-env',
+                }
+            )
+            expect(res.exitCode).toBe(0)
+            const [cwd, mark, kind] = res.output.trim().split('\n')
+            expect(fs.realpathSync(cwd!)).toBe(fs.realpathSync(dir))
+            expect(mark).toBe('from-env')
+            expect(kind).toBe('plain')
+        }
+    )
 
     test('a failing command keeps its exit code and its stderr', async () => {
         const res = await run('echo oops >&2; exit 7')
         expect(res).toEqual({ exitCode: 7, output: 'oops\n' })
     })
 
-    test('an abort stops the whole process group', async () => {
+    test.skipIf(isWindows)('an abort stops the whole process group', async () => {
         const pidFile = path.join(dir, 'group.pid')
         const controller = new AbortController()
         // the shell and two children: all three share the group the shell leads
@@ -109,7 +118,7 @@ describe.skipIf(!hasBash)('the bash tool runs bash', () => {
         expect(await waitUntil(() => !isAlive(-pid))).toBe(true)
     })
 
-    test('killProcessGroup stops a command and what it started', async () => {
+    test.skipIf(isWindows)('killProcessGroup stops a command and what it started', async () => {
         const pidFile = path.join(dir, 'kill.pid')
         const pending = ops
             .exec(`echo $$ > ${pidFile}; sleep 30 & sleep 30 & wait`, dir, { onData: () => {} })

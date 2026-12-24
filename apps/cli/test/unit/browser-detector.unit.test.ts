@@ -11,6 +11,9 @@ import {
     resetChromePathCache,
 } from '../../src/utils/browser/detector'
 
+// Windows: files have no executable mode
+const isWindows = process.platform === 'win32'
+
 describe('Browser Detector (Unit)', () => {
     const originalEnv = { ...process.env }
     let tempDir: string
@@ -71,7 +74,7 @@ describe('Browser Detector (Unit)', () => {
         expect(detected).toBe(fakeChrome)
     })
 
-    test('ignores non-executable CHROME_PATH', async () => {
+    test.skipIf(isWindows)('ignores non-executable CHROME_PATH', async () => {
         const fakeChrome = path.join(tempDir, 'mock-chrome-not-exec')
         await fs.writeFile(fakeChrome, 'not executable', { mode: 0o644 })
 

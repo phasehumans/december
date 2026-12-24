@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { AGENT_GIT_EMAIL, AGENT_GIT_NAME } from '@december/shared'
+
 const execFileAsync = promisify(execFile)
 
 /** A folder with more new files than this is too big to copy into a snapshot each turn. */
@@ -285,7 +287,11 @@ export class SnapshotManager {
 
         // 3. Commit tree
         const prevRecord = this.records[this.records.length - 1]
-        const commitArgs = ['--git-dir', this.snapshotsDir, 'commit-tree']
+        // git refuses a commit with no name and email, and a new machine has none set
+        const commitArgs = [
+            ...['-c', `user.name=${AGENT_GIT_NAME}`, '-c', `user.email=${AGENT_GIT_EMAIL}`],
+            ...['--git-dir', this.snapshotsDir, 'commit-tree'],
+        ]
         if (prevRecord?.commitHash) {
             commitArgs.push('-p', prevRecord.commitHash)
         }

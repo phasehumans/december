@@ -10,6 +10,9 @@ import {
     forwardStaleBinary,
 } from '../src/utils/bin-discovery'
 
+// Windows: links need a right that users do not have, and a program is not a sh script
+const isWindows = process.platform === 'win32'
+
 describe('CLI Binary Discovery & Multi-Package-Manager Diagnostics (Unit)', () => {
     describe('inferManagerFromPath', () => {
         test('identifies bun manager from path', () => {
@@ -57,28 +60,31 @@ describe('CLI Binary Discovery & Multi-Package-Manager Diagnostics (Unit)', () =
     })
 
     describe('forwardStaleBinary', () => {
-        test('creates symlink pointing stale binary path to target binary', async () => {
-            const tmpDir = path.join(os.tmpdir(), `december-test-forward-${Date.now()}`)
-            await fs.mkdir(tmpDir, { recursive: true })
+        test.skipIf(isWindows)(
+            'creates symlink pointing stale binary path to target binary',
+            async () => {
+                const tmpDir = path.join(os.tmpdir(), `december-test-forward-${Date.now()}`)
+                await fs.mkdir(tmpDir, { recursive: true })
 
-            const targetBin = path.join(tmpDir, 'target-december')
-            const staleBin = path.join(tmpDir, 'stale-december')
+                const targetBin = path.join(tmpDir, 'target-december')
+                const staleBin = path.join(tmpDir, 'stale-december')
 
-            await fs.writeFile(targetBin, '#!/usr/bin/env node\nconsole.log("target")', {
-                mode: 0o755,
-            })
-            await fs.writeFile(staleBin, '#!/usr/bin/env node\nconsole.log("stale")', {
-                mode: 0o755,
-            })
+                await fs.writeFile(targetBin, '#!/usr/bin/env node\nconsole.log("target")', {
+                    mode: 0o755,
+                })
+                await fs.writeFile(staleBin, '#!/usr/bin/env node\nconsole.log("stale")', {
+                    mode: 0o755,
+                })
 
-            const res = await forwardStaleBinary(staleBin, targetBin)
-            expect(res.success).toBe(true)
+                const res = await forwardStaleBinary(staleBin, targetBin)
+                expect(res.success).toBe(true)
 
-            const realPath = await fs.realpath(staleBin)
-            expect(realPath).toBe(targetBin)
+                const realPath = await fs.realpath(staleBin)
+                expect(realPath).toBe(targetBin)
 
-            await fs.rm(tmpDir, { recursive: true, force: true })
-        })
+                await fs.rm(tmpDir, { recursive: true, force: true })
+            }
+        )
     })
 
     describe('isEligibleBinaryPath', () => {
@@ -95,39 +101,31 @@ describe('CLI Binary Discovery & Multi-Package-Manager Diagnostics (Unit)', () =
     })
 
     describe('resolveAndCleanStaleBinaries', () => {
-        test('skips source development files and cleans stale binaries', async () => {
-            const { resolveAndCleanStaleBinaries } = await import('../src/utils/bin-discovery')
-            const tmpDir = path.join(os.tmpdir(), `december-test-clean-${Date.now()}`)
-            await fs.mkdir(tmpDir, { recursive: true })
+        test.skipIf(isWindows)(
+            'skips source development files and cleans stale binaries',
+            async () => {
+                const { resolveAndCleanStaleBinaries } = await import('../src/utils/bin-discovery')
+                const tmpDir = path.join(os.tmpdir(), `december-test-clean-${Date.now()}`)
+                await fs.mkdir(tmpDir, { recursive: true })
 
-            const bin1Dir = path.join(tmpDir, 'bin1')
-            const bin2Dir = path.join(tmpDir, 'bin2')
-            await fs.mkdir(bin1Dir, { recursive: true })
-            await fs.mkdir(bin2Dir, { recursive: true })
+                const bin1Dir = path.join(tmpDir, 'bin1')
+                const bin2Dir = path.join(tmpDir, 'bin2')
+                await fs.mkdir(bin1Dir, { recursive: true })
+                await fs.mkdir(bin2Dir, { recursive: true })
 
-            const primaryBin = path.join(bin1Dir, 'december')
-            const staleBin = path.join(bin2Dir, 'december')
-            const sourceFile = path.join(tmpDir, 'src-index.ts')
+                const primaryBin = path.join(bin1Dir, 'december')
+                const staleBin = path.join(bin2Dir, 'december')
+                const sourceFile = path.join(tmpDir, 'src-index.ts')
 
-            await fs.writeFile(primaryBin, '#!/usr/bin/env node\nconsole.log("primary")', {
-                mode: 0o755,
-            })
-            await fs.writeFile(staleBin, '#!/usr/bin/env node\nconsole.log("stale")', {
-                mode: 0o755,
-            })
-            await fs.writeFile(sourceFile, 'console.log("source code")', { mode: 0o644 })
+                await fs.writeFile(primaryBin, '#!/usr/bin/env node\nconsole.log("primary")', {
+                    mode: 0o755,
+                })
+                await fs.writeFile(staleBin, '#!/usr/bin/env node\nconsole.log("stale")', {
+                    mode: 0o755,
+                })
+                await fs.writeFile(sourceFile, 'console.log("source code")', { mode: 0o644 })
 
-            const res = await resolveAndCleanStaleBinaries(
-                {
-                    path: primaryBin,
-                    realPath: primaryBin,
-                    manager: 'bun',
-                    version: '0.3.25',
-                    isSymlink: false,
-                    isActive: true,
-                    isShadowed: false,
-                },
-                [
+                const res = await resolveAndCleanStaleBinaries(
                     {
                         path: primaryBin,
                         realPath: primaryBin,
@@ -137,34 +135,45 @@ describe('CLI Binary Discovery & Multi-Package-Manager Diagnostics (Unit)', () =
                         isActive: true,
                         isShadowed: false,
                     },
-                    {
-                        path: staleBin,
-                        realPath: staleBin,
-                        manager: 'npm',
-                        version: '0.3.20',
-                        isSymlink: false,
-                        isActive: false,
-                        isShadowed: true,
-                    },
-                    {
-                        path: sourceFile,
-                        realPath: sourceFile,
-                        manager: 'source',
-                        version: '0.3.25',
-                        isSymlink: false,
-                        isActive: false,
-                        isShadowed: true,
-                    },
-                ]
-            )
+                    [
+                        {
+                            path: primaryBin,
+                            realPath: primaryBin,
+                            manager: 'bun',
+                            version: '0.3.25',
+                            isSymlink: false,
+                            isActive: true,
+                            isShadowed: false,
+                        },
+                        {
+                            path: staleBin,
+                            realPath: staleBin,
+                            manager: 'npm',
+                            version: '0.3.20',
+                            isSymlink: false,
+                            isActive: false,
+                            isShadowed: true,
+                        },
+                        {
+                            path: sourceFile,
+                            realPath: sourceFile,
+                            manager: 'source',
+                            version: '0.3.25',
+                            isSymlink: false,
+                            isActive: false,
+                            isShadowed: true,
+                        },
+                    ]
+                )
 
-            expect(res.cleanedOrForwarded).toContain(staleBin)
-            expect(res.cleanedOrForwarded).not.toContain(sourceFile)
-            const sourceContent = await fs.readFile(sourceFile, 'utf-8')
-            expect(sourceContent).toBe('console.log("source code")')
+                expect(res.cleanedOrForwarded).toContain(staleBin)
+                expect(res.cleanedOrForwarded).not.toContain(sourceFile)
+                const sourceContent = await fs.readFile(sourceFile, 'utf-8')
+                expect(sourceContent).toBe('console.log("source code")')
 
-            await fs.rm(tmpDir, { recursive: true, force: true })
-        })
+                await fs.rm(tmpDir, { recursive: true, force: true })
+            }
+        )
     })
 
     describe('safe cleanup rules', () => {
@@ -221,7 +230,7 @@ describe('CLI Binary Discovery & Multi-Package-Manager Diagnostics (Unit)', () =
     })
 
     describe('findActivePathBinary', () => {
-        test('returns the first december on PATH with its version', async () => {
+        test.skipIf(isWindows)('returns the first december on PATH with its version', async () => {
             const { findActivePathBinary } = await import('../src/utils/bin-discovery')
             const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dec-path-test-'))
             const first = path.join(tmpDir, 'first')

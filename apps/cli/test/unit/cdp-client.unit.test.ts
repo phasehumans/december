@@ -6,6 +6,9 @@ import { describe, expect, test, beforeAll, afterAll } from 'bun:test'
 
 import { CdpBrowserSession } from '../../src/utils/browser/cdp-client'
 
+// Windows: the fake Chrome is a sh script
+const isWindows = process.platform === 'win32'
+
 describe('CdpBrowserSession (Unit)', () => {
     let mockWsServer: any
     let serverPort: number
@@ -169,53 +172,56 @@ describe('CdpBrowserSession (Unit)', () => {
         }
     })
 
-    test('launches session, connects via WebSocket, and attaches to target', async () => {
-        const session = new CdpBrowserSession({
-            chromePath: mockChromeScript,
-            timeoutMs: 5000,
-        })
+    test.skipIf(isWindows)(
+        'launches session, connects via WebSocket, and attaches to target',
+        async () => {
+            const session = new CdpBrowserSession({
+                chromePath: mockChromeScript,
+                timeoutMs: 5000,
+            })
 
-        await session.launch()
+            await session.launch()
 
-        // Verify navigation and captured events
-        const nav = await session.navigate('http://localhost:3000', 3000)
-        expect(nav.text).toBe('Mock Rendered Client Page Content')
-        expect(nav.consoleErrors.length).toBeGreaterThan(0)
-        expect(nav.consoleErrors[0]).toContain('Cannot read properties of undefined')
-        expect(nav.consoleErrors[1]).toContain('Failed to load user profile')
-        expect(nav.networkErrors.length).toBeGreaterThan(0)
-        expect(nav.networkErrors[0]).toContain('HTTP 500 Internal Server Error')
+            // Verify navigation and captured events
+            const nav = await session.navigate('http://localhost:3000', 3000)
+            expect(nav.text).toBe('Mock Rendered Client Page Content')
+            expect(nav.consoleErrors.length).toBeGreaterThan(0)
+            expect(nav.consoleErrors[0]).toContain('Cannot read properties of undefined')
+            expect(nav.consoleErrors[1]).toContain('Failed to load user profile')
+            expect(nav.networkErrors.length).toBeGreaterThan(0)
+            expect(nav.networkErrors[0]).toContain('HTTP 500 Internal Server Error')
 
-        // Verify click action
-        const clickRes = await session.click('button#submit')
-        expect(clickRes.success).toBe(true)
-        expect(clickRes.output).toContain('Clicked <BUTTON>')
+            // Verify click action
+            const clickRes = await session.click('button#submit')
+            expect(clickRes.success).toBe(true)
+            expect(clickRes.output).toContain('Clicked <BUTTON>')
 
-        // Verify type action
-        const typeRes = await session.type('input#name', 'Test User')
-        expect(typeRes.success).toBe(true)
-        expect(typeRes.output).toContain('Typed "Test User"')
+            // Verify type action
+            const typeRes = await session.type('input#name', 'Test User')
+            expect(typeRes.success).toBe(true)
+            expect(typeRes.output).toContain('Typed "Test User"')
 
-        // Verify screenshot action
-        const shotRes = await session.screenshot(false)
-        expect(shotRes.success).toBe(true)
-        expect(shotRes.screenshotPath).toBeDefined()
-        expect(shotRes.screenshotBase64).toBeDefined()
-        if (shotRes.screenshotPath) {
-            const exists = await fs
-                .stat(shotRes.screenshotPath)
-                .then(() => true)
-                .catch(() => false)
-            expect(exists).toBe(true)
-            await fs.rm(shotRes.screenshotPath, { force: true })
+            // Verify screenshot action
+            const shotRes = await session.screenshot(false)
+            expect(shotRes.success).toBe(true)
+            expect(shotRes.screenshotPath).toBeDefined()
+            expect(shotRes.screenshotBase64).toBeDefined()
+            if (shotRes.screenshotPath) {
+                const exists = await fs
+                    .stat(shotRes.screenshotPath)
+                    .then(() => true)
+                    .catch(() => false)
+                expect(exists).toBe(true)
+                await fs.rm(shotRes.screenshotPath, { force: true })
+            }
+
+            // Verify getConsoleErrors
+            const errors = await session.getConsoleErrors()
+            expect(errors.consoleErrors.length).toBe(2)
+            expect(errors.networkErrors.length).toBe(1)
+
+            // Close session cleanly
+            await session.close()
         }
-
-        // Verify getConsoleErrors
-        const errors = await session.getConsoleErrors()
-        expect(errors.consoleErrors.length).toBe(2)
-        expect(errors.networkErrors.length).toBe(1)
-
-        // Close session cleanly
-        await session.close()
-    })
+    )
 })

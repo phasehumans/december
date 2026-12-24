@@ -16,6 +16,7 @@ describe('runHeadlessTask', () => {
     beforeEach(() => {
         mockRunAgentLoop.mockClear()
         mockAgent = {
+            messages: [],
             operations: { ui: {} },
             steer: mock(),
         }
@@ -717,7 +718,7 @@ describe('runHeadlessTask', () => {
             setTimeout(() => {
                 taskManager.appendOutput(task.id, 'built in 4s\n')
                 taskManager.markCompleted(task.id, 0)
-            }, 80)
+            }, 400)
 
             const { result, stdoutData, elapsed } = await run(5_000)
             expect(result.success).toBe(true)

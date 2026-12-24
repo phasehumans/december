@@ -23,6 +23,26 @@ describe('SnapshotManager (Unit)', () => {
         setSnapshotManager(null)
     })
 
+    it('works on a machine where git has no name and email', async () => {
+        const env = {
+            GIT_CONFIG_GLOBAL: path.join(tempDir, 'no-config'),
+            GIT_CONFIG_COUNT: '1',
+            GIT_CONFIG_KEY_0: 'user.useConfigOnly',
+            GIT_CONFIG_VALUE_0: 'true',
+        }
+        try {
+            Object.assign(process.env, env)
+            await fs.writeFile(path.join(tempDir, 'a.txt'), 'one')
+            const manager = new SnapshotManager(tempDir)
+            await manager.init()
+            expect((await manager.createSnapshot({ turnIndex: 1 }))?.commitHash).toMatch(
+                /^[0-9a-f]{40}/
+            )
+        } finally {
+            for (const key of Object.keys(env)) delete process.env[key]
+        }
+    })
+
     it('should initialize shadow git repository and exclude configuration', async () => {
         const manager = new SnapshotManager(tempDir)
         await manager.init()
@@ -246,7 +266,11 @@ describe('SnapshotManager (Unit)', () => {
         await manager.createSnapshot({ turnIndex: 1 })
 
         await fs.writeFile(file, 'edited', 'utf8')
-        const added = path.join(tempDir, 'naïve *.txt')
+        const added = path.join(
+            tempDir,
+            // no Windows file name has a star
+            process.platform === 'win32' ? 'naïve x.txt' : 'naïve *.txt'
+        )
         await fs.writeFile(added, 'new', 'utf8')
 
         const result = await manager.rollbackToTurn(1)

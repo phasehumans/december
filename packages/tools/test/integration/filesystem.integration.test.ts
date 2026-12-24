@@ -1,6 +1,6 @@
 import { mkdtemp, rm, writeFile as fsWriteFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 
 import { describe, expect, test, beforeEach, afterEach } from 'bun:test'
 
@@ -20,17 +20,17 @@ describe('Filesystem Tools Integration', () => {
         context = createMockContext()
         context.operations.env.cwd = () => testDir
         context.operations.fs.readFile = async (p: string) => {
-            const fullPath = p.startsWith('/') ? p : join(testDir, p)
+            const fullPath = isAbsolute(p) ? p : join(testDir, p)
             return await Bun.file(fullPath).text()
         }
         context.operations.fs.writeFile = async (p: string, content: string) => {
-            const fullPath = p.startsWith('/') ? p : join(testDir, p)
-            const parentDir = fullPath.substring(0, fullPath.lastIndexOf('/'))
+            const fullPath = isAbsolute(p) ? p : join(testDir, p)
+            const parentDir = dirname(fullPath)
             await mkdir(parentDir, { recursive: true })
             await fsWriteFile(fullPath, content, 'utf-8')
         }
         context.operations.fs.readdir = async (p: string) => {
-            const fullPath = p.startsWith('/') ? p : join(testDir, p)
+            const fullPath = isAbsolute(p) ? p : join(testDir, p)
             const { readdir } = await import('node:fs/promises')
             return await readdir(fullPath)
         }

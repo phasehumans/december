@@ -2,7 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test'
+
+// each test starts the cli, which takes seconds on a busy machine
+setDefaultTimeout(30_000)
 
 describe('UNIX Pipe and Quiet Print Mode (Integration)', () => {
     let mockServer: any

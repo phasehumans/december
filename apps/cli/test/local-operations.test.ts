@@ -16,9 +16,17 @@ import {
     mock,
 } from 'bun:test'
 
-import { DEFAULT_BG_TIMEOUT_MS, exitCodeOf, localOperations } from '../src/local-operations'
+import {
+    DEFAULT_BG_TIMEOUT_MS,
+    exitCodeOf,
+    localOperations,
+    streamFallbackGrep,
+} from '../src/local-operations'
 import { taskManager } from '../src/task-manager'
 import { browserRunner } from '../src/utils/browser/browser-runner'
+
+// Windows: no process groups or signals. packages/tools checks the stop there
+const isWindows = process.platform === 'win32'
 
 describe('local-operations', () => {
     describe('bash task management', () => {
@@ -183,19 +191,22 @@ describe('local-operations', () => {
             expect(killed).toBe(true)
         })
 
-        test('killTask terminates process group when pid is present', async () => {
-            const killSpy = spyOn(process, 'kill').mockImplementation((() => true) as any)
-            const mockCp = {
-                pid: 54321,
-                kill: () => true,
-            } as any
-            const task = taskManager.addTask('echo hello', mockCp)
+        test.skipIf(isWindows)(
+            'killTask terminates process group when pid is present',
+            async () => {
+                const killSpy = spyOn(process, 'kill').mockImplementation((() => true) as any)
+                const mockCp = {
+                    pid: 54321,
+                    kill: () => true,
+                } as any
+                const task = taskManager.addTask('echo hello', mockCp)
 
-            const res = await (localOperations.bash as any).killTask(task.id)
-            expect(res).toBe(true)
-            expect(killSpy).toHaveBeenCalledWith(-54321, 'SIGKILL')
-            killSpy.mockRestore()
-        })
+                const res = await (localOperations.bash as any).killTask(task.id)
+                expect(res).toBe(true)
+                expect(killSpy).toHaveBeenCalledWith(-54321, 'SIGKILL')
+                killSpy.mockRestore()
+            }
+        )
     })
 
     // T1 and T2: the shell of the bash tool, its wait, and what Esc stops
@@ -283,31 +294,34 @@ describe('local-operations', () => {
             expect(taskManager.getTasks().length).toBe(before)
         })
 
-        test('an interrupted turn stops a foreground command and its children', async () => {
-            const pidFile = path.join(dir, 'fg.pid')
-            const controller = new AbortController()
-            const before = taskManager.getTasks().length
-            const pending = localOperations.bash.exec(
-                `echo $$ > ${pidFile}; echo started; sleep 30 & sleep 30 & wait`,
-                dir,
-                { waitMsBeforeAsync: 60_000, signal: controller.signal } as any
-            )
-            const pid = await readPid(pidFile)
-            expect(isAlive(-pid)).toBe(true)
+        test.skipIf(isWindows)(
+            'an interrupted turn stops a foreground command and its children',
+            async () => {
+                const pidFile = path.join(dir, 'fg.pid')
+                const controller = new AbortController()
+                const before = taskManager.getTasks().length
+                const pending = localOperations.bash.exec(
+                    `echo $$ > ${pidFile}; echo started; sleep 30 & sleep 30 & wait`,
+                    dir,
+                    { waitMsBeforeAsync: 60_000, signal: controller.signal } as any
+                )
+                const pid = await readPid(pidFile)
+                expect(isAlive(-pid)).toBe(true)
 
-            const start = performance.now()
-            controller.abort()
-            const res = await pending
-            expect(performance.now() - start).toBeLessThan(2_000)
-            // not null: a null code would tell the model the command still runs
-            expect(res.exitCode).toBe(137)
-            expect(res.taskId).toBeUndefined()
-            expect(res.output).toContain('started')
-            expect(res.output).toContain('[Stopped: the turn was interrupted.]')
-            expect(taskManager.getTasks().length).toBe(before)
-            expect(taskManager.hasForeground()).toBe(false)
-            expect(await waitUntil(() => !isAlive(-pid))).toBe(true)
-        })
+                const start = performance.now()
+                controller.abort()
+                const res = await pending
+                expect(performance.now() - start).toBeLessThan(2_000)
+                // not null: a null code would tell the model the command still runs
+                expect(res.exitCode).toBe(137)
+                expect(res.taskId).toBeUndefined()
+                expect(res.output).toContain('started')
+                expect(res.output).toContain('[Stopped: the turn was interrupted.]')
+                expect(taskManager.getTasks().length).toBe(before)
+                expect(taskManager.hasForeground()).toBe(false)
+                expect(await waitUntil(() => !isAlive(-pid))).toBe(true)
+            }
+        )
 
         test('a signal that is already aborted stops the command at once', async () => {
             const controller = new AbortController()
@@ -322,26 +336,29 @@ describe('local-operations', () => {
             expect(res.taskId).toBeUndefined()
         })
 
-        test('an interrupted turn does not stop a command that moved to the background', async () => {
-            const controller = new AbortController()
-            const res = await localOperations.bash.exec('sleep 30 & sleep 30 & wait', dir, {
-                waitMsBeforeAsync: 100,
-                signal: controller.signal,
-            } as any)
-            expect(res.exitCode).toBeNull()
-            const task = taskManager.getTask(res.taskId!)!
-            const pid = task.pid!
+        test.skipIf(isWindows)(
+            'an interrupted turn does not stop a command that moved to the background',
+            async () => {
+                const controller = new AbortController()
+                const res = await localOperations.bash.exec('sleep 30 & sleep 30 & wait', dir, {
+                    waitMsBeforeAsync: 100,
+                    signal: controller.signal,
+                } as any)
+                expect(res.exitCode).toBeNull()
+                const task = taskManager.getTask(res.taskId!)!
+                const pid = task.pid!
 
-            controller.abort()
-            await new Promise((r) => setTimeout(r, 200))
-            expect(task.status).toBe('running')
-            expect(isAlive(-pid)).toBe(true)
+                controller.abort()
+                await new Promise((r) => setTimeout(r, 200))
+                expect(task.status).toBe('running')
+                expect(isAlive(-pid)).toBe(true)
 
-            // /tasks and manage_task still stop it, with everything it started
-            expect(taskManager.killTask(task.id, 'agent')).toBe(true)
-            expect(task.status).toBe('killed')
-            expect(await waitUntil(() => !isAlive(-pid))).toBe(true)
-        })
+                // /tasks and manage_task still stop it, with everything it started
+                expect(taskManager.killTask(task.id, 'agent')).toBe(true)
+                expect(task.status).toBe('killed')
+                expect(await waitUntil(() => !isAlive(-pid))).toBe(true)
+            }
+        )
 
         test('run_in_background is not stopped by an interrupt either', async () => {
             const controller = new AbortController()
@@ -357,15 +374,18 @@ describe('local-operations', () => {
             taskManager.killTask(task.id, 'agent')
         })
 
-        test('a foreground command that a signal ends has an exit code, not null', async () => {
-            const res = await localOperations.bash.exec('echo before; kill -KILL $$', dir, {
-                waitMsBeforeAsync: 5_000,
-            } as any)
-            expect(res.exitCode).toBe(137)
-            expect(res.taskId).toBeUndefined()
-            expect(res.output).toContain('before')
-            expect(res.output).not.toContain('[Stopped')
-        })
+        test.skipIf(isWindows)(
+            'a foreground command that a signal ends has an exit code, not null',
+            async () => {
+                const res = await localOperations.bash.exec('echo before; kill -KILL $$', dir, {
+                    waitMsBeforeAsync: 5_000,
+                } as any)
+                expect(res.exitCode).toBe(137)
+                expect(res.taskId).toBeUndefined()
+                expect(res.output).toContain('before')
+                expect(res.output).not.toContain('[Stopped')
+            }
+        )
 
         test('a kill timeout stops a foreground command and says so', async () => {
             const res = await localOperations.bash.exec('sleep 30', dir, {
@@ -485,6 +505,23 @@ describe('local-operations', () => {
         test('grep handles empty matches gracefully (exit code 1)', async () => {
             const res = await localOperations.search.grep(testDir, 'missing_string_XYZ')
             expect(res).toBe('')
+        })
+
+        test('grep without ripgrep finds files git does not track, in any folder', async () => {
+            const dir = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'december-grep-'))
+            nodeFs.writeFileSync(path.join(dir, 'a.ts'), 'const freshName = 1\n')
+            try {
+                expect(await streamFallbackGrep(dir, 'fresh(Name|Other)', [], dir)).toContain(
+                    'a.ts:1:'
+                )
+                const one = path.join(dir, 'a.ts')
+                expect(await streamFallbackGrep(one, 'freshName', [], os.tmpdir())).toContain(
+                    `${path.join(path.basename(dir), 'a.ts')}:1:`
+                )
+                expect(await streamFallbackGrep(dir, '-missing', [], dir)).toBe('')
+            } finally {
+                nodeFs.rmSync(dir, { recursive: true, force: true })
+            }
         })
 
         test('grep throws on other errors', async () => {

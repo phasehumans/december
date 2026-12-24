@@ -46,6 +46,80 @@ jobs:
                   bun test apps/cli/test/models.test.ts packages/providers/test/unit packages/providers/test/integration
                   bun test packages/providers/test/isolated
 
+    tests:
+        name: Tests (${{ matrix.suite }})
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                suite: [packages/tools, packages/agent, apps/cli]
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+
+            - name: Install ripgrep
+              run: sudo apt-get update && sudo apt-get install -y ripgrep
+
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+
+            - name: Generate Prisma Client
+              run: bun db:generate
+
+            # one test starts the built cli
+            - name: Build the CLI
+              if: matrix.suite == 'apps/cli'
+              working-directory: apps/cli
+              run: bun run build
+
+            - name: Run tests
+              working-directory: ${{ matrix.suite }}
+              run: bun run test
+
+    tests-windows:
+        name: Tests (Windows, ${{ matrix.suite }})
+        runs-on: windows-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                suite: [packages/tools, packages/agent, apps/cli]
+
+        steps:
+            # some tests compare the lines of files in the repository
+            - name: Keep line endings
+              run: git config --global core.autocrlf false
+
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+
+            - name: Generate Prisma Client
+              run: bun db:generate
+
+            # one test starts the built cli
+            - name: Build the CLI
+              if: matrix.suite == 'apps/cli'
+              working-directory: apps/cli
+              run: bun run build
+
+            # git and new processes are slow on Windows
+            - name: Run tests
+              working-directory: ${{ matrix.suite }}
+              run: bun test --timeout 30000
+
     gitleaks:
         name: Secret Scan
         runs-on: ubuntu-latest

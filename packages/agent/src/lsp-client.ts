@@ -34,6 +34,17 @@ const SYMBOL_KINDS: Record<number, string> = {
     26: 'typeParameter',
 }
 
+/** Windows cannot start a script or the `.bin` file of npm: node, or the shell, does it */
+const lspCommand = (bin: string, platform: NodeJS.Platform = process.platform) => {
+    if (platform !== 'win32') return { command: bin, args: ['--stdio'], shell: false }
+    if (/\.[cm]?js$/.test(bin)) return { command: 'node', args: [bin, '--stdio'], shell: false }
+    return { command: `"${bin}"`, args: ['--stdio'], shell: true }
+}
+
+/** The server writes the drive of Windows as `c%3A`, the paths of the tools have `C:` */
+const uriToPath = (uri: string): string =>
+    fileURLToPath(uri).replace(/^[a-z]:/, (drive) => drive.toUpperCase())
+
 export interface LspClientOptions {
     workspaceRoot: string
     binaryPath?: string
@@ -90,6 +101,7 @@ export class LspClient {
                     path.join(dir, 'node_modules/.bin/typescript-language-server'),
                     path.join(dir, 'node_modules/typescript-language-server/lib/cli.mjs'),
                 ]
+                if (process.platform === 'win32') candidates.reverse()
                 for (const candidate of candidates) {
                     if (fs.existsSync(candidate)) return candidate
                 }
@@ -103,10 +115,11 @@ export class LspClient {
     }
 
     private async initInternal(): Promise<void> {
-        const bin = this.findBinary()
+        const { command, args, shell } = lspCommand(this.findBinary())
 
-        this.child = spawn(bin, ['--stdio'], {
+        this.child = spawn(command, args, {
             cwd: this.workspaceRoot,
+            shell,
             env: { ...process.env },
             stdio: ['pipe', 'pipe', 'pipe'],
         })
@@ -133,6 +146,9 @@ export class LspClient {
             processId: process.pid,
             rootUri,
             rootPath: this.workspaceRoot,
+            // the syntax server answers while the project loads, and knows no other file:
+            // a definition then stops at the import
+            initializationOptions: { tsserver: { useSyntaxServer: 'never' } },
             capabilities: {
                 textDocument: {
                     definition: { dynamicRegistration: false, linkSupport: true },
@@ -200,7 +216,7 @@ export class LspClient {
         if (!params || !params.uri || !Array.isArray(params.diagnostics)) return
 
         const uri = params.uri as string
-        const filePath = fileURLToPath(uri)
+        const filePath = uriToPath(uri)
         const items: DiagnosticItem[] = params.diagnostics.map((d: any) => {
             const sevNum = d.severity ?? 1
             const severity: 'error' | 'warning' | 'info' =
@@ -216,7 +232,7 @@ export class LspClient {
             }
         })
 
-        this.diagnosticsByUri.set(uri, items)
+        this.diagnosticsByUri.set(pathToFileURL(filePath).toString(), items)
     }
 
     public sendRequest<T = any>(method: string, params: any): Promise<T> {
@@ -312,7 +328,7 @@ export class LspClient {
                 if (!targetUri) continue
 
                 const targetRange = loc.targetSelectionRange || loc.targetRange || loc.range
-                const targetFilePath = fileURLToPath(targetUri)
+                const targetFilePath = uriToPath(targetUri)
 
                 locations.push({
                     filePath: targetFilePath,
@@ -381,7 +397,7 @@ export class LspClient {
 
         for (const loc of raw) {
             if (!loc.uri) continue
-            const targetFilePath = fileURLToPath(loc.uri)
+            const targetFilePath = uriToPath(loc.uri)
 
             locations.push({
                 filePath: targetFilePath,
@@ -462,8 +478,12 @@ export class LspClient {
                 // Intentionally swallowed: shutdown handshake timeout or process already closed
             }
 
+            const child = this.child
+            const ended = new Promise<void>((resolve) => (child as any).once('exit', resolve))
             try {
-                this.child.kill('SIGTERM')
+                child.kill('SIGTERM')
+                // Windows keeps the folder of the workspace locked until the process is gone
+                await Promise.race([ended, new Promise((r) => setTimeout(r, 1000))])
             } catch {
                 // Intentionally swallowed: child process kill fallback
             }

@@ -1,6 +1,7 @@
 import { describe, expect, test, beforeEach } from 'bun:test'
 
 import { BashTool } from '../../src/bash'
+import { createLocalBashOperations } from '../../src/bash-operations'
 import { createMockContext } from '../mock-context'
 
 describe('Process Execution Tools Integration', () => {
@@ -9,14 +10,11 @@ describe('Process Execution Tools Integration', () => {
     beforeEach(() => {
         context = createMockContext()
         context.operations.bash.exec = async (cmd: string) => {
-            const proc = Bun.spawn(['sh', '-c', cmd], {
-                stdout: 'pipe',
-                stderr: 'pipe',
+            let output = ''
+            const { exitCode } = await createLocalBashOperations().exec(cmd, process.cwd(), {
+                onData: (chunk) => (output += chunk),
             })
-            const stdout = await new Response(proc.stdout).text()
-            const stderr = await new Response(proc.stderr).text()
-            const exitCode = await proc.exited
-            return { exitCode, output: stdout || stderr }
+            return { exitCode, output }
         }
     })
 

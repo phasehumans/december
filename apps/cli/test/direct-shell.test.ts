@@ -4,6 +4,9 @@ import { describe, it, expect } from 'bun:test'
 import { taskManager } from '../src/task-manager'
 import { runDirectCommand } from '../src/utils/direct-shell'
 
+// Windows: the commands a user types run in cmd.exe, which has no sleep
+const isWindows = process.platform === 'win32'
+
 describe('Direct Shell Runner (Unit)', () => {
     it('executes simple shell command successfully with stdout', async () => {
         let output = ''
@@ -19,7 +22,7 @@ describe('Direct Shell Runner (Unit)', () => {
         expect(output).toContain('hello world')
     })
 
-    it.skipIf(getCommandShell()?.name !== 'bash')(
+    it.skipIf(isWindows || getCommandShell()?.name !== 'bash')(
         'runs in the same shell as the bash tool',
         async () => {
             const result = await runDirectCommand('[[ -n "$BASH_VERSION" ]] && echo in-bash')
@@ -44,7 +47,7 @@ describe('Direct Shell Runner (Unit)', () => {
         expect(result.exitCode).not.toBe(0)
     })
 
-    it('transitions to background task when exceeding timeout', async () => {
+    it.skipIf(isWindows)('transitions to background task when exceeding timeout', async () => {
         let bgTaskId = ''
         const result = await runDirectCommand('sleep 2', {
             timeoutMs: 100, // Short timeout for test
@@ -68,31 +71,34 @@ describe('Direct Shell Runner (Unit)', () => {
         taskManager.killTask(result.taskId!)
     })
 
-    it('transitions to background task quickly when server ready pattern is detected', async () => {
-        let bgTaskId = ''
-        const start = Date.now()
-        const result = await runDirectCommand(
-            'echo "Local: http://localhost:3000\\nready in 100ms" && sleep 4',
-            {
-                timeoutMs: 10_000,
-                serverReadyDelayMs: 100,
-                onBackground: (taskId) => {
-                    bgTaskId = taskId
-                },
-            }
-        )
+    it.skipIf(isWindows)(
+        'transitions to background task quickly when server ready pattern is detected',
+        async () => {
+            let bgTaskId = ''
+            const start = Date.now()
+            const result = await runDirectCommand(
+                'echo "Local: http://localhost:3000\\nready in 100ms" && sleep 4',
+                {
+                    timeoutMs: 10_000,
+                    serverReadyDelayMs: 100,
+                    onBackground: (taskId) => {
+                        bgTaskId = taskId
+                    },
+                }
+            )
 
-        const elapsed = Date.now() - start
-        expect(elapsed).toBeLessThan(3_000)
-        expect(result.isBackground).toBe(true)
-        expect(result.taskId).toBeDefined()
-        expect(bgTaskId).toBe(result.taskId!)
+            const elapsed = Date.now() - start
+            expect(elapsed).toBeLessThan(3_000)
+            expect(result.isBackground).toBe(true)
+            expect(result.taskId).toBeDefined()
+            expect(bgTaskId).toBe(result.taskId!)
 
-        const task = taskManager.getTask(result.taskId!)
-        expect(task).toBeDefined()
-        expect(task?.output).toContain('http://localhost:3000')
+            const task = taskManager.getTask(result.taskId!)
+            expect(task).toBeDefined()
+            expect(task?.output).toContain('http://localhost:3000')
 
-        // Clean up task
-        taskManager.killTask(result.taskId!)
-    })
+            // Clean up task
+            taskManager.killTask(result.taskId!)
+        }
+    )
 })

@@ -52,7 +52,8 @@ export async function getGitRoot(dir: string): Promise<string | null> {
         const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], {
             cwd: dir,
         })
-        return stdout.trim()
+        // git writes C:/folder on Windows
+        return path.resolve(stdout.trim())
     } catch {
         // Intentionally swallowed: directory is not in a git repo
         return null

@@ -239,17 +239,25 @@ function streamRipgrepGrep(
     })
 }
 
-function streamFallbackGrep(
+export function streamFallbackGrep(
     targetDir: string,
     query: string,
     ignores: string[],
     root: string
 ): Promise<string> {
     return new Promise((resolve, reject) => {
-        const child = spawn('git', ['grep', '-nIi', query, '--', targetDir], {
-            cwd: root,
-            stdio: ['ignore', 'pipe', 'pipe'],
-        })
+        // git takes only paths below its own folder, and a target can be one file
+        const isFile = nodeFs.statSync(targetDir).isFile()
+        const cwd = isFile ? path.dirname(targetDir) : targetDir
+        // --no-index: also files git does not track yet, and folders that are no repository
+        const child = spawn(
+            'git',
+            [
+                ...['grep', '--no-index', '--exclude-standard', '-nIiE'],
+                ...['-e', query, '--', isFile ? path.basename(targetDir) : '.'],
+            ],
+            { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
+        )
 
         const rl = readline.createInterface({
             input: child.stdout,
@@ -262,10 +270,11 @@ function streamFallbackGrep(
         ;(rl as any).on('line', (line: string) => {
             const trimmed = line.trim()
             if (!trimmed) return
-            const rawPath = trimmed.split(':')[0]
-            const relPath = path.isAbsolute(rawPath) ? path.relative(root, rawPath) : rawPath
+            const end = trimmed.indexOf(':')
+            if (end === -1) return
+            const relPath = path.relative(root, path.join(cwd, trimmed.slice(0, end)))
             if (!isPathIgnored(relPath, ignores)) {
-                results.push(trimmed)
+                results.push(relPath + trimmed.slice(end))
                 if (results.length >= MAX_STREAMED_SEARCH_LINES && !closed) {
                     closed = true
                     child.kill()

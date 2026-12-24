@@ -8,6 +8,15 @@ describe('setupAgentInterceptors', () => {
     let mockAgent: any
     let mockStoreState: any
 
+    /** waits until the user has been asked `count` questions; a fixed wait fails on a busy machine */
+    const questionAsked = async (count = 1) => {
+        const end = performance.now() + 3_000
+        while (mockStoreState.setPendingToolCall.mock.calls.length < count) {
+            if (performance.now() > end) throw new Error('the user was not asked')
+            await new Promise((r) => setTimeout(r, 5))
+        }
+    }
+
     beforeEach(() => {
         vi.restoreAllMocks()
         vi.spyOn(configModule, 'loadConfig').mockResolvedValue({} as any)
@@ -134,7 +143,7 @@ describe('setupAgentInterceptors', () => {
             const tc = { name: 'replace_file_content', input: { TargetFile: 'a.txt' } }
             const p = mockAgent.operations.ui.requestPermission(tc)
 
-            await new Promise((r) => setTimeout(r, 10))
+            await questionAsked()
 
             expect(mockStoreState.setAuthMode).toHaveBeenCalledWith('tool_permission')
             expect(mockStoreState.setPendingToolCall).toHaveBeenCalledWith(
@@ -152,7 +161,7 @@ describe('setupAgentInterceptors', () => {
             const tc = { name: 'write_to_file', input: { TargetFile: 'new.ts' } }
             const p = mockAgent.operations.ui.requestPermission(tc)
 
-            await new Promise((r) => setTimeout(r, 10))
+            await questionAsked()
 
             const { resolve } = mockStoreState.setPendingToolCall.mock.calls[0][0]
             resolve({ block: false, allowAlways: true })
@@ -208,7 +217,7 @@ describe('setupAgentInterceptors', () => {
                 name: 'bash',
                 input: { command: 'npm publish' },
             })
-            await new Promise((r) => setTimeout(r, 10))
+            await questionAsked()
             expect(mockStoreState.setPendingToolCall).toHaveBeenCalled()
         })
 
@@ -217,7 +226,7 @@ describe('setupAgentInterceptors', () => {
             const tc = { name: 'run_command', input: { CommandLine: 'rm -rf /' } }
             const p = mockAgent.operations.ui.requestPermission(tc)
 
-            await new Promise((r) => setTimeout(r, 10))
+            await questionAsked()
 
             const { resolve } = mockStoreState.setPendingToolCall.mock.calls[0][0]
             resolve({ block: true, error: 'User denied permission' })
@@ -279,7 +288,7 @@ describe('setupAgentInterceptors', () => {
                 input: { AbsolutePath: '.env' },
             }
             const p = mockAgent.operations.ui.requestPermission(toolCall)
-            await new Promise((r) => setTimeout(r, 10))
+            await questionAsked()
 
             expect(mockStoreState.setAuthMode).toHaveBeenCalledWith('tool_permission')
             const { resolve } = mockStoreState.setPendingToolCall.mock.calls[0][0]
@@ -297,7 +306,7 @@ describe('setupAgentInterceptors', () => {
                 input: { CommandLine: 'rm -rf ./build' },
             }
             const p = mockAgent.operations.ui.requestPermission(toolCall)
-            await new Promise((r) => setTimeout(r, 10))
+            await questionAsked()
 
             expect(mockStoreState.setAuthMode).toHaveBeenCalledWith('tool_permission')
             const { resolve } = mockStoreState.setPendingToolCall.mock.calls[0][0]
@@ -327,7 +336,7 @@ describe('setupAgentInterceptors', () => {
                 input: { TargetFile: 'package.json' },
             }
             const trackedPromise = mockAgent.operations.ui.requestPermission(trackedCall)
-            await new Promise((r) => setTimeout(r, 10))
+            await questionAsked()
             const firstCall = mockStoreState.setPendingToolCall.mock.calls[0][0]
             firstCall.resolve({ gitTrackedOnly: true })
             const trackedRes = await trackedPromise
@@ -338,7 +347,7 @@ describe('setupAgentInterceptors', () => {
                 input: { TargetFile: 'definitely-untracked-file-12345.xyz' },
             }
             const untrackedPromise = mockAgent.operations.ui.requestPermission(untrackedCall)
-            await new Promise((r) => setTimeout(r, 10))
+            await questionAsked(2)
             const secondCall = mockStoreState.setPendingToolCall.mock.calls[1][0]
             secondCall.resolve({ gitTrackedOnly: true })
             const untrackedRes = await untrackedPromise

@@ -63,6 +63,9 @@ export function formatDisplayPath(targetPath: string): string {
     return resolved
 }
 
+/** `/`, or the top of a drive on Windows (`C:\`) */
+const isSystemRoot = (dir: string): boolean => path.parse(dir).root === dir
+
 /**
  * Checks whether a workspace root is trusted according to the December configuration.
  * Exact matches are trusted. Child directories of a trusted folder inherit trust,
@@ -92,7 +95,7 @@ export function isWorkspaceTrusted(workspaceRoot: string, config: DecemberConfig
             return true
         }
         // Subdirectories inherit trust unless the trusted directory is root or home directory
-        if (trustedPath !== '/' && trustedPath !== homeDir) {
+        if (!isSystemRoot(trustedPath) && trustedPath !== homeDir) {
             const rel = path.relative(trustedPath, canonicalRoot)
             if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
                 return true
@@ -140,7 +143,7 @@ export async function promptWorkspaceTrust(workspaceRoot: string): Promise<boole
     }
 
     const homeDir = path.resolve(os.homedir())
-    const isHomeOrRoot = workspaceRoot === homeDir || workspaceRoot === '/'
+    const isHomeOrRoot = workspaceRoot === homeDir || isSystemRoot(workspaceRoot)
     const displayPath = formatDisplayPath(workspaceRoot)
 
     const BRAND_BLUE = '\x1b[38;2;137;180;248m'

@@ -220,9 +220,8 @@ describe('PluginManager (Unit)', () => {
             expect(plugin.version).toBe('1.0.0')
             expect(plugin.components.skills.map((s) => s.name)).toEqual(['ship'])
             // Plugin-root variables are filled in with the installed folder
-            expect((plugin.components.mcpServers[0]!.config as any).args[0]).toBe(
-                path.join(plugin.dirPath, 'server.js')
-            )
+            const [script] = (plugin.components.mcpServers[0]!.config as any).args
+            expect(path.normalize(script)).toBe(path.join(plugin.dirPath, 'server.js'))
 
             await writeMarket('1.1.0')
             const stale = (await manager.getDiscoverablePlugins()).find(

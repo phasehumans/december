@@ -4,6 +4,9 @@ import { taskManager } from '../src/task-manager'
 
 import type { ChildProcess } from 'node:child_process'
 
+// Windows: no process groups
+const isWindows = process.platform === 'win32'
+
 describe('taskManager', () => {
     let mockProcessKill: any
 
@@ -82,7 +85,7 @@ describe('taskManager', () => {
         expect(retrieved).toBeUndefined()
     })
 
-    test('kills task using process.kill with negative pid', () => {
+    test.skipIf(isWindows)('kills task using process.kill with negative pid', () => {
         let killed = false
         const mockCp = {
             pid: 5555,
