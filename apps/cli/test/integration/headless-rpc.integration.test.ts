@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
 import { runHeadlessTask } from '../../src/headless-runner'
 import { localOperations } from '../../src/local-operations'
+import { taskManager } from '../../src/task-manager'
 
 import type { LLMProvider, ProviderStreamChunk, ProviderTool, Message } from '@december/providers'
 
@@ -49,6 +50,9 @@ describe('Headless RPC Protocol & Foundational 4-Tool Kernel (Integration)', () 
     let tempDir: string
 
     beforeEach(() => {
+        // the task list is one for the process: a run waits for a task that another test
+        // file left. Removed from the list only, not stopped
+        for (const task of [...taskManager.getTasks()]) taskManager.removeTask(task.id)
         tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'december-rpc-integration-'))
     })
 
@@ -85,7 +89,8 @@ describe('Headless RPC Protocol & Foundational 4-Tool Kernel (Integration)', () 
         const harness = new AgentHarness({
             llm: mockProvider,
             tools: FOUNDATIONAL_TOOLS,
-            operations: localOperations,
+            // a copy: the runner sets its own ui on it
+            operations: { ...localOperations, ui: { ...localOperations.ui } },
             workspaceDir: tempDir,
             sessionId: 'rpc-test-session',
             modelOptions: { model: 'mock-model' },
@@ -163,7 +168,8 @@ describe('Headless RPC Protocol & Foundational 4-Tool Kernel (Integration)', () 
         const editHarness = new AgentHarness({
             llm: editMockProvider,
             tools: FOUNDATIONAL_TOOLS,
-            operations: localOperations,
+            // a copy: the runner sets its own ui on it
+            operations: { ...localOperations, ui: { ...localOperations.ui } },
             workspaceDir: tempDir,
             sessionId: 'rpc-test-session-2',
             modelOptions: { model: 'mock-model' },
@@ -208,7 +214,8 @@ describe('Headless RPC Protocol & Foundational 4-Tool Kernel (Integration)', () 
         const harness = new AgentHarness({
             llm: mockProvider,
             tools: FOUNDATIONAL_TOOLS,
-            operations: localOperations,
+            // a copy: the runner sets its own ui on it
+            operations: { ...localOperations, ui: { ...localOperations.ui } },
             workspaceDir: tempDir,
             sessionId: 'rpc-abort-session',
         })

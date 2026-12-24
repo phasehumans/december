@@ -75,7 +75,8 @@ describe('a background task that ends reaches the model (integration)', () => {
         agent = new Agent({
             llm: provider,
             tools: [BashTool],
-            operations: localOperations,
+            // a copy: the runner sets its own ui on it
+            operations: { ...localOperations, ui: { ...localOperations.ui } },
             sessionId: `bg-task-${performance.now()}`,
             modelOptions: { model: 'mock-model' },
         })

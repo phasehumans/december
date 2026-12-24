@@ -28,8 +28,10 @@ vi.mock('node:child_process', () => ({
     spawn: vi.fn(),
 }))
 
-// the mock is for the whole process: without this, the next test files get no real spawn
+// the mocks are for the whole process: without this, the next test files get no real spawn
+// and cannot stop a program
 afterAll(() => {
+    vi.restoreAllMocks()
     vi.mock('node:child_process', () => realChildProcess)
 })
 

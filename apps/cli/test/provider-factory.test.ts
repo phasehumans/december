@@ -3,25 +3,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { instantiateProvider } from '../src/utils/provider-factory'
 
-vi.mock('@december/providers', () => ({
-    openaiProvider: vi.fn(),
-    anthropicProvider: vi.fn(),
-    geminiProvider: vi.fn(),
-    antigravityProvider: vi.fn(),
-    openrouterProvider: vi.fn(),
-}))
-
 describe('instantiateProvider', () => {
     let originalEnv: NodeJS.ProcessEnv
 
     beforeEach(() => {
         vi.clearAllMocks()
         originalEnv = { ...process.env }
-        ;(providers.openaiProvider as any).mockReturnValue('mock-openai')
-        ;(providers.anthropicProvider as any).mockReturnValue('mock-anthropic')
-        ;(providers.geminiProvider as any).mockReturnValue('mock-gemini')
-        ;(providers.antigravityProvider as any).mockReturnValue('mock-antigravity')
-        ;(providers.openrouterProvider as any).mockReturnValue('mock-openrouter')
+        // spies, not a mock of the module: a module mock stays for the next test files
+        vi.spyOn(providers, 'openaiProvider').mockReturnValue('mock-openai' as any)
+        vi.spyOn(providers, 'anthropicProvider').mockReturnValue('mock-anthropic' as any)
+        vi.spyOn(providers, 'geminiProvider').mockReturnValue('mock-gemini' as any)
+        vi.spyOn(providers, 'antigravityProvider').mockReturnValue('mock-antigravity' as any)
+        vi.spyOn(providers, 'openrouterProvider').mockReturnValue('mock-openrouter' as any)
     })
 
     afterEach(() => {
