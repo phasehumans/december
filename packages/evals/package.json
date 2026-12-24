@@ -7,9 +7,12 @@
     "private": true,
     "scripts": {
         "typecheck": "tsc --noEmit",
-        "test": "echo 'evals stub'"
+        "test": "bun test",
+        "eval": "bun src/index.ts"
     },
-    "dependencies": {},
+    "dependencies": {
+        "@december/shared": "workspace:*"
+    },
     "devDependencies": {
         "@types/bun": "latest",
         "@types/node": "^22.0.0",
