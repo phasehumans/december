@@ -201,7 +201,9 @@ describe('a background task that ends reaches the model (integration)', () => {
             await runTurn('start it')
             // Esc: index.ts calls hold() from onAbort
             notifier.hold()
-            await sleep(700)
+            // the command ends (a new process is slow on Windows), and its note waits
+            expect(await waitUntil(() => notifier.pendingCount() === 1)).toBe(true)
+            await sleep(150)
             expect(turnsStarted).toHaveLength(0)
             expect(provider.calls).toHaveLength(2)
             expect(notifier.pendingCount()).toBe(1)
