@@ -33,3 +33,8 @@ export function agentsSeenFile(): string {
 export function placeFilePath(sessionId: string): string {
     return path.join(getConfigDir(), 'sessions', `${sessionId}.place.json`)
 }
+
+/** the changes of a local session after its last turn, for the peek of a closed session */
+export function changesFilePath(sessionId: string): string {
+    return path.join(getConfigDir(), 'sessions', `${sessionId}.changes.json`)
+}

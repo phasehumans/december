@@ -2,6 +2,22 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+/** One prompt is one line of the file: a prompt with line breaks is written as a JSON string */
+function encodeEntry(prompt: string): string {
+    return prompt.includes('\n') ? JSON.stringify(prompt) : prompt
+}
+
+function decodeEntry(line: string): string {
+    if (!line.startsWith('"') || !line.endsWith('"') || !line.includes('\\n')) return line
+    try {
+        const value: unknown = JSON.parse(line)
+        return typeof value === 'string' ? value : line
+    } catch {
+        // Intentionally swallowed: a prompt that only looks like JSON is kept as typed
+        return line
+    }
+}
+
 export class PromptHistory {
     private historyPath: string
     private entries: string[] = []
@@ -29,7 +45,7 @@ export class PromptHistory {
                 const raw = fs.readFileSync(this.historyPath, 'utf8')
                 this.entries = raw
                     .split(/\r?\n/)
-                    .map((l) => l.trim())
+                    .map((l) => decodeEntry(l.trim()))
                     .filter(Boolean)
             }
         } catch {
@@ -37,6 +53,11 @@ export class PromptHistory {
             this.entries = []
         }
         this.cursor = this.entries.length
+    }
+
+    /** Every saved prompt, oldest first */
+    public list(): readonly string[] {
+        return this.entries
     }
 
     public append(prompt: string): void {
@@ -52,7 +73,10 @@ export class PromptHistory {
             if (!fs.existsSync(dir)) {
                 fs.mkdirSync(dir, { recursive: true })
             }
-            fs.appendFileSync(this.historyPath, trimmed + '\n', 'utf8')
+            fs.appendFileSync(this.historyPath, encodeEntry(trimmed) + '\n', {
+                encoding: 'utf8',
+                mode: 0o600,
+            })
         } catch {
             // Intentionally swallowed: ignore write failures in read-only filesystems
         }

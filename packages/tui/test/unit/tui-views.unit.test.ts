@@ -2860,8 +2860,8 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
                 '\n'
             )
             expect(text).toContain('● Read src/index.ts')
-            // Thoughts are not shown in the history; the activity line shows them live (L5)
-            expect(text).not.toContain('analyzing token expiration threshold')
+            // A thought is text in the chat (TX)
+            expect(text).toContain('analyzing token expiration threshold')
         })
 
         it('renders the user prompt in regular text on the surface band', () => {

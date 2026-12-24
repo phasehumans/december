@@ -63,21 +63,63 @@ describe('MessageLineCache', () => {
         expect(joined(second.flat())).toContain('Chunk 1 Chunk 2')
     })
 
-    it('hides thoughts, live or finished (L5, S2)', () => {
-        const cache = new MessageLineCache()
-        const text = joined(
-            cache.getLines(
-                [
-                    { role: 'user', content: 'why?' },
-                    { role: 'thinking', content: '**Session TTL source**\nLet me look.' },
-                    { role: 'assistant', content: 'Because.' },
-                ],
+    describe('thoughts (TX)', () => {
+        const long = 'The refresh token is read before the session is ready. '.repeat(12).trim()
+        const turn = (content: string, isStreaming = false): MessageItem[] => [
+            { role: 'user', content: 'why?' },
+            { role: 'thinking', content, isStreaming },
+            tool('1', 'read_file', { path: 'src/a.ts' }),
+            { role: 'assistant', content: 'Because.' },
+        ]
+        const thought = (lines: FormattedLine[]) => lines.filter((l) => l[0]?.style?.italic)
+
+        it('shows the words of the model in italic at the left edge, with the steps under it', () => {
+            const lines = new MessageLineCache().getLines(
+                turn('**Session TTL source**\nLet me look at session.ts first.'),
                 80
             )
-        )
-        expect(text).not.toContain('Thought')
-        expect(text).not.toContain('Session TTL source')
-        expect(text).toContain('Because.')
+            expect(textOf(lines).slice(2, 6)).toEqual([
+                'Session TTL source: Let me look at session.ts first.',
+                '● Read src/a.ts',
+                '',
+                'Because.',
+            ])
+            expect(lines[2]![0]!.style).toMatchObject({ italic: true, fg: THEME.colors.dim })
+        })
+
+        it('is brighter while it comes in', () => {
+            const lines = new MessageLineCache().getLines(
+                turn('Let me look.', true).slice(0, 2),
+                80,
+                { liveTurn: true }
+            )
+            expect(thought(lines)[0]![0]!.style?.fg).toBe(THEME.colors.muted)
+        })
+
+        it('cuts a long thought at 5 rows, and shows all of it or nothing when set so', () => {
+            const cache = new MessageLineCache()
+            const short = textOf(thought(cache.getLines(turn(long), 80)))
+            expect(short).toHaveLength(5)
+            expect(short[4]!.endsWith('…')).toBe(true)
+            cache.setThinkingDisplay('full')
+            const full = textOf(thought(cache.getLines(turn(long), 80)))
+            expect(full.map((l) => l.trim()).join(' ')).toBe(long)
+            cache.setThinkingDisplay('off')
+            expect(thought(cache.getLines(turn(long), 80))).toHaveLength(0)
+        })
+
+        it('never changes a row that is drawn while the thought grows', () => {
+            const cache = new MessageLineCache()
+            let before: string[] = []
+            for (let n = 40; n <= long.length; n += 40) {
+                const rows = textOf(
+                    thought(cache.getLines(turn(long.slice(0, n), true).slice(0, 2), 80))
+                )
+                expect(rows.length).toBeGreaterThanOrEqual(before.length)
+                expect(rows.slice(0, before.length - 1)).toEqual(before.slice(0, -1))
+                before = rows
+            }
+        })
     })
 
     it('merges a run of reads, lists and searches into one Explored row (S3)', () => {
@@ -100,22 +142,34 @@ describe('MessageLineCache', () => {
         expect(rows[2]).toContain('Found it.')
     })
 
-    it('shows the current target while exploring, with a blinking dot', () => {
+    it('shows the current target while exploring, with a still dot (B1-A)', () => {
         const cache = new MessageLineCache()
         const messages: MessageItem[] = [
             { role: 'user', content: 'go' },
             tool('1', 'read_file', { path: 'src/a.ts' }),
             tool('2', 'read_file', { path: 'packages/shared/src/env.ts' }, { status: 'running' }),
         ]
-        const on = cache.getLines(messages, 100, { liveTurn: true, now: 0 })
-        const off = cache.getLines(messages, 100, { liveTurn: true, now: 600 })
-        const row = textOf(on).find((l) => l.startsWith('●'))!
+        const at = (now: number) => cache.getLines(messages, 100, { liveTurn: true, now })
+        const row = textOf(at(0)).find((l) => l.startsWith('●'))!
         expect(row).toBe('● Exploring · packages/shared/src/env.ts')
-        const dotOn = on.find((l) => l[0]?.text === '● ')![0]!.style?.fg
-        const dotOff = off.find((l) => l[0]?.text === '● ')![0]!.style?.fg
-        // C6-A: the running dot blinks white and grey
-        expect(dotOn).toBe(THEME.colors.text)
-        expect(dotOff).toBe(THEME.colors.dim)
+        for (const now of [0, 600, 1100]) {
+            const dot = at(now).find((l) => l[0]?.text === '● ')![0]!
+            expect(dot.style?.fg).toBe(THEME.colors.muted)
+        }
+    })
+
+    it('counts the time of a running step from 5 seconds (M1-A)', () => {
+        const cache = new MessageLineCache()
+        const messages: MessageItem[] = [
+            { role: 'user', content: 'go' },
+            tool('1', 'bash', { command: 'bun test' }, { status: 'running', startTime: 1000 }),
+        ]
+        const row = (now: number) =>
+            textOf(cache.getLines(messages, 100, { liveTurn: true, now })).find((l) =>
+                l.startsWith('●')
+            )
+        expect(row(5000)).toBe('● Running bun test')
+        expect(row(8400)).toBe('● Running bun test  7.4s')
     })
 
     it('stacks step rows with no blank lines and adds one before text', () => {
@@ -151,7 +205,7 @@ describe('MessageLineCache', () => {
         ])
     })
 
-    it('shows the live output tail with no gutter, then no result line for longer output (S7, T2)', () => {
+    it('keeps a running command on one row, and shows no result line for longer output (TX8, T2)', () => {
         const cache = new MessageLineCache()
         const messages: MessageItem[] = [
             { role: 'user', content: 'test' },
@@ -167,9 +221,7 @@ describe('MessageLineCache', () => {
         ]
         const running = textOf(cache.getLines(messages, 100, { liveTurn: true }))
         expect(running).toContain('● Running bun test test/session')
-        expect(running).toContain('    ✓ three')
-        expect(running.some((l) => l.includes('│'))).toBe(false)
-        expect(running).not.toContain('    a')
+        expect(running.some((l) => l.includes('✓'))).toBe(false)
 
         messages[1]!.toolCall!.status = 'success'
         messages[1]!.toolCall!.output = '✓ one\n14 pass · 0 fail\n'
@@ -254,7 +306,7 @@ describe('MessageLineCache', () => {
         expect(done).toContain('    └ TTL is set in session.service.ts')
     })
 
-    it('counts edit changes with a real line diff and merges edits to one file (S4.5)', () => {
+    it('counts edit changes with a real line diff, one row for each edit (S4.5, G3)', () => {
         const cache = new MessageLineCache()
         const rows = textOf(
             cache.getLines(
@@ -273,7 +325,10 @@ describe('MessageLineCache', () => {
                 100
             )
         )
-        expect(rows[0]).toBe('● Edited src/env.ts  +3 -1 · 2 edits')
+        expect(rows.filter((l) => l.startsWith('●'))).toEqual([
+            '● Edited src/env.ts  +2 -1',
+            '● Edited src/env.ts  +1',
+        ])
     })
 
     describe('open diff (S4)', () => {
@@ -310,55 +365,22 @@ describe('MessageLineCache', () => {
             expect(rows[at + 5]).toContain('4       DB: url,')
         })
 
-        it('closes it when the next tool starts', () => {
-            const cache = new MessageLineCache()
-            const rows = textOf(
-                cache.getLines(
-                    [
-                        { role: 'user', content: 'go' },
-                        edit('1'),
-                        tool('2', 'bash', { command: 'bun test' }, { status: 'running' }),
-                    ],
-                    100,
-                    { liveTurn: true }
-                )
-            )
-            expect(rows.some((r) => r.includes('TTL: 3600'))).toBe(false)
-        })
-
-        it('keeps only the newest of several edits open', () => {
-            const cache = new MessageLineCache()
-            const rows = textOf(
-                cache.getLines(
-                    [
-                        { role: 'user', content: 'go' },
-                        tool('0', 'edit_file', {
-                            path: 'src/other.ts',
-                            targetContent: 'old',
-                            replacementContent: 'new',
-                        }),
-                        edit('1'),
-                    ],
-                    100,
-                    { liveTurn: true }
-                )
-            )
-            expect(rows.some((r) => r.includes('- old'))).toBe(false)
-            expect(rows.some((r) => r.includes('TTL: 60'))).toBe(true)
-        })
-
-        it('shows no diff after the turn ends or when the prompt already showed it', () => {
-            const settled = textOf(
-                new MessageLineCache().getLines([{ role: 'user', content: 'go' }, edit('1')], 100)
-            )
-            expect(settled.some((r) => r.includes('TTL: 60'))).toBe(false)
-            const previewed = textOf(
-                new MessageLineCache().getLines([{ role: 'user', content: 'go' }, edit('1')], 100, {
-                    liveTurn: true,
-                    previewedPaths: new Set([file]),
-                })
-            )
-            expect(previewed.some((r) => r.includes('TTL: 60'))).toBe(false)
+        it('stays open for each edit when the next tool starts and after the turn (G3)', () => {
+            const messages: MessageItem[] = [
+                { role: 'user', content: 'go' },
+                tool('0', 'edit_file', {
+                    path: 'src/other.ts',
+                    targetContent: 'old',
+                    replacementContent: 'new',
+                }),
+                edit('1'),
+                tool('2', 'bash', { command: 'bun test' }, { status: 'running' }),
+            ]
+            for (const liveTurn of [true, false]) {
+                const rows = textOf(new MessageLineCache().getLines(messages, 100, { liveTurn }))
+                expect(rows.some((r) => r.includes('- old'))).toBe(true)
+                expect(rows.some((r) => r.includes('TTL: 60'))).toBe(true)
+            }
         })
 
         it('cuts a long diff at 12 rows with a pointer to /diff', () => {
@@ -438,24 +460,15 @@ describe('MessageLineCache', () => {
         expect(text).toContain('ok')
     })
 
-    it('folds earlier steps of a long live turn, keeping the last 12 (S12)', () => {
-        const cache = new MessageLineCache()
-        const messages: MessageItem[] = [
-            { role: 'user', content: 'migrate' },
-            { role: 'assistant', content: 'I will migrate.' },
-        ]
+    it('shows every step of a long turn, during the run and after it (F1-A)', () => {
+        const messages: MessageItem[] = [{ role: 'user', content: 'migrate' }]
         for (let i = 0; i < 30; i++) {
             messages.push(tool(`b${i}`, 'bash', { command: `step ${i}` }, { output: 'ok' }))
             messages.push({ role: 'assistant', content: `note ${i}` })
         }
-        const rows = textOf(cache.getLines(messages, 100, { liveTurn: true }))
-        expect(rows).toContain('● 18 earlier steps · 18 commands')
-        expect(rows.filter((r) => r.startsWith('● Ran')).length).toBe(12)
-        expect(rows[2]).toContain('I will migrate.')
-
-        // A finished turn keeps every step
-        const settled = textOf(new MessageLineCache().getLines(messages, 100))
-        expect(settled.filter((r) => r.startsWith('● Ran')).length).toBe(30)
+        const live = textOf(new MessageLineCache().getLines(messages, 100, { liveTurn: true }))
+        expect(live.filter((r) => r.startsWith('● Ran')).length).toBe(30)
+        expect(textOf(new MessageLineCache().getLines(messages, 100))).toEqual(live)
     })
 
     it('shows the step an approval prompt asks about as a yellow pending row (L10)', () => {
@@ -498,11 +511,7 @@ describe('MessageLineCache', () => {
         const rows = textOf(
             cache.getLines(
                 [
-                    tool('1', 'edit_file', {
-                        path: 'src/a.ts',
-                        targetContent: 'a',
-                        replacementContent: 'b',
-                    }),
+                    tool('1', 'read_file', { path: 'src/a.ts' }),
                     {
                         role: 'assistant',
                         content: 'Interrupted · What should December do instead?',
@@ -512,7 +521,7 @@ describe('MessageLineCache', () => {
             )
         )
         expect(rows.slice(0, 2)).toEqual([
-            '● Edited src/a.ts  +1 -1',
+            '● Read src/a.ts',
             '    └ Interrupted · tell December what to do instead',
         ])
     })
@@ -553,25 +562,27 @@ describe('MessageLineCache', () => {
         expect(textOf(lines)[0]).toBe('✱ Worked for 3s · 1 file changed +1 · /diff')
     })
 
-    it('shows provider errors with a red dot and no bold (S16)', () => {
-        const cache = new MessageLineCache()
-        const lines = cache.getLines(
+    it('shows an error with one left edge: what, why, what to do (S16, E1-A)', () => {
+        const lines = new MessageLineCache().getLines(
             [
                 {
                     role: 'error',
-                    content:
-                        '402 Insufficient credits in December Wallet. Please add credits at https://app.trydecember.com/settings/billing',
-                    cause: '402 Payment Required: zero balance',
-                } as any,
+                    content: 'Anthropic rate limit reached.',
+                    cause: 'This request would exceed your limit of 40,000 input tokens.',
+                    hint: 'Wait a minute and send again, or pick another model with /model.',
+                },
             ],
-            100
+            46
         )
-        const text = joined(lines)
-        expect(text).toContain('● ')
-        expect(text).toContain('Insufficient credits in December Wallet.')
-        expect(text).toContain('402 Payment Required: zero balance')
-        expect(text).not.toContain('Error:')
-        expect(text).not.toContain('✗')
+        expect(textOf(lines).map((l) => l.trimEnd())).toEqual([
+            '● Anthropic rate limit reached.',
+            '  This request would exceed your limit of',
+            '  40,000 input tokens.',
+            '  Wait a minute and send again, or pick',
+            '  another model with /model.',
+            '',
+        ])
+        expect(lines[0]![0]!.style?.fg).toBe(THEME.colors.error)
         expect(lines.every((l) => l.every((s) => !s.style?.bold))).toBe(true)
     })
 
@@ -711,7 +722,7 @@ describe('MessageLineCache', () => {
             expect(four[0]).toBe('● Ran 4 commands · bun install, bun run build +2  19.8s')
         })
 
-        it('does not join a command that shows a line, fails or still runs (T5)', () => {
+        it('does not join a command that shows a line, and joins the one that runs (T5, G4)', () => {
             const rows = textOf(
                 new MessageLineCache().getLines(
                     [
@@ -727,8 +738,7 @@ describe('MessageLineCache', () => {
             expect(rows.filter((l) => l.startsWith('●'))).toEqual([
                 '● Ran bun install',
                 '● Ran git checkout a.ts',
-                '● Ran bun run build',
-                '● Running bun test',
+                '● Ran bun run build · running bun test',
             ])
         })
     })
@@ -739,52 +749,6 @@ describe('MessageLineCache', () => {
             Array.from({ length: count }, (_, i) =>
                 tool(`${prefix}${i}`, 'bash', { command: `echo ${prefix}${i}` })
             )
-
-        it('keeps the earlier answer when the live turn folds its steps', () => {
-            const before: MessageItem[] = [
-                { role: 'user', content: 'run the tests in the background' },
-                ...steps('a', 20),
-                { role: 'assistant', content: 'EARLIER ANSWER: tests are running.' },
-            ]
-            const liveSteps = steps('b', 20)
-
-            // no turn start: 40 steps count as one live turn, and the fold hides the answer
-            const merged = new MessageLineCache()
-            const mergedText = joined(
-                merged.getLines(
-                    [
-                        ...before,
-                        { role: 'task_notice', content: 'Task task-1 finished', tone: 'success' },
-                        ...liveSteps,
-                    ],
-                    100,
-                    { liveTurn: true }
-                )
-            )
-            expect(mergedText).not.toContain('EARLIER ANSWER')
-
-            // the notice opens the turn: the earlier turn is settled and stays whole
-            const cache = new MessageLineCache()
-            const text = joined(
-                cache.getLines(
-                    [
-                        ...before,
-                        {
-                            role: 'task_notice',
-                            content: 'Task task-1 finished',
-                            tone: 'success',
-                            startsTurn: true,
-                        },
-                        ...liveSteps,
-                    ],
-                    100,
-                    { liveTurn: true }
-                )
-            )
-            expect(text).toContain('EARLIER ANSWER: tests are running.')
-            expect(text).toContain('Task task-1 finished')
-            expect(text).not.toContain('earlier steps')
-        })
 
         it('lays the same lines out when a notice becomes a turn start', () => {
             const notice: MessageItem = {

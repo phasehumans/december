@@ -168,6 +168,14 @@ export interface TurnEndEvent {
 export interface AgentStatusEvent {
     type: 'AgentStatus'
     message: string
+    /** The model writes the input of this tool call now; sent again every 2 s while it does */
+    toolInput?: {
+        name: string
+        /** the file the input names, once it is written */
+        target?: string
+        /** lines of the file so far, for a tool that writes a whole file */
+        lines?: number
+    }
 }
 
 /** A provider call failed and the loop retries it; sent next to the AgentStatus text */
@@ -179,6 +187,16 @@ export interface AgentRetryEvent {
     delayMs?: number
     /** Short reason, e.g. "Opus 5.5 rate limit" */
     reason: string
+    /** the connection failed: `reason` is then a whole sentence ("No internet connection") */
+    network?: NetworkState
+}
+
+/** no internet at all, or only this provider cannot be reached */
+export type NetworkState = 'offline' | 'unreachable'
+
+/** The model call starts again from its beginning: what the failed try wrote is not kept */
+export interface AnswerRestartEvent {
+    type: 'AnswerRestart'
 }
 
 export interface AgentUsageEvent {
@@ -290,6 +308,7 @@ export type AgentEvent =
     | StepInterruptedEvent
     | AgentStatusEvent
     | AgentRetryEvent
+    | AnswerRestartEvent
     | AgentUsageEvent
     | ContextCompactedEvent
     | TerminalDataEvent

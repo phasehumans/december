@@ -150,15 +150,15 @@ December applies the changes when you save the file. When you move an action to 
 
 Shows all your December sessions in one list: the sessions in your other terminals, your recent sessions, and your cloud sessions if you are signed in with December. The list puts the sessions that wait for you at the top, then the sessions that work, then the sessions that finished. Press `g` to group the list by repository.
 
-When the selected session waits for an approval or an answer, its options show under it. Press the number of an option to answer. The list then goes to the next session that waits for you. Press `space` to see the chat of the selected session under the list, with its model, time, and cost. Then press `c` to see the files it changed and its pull request.
+When the selected session waits for an approval or an answer, its options show under it. Press the number of an option to answer. The list then goes to the next session that waits for you. Press `space` to see the files that the selected session changed, with its model, time, and cost. If the session has a pull request, press `c` to see it. To read the chat, press `enter`.
 
 | Key     | What it does                                                            |
 | :------ | :---------------------------------------------------------------------- |
 | `1`-`9` | Answer the prompt that the session waits on.                            |
 | `r`     | Send a message to the session.                                          |
 | `enter` | Open the session. A closed session opens in this terminal.              |
-| `space` | Show or hide the chat of the session under the list.                    |
-| `c`     | Show the chat, the changed files, or the pull request of the session.   |
+| `space` | Show or hide the changed files of the session under the list.           |
+| `c`     | Change between the changed files and the pull request of the session.   |
 | `d`     | Stop the turn of the session.                                           |
 | `tab`   | Go to the next session that waits for you.                              |
 | `x`     | Mark the session. `r`, `d`, and `a` then act on all marked sessions.    |
@@ -168,7 +168,7 @@ When the selected session waits for an approval or an answer, its options show u
 | `a`     | Archive a finished session.                                             |
 | `o`     | Open a cloud session in your browser.                                   |
 
-Recent shows the sessions of the last 3 days, at most 5. Press `enter` on "… more" to see the others. When a finished session is selected, the first line of its last answer shows under it.
+Recent shows your other sessions, the newest first. Use the arrow keys to scroll. When a finished session is selected, the first line of its last answer shows under it.
 
 To open the list from the chat, press `ctrl+o`. It goes to the first session that waits for you. To open the list when December starts, run `december agents`. Add `--needs-you` to go to the first session that waits for you. When a session in another terminal waits for you, the status line under the prompt box and the title of the terminal tab show how many sessions wait.
 

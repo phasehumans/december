@@ -251,7 +251,12 @@ export class FileSessionRepository implements SessionRepository {
     async deleteSession(sessionId: string): Promise<void> {
         const dirs = [this.sessionDir, ...(this.legacySessionDir ? [this.legacySessionDir] : [])]
         for (const dir of dirs) {
-            for (const file of [`${sessionId}.jsonl`, `${sessionId}.meta.json`]) {
+            for (const file of [
+                `${sessionId}.jsonl`,
+                `${sessionId}.meta.json`,
+                `${sessionId}.place.json`,
+                `${sessionId}.changes.json`,
+            ]) {
                 try {
                     await fs.unlink(path.join(dir, file))
                 } catch {

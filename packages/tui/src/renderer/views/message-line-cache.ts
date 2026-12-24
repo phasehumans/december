@@ -8,6 +8,7 @@ import {
 } from '../../utils/edit-diff'
 import { parseTuiError } from '../../utils/error-parser'
 import { toRelativePath } from '../../utils/terminal-link'
+import { thoughtParagraphs } from '../../utils/thought'
 import {
     agentRole,
     classifyTool,
@@ -24,9 +25,7 @@ import {
 } from '../../utils/tool-kind'
 import { sanitizeText, sliceToWidth, stringWidth } from '../cell'
 import {
-    FLASH,
     MOTION_FRAME_MS,
-    SETTLE_TO_DIM,
     TEXT_TO_DIM,
     isMotionReduced,
     isSettling,
@@ -53,19 +52,19 @@ export const INTERRUPT_MARKER = 'Interrupted · What should December do instead?
 
 /** Most rows an open diff shows (S4.2); the rest is in /diff */
 const MAX_DIFF_ROWS = 12
-/** Rows of a new file shown while it is the open step (S6) */
+/** Rows of a new file shown under its step (S6) */
 const MAX_NEW_FILE_ROWS = 8
-/** A live turn folds its earlier steps past this many steps (S12) */
-const FOLD_AFTER_STEPS = 25
-const FOLD_KEEP_STEPS = 12
+/** Most rows a thought takes in the chat; the rest is in the full view (TX1-A) */
+const MAX_THOUGHT_ROWS = 5
+
+/** What the chat shows of the model's thoughts: up to 5 rows, all of it, or nothing (H2-A) */
+export type ThinkingDisplay = 'short' | 'full' | 'off'
 
 export interface LayoutOptions {
-    /** The last turn is still running: its newest edit can show a diff, long runs fold */
+    /** The last turn is still running */
     liveTurn?: boolean
-    /** Clock for the running dot's 1 Hz blink */
+    /** Clock for the time of a running step */
     now?: number
-    /** Files whose diff the permission prompt already showed this turn (S4.8) */
-    previewedPaths?: ReadonlySet<string>
     /** An approval prompt is open: the step it asks about shows as a yellow pending row (L10) */
     awaitingApproval?: boolean
 }
@@ -97,11 +96,34 @@ function isAttachedNotice(m: MessageItem | undefined): boolean {
     )
 }
 
-/** Messages that draw nothing in the chat: thoughts (L5, S2) and plan updates (L19) */
-function isHidden(m: MessageItem): boolean {
-    if (m.role === 'thinking') return true
-    if (isToolMessage(m) && kindOf(m) === 'plan') return true
-    return false
+/** Messages that draw nothing in the chat: plan updates (L19), and thoughts that are off or empty */
+function isHidden(m: MessageItem, thinking: ThinkingDisplay): boolean {
+    if (m.role === 'thinking') {
+        return thinking === 'off' || thoughtParagraphs(m.content || m.text || '').length === 0
+    }
+    return isToolMessage(m) && kindOf(m) === 'plan'
+}
+
+/**
+ * A thought in the model's own words (TX): italic, at the left edge, mid grey while it comes
+ * in and dark grey after. Short shows the first rows as one text, full keeps the paragraphs.
+ */
+function thoughtLines(msg: MessageItem, width: number, thinking: ThinkingDisplay): FormattedLine[] {
+    const style = {
+        fg: msg.isStreaming ? THEME.colors.muted : THEME.colors.dim,
+        italic: true,
+    }
+    const paragraphs = thoughtParagraphs(sanitizeText(msg.content || msg.text || ''))
+    const room = Math.max(10, width - THEME.padding.paddingRight)
+    if (thinking === 'full') {
+        return paragraphs.flatMap((text) => wrapSegments([{ text, style }], room))
+    }
+    const rows = wrapSegments([{ text: paragraphs.join(' '), style }], room)
+    if (rows.length <= MAX_THOUGHT_ROWS) return rows
+    const shown = rows.slice(0, MAX_THOUGHT_ROWS)
+    const last = shown[MAX_THOUGHT_ROWS - 1]!.map((seg) => seg.text).join('')
+    shown[MAX_THOUGHT_ROWS - 1] = [{ text: `${sliceToWidth(last, room - 1).trimEnd()}…`, style }]
+    return shown
 }
 
 function truncate(text: string, max: number): string {
@@ -235,33 +257,24 @@ function diffRowLines(rows: EditDiffRow[], width: number, max = MAX_DIFF_ROWS): 
 
 interface RowContext {
     width: number
-    blinkOn: boolean
     now: number
 }
 
-function glyphColor(tc: MessageToolCall | undefined, ctx: RowContext): string {
-    // S1: a step that just ended is white first, then settles to red or grey
-    if (isFailed(tc)) return settle(tc?.endedAt, ctx.now, FLASH, THEME.colors.error)
-    // C6-A: the running dot blinks white and grey, not brand blue
-    if (tc?.status === 'running') return ctx.blinkOn ? THEME.colors.text : THEME.colors.dim
-    return settle(tc?.endedAt, ctx.now, SETTLE_TO_DIM, THEME.colors.dim)
+/** The dot of a step does not move (B1-A): mid grey runs, dark grey is done, red failed */
+function glyphColor(tc: MessageToolCall | undefined): string {
+    if (isFailed(tc)) return THEME.colors.error
+    return tc?.status === 'running' ? THEME.colors.muted : THEME.colors.dim
 }
 
-/** The step of the group that ended last: its end is the one the group's dot shows (S1) */
-function newestEnded(group: MessageItem[]): MessageToolCall | undefined {
-    let newest: MessageToolCall | undefined
-    for (const m of group) {
-        const tc = m.toolCall
-        if (tc?.endedAt !== undefined && (!newest || tc.endedAt > newest.endedAt!)) newest = tc
-    }
-    return newest ?? group[0]?.toolCall
+/** How long a running step runs, from 5 seconds on (M1-A) */
+function runningTime(tc: MessageToolCall, ctx: RowContext): TextSegment[] {
+    return tc.startTime ? meta(formatStepDuration(ctx.now - tc.startTime)) : []
 }
 
-/** True while a step or the summary of these messages still settles (S1, S2) */
+/** True while the summary of these messages still settles (S2) */
 function isTurnSettling(messages: MessageItem[], start: number, now: number): boolean {
     for (let i = messages.length - 1; i >= start; i--) {
-        const m = messages[i]!
-        if (isSettling(m.toolCall?.endedAt, now) || isSettling(m.shownAt, now)) return true
+        if (isSettling(messages[i]!.shownAt, now)) return true
     }
     return false
 }
@@ -337,14 +350,14 @@ function plural(n: number, one: string, many: string): string {
 function exploreRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
     const running = group.find((m) => m.toolCall?.status === 'running')
     const failed = group.filter((m) => isFailed(m.toolCall))
-    const color =
-        failed.length > 0
-            ? glyphColor(newestEnded(failed), ctx)
-            : glyphColor(running?.toolCall ?? newestEnded(group), ctx)
+    const color = glyphColor((failed[0] ?? running ?? group[0])?.toolCall)
     const maxTarget = Math.max(10, ctx.width - 16)
     const lines: FormattedLine[] = []
 
-    if (group.length === 1 && kindOf(group[0]!) === 'command') return commandRows(group[0]!, ctx)
+    // one row, also for output of one line: the next read joins this row, and a row that
+    // was drawn must not go away (G)
+    if (group.length === 1 && kindOf(group[0]!) === 'command')
+        return commandRows(group[0]!, ctx).slice(0, 1)
 
     if (running) {
         const live = [...group].reverse().find((m) => m.toolCall?.status === 'running')!.toolCall!
@@ -363,6 +376,7 @@ function exploreRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
                           },
                       ]
                     : []),
+                ...runningTime(live, ctx),
             ])
         )
     } else if (group.length === 1) {
@@ -430,94 +444,76 @@ function exploreRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
     return lines
 }
 
-/** Consecutive edits to one file as one row; the newest can show its diff (S4) */
-function editRows(group: MessageItem[], ctx: RowContext, open: boolean): FormattedLine[] {
-    const newest = group[group.length - 1]!.toolCall!
-    const input = parseToolInput(newest.input)
-    const filePath = toolFilePath(input, newest.command)
-    const isWrite = kindOf(group[group.length - 1]!) === 'write'
-    const running = newest.status === 'running'
-    const failed = isFailed(newest)
-    const color = glyphColor(newest, ctx)
-    const shownPath = middleEllipsis(filePath, Math.max(10, ctx.width - 24))
-    const lines: FormattedLine[] = []
+/** The diff rows of a finished edit. An edit does not change, so they are read only one time */
+const editRowsCache = new WeakMap<MessageToolCall, { output?: string; rows: EditDiffRow[] }>()
 
-    if (running) {
-        lines.push(
+export function diffRowsOf(tc: MessageToolCall, isWrite: boolean): EditDiffRow[] {
+    const cached = editRowsCache.get(tc)
+    if (cached && cached.output === tc.output) return cached.rows
+    const input = parseToolInput(tc.input)
+    const rows: EditDiffRow[] = isWrite
+        ? String(input.content ?? input.Content ?? input.CodeContent ?? input.code ?? '')
+              .split(/\r?\n/)
+              .map((text, i) => ({ type: 'add' as const, lineNo: i + 1, text }))
+        : editDiffRows(
+              toolFilePath(input, tc.command),
+              editPairs(input),
+              editResultLines(tc.output)
+          )
+    editRowsCache.set(tc, { output: tc.output, rows })
+    return rows
+}
+
+/** One edit or new file, with its diff under it. The diff stays open (G3) */
+function editRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
+    const tc = m.toolCall!
+    const isWrite = kindOf(m) === 'write'
+    const failed = isFailed(tc)
+    const color = glyphColor(tc)
+    const filePath = toolFilePath(parseToolInput(tc.input), tc.command)
+    const shownPath = middleEllipsis(filePath, Math.max(10, ctx.width - 24))
+
+    if (tc.status === 'running') {
+        return [
             stepRow(color, [
                 { text: isWrite ? 'Writing' : 'Editing', style: { fg: THEME.colors.muted } },
                 { text: ` ${shownPath}`, style: { fg: THEME.colors.dim } },
-            ])
-        )
-        return lines
-    }
-
-    let added = 0
-    let removed = 0
-    for (const m of group) {
-        const change = toolCallChanges(m.toolCall!)
-        if (change) {
-            added += change.added
-            removed += change.removed
-        }
-    }
-
-    if (isWrite && !failed) {
-        lines.push(
-            stepRow(color, [
-                // "Wrote", not "Created": the write tool does not say whether the file was new (T6)
-                { text: 'Wrote', style: { fg: THEME.colors.text } },
-                { text: ` ${shownPath}`, style: { fg: THEME.colors.muted } },
-                ...meta(plural(added, 'line', 'lines')),
-            ])
-        )
-    } else {
-        lines.push(
-            stepRow(color, [
-                {
-                    text: failed ? (isWrite ? 'Write' : 'Edit') : 'Edited',
-                    style: { fg: THEME.colors.text },
-                },
-                { text: ` ${shownPath}`, style: { fg: THEME.colors.muted } },
-                ...(failed ? [] : counts(added, removed)),
-                ...(group.length > 1
-                    ? [{ text: ` · ${group.length} edits`, style: { fg: THEME.colors.dim } }]
-                    : []),
-            ])
-        )
+                ...runningTime(tc, ctx),
+            ]),
+        ]
     }
 
     if (failed) {
-        const first = (newest.output || '').trim().split(/\r?\n/)[0] || 'failed'
-        lines.push(
+        const first = (tc.output || '').trim().split(/\r?\n/)[0] || 'failed'
+        return [
+            stepRow(color, [
+                { text: isWrite ? 'Write' : 'Edit', style: { fg: THEME.colors.text } },
+                { text: ` ${shownPath}`, style: { fg: THEME.colors.muted } },
+            ]),
             resultLine(
                 first.replace(/^Failed to edit file:\s*/i, ''),
                 ctx.width,
                 THEME.colors.error
-            )
-        )
-        return lines
+            ),
+        ]
     }
 
-    if (open) {
-        if (isWrite) {
-            const content = String(
-                input.content ?? input.Content ?? input.CodeContent ?? input.code ?? ''
-            )
-            const rows: EditDiffRow[] = content
-                .split(/\r?\n/)
-                .map((text, i) => ({ type: 'add' as const, lineNo: i + 1, text }))
-            lines.push(...diffRowLines(rows, ctx.width, MAX_NEW_FILE_ROWS))
-        } else {
-            lines.push(
-                ...diffRowLines(
-                    editDiffRows(filePath, editPairs(input), editResultLines(newest.output)),
-                    ctx.width
-                )
-            )
-        }
-    }
-    return lines
+    const change = toolCallChanges(tc)
+    return [
+        stepRow(color, [
+            // "Wrote", not "Created": the write tool does not say whether the file was new (T6)
+            { text: isWrite ? 'Wrote' : 'Edited', style: { fg: THEME.colors.text } },
+            { text: ` ${shownPath}`, style: { fg: THEME.colors.muted } },
+            ...(isWrite
+                ? meta(plural(change?.added ?? 0, 'line', 'lines'))
+                : counts(change?.added ?? 0, change?.removed ?? 0)),
+        ]),
+        ...diffRowLines(
+            diffRowsOf(tc, isWrite),
+            ctx.width,
+            isWrite ? MAX_NEW_FILE_ROWS : MAX_DIFF_ROWS
+        ),
+    ]
 }
 
 function exitCode(output: string): string | null {
@@ -536,32 +532,19 @@ function backgroundTaskId(output?: string): string | null {
 function commandRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
     const tc = m.toolCall!
     const shownCmd = truncate(cleanCommandText(commandText(tc)), Math.max(10, ctx.width - 24))
-    const color = glyphColor(tc, ctx)
+    const color = glyphColor(tc)
     const output = tc.output || ''
     const lines: FormattedLine[] = []
 
     if (tc.status === 'running') {
-        lines.push(
+        // The newest output line shows on the activity line (TX8), so the row keeps its height
+        return [
             stepRow(color, [
                 { text: 'Running', style: { fg: THEME.colors.muted } },
                 { text: ` ${shownCmd}`, style: { fg: THEME.colors.dim } },
-            ])
-        )
-        // Live output tail: the last 3 lines, indented, with no gutter (L7, S7)
-        const tail = output
-            .trim()
-            .split(/\r?\n/)
-            .filter((l) => l.trim())
-            .slice(-3)
-        for (const line of tail) {
-            lines.push([
-                {
-                    text: `    ${truncate(line, Math.max(10, ctx.width - 6))}`,
-                    style: { fg: THEME.colors.dim },
-                },
-            ])
-        }
-        return lines
+                ...runningTime(tc, ctx),
+            ]),
+        ]
     }
 
     const taskId = backgroundTaskId(output)
@@ -580,8 +563,7 @@ function commandRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
     if (isFailed(tc) || /^Command failed with exit code/m.test(output)) {
         const code = exitCode(output)
         lines.push(
-            // S1: white first, then red
-            stepRow(settle(tc.endedAt, ctx.now, FLASH, THEME.colors.error), [
+            stepRow(THEME.colors.error, [
                 { text: 'Ran', style: { fg: THEME.colors.text } },
                 { text: ` ${shownCmd}`, style: { fg: THEME.colors.muted } },
                 ...(code ? [{ text: `  exit ${code}`, style: { fg: THEME.colors.error } }] : []),
@@ -657,22 +639,44 @@ function commandRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
     return lines
 }
 
-/** Back-to-back passing commands with nothing under them, as one row (T5) */
+/**
+ * Back-to-back passing commands with nothing under them, as one row (T5). The command that
+ * runs now joins the row when it starts (G4), so no row goes away when it ends.
+ */
 function commandRunRows(group: MessageItem[], ctx: RowContext): FormattedLine[] {
-    const names = group.map((m) => cleanCommandText(commandText(m.toolCall!)))
-    const totalMs = group.reduce((n, m) => n + (m.toolCall!.durationMs ?? 0), 0)
+    const last = group[group.length - 1]!.toolCall!
+    const running = last.status === 'running' ? last : undefined
+    const done = running ? group.slice(0, -1) : group
+    const names = done.map((m) => cleanCommandText(commandText(m.toolCall!)))
+    const totalMs = done.reduce((n, m) => n + (m.toolCall!.durationMs ?? 0), 0)
     const shown =
         names.length <= 3
             ? names.join(', ')
             : `${names.length} commands · ${names.slice(0, 2).join(', ')} +${names.length - 2}`
+    const room = Math.max(10, ctx.width - 24)
+    if (!running) {
+        return [
+            stepRow(THEME.colors.dim, [
+                { text: 'Ran', style: { fg: THEME.colors.text } },
+                { text: ` ${truncate(shown, room)}`, style: { fg: THEME.colors.muted } },
+                ...meta(formatStepDuration(totalMs)),
+            ]),
+        ]
+    }
+    const doneText = truncate(shown, Math.floor(room / 2))
     return [
-        stepRow(THEME.colors.dim, [
+        stepRow(glyphColor(running), [
             { text: 'Ran', style: { fg: THEME.colors.text } },
+            { text: ` ${doneText}`, style: { fg: THEME.colors.muted } },
+            { text: ' · running', style: { fg: THEME.colors.muted } },
             {
-                text: ` ${truncate(shown, Math.max(10, ctx.width - 24))}`,
-                style: { fg: THEME.colors.muted },
+                text: ` ${truncate(
+                    cleanCommandText(commandText(running)),
+                    Math.max(10, room - stringWidth(doneText) - 10)
+                )}`,
+                style: { fg: THEME.colors.dim },
             },
-            ...meta(formatStepDuration(totalMs)),
+            ...runningTime(running, ctx),
         ]),
     ]
 }
@@ -811,7 +815,7 @@ function isQuietCommand(m: MessageItem | undefined): boolean {
 function agentRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
     const tc = m.toolCall!
     const role = agentRole(parseToolInput(tc.input), tc.command)
-    const color = glyphColor(tc, ctx)
+    const color = glyphColor(tc)
     const output = tc.output || ''
     if (tc.status === 'running') {
         const action = lastNonEmptyLine(output).replace(/^\[SubAgent:[^\]]+\]\s*/i, '')
@@ -827,6 +831,7 @@ function agentRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
                           },
                       ]
                     : []),
+                ...runningTime(tc, ctx),
             ]),
         ]
     }
@@ -862,7 +867,7 @@ function agentRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
 function webRows(m: MessageItem, ctx: RowContext, kind: 'web' | 'fetch'): FormattedLine[] {
     const tc = m.toolCall!
     const q = webQuery(parseToolInput(tc.input), tc.command)
-    const color = glyphColor(tc, ctx)
+    const color = glyphColor(tc)
     const running = tc.status === 'running'
     const shown =
         kind === 'web'
@@ -891,7 +896,7 @@ function webRows(m: MessageItem, ctx: RowContext, kind: 'web' | 'fetch'): Format
         stepRow(color, [
             { text: verb, style: { fg: running ? THEME.colors.muted : THEME.colors.text } },
             { text: ` ${shown}`, style: { fg: running ? THEME.colors.dim : THEME.colors.muted } },
-            ...meta(extra.join(' · ')),
+            ...(running ? runningTime(tc, ctx) : meta(extra.join(' · '))),
         ]),
     ]
     if (isFailed(tc))
@@ -930,7 +935,7 @@ function mcpRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
     const mainArg = ['title', 'name', 'query', 'path', 'url']
         .map((k) => input[k])
         .find((v) => typeof v === 'string' && v.trim()) as string | undefined
-    const color = glyphColor(tc, ctx)
+    const color = glyphColor(tc)
     const lines = [
         stepRow(color, [
             { text: server, style: { fg: THEME.colors.text } },
@@ -946,7 +951,9 @@ function mcpRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
                       },
                   ]
                 : []),
-            ...meta(tc.status === 'running' ? '' : formatStepDuration(tc.durationMs)),
+            ...(tc.status === 'running'
+                ? runningTime(tc, ctx)
+                : meta(formatStepDuration(tc.durationMs))),
         ]),
     ]
     if (tc.status !== 'running' && tc.output) {
@@ -970,7 +977,7 @@ function otherRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
     const match = cmdStr.match(/^([A-Za-z0-9_]+)\(([\s\S]*)\)$/)
     const label = match ? match[1]! : tc.name || cmdStr
     const args = match ? match[2]!.replace(/\s+/g, ' ').trim() : ''
-    const color = glyphColor(tc, ctx)
+    const color = glyphColor(tc)
     const running = tc.status === 'running'
     const lines = [
         stepRow(color, [
@@ -983,7 +990,7 @@ function otherRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
                       },
                   ]
                 : []),
-            ...meta(running ? '' : formatStepDuration(tc.durationMs)),
+            ...(running ? runningTime(tc, ctx) : meta(formatStepDuration(tc.durationMs))),
         ]),
     ]
     if (isFailed(tc) && tc.output) {
@@ -1029,35 +1036,31 @@ function taskNoticeLines(msg: MessageItem, width: number): FormattedLine[] {
     ]
 }
 
+/**
+ * An error (E1-A): what happened, what the provider said, what to do. Every line starts
+ * under the first letter of the title.
+ */
 function errorLines(msg: MessageItem, width: number): FormattedLine[] {
-    const rawText = msg.content || msg.text || ''
-    const parsed = parseTuiError(rawText, (msg as any).cause, (msg as any).hint)
-    const lines: FormattedLine[] = []
-    const message = formatMarkdownToLines(parsed.message, width - 4)
-    message.forEach((line, i) => {
-        for (const seg of line)
-            seg.style = { ...seg.style, fg: THEME.colors.error, bold: undefined }
-        line.unshift({
-            text: i === 0 ? `${THEME.glyphs.step} ` : '  ',
-            style: { fg: THEME.colors.error },
-        })
-    })
-    lines.push(...message)
-    if (parsed.hint) {
-        for (const line of formatMarkdownToLines(parsed.hint, width - 6)) {
-            for (const seg of line)
-                if (!seg.style?.fg || seg.style.fg === THEME.colors.text)
-                    seg.style = { ...seg.style, fg: THEME.colors.muted }
-            line.unshift({ text: '    ', style: {} })
-            lines.push(line)
-        }
-    }
-    if (parsed.cause) {
-        for (const line of formatMarkdownToLines(parsed.cause, width - 6)) {
-            for (const seg of line) seg.style = { ...seg.style, fg: THEME.colors.dim }
-            line.unshift({ text: '    ', style: {} })
-            lines.push(line)
-        }
+    const parsed = parseTuiError(msg.content || msg.text || '', msg.cause, msg.hint)
+    const part = (text: string | undefined, color: string, onlyPlain = false): FormattedLine[] =>
+        text
+            ? formatMarkdownToLines(text, width - 4).map((line) => [
+                  { text: '  ', style: {} },
+                  ...line.map((seg) =>
+                      onlyPlain && seg.style?.fg && seg.style.fg !== THEME.colors.text
+                          ? seg
+                          : { ...seg, style: { ...seg.style, fg: color, bold: undefined } }
+                  ),
+              ])
+            : []
+    const lines = [
+        ...part(parsed.message, THEME.colors.error),
+        ...part(parsed.cause, THEME.colors.dim),
+        // links and code in the next step keep their own color
+        ...part(parsed.hint, THEME.colors.muted, true),
+    ]
+    if (lines[0]) {
+        lines[0][0] = { text: `${THEME.glyphs.step} `, style: { fg: THEME.colors.error } }
     }
     lines.push(blank())
     return lines
@@ -1197,6 +1200,8 @@ interface Block {
     lines: FormattedLine[]
     /** Tool rows stack with no blank line between them */
     isStep: boolean
+    /** A thought: the steps it led to follow with no blank line */
+    isThought?: boolean
 }
 
 export class MessageLineCache {
@@ -1217,6 +1222,15 @@ export class MessageLineCache {
         end: number
         segments: FormattedLine[][]
     } | null = null
+
+    private thinking: ThinkingDisplay = 'short'
+
+    /** Sets what the chat shows of the thoughts (H2-A) */
+    setThinkingDisplay(value: ThinkingDisplay): void {
+        if (value === this.thinking) return
+        this.thinking = value
+        this.clear()
+    }
 
     /** Clears all cached lines. */
     clear(): void {
@@ -1330,26 +1344,9 @@ export class MessageLineCache {
         live: boolean,
         options: LayoutOptions
     ): Block[] {
-        const visible = msgs.filter((m) => !isHidden(m))
+        const visible = msgs.filter((m) => !isHidden(m, this.thinking))
         const now = options.now ?? Date.now()
-        const ctx: RowContext = { width, blinkOn: Math.floor(now / 500) % 2 === 0, now }
-
-        // The open diff (S4): the newest edit of the live turn, until another tool starts
-        let openIndex = -1
-        if (live) {
-            for (let i = visible.length - 1; i >= 0; i--) {
-                const m = visible[i]!
-                if (!isToolMessage(m)) continue
-                const kind = kindOf(m)
-                if (kind === 'edit' || kind === 'write') {
-                    const tc = m.toolCall!
-                    const p = toRelativePath(toolFilePath(parseToolInput(tc.input), tc.command))
-                    if (tc.status !== 'running' && !isFailed(tc) && !options.previewedPaths?.has(p))
-                        openIndex = i
-                }
-                break
-            }
-        }
+        const ctx: RowContext = { width, now }
 
         // L10: the newest running step is the one an open approval prompt asks about
         let pending: MessageItem | undefined
@@ -1368,6 +1365,15 @@ export class MessageLineCache {
             const m = visible[i]!
             if (m === pending) {
                 blocks.push({ lines: pendingRow(m, width), isStep: true })
+                i++
+                continue
+            }
+            if (m.role === 'thinking') {
+                blocks.push({
+                    lines: thoughtLines(m, width, this.thinking),
+                    isStep: false,
+                    isThought: true,
+                })
                 i++
                 continue
             }
@@ -1396,38 +1402,25 @@ export class MessageLineCache {
                     !isExploreStep(visible[j])
                 )
                     j++
+                const next = visible[j]
+                if (
+                    next &&
+                    next !== pending &&
+                    isToolMessage(next) &&
+                    kindOf(next) === 'command' &&
+                    next.toolCall!.status === 'running' &&
+                    !isExploreStep(next)
+                )
+                    j++
                 if (j - i > 1) {
                     blocks.push({ lines: commandRunRows(visible.slice(i, j), ctx), isStep: true })
                     i = j
                     continue
                 }
             }
-            if (kind === 'edit' || kind === 'write') {
-                const tc = m.toolCall!
-                const p = toolFilePath(parseToolInput(tc.input), tc.command)
-                let j = i + 1
-                while (
-                    kind === 'edit' &&
-                    j < visible.length &&
-                    isToolMessage(visible[j]) &&
-                    kindOf(visible[j]!) === 'edit' &&
-                    visible[j]!.toolCall?.status !== 'running' &&
-                    toolFilePath(
-                        parseToolInput(visible[j]!.toolCall!.input),
-                        visible[j]!.toolCall!.command
-                    ) === p
-                ) {
-                    j++
-                }
-                blocks.push({
-                    lines: editRows(visible.slice(i, j), ctx, openIndex >= i && openIndex < j),
-                    isStep: true,
-                })
-                i = j
-                continue
-            }
             let lines: FormattedLine[]
-            if (kind === 'command') lines = commandRows(m, ctx)
+            if (kind === 'edit' || kind === 'write') lines = editRows(m, ctx)
+            else if (kind === 'command') lines = commandRows(m, ctx)
             else if (kind === 'agent') lines = agentRows(m, ctx)
             else if (kind === 'web' || kind === 'fetch') lines = webRows(m, ctx, kind)
             else if (kind === 'mcp') lines = mcpRows(m, ctx)
@@ -1438,47 +1431,6 @@ export class MessageLineCache {
         return blocks
     }
 
-    /** Folds the earlier steps of a long live turn into one row, keeping the last 12 (S12) */
-    private foldLiveTurn(msgs: MessageItem[]): {
-        leading: MessageItem[]
-        summary: FormattedLine | null
-        rest: MessageItem[]
-    } {
-        const stepIdx = msgs
-            .map((m, i) => (isToolMessage(m) && !isHidden(m) ? i : -1))
-            .filter((i) => i >= 0)
-        if (stepIdx.length <= FOLD_AFTER_STEPS) return { leading: [], summary: null, rest: msgs }
-        const cut = stepIdx[stepIdx.length - FOLD_KEEP_STEPS]!
-        const folded = msgs.slice(0, cut)
-        const leading = folded[0]?.role === 'assistant' && folded[0].content ? [folded[0]] : []
-        let reads = 0
-        let edits = 0
-        let commands = 0
-        let steps = 0
-        for (const m of folded) {
-            if (!isToolMessage(m) || isHidden(m)) continue
-            steps++
-            const kind = kindOf(m)
-            if (kind === 'explore') reads++
-            else if (kind === 'edit' || kind === 'write') edits++
-            else if (kind === 'command') commands++
-        }
-        const parts = [`${steps} earlier steps`]
-        if (reads > 0) parts.push(`${reads} files read`)
-        if (edits > 0) parts.push(plural(edits, 'edit', 'edits'))
-        if (commands > 0) parts.push(plural(commands, 'command', 'commands'))
-        return {
-            leading,
-            summary: [
-                {
-                    text: `${THEME.glyphs.step} ${parts.join(' · ')}`,
-                    style: { fg: THEME.colors.dim },
-                },
-            ],
-            rest: msgs.slice(cut),
-        }
-    }
-
     private layoutTurnBody(
         msgs: MessageItem[],
         width: number,
@@ -1486,21 +1438,13 @@ export class MessageLineCache {
         options: LayoutOptions
     ): FormattedLine[] {
         const lines: FormattedLine[] = []
-        let body = msgs
-        if (live) {
-            const fold = this.foldLiveTurn(msgs)
-            if (fold.summary) {
-                for (const m of fold.leading) lines.push(...this.textMessageLines(m, width))
-                lines.push(fold.summary)
-                body = fold.rest
-            }
-        }
-        const blocks = this.turnBlocks(body, width, live, options)
+        const blocks = this.turnBlocks(msgs, width, live, options)
         blocks.forEach((block, idx) => {
             lines.push(...block.lines)
             const next = blocks[idx + 1]
-            // A run of steps ends with one blank line before text; steps stack with none
-            if (block.isStep && !(next && next.isStep)) lines.push(blank())
+            // A run of steps and a thought end with one blank line before text or a thought;
+            // steps stack with none
+            if ((block.isStep || block.isThought) && !(next && next.isStep)) lines.push(blank())
         })
         return lines
     }
@@ -1595,7 +1539,7 @@ export class MessageLineCache {
         options: SegmentOptions = {}
     ): FormattedLine[][] {
         const live = Boolean(options.liveTurn) || messages.some(isLiveMessage)
-        // S1, S2: a turn that just ended still settles for some frames. It is laid out as a
+        // S2: a turn that just ended still settles for some frames. It is laid out as a
         // finished turn, but fresh each frame and outside the cache, like the live turn.
         let lastStart = Math.max(0, messages.length - 1)
         while (lastStart > 0 && !isTurnStart(messages[lastStart])) lastStart--

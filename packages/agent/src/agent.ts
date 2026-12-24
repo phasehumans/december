@@ -17,6 +17,7 @@ import {
 } from './session-title'
 import { createAgentTracer } from './telemetry/tracer.factory'
 import { toUsageEvent, UsageSink } from './usage-sink'
+import { hasInternet } from './utils/network-wait'
 
 import type { SessionRepository } from './harness/session-repository'
 import type { PlatformAdapter } from './platform-adapter'
@@ -195,6 +196,13 @@ export class Agent {
     public isReadOnlyRun = false
     /** permission questions are asked one at a time, also when reads run together */
     public askPermission = oneAtATime()
+    /**
+     * #695: how long a model call waits for a lost connection to come back. Short by default,
+     * because a cloud run pays for its machine while it waits; the terminal waits longer
+     */
+    public networkWaitMs = 2 * 60_000
+    /** whether this computer has internet, asked when a model call loses its connection */
+    public hasInternet = hasInternet
     private titleUpgradeAttempted = new Set<string>()
     /** usage of subagents and compaction: the run that is on sends it with its events */
     public readonly usage = new UsageSink()

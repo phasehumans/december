@@ -166,10 +166,10 @@ describe('agents view helpers', () => {
         expect(orderAgentRows([a, b, c, d], 'repo').map((r) => r.id)).toEqual(['c', 'b', 'a', 'd'])
     })
 
-    it('O1-A gives Changes to running and cloud sessions, PR to sessions with one', () => {
-        expect(agentTabs(waitingRow)).toEqual(['chat', 'changes'])
-        expect(agentTabs(done)).toEqual(['chat', 'changes', 'pr'])
-        expect(agentTabs(closed)).toEqual(['chat'])
+    it('the peek has Changes for every session, PR for sessions with one', () => {
+        expect(agentTabs(waitingRow)).toEqual(['changes'])
+        expect(agentTabs(done)).toEqual(['changes', 'pr'])
+        expect(agentTabs(closed)).toEqual(['changes'])
         const lines = changesLines(
             {
                 files: [
@@ -275,7 +275,7 @@ function screenText(controller: AgentsController, width = 100, height = 30): str
 }
 
 describe('AgentsController', () => {
-    it('draws groups and rows, with the waiting prompt open under the selected row', () => {
+    it('draws groups and rows, with the waiting prompt open under the selected row', async () => {
         const { controller, calls } = makeController([waitingRow, working, done, closed])
         controller.open()
         const text = screenText(controller)
@@ -287,8 +287,12 @@ describe('AgentsController', () => {
         const at = lines.findIndex((l) => l.includes('❭ ● Fix compaction'))
         expect(lines[at + 1]).toContain('Run this command?')
         controller.handleKey(' ')
+        await flush()
         const peek = screenText(controller)
-        expect(peek).toContain('hello fix')
+        // the peek shows the changes, never the chat
+        expect(peek).toContain('src/refund.ts +12 -3')
+        expect(peek).not.toContain('hello fix')
+        expect(calls.some((c) => c.startsWith('watch'))).toBe(false)
         controller.close()
         expect(peek).toContain('Run this command?')
         expect(text).toContain('Agents')
@@ -483,15 +487,14 @@ describe('AgentsController', () => {
         controller.close()
     })
 
-    it('O1-A c shows the Changes tab, then the PR tab', async () => {
+    it('space shows the changes, c the PR, and a row without a PR its changes', async () => {
         const pr = { ...done, prState: 'open' as const, prUrl: 'https://github.com/a/b/pull/671' }
-        const { controller, calls } = makeController([pr])
+        const { controller, calls } = makeController([pr, closed])
         controller.open()
         controller.handleKey(' ')
-        expect(screenText(controller)).toContain('Chat   Changes   PR')
-        controller.handleKey('c')
         await flush()
         expect(calls).toContain('changes installer')
+        expect(screenText(controller)).toContain('Changes 1   PR')
         expect(screenText(controller)).toContain('src/refund.ts +12 -3')
         controller.handleKey('c')
         const prText = screenText(controller)
@@ -499,6 +502,10 @@ describe('AgentsController', () => {
         expect(prText).toContain('Open')
         controller.handleKey('p')
         expect(calls).toContain('pr installer')
+        controller.handleKey('\x1b[B')
+        await flush()
+        expect(calls).toContain('changes old')
+        expect(screenText(controller)).toContain('src/refund.ts +12 -3')
         controller.close()
     })
 
@@ -516,27 +523,24 @@ describe('AgentsController', () => {
         controller.close()
     })
 
-    it('L1-A keeps 5 Recent rows of the last 3 days behind "… N more", and enter shows all', () => {
-        const old = Array.from({ length: 8 }, (_, i) =>
+    it('A1-A shows every Recent session at any age, and scrolls with the arrow keys', () => {
+        const old = Array.from({ length: 30 }, (_, i) =>
             row({
                 id: `old${i}`,
                 title: `Old session ${i}`,
                 live: false,
-                updatedAt: Date.now() - (i + 1) * 12 * 3_600_000,
+                updatedAt: Date.now() - (i + 5) * 24 * 3_600_000,
             })
         )
         const { controller } = makeController([working, ...old])
         controller.open()
-        const text = screenText(controller, 100, 40)
-        expect(text).toContain('Old session 4')
-        expect(text).not.toContain('Old session 5')
-        expect(text).toContain('… 3 more')
-        for (let i = 0; i < 6; i++) controller.handleKey('j')
-        controller.handleKey('\r')
-        const all = screenText(controller, 100, 40)
-        expect(all).toContain('Old session 7')
-        expect(all).not.toContain('more')
-        expect(all.split('\n').find((l) => l.includes('❭'))).toContain('Old session 5')
+        const text = screenText(controller, 100, 20)
+        expect(text).toContain('Old session 5')
+        expect(text).not.toContain('Old session 29')
+        expect(text).not.toContain('more')
+        for (let i = 0; i < 30; i++) controller.handleKey('j')
+        const end = screenText(controller, 100, 20)
+        expect(end.split('\n').find((l) => l.includes('❭'))).toContain('Old session 29')
         controller.close()
     })
 

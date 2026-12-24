@@ -7,8 +7,12 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { cloudRow, liveRow } from '../../src/agents/agents-source'
 import { convertCloudMessages, cloudEventStep } from '../../src/agents/cloud-messages'
 import { keepCloudSession, toCloudWaiting } from '../../src/agents/cloud-sessions'
-import { startLiveStatus } from '../../src/agents/live-status'
-import { readLiveStatuses, requestLiveSession } from '../../src/agents/local-sessions'
+import { saveSessionChanges, startLiveStatus } from '../../src/agents/live-status'
+import {
+    readLiveStatuses,
+    readSavedChanges,
+    requestLiveSession,
+} from '../../src/agents/local-sessions'
 import {
     findPullRequest,
     findPullRequestLink,
@@ -364,6 +368,40 @@ describe('live local sessions', () => {
         stop()
         stop = null
         expect(readLiveStatuses(dir)).toEqual([])
+    })
+
+    it('keeps the changes of a session for after its terminal closes', async () => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dec-agents-'))
+        fs.mkdirSync(path.join(dir, 'sessions'))
+        const configDir = process.env.DECEMBER_CONFIG_DIR
+        process.env.DECEMBER_CONFIG_DIR = dir
+        try {
+            let current = 's1'
+            const host = (diff: string, onRead?: () => void) =>
+                ({
+                    sessionId: () => current,
+                    changes: async () => {
+                        onRead?.()
+                        return [{ path: 'a.ts', added: 1, removed: 0, diff }]
+                    },
+                }) as unknown as LiveSessionHost
+
+            expect(readSavedChanges('s1')).toBeNull()
+            await saveSessionChanges(host('+x'))
+            expect(readSavedChanges('s1')).toEqual([
+                { path: 'a.ts', added: 1, removed: 0, diff: '+x' },
+            ])
+            // a very big diff keeps the file list only
+            await saveSessionChanges(host('+'.repeat(2 * 1024 * 1024)))
+            expect(readSavedChanges('s1')).toEqual([{ path: 'a.ts', added: 1, removed: 0 }])
+            // the user opened another session while the diff was read: nothing is saved
+            await saveSessionChanges(host('+y', () => (current = 's2')))
+            expect(readSavedChanges('s1')).toEqual([{ path: 'a.ts', added: 1, removed: 0 }])
+            expect(readSavedChanges('s2')).toBeNull()
+        } finally {
+            if (configDir === undefined) delete process.env.DECEMBER_CONFIG_DIR
+            else process.env.DECEMBER_CONFIG_DIR = configDir
+        }
     })
 
     it('removes the files of a process that is gone', () => {

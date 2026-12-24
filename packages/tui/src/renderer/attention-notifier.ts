@@ -97,6 +97,8 @@ export interface AttentionNotifierOptions {
 export class AttentionNotifier {
     mode: NotifyMode = 'off'
     focus: TerminalFocus = 'unknown'
+    /** When the window lost the focus; the app reads it when the user comes back (C4) */
+    blurredAt: number | undefined
     private lastTerminalNotifyAt = -Infinity
     private readonly options: AttentionNotifierOptions
 
@@ -112,6 +114,7 @@ export class AttentionNotifier {
         }
         if (key === FOCUS_OUT) {
             this.focus = 'blurred'
+            this.blurredAt ??= (this.options.now ?? Date.now)()
             return true
         }
         return false

@@ -35,6 +35,7 @@ export const SETTING_DESCRIPTIONS: Record<string, string> = {
     pathguard: 'Blocks system and credential paths, and asks before touching secret files.',
     non_workspace: 'Lets file tools work outside this folder. Shell commands are not limited.',
     thinking_level: 'How much the model reasons. The levels are those of the model.',
+    show_thinking: 'Thoughts in the chat: up to 5 lines each, the full text, or none.',
     steering_mode: 'Messages sent mid-turn are added all at once or one per step.',
     browser_visible: 'Show the browser window or run it hidden.',
     notify: 'Ring the bell or send a desktop notification when December needs you.',

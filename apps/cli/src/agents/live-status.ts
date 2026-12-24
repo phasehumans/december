@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { describeActivity } from '@december/tui'
 
-import { agentsRunDir, placeFilePath, socketPath, statusFilePath } from './paths'
+import { agentsRunDir, changesFilePath, placeFilePath, socketPath, statusFilePath } from './paths'
 import {
     findPullRequestLink,
     lastTurnFailed,
@@ -51,6 +51,26 @@ function writeAtomic(file: string, data: string): void {
     const tmp = `${file}.${process.pid}.tmp`
     fs.writeFileSync(tmp, data, { mode: 0o600 })
     fs.renameSync(tmp, file)
+}
+
+/** a bigger diff is saved as the file list only */
+const MAX_SAVED_CHANGES_BYTES = 1024 * 1024
+
+/** saves the session's changes, so /agents can show them after this terminal closes */
+export async function saveSessionChanges(host: LiveSessionHost): Promise<void> {
+    const sessionId = host.sessionId()
+    try {
+        const changes = await host.changes()
+        // the user may have gone to another session while the diff was read
+        if (!changes || host.sessionId() !== sessionId) return
+        let json = JSON.stringify(changes)
+        if (Buffer.byteLength(json) > MAX_SAVED_CHANGES_BYTES) {
+            json = JSON.stringify(changes.map(({ diff: _diff, ...file }) => file))
+        }
+        writeAtomic(changesFilePath(sessionId), json)
+    } catch {
+        // Intentionally swallowed: the peek of the closed session says nothing was saved
+    }
 }
 
 /** answers one request from /agents in another terminal */
@@ -138,7 +158,10 @@ export function startLiveStatus(options: {
         const messages = host.messages()
         const waiting = host.pendingPrompt()
         const streaming = host.isStreaming()
-        if (wasWorking && !streaming && !waiting) turnEndedAt = now()
+        if (wasWorking && !streaming && !waiting) {
+            turnEndedAt = now()
+            void saveSessionChanges(host)
+        }
         wasWorking = streaming || Boolean(waiting)
 
         const nextState: LiveStatus['state'] = waiting

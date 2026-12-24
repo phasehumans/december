@@ -4,7 +4,6 @@ import {
     AgentsView,
     agentTabs,
     canArchiveAgent,
-    collapseRecent,
     filterAgentRows,
     orderAgentRows,
     outcomeLine,
@@ -33,7 +32,7 @@ export interface AgentsSource {
     /** starts watching; `onRows` gets the whole list each time it changes */
     open(onRows: (rows: AgentRow[], notice?: string) => void): void
     close(): void
-    /** the chat of one session, for the preview; returns a stop function */
+    /** the chat of one session, for the follow view; returns a stop function */
     watchChat(
         row: AgentRow,
         onChat: (messages: MessageItem[] | null, error?: string) => void
@@ -88,7 +87,7 @@ export class AgentsController {
     /** O5-A */
     private grouping: AgentGrouping = 'state'
     /** O1-A */
-    private tab: AgentsTab = 'chat'
+    private tab: AgentsTab = 'changes'
     private changes: {
         id: string
         files: AgentFileChange[]
@@ -97,8 +96,6 @@ export class AgentsController {
         at: number
     } | null = null
     private caughtUpUntil = 0
-    /** L1-A: Enter on "… N more" shows every Recent row */
-    private recentExpanded = false
     /** L8-A: the outcome line of finished sessions, by row id and its last change */
     private readonly outcomes = new Map<string, { text: string; failed?: boolean } | null>()
     private outcomeFor: string | null = null
@@ -127,9 +124,8 @@ export class AgentsController {
         this.search = null
         this.confirm = null
         this.marked.clear()
-        this.tab = 'chat'
+        this.tab = 'changes'
         this.changes = null
-        this.recentExpanded = false
         this.loading = true
         this.pendingNeedsYou = Boolean(options?.needsYou)
         this.source.open((rows, notice) => this.setRows(rows, notice))
@@ -183,9 +179,6 @@ export class AgentsController {
 
     private visibleRows(): AgentRow[] {
         if (this.search?.query) return filterAgentRows(this.rows, this.search.query)
-        if (this.grouping === 'state' && !this.recentExpanded) {
-            return collapseRecent(this.rows, Date.now())
-        }
         return this.rows
     }
 
@@ -195,7 +188,6 @@ export class AgentsController {
         const want =
             row &&
             this.mode === 'list' &&
-            !row.more &&
             !this.previewShown() &&
             (row.state === 'done' || row.state === 'failed')
                 ? row
@@ -223,11 +215,10 @@ export class AgentsController {
         return this.visibleRows().find((r) => r.id === this.selectedId)
     }
 
-    /** the preview follows the selected session live (U2-A) */
-    private syncChat(width?: number): void {
+    /** the follow view shows the selected session live (U2-A); the peek shows its changes */
+    private syncChat(): void {
         const row = this.selected()
-        const wantPreview = row && !row.more && (this.mode === 'follow' || this.previewShown(width))
-        const key = wantPreview && row ? `${row.id}` : null
+        const key = row && this.mode === 'follow' ? row.id : null
         if (key === this.chatFor) return
         this.stopChat?.()
         this.stopChat = null
@@ -246,10 +237,8 @@ export class AgentsController {
         })
     }
 
-    private lastWidth = 100
-
     /** the peek under the list: Space opens it, at any width */
-    private previewShown(_width = this.lastWidth): boolean {
+    private previewShown(): boolean {
         return this.previewToggled === true
     }
 
@@ -259,8 +248,7 @@ export class AgentsController {
     }
 
     render(buffer: ScreenBuffer, width: number, height: number): void {
-        this.lastWidth = width
-        this.syncChat(width)
+        this.syncChat()
         this.syncOutcome()
         const rows = this.visibleRows()
         const selectedIndex = Math.max(
@@ -280,7 +268,7 @@ export class AgentsController {
                 awaitingApproval: row.waiting?.kind === 'approval',
             })
         }
-        const tab = row && agentTabs(row).includes(this.tab) ? this.tab : 'chat'
+        const tab = row ? this.tabOf(row) : 'changes'
         AgentsView.render(buffer, {
             x: 0,
             y: 0,
@@ -294,7 +282,7 @@ export class AgentsController {
             previewLines,
             previewLoading: this.chatLoading,
             previewError: this.chatError,
-            previewShown: this.previewShown(width),
+            previewShown: this.previewShown(),
             reply:
                 this.mode === 'follow' && !this.reply ? { text: '', purpose: 'reply' } : this.reply,
             search: this.search,
@@ -422,6 +410,7 @@ export class AgentsController {
         }
         if (this.mode === 'list' && key === ' ') {
             this.previewToggled = !this.previewShown()
+            this.refreshChanges(true)
             this.host.render()
             return
         }
@@ -432,10 +421,6 @@ export class AgentsController {
             return
         }
         if (!row) return
-        if (row.more) {
-            if (KEY_ENTER.has(key)) this.expandRecent()
-            return
-        }
 
         if (this.mode === 'list' && (key === 'x' || key === 'X')) {
             if (this.marked.has(row.id)) this.marked.delete(row.id)
@@ -451,7 +436,7 @@ export class AgentsController {
         if (this.mode === 'list' && (key === 'c' || key === 'C')) {
             const tabs = agentTabs(row)
             if (tabs.length < 2 || !this.previewShown()) return
-            const at = Math.max(0, tabs.indexOf(this.tab))
+            const at = tabs.indexOf(this.tabOf(row))
             this.tab = tabs[(at + 1) % tabs.length]!
             this.refreshChanges(true)
             this.host.render()
@@ -533,17 +518,6 @@ export class AgentsController {
             this.openRow(row)
             return
         }
-    }
-
-    /** L1-A: shows every Recent row; the selection goes to the first one that was hidden */
-    private expandRecent(): void {
-        const before = this.visibleRows()
-        const at = before.findIndex((r) => r.more)
-        this.recentExpanded = true
-        const after = this.visibleRows()
-        const next = after[Math.max(0, at)]
-        if (next) this.select(next.id)
-        this.host.render()
     }
 
     private isTypingKey(key: string): boolean {
@@ -702,11 +676,16 @@ export class AgentsController {
         this.host.render()
     }
 
+    /** the open tab, or Changes when the row does not have it */
+    private tabOf(row: AgentRow): AgentsTab {
+        return agentTabs(row).includes(this.tab) ? this.tab : 'changes'
+    }
+
     /** O1-A: loads the selected session's changes while the Changes tab shows */
     private refreshChanges(force = false): void {
         const row = this.selected()
-        if (!this.isOpen || !row || this.mode !== 'list' || this.tab !== 'changes') return
-        if (!agentTabs(row).includes('changes') || !this.previewShown()) return
+        if (!this.isOpen || !row || this.mode !== 'list') return
+        if (!this.previewShown() || this.tabOf(row) !== 'changes') return
         const same = this.changes?.id === row.id
         if (same && this.changes!.loading) return
         if (same && !force && Date.now() - this.changes!.at < CHANGES_REFRESH_MS) return

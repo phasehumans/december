@@ -287,6 +287,7 @@ export async function executeDynamicSubagent(
         depth: childDepth,
         maxDepth,
     })
+    childAgent.networkWaitMs = parentAgent.networkWaitMs
     childAgent.parallelReads = parentAgent.parallelReads
     // the same guard: what a subagent changes is December's own change
     childAgent.fileGuard = parentAgent.fileGuard

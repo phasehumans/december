@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import net from 'node:net'
 
-import { agentsRunDir, placeFilePath, socketPath, statusFilePath } from './paths'
+import { agentsRunDir, changesFilePath, placeFilePath, socketPath, statusFilePath } from './paths'
 
 import type { AgentsRequest, AgentsResponse, LiveStatus } from './types'
+import type { AgentFileChange } from '@december/tui'
 
 /** true when a process with this pid runs (EPERM: it runs as someone else) */
 export function isProcessAlive(pid: number): boolean {
@@ -115,5 +116,16 @@ export function readPlace(sessionId: string): { repo?: string; branch?: string }
     } catch {
         // Intentionally swallowed: sessions from before /agents have no place file
         return {}
+    }
+}
+
+/** the changes a closed session last had, or null when its terminal saved none */
+export function readSavedChanges(sessionId: string): AgentFileChange[] | null {
+    try {
+        const parsed = JSON.parse(fs.readFileSync(changesFilePath(sessionId), 'utf8'))
+        return Array.isArray(parsed) ? parsed : null
+    } catch {
+        // Intentionally swallowed: an older session has no saved changes
+        return null
     }
 }

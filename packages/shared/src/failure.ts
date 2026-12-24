@@ -57,6 +57,8 @@ export interface FailureRecord {
     /** the same request can work on a later try */
     retryable: boolean
     source?: FailureSource
+    /** a network failure with no internet at all, not only this provider */
+    offline?: boolean
     /** the model to go to next, when there is one (a retired or unknown model) */
     fallback?: { model: string; name: string }
 }
@@ -268,10 +270,21 @@ export const describeFailure = (
         case 'bad_request':
             return text(`${name} rejected the request as not valid.`)
         case 'network':
-            return text(
-                `December could not reach ${name}.`,
-                'Check your connection and send again.'
-            )
+            // the web's runs are on a cloud computer: its connection is not the user's
+            if (!terminal) {
+                return text(
+                    `December could not reach ${name}.`,
+                    'Check your connection and send again.'
+                )
+            }
+            // the raw text of a socket error adds nothing when there is no internet
+            if (failure.offline) {
+                return {
+                    title: 'No internet connection.',
+                    action: 'Check your connection and send again.',
+                }
+            }
+            return text(`Cannot reach ${name}.`, 'Check your connection and send again.')
         default:
             // nothing is known but the provider's own words: they are the title
             return { title: said || 'The model call failed.' }

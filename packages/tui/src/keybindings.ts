@@ -5,7 +5,7 @@ import fs from 'node:fs'
  *
  * {
  *   "bindings": {
- *     "togglePlanMode": "ctrl+g",
+ *     "togglePlanMode": "ctrl+x",
  *     "newline": ["alt+enter", "ctrl+j"]
  *   }
  * }
@@ -48,7 +48,11 @@ export const KEYBINDING_ACTIONS = {
         defaults: ['ctrl+o'],
         global: true,
     },
-    redraw: { description: 'Redraw the screen', defaults: ['ctrl+r'], global: true },
+    searchPrompts: { description: 'Search old prompts', defaults: ['ctrl+r'] },
+    stashPrompt: { description: 'Put the prompt aside, or bring it back', defaults: ['ctrl+s'] },
+    editPrompt: { description: 'Write the prompt in your editor', defaults: ['ctrl+g'] },
+    openSteps: { description: 'Show every step in full', defaults: ['ctrl+f'] },
+    redraw: { description: 'Redraw the screen', defaults: ['alt+r'], global: true },
     moveToBackground: {
         description: 'Move the running command to the background',
         defaults: ['ctrl+b'],

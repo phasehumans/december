@@ -341,13 +341,13 @@ describe('the app repairs the screen', () => {
         app.stop()
     })
 
-    it('erases and redraws on ctrl+r, also while a menu is open', () => {
+    it('erases and redraws on alt+r, also while a menu is open', () => {
         const { app, output, reset } = startApp()
-        app.handleKey('\x12')
+        app.handleKey('\x1br')
         expect(output()).toContain('\x1b[2J')
         reset()
         app.handleKey('/')
-        app.handleKey('\x12')
+        app.handleKey('\x1br')
         expect(output()).toContain('\x1b[2J')
         expect(app.state.input).toBe('/')
         app.stop()

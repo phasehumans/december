@@ -6,7 +6,7 @@ import { convertAgentMessagesToDifferentialMessages } from '../utils/message-con
 import { getModelLabel } from '../utils/models'
 
 import { CloudSessions, isWorkingVmStatus, type CloudSessionState } from './cloud-sessions'
-import { readLiveStatuses, readPlace, requestLiveSession } from './local-sessions'
+import { readLiveStatuses, readPlace, readSavedChanges, requestLiveSession } from './local-sessions'
 import { agentsSeenFile } from './paths'
 import { trimForTransfer } from './session-facts'
 
@@ -16,7 +16,8 @@ import type { AgentAnswer, AgentPrState, AgentRow, AgentsSource, MessageItem } f
 
 const LOCAL_POLL_MS = 1_000
 const RECENT_POLL_MS = 20_000
-const RECENT_LOCAL = 12
+/** The list scrolls, so this is only a guard against a very long history (A1-A) */
+const RECENT_LOCAL = 200
 const CHAT_MESSAGES = 80
 /** the Changes tab of another terminal: a snapshot diff can take a moment */
 const CHANGES_TIMEOUT_MS = 10_000
@@ -355,7 +356,9 @@ export function createAgentsSource(options: AgentsSourceOptions): AgentsSource {
             }
             if (row.here) return (await options.host.changes()) ?? []
             const status = findLive(row)
-            if (!status) return 'Open the session to see its changes.'
+            if (!status) {
+                return readSavedChanges(row.sessionId) ?? 'No changes were saved for this session.'
+            }
             const res = await requestLiveSession(
                 status.socket,
                 { op: 'changes' },

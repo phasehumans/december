@@ -24,6 +24,7 @@ import {
 import { getNextTip } from '../constants/tips'
 import { Keymap, defaultKeybindingsFileContent } from '../keybindings'
 import { THEME } from '../theme'
+import { awayRecap } from '../utils/away-recap'
 import { clipboardToast, type ClipboardResult, writeToClipboard } from '../utils/clipboard'
 import {
     groupCodeSearchResults,
@@ -41,7 +42,6 @@ import {
 import { toolCallChanges } from '../utils/edit-diff'
 import { getFileQueryMatch, scoreAndSortFiles, type ScoredFile } from '../utils/fuzzy'
 import { expandPastes, storePaste } from '../utils/paste-manager'
-import { toRelativePath } from '../utils/terminal-link'
 
 import { AgentsController, type AgentAnswer, type AgentsSource } from './agents-controller'
 import {
@@ -54,10 +54,14 @@ import {
 } from './attention-notifier'
 import { sliceToWidth } from './cell'
 import { normalizeKittyKey, parseKeyboardModeReply, splitInputSequences } from './input-lexer'
-import { MOTION_FRAME_MS, beginMotionFrame, takeMotionRequest } from './motion'
+import { MOTION_FRAME_MS, beginMotionFrame, isSettling, takeMotionRequest } from './motion'
 import { DifferentialScreen } from './screen'
 import { TerminalController } from './terminal'
-import { ActivityTracker, planStepsFromText } from './views/activity-line-view'
+import {
+    ActivityTracker,
+    planStepsFromText,
+    type ToolInputProgress,
+} from './views/activity-line-view'
 import { AskQuestionMenuView, type QuestionItem } from './views/ask-question-menu-view'
 import {
     AuthMenuView,
@@ -99,8 +103,8 @@ import { LoginMenuView, LOGIN_OPTIONS } from './views/login-menu-view'
 import { McpMenuView, type McpServerMenuItem, type McpViewMode } from './views/mcp-menu-view'
 import { MemoryViewMenuView, type AgentsFileViewItem } from './views/memory-view-menu-view'
 import { type MenuFooterItem } from './views/menu-footer-view'
-import { isTurnStart, MessageLineCache } from './views/message-line-cache'
-import { MessageListView, type MessageItem } from './views/message-list-view'
+import { isTurnStart, MessageLineCache, type ThinkingDisplay } from './views/message-line-cache'
+import { MessageListView, type MessageItem, type TurnFloor } from './views/message-list-view'
 import {
     ModelSelectMenuView,
     MODEL_WINDOW_SIZE,
@@ -128,6 +132,7 @@ import {
     type PluginSelectable,
     type PluginTab,
 } from './views/plugin-menu-view'
+import { PromptSearchView, searchPrompts } from './views/prompt-search-view'
 import {
     ReportView,
     clampReportScroll,
@@ -149,6 +154,13 @@ import {
 } from './views/session-select-menu-view'
 import { SettingsMenuView, formatSettingValue, type SettingItem } from './views/settings-menu-view'
 import { SkillsMenuView, toTildePath, type SkillItem } from './views/skills-menu-view'
+import {
+    buildStepsPage,
+    findStepsMatch,
+    StepsView,
+    stepsViewport,
+    type StepsPage,
+} from './views/steps-view'
 import { SwitchSelectMenuView, type SwitchItem } from './views/switch-select-menu-view'
 import {
     TASKS_WINDOW_SIZE,
@@ -173,6 +185,7 @@ import {
 import type { DifferentialScreenOptions } from './types'
 import type { ReleaseAnnouncement } from '../constants/announcements'
 import type { BtwState } from '../types'
+import type { PromptHistory } from '../utils/prompt-history'
 import type { FormattedLine } from './views/markdown'
 
 export type OverlayType =
@@ -201,6 +214,8 @@ export type OverlayType =
     | 'plugin'
     | 'report'
     | 'agents'
+    | 'promptsearch'
+    | 'steps'
 
 /** State of the shared full-screen report overlay (/check, /skills, /hooks, /permissions, /github) */
 export interface ReportState {
@@ -589,6 +604,8 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
     sessionTitle?: string
     configPath?: string
     onSubmit?: (prompt: string) => void
+    /** Enter on an empty box after a turn lost its connection: go on from where it stopped */
+    onResumeTurn?: () => void
     /**
      * starts a turn whose input is the notes of background tasks that ended while the
      * agent was idle. The notices in the transcript stand for it: no user message is added
@@ -676,6 +693,12 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
     onSettingChange?: (settingId: string, newValue: string) => Promise<void> | void
     /** #617: the bell or desktop notification when December needs the user. Default "off". */
     notifyMode?: NotifyMode
+    /** Prompts of earlier sessions, for the prompt search; new prompts are added to it (C1) */
+    promptHistory?: PromptHistory
+    /** Ctrl+G: opens the text in the user's editor; the result replaces the prompt (C3) */
+    onEditPrompt?: (text: string) => Promise<string>
+    /** What the chat shows of the model's thoughts; unset means short (H2-A) */
+    showThinking?: ThinkingDisplay
     /** #617: December waits on the user, or a long turn finished (runs the Notification hook) */
     onAttention?: (event: AttentionEvent) => void
     onKillTask?: (taskId: string) => boolean | void
@@ -848,6 +871,7 @@ export const DEFAULT_SETTINGS: SettingItem[] = [
     { id: 'pathguard', title: 'Path guard', value: 'on' },
     { id: 'non_workspace', title: 'Files outside workspace', value: 'off' },
     { id: 'thinking_level', title: 'Thinking level', value: 'medium' },
+    { id: 'show_thinking', title: 'Show thinking', value: 'short' },
     { id: 'steering_mode', title: 'Steering', value: 'all' },
     { id: 'browser_visible', title: 'Browser window', value: 'on' },
     { id: 'notify', title: 'Notify me', value: 'off' },
@@ -917,16 +941,50 @@ export class DifferentialApp {
     private steerRawInputs = new Map<string, string>()
     /** The latest retry from the agent's AgentRetry event (F1); cleared when output resumes */
     private retryInfo:
-        | { attempt: number; max?: number; reason: string; nextAt?: number }
+        | {
+              attempt: number
+              max?: number
+              reason: string
+              nextAt?: number
+              network?: 'offline' | 'unreachable'
+          }
         | undefined
+    /**
+     * The answer and thinking rows the current step wrote to, with their text before it
+     * (null: the step added the row). A try that starts again takes its text back.
+     */
+    private readonly stepOutput = new Map<MessageItem, string | null>()
+    /** The error row of a turn that Enter can continue (a lost connection) */
+    private resumableError?: MessageItem
     /** Checklist made from an approved /plan until the agent sends its own (F2) */
     private seededPlan:
         | { items: { text: string; status: 'pending' | 'in_progress' | 'done' }[]; at: number }
         | undefined
     /** Output tokens of the current turn, for the end-of-turn line (L16) */
     private turnOutputTokens = 0
-    /** Files whose diff an approval prompt showed this turn, so the chat does not repeat it (S4.8) */
-    private readonly previewedPaths = new Set<string>()
+    /** Prompts saved before this session, oldest first (C1) */
+    private earlierPrompts: string[] = []
+    private promptSearch = { query: '', selected: 0 }
+    /** The draft that was put aside with Ctrl+S (C2) */
+    private stashedPrompt = ''
+    /** What happened while the user was away; the next prompt removes it (C4) */
+    private awayNote = ''
+    /** The open page of all steps (C5) */
+    private stepsPage:
+        | {
+              page: StepsPage
+              /** What the page was built from: it is built again when this changes */
+              key: string
+              scroll: number
+              search?: { query: string; editing: boolean; match?: number }
+          }
+        | undefined
+    /** The tool call the model writes now (W1-A); undefined when it writes none */
+    private toolInput: ToolInputProgress | undefined
+    /** The steered prompt that just joined the turn (M4-A) */
+    private steerAdded: { text: string; at: number } | undefined
+    /** The height of the live turn, so its rows never move back down (G) */
+    private readonly turnFloor: TurnFloor = { width: 0, rows: 0 }
     private onSettingChangeCallback?: (settingId: string, newValue: string) => Promise<void> | void
     private onKillTaskCallback?: (taskId: string) => boolean | void
     private onClearCompletedTasksCallback?: () => void
@@ -1142,6 +1200,8 @@ export class DifferentialApp {
             onAttention: options?.onAttention,
         })
         this.attention.mode = normalizeNotifyMode(options?.notifyMode)
+        this.lineCache.setThinkingDisplay(options?.showThinking ?? 'short')
+        this.earlierPrompts = [...(options?.promptHistory?.list() ?? [])]
         this.onKillTaskCallback = options?.onKillTask
         if (options?.agentsSource) {
             this.agentsController = new AgentsController(options.agentsSource, {
@@ -1662,14 +1722,7 @@ export class DifferentialApp {
         if (this.spinnerTimer) return
         this.spinnerTimer = setInterval(() => {
             this.state.spinnerFrame = (this.state.spinnerFrame + 1) % 10
-            if (
-                this.state.isStreaming &&
-                Date.now() - this.streamStartTime >= 2000 &&
-                !this.state.activeTip
-            ) {
-                this.state.activeTip = getNextTip()
-            }
-            // Redraw only while something animates: the activity line, or a running step's dot
+            // Redraw only while something animates: the activity line, or a running step's time
             const hasAnimation =
                 this.state.isStreaming ||
                 this.state.messages.some((m) => m.toolCall?.status === 'running')
@@ -1753,22 +1806,91 @@ export class DifferentialApp {
         this.render()
     }
 
+    /**
+     * The model writes the input of a tool call (W1-A). It counts as activity, so a big file
+     * does not read as a provider that is quiet. Undefined when the model does something else.
+     */
+    setToolInput(progress?: ToolInputProgress): void {
+        this.toolInput = progress
+        if (!progress) return
+        this.markStreamActivity()
+        this.endLiveThought()
+        this.render()
+    }
+
+    /** What the chat shows of the model's thoughts (the "Show thinking" setting, H2-A) */
+    setThinkingDisplay(value: ThinkingDisplay): void {
+        this.lineCache.setThinkingDisplay(value)
+        this.render()
+    }
+
+    /** The thought that comes in is complete: it goes from mid grey to dark grey */
+    private endLiveThought(): void {
+        for (let i = this.state.messages.length - 1; i >= 0; i--) {
+            const m = this.state.messages[i]
+            if (m && m.role === 'thinking' && m.isStreaming) {
+                m.isStreaming = false
+                if (m.timestamp) m.durationMs = Math.max(100, Date.now() - m.timestamp)
+                return
+            }
+        }
+    }
+
     /** Shows a retry in the activity line from the agent's typed AgentRetry event (F1) */
     setRetry(info?: {
         attempt: number
         maxAttempts?: number
         delayMs?: number
         reason: string
+        network?: 'offline' | 'unreachable'
     }): void {
         this.retryInfo = info
             ? {
                   attempt: info.attempt,
                   max: info.maxAttempts,
                   reason: info.reason,
+                  network: info.network,
                   nextAt: info.delayMs !== undefined ? Date.now() + info.delayMs : undefined,
               }
             : undefined
         this.render()
+    }
+
+    /** A new step of the turn starts: its answer is separate from the text so far */
+    beginStep(): void {
+        this.stepOutput.clear()
+    }
+
+    /** The model call starts again: removes what the failed try wrote in this step */
+    discardStepOutput(): void {
+        for (const [message, before] of this.stepOutput) {
+            if (before === null) {
+                const at = this.state.messages.indexOf(message)
+                if (at !== -1) this.state.messages.splice(at, 1)
+            } else {
+                message.content = before
+                message.isStreaming = false
+            }
+        }
+        this.stepOutput.clear()
+        this.toolInput = undefined
+        this.render()
+    }
+
+    /** Shows the error of a turn that lost its connection; Enter on an empty box continues it */
+    showResumableError(error: MessageItem): void {
+        this.state.messages.push(error)
+        this.resumableError = error
+        this.render()
+    }
+
+    /** true while the resumable error is still the last thing in the chat */
+    private canResumeTurn(): boolean {
+        return (
+            Boolean(this.resumableError && this.options?.onResumeTurn) &&
+            !this.state.isStreaming &&
+            this.state.messages[this.state.messages.length - 1] === this.resumableError
+        )
     }
 
     clearStatusMessage(): void {
@@ -2817,6 +2939,177 @@ export class DifferentialApp {
         this.render()
     }
 
+    /** Saves a prompt for Ctrl+P and for the prompt search of later sessions */
+    private rememberPrompt(raw: string): void {
+        this.state.promptHistory.push(raw)
+        // a paste is a placeholder that a later session cannot read, so its text is saved
+        this.options?.promptHistory?.append(expandPastes(raw))
+    }
+
+    private promptMatches(): string[] {
+        const own = this.state.promptHistory.filter((p) => !p.startsWith('/'))
+        return searchPrompts([...this.earlierPrompts, ...own].reverse(), this.promptSearch.query)
+    }
+
+    private handlePromptSearchKey(key: string): void {
+        const search = this.promptSearch
+        const matches = this.promptMatches()
+        const close = () => {
+            this.state.activeOverlay = 'none'
+            this.render()
+        }
+        if (key === '\x1b' || key === '\x03') return close()
+        if (key === '\r' || key === '\n') {
+            const picked = matches[search.selected]
+            if (picked) this.setInput(picked)
+            return close()
+        }
+        const up = key === '\x1b[A' || key === '\x10' || key.startsWith('\x1b[<64')
+        // Ctrl+R again goes to the next older prompt, as in a shell
+        const down =
+            key === '\x1b[B' || key === '\x0e' || key === '\x12' || key.startsWith('\x1b[<65')
+        if (up) search.selected = Math.max(0, search.selected - 1)
+        else if (down) search.selected = Math.min(matches.length - 1, search.selected + 1)
+        else if (key === '\x7f' || key === '\b') {
+            search.query = [...search.query].slice(0, -1).join('')
+            search.selected = 0
+        } else if (key === '\x15') {
+            search.query = ''
+            search.selected = 0
+        } else if (!key.startsWith('\x1b') && [...key].every((ch) => ch >= ' ')) {
+            search.query += key
+            search.selected = 0
+        } else return
+        search.selected = Math.max(0, search.selected)
+        this.render()
+    }
+
+    /** C2: with text, keeps it and empties the box; with an empty box, brings it back */
+    private stashPrompt(): void {
+        const draft = this.state.input
+        if (!draft && !this.stashedPrompt) return
+        this.setInput(this.stashedPrompt)
+        this.stashedPrompt = draft
+        this.render()
+    }
+
+    /** C3: the prompt in the user's editor. The turn goes on, only the drawing stops */
+    private async editPrompt(open: (text: string) => Promise<string>): Promise<void> {
+        if (this.isDetached) return
+        const before = expandPastes(this.state.input)
+        try {
+            const text = await this.runSuspended(async () => {
+                this.isDetached = true
+                try {
+                    return await open(before)
+                } finally {
+                    this.isDetached = false
+                }
+            })
+            this.setInput(text.replace(/\s+$/, ''))
+        } catch (err: any) {
+            this.showToast(`Could not open your editor: ${err?.message || String(err)}`, 'error')
+        }
+        this.render()
+    }
+
+    /** C4: the user came back to the window. Says what happened when they were away for long */
+    private welcomeBack(): void {
+        const leftAt = this.attention.blurredAt
+        this.attention.blurredAt = undefined
+        if (leftAt === undefined) return
+        const note = awayRecap({
+            messages: this.state.messages,
+            leftAt,
+            now: Date.now(),
+            turnEndedAt: this.lastTurnEndedAt,
+            isStreaming: this.state.isStreaming,
+            waiting: DifferentialApp.APPROVAL_OVERLAYS.has(this.state.activeOverlay),
+        })
+        if (!note) return
+        this.awayNote = note
+        this.render()
+    }
+
+    private openSteps(): void {
+        this.stepsPage = undefined
+        this.state.activeOverlay = 'steps'
+        this.render()
+    }
+
+    /** C5: the page of the chat as it is now. While the end is on screen, it stays there */
+    private currentStepsPage(): NonNullable<DifferentialApp['stepsPage']> {
+        const width = Math.max(
+            20,
+            this.screen.columns - THEME.padding.paddingLeft - THEME.padding.paddingRight
+        )
+        const messages = this.state.messages
+        const last = messages[messages.length - 1]
+        // text that streams changes the page at most once a second
+        const beat = this.state.isStreaming ? Math.floor(Date.now() / 1000) : 0
+        const key = `${width}|${messages.length}|${last?.toolCall?.status ?? ''}|${beat}`
+        const open = this.stepsPage
+        if (open && open.key === key) return open
+        const page = buildStepsPage(messages, width)
+        const viewport = stepsViewport(this.screen.rows)
+        const end = Math.max(0, page.lines.length - viewport)
+        const wasAtEnd = !open || open.scroll >= open.page.lines.length - viewport
+        this.stepsPage = {
+            page,
+            key,
+            scroll: wasAtEnd ? end : Math.min(open.scroll, end),
+            search: open?.search,
+        }
+        return this.stepsPage
+    }
+
+    private handleStepsKey(key: string): void {
+        const open = this.currentStepsPage()
+        const viewport = stepsViewport(this.screen.rows)
+        const end = Math.max(0, open.page.lines.length - viewport)
+        const goTo = (at: number) => {
+            open.scroll = Math.max(0, Math.min(end, at))
+        }
+        const find = (step: 1 | -1) => {
+            const search = open.search
+            if (!search?.query) return
+            const from = search.match ?? (step === 1 ? open.scroll - 1 : open.scroll + viewport)
+            const at = findStepsMatch(open.page.text, search.query, from, step)
+            search.match = at
+            if (at === undefined) this.showToast(`No match for "${search.query}".`, 'info')
+            else if (at < open.scroll || at >= open.scroll + viewport) {
+                goTo(at - Math.floor(viewport / 3))
+            }
+        }
+        const search = open.search
+        if (search?.editing) {
+            if (key === '\x1b' || key === '\x03') open.search = undefined
+            else if (key === '\r' || key === '\n') {
+                search.editing = false
+                find(1)
+            } else if (key === '\x7f' || key === '\b') {
+                search.query = [...search.query].slice(0, -1).join('')
+            } else if (!key.startsWith('\x1b') && [...key].every((ch) => ch >= ' ')) {
+                search.query += key
+            }
+        } else if (key === '\x1b' || key === '\x03' || key === 'q' || key === '\x06') {
+            this.stepsPage = undefined
+            this.state.activeOverlay = 'none'
+        } else if (key === '/') open.search = { query: '', editing: true }
+        else if (key === 'n') find(1)
+        else if (key === 'N') find(-1)
+        else if (key === '\x1b[A' || key === 'k') goTo(open.scroll - 1)
+        else if (key === '\x1b[B' || key === 'j') goTo(open.scroll + 1)
+        else if (key.startsWith('\x1b[<64')) goTo(open.scroll - 3)
+        else if (key.startsWith('\x1b[<65')) goTo(open.scroll + 3)
+        else if (key === '\x1b[5~') goTo(open.scroll - viewport + 1)
+        else if (key === '\x1b[6~' || key === ' ') goTo(open.scroll + viewport - 1)
+        else if (key === '\x1b[H' || key === '\x1b[1~' || key === 'g') goTo(0)
+        else if (key === '\x1b[F' || key === '\x1b[4~' || key === 'G') goTo(end)
+        else return
+        this.render()
+    }
+
     /** Temporarily suspends raw-mode TUI to run an interactive terminal command (e.g. install / pull) */
     async runSuspended<T>(fn: () => Promise<T>): Promise<T> {
         const hadListener =
@@ -3375,10 +3668,6 @@ export class DifferentialApp {
         commandOrTarget?: string
         diffLines?: string[]
     }): Promise<'approve' | 'always' | 'git_tracked' | 'deny'> {
-        if (call.diffLines && call.diffLines.length > 0 && call.commandOrTarget) {
-            const target = call.commandOrTarget.match(/^[\w-]+:\s*(.+)$/)?.[1]
-            if (target) this.previewedPaths.add(toRelativePath(target.trim()))
-        }
         return new Promise((resolve) => {
             this.state.pendingToolCall = {
                 toolName: call.toolName,
@@ -3905,7 +4194,10 @@ export class DifferentialApp {
 
     handleKey(rawKey: string, alreadyMapped = false): void {
         // #617: focus in/out reports (CSI ?1004h) are not keys
-        if (this.attention.handleFocusSequence(rawKey)) return
+        if (this.attention.handleFocusSequence(rawKey)) {
+            if (this.attention.focus === 'focused') this.welcomeBack()
+            return
+        }
 
         // Bracketed paste: \x1b[200~ <pasted text> \x1b[201~
         if (rawKey.startsWith('\x1b[200~') && rawKey.endsWith('\x1b[201~')) {
@@ -3935,10 +4227,43 @@ export class DifferentialApp {
             }
         }
 
-        // Ctrl+R: erase the terminal and draw the whole screen again
-        if (key === '\x12') {
+        // Alt+R: erase the terminal and draw the whole screen again
+        if (key === '\x1br') {
             this.redrawScreen()
             return
+        }
+
+        if (this.state.activeOverlay === 'promptsearch') {
+            this.handlePromptSearchKey(key)
+            return
+        }
+        if (this.state.activeOverlay === 'steps') {
+            this.handleStepsKey(key)
+            return
+        }
+        if (this.state.activeOverlay === 'none') {
+            // Ctrl+R: search old prompts (C1)
+            if (key === '\x12') {
+                this.promptSearch = { query: '', selected: 0 }
+                this.state.activeOverlay = 'promptsearch'
+                this.render()
+                return
+            }
+            // Ctrl+S: put the draft aside, or bring it back (C2)
+            if (key === '\x13') {
+                this.stashPrompt()
+                return
+            }
+            // Ctrl+G: write the prompt in the user's editor (C3)
+            if (key === '\x07' && this.options?.onEditPrompt) {
+                void this.editPrompt(this.options.onEditPrompt)
+                return
+            }
+            // Ctrl+F: every step in full (C5)
+            if (key === '\x06') {
+                this.openSteps()
+                return
+            }
         }
 
         // Ctrl+C
@@ -4551,6 +4876,11 @@ export class DifferentialApp {
             // in every terminal, also where ctrl+shift+enter arrives as Enter
             if (!trimmed && this.canSendNow()) {
                 this.options!.onSendNow!()
+                return
+            }
+            if (!trimmed && this.canResumeTurn()) {
+                this.resumableError = undefined
+                this.options!.onResumeTurn!()
                 return
             }
             if (trimmed) {
@@ -6422,6 +6752,14 @@ export class DifferentialApp {
                     const previous = current.value
                     // #617: off -> bell -> desktop -> off
                     if (current.id === 'notify') current.value = nextNotifyMode(current.value)
+                    // H2-A: short -> full -> off -> short
+                    else if (current.id === 'show_thinking')
+                        current.value =
+                            current.value === 'short'
+                                ? 'full'
+                                : current.value === 'full'
+                                  ? 'off'
+                                  : 'short'
                     else if (current.value === 'on') current.value = 'off'
                     else if (current.value === 'off') current.value = 'on'
                     else if (current.value === 'always-proceed') current.value = 'always-ask'
@@ -8962,7 +9300,8 @@ export class DifferentialApp {
                 return
             }
 
-            this.state.promptHistory.push(raw)
+            this.rememberPrompt(raw)
+            this.awayNote = ''
             this.state.historyIndex = -1
 
             this.state.input = ''
@@ -9005,7 +9344,8 @@ export class DifferentialApp {
         // Plan mode: the prompt starts a plan, same as /plan <prompt>
         const outgoing = this.state.planMode ? `/plan ${text}` : text
 
-        this.state.promptHistory.push(raw)
+        this.rememberPrompt(raw)
+        this.awayNote = ''
         this.state.historyIndex = -1
 
         this.state.input = ''
@@ -9914,6 +10254,7 @@ export class DifferentialApp {
     /** #621: the agent added a steered prompt to the turn; show it at this point */
     appendSteeredPrompt(text: string): void {
         this.takePendingSteer(text)
+        this.steerAdded = { text, at: Date.now() }
         this.flushStream()
         this.state.messages.push({ role: 'user', content: text })
         if (!this.state.isReadingMode) this.state.scrollOffset = undefined
@@ -9984,10 +10325,10 @@ export class DifferentialApp {
      * checklist) is drawn at the end of the chat (L20); `queued` stays above the prompt box.
      * Also settles the paused time while an approval prompt is open.
      */
-    private getActivityBlock(
-        width: number,
-        hideHint = false
-    ): { turn: FormattedLine[]; queued: FormattedLine[] } {
+    private getActivityBlock(width: number): {
+        turn: FormattedLine[]
+        queued: FormattedLine[]
+    } {
         const now = Date.now()
         const waiting =
             this.state.isStreaming &&
@@ -10012,14 +10353,17 @@ export class DifferentialApp {
                 lastActivityAt: this.lastStreamActivityAt,
                 firstTokenAt: this.firstTokenAt,
                 isColdStart: !this.hasReceivedToken,
-                tip: this.state.activeTip,
+                toolInput: this.toolInput,
                 queued: this.state.promptQueue,
                 steered: this.state.steerQueue,
+                steerAdded:
+                    this.steerAdded && isSettling(this.steerAdded.at, now)
+                        ? this.steerAdded.text
+                        : undefined,
                 sendNowKey: this.sendNowKeyLabel(),
                 contextTokens: this.getEffectiveContextTokens(),
                 retry: this.retryInfo,
                 seededPlan: this.seededPlan?.items,
-                hideHint,
                 reduceMotion: Boolean(process.env.NO_COLOR || process.env.DECEMBER_REDUCE_MOTION),
                 wideAmbiguous: /^(zh|ja|ko)/i.test(locale),
             },
@@ -10073,7 +10417,8 @@ export class DifferentialApp {
         this.statusSetAt = 0
         this.turnPausedMs = 0
         this.turnPauseStartedAt = undefined
-        this.previewedPaths.clear()
+        this.toolInput = undefined
+        this.steerAdded = undefined
         this.retryInfo = undefined
         this.turnOutputTokens = 0
     }
@@ -10216,7 +10561,8 @@ export class DifferentialApp {
         this.flushTaskNotices()
         this.streamStartTime = 0
         this.resetActivityTiming()
-        this.state.activeTip = null
+        // T1-B: tips show only here, in the empty box after a turn, never while it works
+        this.state.activeTip = this.state.promptQueue.length === 0 ? getNextTip() : null
         this.refreshUsageStats()
         this.render()
         this.drainPromptQueue()
@@ -10257,16 +10603,8 @@ export class DifferentialApp {
         if (!delta) return
 
         // Finalize any in-progress thinking block before streaming answer text
-        for (let i = this.state.messages.length - 1; i >= 0; i--) {
-            const m = this.state.messages[i]
-            if (m && m.role === 'thinking' && m.isStreaming) {
-                m.isStreaming = false
-                if (m.timestamp) {
-                    m.durationMs = Math.max(100, Date.now() - m.timestamp)
-                }
-                break
-            }
-        }
+        this.endLiveThought()
+        this.toolInput = undefined
 
         this.applyStreamDelta(delta)
     }
@@ -10276,14 +10614,13 @@ export class DifferentialApp {
 
         const lastMsg = this.state.messages[this.state.messages.length - 1]
         if (lastMsg && lastMsg.role === 'assistant') {
+            if (!this.stepOutput.has(lastMsg)) this.stepOutput.set(lastMsg, lastMsg.content || '')
             lastMsg.content = (lastMsg.content || '') + delta
             lastMsg.isStreaming = true
         } else {
-            this.state.messages.push({
-                role: 'assistant',
-                content: delta,
-                isStreaming: true,
-            })
+            const added: MessageItem = { role: 'assistant', content: delta, isStreaming: true }
+            this.state.messages.push(added)
+            this.stepOutput.set(added, null)
         }
 
         if (!this.state.isReadingMode) {
@@ -10295,17 +10632,20 @@ export class DifferentialApp {
 
     appendThinkingChunk(chunk: string): void {
         if (!chunk) return
+        this.toolInput = undefined
 
         const lastMsg = this.state.messages[this.state.messages.length - 1]
         if (lastMsg && lastMsg.role === 'thinking' && lastMsg.isStreaming) {
             lastMsg.content = (lastMsg.content || '') + chunk
         } else {
-            this.state.messages.push({
+            const added: MessageItem = {
                 role: 'thinking',
                 content: chunk,
                 isStreaming: true,
                 timestamp: Date.now(),
-            })
+            }
+            this.state.messages.push(added)
+            this.stepOutput.set(added, null)
         }
 
         if (!this.state.isReadingMode) {
@@ -10329,13 +10669,8 @@ export class DifferentialApp {
         mcpTool?: string
     }): void {
         // Finalize any in-progress thinking block before tool execution
-        for (let i = this.state.messages.length - 1; i >= 0; i--) {
-            const m = this.state.messages[i]
-            if (m && m.role === 'thinking' && m.isStreaming) {
-                m.isStreaming = false
-                break
-            }
-        }
+        this.endLiveThought()
+        this.toolInput = undefined
 
         this.markStreamActivity()
         const fallbackSummary = toolCall.command || `${toolCall.name}()`
@@ -10405,7 +10740,6 @@ export class DifferentialApp {
         const msg = this.findToolMessage(toolCallId)
         if (msg && msg.toolCall) {
             msg.toolCall.status = result.isError ? 'error' : 'success'
-            msg.toolCall.endedAt = Date.now()
             if (result.output) {
                 msg.toolCall.output = result.output
             }
@@ -10664,6 +10998,20 @@ export class DifferentialApp {
             this.flushFrame()
             return
         }
+        if (overlay === 'steps') {
+            this.screen.setCursor(0, 0, false)
+            const open = this.currentStepsPage()
+            StepsView.render(this.screen.backBuffer, {
+                width,
+                height,
+                page: open.page,
+                scroll: open.scroll,
+                search: open.search,
+            })
+            this.placePanelCursor()
+            this.flushFrame()
+            return
+        }
         const isPagerMode =
             overlay === 'fileview' ||
             overlay === 'memory' ||
@@ -10879,9 +11227,12 @@ export class DifferentialApp {
                     isStreaming: this.state.isStreaming,
                     headerProps,
                     lineCache: this.lineCache,
-                    previewedPaths: this.previewedPaths,
+                    turnFloor: this.turnFloor,
                     virtualize: this.virtualizeHistory,
-                    trailingLines: activity.turn,
+                    trailingLines:
+                        activity.turn.length === 0 && this.awayNote
+                            ? [[{ text: this.awayNote, style: { fg: THEME.colors.dim } }]]
+                            : activity.turn,
                 }
             )
             this.maxScroll = maxScroll
@@ -10952,7 +11303,7 @@ export class DifferentialApp {
                 // L21: the Esc hint lives here during a turn, not in the activity line
                 placeholder: this.state.isStreaming
                     ? 'Type to queue a message · esc to interrupt'
-                    : this.visiblePromptSuggestion(),
+                    : (this.visiblePromptSuggestion() ?? this.state.activeTip ?? undefined),
                 activeModel: this.state.activeModel,
                 modelLabel: this.state.modelLabel,
                 isAuthenticated: this.state.isAuthenticated,
@@ -10966,6 +11317,9 @@ export class DifferentialApp {
                 tasksCount: this.state.tasks.length,
                 runningTasksCount: this.state.tasks.filter((t) => t.status === 'running').length,
                 queuedPromptsCount: this.state.promptQueue.length,
+                stashKey: this.stashedPrompt
+                    ? this.getKeymap().keysFor('stashPrompt')[0]
+                    : undefined,
                 agentsWaitingCount: this.agentsWaiting,
                 backgroundStatus: this.getUpdateStatusText(),
                 showExitConfirm: this.state.showExitConfirm,
@@ -11013,6 +11367,8 @@ export class DifferentialApp {
                     detailRow: this.findInstalledRow(this.state.pluginDetailKey),
                     detailActions: this.pluginDetailActionLabels(),
                 })
+            } else if (overlay === 'promptsearch') {
+                naturalHeight = PromptSearchView.getHeight()
             } else if (overlay === 'codesearch') {
                 const count =
                     this.state.codeSearchGroups.length > 0
@@ -11067,9 +11423,8 @@ export class DifferentialApp {
             const overlayY = Math.max(overlayGap, height - clampedOverlayHeight)
             // L20: during a turn the activity line ends the chat above the panel. An approval
             // prompt shows "Waiting for you" (L10); other panels hide the hint (Esc closes them).
-            const isApproval = DifferentialApp.APPROVAL_OVERLAYS.has(overlay)
             const overlayActivity = this.state.isStreaming
-                ? this.getActivityBlock(width, !isApproval).turn.slice(0, 1)
+                ? this.getActivityBlock(width).turn.slice(0, 1)
                 : []
             const chatHeight = Math.max(0, overlayY - overlayGap)
 
@@ -11088,7 +11443,6 @@ export class DifferentialApp {
                         isStreaming: this.state.isStreaming,
                         headerProps,
                         lineCache: this.lineCache,
-                        previewedPaths: this.previewedPaths,
                         awaitingApproval:
                             this.state.isStreaming &&
                             DifferentialApp.APPROVAL_OVERLAYS.has(overlay),
@@ -11215,6 +11569,15 @@ export class DifferentialApp {
                 })
             } else if (overlay === 'plugin') {
                 this.renderPluginOverlay(overlayY, width, clampedOverlayHeight)
+            } else if (overlay === 'promptsearch') {
+                PromptSearchView.render(this.screen.backBuffer, {
+                    y: overlayY,
+                    width,
+                    height: clampedOverlayHeight,
+                    query: this.promptSearch.query,
+                    matches: this.promptMatches(),
+                    selectedIndex: this.promptSearch.selected,
+                })
             } else if (overlay === 'codesearch') {
                 const groups =
                     this.state.codeSearchGroups.length > 0

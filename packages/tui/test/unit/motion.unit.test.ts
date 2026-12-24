@@ -68,50 +68,6 @@ describe('one-shot motion', () => {
         })
     })
 
-    describe('S1: a step settles when it ends', () => {
-        const turn = (status: 'success' | 'error'): MessageItem[] => [
-            { role: 'user', content: 'go' },
-            {
-                role: 'tool',
-                toolCall: {
-                    id: 'a',
-                    name: 'bash',
-                    input: { command: 'bun run build' },
-                    status,
-                    endedAt: T0,
-                },
-            },
-        ]
-        const dotColor = (messages: MessageItem[], now: number) => {
-            const lines = new MessageLineCache().getLines(messages, 80, { now })
-            return findLine(lines, 'bun run build')[0]!.style?.fg
-        }
-
-        it('is white, then steps down to grey', () => {
-            const messages = turn('success')
-            expect(dotColor(messages, T0)).toBe(highlight)
-            expect(dotColor(messages, T0 + F)).toBe(text)
-            expect(dotColor(messages, T0 + 2 * F)).toBe(muted)
-            expect(dotColor(messages, T0 + 3 * F)).toBe(dim)
-        })
-
-        it('is white for two frames, then red, when the step failed', () => {
-            const messages = turn('error')
-            expect(dotColor(messages, T0 + F)).toBe(highlight)
-            expect(dotColor(messages, T0 + 2 * F)).toBe(error)
-        })
-
-        it('does not keep a settling color in the cache', () => {
-            const cache = new MessageLineCache()
-            const messages = turn('success')
-            const at = (now: number) =>
-                findLine(cache.getLines(messages, 80, { now }), 'bun run build')[0]!.style?.fg
-            expect(at(T0)).toBe(highlight)
-            expect(at(T0 + 3 * F)).toBe(dim)
-            expect(at(T0 + 9 * F)).toBe(dim)
-        })
-    })
-
     describe('S2: the summary settles from text color to grey', () => {
         it('starts in text color and ends grey', () => {
             const cache = new MessageLineCache()

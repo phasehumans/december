@@ -66,8 +66,6 @@ export interface AgentRow {
     tokens?: number
     /** epoch ms of the last change */
     updatedAt: number
-    /** L1-A: the "… 8 more" row that stands for the hidden Recent rows */
-    more?: number
 }
 
 export type AgentPrState = 'open' | 'draft' | 'merged' | 'closed'
@@ -82,15 +80,12 @@ export interface AgentFileChange {
     diff?: string
 }
 
-/** O1-A: what the preview shows */
-export type AgentsTab = 'chat' | 'changes' | 'pr'
+/** what the peek shows: the work, not the chat (Enter opens the chat) */
+export type AgentsTab = 'changes' | 'pr'
 
-/** the tabs a row has: changes need a running session or a cloud computer, PR a PR */
+/** the tabs a row has: every session has its changes, PR needs a PR */
 export function agentTabs(row: AgentRow): AgentsTab[] {
-    const tabs: AgentsTab[] = ['chat']
-    if (row.place === 'cloud' || row.live) tabs.push('changes')
-    if (row.pr) tabs.push('pr')
-    return tabs
+    return row.pr ? ['changes', 'pr'] : ['changes']
 }
 
 /** O9: finished and not open in a terminal */
@@ -191,34 +186,6 @@ export function outcomeLine(
         }
     }
     return null
-}
-
-/** L1-A: Recent keeps this many rows from the last few days */
-export const RECENT_SHOWN = 5
-const RECENT_DAYS_MS = 3 * 24 * 60 * 60 * 1000
-
-/**
- * L1-A: the Recent group keeps its newest rows of the last 3 days (at most 5). The rest
- * go behind one "… N more" row; Enter on it shows them all.
- */
-export function collapseRecent(rows: AgentRow[], now: number): AgentRow[] {
-    const recent = rows.filter((r) => agentGroup(r) === 'Recent')
-    const kept = recent.filter((r) => now - r.updatedAt < RECENT_DAYS_MS).slice(0, RECENT_SHOWN)
-    const hidden = recent.length - kept.length
-    if (hidden === 0) return rows
-    const keep = new Set(kept)
-    const out = rows.filter((r) => agentGroup(r) !== 'Recent' || keep.has(r))
-    out.push({
-        id: 'more:recent',
-        sessionId: '',
-        place: 'local',
-        title: `… ${hidden} more`,
-        state: 'idle',
-        live: false,
-        updatedAt: 0,
-        more: hidden,
-    })
-    return out
 }
 
 /**
@@ -339,19 +306,19 @@ export function agentPlaceText(row: AgentRow, includeWhere: boolean): string {
     return parts.filter(Boolean).join(' · ')
 }
 
-function dotFor(row: AgentRow, now: number): { color: string; visible: boolean } {
+/** The dot is still in every state, like the dot of a step in the chat (B1-A) */
+function dotColor(row: AgentRow): string {
     switch (row.state) {
         case 'waiting':
-            return { color: THEME.colors.warning, visible: true }
+            return THEME.colors.warning
         case 'working':
-            // the 1 Hz blink of running steps in the chat
-            return { color: THEME.colors.text, visible: Math.floor(now / 1000) % 2 === 0 }
+            return THEME.colors.muted
         case 'done':
-            return { color: THEME.colors.text, visible: true }
+            return THEME.colors.text
         case 'failed':
-            return { color: THEME.colors.error, visible: true }
+            return THEME.colors.error
         default:
-            return { color: THEME.colors.dim, visible: true }
+            return THEME.colors.dim
     }
 }
 
@@ -442,7 +409,7 @@ export function waitingLines(waiting: AgentWaiting, width: number): FormattedLin
     return lines
 }
 
-const TAB_NAMES: Record<AgentsTab, string> = { chat: 'chat', changes: 'changes', pr: 'PR' }
+const TAB_NAMES: Record<AgentsTab, string> = { changes: 'changes', pr: 'PR' }
 
 export function agentsFooterItems(props: {
     mode: AgentsMode
@@ -478,14 +445,6 @@ export function agentsFooterItems(props: {
     }
     const row = props.row
     const list = props.mode === 'list'
-    if (list && row?.more) {
-        return [
-            { key: '↑/↓', label: 'navigate' },
-            { key: 'enter', label: 'show all' },
-            { key: '/', label: 'search' },
-            { key: 'esc', label: 'close' },
-        ]
-    }
     if (list && props.marked) {
         const n = props.marked
         return [
@@ -511,7 +470,7 @@ export function agentsFooterItems(props: {
     if (list && row && props.previewShown) {
         const tabs = agentTabs(row)
         if (tabs.length > 1) {
-            const at = Math.max(0, tabs.indexOf(props.tab ?? 'chat'))
+            const at = Math.max(0, tabs.indexOf(props.tab ?? 'changes'))
             items.push({ key: 'c', label: TAB_NAMES[tabs[(at + 1) % tabs.length]!] })
         }
     }
@@ -652,13 +611,13 @@ export const AgentsView = {
                     style: { fg: THEME.colors.dim },
                 })
                 y += 1
-                // O1-A: Chat / Changes / PR, the open one in white
+                // O1-A: Changes / PR, the open one in white
                 const tabs = agentTabs(selected)
-                const tab = tabs.includes(props.tab ?? 'chat') ? (props.tab ?? 'chat') : 'chat'
+                const tab = props.tab && tabs.includes(props.tab) ? props.tab : 'changes'
                 if (tabs.length > 1) {
                     let tx = left
                     for (const t of tabs) {
-                        let label = t === 'chat' ? 'Chat' : t === 'changes' ? 'Changes' : 'PR'
+                        let label = t === 'changes' ? 'Changes' : 'PR'
                         if (t === 'changes' && props.changes?.files.length) {
                             label += ` ${props.changes.files.length}`
                         }
@@ -779,7 +738,7 @@ function drawRows(
             group = { kind: 'group', label, count: 0, waiting: false }
             items.push(group)
         }
-        if (!row.more) group.count += 1
+        group.count += 1
         if (row.state === 'waiting') group.waiting = true
         items.push({ kind: 'row', row, index })
         if (index !== props.selectedIndex) return
@@ -908,22 +867,10 @@ function drawRows(
             y,
             style: { fg: THEME.colors.brand },
         })
-        if (row.more) {
-            drawText(buffer, row.title, {
-                x: titleX,
-                y,
-                style: { fg: isSelected ? THEME.colors.brand : THEME.colors.dim },
-            })
-            y += 1
-            continue
-        }
         if (markCol && props.marked?.has(row.id)) {
             drawText(buffer, '✓', { x: o.left + 2, y, style: { fg: THEME.colors.brand } })
         }
-        const dot = dotFor(row, o.now)
-        if (dot.visible) {
-            drawText(buffer, THEME.glyphs.status, { x: dotX, y, style: { fg: dot.color } })
-        }
+        drawText(buffer, THEME.glyphs.status, { x: dotX, y, style: { fg: dotColor(row) } })
 
         // right side: meta, then the age (or the inline confirm)
         const confirming = isSelected && props.confirm
@@ -1076,7 +1023,8 @@ function drawPreview(
     props: AgentsViewProps,
     row: AgentRow,
     o: { left: number; width: number; y: number; end: number },
-    tab: AgentsTab = 'chat'
+    /** no tab: the follow view, which shows the chat */
+    tab?: AgentsTab
 ): void {
     // the prompt the session waits on stays under every tab, so you can review, then answer
     const tail = row.waiting ? waitingLines(row.waiting, o.width) : []

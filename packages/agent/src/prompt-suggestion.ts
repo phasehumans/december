@@ -5,7 +5,7 @@ import type { AgentMessage } from '@december/shared'
 
 // A1-A / A2-A: after some turns the prompt box shows a grey guess of the next prompt.
 // It shows only when the turn ends with a clear next step: a question or an offer in the
-// reply, or a failed step. The model may still answer NONE, and should most of the time.
+// reply, a failed step, or files that changed. The model may still answer NONE.
 
 const SUGGESTION_TIMEOUT_MS = 5_000
 const MAX_SUGGESTION_LENGTH = 80
@@ -14,11 +14,12 @@ const REPLY_CHAR_BUDGET = 1200
 
 const SUGGESTION_SYSTEM_PROMPT = `You guess the next message a developer will send to their coding agent.
 
-Read the developer's last message and the end of the agent's reply. If the reply ends with a clear next step (a question, an offer, or a failure to fix), write the developer's likely next message.
+Read the developer's last message and the end of the agent's reply. If there is a clear next step (a question, an offer, a failure to fix, or changed files that were not tested or committed yet), write the developer's likely next message.
 
 Rules:
 - 2 to 8 words, lowercase, in the developer's voice, for example: run the full test suite
 - Reply with the message only. No quotes, no markdown, no trailing period.
+- Do not repeat a step that the agent already did.
 - If there is no clear next step, or you are not sure, reply with NONE.`
 
 /** The offers and questions that make a next prompt likely */
@@ -40,6 +41,25 @@ interface LastTurn {
     prompt: string
     reply: string
     failed: boolean
+    /** an edit or write tool ran */
+    changedFiles: boolean
+    /** the last shell commands, so the guess does not repeat one */
+    commands: string[]
+}
+
+const EDIT_TOOLS = new Set(['edit', 'edit_file', 'edit_diff', 'write', 'write_file'])
+const MAX_COMMANDS = 5
+const MAX_COMMAND_LENGTH = 120
+
+function commandOf(input: unknown): string {
+    try {
+        const parsed: any = typeof input === 'string' ? JSON.parse(input) : input
+        const command = parsed?.command
+        return typeof command === 'string' ? command.trim().slice(0, MAX_COMMAND_LENGTH) : ''
+    } catch {
+        // Intentionally swallowed: a command that does not parse is left out
+        return ''
+    }
 }
 
 /** The last user prompt, the agent's final reply text after it, and whether a step failed */
@@ -56,6 +76,8 @@ export function lastTurnOf(messages: AgentMessage[]): LastTurn | null {
 
     let reply = ''
     let failed = false
+    let changedFiles = false
+    const commands: string[] = []
     for (let i = start + 1; i < messages.length; i++) {
         const msg = messages[i]!
         if (msg.role === 'tool') {
@@ -65,17 +87,28 @@ export function lastTurnOf(messages: AgentMessage[]): LastTurn | null {
         if (msg.role === 'assistant') {
             const text = messageText(msg).trim()
             if (text) reply = text
+            for (const call of msg.toolCalls ?? []) {
+                if (EDIT_TOOLS.has(call.name)) changedFiles = true
+                const command = call.name === 'bash' ? commandOf(call.input) : ''
+                if (command) commands.push(command)
+            }
         }
     }
     if (!reply) return null
-    return { prompt: messageText(messages[start]!).trim(), reply, failed }
+    return {
+        prompt: messageText(messages[start]!).trim(),
+        reply,
+        failed,
+        changedFiles,
+        commands: commands.slice(-MAX_COMMANDS),
+    }
 }
 
-/** A2-A: true when the last turn ends with a question, an offer or a failed step */
+/** A2-A: true when the last turn ends with a question or an offer, failed, or changed files */
 export function hasClearNextStep(messages: AgentMessage[]): boolean {
     const turn = lastTurnOf(messages)
     if (!turn) return false
-    if (turn.failed) return true
+    if (turn.failed || turn.changedFiles) return true
     // code blocks are dropped first, so a `?` in code does not count
     const tail = stripTitleMarkup(turn.reply).slice(-400)
     return NEXT_STEP_PATTERN.test(tail)
@@ -131,14 +164,21 @@ export async function generatePromptSuggestion(
 
     const prompt = stripTitleMarkup(turn.prompt).slice(0, PROMPT_CHAR_BUDGET)
     const reply = stripTitleMarkup(turn.reply).slice(-REPLY_CHAR_BUDGET)
-    const failedNote = turn.failed ? '\n\n(A step in this turn failed.)' : ''
+    const notes = [
+        turn.failed ? '(A step in this turn failed.)' : '',
+        turn.changedFiles ? '(This turn changed files.)' : '',
+        turn.commands.length > 0 ? `Commands the agent ran:\n${turn.commands.join('\n')}` : '',
+    ]
+        .filter(Boolean)
+        .map((note) => `\n\n${note}`)
+        .join('')
 
     try {
         const stream = llm.stream(
             [
                 {
                     role: 'user',
-                    content: `Developer:\n${prompt}\n\nEnd of the agent's reply:\n${reply}${failedNote}\n\nNext message:`,
+                    content: `Developer:\n${prompt}\n\nEnd of the agent's reply:\n${reply}${notes}\n\nNext message:`,
                 },
             ],
             undefined,

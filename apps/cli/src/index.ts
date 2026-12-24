@@ -14,6 +14,7 @@ import path from 'node:path'
 import { SessionUsage } from './agents/session-usage'
 import { parseCliArgs, getHelpText } from './args'
 import { AUTH_REQUIRED_NOTICE } from './constants/messages'
+import { CLI_NETWORK_WAIT_MS } from './constants/network'
 import releaseHighlights from './constants/release-highlights.json' with { type: 'json' }
 import { purgeProjectEnvApiKeys } from './utils/env-sanitizer'
 import { isStandaloneBinary } from './utils/standalone'
@@ -458,7 +459,7 @@ async function main() {
         { AgentHarness, FileGuard, runAgentLoop },
         { openaiProvider },
         toolsModule,
-        { DifferentialApp },
+        { DifferentialApp, defaultPromptHistory },
         { FileSessionRepository },
         {
             getProviderConfig,
@@ -682,6 +683,7 @@ async function main() {
     const agent = harness.getAgent()
     agent.parallelReads = true
     agent.fileGuard = new FileGuard(() => localOperations.env.cwd())
+    agent.networkWaitMs = CLI_NETWORK_WAIT_MS
 
     // Start or stop the MCP servers a plugin ships. A config-file server with the
     // same name wins over the plugin's, so only servers the plugin owns are touched.
@@ -843,13 +845,21 @@ async function main() {
         differentialApp.restoreSteeredPrompts(left.map((m) => m.displayText ?? m.content))
     }
 
-    const runAgentExecution = async (promptText: string): Promise<string> => {
+    /** the prompt of the last turn that lost its connection; Enter continues it */
+    let pausedPrompt: string | null = null
+
+    const runAgentExecution = async (
+        promptText: string,
+        options?: { continueTurn?: boolean }
+    ): Promise<string> => {
         let streamedResponse = ''
+        // the response before the current step: a try that starts again goes back to it
+        let responseBeforeStep = ''
         // a turn that the end of a background task started: its input is the task note, not
         // a prompt, so it gets no @ mention lookup and no UserPromptSubmit hook
         const isTaskTurn = promptText.startsWith('<task-notification>')
         // the user sent something: tasks may start turns again (after Esc or a failed turn)
-        if (!isTaskTurn) taskNotifier?.release()
+        if (!isTaskTurn || options?.continueTurn) taskNotifier?.release()
         dropPromptSuggestion()
         // A2-A: a turn that failed or was stopped gets no suggestion
         let suggestAfterTurn = true
@@ -872,7 +882,12 @@ async function main() {
 
             // a task turn's input is the task note, not a prompt: no @ mention lookup and
             // no UserPromptSubmit hook
-            const executionPrompt = isTaskTurn ? promptText : await prepareUserPrompt(promptText)
+            // a continued turn sends nothing new: the chat already ends with what to answer
+            const executionPrompt = options?.continueTurn
+                ? undefined
+                : isTaskTurn
+                  ? promptText
+                  : await prepareUserPrompt(promptText)
             if (executionPrompt === null) return ''
 
             const { getToolSummary } = await import('./utils/formatters')
@@ -885,14 +900,22 @@ async function main() {
                     streamedResponse += event.content
                 } else if (event.type === 'ThinkingChunk') {
                     differentialApp.appendThinkingChunk(event.content)
+                } else if (event.type === 'TurnStart') {
+                    responseBeforeStep = streamedResponse
+                    differentialApp.beginStep()
+                } else if (event.type === 'AnswerRestart') {
+                    streamedResponse = responseBeforeStep
+                    differentialApp.discardStepOutput()
                 } else if (event.type === 'AgentRetry') {
                     differentialApp.setRetry({
                         attempt: event.attempt,
                         maxAttempts: event.maxAttempts,
                         delayMs: event.delayMs,
                         reason: event.reason,
+                        network: event.network,
                     })
                 } else if (event.type === 'AgentStatus') {
+                    if (event.toolInput) differentialApp.setToolInput(event.toolInput)
                     if (event.message && event.message.trim().length > 0) {
                         differentialApp.setStatusMessage(event.message.trim())
                     } else {
@@ -950,12 +973,22 @@ async function main() {
                                 .filter(Boolean)
                                 .join('\n') || undefined
                     }
-                    differentialApp.state.messages.push({
-                        role: 'error',
-                        content: errorContent,
-                        cause: errorCause,
-                        hint: errorHint,
-                    })
+                    if (failure?.kind === 'network') {
+                        pausedPrompt = promptText
+                        differentialApp.showResumableError({
+                            role: 'error',
+                            content: `${errorContent} The task is paused.`,
+                            cause: errorCause,
+                            hint: 'Press enter to continue.',
+                        })
+                    } else {
+                        differentialApp.state.messages.push({
+                            role: 'error',
+                            content: errorContent,
+                            cause: errorCause,
+                            hint: errorHint,
+                        })
+                    }
                     if (fallbackModel) {
                         differentialApp.setPendingModelFallback({
                             provider: errProvider,
@@ -1238,6 +1271,9 @@ async function main() {
         agentsSource,
         settings: buildSettingsFromConfig(config, activeProvider, initialModel),
         notifyMode: config.notify,
+        showThinking: config.showThinking,
+        promptHistory: defaultPromptHistory,
+        onEditPrompt: async (text) => (await import('./utils/edit-prompt')).editInEditor(text),
         // #617: the hooks load after the app, so read userHooks when the event fires
         onAttention: ({ reason, message }) => {
             void userHooks?.runNotification(reason, message)
@@ -1397,6 +1433,8 @@ async function main() {
                 cfg.browserVisible = newValue === 'on'
             } else if (settingId === 'notify') {
                 cfg.notify = newValue as 'off' | 'bell' | 'desktop'
+            } else if (settingId === 'show_thinking') {
+                cfg.showThinking = newValue as 'short' | 'full' | 'off'
             } else if (settingId === 'prompt_suggestions') {
                 cfg.promptSuggestions = newValue === 'on'
             }
@@ -1408,6 +1446,8 @@ async function main() {
                 agent.steeringQueue.mode = newValue as 'all' | 'one-at-a-time'
             } else if (settingId === 'notify') {
                 differentialApp.setNotifyMode(newValue)
+            } else if (settingId === 'show_thinking') {
+                differentialApp.setThinkingDisplay(newValue as 'short' | 'full' | 'off')
             } else if (settingId === 'prompt_suggestions') {
                 promptSuggestionsOn = newValue === 'on'
                 if (!promptSuggestionsOn) dropPromptSuggestion()
@@ -2087,6 +2127,12 @@ async function main() {
         },
         onTaskTurn: (input: string) => {
             void runAgentExecution(input)
+        },
+        onResumeTurn: () => {
+            if (pausedPrompt === null) return
+            const prompt = pausedPrompt
+            pausedPrompt = null
+            void runAgentExecution(prompt, { continueTurn: true })
         },
         onSubmit: async (promptText: string) => {
             if (differentialApp.state.isStreaming) {

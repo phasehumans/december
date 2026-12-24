@@ -3,7 +3,7 @@ import { sliceToWidth } from '../cell'
 
 import { HeaderView, type HeaderViewProps } from './header-view'
 import { type FormattedLine } from './markdown'
-import { MessageLineCache } from './message-line-cache'
+import { isTurnStart, MessageLineCache } from './message-line-cache'
 
 import type { ScreenBuffer } from '../buffer'
 
@@ -16,8 +16,6 @@ export interface MessageToolCall {
     output?: string
     durationMs?: number
     startTime?: number
-    /** When the result came in this session; the dot settles from it (S1). Not saved. */
-    endedAt?: number
     /** MCP server and original tool name, when the tool comes from an MCP server (F7) */
     mcpServer?: string
     mcpTool?: string
@@ -70,10 +68,8 @@ export interface MessageListViewProps {
     isStreaming?: boolean
     headerProps?: HeaderViewProps
     lineCache?: MessageLineCache
-    /** Clock for the running step dot's blink; tests pass a fixed value */
+    /** Clock for the time of a running step; tests pass a fixed value */
     now?: number
-    /** Files whose diff the permission prompt already showed this turn (S4.8) */
-    previewedPaths?: ReadonlySet<string>
     /** An approval prompt is open for the newest running step (L10) */
     awaitingApproval?: boolean
     /**
@@ -92,6 +88,19 @@ export interface MessageListViewProps {
      * line and the plan checklist of the live turn (L20). They scroll with the chat.
      */
     trailingLines?: FormattedLine[]
+    /**
+     * How tall the live turn was, kept by the app between frames. When a block of the turn
+     * gets shorter, blank rows under it hold the rest in place, so no row on screen moves
+     * back down (G).
+     */
+    turnFloor?: TurnFloor
+}
+
+export interface TurnFloor {
+    /** The first message of the turn the height is of */
+    turn?: MessageItem
+    width: number
+    rows: number
 }
 
 const defaultLineCache = new MessageLineCache()
@@ -158,7 +167,6 @@ export const MessageListView = {
         const segments = cache.getLineSegments(messages, layoutWidth, {
             liveTurn: Boolean(props.isStreaming),
             now: props.now ?? Date.now(),
-            previewedPaths: props.previewedPaths,
             awaitingApproval: props.awaitingApproval,
             tailLines: props.virtualize && props.scrollOffset === undefined ? height : undefined,
         })
@@ -195,6 +203,31 @@ export const MessageListView = {
                     ? [[{ text: '', style: {} }], ...props.trailingLines]
                     : props.trailingLines
             )
+        }
+
+        const floor = props.turnFloor
+        if (floor) {
+            if (props.isStreaming) {
+                let start = Math.max(0, messages.length - 1)
+                while (start > 0 && !isTurnStart(messages[start])) start--
+                const turn = messages[start]
+                // The turn is the last segment, and the trailing lines are one more
+                const rows = segments
+                    .slice(props.trailingLines?.length ? -2 : -1)
+                    .reduce((sum, segment) => sum + segment.length, 0)
+                if (floor.turn !== turn || floor.width !== layoutWidth) floor.rows = 0
+                floor.turn = turn
+                floor.width = layoutWidth
+                if (rows < floor.rows) {
+                    segments.push(
+                        Array.from({ length: floor.rows - rows }, () => [{ text: '', style: {} }])
+                    )
+                } else {
+                    floor.rows = rows
+                }
+            } else {
+                floor.turn = undefined
+            }
         }
 
         let totalLines = 0

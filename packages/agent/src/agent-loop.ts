@@ -2,6 +2,7 @@ import util from 'util'
 
 import {
     isContextOverflowError,
+    isNetworkFailure,
     parseContextLimitFromError,
     pickCatalogModel,
     readFailure,
@@ -24,11 +25,12 @@ import {
     safeParseJson,
     getCleanProviderDisplayName,
 } from '@december/shared'
-import pRetry, { AbortError } from 'p-retry'
+import pRetry, { AbortError, type Options as RetryOptions } from 'p-retry'
 
 import { Agent, TOOL_NOT_RUN_TEXT } from './agent'
 import { NoopTracer } from './telemetry/noop-tracer'
 import { estimateStoppedUsage, toUsageEvent, type UsageChunk } from './usage-sink'
+import { withNetworkWait } from './utils/network-wait'
 import { isReadOnlyBashCall } from './utils/read-only-command'
 import { trimToolSchema } from './utils/schema-trimmer'
 import { toolImagesForModel } from './utils/tool-images'
@@ -38,6 +40,7 @@ import type { GuardTurn } from './utils/file-guard'
 import type {
     AgentEvent,
     AgentMessage,
+    AgentStatusEvent,
     FailureSource,
     FailureSurface,
     PickableReasoningLevel,
@@ -694,6 +697,25 @@ function toolInputStatus(toolName: string, target: string | null): string {
     return target && status !== 'Working...' ? `${status} ${target}` : status
 }
 
+/** the same fact as data: the terminal shows the file name and how many lines are written */
+export function toolInputProgress(
+    toolName: string,
+    target: string | null,
+    input: string
+): NonNullable<AgentStatusEvent['toolInput']> {
+    const writesFile = toolName === 'write_file' || toolName === 'write_to_file'
+    const content = writesFile ? /"(?:content|Content|CodeContent|code)"\s*:\s*"/.exec(input) : null
+    let lines: number | undefined
+    if (content) {
+        lines = 1
+        // a pair of an escape and its letter, so an escaped backslash before an n is no line
+        for (const pair of input.slice(content.index + content[0].length).matchAll(/\\(.)/g)) {
+            if (pair[1] === 'n') lines++
+        }
+    }
+    return { name: toolName, ...(target ? { target } : {}), ...(lines ? { lines } : {}) }
+}
+
 function getToolStatusMessage(toolName: string): string {
     if (toolName === 'read_file' || toolName === 'view_file') return 'Reading...'
     if (toolName === 'write_file' || toolName === 'write_to_file') return 'Writing...'
@@ -777,6 +799,9 @@ async function* withStreamTimeout<T>(
         }
     }
 }
+
+/** providers on the user's own computer: no internet is not why they do not answer */
+const LOCAL_PROVIDERS = new Set(['ollama'])
 
 /** the tries of a model call whose stream timed out or closed early (ST4-B) */
 const STREAM_DROP_TRIES = 3
@@ -868,10 +893,52 @@ async function streamAssistantResponse(
     let usageSeen = false
     let streamedChars = 0
 
+    // #695: a lost connection is waited out inside one try, so it uses none of the retries
+    const callWithRetries = <T>(call: () => Promise<T>, retryOptions: RetryOptions): Promise<T> =>
+        pRetry(
+            () =>
+                withNetworkWait({
+                    attempt: call,
+                    isNetworkFailure,
+                    llm: agent.llm,
+                    customAddress: Boolean(
+                        (agent.modelOptions as any)?.modelFacts?.customBaseUrl ||
+                        LOCAL_PROVIDERS.has(agent.llm?.id)
+                    ),
+                    hasInternet: agent.hasInternet,
+                    answerBegan: () => streamedChars > 0,
+                    waitMs: agent.networkWaitMs,
+                    signal: callSignal,
+                    onWait: ({ attempt, delayMs, network }) => {
+                        const reason =
+                            network === 'offline'
+                                ? 'No internet connection'
+                                : `Cannot reach ${getCleanProviderDisplayName(
+                                      agent.llm?.id,
+                                      (agent.modelOptions as any)?.model
+                                  )}`
+                        eventQueue.push({
+                            type: 'AgentStatus',
+                            message: `${reason}. Retrying in ${Math.ceil(delayMs / 1000)}s... (attempt ${attempt})\n`,
+                        })
+                        eventQueue.push({
+                            type: 'AgentRetry',
+                            attempt,
+                            delayMs,
+                            reason,
+                            network,
+                        })
+                    },
+                }),
+            retryOptions
+        )
+
     try {
-        const retryPromise = pRetry(
+        const retryPromise = callWithRetries(
             async () => {
                 attemptCount++
+                // the text of the failed try is written again: the screen takes it back
+                if (streamedChars > 0) eventQueue.push({ type: 'AnswerRestart' })
                 assistantMessage = ''
                 toolCalls = []
                 thinkingText = ''
@@ -1072,6 +1139,7 @@ async function streamAssistantResponse(
                                     eventQueue.push({
                                         type: 'AgentStatus',
                                         message: toolInputStatus(tc.name, tc.target),
+                                        toolInput: toolInputProgress(tc.name, tc.target, tc.input),
                                     })
                                 }
                             }
@@ -1083,6 +1151,11 @@ async function streamAssistantResponse(
                                 eventQueue.push({
                                     type: 'AgentStatus',
                                     message: toolInputStatus(tc.name, tc.target ?? null),
+                                    toolInput: toolInputProgress(
+                                        tc.name,
+                                        tc.target ?? null,
+                                        tc.input
+                                    ),
                                 })
                             }
                         }
@@ -1444,6 +1517,13 @@ async function streamAssistantResponse(
                 ? { fallback: { model: catalogFallback, name: catalogFallback } }
                 : {}),
         })
+        if (
+            failure.kind === 'network' &&
+            !facts.customBaseUrl &&
+            !LOCAL_PROVIDERS.has(providerId)
+        ) {
+            failure.offline = !(await agent.hasInternet())
+        }
         const failureText = describeFailure(failure, facts.surface || 'terminal')
         // an error that is not a provider answer keeps its own text
         if (failure.kind !== 'unknown') {
@@ -1469,7 +1549,8 @@ async function streamAssistantResponse(
             ...(failure.kind !== 'unknown' ? { failure } : {}),
         })
 
-        if (!assistantMessage) {
+        // after a lost connection the prompt stays, so the user can go on from it
+        if (!assistantMessage && failure.kind !== 'network') {
             hideUnansweredUserMessage(agent.messages)
         }
 

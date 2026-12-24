@@ -39,6 +39,7 @@ export function buildSettingsFromConfig(
             value: cfg.nonWorkspaceAccess ? 'on' : 'off',
         },
         { id: 'thinking_level', title: 'Thinking level', value: cfg.thinkingLevel || 'medium' },
+        { id: 'show_thinking', title: 'Show thinking', value: cfg.showThinking || 'short' },
         { id: 'steering_mode', title: 'Steering', value: cfg.steeringMode || 'all' },
         {
             id: 'browser_visible',

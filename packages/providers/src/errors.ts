@@ -264,6 +264,42 @@ const TOO_LONG_TEXT =
 const NETWORK_TEXT =
     /^connection error\.?$|fetch failed|econnrefused|econnreset|enotfound|socket hang up|network error/i
 
+/** the codes node and bun give a request that never reached the server, or lost it */
+const NETWORK_CODES = new Set([
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'ECONNABORTED',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+    'ENETUNREACH',
+    'ENETDOWN',
+    'EHOSTUNREACH',
+    'EPIPE',
+    'UND_ERR_SOCKET',
+    'UND_ERR_CONNECT_TIMEOUT',
+    'ConnectionRefused',
+    'ConnectionClosed',
+    'FailedToOpenSocket',
+])
+
+/** bun's own sentences: a compiled December runs on bun */
+const BUN_NETWORK_TEXT =
+    /unable to connect\. is the computer able|socket connection was closed|^terminated$/i
+
+/** the connection failed: no answer of the provider, so the same request can be sent again */
+export const isNetworkFailure = (error: unknown): boolean => {
+    if (readProviderError(error).status) return false
+    // an sdk wraps the error of fetch, which wraps the error of the socket
+    let current: any = error
+    for (let depth = 0; current && depth < 5; depth++) {
+        if (NETWORK_CODES.has(current.code)) return true
+        const text = typeof current.message === 'string' ? current.message.trim() : ''
+        if (NETWORK_TEXT.test(text) || BUN_NETWORK_TEXT.test(text)) return true
+        current = current.cause ?? current.originalError ?? current.error
+    }
+    return false
+}
+
 /** the kind of a failure, from the status, the provider's code and its own sentence */
 function failureKind(error: any, context: FailureContext): FailureKind {
     const { status, code, message } = readProviderError(error)
@@ -345,7 +381,7 @@ function failureKind(error: any, context: FailureContext): FailureKind {
     if (/\b429\b|rate limit|quota/.test(lower)) return 'rate_limit'
     if (lower.includes('session expired')) return 'bad_key'
     if (lower.includes('timed out') || lower.includes('etimedout')) return 'timeout'
-    if (NETWORK_TEXT.test(message.trim()) || e?.cause?.code === 'ECONNREFUSED') return 'network'
+    if (isNetworkFailure(error)) return 'network'
     return 'unknown'
 }
 

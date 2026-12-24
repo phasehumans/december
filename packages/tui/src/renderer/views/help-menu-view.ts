@@ -57,6 +57,10 @@ export const SHORTCUTS: ShortcutItem[] = [
         desc: 'Previous / next prompt history',
         actions: ['historyPrev', 'historyNext'],
     },
+    { key: 'ctrl+r', desc: 'Search old prompts', actions: ['searchPrompts'] },
+    { key: 'ctrl+s', desc: 'Put the prompt aside / bring it back', actions: ['stashPrompt'] },
+    { key: 'ctrl+g', desc: 'Write the prompt in your editor', actions: ['editPrompt'] },
+    { key: 'ctrl+f', desc: 'Show every step in full', actions: ['openSteps'] },
     { key: '↑ / ↓', desc: 'Scroll chat up / down (when prompt empty)' },
     { key: 'k / j', desc: 'Navigate up / down in menus and overlays' },
     { key: 'ctrl / shift + ↑ / ↓', desc: 'Scroll chat smoothly / line by line' },
@@ -71,7 +75,7 @@ export const SHORTCUTS: ShortcutItem[] = [
     },
     { key: 'ctrl+h', desc: 'Session history menu' },
     { key: 'ctrl+l', desc: 'Toggle slash command menu', actions: ['commandMenu'] },
-    { key: 'ctrl+r', desc: 'Redraw the screen', actions: ['redraw'] },
+    { key: 'alt+r', desc: 'Redraw the screen', actions: ['redraw'] },
     { key: 'ctrl+c', desc: 'Exit / Graceful interrupt' },
 ]
 

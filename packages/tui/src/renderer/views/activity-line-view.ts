@@ -1,5 +1,5 @@
 import { THEME } from '../../theme'
-import { latestThoughtSentence } from '../../utils/thought'
+import { toRelativePath } from '../../utils/terminal-link'
 import {
     agentRole,
     classifyTool,
@@ -11,6 +11,7 @@ import {
     toolFilePath,
     webQuery,
 } from '../../utils/tool-kind'
+import { sanitizeText, sliceToWidth, stringWidth } from '../cell'
 import { settle, shimmer } from '../motion'
 
 import { isTurnStart } from './message-line-cache'
@@ -23,6 +24,8 @@ export type ActivityPhase =
     | 'writing'
     | 'exploring'
     | 'editing'
+    /** the model writes the input of a tool call: a file, an edit, a command */
+    | 'drafting'
     | 'running'
     | 'searching web'
     | 'delegating'
@@ -36,6 +39,17 @@ export interface RetryInfo {
     max?: number
     /** Epoch ms of the next attempt, when the status gave a delay */
     nextAt?: number
+    /** the connection failed: `reason` is the sentence of the line */
+    network?: 'offline' | 'unreachable'
+}
+
+/** The tool call the model writes now (W1-A): nothing else shows on screen while it does */
+export interface ToolInputProgress {
+    name: string
+    /** The file the input names, once it is written */
+    target?: string
+    /** Lines of the file so far, for a tool that writes a whole file (M2-A) */
+    lines?: number
 }
 
 export interface ActivityInput {
@@ -56,10 +70,12 @@ export interface ActivityInput {
     firstTokenAt: number
     /** No token has arrived yet in this session */
     isColdStart: boolean
-    tip?: string | null
+    toolInput?: ToolInputProgress
     queued?: string[]
     /** Prompts steered into this turn, waiting for the next agent step (#621) */
     steered?: string[]
+    /** A steered prompt that just joined the turn, for its last frames above the box (M4-A) */
+    steerAdded?: string
     /** #622: the key that sends the steered prompts now, named in their hint */
     sendNowKey?: string
     /** Context size, named in the compacting sentence (L13) */
@@ -68,8 +84,6 @@ export interface ActivityInput {
     retry?: RetryInfo
     /** Checklist from an approved /plan, shown until the agent sends update_plan (F2) */
     seededPlan?: PlanItem[]
-    /** A panel is open: Esc closes it, so the hint slot stays empty (M27) */
-    hideHint?: boolean
     reduceMotion?: boolean
     /** CJK locales draw some glyphs 2 cells wide, so the glyph set changes */
     wideAmbiguous?: boolean
@@ -80,30 +94,13 @@ const STAR_FRAMES = ['·', '∙', '∗', '✱', '✲', '✱', '∗', '∙']
 /** `· ∙ ∗` are ambiguous width in Unicode; CJK terminals draw them 2 cells wide (L1.3) */
 const STAR_FRAMES_NARROW = ['.', '*', '✱', '✲', '✱', '*']
 
-const STALL_MS = 20_000
-const PROVIDER_WAIT_MS = 8_000
+/** A provider that sends nothing for this long is named as quiet (W2-A) */
+const QUIET_MS = 45_000
 const LONG_PHASE_MS = 120_000
 const DETAIL_REFRESH_MS = 12_000
-/** The thinking topic and the live thought line change at most this often (L21) */
-const THOUGHT_DWELL_MS = 2_500
-const FIRST_HINT_MS = 5_000
-const HINT_ROTATE_MS = 4_000
-
-/**
- * L0.6 hints for the phase, then the tip. No "tip:" label (L18-A). "esc to interrupt" is not
- * a hint: it lives in the prompt placeholder during a turn (L21).
- */
-const HINTS: Record<string, string[]> = {
-    default: ['/fork branches this chat', '/btw asks a side question'],
-    thinking: ['@ attaches a file', '/btw asks a side question'],
-    editing: ['/diff to review changes', '/rewind undoes edits'],
-    running: ['ctrl+b to background', '/tasks lists background work'],
-    delegating: ['ctrl+t to see agents', '/btw asks a side question'],
-}
 
 /** W1-D: a plain sentence for the phase */
-export function activitySentence(phase: ActivityPhase, detail?: string, stalled = false): string {
-    if (stalled) return 'Still waiting on the provider'
+export function activitySentence(phase: ActivityPhase, detail?: string): string {
     switch (phase) {
         case 'thinking':
             // L21-B: a topic that starts with a verb is the sentence itself
@@ -117,6 +114,8 @@ export function activitySentence(phase: ActivityPhase, detail?: string, stalled 
             return detail ? `Looking through ${detail}` : 'Looking through the code'
         case 'editing':
             return detail ? `Editing ${detail}` : 'Editing files'
+        case 'drafting':
+            return detail || 'Writing a tool call'
         case 'running':
             return detail ? `Running ${detail}` : 'Running a command'
         case 'searching web':
@@ -246,7 +245,7 @@ export function thoughtTopic(content: string): string {
 /** The phase and its detail from the live messages of the current turn */
 export function detectPhase(
     input: ActivityInput
-): { phase: ActivityPhase; detail?: string; retry?: RetryInfo; thought?: string } | null {
+): { phase: ActivityPhase; detail?: string; retry?: RetryInfo } | null {
     if (!input.isStreaming && !input.waitingForUser) return null
     if (input.waitingForUser) return { phase: 'waiting' }
 
@@ -304,30 +303,52 @@ export function detectPhase(
         return { phase: 'running', detail: tc.name || undefined }
     }
 
+    if (input.toolInput) {
+        const { name, target } = input.toolInput
+        const kind = classifyTool(name)
+        const path = target ? shortTarget(toRelativePath(target)) : ''
+        if (kind === 'write')
+            return { phase: 'drafting', detail: path ? `Writing ${path}` : 'Writing a file' }
+        if (kind === 'edit')
+            return { phase: 'drafting', detail: path ? `Editing ${path}` : 'Writing an edit' }
+        if (kind === 'command') return { phase: 'drafting', detail: 'Writing a command' }
+    }
+
     const last = turn[turn.length - 1]
     if (last?.role === 'thinking' && last.isStreaming) {
         return {
             phase: 'thinking',
             detail: thoughtTopic(last.content || '') || undefined,
-            thought: last.content || undefined,
         }
     }
     if (last?.role === 'assistant' && last.isStreaming && last.content) return { phase: 'writing' }
     return { phase: 'thinking' }
 }
 
-export function hintFor(
-    phase: ActivityPhase,
-    phaseElapsedMs: number,
-    now: number,
-    tip?: string | null
-): string {
-    if (phase === 'retrying' || phase === 'waiting') return ''
-    const base = HINTS[phase] ?? HINTS.default!
-    const list = tip ? [...base, tip] : base
-    // Hints appear after the first 5s of a phase and then change every 4s
-    if (phaseElapsedMs < FIRST_HINT_MS || list.length === 0) return ''
-    return list[Math.floor(now / HINT_ROTATE_MS) % list.length]!
+/** The newest line a running command printed (TX8) */
+export function newestOutput(messages: MessageItem[]): string {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const m = messages[i]!
+        if (isTurnStart(m)) break
+        const tc = m.toolCall
+        if (tc?.status !== 'running' || classifyTool(tc.name, tc.command) !== 'command') continue
+        // The end is enough, and long output is read on each frame
+        const lines = (tc.output || '').slice(-4000).split(/[\r\n]+/)
+        for (let k = lines.length - 1; k >= 0; k--) {
+            const line = sanitizeText(lines[k]!).trim()
+            if (line) return line
+        }
+        return ''
+    }
+    return ''
+}
+
+/** "step 2 of 4" of the plan (M3-A) */
+function planStep(items: PlanItem[]): string {
+    if (items.length < 2) return ''
+    const current = items.findIndex((item) => item.status === 'in_progress')
+    const at = current >= 0 ? current : items.findIndex((item) => item.status !== 'done')
+    return at < 0 ? '' : `step ${at + 1} of ${items.length}`
 }
 
 function formatTokenCount(n: number): string {
@@ -448,8 +469,6 @@ export class ActivityTracker {
     private phaseSince = 0
     private detail: string | undefined
     private detailSince = 0
-    private thought: string | undefined
-    private thoughtSince = 0
     /** The sentence on screen and when it came, so its shimmer starts at the first letter (S3) */
     private sentence = ''
     private sentenceSince = 0
@@ -466,8 +485,6 @@ export class ActivityTracker {
         this.phaseSince = 0
         this.detail = undefined
         this.detailSince = 0
-        this.thought = undefined
-        this.thoughtSince = 0
     }
 
     /** Every line of the activity block: the activity line, the plan, queued messages */
@@ -497,8 +514,7 @@ export class ActivityTracker {
             this.detailSince = now
         } else if (
             detected.detail !== this.detail &&
-            now - this.detailSince >=
-                (detected.phase === 'thinking' ? THOUGHT_DWELL_MS : DETAIL_REFRESH_MS)
+            (detected.phase === 'drafting' || now - this.detailSince >= DETAIL_REFRESH_MS)
         ) {
             this.detail = detected.detail
             this.detailSince = now
@@ -507,32 +523,11 @@ export class ActivityTracker {
             this.detailSince = now
         }
 
-        // L21: line 2 is the live thought, the latest sentence held for 2.5s, while thinking
-        const sentence =
-            detected.phase === 'thinking' && detected.thought
-                ? latestThoughtSentence(detected.thought)
-                : ''
-        if (!sentence) {
-            this.thought = undefined
-        } else if (
-            sentence !== this.thought &&
-            (!this.thought || now - this.thoughtSince >= THOUGHT_DWELL_MS)
-        ) {
-            this.thought = sentence
-            this.thoughtSince = now
-        }
-
-        const lines: FormattedLine[] = [
-            this.activityLine(input, detected.phase, detected.retry, width, Boolean(this.thought)),
-        ]
-        if (this.thought) {
-            const room = Math.max(10, width - 4)
-            const text =
-                this.thought.length > room ? `${this.thought.slice(0, room - 1)}…` : this.thought
-            lines.push([{ text: `    ${text}`, style: { fg: THEME.colors.dim } }])
-        }
         const plan = currentPlan(input.messages)
         const items = plan.length > 0 ? plan : (input.seededPlan ?? [])
+        const lines: FormattedLine[] = [
+            this.activityLine(input, detected.phase, detected.retry, width, items),
+        ]
         for (const item of items) {
             if (item.status !== 'done') {
                 this.planOpen.add(item.text)
@@ -563,6 +558,10 @@ export class ActivityTracker {
                 },
             ])
         }
+        if (input.steerAdded) {
+            queuedLines.push(promptLine(input.steerAdded))
+            queuedLines.push([{ text: '      added', style: { fg: THEME.colors.text } }])
+        }
         const queued = (input.queued ?? []).filter(Boolean)
         if (queued.length > 0) {
             for (const text of queued.slice(0, 2)) queuedLines.push(promptLine(text))
@@ -581,8 +580,7 @@ export class ActivityTracker {
         phase: ActivityPhase,
         retry: RetryInfo | undefined,
         width: number,
-        /** The live thought shows on line 2, so line 1 has no hint (L21) */
-        hasThought = false
+        plan: PlanItem[]
     ): FormattedLine {
         const { now } = input
         const pausedNow = input.pauseStartedAt ? now - input.pauseStartedAt : 0
@@ -605,53 +603,56 @@ export class ActivityTracker {
 
         const noTokenYet = input.firstTokenAt === 0
         const quietMs = now - Math.max(input.lastActivityAt, input.turnStartedAt)
-        const canStall = phase === 'thinking' || phase === 'writing'
-        const stalled = canStall && quietMs >= STALL_MS
-        const warn = stalled || phase === 'retrying'
+        const quiet = (phase === 'thinking' || phase === 'writing') && quietMs >= QUIET_MS
+        const warn = phase === 'retrying'
 
         const frames = input.wideAmbiguous ? STAR_FRAMES_NARROW : STAR_FRAMES
-        const glyph = input.reduceMotion
-            ? '✱'
-            : frames[Math.floor(now / (stalled ? 300 : 130)) % frames.length]!
+        const glyph = input.reduceMotion ? '✱' : frames[Math.floor(now / 130) % frames.length]!
 
         let sentence = activitySentence(
             phase,
-            phase === 'retrying' ? undefined : this.detail,
-            stalled
+            // The thought itself is in the chat, so the line does not repeat its topic (TX2-A)
+            phase === 'retrying' || phase === 'thinking' ? undefined : this.detail
         )
-        if (phase === 'thinking' && noTokenYet && input.isColdStart && !stalled && !hasThought)
+        if (phase === 'thinking' && noTokenYet && input.isColdStart && !quiet)
             sentence = 'Warming up'
+        // a lost connection says so while it waits. The try itself does not know yet
+        const networkRetry = phase === 'retrying' && retry?.network ? retry : undefined
+        const trying = (networkRetry?.nextAt ?? 0) <= now
+        if (networkRetry) sentence = trying ? 'Trying again' : networkRetry.reason
 
         const meta: string[] = []
         // L11: a retry names its reason after the sentence, then the countdown and attempt
-        const detailText = phase === 'retrying' && retry ? ` · ${retry.reason}` : ''
+        const detailText =
+            phase === 'retrying' && retry && !networkRetry ? ` · ${retry.reason}` : ''
         if (activeMs >= 3000 && phase !== 'retrying') meta.push(formatElapsed(activeMs))
         if (phase === 'retrying' && retry) {
-            if (retry.nextAt !== undefined) {
+            if (retry.nextAt !== undefined && !(networkRetry && trying)) {
                 meta.push(`next try in ${Math.max(0, Math.ceil((retry.nextAt - now) / 1000))}s`)
             }
             meta.push(
                 retry.max ? `attempt ${retry.attempt} of ${retry.max}` : `attempt ${retry.attempt}`
             )
-        } else if (stalled) {
-            meta.push(`no response for ${Math.floor(quietMs / 1000)}s`)
-        } else if (noTokenYet && activeMs >= PROVIDER_WAIT_MS) {
-            meta.push('waiting on provider')
+            if (networkRetry) meta.push('esc to stop')
+        } else if (quiet) {
+            meta.push(`no reply for ${formatElapsed(quietMs)}`)
         } else if (now - this.phaseSince >= LONG_PHASE_MS) {
             meta.push('still on it')
         }
-        const hint =
-            input.hideHint || hasThought
-                ? ''
-                : hintFor(phase, now - this.phaseSince, now, input.tip)
+        if (phase === 'drafting' && input.toolInput?.lines) {
+            const n = input.toolInput.lines
+            meta.push(`${n} ${n === 1 ? 'line' : 'lines'}`)
+        }
+        const step = phase === 'retrying' ? '' : planStep(plan)
+        if (step) meta.push(step)
+        const output = phase === 'running' ? newestOutput(input.messages) : ''
 
-        // Narrow terminals (S24): drop the hint, then shorten the sentence, then drop the time
+        // Narrow terminals (S24): shorten the sentence, then drop the time
         const available = Math.max(10, width)
         const glyphWidth = 2
         const fits = (s: string, m: string) =>
             glyphWidth + s.length + 1 + detailText.length + (m ? 2 + m.length : 0) <= available
-        let metaText = [...meta, hint].filter(Boolean).join(' · ')
-        if (!fits(sentence, metaText)) metaText = meta.join(' · ')
+        let metaText = meta.join(' · ')
         if (!fits(sentence, metaText)) {
             const room =
                 available -
@@ -667,6 +668,18 @@ export class ActivityTracker {
                 if (sentence.length > room2) {
                     sentence = `${sentence.slice(0, Math.max(4, room2 - 1))}…`
                 }
+            }
+        }
+
+        // The newest output takes the room that is left (TX8)
+        if (output) {
+            const used =
+                glyphWidth + stringWidth(sentence) + 1 + (metaText ? stringWidth(metaText) + 2 : 0)
+            const room = available - used - (metaText ? 3 : 2)
+            if (room >= 8) {
+                const shown =
+                    stringWidth(output) > room ? `${sliceToWidth(output, room - 1)}…` : output
+                metaText = metaText ? `${metaText} · ${shown}` : shown
             }
         }
 

@@ -25,6 +25,8 @@ export interface InputBarViewProps {
     runningTasksCount?: number
     mcpServersCount?: number
     queuedPromptsCount?: number
+    /** A draft was put aside: names the key that brings it back (C2) */
+    stashKey?: string
     /** V8-A: other sessions waiting on the user */
     agentsWaitingCount?: number
     modeTag?: string
@@ -465,6 +467,17 @@ export const InputBarView = {
                     style: { fg: THEME.colors.dim },
                 })
                 leftX += queuedText.length
+            }
+
+            if (props.stashKey) {
+                const stashText = ` · draft kept, ${props.stashKey} brings it back`
+                drawText(buffer, stashText, {
+                    x: leftX,
+                    y: statusY,
+                    maxWidth: Math.max(10, width - leftX - 25),
+                    style: { fg: THEME.colors.dim },
+                })
+                leftX += Math.min(stashText.length, Math.max(10, width - leftX - 25))
             }
 
             // V8-A: other December sessions waiting on the user (/agents lists them)

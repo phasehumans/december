@@ -4,13 +4,12 @@ import {
     ActivityTracker,
     activitySentence,
     detectPhase,
-    hintFor,
     parseRetryStatus,
     thoughtTopic,
     type ActivityInput,
 } from '../../src/renderer/views/activity-line-view'
 import { THEME } from '../../src/theme'
-import { latestThoughtSentence } from '../../src/utils/thought'
+import { thoughtParagraphs } from '../../src/utils/thought'
 
 import type { FormattedLine } from '../../src/renderer/views/markdown'
 import type { MessageItem } from '../../src/renderer/views/message-list-view'
@@ -75,7 +74,6 @@ describe('activity line (L0)', () => {
         expect(activitySentence('running', 'bun test')).toBe('Running bun test')
         expect(activitySentence('delegating', '2 agents')).toBe('Working with 2 agents')
         expect(activitySentence('compacting')).toBe('Compacting the conversation')
-        expect(activitySentence('thinking', undefined, true)).toBe('Still waiting on the provider')
         // L21: no topic gives a plain "Thinking"; a verb-led topic is the sentence itself
         expect(activitySentence('thinking')).toBe('Thinking')
         expect(activitySentence('thinking', 'checking the session config')).toBe(
@@ -105,7 +103,6 @@ describe('activity line (L0)', () => {
         expect(thinking).toEqual({
             phase: 'thinking',
             detail: 'session TTL source',
-            thought: '**Session TTL source**',
         })
 
         const writing = detectPhase(
@@ -175,7 +172,7 @@ describe('activity line (L0)', () => {
         const early = new ActivityTracker().getLines(input({ now: T0 + 1500 }), 100)
         expect(text(early[0])).toBe('✱ Thinking…')
 
-        // After 5s in the phase a hint shows, never "esc to interrupt" (L21)
+        // No hint or tip while it works (T1-B)
         const later = tracker.getLines(
             input({
                 messages: [
@@ -187,23 +184,49 @@ describe('activity line (L0)', () => {
             }),
             100
         )
-        expect(text(later[0])).toMatch(/^✱ Running bun test… {2}20s · (ctrl\+b|\/tasks)/)
+        expect(text(later[0])).toBe('✱ Running bun test…  20s')
     })
 
-    it('rotates hints and tips after the first 5s of a phase (L0.6, L18-A)', () => {
-        expect(hintFor('running', 1000, 0)).toBe('')
-        const seen = new Set<string>()
-        for (let t = 0; t < 20_000; t += 4000)
-            seen.add(hintFor('running', 10_000, t, '/fork branches this chat'))
-        expect(seen).toEqual(
-            new Set([
-                'ctrl+b to background',
-                '/tasks lists background work',
-                '/fork branches this chat',
-            ])
+    it('adds the newest output line of a running command, cut to the width (TX8)', () => {
+        const at = (output: string, width: number) => {
+            const m = running('bash', { command: 'bun test' })
+            m.toolCall!.output = output
+            return text(
+                new ActivityTracker().getLines(
+                    input({ messages: [{ role: 'user', content: 'x' }, m], now: T0 + 14_000 }),
+                    width
+                )[0]
+            )
+        }
+        expect(at('✓ one\n✓ two\n\n', 100)).toBe('✱ Running bun test…  14s · ✓ two')
+        expect(at('10%\r55%', 100)).toBe('✱ Running bun test…  14s · 55%')
+        const cut = at(`${'long output '.repeat(20)}`, 60)
+        expect(cut.length).toBe(60)
+        expect(cut.endsWith('…')).toBe(true)
+        expect(at('✓ two', 28)).toBe('✱ Running bun test…  14s')
+    })
+
+    it('says which file the model writes, with its lines (W1-A, M2-A)', () => {
+        const at = (toolInput: ActivityInput['toolInput']) =>
+            text(
+                new ActivityTracker().getLines(
+                    input({ toolInput, now: T0 + 60_000, lastActivityAt: T0 + 59_000 }),
+                    100
+                )[0]
+            )
+        expect(at({ name: 'write_file', target: 'src/big.ts', lines: 120 })).toBe(
+            '✱ Writing src/big.ts…  1m 00s · 120 lines'
         )
-        expect([...seen].some((h) => h.startsWith('tip'))).toBe(false)
-        expect(hintFor('retrying', 10_000, 0)).toBe('')
+        expect(at({ name: 'edit_file', target: 'src/a.ts' })).toBe('✱ Editing src/a.ts…  1m 00s')
+        expect(at({ name: 'bash' })).toBe('✱ Writing a command…  1m 00s')
+    })
+
+    it('says that a steered prompt was added (M4-A)', () => {
+        const { queued } = new ActivityTracker().getBlock(
+            input({ steerAdded: 'also update the docs' }),
+            100
+        )
+        expect(queued.map(text)).toEqual(['    ❭ also update the docs', '      added'])
     })
 
     it('breathes the ✱ glyph and keeps it to one cell (L1-A)', () => {
@@ -222,20 +245,18 @@ describe('activity line (L0)', () => {
         expect(['. ', '* ', '✱ ', '✲ ']).toContain(narrow[0]!.text)
     })
 
-    it('says when the provider has not answered yet, then when it stalls (L4, L12)', () => {
-        const waitingOnProvider = new ActivityTracker().getLines(
-            input({ now: T0 + 9000, firstTokenAt: 0, lastActivityAt: 0 }),
-            100
+    it('names a quiet provider only after 45 seconds, in grey (W2-A)', () => {
+        const at = (over: Partial<ActivityInput>) =>
+            new ActivityTracker().getLines(input(over), 100)[0]!
+        expect(text(at({ now: T0 + 9000, firstTokenAt: 0, lastActivityAt: 0 }))).toBe(
+            '✱ Thinking…  9s'
         )
-        expect(text(waitingOnProvider[0])).toContain('9s · waiting on provider')
-
-        const stalled = new ActivityTracker().getLines(
-            input({ now: T0 + 64_000, lastActivityAt: T0 + 40_000 }),
-            100
+        expect(text(at({ now: T0 + 64_000, lastActivityAt: T0 + 40_000 }))).toBe(
+            '✱ Thinking…  1m 04s'
         )
-        expect(text(stalled[0])).toContain('Still waiting on the provider…')
-        expect(text(stalled[0])).toContain('no response for 24s')
-        expect(stalled[0]![0]!.style?.fg).toBe(THEME.colors.warning)
+        const quiet = at({ now: T0 + 90_000, lastActivityAt: T0 + 40_000 })
+        expect(text(quiet)).toBe('✱ Thinking…  1m 30s · no reply for 50s')
+        expect(quiet.some((s) => s.style?.fg === THEME.colors.warning)).toBe(false)
     })
 
     it('warms up on the first turn of a session (W5.5)', () => {
@@ -281,21 +302,23 @@ describe('activity line (L0)', () => {
         expect(lines[0]![0]!.style?.fg).toBe(THEME.colors.warning)
     })
 
-    it('changes the thinking topic when a new header arrives, held at least 2.5s (L21)', () => {
-        const tracker = new ActivityTracker()
-        const msgs = (topic: string): MessageItem[] => [
-            { role: 'user', content: 'x' },
-            { role: 'thinking', content: `**${topic}**`, isStreaming: true },
-        ]
-        expect(
-            text(tracker.getLines(input({ messages: msgs('Session TTL'), now: T0 }), 100)[0])
-        ).toContain('Thinking about session TTL…')
-        expect(
-            text(tracker.getLines(input({ messages: msgs('Env loader'), now: T0 + 1000 }), 100)[0])
-        ).toContain('Thinking about session TTL…')
-        expect(
-            text(tracker.getLines(input({ messages: msgs('Env loader'), now: T0 + 3000 }), 100)[0])
-        ).toContain('Thinking about env loader…')
+    it('says only "Thinking" while a thought comes in: its text is in the chat (TX2-A)', () => {
+        const lines = new ActivityTracker().getLines(
+            input({
+                messages: [
+                    { role: 'user', content: 'x' },
+                    {
+                        role: 'thinking',
+                        content: '**Session TTL**\nThe TTL is set in createSession.',
+                        isStreaming: true,
+                    },
+                ],
+                now: T0 + 10_000,
+                lastActivityAt: T0 + 9000,
+            }),
+            100
+        )
+        expect(lines.map(text)).toEqual(['✱ Thinking…  10s'])
     })
 
     it('adds "still on it" after 2 minutes in one phase (W5.4)', () => {
@@ -414,7 +437,7 @@ describe('activity line (L0)', () => {
         ])
     })
 
-    it('drops the rotating hint, then shortens the sentence on narrow terminals (S24)', () => {
+    it('shortens the sentence on narrow terminals (S24)', () => {
         const lines = new ActivityTracker().getLines(
             input({
                 messages: [
@@ -432,58 +455,32 @@ describe('activity line (L0)', () => {
         expect(row).toContain('…')
     })
 
-    it('shows the live thought on line 2 and no hint on line 1 (L21)', () => {
-        const tracker = new ActivityTracker()
-        const msgs = (content: string): MessageItem[] => [
-            { role: 'user', content: 'x' },
-            { role: 'thinking', content, isStreaming: true },
-        ]
-        const first =
-            '**Session TTL source**\nThe TTL is set in createSession. Two callers pass 3600 directly.'
-        let lines = tracker.getLines(input({ messages: msgs(first), now: T0 + 10_000 }), 100)
-        expect(text(lines[0])).toBe('✱ Thinking about session TTL source…  10s')
-        expect(text(lines[1])).toBe('    Two callers pass 3600 directly')
-        expect(lines[1]![0]!.style?.fg).toBe(THEME.colors.dim)
-
-        // Held 2.5s, then the newer sentence
-        const next = `${first} Nothing reads the env value.`
-        lines = tracker.getLines(input({ messages: msgs(next), now: T0 + 11_000 }), 100)
-        expect(text(lines[1])).toBe('    Two callers pass 3600 directly')
-        lines = tracker.getLines(input({ messages: msgs(next), now: T0 + 13_000 }), 100)
-        expect(text(lines[1])).toBe('    Nothing reads the env value')
-
-        // Cut with … at the edge of a narrow terminal
-        const narrow = new ActivityTracker().getLines(
-            input({ messages: msgs(`${'word '.repeat(30)}end.`), now: T0 + 10_000 }),
-            40
+    it('counts the plan steps on the line (M3-A)', () => {
+        const at = (statuses: string[]) =>
+            text(
+                new ActivityTracker().getLines(
+                    {
+                        ...planInput(statuses.map((status, i) => ({ text: `s${i}`, status }))),
+                        now: T0 + 12_000,
+                        lastActivityAt: T0 + 11_000,
+                    },
+                    100
+                )[0]
+            )
+        expect(at(['done', 'in_progress', 'pending', 'pending'])).toBe(
+            '✱ Thinking…  12s · step 2 of 4'
         )
-        expect(text(narrow[1]).length).toBeLessThanOrEqual(40)
-        expect(text(narrow[1]).endsWith('…')).toBe(true)
-
-        // No line 2 once the model moves on to a tool
-        lines = tracker.getLines(
-            input({
-                messages: [
-                    { role: 'user', content: 'x' },
-                    running('bash', { command: 'bun test' }),
-                ],
-                now: T0 + 14_000,
-            }),
-            100
-        )
-        expect(lines).toHaveLength(1)
+        expect(at(['done', 'done'])).toBe('✱ Thinking…  12s')
+        expect(at(['in_progress'])).toBe('✱ Thinking…  12s')
     })
 
-    it('picks the latest complete sentence of a thought (L21)', () => {
-        expect(latestThoughtSentence('First idea here. Second idea is longer. Third is stre')).toBe(
-            'Second idea is longer'
-        )
-        expect(latestThoughtSentence('Still streaming the first sentence')).toBe(
-            'Still streaming the first sentence'
-        )
-        expect(latestThoughtSentence('- check the session file\n- then the env loader')).toBe(
-            'check the session file'
-        )
-        expect(latestThoughtSentence('**Header only**')).toBe('')
+    it('keeps the words of a thought and removes only markdown marks (TX6)', () => {
+        expect(
+            thoughtParagraphs(
+                '**Checking the order**\n\nNow I need to look at session.ts.\n- then env'
+            )
+        ).toEqual(['Checking the order: Now I need to look at session.ts.', '- then env'])
+        expect(thoughtParagraphs('**Header only**')).toEqual(['Header only'])
+        expect(thoughtParagraphs(' \n\n')).toEqual([])
     })
 })

@@ -95,27 +95,30 @@ export function extractThoughtTopic(raw: string): string {
     return current
 }
 
+/** A heading on its own line: "**Check the session**" or "## Check the session" */
+const THOUGHT_HEADING = /^(?:\*\*([^*]+)\*\*:?|#{1,6}\s+(.+))$/
+
 /**
- * The latest sentence of a live thought, as the model wrote it, for the activity line's
- * second line (L21). Takes the last complete sentence (a line break also ends one); until one
- * is complete, the partial one. Markdown labels and list markers are removed.
+ * The paragraphs of a thought, in the model's own words (TX6). Only markdown marks go: bold
+ * and heading signs. A heading becomes the start of the paragraph after it.
  */
-export function latestThoughtSentence(raw: string): string {
-    const lines = formatThought(raw || '')
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean)
-    const pieces: { text: string; complete: boolean }[] = []
-    lines.forEach((line, i) => {
-        const parts: string[] = line.match(/[^.!?]+(?:[.!?]+|$)/g) ?? []
-        parts.forEach((part, j) => {
-            const text = part.trim()
-            if (!text) return
-            const lastOfThought = i === lines.length - 1 && j === parts.length - 1
-            pieces.push({ text, complete: /[.!?]$/.test(text) || !lastOfThought })
-        })
-    })
-    const complete = pieces.filter((p) => p.complete && p.text.length >= 8)
-    const latest = complete.length > 0 ? complete[complete.length - 1]! : pieces[pieces.length - 1]
-    return (latest?.text ?? '').replace(/[.:;,]+$/, '').trim()
+export function thoughtParagraphs(raw: string): string[] {
+    const out: string[] = []
+    let heading = ''
+    for (const line of raw.split(/\r?\n/)) {
+        const text = line.trim()
+        if (!text) continue
+        const match = THOUGHT_HEADING.exec(text)
+        if (match) {
+            if (heading) out.push(heading)
+            heading = (match[1] ?? match[2] ?? '').replace(/\*\*/g, '').trim()
+            continue
+        }
+        const plain = text.replace(/\*\*/g, '').replace(/^#{1,6}\s+/, '')
+        if (!plain) continue
+        out.push(heading ? `${heading.replace(/[.:]+$/, '')}: ${plain}` : plain)
+        heading = ''
+    }
+    if (heading) out.push(heading)
+    return out
 }

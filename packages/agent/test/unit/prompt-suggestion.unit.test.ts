@@ -42,6 +42,29 @@ describe('prompt suggestion gate (A2-A)', () => {
         expect(hasClearNextStep(turn('Two tests still fail.', [failed]))).toBe(true)
     })
 
+    test('a turn that changed files counts, and its commands are kept', () => {
+        const call = (id: string, name: string, input: object) => ({
+            id,
+            name,
+            input: JSON.stringify(input),
+        })
+        const work: AgentMessage = {
+            id: 'w1',
+            role: 'assistant',
+            content: '',
+            toolCalls: [
+                call('c1', 'edit_file', { path: 'a.ts' }),
+                call('c2', 'bash', { command: 'bun test' }),
+            ],
+        }
+        const messages = turn('Fixed the login test.', [work])
+        expect(hasClearNextStep(messages)).toBe(true)
+        expect(lastTurnOf(messages)?.commands).toEqual(['bun test'])
+        // a turn that only read or ran something stays quiet
+        const ran = { ...work, toolCalls: [call('c3', 'bash', { command: 'git log' })] }
+        expect(hasClearNextStep(turn('Here is the log.', [ran]))).toBe(false)
+    })
+
     test('only the last turn is read', () => {
         const t = lastTurnOf(turn('Done.'))
         expect(t?.prompt).toBe('the login test fails on ci, can you check why')
