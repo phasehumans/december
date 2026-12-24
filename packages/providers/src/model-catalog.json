@@ -1715,6 +1715,10 @@
                     "id": "step-5",
                     "label": "Step 5",
                     "contextWindow": 1024000
+                },
+                {
+                    "id": "deepseek-v4.1-flash",
+                    "label": "Deepseek V4.1 Flash"
                 }
             ]
         },
@@ -1882,6 +1886,16 @@
                     "id": "mercury-3",
                     "label": "Mercury 3",
                     "contextWindow": 1000000
+                },
+                {
+                    "id": "mercury-2",
+                    "label": "Inception: Mercury 2",
+                    "contextWindow": 128000
+                },
+                {
+                    "id": "mercury-2.5",
+                    "label": "Inception: Mercury 2.5",
+                    "contextWindow": 260000
                 }
             ]
         },
@@ -2214,7 +2228,7 @@
                 {
                     "id": "Kimi-K3.1-Pro",
                     "label": "Kimi K3.1 Pro",
-                    "contextWindow": 770000
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "DeepSeek-V4-Pro",
@@ -2224,7 +2238,7 @@
                 {
                     "id": "Kimi-K3.1-Pro-US",
                     "label": "Kimi K3.1 Pro US",
-                    "contextWindow": 770000
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "DeepSeek-V4-Flash-0731-Fast",

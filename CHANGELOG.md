@@ -1,3 +1,46 @@
+## [0.4.27] - 2026-12-24
+
+### Features
+
+- New tagline, a coding agent with its own computer
+- Cloud agent clip popup and crew row on the landing page, home prompt text fix
+- _(docs)_ Crew row on phones with the name, plain soon tag on all sizes
+- Delete idle e2b computers, wait when e2b is full, archive after 1/7/15 days
+- _(web)_ Join waitlist button on the super crew card, phone back goes to the list
+- Free plan for users at $0, out of credits card, usage row dialog, chat sync fixes
+- Faster cloud agent: early computer start, short clone, repo setup, batched screen steps
+- 22 more own-key providers, custom provider removed, github connect fixes
+- 22 more own-key providers, custom provider removed (#690)
+- _(tui,agent,cli)_ Steer prompts into the running turn
+- _(tui,agent,cli)_ Send a steered prompt now with ctrl+shift+enter
+- _(docs,web)_ Landing faq to 5, one icon per provider logo, signed-in redirect, calmer phone hero
+- _(worker)_ Save the time of a thought (#658)
+- _(server,web)_ Read only the hidden lines the changes tab asks for (#659)
+- _(web)_ Post a changes tab review on the pull request too (#660)
+- _(worker,server,web)_ Suggest setup commands, run .december/setup.sh (#692)
+- 3 running computers, safe computer stops, plugin zip upload and fixes
+- _(evals)_ Run terminal tasks with a real model under a cost limit (#704)
+- _(tui,cli,agent)_ Steady chat with real thoughts, new prompt keys, offline wait
+
+### Bug Fixes
+
+- _(docs)_ Move a comment out of the popup's expression so astro check passes
+- Review fixes for pr 690
+- _(server,database)_ Credits only for captured razorpay payments, unarchive sticks
+- _(server,worker)_ Stop reading the old plain text github tokens (#656)
+- _(cli,agent,tools)_ Fix the problems of a real terminal session (#693)
+- _(cli,agent,tools)_ Run the tests in ci on linux and windows (#703)
+
+### Testing
+
+- Deprecated model tests use a model models.dev still lists
+- Web search usage now carries the model, search count and kind
+- Deprecated model tests use a model models.dev still lists (#691)
+
+### Miscellaneous Tasks
+
+- _(docs)_ Better google results, no open source wording
+
 ## [0.4.26] - 2026-12-20
 
 ### Features
@@ -8,6 +51,7 @@
 ### Miscellaneous Tasks
 
 - Release commits authored by trydecember[bot], no ai co-author trailers
+- _(release)_ V0.4.26
 
 ## [0.4.25] - 2026-12-17
 
