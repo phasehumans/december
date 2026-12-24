@@ -25,7 +25,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: latest
+                  bun-version-file: package.json
 
             - name: Install dependencies
               run: bun install --frozen-lockfile
@@ -61,7 +61,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: latest
+                  bun-version-file: package.json
 
             - name: Install ripgrep
               run: sudo apt-get update && sudo apt-get install -y ripgrep
@@ -101,7 +101,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: latest
+                  bun-version-file: package.json
 
             - name: Install dependencies
               run: bun install --frozen-lockfile
