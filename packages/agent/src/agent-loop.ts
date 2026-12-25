@@ -360,6 +360,7 @@ export async function* runAgentLoop(
     )
 
     if (userInput) {
+        agent.repeatGuard.reset()
         if (typeof userInput === 'string') {
             agent.addMessage({ role: 'user', content: userInput })
         } else {
@@ -1702,6 +1703,16 @@ function toolResultMessage(r: {
     }
 }
 
+/**
+ * Saves the result of a call. The note of the repeat guard goes at the end of this newest
+ * message, so the prompt cache holds, and after the event, so the user does not see it.
+ */
+function addToolResult(agent: Agent, r: Parameters<typeof toolResultMessage>[0]): void {
+    const message = toolResultMessage(r)
+    const note = agent.repeatGuard.after(r.toolCall, message, agent.workspaceDir)
+    agent.addMessage(note ? { ...message, content: `${message.content}\n\n${note}` } : message)
+}
+
 async function executeSingleTool(
     agent: Agent,
     toolCall: ToolCall,
@@ -1903,7 +1914,7 @@ async function executeToolCallsSequential(
     for (const toolCall of toolCalls) {
         if (signal.aborted) break
         const r = await executeSingleTool(agent, toolCall, eventQueue, signal, options)
-        agent.addMessage(toolResultMessage(r))
+        addToolResult(agent, r)
     }
 }
 
@@ -1919,6 +1930,6 @@ async function executeToolCallsParallel(
     )
     const results = await Promise.all(promises)
     for (const r of results) {
-        agent.addMessage(toolResultMessage(r))
+        addToolResult(agent, r)
     }
 }

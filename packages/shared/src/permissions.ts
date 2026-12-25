@@ -316,7 +316,7 @@ const WRITES_EACH = new Set(
 const WRITES_LAST = new Set(['cp', 'ln', 'install', 'rsync', 'scp'])
 
 /** the paths that a command writes, moves or deletes, as far as its words say it */
-function writtenPaths(command: ShellCommand): string[] {
+export function writtenPaths(command: ShellCommand): string[] {
     const { name, args } = programOf(command)
     const plain = args.filter((arg) => !arg.startsWith('-'))
     const written = [...command.writes]
