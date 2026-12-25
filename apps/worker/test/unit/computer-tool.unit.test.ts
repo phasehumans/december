@@ -225,6 +225,14 @@ describe('computer tool', () => {
         expect(COMPUTER_PROMPT_LINE).not.toMatch(/take over|ask in the chat/i)
     })
 
+    it('tells the agent to test on the screen, and to say it when a test cannot run there (#679)', () => {
+        expect(COMPUTER_PROMPT_LINE).toContain('it drives the Chrome on the screen')
+        expect(COMPUTER_PROMPT_LINE).toContain(
+            'Do not test with a headless browser or a Playwright script of your own.'
+        )
+        expect(COMPUTER_PROMPT_LINE).toMatch(/must run off the screen .* say so in the chat/)
+    })
+
     it('publishes a ComputerStep and records it in the browser steps list', async () => {
         const { run, redis, events } = setup()
         await run({ action: 'right_click', x: 2000, y: 10 })

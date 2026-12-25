@@ -44,7 +44,7 @@ export const COMPUTER_TOOL_NAME = 'computer'
 
 /** the one line of the cloud run prompt about the tool */
 export const COMPUTER_PROMPT_LINE =
-    'Use browser_action for web pages first. Use computer for anything else on the screen (file pickers, dialogs, desktop apps). Send steps that do not need a new look at the screen in one computer call with actions (click a field, type, press Return), with a check where a step can go wrong. Send one action when you must look first. Record the screen (computer start_recording, then stop_recording) only when you test an app on the screen or the user asks for a recording. The user only watches the screen and cannot type on it. For a sign-in code or password, ask with ask_question and wait.'
+    "Use browser_action for web pages first, also to test in the browser: it drives the Chrome on the screen, so the user sees the test. Do not test with a headless browser or a Playwright script of your own. When a test must run off the screen (such as the project's own e2e suite), say so in the chat. Use computer for anything else on the screen (file pickers, dialogs, desktop apps). Send steps that do not need a new look at the screen in one computer call with actions (click a field, type, press Return), with a check where a step can go wrong. Send one action when you must look first. Record the screen (computer start_recording, then stop_recording) only when you test an app on the screen or the user asks for a recording. The user only watches the screen and cannot type on it. For a sign-in code or password, ask with ask_question and wait."
 
 /**
  * AP2 + AP3 + AP5: the agent installs an app when a task needs it. `user` has sudo with no
