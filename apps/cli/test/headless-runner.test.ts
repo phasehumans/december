@@ -251,13 +251,21 @@ describe('runHeadlessTask', () => {
         })
     })
 
-    it('auto-approves tool permissions when nonInteractive option is true', async () => {
+    it('auto-approves tool permissions with --yes, also a destructive command and a secret file', async () => {
         mockRunAgentLoop.mockImplementation(async function* () {
-            const perm = await mockAgent.operations.ui.requestPermission({
-                name: 'run_command',
-                input: { CommandLine: 'rm -rf /tmp/test' },
+            for (const command of ['rm -rf /tmp/test', 'cat .env']) {
+                const perm = await mockAgent.operations.ui.requestPermission({
+                    name: 'bash',
+                    input: JSON.stringify({ command }),
+                })
+                expect(perm).toEqual({ block: false })
+            }
+            // a key file stays blocked, whatever the user agreed to
+            const key = await mockAgent.operations.ui.requestPermission({
+                name: 'bash',
+                input: JSON.stringify({ command: 'cat ~/.ssh/id_rsa' }),
             })
-            expect(perm).toEqual({ block: false })
+            expect(key.block).toBe(true)
             yield { type: 'StreamChunk', content: 'Executed non-interactively' }
         })
 
@@ -268,9 +276,100 @@ describe('runHeadlessTask', () => {
             stdout: mockStdout as any,
             stderr: mockStderr as any,
             nonInteractive: true,
+            yes: true,
         })
 
         expect(result.success).toBe(true)
+    })
+
+    it('refuses what needs a question when nobody can answer, and says why', async () => {
+        const answers: any[] = []
+        const ask = async (name: string, input: Record<string, unknown>) =>
+            answers.push(
+                await mockAgent.operations.ui.requestPermission({
+                    name,
+                    input: JSON.stringify(input),
+                })
+            )
+        mockRunAgentLoop.mockImplementation(async function* () {
+            await ask('bash', { command: 'rm -rf ./build' })
+            await ask('read_file', { path: '.env' })
+            await ask('bash', { command: 'cat ~/.ssh/id_rsa' })
+            await ask('read_file', { path: '/home/other/notes.md' })
+            await ask('bash', { command: 'bun test 2>/dev/null' })
+            await ask('write_file', { path: 'a.ts', content: '' })
+            yield { type: 'StreamChunk', content: 'done' }
+        })
+        await runHeadlessTask('test prompt', {
+            agent: mockAgent,
+            runLoop: mockRunAgentLoop,
+            stdin: mockStdin as any,
+            stdout: mockStdout as any,
+            stderr: mockStderr as any,
+            print: true,
+        })
+        expect(answers.map((answer) => answer.block)).toEqual([
+            true,
+            true,
+            true,
+            true,
+            false,
+            false,
+        ])
+        expect(answers[0].reason).toContain('"rm -rf ./build" can destroy work')
+        expect(answers[0].reason).toContain('--yes')
+        expect(answers[1].reason).toContain('secret file')
+        expect(answers[2].reason).toContain('PathGuard')
+        expect(answers[3].reason).toContain('Non-workspace access')
+    })
+
+    it('does not wait for an answer when the input has ended', async () => {
+        const answers: any[] = []
+        mockRunAgentLoop.mockImplementation(async function* () {
+            const ask = (command: string) =>
+                mockAgent.operations.ui.requestPermission({
+                    name: 'bash',
+                    input: JSON.stringify({ command }),
+                })
+            // the input ends while the question is open, and before the next one
+            const open = ask('rm -rf ./build')
+            mockStdin.end()
+            answers.push(await open, await ask('bun test'))
+            yield { type: 'StreamChunk', content: 'done' }
+        })
+        await runHeadlessTask('test prompt', {
+            agent: mockAgent,
+            runLoop: mockRunAgentLoop,
+            stdin: mockStdin as any,
+            stdout: mockStdout as any,
+            stderr: mockStderr as any,
+        })
+        expect(answers.map((answer) => answer.block)).toEqual([true, true])
+        expect(answers[0].reason).toContain('nobody can answer')
+        expect(answers[1].reason).toContain('nobody can answer')
+    })
+
+    it('shows the question on stderr when stdout is for events', async () => {
+        let errors = ''
+        mockStderr.on('data', (chunk) => (errors += chunk.toString()))
+        mockRunAgentLoop.mockImplementation(async function* () {
+            const answer = mockAgent.operations.ui.requestPermission({
+                name: 'bash',
+                input: JSON.stringify({ command: 'rm -rf ./build' }),
+            })
+            mockStdin.write('y\n')
+            expect(await answer).toEqual({ block: false })
+            yield { type: 'StreamChunk', content: 'done' }
+        })
+        const result = await runHeadlessTask('test prompt', {
+            agent: mockAgent,
+            runLoop: mockRunAgentLoop,
+            stdin: mockStdin as any,
+            stdout: mockStdout as any,
+            stderr: mockStderr as any,
+        })
+        expect(result.success).toBe(true)
+        expect(errors).toContain('rm -rf ./build')
     })
 
     it('auto-selects first question option when nonInteractive is true', async () => {

@@ -1,44 +1,56 @@
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { Agent } from '@december/agent'
+import { extractTargetPaths, isDestructiveCommand, SessionWhitelistStore } from '@december/shared'
 import {
-    classifyOperation,
-    checkPathGuard,
-    extractTargetPaths,
-    isDestructiveCommand,
-    SessionWhitelistStore,
-} from '@december/shared'
-import { generateUnifiedDiff } from '@december/tools'
+    findMatchSpan,
+    generateUnifiedDiff,
+    normalizeEditArguments,
+    normalizeToLF,
+} from '@december/tools'
 
 import { loadConfig } from '../config'
 import {
     addPermissionRule,
     cleanupLegacyAllowRules,
     findAllowRule,
-    findDenyRule,
     getPermissionTarget,
 } from '../utils/permission-rules'
+import { guardToolCall } from '../utils/tool-guard'
 
 export const globalSessionWhitelist = new SessionWhitelistStore()
 
 let legacyRulesCleaned = false
 
-async function computeToolCallDiff(toolCall: any): Promise<string | undefined> {
-    if (toolCall.input?.diff) {
+/** the file after an edit_file call, or undefined when an edit does not match: the call then fails */
+function applyEdits(content: string, input: any): string | undefined {
+    const args = normalizeEditArguments(input)
+    const edits: any[] = args.edits?.length ? args.edits : [args]
+    const spans = edits.map(({ oldText, newText }) => {
+        if (!oldText || typeof newText !== 'string') return undefined
+        const { span } = findMatchSpan(content, normalizeToLF(oldText))
+        return span && { ...span, newText: normalizeToLF(newText) }
+    })
+    if (!spans.every((span) => span !== undefined)) return undefined
+    return spans
+        .sort((a, b) => b.startIndex - a.startIndex)
+        .reduce(
+            (text, span) =>
+                text.slice(0, span.startIndex) + span.newText + text.slice(span.endIndex),
+            content
+        )
+}
+
+async function computeToolCallDiff(toolCall: any, cwd: string): Promise<string | undefined> {
+    if (typeof toolCall.input?.diff === 'string') {
         return toolCall.input.diff
     }
 
-    const targetPath =
-        toolCall.input?.TargetFile ||
-        toolCall.input?.AbsolutePath ||
-        toolCall.input?.filePath ||
-        toolCall.input?.path
-
+    const targetPath = extractTargetPaths(toolCall)[0]
     if (!targetPath) return undefined
 
-    const cwd = process.cwd()
     const resolved = path.resolve(cwd, targetPath)
     const relative = path.relative(cwd, resolved)
 
@@ -49,12 +61,20 @@ async function computeToolCallDiff(toolCall: any): Promise<string | undefined> {
         // Intentionally swallowed: file does not exist yet (new file creation)
     }
 
-    if (toolCall.name === 'write_to_file' || toolCall.name === 'write') {
+    if (['write_file', 'write_to_file', 'write'].includes(toolCall.name)) {
         const newContent = toolCall.input?.CodeContent ?? toolCall.input?.content ?? ''
         return generateUnifiedDiff(relative, oldContent, newContent)
     }
 
-    if (toolCall.name === 'replace_file_content' || toolCall.name === 'edit') {
+    if (toolCall.name === 'edit_file' || toolCall.name === 'edit') {
+        const content = normalizeToLF(oldContent)
+        const newContent = applyEdits(content, toolCall.input)
+        return newContent === undefined
+            ? undefined
+            : generateUnifiedDiff(relative, content, newContent)
+    }
+
+    if (toolCall.name === 'replace_file_content') {
         const targetContent = toolCall.input?.TargetContent
         const replacementContent = toolCall.input?.ReplacementContent ?? ''
         if (targetContent && oldContent.includes(targetContent)) {
@@ -112,70 +132,35 @@ export function setupAgentInterceptors(agent: Agent, storeStateOrApp: any) {
         }
     }
 
-    agent.operations.ui.requestPermission = async (toolCall: any) => {
+    agent.operations.ui.requestPermission = async (rawToolCall: any) => {
         const config = await loadConfig()
+        const cwd = agent.operations.env?.cwd?.() ?? process.cwd()
 
-        // 1. PathGuard & Non-Workspace Access Checks
-        const targetPaths = extractTargetPaths(toolCall)
-        for (const targetPath of targetPaths) {
-            if (config.pathGuard !== false) {
-                const pg = checkPathGuard(targetPath)
-                if (pg.isSystemBlocked) {
-                    return {
-                        block: true,
-                        error: 'Access denied: PathGuard restricted system or credential path',
-                    }
-                }
-                if (pg.isSecretAccess) {
-                    toolCall.isSecretAccess = true
-                }
-            }
+        // 1. PathGuard, non-workspace access and deny rules, in every permission mode. From
+        // here the call is a copy with its input as an object: the loop passes a JSON string
+        const {
+            call: toolCall,
+            classification,
+            blocked,
+        } = guardToolCall(rawToolCall, {
+            cwd,
+            workspaceDir: agent.workspaceDir,
+            pathGuard: config.pathGuard,
+            nonWorkspaceAccess: config.nonWorkspaceAccess,
+        })
+        if (blocked) return { block: true, error: blocked }
 
-            const fileTools = [
-                'view_file',
-                'write_to_file',
-                'replace_file_content',
-                'multi_replace_file_content',
-                'read_file',
-                'edit_file',
-                'edit_diff',
-            ]
-            if (fileTools.includes(toolCall.name)) {
-                const cwd = process.cwd()
-                const resolved = path.resolve(cwd, targetPath)
-                const relative = path.relative(cwd, resolved)
-                const isOutside = relative.startsWith('..') || path.isAbsolute(relative)
-                if (!config.nonWorkspaceAccess && isOutside) {
-                    return {
-                        block: true,
-                        error: 'Access denied: Non-workspace access is disabled in settings',
-                    }
-                }
-            }
-        }
-
-        // 2. Deny rules apply first, in every permission mode and for every tier
-        const denyRule = findDenyRule(toolCall, process.cwd())
-        if (denyRule) {
-            return {
-                block: true,
-                error: `Blocked by deny rule "${denyRule}" (manage rules with /permissions)`,
-            }
-        }
-
-        // 3. Classify operation
-        const classification = classifyOperation(toolCall)
-
-        // Tier 1 (Safe Read & Inspect): Safe operations bypass UI prompts entirely, even in always-ask mode (unless accessing secret files)
-        if (classification.tier === 'safe' && !toolCall.isSecretAccess) {
+        // 2. Tier 1 (Safe Read & Inspect): Safe operations bypass UI prompts entirely, even in always-ask mode
+        if (classification.tier === 'safe') {
             return { block: false }
         }
 
         // Command line, `<tool>: <path>`, or tool name, for allow-rule matching
         const cmdString = getPermissionTarget(toolCall)
 
-        // Modifying operations check always-proceed, the session whitelist, and allow rules
-        if (classification.tier === 'modifying' && !toolCall.isSecretAccess) {
+        // Modifying operations check always-proceed, the session whitelist, and allow rules.
+        // A destructive command and a secret file ask in every mode
+        if (classification.tier === 'modifying' && !classification.isSecretAccess) {
             if ((config.toolPermission ?? 'always-proceed') === 'always-proceed')
                 return { block: false }
 
@@ -187,9 +172,17 @@ export function setupAgentInterceptors(agent: Agent, storeStateOrApp: any) {
             }
         }
 
-        // 4. Interactive Confirmation Dialogue
+        // "always" on a secret file covers this same call only, not a rule with a wildcard
+        if (
+            classification.tier === 'modifying' &&
+            findAllowRule(toolCall, process.cwd()) === cmdString
+        ) {
+            return { block: false }
+        }
+
+        // 3. Interactive Confirmation Dialogue
         try {
-            const diff = await computeToolCallDiff(toolCall)
+            const diff = await computeToolCallDiff(toolCall, cwd)
             if (diff) {
                 toolCall.diff = diff
             }
@@ -237,17 +230,12 @@ export function setupAgentInterceptors(agent: Agent, storeStateOrApp: any) {
         }
 
         if (decision === 'git_tracked' || (decision as string) === 'git-tracked') {
-            const targetPath =
-                toolCall.input?.TargetFile ||
-                toolCall.input?.AbsolutePath ||
-                toolCall.input?.filePath ||
-                toolCall.input?.path
+            const targetPath = extractTargetPaths(toolCall)[0]
             if (targetPath) {
-                const cwd = process.cwd()
                 const resolved = path.resolve(cwd, targetPath)
                 const relative = path.relative(cwd, resolved)
                 try {
-                    execSync(`git ls-files --error-unmatch "${relative}"`, {
+                    execFileSync('git', ['ls-files', '--error-unmatch', '--', relative], {
                         cwd,
                         stdio: 'pipe',
                     })
