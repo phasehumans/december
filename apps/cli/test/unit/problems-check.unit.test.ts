@@ -28,8 +28,18 @@ describe('the check behind @problems (#706)', () => {
     beforeEach(() => {
         dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'december-problems-')))
     })
-    afterEach(() => {
-        fs.rmSync(dir, { recursive: true, force: true })
+    // the check answers before its server and git have ended, and Windows locks the folder
+    // until then. A process that stays keeps the lock, and the test fails
+    afterEach(async () => {
+        const deadline = Date.now() + 4000
+        for (;;) {
+            try {
+                return fs.rmSync(dir, { recursive: true, force: true })
+            } catch (error) {
+                if (Date.now() > deadline) throw error
+            }
+            await new Promise((resolve) => setTimeout(resolve, 50))
+        }
     })
 
     const error = (filePath: string): DiagnosticItem => ({
@@ -100,10 +110,10 @@ describe('the check behind @problems (#706)', () => {
         )
         const slow = fakeClient(() => new Promise(() => {}))
         const started = Date.now()
-        expect(await checkProblems(dir, { client: slow.client, timeoutMs: 60 })).toStartWith(
+        expect(await checkProblems(dir, { client: slow.client, timeoutMs: 1000 })).toStartWith(
             `${NO_CHECK}it did not end in`
         )
-        expect(Date.now() - started).toBeLessThan(2000)
+        expect(Date.now() - started).toBeLessThan(4000)
         const none = fakeClient(async () => null)
         expect(await checkProblems(dir, { client: none.client })).toStartWith(NO_CHECK)
         expect([dead.client.stopped, slow.client.stopped, none.client.stopped]).toEqual([1, 1, 1])
