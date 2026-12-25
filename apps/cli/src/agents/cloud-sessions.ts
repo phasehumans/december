@@ -33,6 +33,8 @@ export interface CloudSessionItem {
     prDeletions?: number | null
     githubRepoName?: string | null
     githubRepoOwner?: string | null
+    /** december credits used; an older server does not send it */
+    costInCents?: number | null
     /** the session's run settings: model, provider, effort */
     config?: { model?: unknown } | null
 }

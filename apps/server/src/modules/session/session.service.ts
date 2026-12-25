@@ -367,6 +367,22 @@ const getUserSessions = async (data: GetUserSessions) => {
         return fetchSessions()
     }
 
+    // december credits of each row, one query for the page. only on the cached list: a search
+    // reads the database on each key press
+    const fetchSessionsWithCost = async () => {
+        const { sessions, pagination } = await fetchSessions()
+        const costs = await sessionRepository.sumCreditCostBySession(
+            sessions.map((session) => session.id)
+        )
+        return {
+            sessions: sessions.map((session) => ({
+                ...session,
+                costInCents: costs.get(session.id) ?? 0,
+            })),
+            pagination,
+        }
+    }
+
     const cacheKey = appCache.key(
         'sessions',
         'recent',
@@ -395,7 +411,7 @@ const getUserSessions = async (data: GetUserSessions) => {
             )
                 ? WORKING_LIST_CACHE_SECONDS
                 : LIST_CACHE_SECONDS,
-        fetchSessions
+        fetchSessionsWithCost
     )
 }
 

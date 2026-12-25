@@ -3,6 +3,7 @@ import { describe, it, expect, afterAll, beforeAll } from 'bun:test'
 import request from 'supertest'
 
 import app from '../../src/app'
+import { sessionRepository } from '../../src/modules/session/session.repository'
 import { sessionService } from '../../src/modules/session/session.service'
 import { appCache } from '../../src/shared/cache'
 import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
@@ -83,6 +84,57 @@ describe('Session recent list (pin, needs answer, archive merged)', () => {
     afterAll(async () => {
         if (ownerId) await cleanupTestUser({ id: ownerId })
         if (otherId) await cleanupTestUser({ id: otherId })
+    })
+
+    describe('cost of each row (#672)', () => {
+        const spend = (sessionId: string, billingSource: 'CREDITS' | 'OWN_KEY', cents: number) =>
+            prisma.usageEvent.create({
+                data: {
+                    userId: ownerId,
+                    sessionId,
+                    model: 'claude-test',
+                    billingSource,
+                    costInCents: cents,
+                    periodStart: new Date(),
+                    periodEnd: new Date(),
+                },
+            })
+
+        it('sums the december credits of the page in one query, and a search has no cost', async () => {
+            await clearOwnerSessions()
+            const paid = await makeSession(ownerId, { title: 'paid work' })
+            const free = await makeSession(ownerId, { title: 'free work' })
+            await spend(paid.id, 'CREDITS', 40)
+            await spend(paid.id, 'CREDITS', 42)
+            await spend(paid.id, 'OWN_KEY', 900)
+            await spend(free.id, 'OWN_KEY', 500)
+
+            const sum = sessionRepository.sumCreditCostBySession
+            const asked: string[][] = []
+            sessionRepository.sumCreditCostBySession = async (ids) => {
+                asked.push(ids)
+                return sum(ids)
+            }
+            try {
+                const rows = (await as(ownerToken).get('').query({ limit: '37' })).body.data
+                    .sessions
+                expect(rows.find((s: any) => s.id === paid.id).costInCents).toBe(82)
+                expect(rows.find((s: any) => s.id === free.id).costInCents).toBe(0)
+                expect(asked.map((ids) => [...ids].sort())).toEqual([[paid.id, free.id].sort()])
+
+                const found = (await as(ownerToken).get('').query({ search: 'paid' })).body.data
+                    .sessions
+                expect(found.map((s: any) => s.id)).toEqual([paid.id])
+                expect(found[0]).not.toHaveProperty('costInCents')
+                expect(asked).toHaveLength(1)
+            } finally {
+                sessionRepository.sumCreditCostBySession = sum
+            }
+
+            // another user sees neither the row nor its cost
+            const others = (await as(otherToken).get('')).body.data.sessions
+            expect(others.some((s: any) => s.id === paid.id)).toBe(false)
+        })
     })
 
     describe('pin and unpin (L1)', () => {
