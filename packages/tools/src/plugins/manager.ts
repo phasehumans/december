@@ -88,6 +88,7 @@ async function stageSourceDir(data: {
 
     const isMarketplace =
         fsSync.existsSync(path.join(srcDir, 'marketplace.json')) ||
+        fsSync.existsSync(path.join(srcDir, '.december-plugin', 'marketplace.json')) ||
         fsSync.existsSync(path.join(srcDir, '.claude-plugin', 'marketplace.json'))
     if (isMarketplace) {
         throw new Error(

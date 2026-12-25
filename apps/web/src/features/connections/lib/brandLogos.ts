@@ -210,6 +210,8 @@ const CATALOG_LOGOS: Record<string, LogoKey> = {
     postgres: 'postgresql',
     sqlite: 'sqlite',
     slack: 'slack',
+    'slack-gif-creator': 'slack',
+    'mcp-builder': 'mcp',
     'google-cloud': 'googlecloud',
     'chrome-devtools': 'chromedevtools',
     'hugging-face': 'huggingface',

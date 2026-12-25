@@ -225,6 +225,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         keywords: [
             'install and write skills that teach december how to do a task in your project.',
             'overview',
+            'built-in skills',
             'run a skill',
             'manage skills with the cli',
             'where december looks for skills',
@@ -233,6 +234,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
             'import skills from a repository',
             'write a project skill',
             'frontmatter fields',
+            'use the text after the slash command',
         ],
     },
     {

@@ -70,7 +70,7 @@ December gets the plugin again from its marketplace or source. If the update fai
 
 ## Marketplaces
 
-December has one built-in marketplace, `december-official`. It lists MCP servers for GitHub, Playwright, Postgres, SQLite, Slack, and more.
+December has one built-in marketplace, `december-official`. It has more than 90 plugins, for example GitHub, Stripe, Sentry, Supabase, and Playwright. Many of them add skills as well as an MCP server. The plugins are in the [phasehumans/skills](https://github.com/phasehumans/skills) repository.
 
 To add a marketplace:
 
@@ -113,7 +113,25 @@ A marketplace is a folder or git repository with a `marketplace.json` file at it
 
 The `source` of a plugin can be a path in the marketplace, `github:owner/repo`, or a git url. Names can use letters, numbers, `.`, `_`, and `-`.
 
-December also reads `.claude-plugin/marketplace.json`, so Claude Code marketplaces work too.
+If the plugin is in a folder of another repository, use an object:
+
+```json
+{
+    "name": "deploy",
+    "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/acme/tools.git",
+        "path": "plugins/deploy",
+        "sha": "0123456789abcdef0123456789abcdef01234567"
+    }
+}
+```
+
+The `sha` is optional. It is the full commit id. With it, December installs that commit and not a newer one.
+
+If a repository has many skills, add a `skills` list to the entry, for example `"skills": ["./skills/pdf"]`. December installs only the skills in the list.
+
+The file can also be at `.december-plugin/marketplace.json`. December reads `.claude-plugin/marketplace.json` too, so Claude Code marketplaces work.
 
 ## Make a plugin
 
@@ -126,7 +144,7 @@ my-plugin/
   mcp.json              { "mcpServers": { ... } }
 ```
 
-All parts other than `plugin.json` are optional. In `mcp.json`, use `${DECEMBER_PLUGIN_ROOT}` for the path of the installed plugin folder.
+All parts other than `plugin.json` are optional. The file can also be at `.december-plugin/plugin.json`. In `mcp.json`, use `${DECEMBER_PLUGIN_ROOT}` for the path of the installed plugin folder.
 
 December also reads `.claude-plugin/plugin.json` and `.mcp.json`. Skills and MCP servers from Claude Code plugins work in December. December does not use their commands, agents, or hooks.
 
